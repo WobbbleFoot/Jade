@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::IdGenerator;
 use crate::scheduler::fuzz::FuzzMode;
 use crate::storage::SqliteStorage;
@@ -90,7 +90,21 @@ impl CollectionBuilder {
     /// Opens the collection, creating it (schema 18 mirror, `crt` = now, stock note types,
     /// Default deck and preset) if it does not exist, and running pending migrations.
     pub fn build(self) -> Result<Collection> {
-        crate::stub!("P01.02", self.paths, self.clock, self.fuzz, self.in_memory)
+        let storage = if self.in_memory {
+            SqliteStorage::open_in_memory()?
+        } else {
+            SqliteStorage::open_file(&self.paths.collection)?
+        };
+        storage.upgrade_or_create(self.clock.as_ref())?;
+        Ok(Collection {
+            storage,
+            paths: self.paths,
+            clock: self.clock,
+            state: CollectionState {
+                fuzz: self.fuzz,
+                ..CollectionState::default()
+            },
+        })
     }
 }
 
@@ -132,7 +146,11 @@ impl Collection {
     /// Flushes and closes. `downgrade = true` rewrites to Anki-readable schema 11 (export path).
     /// Runs a `FULL` WAL checkpoint (ADR-0008).
     pub fn close(self, downgrade: bool) -> Result<()> {
-        crate::stub!("P01.02", self, downgrade)
+        if downgrade {
+            // Dropping `self` still closes the connection; the schema-11 rewrite is export's job.
+            return Err(AppError::not_implemented("P08.04"));
+        }
+        self.storage.close()
     }
 
     /// The injected clock.
@@ -162,21 +180,22 @@ impl Collection {
 
     /// Collection creation time (`col.crt`, seconds).
     pub fn creation_stamp(&self) -> Result<TimestampSecs> {
-        crate::stub!("P01.02")
+        self.storage.creation_stamp()
     }
 
     /// Schema modification time (`col.scm`, ms). Changes force a one-way full sync (ANALYSIS §23).
     pub fn schema_modified(&self) -> Result<TimestampMillis> {
-        crate::stub!("P01.02")
+        self.storage.schema_modified()
     }
 
     /// Bumps `col.scm` (schema-changing ops: note type fields/templates). Call inside `transact`.
     pub fn set_schema_modified(&mut self) -> Result<()> {
-        crate::stub!("P01.02")
+        let now = self.now_millis();
+        self.storage.set_schema_modified(now)
     }
 
     /// Collection modification time (`col.mod`, ms).
     pub fn modified(&self) -> Result<TimestampMillis> {
-        crate::stub!("P01.02")
+        self.storage.modified()
     }
 }

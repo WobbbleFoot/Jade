@@ -4,7 +4,19 @@
 //! card,revlog,graves,tag,config}.rs`). Domain modules call these helpers; every write records an
 //! undoable change automatically (P01.10). Nothing outside `athena-core` sees SQL.
 //!
+//! Layout (P01.02):
+//! - `sqlite.rs` — opening a connection: `unicase` collation, pragmas, error mapping, close.
+//! - `migrations.rs` + `migrations/NNNN_*.sql` — ordered schema migrations, version in `app_meta`.
+//! - `rows.rs` — the generic row-image write helpers (`put_row` / `delete_row`): the single choke
+//!   point every write goes through, so P01.10 can record undo changes in one place.
+//! - `col.rs` — the `col` row and seeding of a new collection.
+//!
 //! Owner: core-storage (P01.02+). Contract: master.
+
+mod col;
+mod migrations;
+mod rows;
+mod sqlite;
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;
@@ -15,11 +27,11 @@ pub const SCHEMA_MIN_READ: u8 = 11;
 /// Our own migration version, stored in `app_meta` (ADR-0002 (b)).
 pub const APP_SCHEMA_VERSION: u32 = 1;
 
-/// The open database connection plus helpers. Fields are added by P01.02
-/// (`rusqlite::Connection`, prepared-statement cache, …).
+/// The open database connection plus helpers (prepared statements are cached by rusqlite).
+/// All data writes go through the row helpers in `rows.rs` (undo recording, P01.10).
 #[derive(Debug)]
 pub struct SqliteStorage {
-    _private: (),
+    db: rusqlite::Connection,
 }
 
 /// Tombstone kinds for the `graves` table (ANALYSIS §2, P01.09).
@@ -33,3 +45,8 @@ pub enum GraveKind {
     /// A deleted deck.
     Deck = 2,
 }
+
+// Durability tests (gate G3 runs every `data_safety` test). Keep this at the end of the file:
+// the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod data_safety;
