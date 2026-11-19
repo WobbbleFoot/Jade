@@ -43,6 +43,9 @@ zip = { version = "9.7", default-features = false, features = ["deflate"] }
 zstd = "0.14"
 prost = "0.14"
 schemars = "1.2"
+sha1 = "0.10"
+# Exact pin: Anki 26.09.4 uses rand 0.9.4; a different version may change the fuzz stream (ADR-0005/0011).
+rand = "=0.9.4"
 
 [profile.release]
 codegen-units = 1
