@@ -162,3 +162,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:29Z | DISPATCH  | design-system  | P10.05 | base=main@77e70b6 agent_id=a318d021aa079158c
 2026-11-19T15:42Z | REPORT    | scheduler      | P03.05 | status=done sha=343ca0e tests+=15
 2026-11-19T15:42Z | REVIEW    | master         | P03.05 | CHANGES_REQUESTED r1 — with_review_fuzz .min(upper) cap deviates from Anki (RULE §7, f32 rounding at max ivl); parity wins: revert, relax grid for huge ivls. Plan text example corrected by master.
+2026-11-19T15:43Z | REPORT    | core-storage   | P01.07 | status=done sha=862bb30 tests+=18
+2026-11-19T15:48Z | REVIEW    | master         | P01.07 | APPROVE — exact enum ints; sfld text-in-integer column (numeric sort) + csum recomputed on write; tolerant CardData; Anki to_custom_base GUID; deck_cards.rs absorbed; data_safety reopen
+2026-11-19T15:48Z | MERGE     | master         | P01.07 | main@a1a2290 unblocked: P01.08, P01.09 (core-storage); P02.05, P02.09 (templates); P06.02 (queues-search, needs P06.01); P08.02 partial · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (123s)
