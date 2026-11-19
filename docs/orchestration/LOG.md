@@ -157,3 +157,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:26Z | REPORT    | design-system  | P10.04 | status=done sha=e8c4d5f tests+=~40
 2026-11-19T15:29Z | REVIEW    | master         | P10.04 | APPROVE — Base UI overlays; destructive Alert focuses Cancel + Mod+Backspace; own toast store with exact queue semantics (justified: fake-timer reliability); live regions; Reduce Motion enforced by test; screenshots reviewed
 2026-11-19T15:29Z | MERGE     | master         | P10.04 | main@e5cc4b3 unblocked: P10.07 (with P10.03/05/06), P10.08 (with P10.05) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (30s)
+2026-11-19T15:29Z | DISPATCH  | scheduler      | P03.05 | base=main@77e70b6 agent_id=adfaf9d4ea8e9c538
+2026-11-19T15:29Z | DISPATCH  | core-storage   | P01.07 | base=main@77e70b6 agent_id=a5d96f6f49b821df1
+2026-11-19T15:29Z | DISPATCH  | design-system  | P10.05 | base=main@77e70b6 agent_id=a318d021aa079158c
