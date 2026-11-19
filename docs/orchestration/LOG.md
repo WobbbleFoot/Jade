@@ -203,3 +203,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:25Z | MERGE     | master         | P01.10 | main@0420f1d unblocked: P03.07 (critical), P01.11, P02.07, P06.04, P13.03, P07.02 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (68s)
 2026-11-19T20:26Z | DISPATCH  | scheduler      | P03.07 | base=main@0420f1d agent_id=a6671f6c12c76b31f
 2026-11-19T20:26Z | DISPATCH  | templates      | P02.04 | base=main@0420f1d agent_id=aadecc08538a8d204
+2026-11-19T20:32Z | REPORT    | design-system  | P10.03 | status=done sha=ee3caf8 tests+=23
+2026-11-19T20:41Z | REVIEW    | master         | P10.03 | APPROVE — Base UI field wiring via one FormField; IME-safe debounced SearchField; windowed Combobox (5000 opts <100 rows); grouped forms; errors icon+text; no deps; screenshots provided
+2026-11-19T20:41Z | MERGE     | master         | P10.03 | main@ec7ecb0 unblocked: P10.07 (needs P10.06), P11.06b (with P11.06a, P10.04 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (203s)
