@@ -19,6 +19,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Error mapping: constraint violation → `Conflict`, no rows → `NotFound`, else `Db`.
 - Transactions: `begin_trx` (BEGIN IMMEDIATE) / `commit_trx` / `rollback_trx` / `in_trx(f)`. `Collection::transact` (P01.10) should use them.
 - `col.mod` setter `set_modified` exists for transact (P01.10); `set_schema_modified` only touches `scm`.
+- Config (P01.03): `storage/config.rs` = `get_config_text` / `set_config_text(key, json, usn, mtime)` /
+  `remove_config_key` (reads Text or Anki Blob). `config/mod.rs` bodies; tests in `config/tests.rs` (mod declared last).
+  Invalid JSON or wrong type → `None` → default. Rollover: `u8` then `min(23)`; non-u8 → 4 (Anki `get_rollover`).
+  Op writers use `put_config_json_if_changed` (unchanged value = no write, no usn bump); `set_preferences` diffs against
+  effective `get_preferences()` (minutes are lossy views of seconds). `affects_study_queues(key)` lists scheduling keys.
+- **P01.10 HOOK:** `Collection::config_op` (private, config/mod.rs) = interim transact: begin_trx → f → set_modified if
+  changes non-empty (+`mtime`) → commit / rollback. Replace its body with `self.transact(Op::UpdateConfig, f)` (f then
+  returns `()`; changes come from undo records — keep study_queues logic via key list) and delete it. No undo entry yet.
+- Tauri `commands/config.rs` bodies still stubbed: wait for P09.02's collection-access helper.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -33,5 +42,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
-- P01.03: config rows via `put_row(Table::Config, [KEY, usn, mtime_secs, val])`; val is JSON text.
+- P01.04: `SetCurrentDeck` should write `curDeck` via `set_config` inside transact (op SetCurrentDeck, studyQueues).
+- P01.07: `next_new_card_position` must be called inside transact (it writes directly).
+- Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
