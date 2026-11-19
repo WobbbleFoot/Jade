@@ -250,6 +250,11 @@ next_day_at     = rollover_today + (rollover_passed ? 1 day : 0)
 days_elapsed    = (now.date - created.date) in days, minus 1 if !rollover_passed, min 0
 ```
 
+- `now.date` uses the **current** offset (`localOffset`, minutes west, the local offset at `now`); `created.date` uses `creationOffset`. Only the *calendar date* of creation matters, not its time: a collection created at 03:00 with rollover 04:00 is still on day 0 until 04:00 the **next** day (the creation-day "day −1" is clamped to 0).
+- `rollover_hour` comes from the `rollover` config key, default 4, clamped to 0–23. Offsets are clamped to ±23 h.
+- **Timezones and DST.** Anki applies the offset in effect at `now` as a *fixed* offset to the whole of today. So on a DST change day, a timing computed before the change has `next_day_at` one hour off the wall-clock rollover (late on spring-forward, early on fall-back) until it is recomputed; the day count never goes backwards. A DST change between creation and now does not shift the day count (each date uses its own offset). We mirror this exactly.
+- **Legacy collections** without a (valid) `creationOffset` use Anki's older cutoff: `crt_at_rollover` = rollover on `crt`'s date in the *current* offset; `days_elapsed = (now − crt_at_rollover) / 86 400` (truncating, min 0); `next_day_at` = today's rollover, +1 day if it is `< now` (strict: exactly at the rollover `next_day_at == now`). The V1 scheduler's timing (no rollover) is not supported.
+- `secs_until_rollover = max(0, next_day_at − now)`. A learning `due > 1 000 000 000` is a unix timestamp (intraday); otherwise a day number. For `rated:`/`added:`/stats, day *n* is `[next_day_at − (days_elapsed − n + 1) × 86 400, +86 400)` — whole-day steps back from `next_day_at`, ignoring DST.
 - `days_elapsed` is "today" for every review-due comparison: a review card is due when `due <= days_elapsed`.
 - Intraday learning cards are due when `due (unix secs) <= now + learn_ahead_secs` (§9.5).
 - **Converting a learning delay to days:** if a learning step's delay reaches past `next_day_at`, it becomes an interday step: `days = ((secs − secs_until_rollover) / 86 400) + 1`, card goes to queue 3 (DayLearn) with `due = days_elapsed + days`. [states/interval_kind.rs]
