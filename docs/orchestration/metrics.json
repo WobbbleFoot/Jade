@@ -10,6 +10,7 @@
     "P01.05": "pass",
     "P02.01": "pass",
     "P02.02": "fail",
+    "P02.03": "pass",
     "P03.01": "pass",
     "P03.04": "pass",
     "P09.05": "pass",
@@ -23,13 +24,13 @@
   "merges": [],
   "stubs": {
     "commands": 130,
-    "core": 128,
-    "value": 9
+    "core": 127,
+    "value": 11
   },
   "tests": {
     "e2e": 2,
-    "rust": 203,
+    "rust": 218,
     "vitest": 165
   },
-  "updated": "2026-11-19T15:02Z"
+  "updated": "2026-11-19T15:05Z"
 }

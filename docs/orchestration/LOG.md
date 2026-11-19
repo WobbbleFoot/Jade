@@ -143,3 +143,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T14:59Z | REPORT    | templates      | P02.03 | status=done sha=c3c39de tests+=25
 2026-11-19T15:02Z | REVIEW    | master         | P01.05 | APPROVE — preset CRUD per Anki incl. scm bump on removal (no preset graves); defaults test enumerates every field; CCR-2 ancestors implemented + tested; NaN guarded
 2026-11-19T15:02Z | MERGE     | master         | P01.05 | main@bb52e33 unblocked: P03.02 (scheduler, critical path), P05.01 (queues-search), P01.06/P01.07 next for core-storage · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (56s)
+2026-11-19T15:05Z | REVIEW    | master         | P02.03 | APPROVE — renderer follows Anki render_into; field_is_empty regex parity; unknown filter halts chain (Anki); FrontSide answer-only; inline error blocks with data-code; 8 golden renders; cloze dispatch STUB(P02.04)
+2026-11-19T15:05Z | MERGE     | master         | P02.03 | main@7832125 unblocked: P02.04 (templates); P02.05/P02.09 need P01.07 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
