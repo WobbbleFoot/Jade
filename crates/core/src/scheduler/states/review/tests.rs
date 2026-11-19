@@ -267,8 +267,15 @@ fn leech_threshold() {
 fn check_passing(ctx: &StateContext<'_>, state: ReviewState, case: &str) {
     let max = ctx.maximum_review_interval;
     let (h, g, e) = state.passing_review_intervals(ctx);
+    // ANALYSIS §7: Anki's f32 fuzz can overshoot the maximum by exactly 1 when the interval
+    // is at the maximum and the factor is within an f32 ulp of 1; strict everywhere else.
+    let cap = if crate::scheduler::fuzz::anki_overshoot_possible(ctx.fuzz_factor, max) {
+        max + 1
+    } else {
+        max
+    };
     assert!(
-        1 <= h && h <= g && g <= e && e <= max,
+        1 <= h && h <= g && g <= e && e <= cap,
         "{case}: {h} {g} {e}"
     );
     if g < max {
