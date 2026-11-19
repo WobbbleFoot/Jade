@@ -109,3 +109,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:36Z | RETRY     | templates      | P02.02 | revision 1 (fresh agent on existing branch) agent_id=a3bbfe003503190ad
 2026-11-19T10:37Z | REPORT    | platform       | P09.05 | status=done sha=6a87591 tests+=~30 ccr=CCR-1 requests=4
 2026-11-19T10:41Z | DECISION  | master         | —      | G7 baseline was stale (231691 B from before P10.01) → refreshed on main; merge routine now re-measures bundle + updates metrics after every merge.
+2026-11-19T10:44Z | REVIEW    | master         | P09.05 | APPROVE — CCR-1 implemented as scoped (windows_open, menu_action, app/src/platform bus); capabilities minimal (start-dragging; secondary windows core:default only, test-locked) — reviewed & accepted; one shortcut table shared Rust/TS with compile-time completeness; macos-private-api declined (owner, Q17); real-window smoke deferred to checkpoint
+2026-11-19T10:44Z | MERGE     | master         | P09.05 | main@02e57fe unblocked: P09.01 already ready (platform); P10.08 (with P10.04/P10.05) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (59s)
