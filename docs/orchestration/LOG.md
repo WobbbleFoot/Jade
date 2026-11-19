@@ -99,3 +99,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:14Z | DISPATCH  | templates      | P02.02 | base=main@10e7ccd agent_id=aa488ebe42408231d
 2026-11-19T10:14Z | RETRY     | platform       | P09.05 | resume WIP on rescued branch, base=main@10e7ccd agent_id=a6bbb3a6079ac7ecd
 2026-11-19T10:14Z | DECISION  | master         | P10.02 | deps added: motion 14.14.0 (MIT, springs per ARCH §2), @base-ui/react 1.9.0 (MIT, a11y primitives per ADR-0011). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (20s)
+2026-11-19T10:28Z | REPORT    | templates      | P02.02 | status=done sha=0943abd tests+=~45 ccr=0 requests=0
+2026-11-19T10:31Z | REVIEW    | master         | P02.02 | CHANGES_REQUESTED r1 — gates green; parser rejects {{}} at parse time unlike Anki (RULE §12): must parse, error at render (P02.03)
+2026-11-19T10:31Z | REPORT    | core-storage   | P01.03 | status=done sha=1832442 tests+=~20 ccr=0 requests=2 questions
+2026-11-19T10:35Z | REVIEW    | master         | P01.03 | APPROVE — contract complete, Anki-compatible defaults incl. rollover clamp + blob reads; writes via row helpers; config_op = rollback-safe stand-in for transact with marked P01.10 HOOK; timing_today now end-to-end; data_safety reopen test
+2026-11-19T10:35Z | MERGE     | master         | P01.03 | main@6666a12 unblocked: P01.04 (core-storage, critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (81s)

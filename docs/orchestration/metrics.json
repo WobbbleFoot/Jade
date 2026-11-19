@@ -5,7 +5,9 @@
   },
   "gate_first_try": {
     "P01.02": "pass",
+    "P01.03": "pass",
     "P02.01": "pass",
+    "P02.02": "fail",
     "P03.01": "pass",
     "P10.01": "pass"
   },
