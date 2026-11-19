@@ -111,6 +111,81 @@
   --motion-dur-long: 450ms;
   --motion-dur-crossfade: 150ms;
 
+  /* Springs (§2.5) sampled into CSS linear() curves for interruptible CSS transitions. Generated
+     by springEasing() in motion.ts; a test keeps them in sync. Use via the spring-* utilities. */
+  --spring-snappy-easing: linear(
+    0,
+    0.045,
+    0.146,
+    0.271,
+    0.398,
+    0.516,
+    0.619,
+    0.706,
+    0.778,
+    0.834,
+    0.879,
+    0.913,
+    0.938,
+    0.957,
+    0.971,
+    0.981,
+    0.988,
+    0.992,
+    0.996,
+    0.998,
+    1
+  );
+  --spring-snappy-duration: 290ms;
+  --spring-smooth-easing: linear(
+    0,
+    0.071,
+    0.222,
+    0.391,
+    0.546,
+    0.676,
+    0.777,
+    0.852,
+    0.906,
+    0.943,
+    0.967,
+    0.982,
+    0.992,
+    0.997,
+    1,
+    1.001,
+    1.002,
+    1.002,
+    1.002,
+    1.001,
+    1
+  );
+  --spring-smooth-duration: 480ms;
+  --spring-gentle-easing: linear(
+    0,
+    0.066,
+    0.205,
+    0.36,
+    0.505,
+    0.627,
+    0.725,
+    0.801,
+    0.859,
+    0.901,
+    0.931,
+    0.953,
+    0.968,
+    0.979,
+    0.986,
+    0.991,
+    0.994,
+    0.996,
+    0.998,
+    0.998,
+    1
+  );
+  --spring-gentle-duration: 620ms;
+
   /* Materials (§2.4). */
   --material-blur: saturate(180%) blur(20px);
   --material-bar-bg: color-mix(in srgb, var(--bg-content) 72%, transparent);
@@ -204,6 +279,10 @@
   --label-disabled: rgba(60, 60, 67, 0.36);
   --separator: rgba(60, 60, 67, 0.14);
   --separator-opaque: #d8d8dc;
+  /* Boundary of unfilled controls (checkbox, radio, switch track): ≥ 3:1 (WCAG 1.4.11). */
+  --control-border: rgba(60, 60, 67, 0.6);
+  /* Switch thumb: always light, like the system switch. */
+  --control-knob: #ffffff;
   --focus-ring-strength: 85%;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
@@ -270,6 +349,10 @@
   --label-disabled: rgba(235, 235, 245, 0.3);
   --separator: rgba(84, 84, 88, 0.55);
   --separator-opaque: #3d3d41;
+  /* Boundary of unfilled controls (checkbox, radio, switch track): ≥ 3:1 (WCAG 1.4.11). */
+  --control-border: rgba(235, 235, 245, 0.44);
+  /* Switch thumb: always light, like the system switch. */
+  --control-knob: #ececf0;
   --focus-ring-strength: 85%;
 
   /* Dark mode: lighter surface + stronger hairline instead of heavier shadow (§2.3). */
@@ -322,6 +405,7 @@
   --label-disabled: rgba(60, 60, 67, 0.5);
   --separator: rgba(60, 60, 67, 0.42);
   --separator-opaque: #8e8e93;
+  --control-border: rgba(60, 60, 67, 0.76);
   --focus-ring-strength: 100%;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.32);
@@ -353,6 +437,7 @@
   --label-disabled: rgba(235, 235, 245, 0.46);
   --separator: rgba(142, 142, 147, 0.7);
   --separator-opaque: #8e8e93;
+  --control-border: rgba(235, 235, 245, 0.62);
   --focus-ring-strength: 100%;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.32);
@@ -435,7 +520,27 @@
   --material-blur: none;
 }
 
+/* Reduce Motion (§2.5): every spring becomes the 150 ms crossfade. Components also drop their
+   movement (transforms) under `.reduce-motion`; only opacity changes remain. */
+.reduce-motion {
+  --spring-snappy-easing: linear;
+  --spring-snappy-duration: var(--motion-dur-crossfade);
+  --spring-smooth-easing: linear;
+  --spring-smooth-duration: var(--motion-dur-crossfade);
+  --spring-gentle-easing: linear;
+  --spring-gentle-duration: var(--motion-dur-crossfade);
+}
+
 /* ─────────────────────────── Media-driven extras ───────────────────────── */
+
+/* Engines without CSS linear() (older WebKitGTK) fall back to ease.out with the same durations. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root:not(.reduce-motion) {
+    --spring-snappy-easing: var(--motion-ease-out);
+    --spring-smooth-easing: var(--motion-ease-out);
+    --spring-gentle-easing: var(--motion-ease-out);
+  }
+}
 
 @media (min-resolution: 2dppx) {
   :root {

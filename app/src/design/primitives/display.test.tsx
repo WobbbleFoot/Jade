@@ -1,0 +1,78 @@
+/**
+ * Kbd / shortcut formatting (DESIGN_SYSTEM §6), Badge and CountPill (§3, §7).
+ */
+import { render, screen } from "@testing-library/react";
+import { renderThemed } from "../testing";
+import { Badge, CountPill, formatCount, formatShortcut, Kbd, parseShortcut } from ".";
+
+describe("formatShortcut (§6 Mod abstraction)", () => {
+  it("renders Mod as ⌘ on macOS, in Apple's ⌃⌥⇧⌘ order", () => {
+    expect(formatShortcut("Mod+Shift+K", "mac")).toEqual(["⇧", "⌘", "K"]);
+    expect(formatShortcut("Shift+Alt+Ctrl+Mod+Z", "mac")).toEqual(["⌃", "⌥", "⇧", "⌘", "Z"]);
+    expect(formatShortcut("Mod+Backspace", "mac")).toEqual(["⌘", "⌫"]);
+    expect(formatShortcut("Mod+Enter", "mac")).toEqual(["⌘", "↩"]);
+  });
+
+  it("renders Ctrl Alt Shift names elsewhere", () => {
+    expect(formatShortcut("Mod+Shift+K", "win")).toEqual(["Ctrl", "Shift", "K"]);
+    expect(formatShortcut("Shift+Alt+Mod+z", "linux")).toEqual(["Ctrl", "Alt", "Shift", "Z"]);
+    expect(formatShortcut("Escape", "win")).toEqual(["Esc"]);
+  });
+
+  it("handles the plus key and translated names", () => {
+    expect(parseShortcut("Mod++")).toEqual(["Mod", "+"]);
+    expect(formatShortcut("Mod++", "mac")).toEqual(["⌘", "+"]);
+    expect(formatShortcut("Mod+Shift+K", "win", { Mod: "Strg", Shift: "Umschalt" })).toEqual([
+      "Strg",
+      "Umschalt",
+      "K",
+    ]);
+  });
+});
+
+describe("Kbd", () => {
+  it("renders nested <kbd> chips in the provider's platform glyphs", () => {
+    const { container } = renderThemed(<Kbd shortcut="Mod+Shift+K" />, { platform: "mac" });
+    const outer = container.querySelector("kbd");
+    expect(outer?.querySelectorAll("kbd")).toHaveLength(3);
+    expect(outer).toHaveTextContent("⇧⌘K");
+  });
+
+  it("accepts literal keys and an explicit platform", () => {
+    const { container, rerender } = render(<Kbd keys={["1"]} />);
+    expect(container).toHaveTextContent("1");
+    rerender(<Kbd shortcut="Mod+Z" platform="win" />);
+    expect(container).toHaveTextContent("CtrlZ");
+  });
+});
+
+describe("Badge", () => {
+  it("renders its text with tone classes from contrast-tested pairs", () => {
+    render(<Badge tone="accent">New</Badge>);
+    const badge = screen.getByText("New");
+    expect(badge).toHaveAttribute("data-tone", "accent");
+    expect(badge.className).toContain("bg-accent text-accent-fg");
+  });
+});
+
+describe("CountPill", () => {
+  it("caps large counts and gives screen readers the label instead of the number", () => {
+    render(<CountPill count={12345} kind="review" label="12,345 to review" />);
+    expect(screen.getByText("9999+")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("12,345 to review")).toHaveClass("sr-only");
+  });
+
+  it("dims zero counts", () => {
+    render(<CountPill count={0} kind="new" />);
+    const pill = screen.getByText("0").parentElement;
+    expect(pill).toHaveAttribute("data-zero");
+    expect(pill?.className).toContain("text-label-3");
+    expect(pill?.className).not.toContain("text-count-new");
+  });
+
+  it("formatCount truncates, floors at zero and caps", () => {
+    expect(formatCount(3.7)).toBe("3");
+    expect(formatCount(-2)).toBe("0");
+    expect(formatCount(1000, 999)).toBe("999+");
+  });
+});

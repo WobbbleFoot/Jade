@@ -7,7 +7,13 @@
  *   const { preferences, resolved, setPreferences, resetPreferences } = useAppearance();
  *   setPreferences({ accent: "green" });           // validated, persisted, applied
  *   resolved.reduceMotion / resolved.scheme / …   // effective values after OS + overrides
+ *
+ * It also provides the app-wide behaviour that depends on appearance: Motion's `MotionConfig`
+ * (Reduce Motion from the resolved preference, not just the OS) and the tooltip group (500 ms
+ * delay, instant once one is open; §3).
  */
+import { Tooltip } from "@base-ui/react/tooltip";
+import { MotionConfig } from "motion/react";
 import {
   createContext,
   type ReactNode,
@@ -45,6 +51,9 @@ export interface AppearanceContextValue {
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
+
+/** Tooltips open after 500 ms, and instantly while another one is (or just was) open (§3). */
+export const TOOLTIP_DELAY_MS = 500;
 
 export interface ThemeProviderProps {
   children?: ReactNode;
@@ -93,7 +102,13 @@ export function ThemeProvider({ children, storage, source, platform, root }: The
     },
   };
 
-  return <AppearanceContext value={value}>{children}</AppearanceContext>;
+  return (
+    <AppearanceContext value={value}>
+      <MotionConfig reducedMotion={resolved.reduceMotion ? "always" : "never"}>
+        <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
+      </MotionConfig>
+    </AppearanceContext>
+  );
 }
 
 /** Appearance state and setters. Must be used inside <ThemeProvider>. */
@@ -101,4 +116,9 @@ export function useAppearance(): AppearanceContextValue {
   const value = useContext(AppearanceContext);
   if (value === null) throw new Error("useAppearance() must be used inside <ThemeProvider>");
   return value;
+}
+
+/** Like `useAppearance()`, but `null` outside <ThemeProvider> (for primitives that must not throw). */
+export function useOptionalAppearance(): AppearanceContextValue | null {
+  return useContext(AppearanceContext);
 }

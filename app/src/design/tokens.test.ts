@@ -101,6 +101,14 @@ describe.each(MODES)("tokens.css contrast — $name", ({ classes: modeClasses, h
             check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, hc ? AAA_TEXT : AA_TEXT);
           }
           check(failures, `--focus-ring vs ${bgToken}${tag}`, color("--focus-ring"), bg, NON_TEXT);
+          // Unfilled controls (checkbox, radio, switch track) are identified by this boundary.
+          check(
+            failures,
+            `--control-border vs ${bgToken}${tag}`,
+            color("--control-border"),
+            bg,
+            NON_TEXT,
+          );
         }
 
         for (const base of FILL_BASES) {
@@ -131,6 +139,8 @@ describe("tokens.css structure", () => {
     "--label-disabled",
     "--separator",
     "--separator-opaque",
+    "--control-border",
+    "--control-knob",
     "--accent",
     "--accent-fg",
     "--accent-text",
