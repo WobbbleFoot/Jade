@@ -17,6 +17,15 @@ serde_json.workspace = true
 thiserror.workspace = true
 jiff.workspace = true
 specta = { workspace = true, optional = true }
+rusqlite.workspace = true
+unicase.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+nom.workspace = true
+html-escape.workspace = true
+zip.workspace = true
+zstd.workspace = true
+prost.workspace = true
 
 [lints]
 workspace = true
