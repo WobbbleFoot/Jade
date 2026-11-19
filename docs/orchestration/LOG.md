@@ -73,3 +73,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T09:41Z | DECISION  | master         | —      | Pacing: all 9 agents hit the 5-hour usage cap together. Resume in priority order, 4 at a time (P01.02 critical, P10.01, P03.01, P02.01); the other 5 resume as these finish. RISK R5 materialised.
 2026-11-19T09:41Z | RETRY     | master         | P01.02 P10.01 P03.01 P02.01 | resumed same agents (SendMessage) after limit reset
 2026-11-19T09:41Z | DECISION  | master         | P01.02 | Approved request: rusqlite feature "collation" (no new crates) — applied on main as af7a538. Agents' uncommitted work snapshotted as WIP commits on their own branches (transcripts unavailable → SendMessage resume impossible); fresh agents will continue from those branches.
+2026-11-19T09:42Z | RETRY     | core-storage   | P01.02 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=a9a9003090209648d
+2026-11-19T09:42Z | RETRY     | design-system  | P10.01 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=aab1a771708f5f41c
+2026-11-19T09:42Z | RETRY     | scheduler      | P03.01 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=a3fe97d892381eaf1
+2026-11-19T09:42Z | RETRY     | templates      | P02.01 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=a7d78e2bd88e65500
+2026-11-19T09:42Z | NOTE      | master         | —      | Paused (WIP on branches, resume when a slot frees): platform P09.05, sync P13.01, interop-parity P08.01, queues-search P06.01, ui-authoring P11.06a
