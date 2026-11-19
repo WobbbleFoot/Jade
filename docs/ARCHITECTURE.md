@@ -101,7 +101,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 
 **ADR-0004 Time is injected.** Core never calls `now()` directly; it takes a `Clock` trait (system clock in production, fixed clock in tests). This makes scheduling tests deterministic.
 
-**ADR-0005 Determinism.** Fuzz uses `StdRng::seed_from_u64(card_id + reps)` (rand 0.10) → `random_range(0.0f32..1.0)`. A `FuzzMode::{On, Off}` switch (Off in tests and in the parity harness, mirroring Anki's `ANKI_TEST_MODE`).
+**ADR-0005 Determinism.** Fuzz uses `StdRng::seed_from_u64(card_id + reps)` (rand `=0.9.4`, see ADR-0011) → `random_range(0.0f32..1.0)`. A `FuzzMode::{On, Off}` switch (Off in tests and in the parity harness, mirroring Anki's `ANKI_TEST_MODE`).
 
 **ADR-0006 Card sandbox.** Card HTML/CSS/JS runs only inside an `<iframe sandbox="allow-scripts">` (**no** `allow-same-origin`) loaded from the `athena-card://` custom protocol with a strict CSP. Media is served from `athena-media://` (read-only, collection media folder only, path-traversal checked). The frame talks to the app only through a versioned `postMessage` protocol (`ready`, `resize`, `typeAnswer`, `audio:*`, `link:open`), validated with a schema. The main app window has its own strict CSP and minimal Tauri capabilities.
 

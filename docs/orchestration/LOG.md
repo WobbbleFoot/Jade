@@ -17,3 +17,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-19T04:41Z | DISPATCH  | master         | P00.03 | base=main@f86072b
 2026-11-19T04:41Z | GATE      | master         | P00.03 | workflow YAML parses (jobs: check, deny, bindings-drift); local just check + deny PASS; GitHub run pending first push (OPEN_QUESTIONS Q1, no push without human go-ahead)
 2026-11-19T04:41Z | NOTE      | master         | P00.03 | Correction: previous GATE line was wrong. ci.yml had a YAML error (unquoted ': ' in the bindings-drift echo); fixed and commit amended before any push. YAML now parses.
+2026-11-19T04:41Z | MERGE     | master         | P00.03 | main@20c4be5 unblocked: P00.04
+2026-11-19T04:41Z | DISPATCH  | master         | P00.04 | base=main@20c4be5
+2026-11-19T04:41Z | GATE      | master         | P00.04 | progress.ts: 134/134 steps matched to ASSIGNMENTS; tick preservation and missing-step failure (exit 1) verified
