@@ -61,3 +61,14 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T05:29Z | DISPATCH  | interop-parity | P08.01 | base=main@8fd366f branch=agent/interop-parity/P08.01 agent_id=afff69f31a284578a
 2026-11-19T05:29Z | DISPATCH  | queues-search  | P06.01 | base=main@8fd366f branch=agent/queues-search/P06.01 agent_id=ac62366e7bf0ffbbf
 2026-11-19T05:29Z | DISPATCH  | ui-authoring   | P11.06a | base=main@8fd366f branch=agent/ui-authoring/P11.06a agent_id=abc34a204e4e848e9
+2026-11-19T09:41Z | PARTIAL   | core-storage   | P01.02 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | design-system  | P10.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | scheduler      | P03.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | templates      | P02.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | platform       | P09.05 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | sync           | P13.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | interop-parity | P08.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | queues-search  | P06.01 | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | PARTIAL   | ui-authoring   | P11.06a | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
+2026-11-19T09:41Z | DECISION  | master         | —      | Pacing: all 9 agents hit the 5-hour usage cap together. Resume in priority order, 4 at a time (P01.02 critical, P10.01, P03.01, P02.01); the other 5 resume as these finish. RISK R5 materialised.
+2026-11-19T09:41Z | RETRY     | master         | P01.02 P10.01 P03.01 P02.01 | resumed same agents (SendMessage) after limit reset

@@ -6,7 +6,7 @@
 | R2 | Scheduling drifts from Anki | M | H | scheduler, queues-search | Parity fixtures (P05.06a/b), G2 on every core merge | open |
 | R3 | UI built on mocks never wired to real commands | M | M | master | WIRE- follow-ups after each backend merge; checkpoint tracks them | open |
 | R4 | Card or plugin JavaScript escapes the sandbox | L | H | platform | ADR-0006, G4 isolation tests, P15.03 review | open |
-| R5 | Token cost of 10 concurrent agents | H | M | master | Dispatch only ready work; the human can cap concurrency | open |
+| R5 | Token cost of 10 concurrent agents | H | M | master | Dispatch only ready work; the human can cap concurrency. Materialised 2026-11-19: 9 agents hit the 5-hour cap together → resume max 4 at a time | active |
 | R6 | Merge conflicts in shared registries | M | L | master | Master-owned shared files; per-feature command files and mock scenarios | open |
 | R7 | `eslint-plugin-jsx-a11y` lags ESLint 10 (peer override in place) | M | L | master | Verified rules fire; swap to a maintained fork if it breaks | open |
 | R8 | Tauri's Linux stack pulls unmaintained crates (zbus_names, zvariant, proc-macro-error) | M | L | platform | `cargo deny` fails only on direct unmaintained deps; re-check at each checkpoint and on Tauri upgrades | open |
