@@ -14,6 +14,8 @@
  *   Spacing     4-pt grid: p-0.5 = 2 px, p-1 = 4 px … p-16 = 64 px
  *   Radius      rounded-xs rounded-sm rounded-md rounded-lg rounded-xl rounded-full
  *   Elevation   shadow-raised shadow-popover shadow-sheet
+ *   Motion      spring-snappy spring-smooth spring-gentle crossfade (duration + easing; pair with
+ *               transition-transform / transition-opacity …), press (press feedback), ease-out
  *   Variants    dark: contrast-more: motion-reduce: motion-safe: reduce-transparency:
  *               platform-mac: platform-win: platform-linux:
  */
@@ -42,6 +44,8 @@
   --color-label-disabled: var(--label-disabled);
   --color-separator: var(--separator);
   --color-separator-opaque: var(--separator-opaque);
+  --color-control-border: var(--control-border);
+  --color-control-knob: var(--control-knob);
 
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
@@ -94,6 +98,12 @@
 
   --ease-*: initial;
   --ease-out: var(--motion-ease-out);
+  --ease-spring-snappy: var(--spring-snappy-easing);
+  --ease-spring-smooth: var(--spring-smooth-easing);
+  --ease-spring-gentle: var(--spring-gentle-easing);
+  /* `transition`, `transition-transform` … default to the snappy spring. */
+  --default-transition-duration: var(--spring-snappy-duration);
+  --default-transition-timing-function: var(--spring-snappy-easing);
 
   --text-*: initial;
   --text-large-title: var(--type-large-title-size);
@@ -148,3 +158,70 @@
 @custom-variant platform-mac (&:where(.platform-mac, .platform-mac *));
 @custom-variant platform-win (&:where(.platform-win, .platform-win *));
 @custom-variant platform-linux (&:where(.platform-linux, .platform-linux *));
+
+/* ───────────────────────────── Motion utilities (§2.5) ───────────────────────────── */
+/* Duration + easing of a spring. Set --tw-* too so they compose with transition-* in any order.
+   Under .reduce-motion the tokens become the 150 ms linear crossfade (tokens.css). */
+@utility spring-snappy {
+  --tw-ease: var(--spring-snappy-easing);
+  --tw-duration: var(--spring-snappy-duration);
+  transition-timing-function: var(--spring-snappy-easing);
+  transition-duration: var(--spring-snappy-duration);
+}
+@utility spring-smooth {
+  --tw-ease: var(--spring-smooth-easing);
+  --tw-duration: var(--spring-smooth-duration);
+  transition-timing-function: var(--spring-smooth-easing);
+  transition-duration: var(--spring-smooth-duration);
+}
+@utility spring-gentle {
+  --tw-ease: var(--spring-gentle-easing);
+  --tw-duration: var(--spring-gentle-duration);
+  transition-timing-function: var(--spring-gentle-easing);
+  transition-duration: var(--spring-gentle-duration);
+}
+@utility crossfade {
+  --tw-ease: linear;
+  --tw-duration: var(--motion-dur-crossfade);
+  transition-timing-function: linear;
+  transition-duration: var(--motion-dur-crossfade);
+}
+
+/* Press feedback: scale 0.97 + a --fill-2 wash within one frame on press, spring back on
+   release; a half-strength wash on hover. The wash sits behind the content (isolation +
+   z-index -1) so labels stay crisp. Reduce Motion keeps the wash and drops the scale. */
+@utility press {
+  position: relative;
+  isolation: isolate;
+  transition-property: scale;
+  transition-duration: var(--spring-snappy-duration);
+  transition-timing-function: var(--spring-snappy-easing);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-color: var(--fill-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-dur-micro) var(--motion-ease-out);
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled, [data-disabled], [aria-busy="true"])::after {
+      opacity: 0.5;
+    }
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"]) {
+    scale: 0.97;
+    transition-duration: 0s;
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"])::after {
+    opacity: 1;
+    transition-duration: 0s;
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"]):where(.reduce-motion *) {
+    scale: none;
+  }
+}
