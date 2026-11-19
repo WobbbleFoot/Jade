@@ -4,24 +4,45 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Conventions
 - Global stylesheet: `app/src/design/global.css` (imported once by main.tsx) = tailwind (source scoped to app/src) → fonts.css → tokens.css → theme.css → @layer base.
-- `tokens.css` is the ONLY place for raw hex/px. Guarded by `design/no-raw-values.test.ts` (scans all of app/src: CSS files + string literals in TS/TSX; tests and ipc/ exempt).
+- `tokens.css` is the ONLY place for raw hex/px. Guarded by `design/no-raw-values.test.ts` (scans all of app/src: CSS files + string literals in TS/TSX; tests and ipc/ exempt). Numeric JSX props (e.g. Base UI `sideOffset={6}`) are fine; name them as constants.
 - Theme state lives on `<html>` as classes: `theme-light|theme-dark`, `contrast-more`, `reduce-motion`, `reduce-transparency`, `platform-mac|win|linux`; attrs `data-accent`, `data-text-size`. Tailwind variants `dark: contrast-more: motion-reduce: motion-safe: reduce-transparency: platform-*:` follow these classes (not media queries).
-- Tailwind v4 `@theme inline`, default palette/radii/shadows/fonts/text sizes reset. Utility names: colours `bg-window bg-content bg-elevated bg-grouped bg-grouped-row bg-sidebar bg-material-bar bg-material-popover bg-fill-1..3 text-label text-label-2 text-label-3 text-label-disabled border-separator bg-accent text-accent-fg text-accent-text text-danger-text bg-danger-fill text-danger-fg …`; type `text-large-title … text-footnote text-numeral-xl` (size+leading+weight+tracking); radius `rounded-xs..xl, rounded-full`; shadows `shadow-raised shadow-popover shadow-sheet`; spacing = 4-pt (`p-1` = 4 px).
-- Colour roles: hue tokens (`--system-*`, again/hard/good/easy, flags, danger/warning/success) are INDICATORS only. Text uses `*-text`; filled controls use `*-fill` + `*-on-fill` (`--accent`/`--accent-fg`, `--danger-fill`/`--danger-fg`). Counts use `--count-*` (text-safe).
-- ThemeProvider API (`app/src/design/theme`): `useAppearance()` → `{ preferences, system, resolved, setPreferences(patch|fn), resetPreferences() }`. Props: `storage`, `source`, `platform`, `root` (null = no DOM writes; use for gallery/tests). Fake OS for tests: implement `SystemAppearanceSource` (see ThemeProvider.test.tsx `fakeSystem`).
-- Preferences persist in localStorage `athena.appearance.v1` (sanitized field by field).
+- Tailwind v4 `@theme inline`, default palette/radii/shadows/fonts/text sizes reset. Utility names: colours `bg-window bg-content bg-elevated bg-grouped bg-grouped-row bg-sidebar bg-material-bar bg-material-popover bg-fill-1..3 text-label text-label-2 text-label-3 text-label-disabled border-separator ring-control-border bg-control-knob bg-accent text-accent-fg text-accent-text text-danger-text bg-danger-fill text-danger-fg …`; type `text-large-title … text-footnote text-numeral-xl`; radius `rounded-xs..xl, rounded-full`; shadows `shadow-raised shadow-popover shadow-sheet`; spacing = 4-pt (`p-1` = 4 px).
+- Colour roles: hue tokens (`--system-*`, again/hard/good/easy, flags, danger/warning/success) are INDICATORS only. Text uses `*-text`; filled controls use `*-fill` + `*-on-fill`. Counts use `--count-*` (text-safe). `*-text` on `--fill-3` FAILS AA in many combos → no tinted coloured badges; use filled, outlined or plain coloured text.
+- `--control-border` = boundary of unfilled controls (≥ 3:1, tested); `--control-knob` = switch thumb.
+- ThemeProvider API (`app/src/design/theme`): `useAppearance()` → `{ preferences, system, resolved, setPreferences, resetPreferences }`; `useOptionalAppearance()` (null outside). Props: `storage`, `source`, `platform`, `root` (null = no DOM writes). It also renders `MotionConfig reducedMotion` (resolved pref) and `Tooltip.Provider delay=500`.
+- Test helper: `design/testing.tsx` → `renderThemed(ui, { system, preferences, platform })`, `staticSystem()`.
+
+## Motion (P10.02)
+- `design/motion.ts`: `SPRINGS`, `spring.*` (Motion transitions), `crossfade`, `durationMs`, `useReducedMotion()`, `useSpring(name)`, `presence(kind, reduced)`, `springEasing()` (spring → CSS linear()).
+- CSS: tokens `--spring-{snappy,smooth,gentle}-{easing,duration}` (generated; test compares whitespace-insensitively since Prettier wraps them). `.reduce-motion` → linear 150 ms. Utilities: `spring-snappy|smooth|gentle`, `crossfade` (set --tw-ease/--tw-duration so they compose with `transition-*`), `press` (scale .97 + fill-2 ::after wash; needs no other position). Default `transition-*` timing = snappy.
+- Under reduce motion components must drop transforms themselves (`motion-reduce:transition-none` / `motion-reduce:scale-100`), keeping opacity.
+- Tailwind v4 `translate-x-*`/`scale-*` use the `translate`/`scale` properties; `transition-transform` covers them.
+
+## Primitives (P10.02) — props are a contract
+- `design/primitives/index.ts`: Button, IconButton, Tooltip, Kbd (+ `formatShortcut`, `parseShortcut`; grammar "Mod+Shift+K", "Mod++"), Badge, CountPill (+`formatCount`), Toggle, Checkbox, RadioGroup/Radio, SegmentedControl, Spinner, `cx`, `useControllableState`.
+- Class constants are exported (`BUTTON_VARIANTS`, `TOGGLE_TRACK`…) and snapshot-tested in `classes.test.tsx`; update snapshots with `vitest -u` only for intentional changes.
+- Optional props are typed `?: T | undefined` (exactOptionalPropertyTypes on).
+- Labels are always props (i18n is the caller's). IconButton requires `label`.
+- Base UI: Checkbox/Switch/Radio render `<span role=…>` + hidden input; enclosing `<label>` works. Button: `focusableWhenDisabled` for loading. Tooltip: `Trigger render={child}`; tooltips have no aria-describedby.
 
 ## Gotchas
-- Vitest stubs CSS imports (even `?raw`) to "". Read CSS from disk in a `// @vitest-environment node` test (jsdom gives a non-file import.meta.url).
+- Vitest stubs CSS imports (even `?raw`) to "". Read CSS from disk in a `// @vitest-environment node` test.
 - tsconfig `types` is restricted: node APIs in tests need `/// <reference types="node" />`.
-- Lightning CSS strips `/*! */` comments in the build, so licence notices must live in files, not CSS comments.
-- e2e `app-info.spec.ts` latency test is racy (load fires before the async render; expect backoff can skip the 400 ms window). Unscoped Tailwind scanning made it worse; `source("..")` fixed most of it. Reported to master.
-- Context value functions must be arrow properties (`setX: () => void`), not methods: lint `unbound-method` fires when consumers destructure.
-- Shell commands with heredocs + `cd` are rejected by the worktree guard: use Write for files, plain commands for the rest.
+- Lightning CSS strips `/*! */` comments in the build.
+- **Semantic tokens resolve on `:root`**: a nested `.theme-dark` wrapper does NOT re-map `--accent-text`, `--count-*` etc. (they're `var(--system-*)` computed at html). Real theming must be on `<html>`. Gallery panes → iframe per theme (or re-declare the mapping). `[data-accent]` on a nested element is fine (it re-declares `--accent` there).
+- Vitest fake timers + user-event + Base UI tooltip hung (and a timed-out test leaves fake timers on for later tests). Use real timers with short waits.
+- After `user.click(x)` focus is on x: `user.tab()` moves AWAY. Blur first (in `act`) to test Tab focus.
+- `pkill -f <pattern>` kills your own shell if the pattern is in the command line. Kill by PID.
+- Worktree guard sometimes rejects heredoc + cd combos: write scripts to the scratchpad and run them.
+- Context value functions must be arrow properties (lint `unbound-method`).
+
+## Screenshots
+- Harness approach used in P10.02: temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
 
 ## Ideas for later steps
-- P10.02 motion.ts: read `useAppearance().resolved.reduceMotion`; CSS fallback durations already in tokens (`--motion-*`).
-- P10.03 ColorPicker: `ACCENT_COLORS` + `[data-accent]` swatches; render each swatch with `data-accent={x}` and `bg-accent`.
-- P10.07 gallery: wrap stories in `<ThemeProvider root={null}>` per pane, or set classes on a wrapper (tokens use class selectors, so `.theme-dark` on a wrapper div works for nested content too).
-- P15.04: non-text 3:1 for indicator dots (yellow/orange on light surfaces fail 3:1; always paired with labels today). Consider a flag-* "-mark" variant if dots stand alone.
+- P10.03 ColorPicker: `ACCENT_COLORS` + render each swatch with `data-accent={x}` and `bg-accent`. Icons: lucide-react requested in the P10.02 report.
+- P10.04: use `presence("pop"|"rise", reduced)` + `useSpring`; Toast live region; Sheet gentle spring.
+- P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.
+- P10.08: action registry shortcuts use the `formatShortcut` grammar.
+- P15.04: indicator dots 3:1 (yellow/orange on light fail); off-switch ring looks heavy in light mode, so revisit for polish (P15.06).
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
