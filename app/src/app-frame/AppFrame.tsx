@@ -1,0 +1,388 @@
+/**
+ * The main window's frame (DESIGN_SYSTEM §4, §6): a collapsible, resizable sidebar (⌘⌃S,
+ * 180–320 px, remembered), a toolbar (back/forward, title, search, Add, Sync), the current
+ * screen, the ⌘K command palette and the toast viewport.
+ *
+ * Every entry point (native menu, keyboard, palette, toolbar, Windows ••• menu) is a `MenuAction`
+ * on the platform command bus; the frame registers the window-scope handlers (navigation, sidebar,
+ * palette, About). Title bar per platform (§6): under the macOS overlay title bar the sidebar
+ * starts below the traffic lights and the toolbar drags the window; Windows gets the in-window
+ * ••• menu; Linux uses its native decorations and menu bar.
+ */
+import {
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { useId, useState } from "react";
+import { IconButton } from "../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
+import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
+import { SplitView, type SplitViewStorage } from "../design/primitives/SplitView";
+import { ToastViewport, toast } from "../design/primitives/Toast";
+import { Toolbar, type ToolbarAction } from "../design/primitives/Toolbar";
+import { cx } from "../design/primitives/cx";
+import { useOptionalAppearance } from "../design/theme/ThemeProvider";
+import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
+import type { MenuAction } from "../ipc/bindings";
+import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
+import menuTable from "../platform/actions.json";
+import { CommandPalette } from "./CommandPalette";
+import {
+  type NavigationState,
+  type Route,
+  type ScreenId,
+  back,
+  canGoBack,
+  canGoForward,
+  currentRoute,
+  forward,
+  initialNavigation,
+  navigate,
+} from "./navigation";
+import type { PaletteItem, RecentsStorage } from "./palette-model";
+import { SCREEN_ICONS, Screen } from "./screens";
+import { STRINGS } from "./strings";
+import { useActionHandlers, useCommandBus } from "./useActionHandlers";
+import { WINDOWS_MENU, type MenuEntry } from "./windows-menu";
+
+/** Sidebar geometry (§4): 180–320 px. */
+export const SIDEBAR_MIN = 180;
+export const SIDEBAR_MAX = 320;
+export const SIDEBAR_DEFAULT = 220;
+export const SIDEBAR_COLLAPSED_KEY = "athena.frame.sidebarCollapsed";
+
+type SidebarScreen = Exclude<ScreenId, "about">;
+const SIDEBAR_SCREENS: readonly SidebarScreen[] = ["today", "decks", "browse", "stats"];
+
+/** Navigation shortcuts shown in the palette for the screens that have one. */
+const SCREEN_ACTIONS: Partial<Record<ScreenId, MenuAction>> = {
+  today: "goToday",
+  decks: "goDecks",
+};
+
+/** Search synonyms for the screens (never shown). */
+const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
+  today: ["home", "study", "due"],
+  stats: ["statistics", "charts", "graphs"],
+};
+
+/** Actions the palette leaves out: itself, Find (opens it) and screens it lists as Go To. */
+const PALETTE_HIDDEN = new Set<MenuAction>(["commandPalette", "find", "goToday", "goDecks"]);
+
+export type FrameStorage = SplitViewStorage & RecentsStorage;
+
+export interface AppFrameProps {
+  /** Platform override (default: the ThemeProvider's, else detected). */
+  platform?: Platform | undefined;
+  /** Running inside Tauri (default: detected). Decides the macOS overlay title bar. */
+  tauri?: boolean | undefined;
+  /** Persistence for the sidebar and palette recents (default localStorage). */
+  storage?: FrameStorage | null | undefined;
+  initialRoute?: Route | undefined;
+}
+
+function readCollapsed(storage: FrameStorage | null): boolean {
+  try {
+    return storage?.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function defaultStorage(): FrameStorage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function AppFrame({ platform, tauri, storage, initialRoute }: AppFrameProps) {
+  const bus = useCommandBus();
+  const appearance = useOptionalAppearance();
+  const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
+  const overlayTitleBar = (tauri ?? isTauriRuntime()) && os === "mac";
+  const titleId = useId();
+
+  const [store] = useState(() => (storage === undefined ? defaultStorage() : storage));
+  const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const route = currentRoute(nav);
+
+  const go = (screen: ScreenId) => {
+    setNav((state) => navigate(state, { screen }));
+  };
+  const changeCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    try {
+      store?.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+    } catch {
+      // Not remembered; the sidebar still toggles.
+    }
+  };
+  const shortcutOf = (action: MenuAction) => {
+    const shortcut = actionShortcut(action, os);
+    return shortcut ? shortcutToString(shortcut, os) : undefined;
+  };
+  /** Runs an action from a frame control; says so when nothing handles it yet. */
+  const run = (action: MenuAction) => {
+    if (!bus.dispatch(action, "program")) {
+      toast.show({
+        id: `unavailable-${action}`,
+        title: STRINGS.toast.unavailable(actionTitle(action)),
+      });
+    }
+  };
+
+  useActionHandlers({
+    goBack: () => {
+      setNav(back);
+    },
+    goForward: () => {
+      setNav(forward);
+    },
+    goToday: () => {
+      go("today");
+    },
+    goDecks: () => {
+      go("decks");
+    },
+    about: () => {
+      go("about");
+    },
+    toggleSidebar: () => {
+      changeCollapsed(!collapsed);
+    },
+    commandPalette: () => {
+      setPaletteOpen((open) => !open);
+    },
+    // Window-wide search opens the palette; screens with their own search (Browse) override it.
+    find: () => {
+      setPaletteOpen(true);
+    },
+  });
+
+  const getPaletteItems = (): PaletteItem[] => [
+    ...SIDEBAR_SCREENS.map((screen): PaletteItem => {
+      const action = SCREEN_ACTIONS[screen];
+      return {
+        id: `go:${screen}`,
+        title: STRINGS.screens[screen],
+        group: "navigation",
+        shortcut: action ? shortcutOf(action) : undefined,
+        keywords: SCREEN_KEYWORDS[screen],
+        run: () => {
+          go(screen);
+        },
+      };
+    }),
+    ...MENU_ACTIONS.filter((action) => !PALETTE_HIDDEN.has(action) && bus.handles(action)).map(
+      (action): PaletteItem => ({
+        id: `action:${action}`,
+        title: actionTitle(action),
+        group: "actions",
+        shortcut: shortcutOf(action),
+        run: () => {
+          bus.dispatch(action, "palette");
+        },
+      }),
+    ),
+  ];
+
+  const nodes: TreeNode[] = SIDEBAR_SCREENS.map((screen) => ({
+    id: screen,
+    label: STRINGS.screens[screen],
+    icon: SCREEN_ICONS[screen],
+  }));
+
+  const toolbarActions: ToolbarAction[] = [
+    {
+      id: "find",
+      label: STRINGS.toolbar.search,
+      icon: <Search />,
+      shortcut: shortcutOf("find"),
+      onSelect: () => {
+        run("find");
+      },
+    },
+    {
+      id: "add",
+      label: STRINGS.toolbar.add,
+      icon: <Plus />,
+      shortcut: shortcutOf("openAdd"),
+      onSelect: () => {
+        run("openAdd");
+      },
+    },
+    {
+      id: "sync",
+      label: STRINGS.toolbar.sync,
+      icon: <RefreshCw />,
+      shortcut: shortcutOf("sync"),
+      onSelect: () => {
+        run("sync");
+      },
+    },
+  ];
+
+  const leading = (
+    <div className={cx("flex min-w-0 items-center gap-1", overlayTitleBar && collapsed && "ps-16")}>
+      {os === "win" && <WindowsMenu os={os} onRun={run} />}
+      <IconButton
+        label={STRINGS.toolbar.toggleSidebar}
+        shortcut={shortcutOf("toggleSidebar")}
+        pressed={!collapsed}
+        onClick={() => {
+          run("toggleSidebar");
+        }}
+      >
+        <PanelLeft />
+      </IconButton>
+      <IconButton
+        label={STRINGS.toolbar.back}
+        shortcut={shortcutOf("goBack")}
+        disabled={!canGoBack(nav)}
+        onClick={() => {
+          run("goBack");
+        }}
+      >
+        <ChevronLeft className="rtl:-scale-x-100" />
+      </IconButton>
+      <IconButton
+        label={STRINGS.toolbar.forward}
+        shortcut={shortcutOf("goForward")}
+        disabled={!canGoForward(nav)}
+        onClick={() => {
+          run("goForward");
+        }}
+      >
+        <ChevronRight className="rtl:-scale-x-100" />
+      </IconButton>
+      <h1 id={titleId} className="ms-1 min-w-0 truncate text-headline text-label">
+        {STRINGS.screens[route.screen]}
+      </h1>
+    </div>
+  );
+
+  const sidebar = (
+    <div className="flex h-full min-h-0 flex-col bg-sidebar">
+      {overlayTitleBar && <div data-tauri-drag-region="" className="h-12 shrink-0" />}
+      <Sidebar
+        label={STRINGS.sidebar.label}
+        nodes={nodes}
+        selectedId={route.screen === "about" ? null : route.screen}
+        onSelect={(id) => {
+          go(id as SidebarScreen);
+        }}
+        className="min-h-0 flex-1"
+      />
+    </div>
+  );
+
+  const main = (
+    <div className="flex h-full min-w-0 flex-col bg-content">
+      <Toolbar
+        label={STRINGS.toolbar.label}
+        overflowLabel={STRINGS.toolbar.overflow}
+        leading={leading}
+        actions={toolbarActions}
+        dragRegion={overlayTitleBar}
+      />
+      <main aria-labelledby={titleId} className="min-h-0 flex-1 overflow-auto">
+        <Screen key={`${route.screen}:${route.param ?? ""}`} screen={route.screen} />
+      </main>
+    </div>
+  );
+
+  return (
+    <div data-app-frame="" className="h-dvh w-full overflow-hidden bg-window text-label">
+      <SplitView
+        separatorLabel={STRINGS.sidebar.resize}
+        fixed="start"
+        defaultSize={SIDEBAR_DEFAULT}
+        minSize={SIDEBAR_MIN}
+        maxSize={SIDEBAR_MAX}
+        collapsible
+        collapsed={collapsed}
+        onCollapsedChange={changeCollapsed}
+        persistKey="main.sidebar"
+        storage={store ?? undefined}
+        start={sidebar}
+        end={main}
+        className="h-full"
+      />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        getItems={getPaletteItems}
+        recentsStorage={store}
+      />
+      <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
+    </div>
+  );
+}
+
+const MENU_TITLES: Readonly<Record<string, string>> = menuTable.menus;
+
+function MenuEntries({
+  entries,
+  os,
+  onRun,
+}: {
+  entries: readonly MenuEntry[];
+  os: Platform;
+  onRun: (action: MenuAction) => void;
+}) {
+  return (
+    <>
+      {entries.map((entry, index) => {
+        if (entry === "-") return <MenuSeparator key={`sep-${String(index)}`} />;
+        if (typeof entry === "object") {
+          return (
+            <Submenu key={entry.submenu} label={MENU_TITLES[entry.submenu] ?? entry.submenu}>
+              <MenuEntries entries={entry.items} os={os} onRun={onRun} />
+            </Submenu>
+          );
+        }
+        const shortcut = actionShortcut(entry, os);
+        return (
+          <MenuItem
+            key={entry}
+            shortcut={shortcut ? shortcutToString(shortcut, os) : undefined}
+            onSelect={() => {
+              onRun(entry);
+            }}
+          >
+            {actionTitle(entry)}
+          </MenuItem>
+        );
+      })}
+    </>
+  );
+}
+
+/** Windows' in-window menu bar replacement (§6). */
+function WindowsMenu({ os, onRun }: { os: Platform; onRun: (action: MenuAction) => void }) {
+  return (
+    <Menu
+      label={STRINGS.toolbar.menu}
+      trigger={
+        <IconButton label={STRINGS.toolbar.menu}>
+          <Ellipsis />
+        </IconButton>
+      }
+    >
+      {WINDOWS_MENU.map((section) => (
+        <Submenu key={section.menu} label={MENU_TITLES[section.menu] ?? section.menu}>
+          <MenuEntries entries={section.items} os={os} onRun={onRun} />
+        </Submenu>
+      ))}
+    </Menu>
+  );
+}

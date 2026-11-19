@@ -41,6 +41,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Drag listeners: start on row pointerdown → set state → effect adds window listeners; keep latest props in refs updated by an effect (lint forbids ref reads in render).
 - Perf harness: production build via a temp `vite.config` with `rollupOptions.input` = preview.html, served by `python3 -m http.server`; CDP `Performance.getMetrics` gives script/layout/style ms.
 
+## App frame (P10.08)
+- `app/src/app-frame/`: AppFrame (SplitView + Sidebar + Toolbar + `<main aria-labelledby=h1>` + CommandPalette + ToastViewport), navigation.ts (pure stack), fuzzy.ts, palette-model.ts (rankPalette, recents `athena.palette.recents`), CommandPalette (Base UI Dialog + combobox; pointer events delegated on the listbox), useActionHandlers.ts (`CommandBusContext`, `useActionHandlers(map)` = scoped handlers), windows-menu.ts (TS mirror of Rust non-mac menu; completeness test), screens.tsx (placeholders + AboutView), strings.ts (all frame labels; i18n replaces it in P15.05).
+- The bus IS the action registry (MenuAction ids, actions.json titles/shortcuts, `bus.handles` = enabled). Palette lists handled actions only; frame controls toast when unhandled.
+- One shortcut formatter: `shortcutText()` in design/primitives/shortcut.ts; platform's `formatShortcut(Shortcut)` → `shortcutToString` → `shortcutText`.
+- Tests: wrap in `<CommandBusContext value={createCommandBus()}>` + `installKeyboardShortcuts(bus, window, {platform:"linux", nativeMenu:false})`; user-event needs `[[` for a literal `[`.
+- e2e reaches About via the palette (`ControlOrMeta+K`, fill "about", Enter). Run: `PW_PORT=<free> pnpm exec playwright test`.
+- G8 brand gate is a substring match: avoid words containing "anki" ("ranking").
+
 ## Gotchas
 - jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
 - Motion exit animations never unmount in jsdom under fake timers → mark leaving items `inert`/`aria-hidden` (useIsPresent) and assert with role queries.
@@ -63,10 +71,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Ideas for later steps
 - P10.03 ColorPicker: `ACCENT_COLORS` + render each swatch with `data-accent={x}` and `bg-accent`. Icons: lucide-react requested in the P10.02 report.
 - P10.07: gallery entries for every P10.04 and P10.05 state (see reports' Follow-ups); Playwright 200k-table scroll benchmark + real-browser DnD test.
-- P10.08 frame: SplitView fixed=start min 180 max 320 collapsible persistKey="main.sidebar"; ⌘⌃S toggles `collapsed`.
 - Sidebar follow-ups: DnD auto-scroll + hover auto-expand; windowing for huge tag trees.
-- P10.08: mount ToastViewport in the frame; action-registry `MenuItem`; focus-notifications shortcut; unify shortcut formatters.
 - P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.
-- P10.08: action registry shortcuts use the `formatShortcut` grammar.
 - P15.04: indicator dots 3:1 (yellow/orange on light fail); off-switch ring looks heavy in light mode, so revisit for polish (P15.06).
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
+- P10.07: gallery entry for the frame + palette. P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
+- Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.

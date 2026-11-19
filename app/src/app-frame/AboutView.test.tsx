@@ -1,13 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import App from "./App";
-import { mockCommands } from "./ipc/bindings";
+import { mockCommands } from "../ipc/bindings";
+import { AboutView } from "./screens";
 
 afterEach(() => {
   clearMocks();
 });
 
-describe("App", () => {
+// The former start page (P00.06), now the frame's About view (P10.08).
+describe("AboutView", () => {
   it("shows the app info returned by the core", async () => {
     mockCommands({
       appInfo: () => ({
@@ -17,8 +18,8 @@ describe("App", () => {
         platform: "linux",
       }),
     });
-    render(<App />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Athena");
+    render(<AboutView />);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Athena");
     expect(await screen.findByText("linux")).toBeInTheDocument();
   });
 
@@ -28,7 +29,7 @@ describe("App", () => {
         throw new Error("boom");
       },
     });
-    render(<App />);
+    render(<AboutView />);
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
   });
 });

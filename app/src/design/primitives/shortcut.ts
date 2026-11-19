@@ -107,3 +107,16 @@ export function formatShortcut(
     .sort((a, b) => a.rank - b.rank || a.position - b.position)
     .map(({ key }) => names[key] ?? table[key] ?? (key.length === 1 ? key.toUpperCase() : key));
 }
+
+/**
+ * A shortcut as one string for menus, tooltips and the palette: glyphs run together on macOS
+ * ("⇧⌘K"), names are joined with "+" elsewhere ("Ctrl+Shift+K"). This is the app's one
+ * formatter: `platform/shortcuts` renders its parsed shortcuts through it (P10.08).
+ */
+export function shortcutText(
+  shortcut: string,
+  platform: Platform,
+  names: Readonly<Record<string, string>> = {},
+): string {
+  return formatShortcut(shortcut, platform, names).join(platform === "mac" ? "" : "+");
+}

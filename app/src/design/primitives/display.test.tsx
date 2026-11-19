@@ -3,7 +3,7 @@
  */
 import { render, screen } from "@testing-library/react";
 import { renderThemed } from "../testing";
-import { Badge, CountPill, formatCount, formatShortcut, Kbd, parseShortcut } from ".";
+import { Badge, CountPill, formatCount, formatShortcut, Kbd, parseShortcut, shortcutText } from ".";
 
 describe("formatShortcut (§6 Mod abstraction)", () => {
   it("renders Mod as ⌘ on macOS, in Apple's ⌃⌥⇧⌘ order", () => {
@@ -27,6 +27,12 @@ describe("formatShortcut (§6 Mod abstraction)", () => {
       "Umschalt",
       "K",
     ]);
+  });
+
+  it("joins into one string: glyphs run together on macOS, names with + elsewhere", () => {
+    expect(shortcutText("Mod+Shift+K", "mac")).toBe("⇧⌘K");
+    expect(shortcutText("Mod+Shift+K", "linux")).toBe("Ctrl+Shift+K");
+    expect(shortcutText("Mod+Backspace", "win")).toBe("Ctrl+Backspace");
   });
 });
 
