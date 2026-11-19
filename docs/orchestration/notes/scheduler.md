@@ -35,6 +35,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
 - With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
 
+## Transitions (P03.06) — what exists
+- `states/{learning,new,relearning,filtered}.rs`: `next_states` + `interval_kind` on every state; `CardState::next_states/interval_kind` dispatch lives in `filtered.rs` (private `CardState::normal()` strips the rescheduling wrapper).
+- Shared private wrappers in `states/mod.rs`: `learn_card_state`, `review_card_state`, `relearn_card_state` (children use them via `super::`).
+- `Collection::get_scheduling_states` / `answer_button_intervals_secs` are live (contract). Tests: `states/tests.rs` (walk, filtered, collection with `col.add_card`).
+- Relearning Again re-applies `failing_review_interval` (current-Anki recollection, NOT verified upstream; fetch was blocked in P03.06). If parity fixtures disagree, change `RelearnState::answer_again` + `relearning_steps_and_graduation`.
+- f32 ease in tests: write derived eases as expressions (`2.5 - 0.2 - 0.15`), since a literal `2.15` is a different f32.
+- P03.07 needs: `revlog_kind` for New/Learn/Relearn/Filtered states (not written yet), `as_revlog_interval` (allow still on).
+- Fetching upstream: shell commands mentioning the raw-content host got blocked (worktree guard / classifier). Ask master for sources if needed.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
@@ -42,8 +51,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Wired Collection methods return NotImplemented until P01.02 (`creation_stamp`) and P01.03 (`get_config`, `rollover_hour`) merge.
 
 ## Ideas for later steps
-- P03.06: dispatch `NormalState::next_states` → `ReviewState::next_states` (remove its dead_code allow); relearning Good → `review.scheduled_days`, Easy → +1 day.
-- P03.06: `get_scheduling_states` = `get_card` → `card_scheduling_inputs` → `state_context` → `current_state` → `next_states`; remove the dead_code allows on context/card_state then.
 - Integration test for `timing_today` on a real in-memory collection once P01.02/P01.03 land (set crt, creationOffset, rollover; FixedClock with offset).
 - Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).
 - G8 (JS licences) failed env-wide at P03.01 time ("Unknown" licences from pnpm). Not ours; report it, don't fix.
