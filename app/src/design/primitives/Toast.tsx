@@ -1,0 +1,208 @@
+/**
+ * Toasts (DESIGN_SYSTEM §3, §7): bottom-centre, auto-dismiss after 4 s, paused while hovered or
+ * focused, with an optional action (Undo). Render one viewport per window, near the root:
+ *
+ *   <ToastViewport label={t("toasts.region")} closeLabel={t("toasts.dismiss")} />
+ *
+ * and show toasts from anywhere with the imperative API in ./toast-store (`toast.show(…)`).
+ *
+ * Accessibility: the viewport is a labelled landmark; each new toast's text is announced through
+ * live regions that are always mounted (polite; assertive for `error`). Escape on a focused toast
+ * dismisses it. Toasts never take focus. Motion: a smooth spring rise, a crossfade under Reduce
+ * Motion.
+ */
+import { CircleAlert, CircleCheck, X } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { presence, useReducedMotion, useSpring } from "../motion";
+import { Button } from "./Button";
+import { cx } from "./cx";
+import { IconButton } from "./IconButton";
+import {
+  type ToastKind,
+  type Toaster,
+  type ToastRecord,
+  toast as defaultToaster,
+} from "./toast-store";
+
+export * from "./toast-store";
+
+export interface ToastViewportProps {
+  /** Landmark name ("Notifications"), already translated. */
+  label: string;
+  /** Accessible name of each toast's close button ("Dismiss"). */
+  closeLabel: string;
+  /** Default: the app's `toast`. */
+  toaster?: Toaster | undefined;
+}
+
+export const TOAST_VIEWPORT =
+  "pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center p-4";
+export const TOAST_LIST = "pointer-events-auto flex max-w-full flex-col items-center gap-2";
+export const TOAST =
+  "material flex w-max max-w-md min-w-72 items-center gap-3 rounded-lg bg-material-popover py-2 ps-4 pe-2 text-body text-label shadow-popover";
+
+export const TOAST_ICON: Readonly<Record<ToastKind, string>> = {
+  info: "",
+  success: "text-success-text",
+  error: "text-danger-text",
+};
+
+export function ToastViewport({ label, closeLabel, toaster = defaultToaster }: ToastViewportProps) {
+  const toasts = useSyncExternalStore(toaster.subscribe, toaster.getVisible, toaster.getVisible);
+  const reduced = useReducedMotion();
+
+  // Pause while the pointer is over the toasts or focus is inside them.
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const shouldPause = toasts.length > 0 && (hovered || focused);
+  const listRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    const enter = () => {
+      setHovered(true);
+    };
+    const leave = () => {
+      setHovered(false);
+    };
+    const focusIn = () => {
+      setFocused(true);
+    };
+    const focusOut = (event: FocusEvent) => {
+      if (!list.contains(event.relatedTarget as Node | null)) setFocused(false);
+    };
+    list.addEventListener("pointerenter", enter);
+    list.addEventListener("pointerleave", leave);
+    list.addEventListener("focusin", focusIn);
+    list.addEventListener("focusout", focusOut);
+    return () => {
+      list.removeEventListener("pointerenter", enter);
+      list.removeEventListener("pointerleave", leave);
+      list.removeEventListener("focusin", focusIn);
+      list.removeEventListener("focusout", focusOut);
+    };
+  }, []);
+  useEffect(() => {
+    if (shouldPause) toaster.pause();
+    else toaster.resume();
+  }, [shouldPause, toaster]);
+
+  // Announce each toast once per version, through always-mounted live regions.
+  const [polite, setPolite] = useState("");
+  const [assertive, setAssertive] = useState("");
+  useEffect(() => {
+    const announced = new Map<string, number>();
+    const announce = () => {
+      const visible = toaster.getVisible();
+      if (visible.length === 0) {
+        // Clear, so that the same message shown again is announced again.
+        setPolite("");
+        setAssertive("");
+      }
+      for (const record of visible) {
+        if (announced.get(record.id) === record.version) continue;
+        announced.set(record.id, record.version);
+        const text = record.description ? `${record.title}. ${record.description}` : record.title;
+        if (record.kind === "error") setAssertive(text);
+        else setPolite(text);
+      }
+      const live = new Set(visible.map((record) => record.id));
+      for (const id of announced.keys()) if (!live.has(id)) announced.delete(id);
+    };
+    const unsubscribe = toaster.subscribe(announce);
+    // Toasts shown before the viewport mounted.
+    queueMicrotask(announce);
+    return unsubscribe;
+  }, [toaster]);
+
+  return (
+    <section aria-label={label} className={TOAST_VIEWPORT}>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {polite}
+      </div>
+      <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
+        {assertive}
+      </div>
+      <ol ref={listRef} className={TOAST_LIST}>
+        <AnimatePresence initial={false}>
+          {toasts.map((record) => (
+            <ToastItem
+              key={record.id}
+              record={record}
+              toaster={toaster}
+              closeLabel={closeLabel}
+              reduced={reduced}
+            />
+          ))}
+        </AnimatePresence>
+      </ol>
+    </section>
+  );
+}
+
+interface ToastItemProps {
+  record: ToastRecord;
+  toaster: Toaster;
+  closeLabel: string;
+  reduced: boolean;
+}
+
+function ToastItem({ record, toaster, closeLabel, reduced }: ToastItemProps) {
+  // While leaving, the toast is out of the accessibility tree and inert.
+  const present = useIsPresent();
+  const transition = useSpring("smooth");
+  const variants = presence("rise", reduced);
+  return (
+    <motion.li
+      layout={!reduced}
+      aria-hidden={present ? undefined : true}
+      inert={!present}
+      initial={variants.initial}
+      animate={variants.animate}
+      exit={variants.exit}
+      transition={transition}
+      className={TOAST}
+      data-kind={record.kind}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          toaster.dismiss(record.id, "close");
+        }
+      }}
+    >
+      {record.kind === "success" && (
+        <CircleCheck aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.success)} />
+      )}
+      {record.kind === "error" && (
+        <CircleAlert aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.error)} />
+      )}
+      <div className="min-w-0 flex-1 py-1">
+        <p className="text-body text-label">{record.title}</p>
+        {record.description && <p className="text-footnote text-label-2">{record.description}</p>}
+      </div>
+      {record.action && (
+        <Button
+          variant="plain"
+          size="sm"
+          onClick={() => {
+            record.action?.onAction();
+            toaster.dismiss(record.id, "action");
+          }}
+        >
+          {record.action.label}
+        </Button>
+      )}
+      <IconButton
+        label={closeLabel}
+        size="sm"
+        tooltip={false}
+        onClick={() => {
+          toaster.dismiss(record.id, "close");
+        }}
+      >
+        <X aria-hidden="true" />
+      </IconButton>
+    </motion.li>
+  );
+}
