@@ -24,7 +24,7 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | decided |
 | Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | decided |
 | Q20 | Deck-name/tree departures from Anki: empty `::` parts dropped (Anki: "blank"); unknown reparent target → NotFound (Anki: top level); A→AB drop allowed (Anki prefix bug); curDeck reset to 1 on removal. | Accepted (contract + safer behaviour). Import (P08.03) must normalise Anki names the same way. | P01.04 | review |
-| Q21 | `{{#cN}}` with no cN field on cloze notes: false (current) vs Anki's behaviour (unverified). | Verify against rslib in P02.04. | P02.03 | review |
+| Q21 | `{{#cN}}` with no cN field. | Resolved from Anki notetype/render.rs: a pseudo-field `c<ord>`="1" exists for the card's ordinal (real field wins) → `{{#c1}}` true on card 1 only. | P02.04 | resolved |
 | Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | review |
 | Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | review |
 | Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | review |

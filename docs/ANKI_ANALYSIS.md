@@ -554,6 +554,8 @@ Errors (unclosed conditional, missing field) render an inline error message with
 
 **Renderer details (P02.03).** A field counts as empty when it contains only whitespace and bare `<br>`/`<div>` tags (`&nbsp;` and `<b></b>` are *not* empty). The first unknown filter stops the filter chain and leaves the text unchanged. `{{FrontSide}}` ignores filters. Type-in placeholders are written `[[type:cloze:nc:ci:Field]]` (fixed modifier order). Open: whether `{{#cN}}` without a `cN` field is true on cloze notes (verify in P02.04).
 
+Pseudo-field: rendering adds `c<ord>` = "1" for the card being rendered (all note types; a real field of that name wins), so `{{#c1}}` is true only on card 1 (P02.04, Anki notetype/render.rs).
+
 **Parser details (verified against rslib/src/template.rs, P02.02).** An unclosed `{{` or `<!--` is literal text. `{{#}}` is a field named `#`. Whitespace around `:` inside a handle is not trimmed (`{{ text : F }}` has key `" F"`). An empty key (`{{}}`, `{{  }}`) **parses**; the "empty field name" error is raised only when rendering. An empty key *with* a filter (`{{tts en_US:}}`) runs the filter on empty text. Filters apply right-to-left. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
 
 ---
