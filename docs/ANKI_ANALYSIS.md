@@ -521,6 +521,8 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 ### 11.3 Note type config
 `kind (normal|cloze), sort_field_idx, css, latex_pre, latex_post, latex_svg, reqs` (legacy card requirements), `original_stock_kind, original_id`.
 
+**Saving a note type (P01.06, from Anki `prepare_for_update`).** Names trimmed + NFC; field names cleaned like Anki `fix_name`; duplicate field/template names get `+` (unicase); ≥1 field and ≥1 template; cloze keeps only its first template; sort field follows its field on reorder; ords renumbered 0..n; only changed templates get new mtime/usn.
+
 ### 11.4 Stock note types to ship
 Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.
 
