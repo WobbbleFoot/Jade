@@ -4,6 +4,7 @@
  * the literal Control key (⌃, mac only). Keys are `A`–`Z`, `0`–`9`, punctuation, `F1`–`F12` or a
  * named key (`Space`, `Enter`, `Backspace`…).
  */
+import { shortcutText } from "../design/primitives/shortcut";
 import type { Platform } from "../design/theme";
 
 export interface Shortcut {
@@ -60,48 +61,26 @@ export function hasCommandModifier(shortcut: Shortcut): boolean {
   return shortcut.primary || shortcut.ctrl || shortcut.alt;
 }
 
-const MAC_KEY_GLYPHS: Readonly<Record<string, string>> = {
-  Space: "Space",
-  Enter: "↩",
-  Backspace: "⌫",
-  Delete: "⌦",
-  Escape: "⎋",
-  Tab: "⇥",
-  ArrowUp: "↑",
-  ArrowDown: "↓",
-  ArrowLeft: "←",
-  ArrowRight: "→",
-  Home: "↖",
-  End: "↘",
-  PageUp: "⇞",
-  PageDown: "⇟",
-};
-
-const OTHER_KEY_NAMES: Readonly<Record<string, string>> = {
-  Escape: "Esc",
-  Delete: "Del",
-  ArrowUp: "Up",
-  ArrowDown: "Down",
-  ArrowLeft: "Left",
-  ArrowRight: "Right",
-  PageUp: "PgUp",
-  PageDown: "PgDn",
-};
+/**
+ * The table text of a parsed shortcut ("Ctrl+Alt+Shift+Mod+K"). Off macOS `Mod` and `Ctrl` are
+ * the same key, so they merge into one `Mod`.
+ */
+export function shortcutToString(shortcut: Shortcut, platform: Platform): string {
+  const mods: string[] = [];
+  if (shortcut.ctrl && (platform === "mac" || !shortcut.primary)) mods.push("Ctrl");
+  if (shortcut.alt) mods.push("Alt");
+  if (shortcut.shift) mods.push("Shift");
+  if (shortcut.primary) mods.push("Mod");
+  return [...mods, shortcut.key].join("+");
+}
 
 /**
  * Renders a shortcut for menus, tooltips and `<Kbd>`: glyphs in Apple order on macOS
- * (`⌃⌥⇧⌘K`), `Ctrl+Alt+Shift+K` elsewhere.
+ * (`⌃⌥⇧⌘K`), `Ctrl+Alt+Shift+K` elsewhere. Delegates to the design system's `shortcutText`, the
+ * app's one formatter (P10.08).
  */
 export function formatShortcut(shortcut: Shortcut, platform: Platform): string {
-  if (platform === "mac") {
-    const mods = `${shortcut.ctrl ? "⌃" : ""}${shortcut.alt ? "⌥" : ""}${shortcut.shift ? "⇧" : ""}${shortcut.primary ? "⌘" : ""}`;
-    return mods + (MAC_KEY_GLYPHS[shortcut.key] ?? shortcut.key);
-  }
-  const mods: string[] = [];
-  if (shortcut.primary || shortcut.ctrl) mods.push("Ctrl");
-  if (shortcut.alt) mods.push("Alt");
-  if (shortcut.shift) mods.push("Shift");
-  return [...mods, OTHER_KEY_NAMES[shortcut.key] ?? shortcut.key].join("+");
+  return shortcutText(shortcutToString(shortcut, platform), platform);
 }
 
 /** The subset of `KeyboardEvent` the matcher reads (easy to fake in tests). */

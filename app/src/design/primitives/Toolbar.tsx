@@ -53,6 +53,8 @@ export interface ToolbarProps {
   trailing?: ReactNode | undefined;
   /** Show labels next to icons. Default false (icon-only with tooltips). */
   showLabels?: boolean | undefined;
+  /** Drags the window (Tauri `data-tauri-drag-region`), for toolbars under a macOS overlay title bar. */
+  dragRegion?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -108,6 +110,7 @@ export function Toolbar({
   title,
   trailing,
   showLabels = false,
+  dragRegion = false,
   className,
 }: ToolbarProps) {
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -144,7 +147,11 @@ export function Toolbar({
   const hidden = actions.slice(visibleCount);
 
   return (
-    <BaseToolbar.Root aria-label={label} className={cx(TOOLBAR, className)}>
+    <BaseToolbar.Root
+      aria-label={label}
+      data-tauri-drag-region={dragRegion ? "" : undefined}
+      className={cx(TOOLBAR, className)}
+    >
       {leading}
       {title !== undefined && <span className={TOOLBAR_TITLE}>{title}</span>}
       <div ref={zoneRef} className={TOOLBAR_ACTIONS}>
