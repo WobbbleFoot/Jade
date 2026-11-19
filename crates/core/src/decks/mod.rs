@@ -281,13 +281,13 @@ impl Collection {
                 "a deck can't switch between normal and filtered",
             ));
         }
-        if let DeckKind::Normal(normal) = &deck.kind {
-            if !self.storage.deck_config_exists(normal.config_id)? {
-                return Err(AppError::not_found(format!(
-                    "options preset {} not found",
-                    normal.config_id
-                )));
-            }
+        if let DeckKind::Normal(normal) = &deck.kind
+            && !self.storage.deck_config_exists(normal.config_id)?
+        {
+            return Err(AppError::not_found(format!(
+                "options preset {} not found",
+                normal.config_id
+            )));
         }
         self.op_stand_in(Op::UpdateDeck, |col| {
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;

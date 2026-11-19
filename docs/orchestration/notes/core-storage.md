@@ -24,10 +24,18 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Invalid JSON or wrong type → `None` → default. Rollover: `u8` then `min(23)`; non-u8 → 4 (Anki `get_rollover`).
   Op writers use `put_config_json_if_changed` (unchanged value = no write, no usn bump); `set_preferences` diffs against
   effective `get_preferences()` (minutes are lossy views of seconds). `affects_study_queues(key)` lists scheduling keys.
-- **P01.10 HOOK:** `Collection::config_op` (private, config/mod.rs) = interim transact: begin_trx → f → set_modified if
-  changes non-empty (+`mtime`) → commit / rollback. Replace its body with `self.transact(Op::UpdateConfig, f)` (f then
-  returns `()`; changes come from undo records — keep study_queues logic via key list) and delete it. No undo entry yet.
-- Tauri `commands/config.rs` bodies still stubbed: wait for P09.02's collection-access helper.
+- **P01.10 HOOK (single choke point):** `pub(crate) Collection::op_stand_in(op, f -> Result<(T, OpChanges)>)` in
+  collection/mod.rs = interim transact: begin_trx → f → set_modified if changes non-empty (+`mtime`) → commit /
+  rollback. Config's private `config_op` and every deck op call it. P01.10: replace its body with `transact`, keep the
+  explicit study_queues flags (config key list; deck collapse = no study_queues), then delete it. No undo entry yet.
+- Tauri `commands/{config,decks}.rs` bodies still stubbed: wait for P09.02's collection-access helper.
+- Decks (P01.04): `decks/{name,update,tree}.rs` + `tests.rs`; contract bodies in mod.rs delegate to `*_inner` helpers
+  (write directly — call inside an op). `storage/deck.rs` works on `(NativeDeckName, Deck)` pairs; `put_deck(name, deck)`
+  takes the native name explicitly (human `::` round trips are lossy for components with `:` at the edges).
+  Children = Anki range query `name > p\x1f AND name < p\x20` (unicase column collation). Default deck re-created on
+  open (`ensure_default_deck`). `storage/deck_cards.rs` = interim raw card/note helpers (P01.07 absorbs);
+  `storage/graves.rs::add_grave` (P01.09 reuses). `put_config_json_if_changed` is now pub(crate).
+- `update_deck_studied_counts` updates only the given deck (contract); Anki also updates ancestors → CCR raised in P01.04.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -42,7 +50,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
-- P01.04: `SetCurrentDeck` should write `curDeck` via `set_config` inside transact (op SetCurrentDeck, studyQueues).
+- P01.05: deleting a preset must re-point decks' `NormalDeck.config_id` via `update_deck_inner`-style writes;
+  `update_deck` already rejects a `config_id` with no preset row.
+- P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
+- P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
+- Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
 - P01.07: `next_new_card_position` must be called inside transact (it writes directly).
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
