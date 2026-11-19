@@ -18,12 +18,16 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - New `pub` items fail gate G5 without a CCR — keep helpers pub(crate)/private.
 
 - Parser quirks are Anki's on purpose: unclosed `{{`/`<!--` = text; `{{#}}` = field `#`; parts around `:` not trimmed (`{{ text : F }}` key is " F"). Empty keys always parse (`{{}}`, `{{ }}`, `{{tts en_US:}}`), as in Anki; the parser never returns EmptyKey (master, P02.02 rev 1).
-- P02.03 must raise EmptyKey/emptyFieldName at render time.
 - Tokenizer has "exhausted" shortcuts (end tag absent -> stop rescanning); `parser::tests::shortcuts_match_plain_rescanning` proves equivalence; keep it if you touch the tokenizer.
-- `#[allow(dead_code)]` on `ParsedNode`/`nodes()` until P02.03 reads them — remove then.
+- Renderer (P02.03): `template/render.rs` (walk + special fields + inline errors), `template/filters.rs` (built-ins), goldens in `template/render_tests.rs`. Any template error replaces the whole side with `<div class="template-error" data-code=…>`; only internal errors (cloze stub) are `Err`. `TemplateError::NoSuchField{found, field}` (code `noSuchField`) covers unknown replacement and conditional keys; EmptyKey raised for `{{}}` only.
+- Conditional emptiness = Anki `field_is_empty` regex (whitespace + bare br/div only; `&nbsp;` and `<b></b>` are NON-empty). `render::field_is_empty` is pub(crate) but inside a private mod: re-export from `template` when cardgen (P02.05) needs it.
+- First unknown filter stops filter processing (Anki); filters before `type` are ignored except modifiers; placeholder `[[type:cloze:nc:ci:F]]` (fixed order) — P02.09 must parse exactly that.
+- Hint ids: FNV-1a(field, text, side, per-render counter), stable and unique per render.
+- `text::regex()` is pub(crate) now (constant patterns only).
+- Worktree guard rejects compound bash commands with git; run git commands alone. `git reset --hard` is denied; drop a stale commit with rebase + skip.
 
 ## Ideas for later steps
-- P02.03: renderer walks `ParsedTemplate::nodes()`; Comment renders as `<!--{text}-->`; empty key + filters renders filters on "" (Anki); unknown field -> inline error "Found '{{filters:key}}', but there is no field called 'key'".
+- P02.04: replace the `STUB(P02.04)` dispatch test in `render_tests.rs` (`cloze_filters_dispatch_to_cloze_engine`) with real cloze goldens. Cloze fns get `ctx.card_ord` (1-based). Consider `{{#c1}}` truthiness (Anki may set cN non-empty for cloze notetypes; currently always false) — verify against Anki source.
 - P02.05/P02.08: add `renders_with_fields`, `rename_and_remove_fields`, `to_template_string` (legacy templates serialise in `{{ }}` syntax) to parser.rs.
-- P02.03 filters (`text:`, field-empty check) should reuse `strip_html_exact`, not `strip_html`.
+- P02.09: FrontSide audio stripping happens before filling `ctx.front_side`; error block may want a localised message via `data-code` + a help link (none emitted now).
 - P02.09 AV-tag extraction can reuse the `AV_TAGS` regex pattern from text/.
