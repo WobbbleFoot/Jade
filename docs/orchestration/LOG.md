@@ -206,3 +206,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:32Z | REPORT    | design-system  | P10.03 | status=done sha=ee3caf8 tests+=23
 2026-11-19T20:41Z | REVIEW    | master         | P10.03 | APPROVE — Base UI field wiring via one FormField; IME-safe debounced SearchField; windowed Combobox (5000 opts <100 rows); grouped forms; errors icon+text; no deps; screenshots provided
 2026-11-19T20:41Z | MERGE     | master         | P10.03 | main@ec7ecb0 unblocked: P10.07 (needs P10.06), P11.06b (with P11.06a, P10.04 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (203s)
+2026-11-19T20:44Z | DISPATCH  | design-system  | P10.06 | base=main@1e994ec
+2026-11-19T20:44Z | DECISION  | master         | P10.06 | deps added: d3-scale@4.0.3 d3-shape@3.2.1 d3-array@3.2.5 @types/d3-scale@4.0.9 @types/d3-shape@3.2.0 @types/d3-array@3.2.2  (ISC; charts per ARCHITECTURE §2). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (144s)
