@@ -116,3 +116,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:49Z | REVIEW    | master         | P02.02 | APPROVE — rev 1 resolves the parity finding: {{}} parses as Anki does, EmptyKey reserved for render (P02.03); error cases converted not dropped (36 tree + 5 error cases); nom parser linear on delimiter floods
 2026-11-19T10:49Z | MERGE     | master         | P02.02 | main@2dc8bbe unblocked: P02.03 (templates, with P02.01) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (109s)
 2026-11-19T10:49Z | NOTE      | master         | P02.02 | ANALYSIS §12 updated with the parser quirks (empty key parses, error at render).
+2026-11-19T10:52Z | REPORT    | design-system  | P10.02 | status=done sha=0a0a036 tests+=~60 ccr=0 requests=1 (lucide-react)
+2026-11-19T10:53Z | REVIEW    | master         | P10.02 | APPROVE — Base UI primitives + spring system (transform/opacity only, full Reduce Motion fallback); focus ring verified in screenshots; AA-driven CountPill/Badge change accepted (Q19); 2.5k lines (1.15k impl) kept whole — shared motion layer, accepted
+2026-11-19T10:53Z | MERGE     | master         | P10.02 | main@76fb6b4 unblocked: P10.03 P10.04 P10.05 (design-system) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (42s)
