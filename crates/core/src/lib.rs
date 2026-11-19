@@ -52,9 +52,9 @@ pub mod notetype;
 pub mod scheduler;
 
 // Finding and reporting (owner: queues-search).
-// pub mod browser; (P00.07b/c)
-// pub mod search; (P00.07b/c)
-// pub mod stats; (P00.07b/c)
+pub mod browser;
+pub mod search;
+pub mod stats;
 
 // Interop (owner: interop-parity).
 // pub mod backup; (P00.07b/c)

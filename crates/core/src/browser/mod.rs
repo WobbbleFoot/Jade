@@ -1,0 +1,180 @@
+//! Browser table backend and bulk operations (ANALYSIS §17).
+//!
+//! Owner: queues-search (P06.03 table, P06.04 bulk ops). Contract: master.
+
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::ids::{CardId, DeckId, NoteId};
+use crate::ops::OpOutput;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserMode {
+    Cards,
+    Notes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserColumn {
+    SortField,
+    Question,
+    Answer,
+    Deck,
+    Due,
+    Interval,
+    /// Ease (SM-2) or difficulty (FSRS).
+    Ease,
+    Stability,
+    Retrievability,
+    Reps,
+    Lapses,
+    CardCreated,
+    CardModified,
+    NoteModified,
+    Notetype,
+    Template,
+    Tags,
+    Position,
+    Flag,
+    OriginalPosition,
+    /// Notes mode: number of cards.
+    CardCount,
+}
+
+/// Column metadata for the header and column picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserColumnInfo {
+    pub column: BrowserColumn,
+    /// i18n key of the header label.
+    pub label_key: String,
+    pub sortable: bool,
+    /// Which modes show it.
+    pub cards_mode: bool,
+    pub notes_mode: bool,
+}
+
+/// Row tint (DESIGN_SYSTEM tokens map these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum RowState {
+    Default,
+    Marked,
+    Suspended,
+    Buried,
+    Flagged(crate::cards::Flag),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserCell {
+    /// Plain text (HTML stripped, truncated).
+    pub text: String,
+    pub is_rtl: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserRow {
+    /// Card id (cards mode) or note id (notes mode).
+    pub id: i64,
+    pub cells: Vec<BrowserCell>,
+    pub state: RowState,
+}
+
+/// Find & Replace (P06.04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FindReplaceRequest {
+    pub note_ids: Vec<NoteId>,
+    pub search: String,
+    pub replacement: String,
+    pub regex: bool,
+    pub match_case: bool,
+    /// Field name, or `None` for all fields; `"tags"` is not a field (use tag ops).
+    pub field_name: Option<String>,
+}
+
+impl Collection {
+    /// Available columns.
+    pub fn browser_columns(&self) -> Vec<BrowserColumnInfo> {
+        Vec::new() // STUB(P06.03)
+    }
+
+    /// Ids matching `search`, sorted in SQL by `column`.
+    pub fn browser_search(
+        &mut self,
+        search: &str,
+        mode: BrowserMode,
+        column: BrowserColumn,
+        reverse: bool,
+    ) -> Result<Vec<i64>> {
+        crate::stub!("P06.03", search, mode, column, reverse)
+    }
+
+    /// Rows for a visible slice of ids (virtualised table).
+    pub fn browser_rows(
+        &mut self,
+        ids: &[i64],
+        mode: BrowserMode,
+        columns: &[BrowserColumn],
+    ) -> Result<Vec<BrowserRow>> {
+        crate::stub!("P06.03", ids, mode, columns)
+    }
+
+    /// Moves cards to a deck (filtered-deck rules apply).
+    pub fn set_deck(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", card_ids, deck_id)
+    }
+
+    /// Adds space-separated tags to notes.
+    pub fn add_tags_to_notes(&mut self, note_ids: &[NoteId], tags: &str) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", note_ids, tags)
+    }
+
+    /// Removes space-separated tags from notes.
+    pub fn remove_tags_from_notes(
+        &mut self,
+        note_ids: &[NoteId],
+        tags: &str,
+    ) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", note_ids, tags)
+    }
+
+    /// Removes all tags from notes.
+    pub fn clear_note_tags(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", note_ids)
+    }
+
+    /// Find & replace in tags (literal or regex).
+    pub fn find_and_replace_tag(
+        &mut self,
+        note_ids: &[NoteId],
+        search: &str,
+        replacement: &str,
+        regex: bool,
+        match_case: bool,
+    ) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", note_ids, search, replacement, regex, match_case)
+    }
+
+    /// Toggles the `marked` tag (marks all if any is unmarked).
+    pub fn toggle_mark_notes(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", note_ids)
+    }
+
+    /// Find & replace in fields.
+    pub fn find_and_replace(&mut self, request: FindReplaceRequest) -> Result<OpOutput<u32>> {
+        crate::stub!("P06.04", request)
+    }
+}
