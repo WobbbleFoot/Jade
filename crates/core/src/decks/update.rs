@@ -10,7 +10,7 @@ use super::{
 };
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
-use crate::ids::{DeckId, Usn};
+use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::ops::OpChanges;
 use crate::storage::{CardDeckColumn, GraveKind};
 
@@ -364,14 +364,38 @@ impl Collection {
         self.put_config_json_if_changed(CURRENT_DECK_KEY, &serde_json::json!(id.0))
     }
 
-    /// Adds `delta` to the counters of `id`, resetting them first on a new day.
+    /// Adds `delta` to the counters of `id` and of every ancestor deck (CCR-2, ANALYSIS §9.2;
+    /// Anki `update_deck_stats` + `parent_decks`). Each deck resets its own counters first when
+    /// its `last_day_studied` is not `today`. Missing ancestors (orphans) are skipped.
     pub(super) fn update_studied_counts_inner(
         &mut self,
         id: DeckId,
         today: u32,
         delta: StudiedDelta,
     ) -> Result<()> {
-        let (name, mut deck) = self.require_deck(id)?;
+        let (name, deck) = self.require_deck(id)?;
+        let mut parent = name.parent();
+        self.apply_studied_delta(name, deck, today, delta)?;
+        while let Some(parent_name) = parent {
+            parent = parent_name.parent();
+            let Some(parent_id) = self.storage.get_deck_id(&parent_name)? else {
+                continue;
+            };
+            if let Some((stored_name, parent_deck)) = self.storage.get_deck(parent_id)? {
+                self.apply_studied_delta(stored_name, parent_deck, today, delta)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// One deck's share of [`Self::update_studied_counts_inner`]; no write if nothing changed.
+    fn apply_studied_delta(
+        &mut self,
+        name: NativeDeckName,
+        mut deck: Deck,
+        today: u32,
+        delta: StudiedDelta,
+    ) -> Result<()> {
         let original = deck.common.clone();
         let common = &mut deck.common;
         if common.last_day_studied != today {
@@ -390,5 +414,25 @@ impl Collection {
             return Ok(());
         }
         self.write_deck(&name, deck)
+    }
+
+    /// Re-points every normal deck using preset `from` at preset `to` (preset removal, P01.05).
+    /// Returns how many decks moved.
+    pub(crate) fn reassign_deck_config_inner(
+        &mut self,
+        from: DeckConfigId,
+        to: DeckConfigId,
+    ) -> Result<usize> {
+        let mut moved = 0;
+        for (name, mut deck) in self.storage.get_all_decks()? {
+            if let DeckKind::Normal(normal) = &mut deck.kind
+                && normal.config_id == from
+            {
+                normal.config_id = to;
+                self.write_deck(&name, deck)?;
+                moved += 1;
+            }
+        }
+        Ok(moved)
     }
 }
