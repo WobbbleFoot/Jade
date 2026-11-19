@@ -14,6 +14,7 @@ use crate::ids::CardId;
 pub(crate) mod card_state;
 pub(crate) mod context;
 pub(crate) mod interval_kind;
+pub(crate) mod review;
 pub(crate) mod steps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

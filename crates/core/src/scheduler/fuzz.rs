@@ -65,7 +65,6 @@ pub(crate) fn fuzz_factor(seed: Option<u64>) -> Option<f32> {
 
 /// Apply review fuzz within `[minimum, maximum]`. `None` = fuzz off: the
 /// interval is rounded and clamped.
-#[allow(dead_code)] // Consumed by P03.05 (review arithmetic).
 pub(crate) fn with_review_fuzz(
     fuzz_factor: Option<f32>,
     interval: f32,
@@ -74,7 +73,10 @@ pub(crate) fn with_review_fuzz(
 ) -> u32 {
     if let Some(fuzz_factor) = fuzz_factor {
         let (lower, upper) = constrained_fuzz_bounds(interval, minimum, maximum);
-        (lower as f32 + fuzz_factor * ((1 + upper - lower) as f32)).floor() as u32
+        let fuzzed = (lower as f32 + fuzz_factor * ((1 + upper - lower) as f32)).floor() as u32;
+        // Deviation from Anki: at large intervals the f32 sum can round up to `upper + 1`
+        // (e.g. lower = upper = 36 500, factor 0.999), exceeding the maximum interval.
+        fuzzed.min(upper)
     } else {
         // `minimum.min(maximum)` keeps `clamp` from panicking on min > max (Anki's would).
         (interval.round() as u32).clamp(minimum.min(maximum), maximum)
@@ -358,5 +360,19 @@ mod tests {
             .collect();
         assert!(spread.iter().all(|&d| d < 300));
         assert!(spread.iter().any(|&d| d > 250), "range should be used");
+    }
+
+    /// ANALYSIS §7: a factor near 1 must not push a large interval past the upper bound
+    /// through f32 rounding (36 500 + 0.999 rounds to 36 501.0 in f32).
+    #[test]
+    fn review_fuzz_never_exceeds_upper_bound() {
+        assert_eq!(
+            with_review_fuzz(Some(0.999), 36_500.0, 36_500, 36_500),
+            36_500
+        );
+        assert_eq!(
+            with_review_fuzz(Some(0.999_999_9), 36_500.0, 1, 36_500),
+            36_500
+        );
     }
 }
