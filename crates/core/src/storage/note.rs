@@ -106,6 +106,7 @@ impl SqliteStorage {
     /// Deletes a note and all its cards, writing a grave for each (Anki `remove_notes_inner`:
     /// cards first, then the note). Returns the number of cards removed; a missing note is a
     /// no-op that still removes stray cards pointing at it. Revlog rows are kept (Anki).
+    #[allow(dead_code)] // Consumed by P02.07 (`remove_notes`).
     pub(crate) fn remove_note_with_cards(&self, note: NoteId, usn: Usn) -> Result<u32> {
         let mut removed = 0u32;
         for card in self.card_ids_of_note(note)? {

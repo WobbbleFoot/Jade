@@ -31,6 +31,7 @@ impl SqliteStorage {
     }
 
     /// The revlog row `id`, if present.
+    #[allow(dead_code)] // Consumed by P01.10 (undo) / P04 (reschedule lookups); tests use it now.
     pub(crate) fn get_revlog_entry(&self, id: RevlogId) -> Result<Option<RevlogEntry>> {
         self.get_row(Table::Revlog, &[Value::Integer(id.0)])?
             .map(revlog_from_row)
