@@ -8,7 +8,9 @@
 //!   unless the note has a real field with the same name, which wins.
 //! - `{{}}` is an error (EmptyKey); an empty key with filters (`{{tts en_US:}}`) runs the
 //!   filters on empty text.
-//! - An unknown field in a replacement or conditional is an error; `{{#c1}}`-style cloze
+//! - The card's own `c<ord>` (`c1` on card 1) is a field with value `1` unless the note has a
+//!   real field of that name (Anki's notetype/render.rs, any notetype).
+//! - An unknown field in a replacement or conditional is an error; other `{{#cN}}`-style cloze
 //!   conditionals without such a field are just false.
 //! - A conditional is true when the field is non-empty: anything but whitespace and bare
 //!   `<br>`/`<div>` tags (Anki's `field_is_empty`).
@@ -61,16 +63,16 @@ impl From<AppError> for Failure {
 struct Renderer<'a> {
     ctx: &'a RenderContext,
     /// Note fields plus the special fields they don't shadow.
-    fields: HashMap<&'a str, Cow<'a, str>>,
+    fields: HashMap<Cow<'a, str>, Cow<'a, str>>,
     filters: FilterContext<'a>,
 }
 
 impl<'a> Renderer<'a> {
     fn new(ctx: &'a RenderContext) -> Self {
-        let mut fields: HashMap<&'a str, Cow<'a, str>> = ctx
+        let mut fields: HashMap<Cow<'a, str>, Cow<'a, str>> = ctx
             .fields
             .iter()
-            .map(|(name, text)| (name.as_str(), Cow::Borrowed(text.as_str())))
+            .map(|(name, text)| (Cow::Borrowed(name.as_str()), Cow::Borrowed(text.as_str())))
             .collect();
         let deck = ctx.deck_name.as_str();
         let specials: [(&'a str, Cow<'a, str>); 7] = [
@@ -86,8 +88,13 @@ impl<'a> Renderer<'a> {
             ("CardID", Cow::Owned(ctx.card_id.to_string())),
         ];
         for (name, value) in specials {
-            fields.entry(name).or_insert(value);
+            fields.entry(Cow::Borrowed(name)).or_insert(value);
         }
+        // Anki's notetype/render.rs adds `c<ord>` = "1" for every notetype after the special
+        // fields, so `{{#c1}}` is true on card 1 unless a real field `c1` says otherwise (Q21).
+        fields
+            .entry(Cow::Owned(format!("c{}", ctx.card_ord)))
+            .or_insert(Cow::Borrowed("1"));
         Self {
             ctx,
             fields,

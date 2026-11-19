@@ -188,6 +188,36 @@ pub(crate) fn strip_html_exact(html: &str) -> Cow<'_, str> {
     map_cow(HTML.replace_all(html, ""), decode_entities)
 }
 
+/// Anki's `strip_html_preserving_entities`: like [`strip_html_exact`] but entities stay
+/// encoded (MathJax inside clozes, P02.04).
+pub(crate) fn strip_html_preserving_entities(html: &str) -> Cow<'_, str> {
+    HTML.replace_all(html, "")
+}
+
+/// The `htmlescape` crate's `encode_attribute` (0.3.1), which Anki uses for `data-cloze` and
+/// image-occlusion text: `"&'<>` become `&quot;`/`&amp;`/`&#x27;`/`&lt;`/`&gt;`, every other
+/// char below U+0100 that is not an ASCII letter or digit becomes `&#xHH;` (uppercase hex),
+/// and everything from U+0100 up is copied as is.
+pub(crate) fn encode_attribute(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len() * 3);
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("&quot;"),
+            '&' => out.push_str("&amp;"),
+            '\'' => out.push_str("&#x27;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            c if c.is_ascii_alphanumeric() || u32::from(c) >= 0x100 => out.push(c),
+            // Writing to a String cannot fail.
+            c => {
+                let _ = write!(out, "&#x{:02X};", u32::from(c));
+            }
+        }
+    }
+    out
+}
+
 /// Like `strip_html` but keeps media filenames (`img src`, `[sound:]`) — used for checksums.
 ///
 /// Exactly Anki's stripper for `sfld`/`csum` (ANALYSIS §3.2): each media tag becomes

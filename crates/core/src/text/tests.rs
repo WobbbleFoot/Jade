@@ -363,3 +363,34 @@ fn field_checksum_goldens() {
         );
     }
 }
+
+#[test]
+fn strip_html_preserving_entities_keeps_entities() {
+    // Anki cloze.rs `mathjax_html`: tags go, escaped angle brackets stay.
+    assert_eq!(
+        strip_html_preserving_entities(r"<foo>&lt;&gt;</foo>"),
+        "&lt;&gt;"
+    );
+    assert!(is_borrowed(strip_html_preserving_entities("a &amp; b")));
+}
+
+#[test]
+fn encode_attribute_matches_htmlescape() {
+    for (input, expected) in [
+        ("", ""),
+        ("abcXYZ019", "abcXYZ019"),
+        // htmlescape's own doc example.
+        (
+            "\"No\", he said.",
+            "&quot;No&quot;&#x2C;&#x20;he&#x20;said&#x2E;",
+        ),
+        ("&'<>/", "&amp;&#x27;&lt;&gt;&#x2F;"),
+        // Anki imageocclusion.rs test values.
+        (r"\foo:bar:", "&#x5C;foo&#x3A;bar&#x3A;"),
+        // Latin-1 is hex-encoded, U+0100 and up is copied.
+        ("é\u{7f}\n", "&#xE9;&#x7F;&#x0A;"),
+        ("Ā日本🌏", "Ā日本🌏"),
+    ] {
+        assert_eq!(encode_attribute(input), expected, "{input:?}");
+    }
+}
