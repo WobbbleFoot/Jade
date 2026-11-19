@@ -41,6 +41,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `decks/update.rs::reassign_deck_config_inner` (pub(crate)); bumps `col.scm` (Anki parity, no preset graves).
   `config_for_deck`: filtered / dangling → preset 1 → synthesized defaults. Non-finite floats → InvalidInput
   (JSON null would make the row unreadable). `deck_config_exists` still lives in `storage/deck.rs`.
+- Note types (P01.06): `storage/notetype.rs` = rows (`get_notetype`, `get_notetype_id`, `notetype_exists`,
+  `get_notetype_names_with_use`, `put_notetype` (diffs child rows: deletes stale ones first so name swaps can't trip
+  the unique `(name, ntid)` index; unchanged rows not rewritten), `remove_notetype` (for P02.08)) + save
+  normalization `normalize_notetype_for_save` / `same_content` (Anki `prepare_for_update` subset: NFC/trim names,
+  field `fix_name`, `+` for dup field/template names, ≥1 field+template, cloze keeps 1 template, sort field follows
+  its field, ords 0..n, changed/new/moved templates stamped). Tests in `storage/notetype_tests.rs` (declared after
+  data_safety by rustfmt — fine, both are test mods). Collection block in `notetype/mod.rs` (templates owns the rest).
+  Notetype name clash → `+` (Anki), also on update (`&Notetype` → stored copy may differ; callers re-read).
+  Incoming `ord` = previous position (identity for template stamps / sort field). Explicit non-zero id taken → Conflict.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -55,6 +64,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
+- P01.10: undo round-trip test owed for note type rows too (via P02.08 ops or a direct transact test).
 - P01.10: undo round-trip tests owed for config, deck and preset ops (all via `op_stand_in`); remove-preset also
   touches `col.scm` — make sure undo restores it (col row is outside the row helpers today).
 - P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
