@@ -102,6 +102,20 @@ impl SqliteStorage {
         self.add_grave(note.0, GraveKind::Note, usn)?;
         Ok(true)
     }
+
+    /// Deletes a note and all its cards, writing a grave for each (Anki `remove_notes_inner`:
+    /// cards first, then the note). Returns the number of cards removed; a missing note is a
+    /// no-op that still removes stray cards pointing at it. Revlog rows are kept (Anki).
+    pub(crate) fn remove_note_with_cards(&self, note: NoteId, usn: Usn) -> Result<u32> {
+        let mut removed = 0u32;
+        for card in self.card_ids_of_note(note)? {
+            if self.remove_card_with_grave(card, usn)?.is_some() {
+                removed = removed.saturating_add(1);
+            }
+        }
+        self.remove_note_if_orphaned(note, usn)?;
+        Ok(removed)
+    }
 }
 
 /// Anki's `Note::prepare_for_update` derived columns: `sfld` = the note type's sort field with

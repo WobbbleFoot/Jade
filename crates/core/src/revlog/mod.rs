@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::{CardId, RevlogId, Usn};
 
 /// `revlog.type` (exact integer values).
@@ -68,28 +68,41 @@ fn interval_to_secs(ivl: i32) -> i64 {
 
 impl Collection {
     /// Appends a revlog row (id assigned if 0). Call inside `transact`.
+    ///
+    /// Id 0 takes the next id from the collection's `IdGenerator` (answer time in ms, checked
+    /// against the table). An explicit id that is already taken is bumped by 1 ms until free
+    /// (Anki `add_revlog_entry(.., ensure_unique: true)`), so an answer is never lost. The row
+    /// is stamped `usn = -1`; `entry` is updated with the stored id and usn.
     pub fn add_revlog_entry(&mut self, entry: &mut RevlogEntry) -> Result<RevlogId> {
-        crate::stub!("P01.09", entry)
+        let mut prepared = entry.clone();
+        let Collection {
+            state,
+            storage,
+            clock,
+            ..
+        } = self;
+        if prepared.id.0 == 0 {
+            prepared.id = state
+                .ids
+                .next(clock.as_ref(), |candidate| storage.revlog_exists(candidate))?;
+        } else {
+            while storage.revlog_exists(prepared.id.0)? {
+                prepared.id.0 = prepared.id.0.checked_add(1).ok_or_else(|| {
+                    AppError::conflict(format!("revlog id {} is taken", prepared.id))
+                })?;
+            }
+        }
+        prepared.usn = Usn::PENDING;
+        storage.put_revlog(&prepared)?;
+        *entry = prepared;
+        Ok(entry.id)
     }
 
     /// A card's history, oldest first.
     pub fn get_revlog_for_card(&self, card_id: CardId) -> Result<Vec<RevlogEntry>> {
-        crate::stub!("P01.09", card_id)
+        self.storage.get_revlog_for_card(card_id)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interval_sign_convention() {
-        let e = RevlogEntry {
-            interval: 3,
-            last_interval: -600,
-            ..Default::default()
-        };
-        assert_eq!(e.interval_secs(), 259_200);
-        assert_eq!(e.last_interval_secs(), 600);
-    }
-}
+mod tests;

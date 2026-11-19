@@ -29,6 +29,7 @@ mod graves;
 mod migrations;
 mod note;
 mod notetype;
+mod revlog;
 mod rows;
 mod sqlite;
 
@@ -39,6 +40,8 @@ pub(crate) use card::{
 };
 pub(crate) use note::fill_sort_field_and_checksum;
 pub(crate) use notetype::{normalize_notetype_for_save, same_content};
+#[cfg(test)]
+pub(crate) use revlog::{revlog_kind_from_i64, revlog_kind_to_i64};
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;

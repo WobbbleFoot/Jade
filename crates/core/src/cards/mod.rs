@@ -270,8 +270,22 @@ impl Collection {
     }
 
     /// Deletes cards and writes graves. Call inside `transact`.
+    ///
+    /// Like Anki's `remove_cards_and_orphaned_notes`: each existing card gets a card grave
+    /// (`usn = -1`); notes left without cards are deleted too, with a note grave. Missing ids are
+    /// skipped. Revlog rows are kept.
     pub fn remove_cards(&mut self, ids: &[CardId]) -> Result<()> {
-        crate::stub!("P01.09", ids)
+        let usn = Usn::PENDING;
+        let mut notes = std::collections::BTreeSet::new();
+        for &id in ids {
+            if let Some(note) = self.storage.remove_card_with_grave(id, usn)? {
+                notes.insert(note);
+            }
+        }
+        for note in notes {
+            self.storage.remove_note_if_orphaned(note, usn)?;
+        }
+        Ok(())
     }
 }
 
