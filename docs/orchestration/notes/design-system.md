@@ -25,7 +25,17 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Labels are always props (i18n is the caller's). IconButton requires `label`.
 - Base UI: Checkbox/Switch/Radio render `<span role=…>` + hidden input; enclosing `<label>` works. Button: `focusableWhenDisabled` for loading. Tooltip: `Trigger render={child}`; tooltips have no aria-describedby.
 
+## Overlays & feedback (P10.04)
+- Menu.tsx (Menu, ContextMenu, MenuItem/CheckboxItem/RadioGroup/RadioItem/Group/Separator, Submenu), Popover.tsx (+PopoverClose), Dialog.tsx (Dialog, Sheet placement auto|attached|centered, Alert, DialogClose), toast-store.ts (`toast`, `createToaster`), Toast.tsx (`ToastViewport label closeLabel`), Progress.tsx (ProgressBar/Ring, value null = indeterminate), Skeleton.tsx (+`useDelayedFlag`, `SKELETON_DELAY_MS`).
+- Overlay motion = CSS via Base UI `data-starting-style`/`data-ending-style`; transforms under `motion-safe:` or reset with `motion-reduce:` (invariant test in overlays.test.tsx). Toasts use Motion AnimatePresence.
+- Alert ⌘⌫ uses `platform/shortcuts` parse/match (pure module). Menus display shortcuts only; binding is the bus's.
+- Tokens added: `--scrim` (`bg-scrim`), `material` utility (backdrop blur), `animate-progress-slide`.
+- Kbd subtle + `shortcut` joins with "+" off macOS ("Ctrl+N").
+- Lint: `react-hooks/set-state-in-effect` forbids sync setState in effects → subscribe to stores and set in callbacks, or adjust state during render with a prev-value state. jsx-a11y forbids handlers on ol/div → attach DOM listeners via ref in an effect.
+
 ## Gotchas
+- jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
+- Motion exit animations never unmount in jsdom under fake timers → mark leaving items `inert`/`aria-hidden` (useIsPresent) and assert with role queries.
 - Vitest stubs CSS imports (even `?raw`) to "". Read CSS from disk in a `// @vitest-environment node` test.
 - tsconfig `types` is restricted: node APIs in tests need `/// <reference types="node" />`.
 - Lightning CSS strips `/*! */` comments in the build.
@@ -37,11 +47,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Context value functions must be arrow properties (lint `unbound-method`).
 
 ## Screenshots
-- Harness approach used in P10.02: temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
+- Harness approach used in P10.02 and P10.04 (`?theme=light|dark|light-hc&view=…`, ThemeProvider with memory storage): temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
 
 ## Ideas for later steps
 - P10.03 ColorPicker: `ACCENT_COLORS` + render each swatch with `data-accent={x}` and `bg-accent`. Icons: lucide-react requested in the P10.02 report.
-- P10.04: use `presence("pop"|"rise", reduced)` + `useSpring`; Toast live region; Sheet gentle spring.
+- P10.07: gallery entries for every P10.04 state (see report Follow-ups).
+- P10.08: mount ToastViewport in the frame; action-registry `MenuItem`; focus-notifications shortcut; unify shortcut formatters.
 - P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.
 - P10.08: action registry shortcuts use the `formatShortcut` grammar.
 - P15.04: indicator dots 3:1 (yellow/orange on light fail); off-switch ring looks heavy in light mode, so revisit for polish (P15.06).
