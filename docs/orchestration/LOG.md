@@ -189,3 +189,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:06Z | REVIEW    | master         | P01.08 | APPROVE — port of Anki tag register/rename/reparent/remove/tree; per-component unicase matching; note rewrites only on change; departures logged Q23
 2026-11-19T20:06Z | MERGE     | master         | P01.08 | main@b590daa unblocked: P01.10 (with P01.09 ✔ P01.05 ✔) — critical path to P03.07 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (80s)
 2026-11-19T20:06Z | DISPATCH  | core-storage   | P01.10 | base=main@b70167a agent_id=ae18aea5ac3b004c5
+2026-11-19T20:07Z | REPORT    | design-system  | P10.08 | status=done sha=84fbac1 tests+=25 e2e+=1
+2026-11-19T20:07Z | DECISION  | master         | —      | G8 brand match now word-start (\banki): "ranking" false positive fixed; "Made for Anki" still fails, allowlisted phrases pass (tested).

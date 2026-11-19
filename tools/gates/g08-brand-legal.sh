@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 ALLOW="tools/gates/brand-allowlist.txt"
 targets=(app/index.html app/src-tauri/tauri.conf.json app/src-tauri/tauri.macos.conf.json app/src-tauri/capabilities app/src app/public website)
-hits=$(grep -rniE 'anki' "${targets[@]}" 2>/dev/null \
+hits=$(grep -rniE '\banki' "${targets[@]}" 2>/dev/null \
   --include='*.ts' --include='*.tsx' --include='*.json' --include='*.html' --include='*.css' --include='*.md' --include='*.svg' --include='*.ftl' \
   | grep -vE '^app/src/ipc/bindings\.ts:' | grep -vE '\.test\.tsx?:' || true)
 if [ -n "$hits" ]; then
