@@ -1,12 +1,13 @@
 //! Athena desktop shell. Commands are thin adapters over `athena-core` (ADR-0001).
 
 pub mod commands;
+pub mod events;
 
 use std::path::Path;
 
 use specta_typescript::Typescript;
 use tauri::Manager;
-use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
+use tauri_specta::{Builder, ErrorHandlingMode};
 
 /// Path of the generated TypeScript bindings, relative to this crate.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -15,10 +16,13 @@ pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
 /// Only the master regenerates `bindings.ts` from it (`just bindings`).
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
-        .commands(collect_commands![commands::app::app_info])
+        .commands(commands::all())
+        .events(events::all())
         .constant("APP_NAME", athena_core::brand::APP_NAME)
         .constant("APP_ID", athena_core::brand::APP_ID)
         .error_handling(ErrorHandlingMode::Result)
+        // One TS type per Rust type (no _Serialize/_Deserialize split); optional fields become `?:`.
+        .disable_serde_phases()
         // Ids, mtimes and usns are i64 millisecond-scale values far below 2^53 (OPEN_QUESTIONS Q6).
         .dangerously_cast_bigints_to_number()
         .mocks()

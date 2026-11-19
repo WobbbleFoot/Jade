@@ -178,6 +178,16 @@ impl Collection {
         crate::stub!("P01.03", key)
     }
 
+    /// Sets a raw JSON value under any key (UI-only keys such as `savedSearches`); undoable op.
+    pub fn set_config_json(&mut self, key: &str, value: serde_json::Value) -> Result<OpOutput<()>> {
+        crate::stub!("P01.03", key, value)
+    }
+
+    /// Removes a key; undoable op.
+    pub fn remove_config(&mut self, key: &str) -> Result<OpOutput<()>> {
+        crate::stub!("P01.03", key)
+    }
+
     /// Typed getter; missing or invalid values yield `None` (callers apply defaults).
     pub fn get_config<T: serde::de::DeserializeOwned>(&self, key: ConfigKey) -> Result<Option<T>> {
         crate::stub!("P01.03", key)

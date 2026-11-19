@@ -36,3 +36,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T04:58Z | GATE      | master         | P00.07a | just check exit 0 (rust 31, app 4); clippy core alone + all-features PASS; stubs 95 + value stubs 7
 2026-11-19T05:01Z | GATE      | master         | P00.07b | just check exit 0; clippy core alone + all-features PASS; stubs 143 + value stubs 8
 2026-11-19T05:04Z | GATE      | master         | P00.07c | just check exit 0; cargo doc -D warnings PASS; stubs 171 + value stubs 17. Also fixed plan drift: P03.04 said rand 0.10 → =0.9.4
+2026-11-19T05:08Z | DECISION  | master         | P00.07d | IPC: 131 commands in 20 per-owner files + master-owned registry commands::all(); 6 typed events named per ARCHITECTURE §5 (progress, op_changes, …); disable_serde_phases (one TS type per Rust type); long jobs take caller job_id + progress events + jobs_cancel; config_get/set_json added for UI-only keys; tags.rs command file added to core-storage lane
+2026-11-19T05:08Z | GATE      | master         | P00.07d | just check exit 0; bindings regenerated (2.4k lines, drift test green); core stubs 173 + value stubs 17, command stubs 130

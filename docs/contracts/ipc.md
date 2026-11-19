@@ -1,0 +1,252 @@
+# IPC contract (Tauri commands and events)
+
+_Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/src/commands/<file>.rs`; the TypeScript source of truth is `app/src/ipc/bindings.ts` (`just bindings`, master only). Changing a signature is a CCR._
+
+## Conventions
+
+- Commands are `async`, grouped by feature prefix, and return `Result<T, AppError>`. In TypeScript each returns `{ status: "ok", data: T } | { status: "error", error: AppError }` (tauri-specta `ErrorHandlingMode::Result`). Framework failures (unknown command, bad arguments) reject the promise instead.
+- Mutations return `OpOutput<T> { output, changes: OpChanges, op }`. The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
+- **Long jobs** take a caller-chosen `jobId: number` (unique per window), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
+- **Bodies** are thin adapters over `athena-core`, run on `spawn_blocking` with the collection lock (ADR-0007). The feature owner wires a body once both its core step and P09.02 (collection-access helper) are merged; anything merged earlier is wired by platform in P09.02.
+- i64 values (ids, timestamps) are TS `number` (OPEN_QUESTIONS Q6). Field names are camelCase. Paths are strings validated by the shell.
+- UI agents mirror every command in `app/src/ipc/mock/` (P00.08) so screens never wait for the backend.
+
+## Events (Rust → UI)
+
+| Event | Payload | Emitted by |
+|---|---|---|
+| `progress` | `ProgressEvent { jobId, progress: { label, current, total? } }` | platform job runner (P09.03) |
+| `op_changes` | `OpChangesEvent { changes, op, originWindow }` | platform command layer after every mutation (P09.02) |
+| `day_rolled_over` | `DayRolledOverEvent { daysElapsed }` | platform timer (P09.07) |
+| `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
+| `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
+| `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
+
+## Commands
+
+`app_info() → AppInfo` (platform, P00.05) is implemented.
+
+### `profiles_*` — `commands/profiles.rs` — owner: platform
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
+| `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
+| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. |
+| `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
+| `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
+| `profiles_remove` | name: String | `()` | P09.01 | Deletes a profile and its data (UI confirms first). |
+
+### `jobs_*` — `commands/jobs.rs` — owner: platform
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `jobs_cancel` | job_id: u32 | `()` | P09.03 | Requests cooperative cancellation of a running job. |
+
+### `collection_*` — `commands/collection.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `collection_undo` | — | `OpOutput<()>` | P01.10 | Undoes the last op; result carries changes and the op label. |
+| `collection_redo` | — | `OpOutput<()>` | P01.10 | Redoes the last undone op. |
+| `collection_undo_status` | — | `UndoStatus` | P01.10 | Labels for the Undo/Redo menu items. |
+
+### `decks_*` — `commands/decks.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
+| `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
+| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). |
+| `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
+| `decks_update` | deck: Deck | `OpOutput<()>` | P01.04 | Saves deck settings. |
+| `decks_rename` | id: DeckId, new_name: String | `OpOutput<()>` | P01.04 | Renames a deck (children move). |
+| `decks_reparent` | ids: Vec<DeckId>, new_parent: Option<DeckId> | `OpOutput<u32>` | P01.04 | Drag & drop in the deck list. |
+| `decks_remove` | ids: Vec<DeckId>, cards: RemoveDeckCards | `OpOutput<u32>` | P01.04 | Removes decks. |
+| `decks_set_current` | id: DeckId | `OpOutput<()>` | P01.04 | Selects the deck to study. |
+| `decks_set_collapsed` | id: DeckId, collapsed: bool, browser: bool | `OpOutput<()>` | P01.04 | Collapses a deck in the list or browser sidebar. |
+| `decks_config_all` | — | `Vec<DeckConfigWithUse>` | P01.05 | All presets with use counts. |
+| `decks_config_for_deck` | deck_id: DeckId | `DeckConfig` | P01.05 | The preset governing a deck. |
+| `decks_config_add` | name: String | `OpOutput<DeckConfigId>` | P01.05 | Adds a preset with defaults. |
+| `decks_config_update` | config: DeckConfig | `OpOutput<()>` | P01.05 | Saves a preset. |
+| `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default). |
+
+### `config_*` — `commands/config.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `config_get_preferences` | — | `Preferences` | P01.03 | Settings window values. |
+| `config_set_preferences` | prefs: Preferences | `OpOutput<()>` | P01.03 | Saves settings window values. |
+| `config_get_bool` | key: BoolKey | `bool` | P01.03 | A boolean setting. |
+| `config_set_bool` | key: BoolKey, value: bool | `OpOutput<()>` | P01.03 | Sets a boolean setting. |
+| `config_get_json` | key: String | `Option<Json>` | P01.03 | A raw JSON value (UI-only keys like savedSearches). |
+| `config_set_json` | key: String, value: Json | `OpOutput<()>` | P01.03 | Sets a raw JSON value. |
+
+### `tags_*` — `commands/tags.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `tags_all` | — | `Vec<Tag>` | P01.08 | All tags. |
+| `tags_tree` | — | `Vec<TagTreeNode>` | P01.08 | Tag hierarchy for the sidebar. |
+| `tags_rename` | old_name: String, new_name: String | `OpOutput<u32>` | P01.08 | Renames a tag and its children. |
+| `tags_reparent` | tags: Vec<String>, new_parent: Option<String> | `OpOutput<u32>` | P01.08 | Moves tags under a parent. |
+| `tags_remove` | tags: Vec<String> | `OpOutput<u32>` | P01.08 | Removes tags everywhere. |
+| `tags_clear_unused` | — | `OpOutput<u32>` | P01.08 | Drops unused tags. |
+| `tags_set_collapsed` | tag: String, collapsed: bool | `OpOutput<()>` | P01.08 | Collapses a tag in the sidebar. |
+
+### `media_*` — `commands/media.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `media_add_file` | desired_name: String, data: Vec<u8> | `String` | P07.01 | Adds a file (paste/drop); returns the final name. |
+| `media_check` | job_id: u32 | `MediaCheckOutput` | P07.02 | Check Media. |
+| `media_trash_unused` | names: Vec<String> | `OpOutput<u32>` | P07.02 | Moves unused files to the trash. |
+| `media_restore_trash` | — | `u32` | P07.02 | Restores trashed files. |
+| `media_empty_trash` | — | `u32` | P07.02 | Deletes trashed files. |
+| `media_tag_missing` | output: MediaCheckOutput | `OpOutput<u32>` | P07.02 | Tags notes with missing media. |
+
+### `maintenance_*` — `commands/maintenance.rs` — owner: core-storage
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a | Check Database. |
+| `maintenance_empty_cards_report` | — | `Vec<EmptyCardsNote>` | P12.07a | Cards whose question is now empty. |
+| `maintenance_remove_empty_cards` | card_ids: Vec<CardId> | `OpOutput<u32>` | P12.07a | Deletes empty cards. |
+
+### `notes_*` — `commands/notes.rs` — owner: templates
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `notes_new` | notetype_id: NotetypeId | `Note` | P02.07 | A blank note (sticky fields kept). |
+| `notes_get` | id: NoteId | `Option<Note>` | P01.07 | A note. |
+| `notes_card_ids` | id: NoteId | `Vec<CardId>` | P01.07 | A note's cards. |
+| `notes_add` | note: Note, deck_id: DeckId | `OpOutput<NoteId>` | P02.07 | Adds a note and its cards. |
+| `notes_update` | note: Note | `OpOutput<()>` | P02.07 | Saves a note. |
+| `notes_remove` | ids: Vec<NoteId> | `OpOutput<u32>` | P02.07 | Deletes notes. |
+| `notes_fields_check` | note: Note | `NoteFieldsState` | P02.07 | Empty/duplicate/cloze warnings. |
+| `notes_find_duplicates` | notetype_id: NotetypeId, field_name: String, search: String | `Vec<DuplicateGroup>` | P02.07 | Find Duplicates. |
+| `notes_add_image_occlusion` | note: ImageOcclusionNote, deck_id: DeckId | `OpOutput<NoteId>` | P12.03a | Creates an IO note. |
+| `notes_get_image_occlusion` | id: NoteId | `ImageOcclusionNote` | P12.03a | Loads an IO note for editing. |
+| `notes_update_image_occlusion` | id: NoteId, note: ImageOcclusionNote | `OpOutput<()>` | P12.03a | Saves an IO note. |
+| `notes_generate_latex` | note_ids: Vec<NoteId>, job_id: u32 | `LatexOutput` | P12.04 | Generates LaTeX images. |
+
+### `notetypes_*` — `commands/notetypes.rs` — owner: templates
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `notetypes_get` | id: NotetypeId | `Option<Notetype>` | P01.06 | A note type. |
+| `notetypes_names` | — | `Vec<NotetypeNameIdUse>` | P01.06 | Note types with use counts. |
+| `notetypes_stock` | kind: StockNotetypeKind | `Notetype` | P02.06 | A fresh stock note type (for Add Note Type). |
+| `notetypes_add` | notetype: Notetype | `OpOutput<NotetypeId>` | P02.08 | Adds a note type. |
+| `notetypes_update` | notetype: Notetype | `OpOutput<()>` | P02.08 | Saves fields/templates/CSS. |
+| `notetypes_card_removals` | notetype: Notetype | `u32` | P02.08 | Cards a save would delete. |
+| `notetypes_clone` | id: NotetypeId, new_name: String | `OpOutput<NotetypeId>` | P02.08 | Clones a note type. |
+| `notetypes_remove` | id: NotetypeId | `OpOutput<()>` | P02.08 | Deletes a note type and its notes. |
+| `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08 | Change Note Type with mapping. |
+
+### `render_*` — `commands/render.rs` — owner: templates
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
+| `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
+| `render_compare_answer` | expected: String, provided: String, options: TypeAnswerOptions | `Vec<DiffToken>` | P02.09 | Type-in answer diff. |
+
+### `scheduler_*` — `commands/scheduler.rs` — owner: scheduler
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `scheduler_answer_card` | answer: CardAnswer | `OpOutput<()>` | P03.07 | Answers a card. |
+| `scheduler_states` | card_id: CardId | `SchedulingStates` | P03.06 | Current state and outcomes. |
+| `scheduler_bury_or_suspend` | card_ids: Vec<CardId>, mode: BuryOrSuspendMode | `OpOutput<u32>` | P03.08 | Bury or suspend cards. |
+| `scheduler_bury_notes` | note_ids: Vec<NoteId> | `OpOutput<u32>` | P03.08 | Bury notes. |
+| `scheduler_unsuspend` | card_ids: Vec<CardId> | `OpOutput<u32>` | P03.08 | Unsuspend cards. |
+| `scheduler_unbury_deck` | deck_id: DeckId, mode: UnburyDeckMode | `OpOutput<u32>` | P03.08 | Unbury a deck. |
+| `scheduler_set_due_date` | card_ids: Vec<CardId>, days: String | `OpOutput<u32>` | P03.08 | Set due date (`0`, `1-7`, `5!`). |
+| `scheduler_forget` | card_ids: Vec<CardId>, options: ForgetOptions | `OpOutput<u32>` | P03.08 | Reset to new. |
+| `scheduler_reposition` | card_ids: Vec<CardId>, options: RepositionOptions | `OpOutput<u32>` | P03.08 | Reposition new cards. |
+| `scheduler_set_flag` | card_ids: Vec<CardId>, flag: Flag | `OpOutput<u32>` | P03.08 | Set flag. |
+| `scheduler_filtered_get` | deck_id: DeckId | `FilteredDeckForUpdate` | P12.01 | Filtered deck settings (0 = defaults for new). |
+| `scheduler_filtered_save` | deck: FilteredDeckForUpdate | `OpOutput<DeckId>` | P12.01 | Saves and builds a filtered deck. |
+| `scheduler_filtered_rebuild` | deck_id: DeckId | `OpOutput<u32>` | P12.01 | Rebuilds a filtered deck. |
+| `scheduler_filtered_empty` | deck_id: DeckId | `OpOutput<()>` | P12.01 | Empties a filtered deck. |
+| `scheduler_custom_study_defaults` | deck_id: DeckId | `CustomStudyDefaults` | P12.01 | Custom Study sheet defaults. |
+| `scheduler_custom_study` | deck_id: DeckId, request: CustomStudyRequest | `OpOutput<()>` | P12.01 | Applies Custom Study. |
+| `scheduler_fsrs_compute_params` | scope: FsrsScope, ignore_before: Option<String>, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters (not saved). |
+| `scheduler_fsrs_evaluate` | scope: FsrsScope, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters. |
+| `scheduler_fsrs_recompute` | scope: FsrsScope, job_id: u32 | `OpOutput<u32>` | P04.02 | Recompute memory states. |
+| `scheduler_fsrs_reschedule` | preset_id: DeckConfigId, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule after a parameter change. |
+| `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
+| `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
+| `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
+
+### `study_*` — `commands/study.rs` — owner: queues-search
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `study_queued_cards` | fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards with states and counts. |
+| `study_counts` | — | `QueueCounts` | P05.04 | Counts for the current deck. |
+| `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts. |
+| `study_congrats_info` | — | `CongratsInfo` | P05.05 | Congrats screen info. |
+
+### `search_*` — `commands/search.rs` — owner: queues-search
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `search_normalize` | text: String | `String` | P06.01 | Normalises a search (errors carry position). |
+| `search_build` | terms: Vec<SearchTerm>, joiner: SearchJoiner | `String` | P06.01 | Builds search text from structured terms. |
+| `search_cards` | text: String, order: SearchOrder | `Vec<CardId>` | P06.02 | Matching card ids. |
+| `search_notes` | text: String, order: SearchOrder | `Vec<NoteId>` | P06.02 | Matching note ids. |
+
+### `browser_*` — `commands/browser.rs` — owner: queues-search
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `browser_columns` | — | `Vec<BrowserColumnInfo>` | P06.03 | Column metadata. |
+| `browser_search` | text: String, mode: BrowserMode, column: BrowserColumn, reverse: bool | `Vec<i64>` | P06.03 | Sorted ids. |
+| `browser_rows` | ids: Vec<i64>, mode: BrowserMode, columns: Vec<BrowserColumn> | `Vec<BrowserRow>` | P06.03 | Rows for visible ids. |
+| `browser_set_deck` | card_ids: Vec<CardId>, deck_id: DeckId | `OpOutput<u32>` | P06.04 | Change Deck. |
+| `browser_add_tags` | note_ids: Vec<NoteId>, tags: String | `OpOutput<u32>` | P06.04 | Add tags. |
+| `browser_remove_tags` | note_ids: Vec<NoteId>, tags: String | `OpOutput<u32>` | P06.04 | Remove tags. |
+| `browser_clear_tags` | note_ids: Vec<NoteId> | `OpOutput<u32>` | P06.04 | Clear tags. |
+| `browser_find_replace_tag` | note_ids: Vec<NoteId>, search: String, replacement: String, regex: bool, match_case: bool | `OpOutput<u32>` | P06.04 | Find & replace in tags. |
+| `browser_toggle_mark` | note_ids: Vec<NoteId> | `OpOutput<u32>` | P06.04 | Toggle Mark. |
+| `browser_find_and_replace` | request: FindReplaceRequest | `OpOutput<u32>` | P06.04 | Find & replace in fields. |
+
+### `stats_*` — `commands/stats.rs` — owner: queues-search
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). |
+| `stats_card` | card_id: CardId | `CardStats` | P06.05 | Card Info. |
+
+### `import_*` — `commands/import.rs` — owner: interop-parity
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `import_inspect_package` | path: String | `PackageVersion` | P08.01 | Detects package version. |
+| `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
+| `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId> | `CsvMetadata` | P08.06 | CSV header, preview and proposed mapping. |
+| `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06 | Imports a CSV. |
+| `import_colpkg` | path: String, job_id: u32 | `u32` | P08.05 | Replaces the collection (platform closes/reopens it). |
+
+### `export_*` — `commands/export.rs` — owner: interop-parity
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `export_apkg` | out_path: String, options: ExportAnkiPackageOptions, job_id: u32 | `u32` | P08.04 | Exports an .apkg. |
+| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `()` | P08.05 | Exports a .colpkg. |
+| `export_note_csv` | out_path: String, options: ExportNoteCsvOptions | `u32` | P08.06 | Exports notes as TSV. |
+| `export_backup_now` | — | `Option<String>` | P08.05 | Forces a backup; returns its path. |
+| `export_list_backups` | — | `Vec<BackupInfo>` | P08.05 | Backups of the open profile. |
+
+### `sync_*` — `commands/sync.rs` — owner: sync
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `sync_login` | endpoint: String, username: String, password: String | `()` | P13.06 | Logs in; tokens go to the OS keychain. |
+| `sync_logout` | — | `()` | P13.06 | Forgets tokens. |
+| `sync_status` | — | `SyncStatus` | P13.06 | Toolbar status. |
+| `sync_collection` | job_id: u32 | `SyncOutcome` | P13.06 | Incremental sync. |
+| `sync_full` | direction: FullSyncDirection, job_id: u32 | `()` | P13.06 | One-way full sync after user choice. |
+| `sync_media` | job_id: u32 | `()` | P13.06 | Media sync. |

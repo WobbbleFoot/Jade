@@ -21,7 +21,7 @@ The master **writes code only** in Wave 0 (P00.01–P00.08, P01.01) and for **in
 ### Sub-agents — domain owners
 | Agent | Domain | Owns (paths) | Steps | Colour |
 |---|---|---|---|---|
-| `core-storage` | Database, models, config, decks, presets, tags, revlog, undo, media files, check DB, CLI | `crates/core/src/{storage,collection,config,decks,deckconfig,tags,revlog,cards,undo,media,dbcheck}/`, `crates/cli/`, `commands/{collection,decks,config,media,maintenance}.rs` | 13 | blue |
+| `core-storage` | Database, models, config, decks, presets, tags, revlog, undo, media files, check DB, CLI | `crates/core/src/{storage,collection,config,decks,deckconfig,tags,revlog,cards,undo,media,dbcheck}/`, `crates/cli/`, `commands/{collection,decks,config,tags,media,maintenance}.rs` | 13 | blue |
 | `templates` | HTML utils, templates, cloze, card generation, note types, note ops, rendering, image occlusion core, LaTeX | `crates/core/src/{text,template,cloze,cardgen,notetype,notes,image_occlusion,latex}/`, `commands/{notes,notetypes,render}.rs` | 11 | purple |
 | `scheduler` | Timing, states, SM-2, fuzz, answering, manual ops, FSRS, filtered decks, custom scheduling | `crates/core/src/scheduler/` (except `queue/`), `commands/scheduler.rs` | 15 | red |
 | `queues-search` | Limits, queue building, session, deck counts, search, browser backend, stats, performance | `crates/core/src/{scheduler/queue,search,browser,stats}/`, `crates/core/benches/`, `commands/{study,search,browser,stats}.rs` | 11 | orange |
@@ -32,7 +32,7 @@ The master **writes code only** in Wave 0 (P00.01–P00.08, P01.01) and for **in
 | `ui-authoring` | Editor, Add, Browser, deck options, FSRS options, note types, settings, import/export UI, IO editor, recording, maintenance UI, profiles, i18n | `app/src/features/{editor,add,browser,options,notetypes,settings,import,maintenance,profiles}/`, `app/src/i18n/`, matching mock scenarios | 17 | purple |
 | `sync` | Media change tracking, sync types, server, client engine, sync UI, deployment, reliability | `crates/{sync-types,sync-server}/`, `crates/core/src/{sync_client,media_sync}/`, `app/src/features/sync/`, `deploy/` | 10 | cyan |
 
-Master-owned (no sub-agent edits): root `Cargo.toml`, root and app `package.json`/lockfiles, `justfile`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/orchestration/*` (except files a sub-agent is told to write, §5), `docs/PROGRESS.md`, `docs/OPEN_QUESTIONS.md`, `docs/contracts/*`, `docs/adr/*`, `tools/gates/`, generated `app/src/ipc/bindings.ts`, `crates/core/src/lib.rs` (module list), and the shared contract types (`crates/core/src/{ops,error,ids,time,brand}.rs`).
+Master-owned (no sub-agent edits): root `Cargo.toml`, root and app `package.json`/lockfiles, `justfile`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/orchestration/*` (except files a sub-agent is told to write, §5), `docs/PROGRESS.md`, `docs/OPEN_QUESTIONS.md`, `docs/contracts/*`, `docs/adr/*`, `tools/gates/`, generated `app/src/ipc/bindings.ts`, `crates/core/src/lib.rs` (module list), the shared contract types (`crates/core/src/{ops,error,ids,time,brand,progress}.rs`), the command registry `app/src-tauri/src/commands/mod.rs` and event payloads `app/src-tauri/src/events.rs`.
 
 ---
 
