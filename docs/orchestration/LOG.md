@@ -107,3 +107,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:35Z | NOTE      | master         | —      | Harness limitation: finished agents can't be resumed via SendMessage (no transcript). CHANGES_REQUESTED rounds are therefore dispatched to a FRESH agent of the same owner on the existing branch, with the numbered findings.
 2026-11-19T10:36Z | DISPATCH  | core-storage   | P01.04 | base=main@7ff8675 agent_id=a36086088f7876ab3
 2026-11-19T10:36Z | RETRY     | templates      | P02.02 | revision 1 (fresh agent on existing branch) agent_id=a3bbfe003503190ad
+2026-11-19T10:37Z | REPORT    | platform       | P09.05 | status=done sha=6a87591 tests+=~30 ccr=CCR-1 requests=4
+2026-11-19T10:41Z | DECISION  | master         | —      | G7 baseline was stale (231691 B from before P10.01) → refreshed on main; merge routine now re-measures bundle + updates metrics after every merge.

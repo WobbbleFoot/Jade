@@ -1,7 +1,7 @@
 {
   "benches": {},
   "bundle": {
-    "bytes": 231691
+    "bytes": 275167
   },
   "gate_first_try": {
     "P01.02": "pass",
@@ -18,13 +18,13 @@
   "merges": [],
   "stubs": {
     "commands": 130,
-    "core": 165,
+    "core": 150,
     "value": 9
   },
   "tests": {
     "e2e": 2,
-    "rust": 31,
+    "rust": 116,
     "vitest": 78
   },
-  "updated": "2026-11-19T10:13Z"
+  "updated": "2026-11-19T10:41Z"
 }
