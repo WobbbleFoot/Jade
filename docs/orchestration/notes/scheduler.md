@@ -20,6 +20,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P03.05: put `fuzz_factor: Option<f32>` in the state context; the load balancer (P04.05) wraps `with_review_fuzz`. Remove the `dead_code` allows as consumers land.
 - Golden factors (rand 0.9.4): seed 0 → 0.8014592, 1 → 0.8249526, 42 → 0.13340974.
 
+## State types (P03.02) — what exists
+- `states/interval_kind.rs`: `IntervalKind::{InSecs, InDays}` + `maybe_as_days(secs_until_rollover)`, `as_seconds`, `as_revlog_interval` (Anki port).
+- `states/steps.rs`: minimal `LearningSteps<'a>` (`new`, private `index`/`secs_at_index`, `current_delay_secs`). **P03.03 extends this file** (again/hard/good delays, remaining_for_good/failed) rather than creating a new one.
+- `states/context.rs`: `StateContext<'a>` (Anki fields minus load balancer / fsrs short-term flags; `filtered: Option<FilteredContext{reschedule, preview_delays}>` replaces Anki's `in_filtered_deck` + `preview_delays` → use `ctx.in_filtered_deck()`; extra `fuzz_mode` for learning-fuzz replay). `StateContext::new(&DeckConfigInner, &DeckKind, &Card, FuzzMode)`; fuzz_factor = factor(seed(id, reps)). `FsrsNextStates` is an empty placeholder struct — P04.01 swaps in `fsrs::NextStates` (needs the fsrs dep via master).
+- `Collection::card_scheduling_inputs(&Card) -> CardSchedulingInputs{deck, config, fuzz_mode}`; `.state_context(&card)`. Normal deck → its own preset; filtered → `config_for_deck(odid)` (Anki home_deck_config).
+- `states/card_state.rs`: `current_state(&Card, &SchedTimingToday, &StateContext) -> CardState` (Anki `current_card_state`). Uses `timing.now`. Negative elapsed clamps to 0 (Anki wraps via `as u32`).
+- Tests live in `states/card_state/tests.rs` (15 tests incl. context + collection lookup).
+- Gotcha: in a normal deck a review card's due is `min(due, today)` → early display counts the full interval as elapsed; filtered decks use `odue` and see real elapsed days.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
@@ -27,7 +36,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Wired Collection methods return NotImplemented until P01.02 (`creation_stamp`) and P01.03 (`get_config`, `rollover_hour`) merge.
 
 ## Ideas for later steps
-- P03.02: `IntervalKind::maybe_as_days(secs_until_rollover)` uses `SchedTimingToday::secs_until_rollover()`; card state derivation uses `is_unix_timestamp` for queue 1 vs 3.
+- P03.06: `get_scheduling_states` = `get_card` → `card_scheduling_inputs` → `state_context` → `current_state` → `next_states`; remove the dead_code allows on context/card_state then.
 - Integration test for `timing_today` on a real in-memory collection once P01.02/P01.03 land (set crt, creationOffset, rollover; FixedClock with offset).
 - Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).
 - G8 (JS licences) failed env-wide at P03.01 time ("Unknown" licences from pnpm). Not ours; report it, don't fix.
