@@ -33,7 +33,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `states/review.rs`: `ReviewState::{days_late (i64), interval_kind, revlog_kind, next_states, failing_review_interval -> f32, answer_again, passing_review_intervals}`, `leech_threshold_met`, ease consts (`INITIAL_EASE_FACTOR` etc.). Private `review_card_state`/`relearn_card_state` wrap into `CardState` (no `From` impls on contract types). Tests in `states/review/tests.rs` (ctx helper = `StateContext::new(default preset, normal deck, Card::default(), Off)`).
 - FSRS TODO (P04.01): fsrs intervals in passing/failing, memory states per answer (SM-2 → `None`), short-term Again branch (relearn when interval < 0.5 d, scheduled_secs = days × 86 400; needs `fsrs_allow_short_term`/`fsrs_short_term_with_steps_enabled` ctx flags).
 - `steps.rs` now has `remaining_for_failed`, `again_delay_secs_learn` (P03.03 adds the rest around them).
-- `with_review_fuzz` caps at `upper` (deviation: Anki's f32 sum can give upper+1 at large ivls). Reported for an OPEN_QUESTIONS entry.
+- `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
 - With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
 
 ## Gotchas
