@@ -194,3 +194,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:11Z | DECISION  | master         | P10.08 | G7 bundle 324→689 KB (612 KB JS, 201 KB gz) accepted as step change: frame now mounts React/Motion/Base UI/components; no bloat found. Re-baselined; per-screen code splitting → P15.01.
 2026-11-19T20:14Z | REVIEW    | master         | P10.08 | APPROVE — frame + nav stack + Base UI palette (no new dep) on the platform command bus with scoped handlers; ONE shortcut formatter (platform delegates); toast viewport; screenshot reviewed; G7 step change accepted
 2026-11-19T20:14Z | MERGE     | master         | P10.08 | main@d8d6986 unblocked: P11.01 P11.04 P11.09 P11.11 P11.15 P11.07 P11.14 P13.07 (with other needs); ui-study/ui-authoring screens · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (131s)
+2026-11-19T20:14Z | DISPATCH  | design-system  | P10.03 | base=main@4fb9514 agent_id=a2c4680dc7f252f42
