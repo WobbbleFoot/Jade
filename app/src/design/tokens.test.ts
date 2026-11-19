@@ -1,0 +1,238 @@
+// @vitest-environment node
+/**
+ * Contrast script for the design tokens: WCAG 2.2 AA for every text/background token pair in
+ * every theme × accent (DESIGN_SYSTEM §7, plan P10.01 "Tests"), plus structural checks.
+ */
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { composite, contrastRatio, type Rgba } from "./color";
+import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
+import {
+  computeCustomProperties,
+  type ElementState,
+  evaluateColor,
+  parseRules,
+  substitute,
+} from "./token-cascade";
+
+// Read from disk: Vitest stubs CSS modules (even `?raw`) to empty strings unless `test.css` is on.
+const tokensCss = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
+const rules = parseRules(tokensCss);
+
+const MODES = [
+  { name: "light", classes: ["theme-light"], hc: false },
+  { name: "dark", classes: ["theme-dark"], hc: false },
+  { name: "light · increased contrast", classes: ["theme-light", "contrast-more"], hc: true },
+  { name: "dark · increased contrast", classes: ["theme-dark", "contrast-more"], hc: true },
+] as const;
+
+/** Platform/material variants that change surfaces (Linux and reduced transparency are opaque). */
+const VARIANTS = [[], ["platform-mac"], ["platform-linux"], ["reduce-transparency"]] as const;
+
+const SURFACES = [
+  "--bg-window",
+  "--bg-content",
+  "--bg-elevated",
+  "--bg-grouped",
+  "--bg-grouped-row",
+  "--bg-sidebar",
+] as const;
+/** Control fills sit on these surfaces. */
+const FILL_BASES = ["--bg-window", "--bg-content", "--bg-elevated", "--bg-grouped-row"] as const;
+const FILLS = ["--fill-1", "--fill-2", "--fill-3"] as const;
+
+const LABELS = ["--label", "--label-2", "--label-3"] as const;
+const COLORED_TEXT = [
+  "--accent-text",
+  "--danger-text",
+  "--warning-text",
+  "--success-text",
+  "--count-new",
+  "--count-learn",
+  "--count-review",
+] as const;
+const ON_FILL = [
+  ["--accent-fg", "--accent"],
+  ["--danger-fg", "--danger-fill"],
+] as const;
+
+const AA_TEXT = 4.5;
+const AAA_TEXT = 7;
+const NON_TEXT = 3;
+
+function themeFor(classes: readonly string[], accent: string) {
+  const state: ElementState = { classes, attrs: { "data-accent": accent } };
+  const props = computeCustomProperties(rules, state);
+  const color = (token: string): Rgba => evaluateColor(substitute(`var(${token})`, props));
+  // Translucent surfaces are evaluated over the window background they sit on in-app.
+  const windowBg = color("--bg-window");
+  const surface = (token: string): Rgba => composite(color(token), windowBg);
+  return { color, surface };
+}
+
+interface Failure {
+  pair: string;
+  ratio: number;
+  min: number;
+}
+
+function check(failures: Failure[], pair: string, fg: Rgba, bg: Rgba, min: number): void {
+  const ratio = contrastRatio(composite(fg, bg), bg);
+  if (ratio < min) failures.push({ pair, ratio: Math.round(ratio * 100) / 100, min });
+}
+
+describe.each(MODES)("tokens.css contrast — $name", ({ classes: modeClasses, hc }) => {
+  it.each(ACCENT_COLORS)(
+    "meets WCAG 2.2 AA for every text/background pair (accent %s)",
+    (accent) => {
+      const failures: Failure[] = [];
+      for (const variant of VARIANTS) {
+        const classes = [...modeClasses, ...variant];
+        const { color, surface } = themeFor(classes, accent);
+        const tag = variant.length > 0 ? ` [${variant.join(" ")}]` : "";
+
+        for (const bgToken of SURFACES) {
+          const bg = surface(bgToken);
+          for (const fg of LABELS) {
+            const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
+            check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, min);
+          }
+          for (const fg of COLORED_TEXT) {
+            check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, hc ? AAA_TEXT : AA_TEXT);
+          }
+          check(failures, `--focus-ring vs ${bgToken}${tag}`, color("--focus-ring"), bg, NON_TEXT);
+        }
+
+        for (const base of FILL_BASES) {
+          for (const fill of FILLS) {
+            const bg = composite(color(fill), surface(base));
+            for (const fg of LABELS) {
+              const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
+              check(failures, `${fg} on ${fill} over ${base}${tag}`, color(fg), bg, min);
+            }
+          }
+        }
+
+        for (const [fg, bg] of ON_FILL) {
+          check(failures, `${fg} on ${bg}${tag}`, color(fg), surface(bg), hc ? AAA_TEXT : AA_TEXT);
+        }
+      }
+      expect(failures).toEqual([]);
+    },
+  );
+});
+
+describe("tokens.css structure", () => {
+  const COLOR_TOKENS = [
+    ...SURFACES,
+    "--bg-sidebar-opaque",
+    ...FILLS,
+    ...LABELS,
+    "--label-disabled",
+    "--separator",
+    "--separator-opaque",
+    "--accent",
+    "--accent-fg",
+    "--accent-text",
+    "--focus-ring",
+    "--selection-bg",
+    "--danger",
+    "--danger-text",
+    "--danger-fill",
+    "--danger-fg",
+    "--warning",
+    "--warning-text",
+    "--success",
+    "--success-text",
+    "--again",
+    "--hard",
+    "--good",
+    "--easy",
+    "--count-new",
+    "--count-learn",
+    "--count-review",
+    ...[1, 2, 3, 4, 5, 6, 7].map((n) => `--flag-${String(n)}`),
+    "--material-bar-bg",
+    "--material-popover-bg",
+  ];
+
+  it.each(MODES)("every colour token resolves to a valid colour ($name)", ({ classes }) => {
+    for (const accent of ACCENT_COLORS) {
+      const { color } = themeFor(classes, accent);
+      for (const token of COLOR_TOKENS) {
+        expect(() => color(token), `${token} (${accent})`).not.toThrow();
+      }
+    }
+  });
+
+  it("light and dark define the same set of scheme tokens", () => {
+    const keys = (selector: string) =>
+      new Set(
+        rules
+          .filter((r) => r.selectors.some((s) => s.join("") === selector))
+          .flatMap((r) => r.decls.map(([k]) => k)),
+      );
+    const light = keys(".theme-light");
+    const dark = keys(".theme-dark");
+    expect([...dark].sort()).toEqual([...light].sort());
+    const hcLight = keys(".theme-light.contrast-more");
+    const hcDark = keys(".theme-dark.contrast-more");
+    for (const k of [...hcLight, ...hcDark]) expect(light.has(k), k).toBe(true);
+  });
+
+  it("each accent re-points --accent, --accent-fg and --accent-text", () => {
+    for (const accent of ACCENT_COLORS) {
+      const props = computeCustomProperties(rules, {
+        classes: ["theme-light"],
+        attrs: { "data-accent": accent },
+      });
+      expect(props.get("--accent")).toBe(`var(--system-${accent}-fill)`);
+      expect(props.get("--accent-fg")).toBe(`var(--system-${accent}-on-fill)`);
+      expect(props.get("--accent-text")).toBe(`var(--system-${accent}-text)`);
+    }
+  });
+
+  it("text-size factors match TEXT_SIZE_FACTORS (§2.2)", () => {
+    for (const [size, factor] of Object.entries(TEXT_SIZE_FACTORS)) {
+      const props = computeCustomProperties(rules, {
+        classes: ["theme-light"],
+        attrs: { "data-text-size": size },
+      });
+      expect(Number(props.get("--text-scale")), size).toBe(factor);
+    }
+  });
+
+  it("body text is 13/18 on macOS and 14/20 elsewhere (§6)", () => {
+    const base = (classes: string[]) => computeCustomProperties(rules, { classes });
+    expect(base(["platform-mac"]).get("--type-body-base")).toBe("13px");
+    expect(base(["platform-mac"]).get("--type-body-leading-base")).toBe("18px");
+    expect(base(["platform-win"]).get("--type-body-base")).toBe("14px");
+    expect(base(["platform-linux"]).get("--type-body-leading-base")).toBe("20px");
+  });
+
+  it("Linux and reduced transparency make the sidebar and materials opaque (§2.4)", () => {
+    for (const cls of ["platform-linux", "reduce-transparency"]) {
+      const props = computeCustomProperties(rules, { classes: ["theme-dark", cls] });
+      expect(substitute("var(--bg-sidebar)", props)).toBe("#1e1e20");
+    }
+    const rt = computeCustomProperties(rules, { classes: ["theme-light", "reduce-transparency"] });
+    expect(substitute("var(--material-bar-bg)", rt)).toBe("#ffffff");
+    expect(rt.get("--material-blur")).toBe("none");
+    const mac = computeCustomProperties(rules, { classes: ["theme-light", "platform-mac"] });
+    expect(evaluateColor(substitute("var(--bg-sidebar)", mac)).a).toBeLessThan(1);
+  });
+
+  it("the spacing, radius and type scales match the spec (§2.2–2.3)", () => {
+    const props = computeCustomProperties(rules, { classes: [] });
+    expect(props.get("--space-unit")).toBe("4px");
+    expect(["xs", "sm", "md", "lg", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
+      "4px",
+      "6px",
+      "10px",
+      "14px",
+      "20px",
+    ]);
+    expect(props.get("--type-large-title-size")).toBe("calc(26px * var(--text-scale))");
+    expect(props.get("--type-numeral-xl-tracking")).toBe("-0.5px");
+  });
+});
