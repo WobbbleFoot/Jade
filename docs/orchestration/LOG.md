@@ -72,3 +72,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T09:41Z | PARTIAL   | ui-authoring   | P11.06a | stopped by API usage limit (HTTP 429, 5-hour cap); work saved in worktree
 2026-11-19T09:41Z | DECISION  | master         | —      | Pacing: all 9 agents hit the 5-hour usage cap together. Resume in priority order, 4 at a time (P01.02 critical, P10.01, P03.01, P02.01); the other 5 resume as these finish. RISK R5 materialised.
 2026-11-19T09:41Z | RETRY     | master         | P01.02 P10.01 P03.01 P02.01 | resumed same agents (SendMessage) after limit reset
+2026-11-19T09:41Z | DECISION  | master         | P01.02 | Approved request: rusqlite feature "collation" (no new crates) — applied on main as af7a538. Agents' uncommitted work snapshotted as WIP commits on their own branches (transcripts unavailable → SendMessage resume impossible); fresh agents will continue from those branches.
