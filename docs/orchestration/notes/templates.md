@@ -17,7 +17,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Gate run (quick) can take >3 min on a cold build; run it in the background.
 - New `pub` items fail gate G5 without a CCR — keep helpers pub(crate)/private.
 
-- Parser quirks are Anki's on purpose: unclosed `{{`/`<!--` = text; `{{#}}` = field `#`; parts around `:` not trimmed (`{{ text : F }}` key is " F"). `{{tts en_US:}}` (empty key + filter) parses; only `{{}}` is EmptyKey.
+- Parser quirks are Anki's on purpose: unclosed `{{`/`<!--` = text; `{{#}}` = field `#`; parts around `:` not trimmed (`{{ text : F }}` key is " F"). Empty keys always parse (`{{}}`, `{{ }}`, `{{tts en_US:}}`), as in Anki; the parser never returns EmptyKey (master, P02.02 rev 1).
+- P02.03 must raise EmptyKey/emptyFieldName at render time.
 - Tokenizer has "exhausted" shortcuts (end tag absent -> stop rescanning); `parser::tests::shortcuts_match_plain_rescanning` proves equivalence; keep it if you touch the tokenizer.
 - `#[allow(dead_code)]` on `ParsedNode`/`nodes()` until P02.03 reads them — remove then.
 
