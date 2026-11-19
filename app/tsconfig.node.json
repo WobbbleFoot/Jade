@@ -12,5 +12,11 @@
     "allowImportingTsExtensions": true,
     "allowJs": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "eslint.config.js"]
+  "include": [
+    "e2e/**/*.ts",
+    "eslint.config.js",
+    "playwright.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

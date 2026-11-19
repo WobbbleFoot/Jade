@@ -1,0 +1,24 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const PORT = 1430;
+
+/** UI tests run in a plain browser against the mock IPC backend (P00.08). */
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: true,
+  forbidOnly: true,
+  retries: 0,
+  reporter: [["list"]],
+  use: {
+    baseURL: `http://localhost:${String(PORT)}`,
+    trace: "retain-on-failure",
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  webServer: {
+    command: `pnpm exec vite --port ${String(PORT)} --strictPort`,
+    env: { VITE_IPC: "mock" },
+    url: `http://localhost:${String(PORT)}`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+  },
+});

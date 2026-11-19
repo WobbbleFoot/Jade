@@ -62,6 +62,9 @@ jobs:
       - name: Install app dependencies
         run: pnpm -C app install --frozen-lockfile
 
+      - name: Playwright browser
+        run: pnpm -C app exec playwright install --with-deps chromium
+
       - name: just check
         run: just check
 

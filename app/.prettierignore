@@ -3,3 +3,5 @@ src-tauri
 coverage
 pnpm-lock.yaml
 src/ipc/bindings.ts
+test-results
+playwright-report

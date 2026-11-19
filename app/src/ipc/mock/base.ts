@@ -1,0 +1,958 @@
+/**
+ * The base mock backend: a complete `MockCommandHandlers` (the type system enforces that every
+ * command exists) over an in-memory store seeded from `fixtures.ts`. Master-owned (P00.08).
+ *
+ * Feature owners refine behaviour in `scenarios/<feature>.ts`, which are merged on top.
+ * Mocks may simplify, but they must return the real contract shapes (`docs/contracts/ipc.md`).
+ */
+import type {
+  AppError,
+  AppErrorKind,
+  Card,
+  Deck,
+  DeckConfig,
+  DeckTreeNode,
+  DeckTreeNodeWithCounts,
+  GraphsData,
+  MockCommandHandlers,
+  Note,
+  Op,
+  OpChanges,
+  OpOutput,
+  Preferences,
+  QueuedCard,
+  RenderedCard,
+  Value,
+} from "../bindings";
+import {
+  type Dataset,
+  type DatasetName,
+  NOW_SECS,
+  TODAY,
+  buildDataset,
+  defaultDeckConfigInner,
+  seededRandom,
+  statesFor,
+} from "./fixtures";
+
+export interface MockStore extends Dataset {
+  currentDeckId: number;
+  deckConfigs: DeckConfig[];
+  config: Map<string, Value>;
+  bools: Map<string, boolean>;
+  nextId: number;
+  undo: Op[];
+  redo: Op[];
+}
+
+export function createStore(dataset: DatasetName): MockStore {
+  return {
+    ...buildDataset(dataset),
+    currentDeckId: 1,
+    deckConfigs: [
+      { id: 1, name: "Default", mtime: NOW_SECS, usn: 0, inner: defaultDeckConfigInner() },
+    ],
+    config: new Map(),
+    bools: new Map([["fsrs", true]]),
+    nextId: 1_800_000_000_000,
+    undo: [],
+    redo: [],
+  };
+}
+
+const NO_CHANGES: OpChanges = {
+  cards: false,
+  notes: false,
+  decks: false,
+  tags: false,
+  notetypes: false,
+  config: false,
+  deckConfig: false,
+  studyQueues: false,
+  browserTable: false,
+  noteText: false,
+  mtime: false,
+};
+
+/** Builds an `OpChanges` with the given flags set (plus `mtime`). */
+export function changes(...keys: (keyof OpChanges)[]): OpChanges {
+  const out: OpChanges = { ...NO_CHANGES, mtime: true };
+  for (const key of keys) out[key] = true;
+  return out;
+}
+
+/** Records an undoable op in the store and wraps its output. */
+export function op<T>(
+  store: MockStore,
+  which: Op,
+  output: T,
+  ...keys: (keyof OpChanges)[]
+): OpOutput<T> {
+  store.undo.push(which);
+  store.redo = [];
+  return { output, changes: changes(...keys), op: which };
+}
+
+/** Makes a command fail with an `AppError` (resolves to `{ status: "error", error }`). */
+export function fail(kind: AppErrorKind, message: string): never {
+  const error: AppError = { kind, message };
+  // tauri-specta treats non-Error rejections as typed command errors.
+  // eslint-disable-next-line @typescript-eslint/only-throw-error
+  throw error;
+}
+
+function deckLeaf(name: string): string {
+  return name.split("::").at(-1) ?? name;
+}
+
+function requireDeck(store: MockStore, id: number): Deck {
+  return store.decks.find((d) => d.id === id) ?? fail("NotFound", `deck ${String(id)} not found`);
+}
+
+function dueCards(store: MockStore, deckIds: number[]): Card[] {
+  return store.cards.filter(
+    (c) =>
+      deckIds.includes(c.deckId) && (c.queue === "new" || (c.queue === "review" && c.due <= TODAY)),
+  );
+}
+
+function childIds(store: MockStore, id: number): number[] {
+  const deck = store.decks.find((d) => d.id === id);
+  if (!deck) return [];
+  return store.decks
+    .filter((d) => d.name === deck.name || d.name.startsWith(`${deck.name}::`))
+    .map((d) => d.id);
+}
+
+function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
+  const node = (deck: Deck, level: number): DeckTreeNodeWithCounts => {
+    const cards = dueCards(store, childIds(store, deck.id));
+    const children = store.decks
+      .filter(
+        (d) =>
+          d.name.startsWith(`${deck.name}::`) && !d.name.slice(deck.name.length + 2).includes("::"),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((d) => node(d, level + 1));
+    const newCount = Math.min(cards.filter((c) => c.queue === "new").length, 20);
+    const reviewCount = cards.filter((c) => c.queue === "review").length;
+    return {
+      deckId: deck.id,
+      name: deckLeaf(deck.name),
+      level,
+      collapsed: deck.common.studyCollapsed,
+      filtered: "filtered" in deck.kind,
+      newCount,
+      learnCount: 0,
+      reviewCount,
+      estimatedMinutes: Math.ceil((newCount * 20 + reviewCount * 8) / 60),
+      children,
+    };
+  };
+  const top = store.decks
+    .filter((d) => !d.name.includes("::"))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const children = top.map((d) => node(d, 1));
+  const sum = (k: "newCount" | "learnCount" | "reviewCount") =>
+    children.reduce((n, c) => n + c[k], 0);
+  return {
+    deckId: 0,
+    name: "",
+    level: 0,
+    collapsed: false,
+    filtered: false,
+    newCount: sum("newCount"),
+    learnCount: sum("learnCount"),
+    reviewCount: sum("reviewCount"),
+    estimatedMinutes: children.reduce((n, c) => n + c.estimatedMinutes, 0),
+    children,
+  };
+}
+
+function plainTree(node: DeckTreeNodeWithCounts): DeckTreeNode {
+  return {
+    deckId: node.deckId,
+    name: node.name,
+    level: node.level,
+    collapsed: node.collapsed,
+    filtered: node.filtered,
+    children: node.children.map(plainTree),
+  };
+}
+
+function renderNote(store: MockStore, note: Note, templateIdx: number): RenderedCard {
+  const notetype = store.notetypes.find((n) => n.id === note.notetypeId);
+  const front = note.fields[0] ?? "";
+  const back = note.fields[1] ?? "";
+  return {
+    questionHtml: `<div class="front">${front}</div>`,
+    answerHtml: `<div class="front">${front}</div><hr id="answer"><div class="back">${back}</div>`,
+    css: notetype?.config.css ?? "",
+    questionAvTags: [],
+    answerAvTags: [],
+    notetypeKind: notetype?.config.kind ?? "normal",
+    ord: templateIdx,
+    templateName: notetype?.templates[templateIdx]?.name ?? "Card 1",
+    latexMissing: false,
+  };
+}
+
+function queued(card: Card): QueuedCard {
+  const states = statesFor(card);
+  const days = (s: typeof states.good) =>
+    "normal" in s && "review" in s.normal ? s.normal.review.scheduledDays * 86_400 : 600;
+  return {
+    card,
+    kind: card.queue === "new" ? "new" : "review",
+    states,
+    buttonIntervalsSecs: [
+      60,
+      card.queue === "new" ? 330 : days(states.hard),
+      days(states.good),
+      days(states.easy),
+    ],
+  };
+}
+
+function graphs(store: MockStore, days: number): GraphsData {
+  const rand = seededRandom(7);
+  const span = days === 0 ? 365 : days;
+  const byDay = new Map<number, number>();
+  for (const r of store.revlog) {
+    const day = Math.floor(r.id / 1000 / 86_400) - Math.floor(NOW_SECS / 86_400);
+    if (day > -span) byDay.set(day, (byDay.get(day) ?? 0) + 1);
+  }
+  const reviews = [...byDay.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([day, count]) => ({
+      day,
+      learn: Math.round(count * 0.15),
+      relearn: Math.round(count * 0.05),
+      young: Math.round(count * 0.5),
+      mature: count - Math.round(count * 0.15) - Math.round(count * 0.05) - Math.round(count * 0.5),
+      filtered: 0,
+      learnMillis: count * 900,
+      relearnMillis: count * 300,
+      youngMillis: count * 3000,
+      matureMillis: count * 2000,
+      filteredMillis: 0,
+    }));
+  const bucket = (n: number, scale: number) =>
+    Array.from({ length: n }, (_, i) => ({ start: i * scale, count: Math.floor(rand() * 40) }));
+  const row = () => ({
+    young: { passed: 80 + Math.floor(rand() * 20), failed: Math.floor(rand() * 15) },
+    mature: { passed: 120 + Math.floor(rand() * 40), failed: Math.floor(rand() * 10) },
+  });
+  return {
+    today: {
+      answerCount: byDay.get(0) ?? 0,
+      answerMillis: (byDay.get(0) ?? 0) * 6000,
+      correctCount: Math.round((byDay.get(0) ?? 0) * 0.88),
+      matureCorrect: 10,
+      matureCount: 12,
+      learnCount: 3,
+      reviewCount: byDay.get(0) ?? 0,
+      relearnCount: 1,
+      earlyReviewCount: 0,
+    },
+    futureDue: Array.from({ length: 30 }, (_, day) => ({ day, count: Math.floor(rand() * 25) })),
+    futureDueHasBacklog: false,
+    reviews,
+    cardCounts: {
+      new: store.cards.filter((c) => c.ctype === "new").length,
+      learn: 0,
+      relearn: 0,
+      young: store.cards.filter((c) => c.ctype === "review" && c.interval < 21).length,
+      mature: store.cards.filter((c) => c.ctype === "review" && c.interval >= 21).length,
+      suspended: store.cards.filter((c) => c.queue === "suspended").length,
+      buried: 0,
+    },
+    intervals: bucket(20, 5),
+    eases: [],
+    difficulty: bucket(10, 10),
+    stability: bucket(20, 10),
+    retrievability: bucket(10, 10),
+    hours: Array.from({ length: 24 }, (_, hour) => {
+      const total = Math.floor(rand() * 60);
+      return { hour, total, correct: Math.round(total * 0.87) };
+    }),
+    buttons: { learning: [12, 3, 40, 5], young: [20, 15, 210, 30], mature: [8, 10, 340, 25] },
+    added: Array.from({ length: 30 }, (_, i) => ({ day: -i, count: Math.floor(rand() * 8) })),
+    trueRetention: {
+      today: row(),
+      yesterday: row(),
+      week: row(),
+      month: row(),
+      year: row(),
+      allTime: row(),
+    },
+    fsrs: store.bools.get("fsrs") ?? true,
+    rolloverHour: 4,
+  };
+}
+
+function preferences(store: MockStore): Preferences {
+  return {
+    rollover: 4,
+    learnAheadMins: 20,
+    timeLimitMins: 0,
+    addToCurrentDeck: true,
+    newCardsIgnoreReviewLimit: false,
+    applyAllParentLimits: false,
+    fsrs: store.bools.get("fsrs") ?? true,
+    loadBalancer: false,
+    backups: { daily: 12, weekly: 10, monthly: 9, minimumIntervalMins: 30 },
+  };
+}
+
+/** Every command, implemented over `store`. */
+export function baseHandlers(store: MockStore): MockCommandHandlers {
+  const findNote = (id: number) => store.notes.find((n) => n.id === id) ?? null;
+  const findCard = (id: number) =>
+    store.cards.find((c) => c.id === id) ?? fail("NotFound", `card ${String(id)} not found`);
+  const newId = () => ++store.nextId;
+
+  return {
+    appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+
+    // Profiles & jobs (platform)
+    profilesList: () => [{ name: "User 1", lastOpened: NOW_SECS }],
+    profilesCurrent: () => "User 1",
+    profilesOpen: () => null,
+    profilesCreate: () => null,
+    profilesRename: () => null,
+    profilesRemove: () => null,
+    jobsCancel: () => null,
+
+    // Undo
+    collectionUndo: () => {
+      const last = store.undo.pop() ?? fail("InvalidInput", "nothing to undo");
+      store.redo.push(last);
+      return {
+        output: null,
+        changes: changes("cards", "notes", "decks", "studyQueues", "browserTable"),
+        op: last,
+      };
+    },
+    collectionRedo: () => {
+      const last = store.redo.pop() ?? fail("InvalidInput", "nothing to redo");
+      store.undo.push(last);
+      return {
+        output: null,
+        changes: changes("cards", "notes", "decks", "studyQueues", "browserTable"),
+        op: last,
+      };
+    },
+    collectionUndoStatus: () => ({
+      undo: store.undo.at(-1) ?? null,
+      redo: store.redo.at(-1) ?? null,
+    }),
+
+    // Decks & presets
+    decksGet: ({ id }) => store.decks.find((d) => d.id === id) ?? null,
+    decksGetAll: () => store.decks,
+    decksTree: () => plainTree(treeWithCounts(store)),
+    decksAdd: ({ name }) => {
+      const trimmed = name.trim() || fail("InvalidInput", "deck name is empty");
+      const id = newId();
+      const template = requireDeck(store, 1);
+      store.decks.push({ ...structuredClone(template), id, name: trimmed });
+      return op(store, "addDeck", id, "decks", "studyQueues");
+    },
+    decksUpdate: ({ deck }) => {
+      requireDeck(store, deck.id);
+      store.decks = store.decks.map((d) => (d.id === deck.id ? deck : d));
+      return op(store, "updateDeck", null, "decks", "studyQueues");
+    },
+    decksRename: ({ id, newName }) => {
+      const deck = requireDeck(store, id);
+      const old = deck.name;
+      for (const d of store.decks) {
+        if (d.name === old || d.name.startsWith(`${old}::`))
+          d.name = newName + d.name.slice(old.length);
+      }
+      return op(store, "renameDeck", null, "decks");
+    },
+    decksReparent: ({ ids }) => op(store, "reparentDecks", ids.length, "decks"),
+    decksRemove: ({ ids }) => {
+      const removed = ids.flatMap((id) => childIds(store, id)).filter((id) => id !== 1);
+      store.decks = store.decks.filter((d) => !removed.includes(d.id));
+      const before = store.cards.length;
+      store.cards = store.cards.filter((c) => !removed.includes(c.deckId));
+      return op(
+        store,
+        "removeDecks",
+        before - store.cards.length,
+        "decks",
+        "cards",
+        "studyQueues",
+        "browserTable",
+      );
+    },
+    decksSetCurrent: ({ id }) => {
+      requireDeck(store, id);
+      store.currentDeckId = id;
+      return op(store, "setCurrentDeck", null, "config", "studyQueues");
+    },
+    decksSetCollapsed: ({ id, collapsed, browser }) => {
+      const deck = requireDeck(store, id);
+      if (browser) deck.common.browserCollapsed = collapsed;
+      else deck.common.studyCollapsed = collapsed;
+      return op(store, "updateDeck", null, "decks");
+    },
+    decksConfigAll: () =>
+      store.deckConfigs.map((config) => ({
+        config,
+        useCount: store.decks.filter(
+          (d) => "normal" in d.kind && d.kind.normal.configId === config.id,
+        ).length,
+      })),
+    decksConfigForDeck: ({ deckId }) => {
+      const deck = requireDeck(store, deckId);
+      const id = "normal" in deck.kind ? deck.kind.normal.configId : 1;
+      return store.deckConfigs.find((c) => c.id === id) ?? fail("NotFound", "preset not found");
+    },
+    decksConfigAdd: ({ name }) => {
+      const id = newId();
+      store.deckConfigs.push({
+        id,
+        name,
+        mtime: NOW_SECS,
+        usn: -1,
+        inner: defaultDeckConfigInner(),
+      });
+      return op(store, "addDeckConfig", id, "deckConfig");
+    },
+    decksConfigUpdate: ({ config }) => {
+      store.deckConfigs = store.deckConfigs.map((c) => (c.id === config.id ? config : c));
+      return op(store, "updateDeckConfig", null, "deckConfig", "studyQueues");
+    },
+    decksConfigRemove: ({ id }) => {
+      if (id === 1) fail("InvalidInput", "the Default preset cannot be removed");
+      store.deckConfigs = store.deckConfigs.filter((c) => c.id !== id);
+      return op(store, "removeDeckConfig", null, "deckConfig", "decks", "studyQueues");
+    },
+
+    // Config
+    configGetPreferences: () => preferences(store),
+    configSetPreferences: ({ prefs }) => {
+      store.bools.set("fsrs", prefs.fsrs);
+      return op(store, "updateConfig", null, "config", "studyQueues");
+    },
+    configGetBool: ({ key }) => store.bools.get(key) ?? false,
+    configSetBool: ({ key, value }) => {
+      store.bools.set(key, value);
+      return op(store, "updateConfig", null, "config");
+    },
+    configGetJson: ({ key }) => store.config.get(key) ?? null,
+    configSetJson: ({ key, value }) => {
+      store.config.set(key, value);
+      return op(store, "updateConfig", null, "config");
+    },
+
+    // Tags
+    tagsAll: () => store.tags.map((name) => ({ name, usn: -1, collapsed: false })),
+    tagsTree: () =>
+      store.tags.map((name) => ({ name, fullName: name, collapsed: false, children: [] })),
+    tagsRename: () => op(store, "renameTag", 0, "tags", "notes", "browserTable"),
+    tagsReparent: () => op(store, "reparentTags", 0, "tags", "notes", "browserTable"),
+    tagsRemove: ({ tags }) => {
+      store.tags = store.tags.filter((t) => !tags.includes(t));
+      return op(store, "removeTags", tags.length, "tags", "notes", "browserTable");
+    },
+    tagsClearUnused: () => op(store, "clearUnusedTags", 0, "tags"),
+    tagsSetCollapsed: () => op(store, "setTagCollapsed", null, "tags"),
+
+    // Media & maintenance
+    mediaAddFile: ({ desiredName }) => desiredName,
+    mediaCheck: () => ({
+      missing: [],
+      unused: ["old-diagram.png"],
+      renamed: [],
+      missingMediaNotes: [],
+      trashCount: 0,
+    }),
+    mediaTrashUnused: ({ names }) => op(store, "checkMedia", names.length),
+    mediaRestoreTrash: () => 0,
+    mediaEmptyTrash: () => 0,
+    mediaTagMissing: () => op(store, "checkMedia", 0, "notes", "tags"),
+    maintenanceCheckDatabase: () =>
+      op(store, "checkDatabase", { problems: [], integrityOk: true }, "cards", "notes"),
+    maintenanceEmptyCardsReport: () => [],
+    maintenanceRemoveEmptyCards: ({ cardIds }) =>
+      op(store, "emptyCards", cardIds.length, "cards", "browserTable"),
+
+    // Notes & note types
+    notesNew: ({ notetypeId }) => {
+      const nt =
+        store.notetypes.find((n) => n.id === notetypeId) ?? fail("NotFound", "note type not found");
+      return {
+        id: 0,
+        guid: "",
+        notetypeId,
+        mtime: 0,
+        usn: -1,
+        tags: [],
+        fields: nt.fields.map(() => ""),
+        sortField: null,
+        checksum: null,
+      };
+    },
+    notesGet: ({ id }) => findNote(id),
+    notesCardIds: ({ id }) => store.cards.filter((c) => c.noteId === id).map((c) => c.id),
+    notesAdd: ({ note, deckId }) => {
+      const id = newId();
+      store.notes.push({ ...note, id, mtime: NOW_SECS });
+      store.cards.push({
+        ...(store.cards[0] ?? fail("Internal", "no template card")),
+        id: newId(),
+        noteId: id,
+        deckId,
+        ctype: "new",
+        queue: "new",
+        due: store.cards.length + 1,
+        interval: 0,
+        reps: 0,
+        lapses: 0,
+      });
+      return op(store, "addNote", id, "notes", "cards", "studyQueues", "browserTable");
+    },
+    notesUpdate: ({ note }) => {
+      store.notes = store.notes.map((n) => (n.id === note.id ? note : n));
+      return op(store, "updateNote", null, "notes", "noteText", "browserTable");
+    },
+    notesRemove: ({ ids }) => {
+      store.notes = store.notes.filter((n) => !ids.includes(n.id));
+      const before = store.cards.length;
+      store.cards = store.cards.filter((c) => !ids.includes(c.noteId));
+      return op(
+        store,
+        "removeNotes",
+        before - store.cards.length,
+        "notes",
+        "cards",
+        "studyQueues",
+        "browserTable",
+      );
+    },
+    notesFieldsCheck: ({ note }) => ((note.fields[0] ?? "").trim() === "" ? "empty" : "normal"),
+    notesFindDuplicates: () => [],
+    notesAddImageOcclusion: ({ deckId }) =>
+      op(store, "imageOcclusion", newId() + deckId * 0, "notes", "cards"),
+    notesGetImageOcclusion: () => ({
+      image: "heart.png",
+      occlusions: [],
+      header: "",
+      backExtra: "",
+      tags: [],
+      occludeInactive: true,
+    }),
+    notesUpdateImageOcclusion: () => op(store, "imageOcclusion", null, "notes", "noteText"),
+    notesGenerateLatex: () => ({ generated: 0, toolchainAvailable: false, errors: [] }),
+    notetypesGet: ({ id }) => store.notetypes.find((n) => n.id === id) ?? null,
+    notetypesNames: () =>
+      store.notetypes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        useCount: store.notes.filter((x) => x.notetypeId === n.id).length,
+      })),
+    notetypesStock: ({ kind }) => {
+      const nt =
+        store.notetypes[kind === "cloze" ? 2 : kind === "basicAndReversed" ? 1 : 0] ??
+        fail("Internal", "no stock type");
+      return { ...structuredClone(nt), id: 0 };
+    },
+    notetypesAdd: ({ notetype }) => {
+      const id = newId();
+      store.notetypes.push({ ...notetype, id });
+      return op(store, "addNotetype", id, "notetypes");
+    },
+    notetypesUpdate: ({ notetype }) => {
+      store.notetypes = store.notetypes.map((n) => (n.id === notetype.id ? notetype : n));
+      return op(store, "updateNotetype", null, "notetypes", "noteText", "cards");
+    },
+    notetypesCardRemovals: () => 0,
+    notetypesClone: ({ id, newName }) => {
+      const nt =
+        store.notetypes.find((n) => n.id === id) ?? fail("NotFound", "note type not found");
+      const cloneId = newId();
+      store.notetypes.push({ ...structuredClone(nt), id: cloneId, name: newName });
+      return op(store, "addNotetype", cloneId, "notetypes");
+    },
+    notetypesRemove: ({ id }) => {
+      store.notetypes = store.notetypes.filter((n) => n.id !== id);
+      return op(store, "removeNotetype", null, "notetypes", "notes", "cards", "studyQueues");
+    },
+    notetypesChange: () => op(store, "changeNotetype", null, "notes", "cards", "notetypes"),
+
+    // Rendering
+    renderCard: ({ cardId }) => {
+      const card = findCard(cardId);
+      const note = findNote(card.noteId) ?? fail("NotFound", "note not found");
+      return renderNote(store, note, card.templateIdx);
+    },
+    renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
+    renderCompareAnswer: ({ expected, provided }) =>
+      expected === provided ? [{ good: provided }] : [{ bad: provided }, { missed: expected }],
+
+    // Scheduler
+    schedulerAnswerCard: ({ answer }) => {
+      const card = findCard(answer.cardId);
+      card.reps += 1;
+      card.queue = "review";
+      card.ctype = "review";
+      card.due = TODAY + 1;
+      return op(store, "answerCard", null, "cards", "studyQueues");
+    },
+    schedulerStates: ({ cardId }) => statesFor(findCard(cardId)),
+    schedulerBuryOrSuspend: ({ cardIds, mode }) => {
+      for (const id of cardIds)
+        findCard(id).queue =
+          mode === "suspend" ? "suspended" : mode === "buryUser" ? "userBuried" : "schedBuried";
+      return op(
+        store,
+        mode === "suspend" ? "suspend" : "bury",
+        cardIds.length,
+        "cards",
+        "studyQueues",
+        "browserTable",
+      );
+    },
+    schedulerBuryNotes: ({ noteIds }) => op(store, "bury", noteIds.length, "cards", "studyQueues"),
+    schedulerUnsuspend: ({ cardIds }) => {
+      for (const id of cardIds) {
+        const card = findCard(id);
+        card.queue = card.ctype === "new" ? "new" : "review";
+      }
+      return op(store, "unsuspend", cardIds.length, "cards", "studyQueues", "browserTable");
+    },
+    schedulerUnburyDeck: () => op(store, "unbury", 0, "cards", "studyQueues"),
+    schedulerSetDueDate: ({ cardIds }) =>
+      op(store, "setDueDate", cardIds.length, "cards", "studyQueues", "browserTable"),
+    schedulerForget: ({ cardIds }) =>
+      op(store, "forget", cardIds.length, "cards", "studyQueues", "browserTable"),
+    schedulerReposition: ({ cardIds }) =>
+      op(store, "repositionNew", cardIds.length, "cards", "studyQueues", "browserTable"),
+    schedulerSetFlag: ({ cardIds, flag }) => {
+      const value = [
+        "none",
+        "red",
+        "orange",
+        "green",
+        "blue",
+        "pink",
+        "turquoise",
+        "purple",
+      ].indexOf(flag);
+      for (const id of cardIds) findCard(id).flags = value;
+      return op(store, "setFlag", cardIds.length, "cards", "browserTable");
+    },
+    schedulerFilteredGet: ({ deckId }) => ({
+      id: deckId,
+      name: deckId === 0 ? "Filtered Deck 1" : requireDeck(store, deckId).name,
+      config: {
+        reschedule: true,
+        searchTerms: [{ search: "is:due", limit: 100, order: "random" }],
+        previewAgainSecs: 60,
+        previewHardSecs: 600,
+        previewGoodSecs: 0,
+      },
+    }),
+    schedulerFilteredSave: ({ deck }) => {
+      const id = deck.id || newId();
+      if (!deck.id)
+        store.decks.push({
+          ...structuredClone(requireDeck(store, 1)),
+          id,
+          name: deck.name,
+          kind: { filtered: deck.config },
+        });
+      return op(store, "buildFilteredDeck", id, "decks", "cards", "studyQueues");
+    },
+    schedulerFilteredRebuild: () => op(store, "buildFilteredDeck", 0, "cards", "studyQueues"),
+    schedulerFilteredEmpty: () => op(store, "emptyFilteredDeck", null, "cards", "studyQueues"),
+    schedulerCustomStudyDefaults: () => ({
+      extendNew: 0,
+      extendReview: 0,
+      availableNew: 12,
+      availableReview: 40,
+      tags: store.tags,
+    }),
+    schedulerCustomStudy: () => op(store, "buildFilteredDeck", null, "decks", "studyQueues"),
+    schedulerFsrsComputeParams: () => ({ params: [], fsrsItems: 0, notEnoughData: true }),
+    schedulerFsrsEvaluate: () => ({ logLoss: 0.31, rmseBins: 0.042 }),
+    schedulerFsrsRecompute: () => op(store, "updateMemoryStates", store.cards.length, "cards"),
+    schedulerFsrsReschedule: () => op(store, "rescheduleCards", 0, "cards", "studyQueues"),
+    schedulerFsrsSimulate: ({ request }) =>
+      request.desiredRetentions.map((r) => {
+        const retention = r ?? 0.9;
+        return {
+          desiredRetention: retention,
+          reviewsPerDay: 40 / (1.05 - retention),
+          minutesPerDay: 6 / (1.05 - retention),
+          memorized: 900 * retention,
+        };
+      }),
+    schedulerCustomScriptGet: () =>
+      (store.config.get("customScheduling") as string | undefined) ?? "",
+    schedulerCustomScriptSet: ({ script }) => {
+      store.config.set("customScheduling", script);
+      return op(store, "updateConfig", null, "config");
+    },
+
+    // Study
+    studyQueuedCards: ({ fetchLimit }) => {
+      const cards = dueCards(store, childIds(store, store.currentDeckId));
+      const counts = {
+        new: cards.filter((c) => c.queue === "new").length,
+        learning: 0,
+        review: cards.filter((c) => c.queue === "review").length,
+      };
+      return { cards: cards.slice(0, fetchLimit).map((c) => queued(c)), counts };
+    },
+    studyCounts: () => {
+      const cards = dueCards(store, childIds(store, store.currentDeckId));
+      return {
+        new: cards.filter((c) => c.queue === "new").length,
+        learning: 0,
+        review: cards.filter((c) => c.queue === "review").length,
+      };
+    },
+    studyDeckTree: () => treeWithCounts(store),
+    studyCongratsInfo: () => ({
+      learnRemaining: 0,
+      secsUntilNextLearn: 0,
+      reviewRemaining: false,
+      newRemaining: false,
+      haveSchedBuried: false,
+      haveUserBuried: false,
+      isFilteredDeck: false,
+      nextDayAt: NOW_SECS + 6 * 3600,
+    }),
+
+    // Search & browser (substring match on fields; the real engine is P06)
+    searchNormalize: ({ text }) => text.trim(),
+    searchBuild: ({ terms, joiner }) =>
+      terms
+        .map((t) =>
+          "text" in t
+            ? t.text
+            : "deck" in t
+              ? `deck:"${t.deck}"`
+              : "tag" in t
+                ? `tag:${t.tag}`
+                : "",
+        )
+        .filter(Boolean)
+        .join(joiner === "or" ? " OR " : " "),
+    searchCards: ({ text }) => {
+      const q = text.toLowerCase();
+      return store.cards
+        .filter((c) => (findNote(c.noteId)?.fields.join(" ").toLowerCase() ?? "").includes(q))
+        .map((c) => c.id);
+    },
+    searchNotes: ({ text }) => {
+      const q = text.toLowerCase();
+      return store.notes
+        .filter((n) => n.fields.join(" ").toLowerCase().includes(q))
+        .map((n) => n.id);
+    },
+    browserColumns: () =>
+      (
+        [
+          "sortField",
+          "question",
+          "answer",
+          "deck",
+          "due",
+          "interval",
+          "ease",
+          "reps",
+          "lapses",
+          "tags",
+          "notetype",
+        ] as const
+      ).map((column) => ({
+        column,
+        labelKey: `browser.column.${column}`,
+        sortable: column !== "question" && column !== "answer",
+        cardsMode: true,
+        notesMode: column !== "due" && column !== "interval",
+      })),
+    browserSearch: ({ text, mode }) => {
+      const q = text
+        .toLowerCase()
+        .replace(/deck:\S+/g, "")
+        .trim();
+      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+      return mode === "notes"
+        ? notes.map((n) => n.id)
+        : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+    },
+    browserRows: ({ ids, mode, columns }) =>
+      ids.map((id) => {
+        const card =
+          mode === "cards"
+            ? store.cards.find((c) => c.id === id)
+            : store.cards.find((c) => c.noteId === id);
+        const note = findNote(card?.noteId ?? id);
+        const deck = store.decks.find((d) => d.id === card?.deckId);
+        const cell = (column: (typeof columns)[number]) => {
+          switch (column) {
+            case "sortField":
+            case "question":
+              return note?.fields[0] ?? "";
+            case "answer":
+              return note?.fields[1] ?? "";
+            case "deck":
+              return deck?.name ?? "";
+            case "interval":
+              return card && card.interval > 0 ? `${String(card.interval)} days` : "(new)";
+            case "tags":
+              return note?.tags.join(" ") ?? "";
+            case "reps":
+              return String(card?.reps ?? 0);
+            default:
+              return "";
+          }
+        };
+        return {
+          id,
+          cells: columns.map((c) => ({ text: cell(c), isRtl: false })),
+          state:
+            card?.queue === "suspended"
+              ? "suspended"
+              : card && card.flags > 0
+                ? { flagged: "red" }
+                : "default",
+        };
+      }),
+    browserSetDeck: ({ cardIds, deckId }) => {
+      for (const id of cardIds) findCard(id).deckId = deckId;
+      return op(store, "setDeck", cardIds.length, "cards", "browserTable", "studyQueues");
+    },
+    browserAddTags: ({ noteIds }) =>
+      op(store, "addTags", noteIds.length, "notes", "tags", "browserTable"),
+    browserRemoveTags: ({ noteIds }) =>
+      op(store, "removeTagsFromNotes", noteIds.length, "notes", "tags", "browserTable"),
+    browserClearTags: ({ noteIds }) =>
+      op(store, "clearTags", noteIds.length, "notes", "browserTable"),
+    browserFindReplaceTag: ({ noteIds }) =>
+      op(store, "replaceTags", noteIds.length, "notes", "tags", "browserTable"),
+    browserToggleMark: ({ noteIds }) =>
+      op(store, "toggleMark", noteIds.length, "notes", "browserTable"),
+    browserFindAndReplace: ({ request }) =>
+      op(store, "findAndReplace", request.noteIds.length, "notes", "noteText", "browserTable"),
+
+    // Stats
+    statsGraphs: ({ days }) => graphs(store, days),
+    statsCard: ({ cardId }) => {
+      const card = findCard(cardId);
+      const note = findNote(card.noteId);
+      return {
+        cardId,
+        noteId: card.noteId,
+        deck: requireDeck(store, card.deckId).name,
+        notetype: "Basic",
+        template: "Card 1",
+        added: Math.floor(card.id / 1000),
+        firstReview: card.reps > 0 ? NOW_SECS - 30 * 86_400 : null,
+        latestReview: card.reps > 0 ? NOW_SECS - card.interval * 86_400 : null,
+        dueDate: card.queue === "review" ? NOW_SECS + 86_400 : null,
+        duePosition: card.queue === "new" ? card.due : null,
+        intervalDays: card.interval,
+        ease: card.easeFactor,
+        reviews: card.reps,
+        lapses: card.lapses,
+        averageMillis: 6200,
+        totalMillis: 6200 * card.reps,
+        memoryState: card.reps > 0 ? { stability: card.interval * 1.1, difficulty: 5.2 } : null,
+        retrievability: card.reps > 0 ? 0.91 : null,
+        desiredRetention: 0.9,
+        customData: note ? "" : "",
+        revlog: store.revlog.filter((r) => r.cardId === cardId).reverse(),
+      };
+    },
+
+    // Import / export / backups
+    importInspectPackage: () => "latest",
+    importApkg: () =>
+      op(
+        store,
+        "import",
+        {
+          new: [],
+          updated: [],
+          duplicate: [],
+          conflicting: [],
+          firstFieldMatch: [],
+          missingNotetype: [],
+          emptyFirstField: [],
+          foundNotes: 0,
+        },
+        "notes",
+        "cards",
+        "decks",
+        "notetypes",
+        "studyQueues",
+      ),
+    importCsvMetadata: () => ({
+      delimiter: "tab",
+      isHtml: false,
+      columnLabels: ["Front", "Back", "Tags"],
+      preview: [
+        ["el gato", "the cat", "lang::es"],
+        ["la casa", "the house", "lang::es"],
+      ],
+      notetypeId: 1_700_000_000_001,
+      notetypeColumn: null,
+      deckId: 1,
+      deckColumn: null,
+      tagsColumn: 2,
+      guidColumn: null,
+      fieldColumns: [0, 1],
+      globalTags: [],
+      dupeResolution: "update",
+    }),
+    importCsv: () =>
+      op(
+        store,
+        "import",
+        {
+          new: [],
+          updated: [],
+          duplicate: [],
+          conflicting: [],
+          firstFieldMatch: [],
+          missingNotetype: [],
+          emptyFirstField: [],
+          foundNotes: 2,
+        },
+        "notes",
+        "cards",
+        "studyQueues",
+      ),
+    importColpkg: () => 0,
+    exportApkg: () => store.notes.length,
+    exportColpkg: () => null,
+    exportNoteCsv: () => store.notes.length,
+    exportBackupNow: () => "/backups/backup-2026-11-18.colpkg",
+    exportListBackups: () => [
+      { path: "/backups/backup-2026-11-18.colpkg", created: NOW_SECS - 3600, sizeBytes: 1_482_112 },
+      {
+        path: "/backups/backup-2026-11-17.colpkg",
+        created: NOW_SECS - 90_000,
+        sizeBytes: 1_479_880,
+      },
+    ],
+
+    // Sync
+    syncLogin: ({ password }) =>
+      password === "wrong" ? fail("SyncAuth", "invalid credentials") : null,
+    syncLogout: () => null,
+    syncStatus: () => "idle",
+    syncCollection: () => "success",
+    syncFull: () => null,
+    syncMedia: () => null,
+  };
+}

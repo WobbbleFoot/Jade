@@ -14,6 +14,7 @@ export default defineConfig(
       "coverage",
       "playwright-report",
       "test-results",
+      "e2e/.cache",
       "src/ipc/bindings.ts",
     ],
   },

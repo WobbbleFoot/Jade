@@ -27,6 +27,7 @@ check-app:
     pnpm -C app typecheck
     pnpm -C app format:check
     just test-app
+    just test-e2e
 
 # Format all Rust and app sources.
 fmt:
@@ -40,6 +41,14 @@ test-core:
 # App unit/component tests.
 test-app:
     pnpm -C app test
+
+# UI tests in a browser against the mock IPC backend (Playwright).
+test-e2e:
+    pnpm -C app test:e2e
+
+# Run the UI in a browser against the mock backend (no Rust needed).
+dev-mock:
+    pnpm -C app dev:mock
 
 # Licence, advisory and source checks for Rust dependencies.
 deny:

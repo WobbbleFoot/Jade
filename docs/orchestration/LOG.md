@@ -38,3 +38,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T05:04Z | GATE      | master         | P00.07c | just check exit 0; cargo doc -D warnings PASS; stubs 171 + value stubs 17. Also fixed plan drift: P03.04 said rand 0.10 → =0.9.4
 2026-11-19T05:08Z | DECISION  | master         | P00.07d | IPC: 131 commands in 20 per-owner files + master-owned registry commands::all(); 6 typed events named per ARCHITECTURE §5 (progress, op_changes, …); disable_serde_phases (one TS type per Rust type); long jobs take caller job_id + progress events + jobs_cancel; config_get/set_json added for UI-only keys; tags.rs command file added to core-storage lane
 2026-11-19T05:08Z | GATE      | master         | P00.07d | just check exit 0; bindings regenerated (2.4k lines, drift test green); core stubs 173 + value stubs 17, command stubs 130
+2026-11-19T05:14Z | MERGE     | master         | P00.07 | main@efa5dc2 unblocked: P00.08
+2026-11-19T05:14Z | DISPATCH  | master         | P00.08 | base=main@efa5dc2
+2026-11-19T05:14Z | DECISION  | master         | P00.08 | Mock = complete MockCommandHandlers (compile-time completeness) over a shared in-memory store + per-feature scenario overrides (scenarios/<feature>.ts owned by UI agents, registry master-owned); ?dataset=typical|empty, ?latency=ms; typed AppError via fail(); Playwright e2e added to just check + CI
+2026-11-19T05:14Z | GATE      | master         | P00.08 | just check exit 0 (rust 31, vitest 10 [+6], playwright 2 [+2]); app renders in plain browser with VITE_IPC=mock
