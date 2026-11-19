@@ -645,3 +645,59 @@ fn missing_default_deck_is_recreated_on_open() {
     );
     col.close(false).unwrap();
 }
+
+// ANALYSIS §11.1–11.3: a note type saved across notetypes/fields/templates survives reopening
+// byte-for-byte, an edit rewrites its rows coherently, and a rolled-back add leaves no rows.
+#[test]
+fn notetypes_survive_reopening_a_file() {
+    use crate::notetype::{CardTemplate, NoteField, Notetype};
+    let dir = TempDir::new("notetypes");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    let mut nt = Notetype {
+        name: "Vocab".into(),
+        fields: ["Word", "Meaning", "Notes"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![CardTemplate {
+            name: "Recognition".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    nt.config.css = ".card { color: red }".into();
+    nt.templates[0].config.q_format = "{{Word}}".into();
+    col.storage.begin_trx().unwrap();
+    col.add_notetype_inner(&mut nt).unwrap();
+    col.storage.commit_trx().unwrap();
+
+    let mut edited = nt.clone();
+    edited.fields.remove(2);
+    edited.fields.swap(0, 1);
+    col.storage.begin_trx().unwrap();
+    col.update_notetype_inner(&edited).unwrap();
+    col.storage.commit_trx().unwrap();
+    let expected = col.get_notetype(nt.id).unwrap().unwrap();
+
+    let mut lost = nt.clone();
+    lost.id = crate::ids::NotetypeId(0);
+    lost.name = "Rolled back".into();
+    col.storage.begin_trx().unwrap();
+    col.add_notetype_inner(&mut lost).unwrap();
+    col.storage.rollback_trx().unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    let loaded = col.get_notetype(nt.id).unwrap().unwrap();
+    assert_eq!(loaded, expected);
+    let fields: Vec<&str> = loaded.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(fields, ["Meaning", "Word"]);
+    assert_eq!(int(&col.storage, "SELECT count() FROM notetypes"), 1);
+    assert_eq!(int(&col.storage, "SELECT count() FROM fields"), 2);
+    assert!(col.get_notetype_by_name("rolled back").unwrap().is_none());
+    col.close(false).unwrap();
+}
