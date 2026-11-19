@@ -11,6 +11,11 @@ use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::CardId;
 
+pub(crate) mod card_state;
+pub(crate) mod context;
+pub(crate) mod interval_kind;
+pub(crate) mod steps;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
