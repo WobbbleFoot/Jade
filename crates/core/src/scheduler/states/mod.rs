@@ -8,12 +8,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::cards::FsrsMemoryState;
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::CardId;
 
 pub(crate) mod card_state;
 pub(crate) mod context;
+pub(crate) mod filtered;
 pub(crate) mod interval_kind;
+pub(crate) mod learning;
+pub(crate) mod new;
+pub(crate) mod relearning;
 pub(crate) mod review;
 pub(crate) mod steps;
 
@@ -122,15 +126,50 @@ pub enum Rating {
     Easy = 4,
 }
 
+fn learn_card_state(state: LearnState) -> CardState {
+    CardState::Normal(NormalState::Learning(state))
+}
+
+fn review_card_state(state: ReviewState) -> CardState {
+    CardState::Normal(NormalState::Review(state))
+}
+
+fn relearn_card_state(state: RelearnState) -> CardState {
+    CardState::Normal(NormalState::Relearning(state))
+}
+
 impl Collection {
     /// The card's current state and the four outcomes (fuzz seeded by card id + reps).
+    ///
+    /// Anki's `get_scheduling_states`: card → current deck + home preset → `StateContext` →
+    /// current state at today's timing → `next_states`. Missing card or deck → `NotFound`.
     pub fn get_scheduling_states(&mut self, card_id: CardId) -> Result<SchedulingStates> {
-        crate::stub!("P03.06", card_id)
+        let card = self
+            .get_card(card_id)?
+            .ok_or_else(|| AppError::not_found(format!("card {card_id} not found")))?;
+        let timing = self.timing_today()?;
+        let inputs = self.card_scheduling_inputs(&card)?;
+        let ctx = inputs.state_context(&card);
+        Ok(card_state::current_state(&card, &timing, &ctx).next_states(&ctx))
     }
 
     /// Seconds until each button's outcome is due again (Again, Hard, Good, Easy), for button
     /// labels. Days are converted with the study-day rules. The UI formats, never computes.
+    ///
+    /// A delay that reaches the next rollover counts as whole days (`maybe_as_days`); a day is
+    /// 86 400 s (Anki's `describe_next_states`).
     pub fn answer_button_intervals_secs(&self, states: &SchedulingStates) -> Result<[u32; 4]> {
-        crate::stub!("P03.06", states)
+        let secs_until_rollover = self.timing_today()?.secs_until_rollover();
+        Ok(
+            [states.again, states.hard, states.good, states.easy].map(|state| {
+                state
+                    .interval_kind()
+                    .maybe_as_days(secs_until_rollover)
+                    .as_seconds()
+            }),
+        )
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,7 +3,10 @@
 
 use super::context::StateContext;
 use super::interval_kind::IntervalKind;
-use super::{CardState, LearnState, NormalState, RelearnState, ReviewState, SchedulingStates};
+use super::{
+    CardState, LearnState, RelearnState, ReviewState, SchedulingStates, relearn_card_state,
+    review_card_state,
+};
 use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fuzz::with_review_fuzz;
 
@@ -15,21 +18,12 @@ pub(crate) const EASE_FACTOR_AGAIN_DELTA: f32 = -0.2;
 pub(crate) const EASE_FACTOR_HARD_DELTA: f32 = -0.15;
 pub(crate) const EASE_FACTOR_EASY_DELTA: f32 = 0.15;
 
-fn review_card_state(state: ReviewState) -> CardState {
-    CardState::Normal(NormalState::Review(state))
-}
-
-fn relearn_card_state(state: RelearnState) -> CardState {
-    CardState::Normal(NormalState::Relearning(state))
-}
-
 impl ReviewState {
     /// Days past due; negative for an early review (filtered decks).
     pub(crate) fn days_late(self) -> i64 {
         i64::from(self.elapsed_days) - i64::from(self.scheduled_days)
     }
 
-    #[allow(dead_code)] // Consumed by P03.07 (revlog `lastIvl`).
     pub(crate) fn interval_kind(self) -> IntervalKind {
         IntervalKind::InDays(self.scheduled_days)
     }
@@ -45,7 +39,6 @@ impl ReviewState {
     }
 
     /// The current state and the outcome of each button.
-    #[allow(dead_code)] // Consumed by P03.06 (`NormalState::next_states`).
     pub(crate) fn next_states(self, ctx: &StateContext<'_>) -> SchedulingStates {
         let (hard, good, easy) = self.passing_review_intervals(ctx);
         SchedulingStates {

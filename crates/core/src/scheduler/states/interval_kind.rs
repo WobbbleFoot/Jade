@@ -2,13 +2,11 @@
 
 /// An interval in seconds (intraday) or whole days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Consumed by P03.06 (learning transitions) / P03.07 (answering).
 pub(crate) enum IntervalKind {
     InSecs(u32),
     InDays(u32),
 }
 
-#[allow(dead_code)] // Consumed by P03.06 (learning transitions) / P03.07 (answering).
 impl IntervalKind {
     /// Converts a seconds interval that reaches the next rollover into days: reaching the
     /// rollover is day 1, each further full day adds one. Day intervals pass through.
@@ -30,6 +28,7 @@ impl IntervalKind {
     }
 
     /// The revlog `ivl` convention: days positive, seconds negative (ANALYSIS §3.4).
+    #[allow(dead_code)] // Consumed by P03.07 (revlog `ivl`/`lastIvl`).
     pub(crate) fn as_revlog_interval(self) -> i32 {
         match self {
             IntervalKind::InDays(days) => i32::try_from(days).unwrap_or(i32::MAX),

@@ -58,7 +58,6 @@ pub(crate) fn fuzz_seed(card_id: CardId, reps: u32, mode: FuzzMode) -> Option<u6
 }
 
 /// Fuzz factor in `[0, 1)` from the seed; `None` (no fuzz) if the seed is `None`.
-#[allow(dead_code)] // Consumed by P03.05/P03.07 via StateContext.
 pub(crate) fn fuzz_factor(seed: Option<u64>) -> Option<f32> {
     seed.map(|s| StdRng::seed_from_u64(s).random_range(0.0f32..1.0))
 }

@@ -7,6 +7,7 @@ use crate::deckconfig::DeckConfigInner;
 use crate::decks::{DeckKind, NormalDeck};
 use crate::ids::DeckConfigId;
 use crate::scheduler::fuzz::FuzzMode;
+use crate::scheduler::states::NormalState;
 
 fn normal_deck() -> DeckKind {
     DeckKind::Normal(NormalDeck {
