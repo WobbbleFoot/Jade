@@ -392,13 +392,13 @@ impl Collection {
         Ok(true)
     }
 
-    /// Runs a config op through the shared op stand-in (`Collection::op_stand_in`, which holds
-    /// the P01.10 HOOK). When `transact` lands this becomes `self.transact(Op::UpdateConfig, f)`.
+    /// Runs a config op (`Op::UpdateConfig`) through `transact`; `f` reports the explicit flags
+    /// (`study_queues` for scheduling keys).
     fn config_op(
         &mut self,
         f: impl FnOnce(&mut Collection) -> Result<OpChanges>,
     ) -> Result<OpOutput<()>> {
-        self.op_stand_in(Op::UpdateConfig, |col| f(col).map(|changes| ((), changes)))
+        self.transact_reporting(Op::UpdateConfig, |col| f(col).map(|changes| ((), changes)))
     }
 }
 

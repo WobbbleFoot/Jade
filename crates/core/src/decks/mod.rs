@@ -260,7 +260,7 @@ impl Collection {
     /// Adds a normal deck named `name`, creating missing parents; a unicase clash appends `+`.
     pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>> {
         let native = NativeDeckName::from_human_name(name)?;
-        self.op_stand_in(Op::AddDeck, |col| {
+        self.transact_reporting(Op::AddDeck, |col| {
             let id = col.add_normal_deck_inner(native)?;
             Ok((id, update::deck_changes(true, true)))
         })
@@ -289,7 +289,7 @@ impl Collection {
                 normal.config_id
             )));
         }
-        self.op_stand_in(Op::UpdateDeck, |col| {
+        self.transact_reporting(Op::UpdateDeck, |col| {
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
             Ok(((), update::deck_changes(changed, true)))
         })
@@ -299,7 +299,7 @@ impl Collection {
     pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>> {
         let new_name = NativeDeckName::from_human_name(new_name)?;
         let (original_name, original) = self.require_deck(id)?;
-        self.op_stand_in(Op::RenameDeck, |col| {
+        self.transact_reporting(Op::RenameDeck, |col| {
             let deck = original.clone();
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
             Ok(((), update::deck_changes(changed, true)))
@@ -312,7 +312,7 @@ impl Collection {
         ids: &[DeckId],
         new_parent: Option<DeckId>,
     ) -> Result<OpOutput<u32>> {
-        self.op_stand_in(Op::ReparentDecks, |col| {
+        self.transact_reporting(Op::ReparentDecks, |col| {
             let moved = col.reparent_decks_inner(ids, new_parent)?;
             Ok((moved, update::deck_changes(moved > 0, true)))
         })
@@ -325,7 +325,7 @@ impl Collection {
         ids: &[DeckId],
         cards: RemoveDeckCards,
     ) -> Result<OpOutput<u32>> {
-        self.op_stand_in(Op::RemoveDecks, |col| col.remove_decks_inner(ids, cards))
+        self.transact_reporting(Op::RemoveDecks, |col| col.remove_decks_inner(ids, cards))
     }
 
     /// The deck hierarchy, sorted by name (unicase).
@@ -348,7 +348,7 @@ impl Collection {
 
     /// Sets the selected deck (`curDeck`).
     pub fn set_current_deck(&mut self, id: DeckId) -> Result<OpOutput<()>> {
-        self.op_stand_in(Op::SetCurrentDeck, |col| {
+        self.transact_reporting(Op::SetCurrentDeck, |col| {
             let changed = col.set_current_deck_inner(id)?;
             let changes = OpChanges {
                 config: changed,
@@ -373,7 +373,7 @@ impl Collection {
         } else {
             deck.common.study_collapsed = collapsed;
         }
-        self.op_stand_in(Op::UpdateDeck, |col| {
+        self.transact_reporting(Op::UpdateDeck, |col| {
             let changed = col.update_deck_inner(&name, &original, deck, name.clone())?;
             Ok(((), update::deck_changes(changed, false)))
         })

@@ -260,7 +260,7 @@ impl Collection {
         let name = update::validated_name(name)?;
         let inner = inner.unwrap_or_default();
         update::validate_inner(&inner)?;
-        self.op_stand_in(Op::AddDeckConfig, |col| {
+        self.transact_reporting(Op::AddDeckConfig, |col| {
             let id = col.add_deck_config_inner(name, inner)?;
             Ok((id, update::preset_changes(false)))
         })
@@ -274,7 +274,7 @@ impl Collection {
         let name = update::validated_name(&config.name)?;
         update::validate_inner(&config.inner)?;
         let original = self.require_deck_config(config.id)?;
-        self.op_stand_in(Op::UpdateDeckConfig, |col| {
+        self.transact_reporting(Op::UpdateDeckConfig, |col| {
             let changed = col.update_deck_config_inner(&original, name, config.inner)?;
             let changes = if changed {
                 update::preset_changes(true)
@@ -296,7 +296,7 @@ impl Collection {
             ));
         }
         self.require_deck_config(id)?;
-        self.op_stand_in(Op::RemoveDeckConfig, |col| {
+        self.transact_reporting(Op::RemoveDeckConfig, |col| {
             let moved = col.remove_deck_config_inner(id)?;
             Ok((
                 (),

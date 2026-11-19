@@ -1,5 +1,5 @@
 //! Preset write paths (P01.05). These helpers write directly and expect to run inside an op
-//! (`op_stand_in`, later `transact`).
+//! (`transact`).
 
 use std::collections::HashMap;
 

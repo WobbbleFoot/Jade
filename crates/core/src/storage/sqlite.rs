@@ -48,7 +48,10 @@ impl SqliteStorage {
         db.pragma_update(None, "foreign_keys", true)?;
         db.pragma_update(None, "temp_store", "MEMORY")?;
         db.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            recorder: std::cell::RefCell::new(None),
+        })
     }
 
     /// The raw connection, for the table files in `storage/`. Writes must go through the row

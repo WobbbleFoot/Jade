@@ -8,7 +8,8 @@
 //! - `sqlite.rs` — opening a connection: `unicase` collation, pragmas, error mapping, close.
 //! - `migrations.rs` + `migrations/NNNN_*.sql` — ordered schema migrations, version in `app_meta`.
 //! - `rows.rs` — the generic row-image write helpers (`put_row` / `delete_row`): the single choke
-//!   point every write goes through, so P01.10 can record undo changes in one place.
+//!   point every write goes through; inside an op they record `(table, before, after)` for undo
+//!   (P01.10), and undo/redo replays those images through the same helpers.
 //! - `col.rs` — the `col` row and seeding of a new collection.
 //! - `config.rs` — `config` table rows (JSON text; Anki blobs readable) (P01.03).
 //! - `deck.rs` — `decks` rows (native `\x1f` names, JSON `common`/`kind`) (P01.04).
@@ -43,6 +44,7 @@ pub(crate) use note::fill_sort_field_and_checksum;
 pub(crate) use notetype::{normalize_notetype_for_save, same_content};
 #[cfg(test)]
 pub(crate) use revlog::{revlog_kind_from_i64, revlog_kind_to_i64};
+pub(crate) use rows::{RowChange, Table};
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;
@@ -58,6 +60,8 @@ pub const APP_SCHEMA_VERSION: u32 = 1;
 #[derive(Debug)]
 pub struct SqliteStorage {
     db: rusqlite::Connection,
+    /// Row changes of the running op, `Some` only inside `Collection::transact` (P01.10).
+    recorder: std::cell::RefCell<Option<Vec<RowChange>>>,
 }
 
 /// Tombstone kinds for the `graves` table (ANALYSIS §2, P01.09).

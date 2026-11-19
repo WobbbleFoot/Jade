@@ -329,7 +329,7 @@ fn tag_tree_adds_missing_parents_and_sorts_per_level() {
 fn failing_op_rolls_back_registry_and_notes() {
     let mut col = col();
     note_with_tags(&mut col, 1, &["a"]);
-    let result: Result<OpOutput<()>> = col.op_stand_in(Op::RenameTag, |col| {
+    let result: Result<OpOutput<()>> = col.transact_reporting(Op::RenameTag, |col| {
         col.rename_tag_prefixes(&registry::PrefixRenames::new(vec![(
             "a".into(),
             "b".into(),
