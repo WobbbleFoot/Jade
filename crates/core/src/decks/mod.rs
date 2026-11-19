@@ -5,10 +5,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpChanges, OpOutput};
 use crate::time::TimestampSecs;
+
+mod name;
+mod tree;
+mod update;
 
 /// Separator used in the API and UI.
 pub const DECK_NAME_SEPARATOR: &str = "::";
@@ -22,7 +26,7 @@ pub struct NativeDeckName(pub String);
 impl NativeDeckName {
     /// From a human name (`A::B`): trims components, drops empty ones. Empty → `InvalidInput`.
     pub fn from_human_name(name: &str) -> Result<Self> {
-        crate::stub!("P01.04", name)
+        name::native_from_human(name)
     }
 
     /// The human form (`A::B`).
@@ -228,37 +232,78 @@ pub enum RemoveDeckCards {
 impl Collection {
     /// A deck by id.
     pub fn get_deck(&self, id: DeckId) -> Result<Option<Deck>> {
-        crate::stub!("P01.04", id)
+        Ok(self.storage.get_deck(id)?.map(|(_, deck)| deck))
     }
 
     /// A deck by human name (unicase).
     pub fn get_deck_by_name(&self, name: &str) -> Result<Option<Deck>> {
-        crate::stub!("P01.04", name)
+        // A name that normalises to nothing can't match any deck.
+        let Ok(native) = NativeDeckName::from_human_name(name) else {
+            return Ok(None);
+        };
+        match self.storage.get_deck_id(&native)? {
+            Some(id) => self.get_deck(id),
+            None => Ok(None),
+        }
     }
 
     /// All decks.
     pub fn get_all_decks(&self) -> Result<Vec<Deck>> {
-        crate::stub!("P01.04")
+        Ok(self
+            .storage
+            .get_all_decks()?
+            .into_iter()
+            .map(|(_, deck)| deck)
+            .collect())
     }
 
     /// Adds a normal deck named `name`, creating missing parents; a unicase clash appends `+`.
     pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>> {
-        crate::stub!("P01.04", name)
+        let native = NativeDeckName::from_human_name(name)?;
+        self.op_stand_in(Op::AddDeck, |col| {
+            let id = col.add_normal_deck_inner(native)?;
+            Ok((id, update::deck_changes(true, true)))
+        })
     }
 
     /// Returns the id of deck `name`, creating it (and parents) if missing. Call inside `transact`.
     pub fn get_or_create_normal_deck(&mut self, name: &str) -> Result<DeckId> {
-        crate::stub!("P01.04", name)
+        let native = NativeDeckName::from_human_name(name)?;
+        self.get_or_create_normal_deck_inner(native)
     }
 
     /// Saves changes to an existing deck (description, limits, preset link, kind settings).
     pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>> {
-        crate::stub!("P01.04", deck)
+        let new_name = NativeDeckName::from_human_name(&deck.name)?;
+        let (original_name, original) = self.require_deck(deck.id)?;
+        if deck.is_filtered() != original.is_filtered() {
+            return Err(AppError::invalid_input(
+                "a deck can't switch between normal and filtered",
+            ));
+        }
+        if let DeckKind::Normal(normal) = &deck.kind
+            && !self.storage.deck_config_exists(normal.config_id)?
+        {
+            return Err(AppError::not_found(format!(
+                "options preset {} not found",
+                normal.config_id
+            )));
+        }
+        self.op_stand_in(Op::UpdateDeck, |col| {
+            let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
+            Ok(((), update::deck_changes(changed, true)))
+        })
     }
 
     /// Renames a deck; children move with it.
     pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>> {
-        crate::stub!("P01.04", id, new_name)
+        let new_name = NativeDeckName::from_human_name(new_name)?;
+        let (original_name, original) = self.require_deck(id)?;
+        self.op_stand_in(Op::RenameDeck, |col| {
+            let deck = original.clone();
+            let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
+            Ok(((), update::deck_changes(changed, true)))
+        })
     }
 
     /// Moves decks under `new_parent` (`None` = top level). Drag & drop in the deck list.
@@ -267,7 +312,10 @@ impl Collection {
         ids: &[DeckId],
         new_parent: Option<DeckId>,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.04", ids, new_parent)
+        self.op_stand_in(Op::ReparentDecks, |col| {
+            let moved = col.reparent_decks_inner(ids, new_parent)?;
+            Ok((moved, update::deck_changes(moved > 0, true)))
+        })
     }
 
     /// Removes decks and their children (graves). Default deck is kept (emptied).
@@ -277,22 +325,38 @@ impl Collection {
         ids: &[DeckId],
         cards: RemoveDeckCards,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.04", ids, cards)
+        self.op_stand_in(Op::RemoveDecks, |col| col.remove_decks_inner(ids, cards))
     }
 
     /// The deck hierarchy, sorted by name (unicase).
     pub fn deck_tree(&self) -> Result<DeckTreeNode> {
-        crate::stub!("P01.04")
+        Ok(tree::build_deck_tree(self.storage.get_all_decks()?))
     }
 
     /// `id` and all its descendants.
     pub fn deck_and_child_ids(&self, id: DeckId) -> Result<Vec<DeckId>> {
-        crate::stub!("P01.04", id)
+        let (name, _) = self.require_deck(id)?;
+        Ok(std::iter::once(id)
+            .chain(
+                self.storage
+                    .child_decks(&name)?
+                    .into_iter()
+                    .map(|(_, deck)| deck.id),
+            )
+            .collect())
     }
 
     /// Sets the selected deck (`curDeck`).
     pub fn set_current_deck(&mut self, id: DeckId) -> Result<OpOutput<()>> {
-        crate::stub!("P01.04", id)
+        self.op_stand_in(Op::SetCurrentDeck, |col| {
+            let changed = col.set_current_deck_inner(id)?;
+            let changes = OpChanges {
+                config: changed,
+                study_queues: changed,
+                ..OpChanges::none()
+            };
+            Ok(((), changes))
+        })
     }
 
     /// Collapses/expands a deck in the study tree or browser sidebar.
@@ -302,7 +366,17 @@ impl Collection {
         collapsed: bool,
         browser: bool,
     ) -> Result<OpOutput<()>> {
-        crate::stub!("P01.04", id, collapsed, browser)
+        let (name, original) = self.require_deck(id)?;
+        let mut deck = original.clone();
+        if browser {
+            deck.common.browser_collapsed = collapsed;
+        } else {
+            deck.common.study_collapsed = collapsed;
+        }
+        self.op_stand_in(Op::UpdateDeck, |col| {
+            let changed = col.update_deck_inner(&name, &original, deck, name.clone())?;
+            Ok(((), update::deck_changes(changed, false)))
+        })
     }
 
     /// Adds `delta` to today's counters of `id` (resetting them first if `last_day_studied` is
@@ -313,7 +387,7 @@ impl Collection {
         today: u32,
         delta: StudiedDelta,
     ) -> Result<()> {
-        crate::stub!("P01.04", id, today, delta)
+        self.update_studied_counts_inner(id, today, delta)
     }
 }
 
@@ -325,3 +399,7 @@ pub struct StudiedDelta {
     pub learning: i32,
     pub millis: i32,
 }
+
+// Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod tests;

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::error::{AppError, Result};
 use crate::ids::IdGenerator;
+use crate::ops::{Op, OpChanges, OpOutput};
 use crate::scheduler::fuzz::FuzzMode;
 use crate::storage::SqliteStorage;
 use crate::time::{Clock, FixedClock, SystemClock, TimestampMillis, TimestampSecs};
@@ -197,5 +198,43 @@ impl Collection {
     /// Collection modification time (`col.mod`, ms).
     pub fn modified(&self) -> Result<TimestampMillis> {
         self.storage.modified()
+    }
+
+    /// Runs a mutating op in one SQLite transaction, bumping `col.mod` when something changed.
+    /// `f` returns the op's output and its change set; on `Err` everything rolls back.
+    ///
+    /// P01.10 HOOK: the single interim stand-in for `Collection::transact`, which is not merged
+    /// yet. Every op of config (P01.03) and decks (P01.04) runs through here. Once `transact`
+    /// lands, replace the body with `self.transact(op, …)` (the change set then comes from the
+    /// recorded undo entries; keep the explicit `study_queues` flags) and delete this helper.
+    /// Until then these ops are atomic and report `OpChanges`, but record no undo entry.
+    pub(crate) fn op_stand_in<T>(
+        &mut self,
+        op: Op,
+        f: impl FnOnce(&mut Collection) -> Result<(T, OpChanges)>,
+    ) -> Result<OpOutput<T>> {
+        self.storage.begin_trx()?;
+        let result = f(self).and_then(|(output, mut changes)| {
+            if !changes.is_empty() {
+                self.storage.set_modified(self.now_millis())?;
+                changes.mtime = true;
+            }
+            Ok((output, changes))
+        });
+        match result {
+            Ok((output, changes)) => {
+                self.storage.commit_trx()?;
+                Ok(OpOutput {
+                    output,
+                    changes,
+                    op,
+                })
+            }
+            Err(err) => {
+                // The original error matters more than a failed rollback.
+                let _ = self.storage.rollback_trx();
+                Err(err)
+            }
+        }
     }
 }

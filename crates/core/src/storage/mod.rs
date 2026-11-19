@@ -11,14 +11,22 @@
 //!   point every write goes through, so P01.10 can record undo changes in one place.
 //! - `col.rs` — the `col` row and seeding of a new collection.
 //! - `config.rs` — `config` table rows (JSON text; Anki blobs readable) (P01.03).
+//! - `deck.rs` — `decks` rows (native `\x1f` names, JSON `common`/`kind`) (P01.04).
+//! - `graves.rs` — `graves` rows (P01.04; P01.09 extends).
+//! - `deck_cards.rs` — interim raw card/note helpers for deck removal; P01.07 absorbs them.
 //!
 //! Owner: core-storage (P01.02+). Contract: master.
 
 mod col;
 mod config;
+mod deck;
+mod deck_cards;
+mod graves;
 mod migrations;
 mod rows;
 mod sqlite;
+
+pub(crate) use deck_cards::CardDeckColumn;
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;

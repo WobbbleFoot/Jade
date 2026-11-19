@@ -1,0 +1,394 @@
+//! Deck write paths shared by the deck ops: adding, updating/renaming (children follow),
+//! reparenting and removing (ANALYSIS §2, §3.7; mirrors Anki `decks/{add,rename,reparent,remove}.rs`).
+//!
+//! These helpers write directly and expect to run inside an op (`op_stand_in`, later `transact`).
+
+use std::collections::{BTreeSet, HashSet};
+
+use super::{
+    Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck, RemoveDeckCards, StudiedDelta,
+};
+use crate::collection::Collection;
+use crate::error::{AppError, Result};
+use crate::ids::{DeckId, Usn};
+use crate::ops::OpChanges;
+use crate::storage::{CardDeckColumn, GraveKind};
+
+/// Name the Default deck gets back when "removed" (it is reset, never deleted).
+const DEFAULT_DECK_NAME: &str = "Default";
+/// `curDeck` config key.
+const CURRENT_DECK_KEY: &str = "curDeck";
+
+/// Change set of a deck write. Collapsing alone does not affect the study queues.
+pub(super) fn deck_changes(changed: bool, study_queues: bool) -> OpChanges {
+    OpChanges {
+        decks: changed,
+        study_queues: changed && study_queues,
+        ..OpChanges::none()
+    }
+}
+
+/// A new normal deck (id assigned on insert).
+fn new_normal_deck() -> Deck {
+    Deck {
+        id: DeckId(0),
+        name: String::new(),
+        mtime: crate::time::TimestampSecs(0),
+        usn: Usn::PENDING,
+        common: DeckCommon::default(),
+        kind: DeckKind::Normal(NormalDeck::default()),
+    }
+}
+
+impl Collection {
+    /// A deck plus its native name, or `NotFound`.
+    pub(super) fn require_deck(&self, id: DeckId) -> Result<(NativeDeckName, Deck)> {
+        self.storage
+            .get_deck(id)?
+            .ok_or_else(|| AppError::not_found(format!("deck {id} not found")))
+    }
+
+    /// Adds a normal deck called `name` (parents created, `+` appended on a clash).
+    pub(super) fn add_normal_deck_inner(&mut self, name: NativeDeckName) -> Result<DeckId> {
+        let name = self.match_or_create_parents(name)?;
+        let name = self.unique_deck_name(name, None)?;
+        self.insert_new_deck(&name, new_normal_deck())
+    }
+
+    /// Returns the id of the deck named `name` or adds it as a normal deck.
+    pub(super) fn get_or_create_normal_deck_inner(
+        &mut self,
+        name: NativeDeckName,
+    ) -> Result<DeckId> {
+        match self.storage.get_deck_id(&name)? {
+            Some(id) => Ok(id),
+            None => self.add_normal_deck_inner(name),
+        }
+    }
+
+    fn insert_new_deck(&mut self, name: &NativeDeckName, mut deck: Deck) -> Result<DeckId> {
+        let Collection {
+            state,
+            storage,
+            clock,
+            ..
+        } = self;
+        let id: DeckId = state
+            .ids
+            .next(clock.as_ref(), |candidate| storage.deck_exists(candidate))?;
+        deck.id = id;
+        deck.name = name.human_name();
+        self.write_deck(name, deck)?;
+        Ok(id)
+    }
+
+    /// Stores `deck` under `name` as a local change (`mtime` = now, `usn = -1`).
+    fn write_deck(&mut self, name: &NativeDeckName, mut deck: Deck) -> Result<()> {
+        deck.mtime = self.now_secs();
+        deck.usn = Usn::PENDING;
+        deck.name = name.human_name();
+        self.storage.put_deck(name, &deck)
+    }
+
+    /// Anki's `ensure_deck_name_unique`: append `+` while another deck has the name (unicase).
+    fn unique_deck_name(
+        &self,
+        mut name: NativeDeckName,
+        own: Option<DeckId>,
+    ) -> Result<NativeDeckName> {
+        loop {
+            match self.storage.get_deck_id(&name)? {
+                Some(id) if Some(id) != own => name.0.push('+'),
+                _ => return Ok(name),
+            }
+        }
+    }
+
+    /// Anki's `match_or_create_parents`: adopt the stored spelling of the closest existing
+    /// ancestor, refuse filtered parents, and create any missing ancestors.
+    fn match_or_create_parents(&mut self, name: NativeDeckName) -> Result<NativeDeckName> {
+        let mut ancestor = name.parent();
+        while let Some(candidate) = ancestor {
+            if let Some(id) = self.storage.get_deck_id(&candidate)? {
+                let (parent_name, parent) = self.require_deck(id)?;
+                if parent.is_filtered() {
+                    return Err(AppError::invalid_input(format!(
+                        "filtered deck '{}' can't have subdecks",
+                        parent.name
+                    )));
+                }
+                let fixed = name.rerooted(&parent_name, parent_name.component_count());
+                if parent_name.component_count() + 1 != fixed.component_count() {
+                    self.create_missing_parents(&fixed)?;
+                }
+                return Ok(fixed);
+            }
+            ancestor = candidate.parent();
+        }
+        self.create_missing_parents(&name)?;
+        Ok(name)
+    }
+
+    /// Adds every missing ancestor of `name` as a normal deck, top-down.
+    fn create_missing_parents(&mut self, name: &NativeDeckName) -> Result<()> {
+        let mut missing = Vec::new();
+        let mut ancestor = name.parent();
+        while let Some(candidate) = ancestor {
+            if self.storage.get_deck_id(&candidate)?.is_some() {
+                break;
+            }
+            ancestor = candidate.parent();
+            missing.push(candidate);
+        }
+        for parent in missing.into_iter().rev() {
+            self.insert_new_deck(&parent, new_normal_deck())?;
+        }
+        Ok(())
+    }
+
+    /// Anki's `update_deck_inner`: saves `deck` under `new_name` (normalised), fixing parents,
+    /// keeping names unique and moving children along. Returns false if nothing changed.
+    pub(super) fn update_deck_inner(
+        &mut self,
+        original_name: &NativeDeckName,
+        original: &Deck,
+        mut deck: Deck,
+        new_name: NativeDeckName,
+    ) -> Result<bool> {
+        deck.mtime = original.mtime;
+        deck.usn = original.usn;
+        deck.name.clone_from(&original.name);
+        let name = if new_name.0 == original_name.0 {
+            new_name
+        } else {
+            let name = self.match_or_create_parents(new_name)?;
+            self.unique_deck_name(name, Some(deck.id))?
+        };
+        if name.0 == original_name.0 {
+            if deck == *original {
+                return Ok(false);
+            }
+            self.write_deck(original_name, deck)?;
+            return Ok(true);
+        }
+        // Read the children before writing: the new name may sort among them (A → A::B).
+        let children = self.storage.child_decks(original_name)?;
+        self.write_deck(&name, deck)?;
+        let skip = original_name.component_count();
+        for (child_name, child) in children {
+            self.write_deck(&child_name.rerooted(&name, skip), child)?;
+        }
+        // Moving a deck under one of its own children (A → A::B) leaves its old name free:
+        // re-create the now-missing ancestors, as Anki does.
+        self.create_missing_parents(&name)?;
+        Ok(true)
+    }
+
+    /// Anki's `reparent_decks_inner`; returns how many decks moved.
+    pub(super) fn reparent_decks_inner(
+        &mut self,
+        ids: &[DeckId],
+        new_parent: Option<DeckId>,
+    ) -> Result<u32> {
+        let mut moved = 0;
+        for &id in ids {
+            // Re-read each time: an earlier move may have renamed this deck.
+            let Some((name, deck)) = self.storage.get_deck(id)? else {
+                continue;
+            };
+            let target = match new_parent {
+                Some(parent_id) => Some(self.require_deck(parent_id)?.0),
+                None => None,
+            };
+            let new_name = match &target {
+                // Onto itself or one of its descendants: impossible, skip.
+                Some(target) if target.same_as(&name) || target.is_descendant_of(&name) => continue,
+                // Already a direct child of the target: nothing to do.
+                Some(target) if name.parent().is_some_and(|p| p.same_as(target)) => continue,
+                Some(target) => NativeDeckName(format!(
+                    "{}{}{}",
+                    target.0,
+                    super::NATIVE_DECK_NAME_SEPARATOR,
+                    name.leaf()
+                )),
+                None if name.parent().is_none() => continue,
+                None => NativeDeckName(name.leaf().to_owned()),
+            };
+            if self.update_deck_inner(&name, &deck, deck.clone(), new_name)? {
+                moved += 1;
+            }
+        }
+        Ok(moved)
+    }
+
+    /// Anki's `remove_decks_and_child_cards`, plus Athena's "move cards" choice.
+    /// Returns the number of cards deleted or moved, and the change set.
+    pub(super) fn remove_decks_inner(
+        &mut self,
+        ids: &[DeckId],
+        cards: RemoveDeckCards,
+    ) -> Result<(u32, OpChanges)> {
+        // The decks to remove: each requested deck and its descendants, once each.
+        let mut seen = HashSet::new();
+        let mut targets = Vec::new();
+        for &id in ids {
+            let Some((name, deck)) = self.storage.get_deck(id)? else {
+                continue;
+            };
+            let children = self.storage.child_decks(&name)?;
+            for (name, deck) in std::iter::once((name, deck)).chain(children) {
+                if seen.insert(deck.id) {
+                    targets.push((name, deck));
+                }
+            }
+        }
+        if targets.is_empty() {
+            return Ok((0, OpChanges::none()));
+        }
+        // The Default deck is reset (never deleted); do it last so its name is free.
+        targets.sort_by_key(|(_, deck)| deck.id == DeckId::DEFAULT);
+
+        if let RemoveDeckCards::MoveTo(target) = cards {
+            if seen.contains(&target) {
+                return Err(AppError::invalid_input(
+                    "cards can't be moved into a deck that is being removed",
+                ));
+            }
+            if self.require_deck(target)?.1.is_filtered() {
+                return Err(AppError::invalid_input(
+                    "cards can't be moved into a filtered deck",
+                ));
+            }
+        }
+        for (_, deck) in &targets {
+            // P12.01 HOOK: empty the filtered deck (return its cards home) instead of refusing.
+            if deck.is_filtered()
+                && !self
+                    .storage
+                    .card_ids_by_deck(deck.id, CardDeckColumn::Current)?
+                    .is_empty()
+            {
+                return Err(AppError::invalid_input(format!(
+                    "filtered deck '{}' still holds cards; empty it first",
+                    deck.name
+                )));
+            }
+        }
+
+        let usn = Usn::PENDING;
+        let now = self.now_secs();
+        let mut affected = 0u32;
+        let mut notes = BTreeSet::new();
+        let mut config_changed = false;
+        for (name, deck) in targets {
+            if !deck.is_filtered() {
+                let current = self
+                    .storage
+                    .card_ids_by_deck(deck.id, CardDeckColumn::Current)?;
+                let borrowed = self
+                    .storage
+                    .card_ids_by_deck(deck.id, CardDeckColumn::Original)?;
+                match cards {
+                    RemoveDeckCards::Delete => {
+                        for card in current.into_iter().chain(borrowed) {
+                            if let Some(note) = self.storage.remove_card_with_grave(card, usn)? {
+                                notes.insert(note);
+                                affected += 1;
+                            }
+                        }
+                    }
+                    RemoveDeckCards::MoveTo(target) => {
+                        let moves = current
+                            .into_iter()
+                            .map(|card| (card, CardDeckColumn::Current))
+                            .chain(
+                                borrowed
+                                    .into_iter()
+                                    .map(|card| (card, CardDeckColumn::Original)),
+                            );
+                        for (card, column) in moves {
+                            if self
+                                .storage
+                                .set_card_deck_column(card, column, target, now, usn)?
+                            {
+                                affected += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            // Per-deck config (`_deck_<id>_…`, e.g. last note type), like Anki.
+            for key in self
+                .storage
+                .config_keys_with_prefix(&format!("_deck_{}_", deck.id))?
+            {
+                config_changed |= self.storage.remove_config_key(&key)?;
+            }
+            if deck.id == DeckId::DEFAULT {
+                let reset = NativeDeckName(DEFAULT_DECK_NAME.into());
+                let reset = self.unique_deck_name(reset, Some(deck.id))?;
+                if reset.0 != name.0 {
+                    self.write_deck(&reset, deck)?;
+                }
+            } else {
+                self.storage.remove_deck(deck.id)?;
+                self.storage.add_grave(deck.id.0, GraveKind::Deck, usn)?;
+            }
+        }
+        let mut notes_removed = false;
+        for note in notes {
+            notes_removed |= self.storage.remove_note_if_orphaned(note, usn)?;
+        }
+        // Don't leave the selection on a deck that no longer exists.
+        let current = self.current_deck_id()?;
+        if current != DeckId::DEFAULT && seen.contains(&current) {
+            config_changed |= self.put_config_json_if_changed(
+                CURRENT_DECK_KEY,
+                &serde_json::json!(DeckId::DEFAULT.0),
+            )?;
+        }
+        let changes = OpChanges {
+            cards: affected > 0,
+            notes: notes_removed,
+            browser_table: affected > 0,
+            note_text: notes_removed,
+            config: config_changed,
+            ..deck_changes(true, true)
+        };
+        Ok((affected, changes))
+    }
+
+    /// Selects `id` as the current deck. Returns true if `curDeck` changed.
+    pub(super) fn set_current_deck_inner(&mut self, id: DeckId) -> Result<bool> {
+        self.require_deck(id)?;
+        self.put_config_json_if_changed(CURRENT_DECK_KEY, &serde_json::json!(id.0))
+    }
+
+    /// Adds `delta` to the counters of `id`, resetting them first on a new day.
+    pub(super) fn update_studied_counts_inner(
+        &mut self,
+        id: DeckId,
+        today: u32,
+        delta: StudiedDelta,
+    ) -> Result<()> {
+        let (name, mut deck) = self.require_deck(id)?;
+        let original = deck.common.clone();
+        let common = &mut deck.common;
+        if common.last_day_studied != today {
+            *common = DeckCommon {
+                study_collapsed: common.study_collapsed,
+                browser_collapsed: common.browser_collapsed,
+                last_day_studied: today,
+                ..DeckCommon::default()
+            };
+        }
+        common.new_studied = common.new_studied.saturating_add(delta.new);
+        common.review_studied = common.review_studied.saturating_add(delta.review);
+        common.learning_studied = common.learning_studied.saturating_add(delta.learning);
+        common.milliseconds_studied = common.milliseconds_studied.saturating_add(delta.millis);
+        if deck.common == original {
+            return Ok(());
+        }
+        self.write_deck(&name, deck)
+    }
+}

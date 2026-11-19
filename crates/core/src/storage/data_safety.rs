@@ -566,3 +566,82 @@ fn config_writes_survive_reopening_a_file() {
     );
     col.close(false).unwrap();
 }
+
+// Deck writes (P01.04) are durable: names (native `\x1f` form), children and graves survive a
+// reopen. ANALYSIS §3.7.
+#[test]
+fn deck_ops_survive_reopening_a_file() {
+    use crate::decks::RemoveDeckCards;
+    use crate::ids::DeckId;
+    let dir = TempDir::new("decks");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    let leaf = col.add_deck("Lang::Spanish::Verbs").unwrap().output;
+    let gone = col.add_deck("Scratch").unwrap().output;
+    col.rename_deck(leaf, "Irregular").unwrap();
+    col.remove_decks(&[gone], RemoveDeckCards::Delete).unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    let names: Vec<String> = col
+        .get_all_decks()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert_eq!(names, ["Default", "Irregular", "Lang", "Lang::Spanish"]);
+    assert_eq!(
+        text(
+            &col.storage,
+            "SELECT name FROM decks WHERE instr(name, char(31)) > 0"
+        ),
+        "Lang\x1fSpanish"
+    );
+    assert_eq!(
+        int(
+            &col.storage,
+            &format!("SELECT usn FROM graves WHERE type = 2 AND oid = {}", gone.0)
+        ),
+        -1
+    );
+    assert!(col.get_deck(DeckId::DEFAULT).unwrap().is_some());
+    col.close(false).unwrap();
+}
+
+// ANALYSIS §3.7: deck id 1 always exists. If it went missing (external edit), opening the
+// collection re-creates it, renamed with `+` if its name is taken, as a pending local change.
+#[test]
+fn missing_default_deck_is_recreated_on_open() {
+    use crate::ids::{DeckId, Usn};
+    let dir = TempDir::new("default-deck");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let col = open(&path, &clock);
+    let common = serde_json::to_string(&DeckCommon::default()).unwrap();
+    let kind = serde_json::to_string(&DeckKind::Normal(NormalDeck::default())).unwrap();
+    col.storage.db().execute("DELETE FROM decks", []).unwrap();
+    col.storage
+        .db()
+        .execute(
+            "INSERT INTO decks VALUES (7, 'default', 0, 0, ?1, ?2)",
+            [common, kind],
+        )
+        .unwrap();
+    col.close(false).unwrap();
+
+    clock.advance_secs(60);
+    let col = open(&path, &clock);
+    let deck = col.get_deck(DeckId::DEFAULT).unwrap().unwrap();
+    assert_eq!(deck.name, "Default+");
+    assert_eq!(deck.usn, Usn::PENDING);
+    assert_eq!(deck.mtime, TimestampSecs(NOW + 60));
+    assert_eq!(deck.common, DeckCommon::default());
+    assert_eq!(deck.kind, DeckKind::Normal(NormalDeck::default()));
+    // The other deck row is untouched.
+    assert_eq!(
+        text(&col.storage, "SELECT name FROM decks WHERE id = 7"),
+        "default"
+    );
+    col.close(false).unwrap();
+}
