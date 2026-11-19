@@ -25,3 +25,4 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | decided |
 | Q20 | Deck-name/tree departures from Anki: empty `::` parts dropped (Anki: "blank"); unknown reparent target → NotFound (Anki: top level); A→AB drop allowed (Anki prefix bug); curDeck reset to 1 on removal. | Accepted (contract + safer behaviour). Import (P08.03) must normalise Anki names the same way. | P01.04 | review |
 | Q21 | `{{#cN}}` with no cN field on cloze notes: false (current) vs Anki's behaviour (unverified). | Verify against rslib in P02.04. | P02.03 | review |
+| Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | review |
