@@ -35,14 +35,16 @@ pub(crate) enum TemplateError {
         currently_open: Option<String>,
     },
     /// `{{}}`: a replacement with no field name and no filter. The parser accepts `{{}}` as an
-    /// empty-key replacement (Anki, ANALYSIS §12); the renderer (P02.03) raises this.
-    #[allow(dead_code)] // Constructed by the renderer (P02.03).
+    /// empty-key replacement (Anki, ANALYSIS §12); the renderer raises this.
     EmptyKey,
+    /// A replacement or conditional naming a field the note doesn't have (render time).
+    /// `found` is the handle as written, e.g. `{{text:Extra}}` or `{{#Extra}}`.
+    NoSuchField { found: String, field: String },
 }
 
 impl TemplateError {
     /// Stable code + parameters, so the UI can show a translated message.
-    fn details(&self) -> serde_json::Value {
+    pub(crate) fn details(&self) -> serde_json::Value {
         match self {
             Self::ConditionalNotClosed { open } => {
                 serde_json::json!({ "code": "conditionalNotClosed", "missing": open })
@@ -58,6 +60,9 @@ impl TemplateError {
                 currently_open: None,
             } => serde_json::json!({ "code": "conditionalNotOpen", "found": closed }),
             Self::EmptyKey => serde_json::json!({ "code": "emptyFieldName" }),
+            Self::NoSuchField { found, field } => {
+                serde_json::json!({ "code": "noSuchField", "found": found, "field": field })
+            }
         }
     }
 }
@@ -82,6 +87,9 @@ impl fmt::Display for TemplateError {
                 "Found '{{{{/{closed}}}}}', but missing '{{{{#{closed}}}}}' or '{{{{^{closed}}}}}'"
             ),
             Self::EmptyKey => f.write_str("Found '{{}}', but it does not name a field"),
+            Self::NoSuchField { found, field } => {
+                write!(f, "Found '{found}', but there is no field called '{field}'")
+            }
         }
     }
 }
@@ -94,7 +102,6 @@ impl From<TemplateError> for AppError {
 
 /// A node of the parse tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // Text/Comment payloads and filters are read by the renderer (P02.03).
 pub(crate) enum ParsedNode {
     Text(String),
     /// The text between `<!--` and `-->`; rendered back verbatim.
@@ -128,7 +135,6 @@ impl ParsedTemplate {
     }
 
     /// Top-level nodes.
-    #[allow(dead_code)] // Read by the renderer (P02.03) and card generation (P02.05).
     pub(crate) fn nodes(&self) -> &[ParsedNode] {
         &self.0
     }

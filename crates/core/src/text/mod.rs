@@ -36,11 +36,11 @@ pub struct MediaRef {
     pub kind: MediaRefKind,
 }
 
-/// Compiles one of this module's constant patterns.
+/// Compiles a constant pattern (this module's, and the template filters').
 #[allow(clippy::expect_used)]
-fn regex(pattern: &str) -> Regex {
-    // Invariant: only called with the constant literals below, each of which is exercised by
-    // the unit tests, so compilation cannot fail at runtime.
+pub(crate) fn regex(pattern: &str) -> Regex {
+    // Invariant: only called with constant literals (here and in template/), each exercised by
+    // unit tests, so compilation cannot fail at runtime.
     Regex::new(pattern).expect("constant regex compiles")
 }
 

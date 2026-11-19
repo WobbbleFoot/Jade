@@ -13,12 +13,14 @@ use crate::ids::CardId;
 use crate::notes::Note;
 use crate::notetype::NotetypeKind;
 
+mod filters;
 mod parser;
 #[cfg(test)]
 mod parser_tests;
+mod render;
+#[cfg(test)]
+mod render_tests;
 
-#[allow(unused_imports)]
-// First users outside this module: renderer (P02.03), cardgen (P02.05).
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError};
 
 /// Values for special fields and side selection when rendering.
@@ -42,8 +44,11 @@ pub struct RenderContext {
 
 /// Renders a template string to HTML. Errors render inline (styled message), not `Err`;
 /// `Err(TemplateError)` only for internal failures.
+///
+/// A template problem (syntax error, `{{}}`, unknown field) replaces the whole side with an
+/// inline error block, as in Anki (ANALYSIS §12); rules in `render.rs`.
 pub fn render_template(template: &str, ctx: &RenderContext) -> Result<String> {
-    crate::stub!("P02.03", template, ctx)
+    render::render_template(template, ctx)
 }
 
 /// Field names a template references (used by renames and card generation).
