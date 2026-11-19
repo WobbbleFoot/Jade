@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import "./design/global.css";
+import { ThemeProvider } from "./design/theme";
 
 async function start() {
   if (import.meta.env.VITE_IPC === "mock") {
@@ -13,7 +15,9 @@ async function start() {
   }
   createRoot(rootElement).render(
     <StrictMode>
-      <App />
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
     </StrictMode>,
   );
 }
