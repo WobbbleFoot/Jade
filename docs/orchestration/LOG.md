@@ -178,3 +178,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T19:46Z | REVIEW    | master         | P01.09 | APPROVE — revlog exact kinds, Anki ensure_unique id bump, remove_cards_and_orphaned_notes with graves usn -1, revlog kept; rescued WIP was 2 trivial lines, gates green
 2026-11-19T19:46Z | MERGE     | master         | P01.09 | main@54ca121 unblocked: P01.10 (needs P01.08), P06.05 (with P03.01 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (58s)
 2026-11-19T19:46Z | CHECKPOINT| master         | CP-02  | 28/134, main@40a368a; GATES checkpoint: PASS G0 G1 G3 G4 G5 G7 G8 · SKIP G2 G6 GN · FAIL — (89s)
+2026-11-19T19:48Z | DISPATCH  | scheduler      | P03.03 | base=main@8d16c26 agent_id=a618da500fab3637b
+2026-11-19T19:48Z | DISPATCH  | core-storage   | P01.08 | base=main@8d16c26 agent_id=a0425b36e16a60748
+2026-11-19T19:48Z | DISPATCH  | design-system  | P10.08 | base=main@8d16c26 agent_id=aa8bc15df0445cae8 (grant: App.tsx, main.tsx, platform/ formatter unification)
