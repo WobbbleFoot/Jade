@@ -170,3 +170,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:54Z | REPORT    | scheduler      | P03.05 | revision 1 done sha=cb711ee
 2026-11-19T15:59Z | REVIEW    | master         | P03.05 | APPROVE — rev 1: Anki-exact f32 fuzz incl. +1 overshoot pinned by fuzz_can_exceed_max_like_anki; overshoot tolerance strictly scoped; replaced test was branch-only (never on main); SM-2 chain/early/lapse/leech per §6
 2026-11-19T15:59Z | MERGE     | master         | P03.05 | main@31541c5 unblocked: P03.06 (needs P03.03), P04.x later · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (80s)
+2026-11-19T19:41Z | PARTIAL   | master         | P01.09 P10.05 | usage cap hit (3rd time); near-done WIP snapshotted
