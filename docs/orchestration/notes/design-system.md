@@ -33,6 +33,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Kbd subtle + `shortcut` joins with "+" off macOS ("Ctrl+N").
 - Lint: `react-hooks/set-state-in-effect` forbids sync setState in effects → subscribe to stores and set in callbacks, or adjust state during render with a prev-value state. jsx-a11y forbids handlers on ol/div → attach DOM listeners via ref in an effect.
 
+## Structure (P10.05)
+- Sidebar.tsx (tree: `TreeNode` {id,label,icon,badge,children,section,renamable,draggable,droppable,disabled}; selection/expanded/renamingId controllable; `onMove(TreeMove)`, `canDrop`, `contextMenu(node|null)`), tree.ts (pure: flattenVisible, findPath, dropPosition, isValidMove).
+- Table.tsx (`rowCount`, `getRowKey`, `getRow`→undefined = placeholder; selection Set<RowKey>; sort/columnOrder/columnWidths controlled; `onVisibleRangeChange`; row + header context menus), selection.ts (Finder rules), virtual.ts (`useVirtualRows` = TanStack-shaped seam, fixed row height measured from `--table-row-regular|compact`).
+- Tabs.tsx (Base UI owns uncontrolled state; we mirror value for the Motion layoutId underline), Disclosure.tsx, EmptyState.tsx (`animate-fade-in`), SplitView.tsx (window splitter, persists `athena.split.<key>`), Toolbar.tsx (actions as data, `fitCount` overflow via RO on an inert measuring copy).
+- Context menus over a composite: put Base UI ContextMenu Trigger `render={element}` and resolve the target in `onContextMenuCapture` (runs before the trigger opens).
+- Drag listeners: start on row pointerdown → set state → effect adds window listeners; keep latest props in refs updated by an effect (lint forbids ref reads in render).
+- Perf harness: production build via a temp `vite.config` with `rollupOptions.input` = preview.html, served by `python3 -m http.server`; CDP `Performance.getMetrics` gives script/layout/style ms.
+
 ## Gotchas
 - jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
 - Motion exit animations never unmount in jsdom under fake timers → mark leaving items `inert`/`aria-hidden` (useIsPresent) and assert with role queries.
@@ -45,13 +53,18 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `pkill -f <pattern>` kills your own shell if the pattern is in the command line. Kill by PID.
 - Worktree guard sometimes rejects heredoc + cd combos: write scripts to the scratchpad and run them.
 - Context value functions must be arrow properties (lint `unbound-method`).
+- jsdom: no ResizeObserver (guard `typeof ResizeObserver`); stubs must call back with `[]` (floating-ui destructures entries). `dataset.x` needs `dataset["x"]` (noPropertyAccessFromIndexSignature).
+- jsx-a11y: handlers + roles must be literal JSX attrs (not via spread) or it flags them; focusable `role="separator"` needs eslint-disable block (APG window splitter is interactive).
+- An open Base UI context menu hides the rest from the a11y tree: query with `{ hidden: true }`.
 
 ## Screenshots
 - Harness approach used in P10.02 and P10.04 (`?theme=light|dark|light-hc&view=…`, ThemeProvider with memory storage): temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
 
 ## Ideas for later steps
 - P10.03 ColorPicker: `ACCENT_COLORS` + render each swatch with `data-accent={x}` and `bg-accent`. Icons: lucide-react requested in the P10.02 report.
-- P10.07: gallery entries for every P10.04 state (see report Follow-ups).
+- P10.07: gallery entries for every P10.04 and P10.05 state (see reports' Follow-ups); Playwright 200k-table scroll benchmark + real-browser DnD test.
+- P10.08 frame: SplitView fixed=start min 180 max 320 collapsible persistKey="main.sidebar"; ⌘⌃S toggles `collapsed`.
+- Sidebar follow-ups: DnD auto-scroll + hover auto-expand; windowing for huge tag trees.
 - P10.08: mount ToastViewport in the frame; action-registry `MenuItem`; focus-notifications shortcut; unify shortcut formatters.
 - P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.
 - P10.08: action registry shortcuts use the `formatShortcut` grammar.
