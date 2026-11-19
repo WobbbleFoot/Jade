@@ -145,3 +145,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:02Z | MERGE     | master         | P01.05 | main@bb52e33 unblocked: P03.02 (scheduler, critical path), P05.01 (queues-search), P01.06/P01.07 next for core-storage · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (56s)
 2026-11-19T15:05Z | REVIEW    | master         | P02.03 | APPROVE — renderer follows Anki render_into; field_is_empty regex parity; unknown filter halts chain (Anki); FrontSide answer-only; inline error blocks with data-code; 8 golden renders; cloze dispatch STUB(P02.04)
 2026-11-19T15:05Z | MERGE     | master         | P02.03 | main@7832125 unblocked: P02.04 (templates); P02.05/P02.09 need P01.07 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
+2026-11-19T15:05Z | DISPATCH  | scheduler      | P03.02 | base=main@4d472d5 agent_id=a4724ae29ebe2aba8
+2026-11-19T15:05Z | DISPATCH  | core-storage   | P01.06 | base=main@4d472d5 agent_id=ab416e446eea1b716
+2026-11-19T15:05Z | RETRY     | design-system  | P10.04 | base=main@4d472d5 agent_id=a6ad36c9ce085446e
