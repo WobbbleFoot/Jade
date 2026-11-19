@@ -105,3 +105,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:35Z | REVIEW    | master         | P01.03 | APPROVE — contract complete, Anki-compatible defaults incl. rollover clamp + blob reads; writes via row helpers; config_op = rollback-safe stand-in for transact with marked P01.10 HOOK; timing_today now end-to-end; data_safety reopen test
 2026-11-19T10:35Z | MERGE     | master         | P01.03 | main@6666a12 unblocked: P01.04 (core-storage, critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (81s)
 2026-11-19T10:35Z | NOTE      | master         | —      | Harness limitation: finished agents can't be resumed via SendMessage (no transcript). CHANGES_REQUESTED rounds are therefore dispatched to a FRESH agent of the same owner on the existing branch, with the numbered findings.
+2026-11-19T10:36Z | DISPATCH  | core-storage   | P01.04 | base=main@7ff8675 agent_id=a36086088f7876ab3
+2026-11-19T10:36Z | RETRY     | templates      | P02.02 | revision 1 (fresh agent on existing branch) agent_id=a3bbfe003503190ad
