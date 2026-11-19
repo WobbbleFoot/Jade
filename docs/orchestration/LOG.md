@@ -78,3 +78,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T09:42Z | RETRY     | scheduler      | P03.01 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=a3fe97d892381eaf1
 2026-11-19T09:42Z | RETRY     | templates      | P02.01 | fresh agent continues rescued branch, rebase on main@499bd29, agent_id=a7d78e2bd88e65500
 2026-11-19T09:42Z | NOTE      | master         | —      | Paused (WIP on branches, resume when a slot frees): platform P09.05, sync P13.01, interop-parity P08.01, queues-search P06.01, ui-authoring P11.06a
+2026-11-19T09:56Z | REPORT    | scheduler      | P03.01 | status=done sha=58e8fa0 tests+=25 ccr=0 requests=1 (G8 JS licence check fails in worktree)
+2026-11-19T09:56Z | DECISION  | master         | P03.01 | Gate fix: G8 JS-licence check needs app/node_modules (worktrees lack it → 'Unknown'); quick level now checks JS licences only when app manifests change, merge/checkpoint always, missing node_modules → actionable FAIL. Not a code issue on the branch.
