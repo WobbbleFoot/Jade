@@ -20,3 +20,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-19T04:41Z | MERGE     | master         | P00.03 | main@20c4be5 unblocked: P00.04
 2026-11-19T04:41Z | DISPATCH  | master         | P00.04 | base=main@20c4be5
 2026-11-19T04:41Z | GATE      | master         | P00.04 | progress.ts: 134/134 steps matched to ASSIGNMENTS; tick preservation and missing-step failure (exit 1) verified
+2026-11-19T04:45Z | MERGE     | master         | P00.04 | main@ec6f151 unblocked: P00.05
+2026-11-19T04:45Z | DISPATCH  | master         | P00.05 | base=main@ec6f151
+2026-11-19T04:45Z | DECISION  | master         | P00.05 | IPC: tauri-specta ErrorHandlingMode::Result (typed {status,data|error}); i64 exported as TS number (ids/mtime < 2^53, Q6); mocks() helper exported for tests/P00.08; bindings via export_bindings bin (deterministic), drift = Rust test + CI job
+2026-11-19T04:45Z | GATE      | master         | P00.05 | just check PASS (rust 5, app 4); drift test proven to FAIL on stale bindings; tauri dev window shows AppInfo (screenshot)

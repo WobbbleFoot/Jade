@@ -45,9 +45,9 @@ test-app:
 deny:
     cargo deny check
 
-# Regenerate TypeScript IPC bindings (wired in P00.05).
+# Regenerate TypeScript IPC bindings (master only; CI fails on drift).
 bindings:
-    @echo "bindings: not available until P00.05" && exit 1
+    cargo run -q -p athena-app --bin export_bindings
 
 # Replay parity fixtures against the core (wired in P05.06b).
 parity:

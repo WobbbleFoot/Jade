@@ -7,7 +7,16 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["dist", "src-tauri", "coverage", "playwright-report", "test-results"] },
+  {
+    ignores: [
+      "dist",
+      "src-tauri",
+      "coverage",
+      "playwright-report",
+      "test-results",
+      "src/ipc/bindings.ts",
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
