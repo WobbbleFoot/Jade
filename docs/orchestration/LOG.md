@@ -139,3 +139,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T14:59Z | MERGE     | master         | P03.04 | main@2b3b960 unblocked: P03.05 (with P03.02) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (17s) (first attempt hit disk-full, not a code fault)
 2026-11-19T14:59Z | RISK      | master         | —      | R10 disk exhaustion: finished-agent worktrees (~7 GB each, own target/) filled /home (306 MB left) → removed 11 clean worktrees (69 GB free). Policy: remove an agent's worktree right after its merge/rescue.
 2026-11-19T14:59Z | NOTE      | master         | P02.03 | My WIP rescue of P02.03 committed only a stale LOG.md deletion (agent had no code yet); agent correctly dropped it. Rescue procedure must exclude docs/orchestration/LOG.md.
+2026-11-19T14:59Z | REPORT    | core-storage   | P01.05 | status=done sha=bd2f49c tests+=15 (CCR-2 implemented)
+2026-11-19T14:59Z | REPORT    | templates      | P02.03 | status=done sha=c3c39de tests+=25
+2026-11-19T15:02Z | REVIEW    | master         | P01.05 | APPROVE — preset CRUD per Anki incl. scm bump on removal (no preset graves); defaults test enumerates every field; CCR-2 ancestors implemented + tested; NaN guarded
+2026-11-19T15:02Z | MERGE     | master         | P01.05 | main@bb52e33 unblocked: P03.02 (scheduler, critical path), P05.01 (queues-search), P01.06/P01.07 next for core-storage · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (56s)
