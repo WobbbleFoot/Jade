@@ -125,3 +125,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:59Z | MERGE     | master         | P01.04 | main@4242608 unblocked: P01.05 (critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (51s)
 2026-11-19T10:59Z | CCR       | master         | P01.04 | CCR-2 decided: Collection::update_deck_studied_counts updates the deck AND all ancestors (ANALYSIS §9.2) — doc + behaviour, no signature change; implemented by core-storage in P01.05 dispatch; scheduler P03.07 calls it once per answer. Affects core-storage, scheduler.
 2026-11-19T10:59Z | CHECKPOINT| master         | CP-01  | 18/134 merged, main@774e41f green (checkpoint PASS G0 G1 G3 G4 G5 G7 G8). 8/9 first-round approvals; 4 gate-tool bugs fixed. → checkpoints/CP-01.md
+2026-11-19T11:00Z | DISPATCH  | core-storage   | P01.05 | base=main@2935d1c (+CCR-2) agent_id=a7454f124f486e18d
+2026-11-19T11:00Z | DISPATCH  | design-system  | P10.04 | base=main@2935d1c agent_id=a820d119f837af7e7
+2026-11-19T11:00Z | DISPATCH  | templates      | P02.03 | base=main@2935d1c agent_id=acdbf98b0ddc49026
+2026-11-19T11:00Z | DISPATCH  | scheduler      | P03.04 | base=main@2935d1c agent_id=a913dd7790f71efa5
