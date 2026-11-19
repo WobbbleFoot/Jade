@@ -148,3 +148,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:05Z | DISPATCH  | scheduler      | P03.02 | base=main@4d472d5 agent_id=a4724ae29ebe2aba8
 2026-11-19T15:05Z | DISPATCH  | core-storage   | P01.06 | base=main@4d472d5 agent_id=ab416e446eea1b716
 2026-11-19T15:05Z | RETRY     | design-system  | P10.04 | base=main@4d472d5 agent_id=a6ad36c9ce085446e
+2026-11-19T15:20Z | REPORT    | core-storage   | P01.06 | status=done sha=f9e97e5 tests+=15
+2026-11-19T15:23Z | REVIEW    | master         | P01.06 | APPROVE — Anki prepare_for_update rules (NFC names, + suffix, contiguous ords, sort-field follows, cloze single template); diff-only writes via row helpers; data_safety reopen
+2026-11-19T15:23Z | MERGE     | master         | P01.06 | main@c0e7076 unblocked: P01.07 (core-storage), P08.02 partial · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (69s)
