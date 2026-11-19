@@ -120,3 +120,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:53Z | REVIEW    | master         | P10.02 | APPROVE — Base UI primitives + spring system (transform/opacity only, full Reduce Motion fallback); focus ring verified in screenshots; AA-driven CountPill/Badge change accepted (Q19); 2.5k lines (1.15k impl) kept whole — shared motion layer, accepted
 2026-11-19T10:53Z | MERGE     | master         | P10.02 | main@76fb6b4 unblocked: P10.03 P10.04 P10.05 (design-system) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (42s)
 2026-11-19T10:54Z | DECISION  | master         | P10.02 | dep lucide-react 1.76.0 ISC added (icons per ARCHITECTURE §2). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (38s)
+2026-11-19T10:56Z | REPORT    | core-storage   | P01.04 | status=done sha=cd66c2a tests+=37 ccr=1 (doc: update_deck_studied_counts ancestors) requests=4 follow-ups
+2026-11-19T10:59Z | REVIEW    | master         | P01.04 | APPROVE — full deck contract ported from Anki; all writes via row helpers (no raw execute); graves usn -1; Default undeletable/recreated; single op_stand_in HOOK for P01.10; departures logged (Q20)
+2026-11-19T10:59Z | MERGE     | master         | P01.04 | main@4242608 unblocked: P01.05 (critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (51s)
