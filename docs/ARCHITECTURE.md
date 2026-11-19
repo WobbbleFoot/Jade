@@ -25,16 +25,17 @@
 |---|---|---|
 | Shell | **Tauri 2** | Small binaries, native webview, Rust backend, Linux/macOS/Windows (+ iOS/Android later). |
 | Core | **Rust (stable)** crate `athena-core`, no Tauri dependency | Mirrors Anki's rslib; testable headless; reusable by CLI and sync server. |
-| Database | **SQLite** via `rusqlite` (bundled) | Same engine as Anki; WAL mode. |
+| Toolchains | **Rust stable pinned in `rust-toolchain.toml`** (edition 2024), **Node 24 LTS** (`.nvmrc`), **pnpm pinned via `packageManager`** (Corepack) | Reproducible builds; every agent and CI run uses identical toolchains. |
+| Database | **SQLite** via `rusqlite` (latest, `bundled`) | Same engine as Anki; WAL mode. |
 | FSRS | **`fsrs` crate pinned to `=6.6.2`** (BSD-3) | Same version Anki 26.09.4 locks → identical memory states. |
 | Parsing | `nom` | Template and search grammars. |
 | Packages | `zip`, `zstd`, `prost` (decode schema-18 blobs), `serde_json`, `sha1` | `.apkg` formats. |
-| RNG | `rand` **0.10**, `StdRng::seed_from_u64` | Reproduces Anki's fuzz factor bit-for-bit. |
-| IPC bindings | `tauri-specta` (+ `specta`) to generate TypeScript types for every command and event | One source of truth for types. If it's unstable for the Tauri version in use, fall back to `ts-rs`. |
-| Frontend | **React 19 + TypeScript (strict) + Vite** | Mature ecosystem, best-in-class component libraries. |
+| RNG | `rand` **`=0.9.4`**, `StdRng::seed_from_u64(seed).random_range(0.0f32..1.0)` | The exact version Anki 26.09.4's `rslib` uses (workspace `Cargo.toml`); a different `rand` major may change the stream and break fuzz parity. |
+| IPC bindings | `tauri-specta` **`=2.0.0-rc.29`** + `specta` **`=2.0.0-rc.28`** (exact pins; v2 is still RC) | Typed commands *and* events from one source. Upgrade only deliberately with a bindings-drift check. Fallback if it breaks: `ts-rs` 12 (stable) + hand-written `invoke` wrappers. |
+| Frontend | **React 19 + React Compiler 1.0 + TypeScript (strict) + Vite 8** (Rolldown) | Vite 8's Rust bundler gives much faster builds; `@vitejs/plugin-react` v6 (Oxc refresh) + `@rolldown/plugin-babel` with `reactCompilerPreset` gives automatic memoisation, so no hand-written `useMemo`/`memo` noise. |
 | Routing / data | TanStack Router, **TanStack Query** (IPC cache + invalidation), Zustand (UI state) | |
 | Styling | **Tailwind CSS v4** driven entirely by CSS-variable design tokens | Tokens live in one file (`DESIGN_SYSTEM.md` §2). |
-| Primitives | **Radix UI** (headless, accessible) | Menus, dialogs, popovers, tooltips, tabs, sliders with correct a11y. |
+| Primitives | **Base UI** 1.x (`@base-ui/react`, headless, accessible) | Menus, dialogs, popovers, tooltips, tabs, sliders with correct a11y. Stable since 1.0 (Dec 2025) and actively maintained; Radix releases have slowed and shadcn/ui now defaults to Base UI. |
 | Motion | **Motion** (`motion/react`) springs | Interruptible spring animations. |
 | Lists | TanStack Table + TanStack Virtual | 100k-row browser. |
 | Rich editor | **TipTap** (ProseMirror) | Field editor producing clean HTML. |
@@ -43,7 +44,7 @@
 | Command palette | `cmdk` | ⌘K. |
 | Icons | **Lucide** (ISC) | Clean, consistent line icons. SF Symbols may not be used. |
 | Font | System stack first (SF on macOS), **Inter Variable** bundled for Windows/Linux | SF Pro may not be bundled. |
-| Math | MathJax 3 inside the card iframe | Anki-compatible `\(…\)` / `\[…\]`. |
+| Math | MathJax **3.x** (pinned) inside the card iframe | Anki 26.09.4 ships MathJax ^3.1.2. Stay on 3 for identical rendering even though 4.x exists. |
 | i18n | `i18next` (UI) + `fluent`-style message ids in core errors | |
 | Sync server | `axum` + `sqlx` (Postgres) + S3-compatible media store | Self-hostable via Docker. |
 | Tests | `cargo nextest`, `proptest`, `insta` snapshots; Vitest + Testing Library; Playwright (UI against mocked IPC); `tauri-driver` WebDriver smoke tests on Linux/Windows | |
@@ -111,6 +112,8 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 **ADR-0009 Licensing.** Project license **AGPL-3.0-or-later** (Anki-compatible; allows consulting Anki's `.proto` definitions for interop). Dependencies must be AGPL-compatible (`cargo deny` + `license-checker` in CI). No SF Pro / SF Symbols in the bundle.
 
 **ADR-0010 Privacy.** No telemetry by default. Crash reports are opt-in and scrubbed of card content. Sync is optional and self-hostable.
+
+**ADR-0011 Stack review (2026-11-18).** Versions were checked against crates.io, npm and Anki 26.09.4's lockfiles. (1) `rand` is `=0.9.4`, not 0.10, matching Anki's actual dependency (fuzz parity). (2) `fsrs` stays `=6.6.2` (confirmed in Anki's `Cargo.lock`), even though 7.0.0 exists. Upgrade only when Anki does. (3) `tauri-specta`/`specta` are pinned to exact RCs. (4) Vite 8 + React Compiler 1.0 for build speed and runtime performance. (5) Base UI replaces Radix for primitives. (6) MathJax stays on 3. (7) Toolchains are pinned. (8) **Linux risk:** Tauri renders with WebKitGTK on Linux, which is slower and less stable than WebView2/WKWebView, so the performance budgets in §7 must be measured on Linux too. Animate only transform/opacity, and document the `WEBKIT_DISABLE_DMABUF_RENDERER=1` workaround for NVIDIA. Re-evaluate Tauri's CEF runtime when it is stable.
 
 ---
 

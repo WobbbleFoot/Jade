@@ -105,7 +105,7 @@ Lucide icons at 1.5 px stroke, sizes 14 / 16 / 20 / 24, aligned to text baseline
 
 Button (primary, secondary, plain, destructive; sizes S/M/L; loading state) · IconButton · SegmentedControl · Toggle (switch) · Checkbox · Radio · Slider (with tick marks + value bubble) · Stepper (number with −/+) · TextField (with clear button, inline validation) · SearchField (token chips, autocomplete, recent searches) · Select/Popup button · Combobox (searchable deck/note type pickers) · Menu & ContextMenu (with shortcuts right-aligned) · Popover · Tooltip (500 ms delay, instant once one is open) · Sheet (slides from the window top on macOS-style, center modal elsewhere) · Dialog/Alert (title, explanation, destructive button on the right with ⌘⌫) · Toast (bottom-center, undo action, auto-dismiss 4 s, pausable on hover) · Sidebar list (disclosure, drag & drop, badges, inline rename) · Table (virtualised, resizable/reorderable columns, sticky header, multi-select with ⇧/⌘) · Tabs · Disclosure group · Grouped Form (Settings-style rows: label left, control right, footnote) · Progress (bar, ring, indeterminate) · Badge/Count pill · Empty state (icon, title, one sentence, primary action) · Skeleton loaders (only if > 150 ms) · Keyboard hint (`<kbd>` chips) · Charts (axis, bars, line, heatmap, tooltip).
 
-Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Radix; documented props.
+Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Base UI; documented props.
 
 ---
 

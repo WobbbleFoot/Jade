@@ -30,11 +30,11 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - **Never** use "Anki" in the product name, window titles, bundle ids, icons or marketing. Factual compatibility text ("Imports Anki .apkg files") is fine.
 - **All business logic lives in `crates/core`.** Tauri commands are thin adapters; React never computes scheduling, search or rendering.
 - **Time is injected** through the `Clock` trait. No `SystemTime::now()`/`Utc::now()` in core outside `SystemClock`.
-- **Fuzz is deterministic** (seed = card id + reps, `rand` 0.10 `StdRng`), switchable off for tests.
+- **Fuzz is deterministic** (seed = card id + reps, `rand` =0.9.4 `StdRng`, same as Anki 26.09.4), switchable off for tests.
 - Every mutation goes through `col.transact(Op::…, |col| …)` → one SQLite transaction, an undo entry and `OpChanges`.
 - No `unwrap()`/`expect()` in non-test Rust code (except for proven invariants with a comment). Errors use `AppError` kinds.
 - Card HTML/JS **only** runs inside the sandboxed card iframe (ADR-0006). Never inject card HTML into the app DOM.
-- UI uses **design tokens only** (no raw hex/px outside `tokens.css`), Radix primitives for a11y, Motion springs on transform/opacity, and honours Reduce Motion/Transparency.
+- UI uses **design tokens only** (no raw hex/px outside `tokens.css`), Base UI primitives for a11y, Motion springs on transform/opacity, and honours Reduce Motion/Transparency.
 - Every new user-facing string goes through i18n.
 - Don't weaken, skip or delete a failing test to make a step pass. Fix the code or record why in `OPEN_QUESTIONS.md`.
 - No new dependency without a one-line justification in the commit; must be AGPL-compatible (`cargo deny`, license check).
