@@ -3,7 +3,9 @@
   "bundle": {
     "bytes": 231691
   },
-  "gate_first_try": {},
+  "gate_first_try": {
+    "P01.02": "pass"
+  },
   "ignored": {
     "rust": 0,
     "ts": 0
