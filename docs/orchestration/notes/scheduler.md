@@ -29,6 +29,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Tests live in `states/card_state/tests.rs` (15 tests incl. context + collection lookup).
 - Gotcha: in a normal deck a review card's due is `min(due, today)` → early display counts the full interval as elapsed; filtered decks use `odue` and see real elapsed days.
 
+## Review arithmetic (P03.05) — what exists
+- `states/review.rs`: `ReviewState::{days_late (i64), interval_kind, revlog_kind, next_states, failing_review_interval -> f32, answer_again, passing_review_intervals}`, `leech_threshold_met`, ease consts (`INITIAL_EASE_FACTOR` etc.). Private `review_card_state`/`relearn_card_state` wrap into `CardState` (no `From` impls on contract types). Tests in `states/review/tests.rs` (ctx helper = `StateContext::new(default preset, normal deck, Card::default(), Off)`).
+- FSRS TODO (P04.01): fsrs intervals in passing/failing, memory states per answer (SM-2 → `None`), short-term Again branch (relearn when interval < 0.5 d, scheduled_secs = days × 86 400; needs `fsrs_allow_short_term`/`fsrs_short_term_with_steps_enabled` ctx flags).
+- `steps.rs` now has `remaining_for_failed`, `again_delay_secs_learn` (P03.03 adds the rest around them).
+- `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
+- With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
@@ -36,6 +43,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Wired Collection methods return NotImplemented until P01.02 (`creation_stamp`) and P01.03 (`get_config`, `rollover_hour`) merge.
 
 ## Ideas for later steps
+- P03.06: dispatch `NormalState::next_states` → `ReviewState::next_states` (remove its dead_code allow); relearning Good → `review.scheduled_days`, Easy → +1 day.
 - P03.06: `get_scheduling_states` = `get_card` → `card_scheduling_inputs` → `state_context` → `current_state` → `next_states`; remove the dead_code allows on context/card_state then.
 - Integration test for `timing_today` on a real in-memory collection once P01.02/P01.03 land (set crt, creationOffset, rollover; FixedClock with offset).
 - Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).

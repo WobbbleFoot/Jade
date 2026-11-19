@@ -30,6 +30,16 @@ impl<'a> LearningSteps<'a> {
         self.steps.get(index).copied().map(to_secs)
     }
 
+    /// Steps left after a failure: back to the first step (Anki `remaining_for_failed`).
+    pub(crate) fn remaining_for_failed(self) -> u32 {
+        u32::try_from(self.steps.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Delay after Again: the first step, `None` without steps (Anki `again_delay_secs_learn`).
+    pub(crate) fn again_delay_secs_learn(self) -> Option<u32> {
+        self.secs_at_index(0)
+    }
+
     /// Delay of the step the card is on (0 when there are no steps).
     pub(crate) fn current_delay_secs(self, remaining: u32) -> u32 {
         self.secs_at_index(self.index(remaining))
@@ -54,5 +64,17 @@ mod tests {
         assert_eq!(LearningSteps::new(&[]).current_delay_secs(1), 0);
         assert_eq!(LearningSteps::new(&[2880.0]).current_delay_secs(1), 172_800);
         assert_eq!(LearningSteps::new(&[0.5]).current_delay_secs(1), 30);
+    }
+
+    /// ANALYSIS §6.2/§6.4: Again goes back to the first step; no steps → no delay.
+    #[test]
+    fn failed_restarts_at_first_step() {
+        let steps = [10.0, 60.0];
+        let s = LearningSteps::new(&steps);
+        assert_eq!(s.remaining_for_failed(), 2);
+        assert_eq!(s.again_delay_secs_learn(), Some(600));
+        let none = LearningSteps::new(&[]);
+        assert_eq!(none.remaining_for_failed(), 0);
+        assert_eq!(none.again_delay_secs_learn(), None);
     }
 }

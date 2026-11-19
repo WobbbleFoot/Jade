@@ -65,7 +65,6 @@ pub(crate) fn fuzz_factor(seed: Option<u64>) -> Option<f32> {
 
 /// Apply review fuzz within `[minimum, maximum]`. `None` = fuzz off: the
 /// interval is rounded and clamped.
-#[allow(dead_code)] // Consumed by P03.05 (review arithmetic).
 pub(crate) fn with_review_fuzz(
     fuzz_factor: Option<f32>,
     interval: f32,
@@ -74,11 +73,32 @@ pub(crate) fn with_review_fuzz(
 ) -> u32 {
     if let Some(fuzz_factor) = fuzz_factor {
         let (lower, upper) = constrained_fuzz_bounds(interval, minimum, maximum);
+        // Anki's exact f32 arithmetic (ANALYSIS §7, RULE). With a factor close to 1 the f32
+        // sum can round up to `upper + 1` (36 500 + 0.999 → 36 501.0); Anki keeps that
+        // overshoot, so we do too for parity (see `fuzz_can_exceed_max_like_anki`).
         (lower as f32 + fuzz_factor * ((1 + upper - lower) as f32)).floor() as u32
     } else {
         // `minimum.min(maximum)` keeps `clamp` from panicking on min > max (Anki's would).
         (interval.round() as u32).clamp(minimum.min(maximum), maximum)
     }
+}
+
+/// Test oracle for Anki's f32 rounding overshoot (ANALYSIS §7): `true` if `exact`, the
+/// real-valued fuzz sum, lies within one f32 ulp below `next`, so that the f32 sum in
+/// [`with_review_fuzz`] may round up to `next` (= upper + 1).
+#[cfg(test)]
+pub(crate) fn within_f32_rounding_of(next: u32, exact: f64) -> bool {
+    let next_f = next as f32;
+    let ulp = f32::from_bits(next_f.to_bits() + 1) - next_f;
+    exact < f64::from(next) && f64::from(next) - exact <= f64::from(ulp)
+}
+
+/// Test oracle: `true` if a fuzz `factor` is close enough to 1 that the result for an
+/// interval at the maximum `max` can overshoot to `max + 1` through f32 rounding (the
+/// necessary condition `1 - factor ≤ ulp(max + 1)`, ANALYSIS §7).
+#[cfg(test)]
+pub(crate) fn anki_overshoot_possible(factor: Option<f32>, max: u32) -> bool {
+    factor.is_some_and(|f| within_f32_rounding_of(max + 1, f64::from(max) + f64::from(f)))
 }
 
 /// Minimum interval to use when fuzzing a review/reschedule interval, based on
@@ -269,8 +289,16 @@ mod tests {
                     for factor in [0.0f32, 0.25, 0.5, 0.75, 0.999_999] {
                         let out = with_review_fuzz(Some(factor), ivl, min, max);
                         let (lo, hi) = constrained_fuzz_bounds(ivl, min, max);
-                        assert!(out >= lo && out <= hi, "{ivl} {min} {max} {factor}: {out}");
-                        assert!(out >= min.min(max) && out <= max);
+                        // Anki's +1 f32 rounding overshoot is allowed only at the maximum
+                        // and only when the exact sum is within one ulp of `max + 1`.
+                        let exact = f64::from(lo) + f64::from(factor) * f64::from(1 + hi - lo);
+                        let overshoot =
+                            hi == max && out == max + 1 && within_f32_rounding_of(max + 1, exact);
+                        assert!(
+                            out >= lo && (out <= hi || overshoot),
+                            "{ivl} {min} {max} {factor}: {out}"
+                        );
+                        assert!(out >= min.min(max) && (out <= max || overshoot));
                     }
                 }
             }
@@ -358,5 +386,30 @@ mod tests {
             .collect();
         assert!(spread.iter().all(|&d| d < 300));
         assert!(spread.iter().any(|&d| d > 250), "range should be used");
+    }
+
+    /// ANALYSIS §7 (RULE): Anki computes `floor(lower + factor · (1 + upper − lower))` in
+    /// f32, so at the maximum interval a factor near 1 rounds 36 500.999 up to 36 501.0 and
+    /// the card gets 36 501 days. We reproduce that overshoot exactly for parity.
+    #[test]
+    fn fuzz_can_exceed_max_like_anki() {
+        assert_eq!(
+            with_review_fuzz(Some(0.999), 36_500.0, 36_500, 36_500),
+            36_501
+        );
+        assert_eq!(
+            with_review_fuzz(Some(0.999_999_9), 36_500.0, 1, 36_500),
+            36_501
+        );
+        // A factor further from 1 stays in range: no overshoot.
+        assert_eq!(
+            with_review_fuzz(Some(0.99), 36_500.0, 36_500, 36_500),
+            36_500
+        );
+        // Fuzz off never overshoots.
+        assert_eq!(with_review_fuzz(None, 36_500.0, 1, 36_500), 36_500);
+        assert!(anki_overshoot_possible(Some(0.999), 36_500));
+        assert!(!anki_overshoot_possible(Some(0.999), 30));
+        assert!(!anki_overshoot_possible(None, 36_500));
     }
 }

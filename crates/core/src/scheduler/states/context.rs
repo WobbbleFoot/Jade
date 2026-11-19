@@ -104,7 +104,6 @@ impl<'a> StateContext<'a> {
 
     /// `(minimum, maximum)` review intervals: maximum is the preset's, at least 1; minimum is
     /// `minimum` clamped to `1..=maximum` (Anki `min_and_max_review_intervals`).
-    #[allow(dead_code)] // Consumed by P03.05 (review arithmetic).
     pub(crate) fn min_and_max_review_intervals(&self, minimum: u32) -> (u32, u32) {
         let maximum = self.maximum_review_interval.max(1);
         (minimum.clamp(1, maximum), maximum)
