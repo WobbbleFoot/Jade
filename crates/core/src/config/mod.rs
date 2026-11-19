@@ -380,7 +380,11 @@ impl Collection {
 
     /// Writes `value` under `key` unless the stored value is already equal. Returns true if it
     /// wrote. An undecodable stored value counts as different.
-    fn put_config_json_if_changed(&mut self, key: &str, value: &serde_json::Value) -> Result<bool> {
+    pub(crate) fn put_config_json_if_changed(
+        &mut self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<bool> {
         if self.get_config_json(key)?.as_ref() == Some(value) {
             return Ok(false);
         }
@@ -388,39 +392,13 @@ impl Collection {
         Ok(true)
     }
 
-    /// Runs a config op in one SQLite transaction, bumping `col.mod` when something changed.
-    ///
-    /// P01.10 HOOK: interim stand-in for `Collection::transact`, which is not merged yet. Once
-    /// it lands, replace the body with `self.transact(Op::UpdateConfig, f)` (the change set then
-    /// comes from the recorded undo entries) and delete this helper. Until then these ops are
-    /// atomic and report `OpChanges`, but record no undo entry.
+    /// Runs a config op through the shared op stand-in (`Collection::op_stand_in`, which holds
+    /// the P01.10 HOOK). When `transact` lands this becomes `self.transact(Op::UpdateConfig, f)`.
     fn config_op(
         &mut self,
         f: impl FnOnce(&mut Collection) -> Result<OpChanges>,
     ) -> Result<OpOutput<()>> {
-        self.storage.begin_trx()?;
-        let result = f(self).and_then(|mut changes| {
-            if !changes.is_empty() {
-                self.storage.set_modified(self.now_millis())?;
-                changes.mtime = true;
-            }
-            Ok(changes)
-        });
-        match result {
-            Ok(changes) => {
-                self.storage.commit_trx()?;
-                Ok(OpOutput {
-                    output: (),
-                    changes,
-                    op: Op::UpdateConfig,
-                })
-            }
-            Err(err) => {
-                // The original error matters more than a failed rollback.
-                let _ = self.storage.rollback_trx();
-                Err(err)
-            }
-        }
+        self.op_stand_in(Op::UpdateConfig, |col| f(col).map(|changes| ((), changes)))
     }
 }
 

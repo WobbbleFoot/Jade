@@ -6,9 +6,9 @@ use super::migrations::{MIGRATIONS, Migration};
 use super::rows::{Row, Table};
 use super::{SCHEMA_VERSION, SqliteStorage};
 use crate::deckconfig::DeckConfigInner;
-use crate::decks::{DeckCommon, DeckKind, NormalDeck};
+use crate::decks::{Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck};
 use crate::error::{AppError, Result};
-use crate::ids::{DeckConfigId, DeckId};
+use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::time::{Clock, TimestampMillis, TimestampSecs};
 
 /// The single `col` row's id.
@@ -116,6 +116,9 @@ impl SqliteStorage {
                     "unsupported collection version {ver} (expected {SCHEMA_VERSION})"
                 )));
             }
+            if !created {
+                storage.ensure_default_deck(clock.now_secs())?;
+            }
             Ok(created)
         })
     }
@@ -180,6 +183,28 @@ impl SqliteStorage {
             )?;
         }
         Ok(())
+    }
+
+    /// Re-creates the Default deck (id 1, ANALYSIS §3.7: it always exists) if it is missing,
+    /// e.g. after an external edit. Named "Default" (with Anki's `+` suffix on a clash) and
+    /// marked as a local change so sync sends it.
+    fn ensure_default_deck(&self, now: TimestampSecs) -> Result<()> {
+        if self.deck_exists(DeckId::DEFAULT.0)? {
+            return Ok(());
+        }
+        let mut name = NativeDeckName(DEFAULT_NAME.into());
+        while self.get_deck_id(&name)?.is_some() {
+            name.0.push('+');
+        }
+        let deck = Deck {
+            id: DeckId::DEFAULT,
+            name: name.human_name(),
+            mtime: now,
+            usn: Usn::PENDING,
+            common: DeckCommon::default(),
+            kind: DeckKind::Normal(NormalDeck::default()),
+        };
+        self.put_deck(&name, &deck)
     }
 
     /// The `col` row (always present after `upgrade_or_create`).

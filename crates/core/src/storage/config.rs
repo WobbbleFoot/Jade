@@ -44,6 +44,17 @@ impl SqliteStorage {
         Ok(())
     }
 
+    /// All keys starting with `prefix` (exact, case-sensitive), sorted.
+    pub(crate) fn config_keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>> {
+        let mut stmt = self.db().prepare_cached(
+            "SELECT KEY FROM config WHERE substr(KEY, 1, length(?1)) = ?1 ORDER BY KEY",
+        )?;
+        let keys = stmt
+            .query_map([prefix], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(keys)
+    }
+
     /// Deletes `key`. Returns true if it existed.
     pub(crate) fn remove_config_key(&self, key: &str) -> Result<bool> {
         Ok(self
