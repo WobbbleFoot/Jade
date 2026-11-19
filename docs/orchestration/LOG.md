@@ -171,3 +171,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:59Z | REVIEW    | master         | P03.05 | APPROVE — rev 1: Anki-exact f32 fuzz incl. +1 overshoot pinned by fuzz_can_exceed_max_like_anki; overshoot tolerance strictly scoped; replaced test was branch-only (never on main); SM-2 chain/early/lapse/leech per §6
 2026-11-19T15:59Z | MERGE     | master         | P03.05 | main@31541c5 unblocked: P03.06 (needs P03.03), P04.x later · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (80s)
 2026-11-19T19:41Z | PARTIAL   | master         | P01.09 P10.05 | usage cap hit (3rd time); near-done WIP snapshotted
+2026-11-19T19:43Z | REPORT    | design-system  | P10.05 | status=done (report recovered from rescued WIP) tests+=42
+2026-11-19T19:43Z | REVIEW    | master         | P10.05 | APPROVE — sidebar tree/virtualised 200k-row table/tabs/split view/toolbar with full ARIA keyboard patterns; no new deps (virtualisation seam); 60 fps scroll measured; 3.5k lines accepted as one cohesive layer
+2026-11-19T19:43Z | MERGE     | master         | P10.05 | main@4783fa5 unblocked: P10.07 (needs P10.03, P10.06), P10.08 (ready: P10.04 ✔ P10.05 ✔ P09.05 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (38s)
