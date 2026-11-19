@@ -94,3 +94,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:12Z | MERGE     | master         | P10.01 | main@42f076b unblocked: P10.02 P10.06 (design-system), P11.03 (ui-study) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (16s)
 2026-11-19T10:13Z | DECISION  | master         | P10.01 | Fixed timing-sensitive e2e (latency 1500 ms, waitUntil commit; 3/3 green). Follow-ups: DESIGN_SYSTEM §2.1 alphas/accent fill to match Q13 (master, next doc pass); ship OFL font licence texts via About/licences (P16.01 dispatch context).
 2026-11-19T10:13Z | NOTE      | master         | —      | Wave 1 batch 1 merged: P01.02 P03.01 P02.01 P10.01 (4/4 first-try approve after gate-tool fixes; 3 gate bugs found and fixed on main: G8 node_modules, Playwright port, API-snapshot fields/cfg(test)).
+2026-11-19T10:14Z | DISPATCH  | design-system  | P10.02 | base=main@10e7ccd agent_id=ac2c69c4d344bf1d4
+2026-11-19T10:14Z | DISPATCH  | core-storage   | P01.03 | base=main@10e7ccd agent_id=a81bc7796cc6e7279
+2026-11-19T10:14Z | DISPATCH  | templates      | P02.02 | base=main@10e7ccd agent_id=aa488ebe42408231d
+2026-11-19T10:14Z | RETRY     | platform       | P09.05 | resume WIP on rescued branch, base=main@10e7ccd agent_id=a6bbb3a6079ac7ecd
+2026-11-19T10:14Z | DECISION  | master         | P10.02 | deps added: motion 14.14.0 (MIT, springs per ARCH §2), @base-ui/react 1.9.0 (MIT, a11y primitives per ADR-0011). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (20s)
