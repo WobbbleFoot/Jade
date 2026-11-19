@@ -160,3 +160,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:29Z | DISPATCH  | scheduler      | P03.05 | base=main@77e70b6 agent_id=adfaf9d4ea8e9c538
 2026-11-19T15:29Z | DISPATCH  | core-storage   | P01.07 | base=main@77e70b6 agent_id=a5d96f6f49b821df1
 2026-11-19T15:29Z | DISPATCH  | design-system  | P10.05 | base=main@77e70b6 agent_id=a318d021aa079158c
+2026-11-19T15:42Z | REPORT    | scheduler      | P03.05 | status=done sha=343ca0e tests+=15
+2026-11-19T15:42Z | REVIEW    | master         | P03.05 | CHANGES_REQUESTED r1 — with_review_fuzz .min(upper) cap deviates from Anki (RULE §7, f32 rounding at max ivl); parity wins: revert, relax grid for huge ivls. Plan text example corrected by master.
