@@ -41,13 +41,22 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Drag listeners: start on row pointerdown → set state → effect adds window listeners; keep latest props in refs updated by an effect (lint forbids ref reads in render).
 - Perf harness: production build via a temp `vite.config` with `rollupOptions.input` = preview.html, served by `python3 -m http.server`; CDP `Performance.getMetrics` gives script/layout/style ms.
 
+## Inputs & forms (P10.03)
+- Field.tsx (FormField label/description/error/validate/layout, Form → Base UI Form `onSubmit(values)` + `errors`, FormSection header/footer = role group, FormRow = row layout), TextField.tsx (TextField, TextArea, ClearButton, INPUT_FRAME/SIZES/CONTROL), SearchField.tsx (Base UI Autocomplete, mode none, controlled `open`), Select.tsx, Combobox.tsx (+ OPTION_DETAIL, COMBOBOX_POPUP/SCROLL shared with search), Slider.tsx, Stepper.tsx (NumberField), ColorPicker.tsx, filter.ts (foldText/matchesQuery), refs.ts (mergeRefs).
+- Controls are bare; FormField wraps them (Base UI Field context gives label, describedby, aria-invalid). Field.Error: never pass `children={undefined}` (it hides Base UI's message).
+- `focus-ring-within` utility (theme.css) = §7 ring on a composite whose focusable child is inside; child gets `outline-none`.
+- Tailwind conflicts: `cx(A, B)` does NOT let B override A (CSS order wins). Don't bake widths/radii into shared constants; derive variants via `.replace()` (SELECT_POPUP).
+- Lint: no prop/ref mutation in render or ref callbacks (use mergeRefs, name refs `*Ref`); `autoFocus` banned by jsx-a11y; `keyCode` deprecated (IME: `isComposing || key === "Process"`).
+- Base UI Autocomplete fires onValueChange after compositionend too → dedupe live searches.
+- Screenshots: same temp preview harness (now with ThemeProvider + memory storage).
+
 ## App frame (P10.08)
 - `app/src/app-frame/`: AppFrame (SplitView + Sidebar + Toolbar + `<main aria-labelledby=h1>` + CommandPalette + ToastViewport), navigation.ts (pure stack), fuzzy.ts, palette-model.ts (rankPalette, recents `athena.palette.recents`), CommandPalette (Base UI Dialog + combobox; pointer events delegated on the listbox), useActionHandlers.ts (`CommandBusContext`, `useActionHandlers(map)` = scoped handlers), windows-menu.ts (TS mirror of Rust non-mac menu; completeness test), screens.tsx (placeholders + AboutView), strings.ts (all frame labels; i18n replaces it in P15.05).
 - The bus IS the action registry (MenuAction ids, actions.json titles/shortcuts, `bus.handles` = enabled). Palette lists handled actions only; frame controls toast when unhandled.
 - One shortcut formatter: `shortcutText()` in design/primitives/shortcut.ts; platform's `formatShortcut(Shortcut)` → `shortcutToString` → `shortcutText`.
 - Tests: wrap in `<CommandBusContext value={createCommandBus()}>` + `installKeyboardShortcuts(bus, window, {platform:"linux", nativeMenu:false})`; user-event needs `[[` for a literal `[`.
 - e2e reaches About via the palette (`ControlOrMeta+K`, fill "about", Enter). Run: `PW_PORT=<free> pnpm exec playwright test`.
-- G8 brand gate is a substring match: avoid words containing "anki" ("ranking").
+- G8 brand gate matches at word start (since P10.08 review).
 
 ## Gotchas
 - jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
@@ -69,7 +78,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Harness approach used in P10.02 and P10.04 (`?theme=light|dark|light-hc&view=…`, ThemeProvider with memory storage): temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
 
 ## Ideas for later steps
-- P10.03 ColorPicker: `ACCENT_COLORS` + render each swatch with `data-accent={x}` and `bg-accent`. Icons: lucide-react requested in the P10.02 report.
+- P15.04: live announcement of inline errors; Combobox chevron gets the field's label. P15.06: Lucide strokes are 2 px (spec 1.5).
 - P10.07: gallery entries for every P10.04 and P10.05 state (see reports' Follow-ups); Playwright 200k-table scroll benchmark + real-browser DnD test.
 - Sidebar follow-ups: DnD auto-scroll + hover auto-expand; windowing for huge tag trees.
 - P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.

@@ -1,0 +1,137 @@
+/**
+ * Stepper (DESIGN_SYSTEM §3): a number field with −/+ buttons. Base UI NumberField: `role` text
+ * input with ↑/↓ (step), ⇧↑/⇧↓ or PageUp/PageDown (largeStep), Home/End (min/max), clamping on
+ * blur, locale-aware formatting, hidden input for forms. Works inside a FormField.
+ *
+ *   <FormRow label={t("options.newPerDay")}>
+ *     <Stepper value={limit} onValueChange={setLimit} min={0} max={9999}
+ *       decrementLabel={t("common.decrease")} incrementLabel={t("common.increase")} />
+ *   </FormRow>
+ *
+ * The buttons are skipped by Tab (the arrow keys do the same), like macOS steppers.
+ */
+import { NumberField } from "@base-ui/react/number-field";
+import { Minus, Plus } from "lucide-react";
+import type { ReactNode } from "react";
+import { cx } from "./cx";
+import {
+  INPUT_ADORNMENT,
+  INPUT_CONTROL,
+  INPUT_FRAME,
+  INPUT_SIZES,
+  type TextFieldSize,
+} from "./TextField";
+
+export interface StepperProps {
+  value?: number | null | undefined;
+  defaultValue?: number | undefined;
+  /** Every change (typing, keys, buttons). `null` while the field is empty. */
+  onValueChange?: ((value: number | null) => void) | undefined;
+  /** Once per gesture: on blur, Enter, button release. Persist here. */
+  onValueCommitted?: ((value: number | null) => void) | undefined;
+  min?: number | undefined;
+  max?: number | undefined;
+  /** Default 1. */
+  step?: number | undefined;
+  /** ⇧ + arrow / PageUp/PageDown. Default 10. */
+  largeStep?: number | undefined;
+  format?: Intl.NumberFormatOptions | undefined;
+  locale?: string | undefined;
+  /** Accessible names of the −/+ buttons (already translated). */
+  decrementLabel: string;
+  incrementLabel: string;
+  /** A unit shown after the number ("days"). Include it in the label/description for AT. */
+  unit?: ReactNode | undefined;
+  size?: TextFieldSize | undefined;
+  disabled?: boolean | undefined;
+  readOnly?: boolean | undefined;
+  required?: boolean | undefined;
+  name?: string | undefined;
+  id?: string | undefined;
+  "aria-label"?: string | undefined;
+  "aria-labelledby"?: string | undefined;
+  className?: string | undefined;
+}
+
+export const STEPPER_BUTTONS =
+  "-me-2 flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse";
+export const STEPPER_BUTTON =
+  "press flex w-7 cursor-default items-center justify-center text-label-2 last:rounded-e-sm data-disabled:text-label-disabled [&_svg]:size-3.5";
+
+export function Stepper({
+  value,
+  defaultValue,
+  onValueChange,
+  onValueCommitted,
+  decrementLabel,
+  incrementLabel,
+  unit,
+  size = "md",
+  min,
+  max,
+  step,
+  largeStep,
+  format,
+  locale,
+  disabled,
+  readOnly,
+  required,
+  name,
+  id,
+  className,
+  ...aria
+}: StepperProps) {
+  return (
+    <NumberField.Root
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={
+        onValueChange
+          ? (next) => {
+              onValueChange(next);
+            }
+          : undefined
+      }
+      onValueCommitted={
+        onValueCommitted
+          ? (next) => {
+              onValueCommitted(next);
+            }
+          : undefined
+      }
+      min={min}
+      max={max}
+      step={step}
+      largeStep={largeStep}
+      format={format}
+      locale={locale}
+      disabled={disabled}
+      readOnly={readOnly}
+      required={required}
+      name={name}
+      id={id}
+      className={cx("inline-flex w-32", className)}
+    >
+      <NumberField.Group className={cx(INPUT_FRAME, INPUT_SIZES[size], "w-full overflow-hidden")}>
+        <NumberField.Input {...aria} className={cx(INPUT_CONTROL, "text-end tabular-nums")} />
+        {unit !== undefined && <span className={INPUT_ADORNMENT}>{unit}</span>}
+        <span className={STEPPER_BUTTONS}>
+          <NumberField.Decrement
+            aria-label={decrementLabel}
+            tabIndex={-1}
+            className={STEPPER_BUTTON}
+          >
+            <Minus aria-hidden="true" />
+          </NumberField.Decrement>
+          <NumberField.Increment
+            aria-label={incrementLabel}
+            tabIndex={-1}
+            className={STEPPER_BUTTON}
+          >
+            <Plus aria-hidden="true" />
+          </NumberField.Increment>
+        </span>
+      </NumberField.Group>
+    </NumberField.Root>
+  );
+}
