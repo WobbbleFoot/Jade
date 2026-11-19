@@ -6,6 +6,7 @@
  *
  * Markup follows HTML's nested-<kbd> convention for key combinations.
  */
+import { Fragment } from "react";
 import { useOptionalAppearance } from "../theme/ThemeProvider";
 import { detectPlatform, type Platform } from "../theme/system";
 import { cx } from "./cx";
@@ -34,6 +35,8 @@ export function Kbd({ shortcut, keys, platform, names, variant = "chip", classNa
   const appearance = useOptionalAppearance();
   const resolvedPlatform = platform ?? appearance?.resolved.platform ?? detectPlatform();
   const labels = shortcut ? formatShortcut(shortcut, resolvedPlatform, names) : (keys ?? []);
+  // Without chips, Ctrl/Alt/Shift names need a joiner ("Ctrl+N"); macOS glyphs don't ("⌘N").
+  const joined = Boolean(shortcut) && variant === "subtle" && resolvedPlatform !== "mac";
   return (
     <kbd
       className={cx(
@@ -43,9 +46,10 @@ export function Kbd({ shortcut, keys, platform, names, variant = "chip", classNa
       )}
     >
       {labels.map((label, index) => (
-        <kbd key={`${String(index)}-${label}`} className={KBD_KEY[variant]}>
-          {label}
-        </kbd>
+        <Fragment key={`${String(index)}-${label}`}>
+          {joined && index > 0 && <span className="text-label-2">+</span>}
+          <kbd className={KBD_KEY[variant]}>{label}</kbd>
+        </Fragment>
       ))}
     </kbd>
   );

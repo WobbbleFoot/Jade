@@ -13,7 +13,8 @@
  *               weight and tracking in one class; scaled by the text-size preference)
  *   Spacing     4-pt grid: p-0.5 = 2 px, p-1 = 4 px … p-16 = 64 px
  *   Radius      rounded-xs rounded-sm rounded-md rounded-lg rounded-xl rounded-full
- *   Elevation   shadow-raised shadow-popover shadow-sheet
+ *   Elevation   shadow-raised shadow-popover shadow-sheet · bg-scrim (modal backdrop)
+ *   Materials   material (backdrop blur; pair with bg-material-popover / bg-material-bar)
  *   Motion      spring-snappy spring-smooth spring-gentle crossfade (duration + easing; pair with
  *               transition-transform / transition-opacity …), press (press feedback), ease-out
  *   Variants    dark: contrast-more: motion-reduce: motion-safe: reduce-transparency:
@@ -44,6 +45,7 @@
   --color-label-disabled: var(--label-disabled);
   --color-separator: var(--separator);
   --color-separator-opaque: var(--separator-opaque);
+  --color-scrim: var(--scrim);
   --color-control-border: var(--control-border);
   --color-control-knob: var(--control-knob);
 
@@ -223,5 +225,29 @@
   }
   &:active:not(:disabled, [data-disabled], [aria-busy="true"]):where(.reduce-motion *) {
     scale: none;
+  }
+}
+
+/* ───────────────────────────── Materials (§2.4) ───────────────────────────── */
+/* Blur behind translucent surfaces (pair with bg-material-popover / bg-material-bar). The blur
+   token becomes `none` under .reduce-transparency, where the backgrounds also turn opaque. */
+@utility material {
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+}
+
+/* ─────────────────────────── Indeterminate progress ─────────────────────────── */
+/* A segment sliding across the track (transform only). Under Reduce Motion components swap it
+   for `animate-pulse` (opacity only). */
+@theme {
+  --animate-progress-slide: progress-slide 1.4s ease-in-out infinite;
+
+  @keyframes progress-slide {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 250% 0;
+    }
   }
 }
