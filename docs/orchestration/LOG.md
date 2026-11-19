@@ -134,3 +134,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T14:41Z | RETRY     | templates      | P02.03 | WIP continue agent_id=afbe6ee6d06da5b4c
 2026-11-19T14:41Z | RETRY     | scheduler      | P03.04 | agent_id=a0d4c9082e6465a88
 2026-11-19T14:41Z | NOTE      | master         | P10.04 | queued (cap 3)
+2026-11-19T14:52Z | REPORT    | scheduler      | P03.04 | status=done sha=14f32c6 tests+=9
+2026-11-19T14:59Z | REVIEW    | master         | P03.04 | APPROVE — direct port of Anki states/fuzz.rs, Anki tests verbatim, rand 0.9.4 golden stream, pub(crate) only
+2026-11-19T14:59Z | MERGE     | master         | P03.04 | main@2b3b960 unblocked: P03.05 (with P03.02) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (17s) (first attempt hit disk-full, not a code fault)
+2026-11-19T14:59Z | RISK      | master         | —      | R10 disk exhaustion: finished-agent worktrees (~7 GB each, own target/) filled /home (306 MB left) → removed 11 clean worktrees (69 GB free). Policy: remove an agent's worktree right after its merge/rescue.
+2026-11-19T14:59Z | NOTE      | master         | P02.03 | My WIP rescue of P02.03 committed only a stale LOG.md deletion (agent had no code yet); agent correctly dropped it. Rescue procedure must exclude docs/orchestration/LOG.md.
