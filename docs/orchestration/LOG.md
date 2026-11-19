@@ -181,3 +181,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T19:48Z | DISPATCH  | scheduler      | P03.03 | base=main@8d16c26 agent_id=a618da500fab3637b
 2026-11-19T19:48Z | DISPATCH  | core-storage   | P01.08 | base=main@8d16c26 agent_id=a0425b36e16a60748
 2026-11-19T19:48Z | DISPATCH  | design-system  | P10.08 | base=main@8d16c26 agent_id=aa8bc15df0445cae8 (grant: App.tsx, main.tsx, platform/ formatter unification)
+2026-11-19T19:54Z | REPORT    | scheduler      | P03.03 | status=done sha=7715ccc tests+=5
+2026-11-19T20:00Z | REVIEW    | master         | P03.03 | APPROVE — full port of Anki LearningSteps; golden values match Anki delay_secs test; first-step Hard cap before rounding as Anki
+2026-11-19T20:00Z | MERGE     | master         | P03.03 | main@8afe076 unblocked: P03.06 (critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (145s)
