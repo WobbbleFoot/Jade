@@ -1,13 +1,24 @@
 minimumReleaseAgeExclude:
-  - '@tauri-apps/cli-darwin-arm64@2.12.6'
-  - '@tauri-apps/cli-darwin-x64@2.12.6'
-  - '@tauri-apps/cli-linux-arm-gnueabihf@2.12.6'
-  - '@tauri-apps/cli-linux-arm64-gnu@2.12.6'
-  - '@tauri-apps/cli-linux-arm64-musl@2.12.6'
-  - '@tauri-apps/cli-linux-riscv64-gnu@2.12.6'
-  - '@tauri-apps/cli-linux-x64-gnu@2.12.6'
-  - '@tauri-apps/cli-linux-x64-musl@2.12.6'
-  - '@tauri-apps/cli-win32-arm64-msvc@2.12.6'
-  - '@tauri-apps/cli-win32-ia32-msvc@2.12.6'
-  - '@tauri-apps/cli-win32-x64-msvc@2.12.6'
-  - '@tauri-apps/cli@2.12.6'
+  - "@tauri-apps/cli-darwin-arm64@2.12.6"
+  - "@tauri-apps/cli-darwin-x64@2.12.6"
+  - "@tauri-apps/cli-linux-arm-gnueabihf@2.12.6"
+  - "@tauri-apps/cli-linux-arm64-gnu@2.12.6"
+  - "@tauri-apps/cli-linux-arm64-musl@2.12.6"
+  - "@tauri-apps/cli-linux-riscv64-gnu@2.12.6"
+  - "@tauri-apps/cli-linux-x64-gnu@2.12.6"
+  - "@tauri-apps/cli-linux-x64-musl@2.12.6"
+  - "@tauri-apps/cli-win32-arm64-msvc@2.12.6"
+  - "@tauri-apps/cli-win32-ia32-msvc@2.12.6"
+  - "@tauri-apps/cli-win32-x64-msvc@2.12.6"
+  - "@tauri-apps/cli@2.12.6"
+  - "@testing-library/jest-dom@8.0.0"
+  - "@testing-library/user-event@14.6.13"
+  - "@vitest/mocker@5.1.1"
+  - "@vitest/spy@5.1.1"
+  - vitest@5.1.1
+allowBuilds:
+  lefthook: false
+peerDependencyRules:
+  allowedVersions:
+    # jsx-a11y 6.10.2 has not widened its peer range to ESLint 10 yet; verified working (P00.02, RISKS R7).
+    eslint-plugin-jsx-a11y>eslint: "10"

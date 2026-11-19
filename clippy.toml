@@ -1,0 +1,12 @@
+# Tests may unwrap/expect; production code may not (CLAUDE.md hard rules).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+
+# ADR-0004: time is injected through the `Clock` trait. Only `SystemClock` may read the wall clock,
+# behind an explicit `#[allow(clippy::disallowed_methods)]` with a comment.
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "inject time via the Clock trait (ADR-0004)" },
+  { path = "chrono::Utc::now", reason = "inject time via the Clock trait (ADR-0004)" },
+  { path = "chrono::Local::now", reason = "inject time via the Clock trait (ADR-0004)" },
+]

@@ -8,3 +8,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T04:04Z | NOTE      | master         | P00.01 | Toolchain: rustc 1.100.0, node 24.18.1, pnpm 12.21.0; Vite 8.3.8, React 19.3.1, TS 6.0.3 (TS 7 deferred until typescript-eslint support is confirmed in P00.02), Tauri 2.12. Kit README moved to docs/KIT_README.md.
 2026-11-19T04:04Z | NOTE      | master         | P00.01 | Doc drift found: ADR-0005 text says rand 0.10, ADR-0011/CLAUDE.md say =0.9.4 → fix in P00.04 ADR files.
 2026-11-19T04:04Z | GATE      | master         | P00.01 | manual: cargo build/fmt/clippy -D warnings/test PASS; pnpm build PASS; tauri dev window launched (Wayland)
+2026-11-19T04:41Z | MERGE     | master         | P00.01 | main@d257fcf unblocked: P00.02
+2026-11-19T04:41Z | DISPATCH  | master         | P00.02 | base=main@d257fcf
+2026-11-19T04:41Z | DECISION  | master         | P00.02 | TS stays 6.0 (typescript-eslint <6.1); ESLint 10 + jsx-a11y peer override (verified); lefthook postinstall disabled, hooks via `just setup`; deny unmaintained=workspace (RISK R8)
+2026-11-19T04:41Z | RISK      | master         | P00.02 | R7 jsx-a11y/ESLint 10 peer lag; R8 transitive unmaintained crates in Tauri Linux stack
+2026-11-19T04:41Z | GATE      | master         | P00.02 | manual: just check PASS (rust 1 test, app 1 test), cargo deny PASS

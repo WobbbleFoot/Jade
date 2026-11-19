@@ -1,0 +1,54 @@
+# Project Hercules task runner. `just --list` shows everything.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+default:
+    @just --list
+
+# One-time setup: install app deps and git hooks.
+setup:
+    pnpm -C app install
+    pnpm -C app exec lefthook install
+
+# Run the desktop app in development mode.
+dev:
+    pnpm -C app tauri dev
+
+# Full lint + typecheck + test (must pass before every commit).
+check: check-rust check-app
+
+check-rust:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    just test-core
+
+check-app:
+    pnpm -C app lint
+    pnpm -C app typecheck
+    pnpm -C app format:check
+    just test-app
+
+# Format all Rust and app sources.
+fmt:
+    cargo fmt --all
+    pnpm -C app format
+
+# Rust tests (all crates).
+test-core:
+    cargo nextest run --workspace --no-tests=pass
+
+# App unit/component tests.
+test-app:
+    pnpm -C app test
+
+# Licence, advisory and source checks for Rust dependencies.
+deny:
+    cargo deny check
+
+# Regenerate TypeScript IPC bindings (wired in P00.05).
+bindings:
+    @echo "bindings: not available until P00.05" && exit 1
+
+# Replay parity fixtures against the core (wired in P05.06b).
+parity:
+    @echo "parity: not available until P05.06b" && exit 1

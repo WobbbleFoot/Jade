@@ -1,0 +1,5 @@
+dist
+src-tauri
+coverage
+pnpm-lock.yaml
+src/ipc/bindings.ts
