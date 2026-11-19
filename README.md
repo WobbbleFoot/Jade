@@ -24,3 +24,7 @@ On Linux with NVIDIA drivers, if the window is blank, run with `WEBKIT_DISABLE_D
 - `crates/testkit` — test builders and parity harness
 - `app/` — Tauri shell (`app/src-tauri`) and React UI (`app/src`)
 - `docs/` — specs, ADRs and orchestration; `prompts/` — the step-by-step build plan (see `docs/KIT_README.md`)
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `just check` on Ubuntu 22.04, macOS and Windows, plus `cargo deny` and a bindings-drift check. To reproduce locally: `just check && just deny` (or run the workflow with [`act`](https://github.com/nektos/act)).

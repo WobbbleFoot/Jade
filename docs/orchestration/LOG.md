@@ -13,3 +13,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-19T04:41Z | DECISION  | master         | P00.02 | TS stays 6.0 (typescript-eslint <6.1); ESLint 10 + jsx-a11y peer override (verified); lefthook postinstall disabled, hooks via `just setup`; deny unmaintained=workspace (RISK R8)
 2026-11-19T04:41Z | RISK      | master         | P00.02 | R7 jsx-a11y/ESLint 10 peer lag; R8 transitive unmaintained crates in Tauri Linux stack
 2026-11-19T04:41Z | GATE      | master         | P00.02 | manual: just check PASS (rust 1 test, app 1 test), cargo deny PASS
+2026-11-19T04:41Z | MERGE     | master         | P00.02 | main@f86072b unblocked: P00.03
+2026-11-19T04:41Z | DISPATCH  | master         | P00.03 | base=main@f86072b
+2026-11-19T04:41Z | GATE      | master         | P00.03 | workflow YAML parses (jobs: check, deny, bindings-drift); local just check + deny PASS; GitHub run pending first push (OPEN_QUESTIONS Q1, no push without human go-ahead)
+2026-11-19T04:41Z | NOTE      | master         | P00.03 | Correction: previous GATE line was wrong. ci.yml had a YAML error (unquoted ': ' in the bindings-drift echo); fixed and commit amended before any push. YAML now parses.
