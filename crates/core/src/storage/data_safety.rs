@@ -701,3 +701,68 @@ fn notetypes_survive_reopening_a_file() {
     assert!(col.get_notetype_by_name("rolled back").unwrap().is_none());
     col.close(false).unwrap();
 }
+
+// ANALYSIS §3.2–3.3: notes and cards survive reopening a file field-for-field (numeric `sfld`
+// read back as text, padded tags, `CardData` JSON), and a rolled-back add leaves no rows.
+#[test]
+fn notes_and_cards_survive_reopening_a_file() {
+    use crate::cards::{Card, CardData, CardQueue, CardType};
+    use crate::ids::DeckId;
+    use crate::notes::Note;
+    use crate::notetype::{CardTemplate, NoteField, Notetype};
+    let dir = TempDir::new("notes-cards");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    let mut nt = Notetype {
+        name: "Basic".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.storage.begin_trx().unwrap();
+    col.add_notetype_inner(&mut nt).unwrap();
+    let mut note = Note {
+        notetype_id: nt.id,
+        fields: vec!["42".into(), "<b>今日</b>\nback".into()],
+        tags: vec!["leech".into(), "a::b".into()],
+        ..Note::default()
+    };
+    col.add_note_only(&mut note).unwrap();
+    let mut card = Card {
+        note_id: note.id,
+        deck_id: DeckId(1),
+        ctype: CardType::Relearn,
+        queue: CardQueue::Learn,
+        due: 1_710_090_000,
+        remaining_steps: 1001,
+        data: CardData::from_json(r#"{"pos":3,"s":1.5,"d":9.25,"cd":"{}"}"#),
+        ..Card::default()
+    };
+    col.add_card(&mut card).unwrap();
+    col.storage.commit_trx().unwrap();
+
+    let mut lost = note.clone();
+    lost.id = crate::ids::NoteId(0);
+    col.storage.begin_trx().unwrap();
+    col.add_note_only(&mut lost).unwrap();
+    col.storage.rollback_trx().unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    let loaded = col.get_note(note.id).unwrap().unwrap();
+    assert_eq!(loaded, note);
+    assert_eq!(loaded.sort_field.as_deref(), Some("42"));
+    assert_eq!(col.get_cards_of_note(note.id).unwrap(), [card]);
+    assert_eq!(int(&col.storage, "SELECT count() FROM notes"), 1);
+    assert_eq!(text(&col.storage, "SELECT tags FROM notes"), " leech a::b ");
+    col.close(false).unwrap();
+}
