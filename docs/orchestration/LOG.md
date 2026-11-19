@@ -165,3 +165,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:43Z | REPORT    | core-storage   | P01.07 | status=done sha=862bb30 tests+=18
 2026-11-19T15:48Z | REVIEW    | master         | P01.07 | APPROVE — exact enum ints; sfld text-in-integer column (numeric sort) + csum recomputed on write; tolerant CardData; Anki to_custom_base GUID; deck_cards.rs absorbed; data_safety reopen
 2026-11-19T15:48Z | MERGE     | master         | P01.07 | main@a1a2290 unblocked: P01.08, P01.09 (core-storage); P02.05, P02.09 (templates); P06.02 (queues-search, needs P06.01); P08.02 partial · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (123s)
+2026-11-19T15:48Z | RETRY     | scheduler      | P03.05 | revision 1 agent_id=ae1902ff2346dccb8
+2026-11-19T15:48Z | DISPATCH  | core-storage   | P01.09 | base=main@4f6f72d agent_id=a40683c06d00e9341
