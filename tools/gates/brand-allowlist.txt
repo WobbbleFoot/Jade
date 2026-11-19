@@ -1,0 +1,13 @@
+# Case-insensitive fixed strings: a line containing any of these may mention "Anki".
+# Only factual compatibility wording (CLAUDE.md hard rules). Master-owned; additions need review.
+Imports Anki
+Anki .apkg
+Anki packages
+Anki deck
+Anki collection
+compatible with Anki
+Anki-compatible
+from Anki
+to Anki
+AnkiWeb
+not affiliated with Anki

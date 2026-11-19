@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Shared helpers for gate scripts (P00.06). Sourced, not executed. Master-owned.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+METRICS="$ROOT/docs/orchestration/metrics.json"
+PROGRESS="$ROOT/docs/PROGRESS.md"
+LEVEL="${GATE_LEVEL:-quick}"
+PATHS="${GATE_PATHS:-}"   # space-separated changed paths; empty = everything
+LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
+mkdir -p "$LOGDIR"
+
+# True if step $1 is ticked in PROGRESS.md (a gate that depends on it becomes active).
+step_merged() { grep -qE "^\| \[x\] \| $1 \|" "$PROGRESS"; }
+
+# True if any changed path matches one of the given regexes (or no --paths given).
+paths_match() {
+  [ -z "$PATHS" ] && return 0
+  local p re
+  for p in $PATHS; do for re in "$@"; do [[ "$p" =~ $re ]] && return 0; done; done
+  return 1
+}
+
+rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^(clippy|rustfmt|deny)\.toml$'; }
+app_changed() { paths_match '^app/' ; }
+core_changed() { paths_match '^crates/core/' '^crates/testkit/' '^Cargo\.lock$'; }
+
+# Runs a command quietly; on failure prints the tail of its log. Usage: run_logged name cmd...
+run_logged() {
+  local name="$1"; shift
+  local log="$LOGDIR/$name.log"
+  if "$@" >"$log" 2>&1; then return 0; fi
+  echo "---- $name failed (last 40 lines of $log) ----" >&2
+  tail -n 40 "$log" >&2
+  return 1
+}
+
+# Reads a number from metrics.json by jq-like dotted path (python, no jq dependency).
+metric() {
+  python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+for k in sys.argv[2].split("."): d=d.get(k,{}) if isinstance(d,dict) else {}
+print(d if isinstance(d,(int,float)) else "")' "$METRICS" "$1"
+}
+
+# Result helpers: print the one-line summary and exit with the right code.
+pass() { echo "$GATE_ID PASS${1:+ — $1}"; exit 0; }
+skip() { echo "$GATE_ID SKIP (${1:-not yet available})"; exit 0; }
+fail() { echo "$GATE_ID FAIL — $1"; exit 1; }

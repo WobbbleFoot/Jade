@@ -50,6 +50,10 @@ test-e2e:
 dev-mock:
     pnpm -C app dev:mock
 
+# Safety gates (ORCHESTRATION §6): just gates merge [paths]
+gates level="quick" paths="":
+    tools/gates/run.sh --level {{level}} --paths "{{paths}}"
+
 # Licence, advisory and source checks for Rust dependencies.
 deny:
     cargo deny check

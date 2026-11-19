@@ -1,0 +1,14 @@
+# gitleaks config (gate G4). Extends the default rules.
+title = "Project Hercules"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated or vendored files that cannot hold secrets"
+paths = [
+  '''app/pnpm-lock\.yaml''',
+  '''Cargo\.lock''',
+  '''app/src/ipc/bindings\.ts''',
+  '''LICENSE''',
+]

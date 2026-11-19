@@ -28,3 +28,7 @@ On Linux with NVIDIA drivers, if the window is blank, run with `WEBKIT_DISABLE_D
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs `just check` on Ubuntu 22.04, macOS and Windows, plus `cargo deny` and a bindings-drift check. To reproduce locally: `just check && just deny` (or run the workflow with [`act`](https://github.com/nektos/act)).
+
+## Safety gates
+
+`tools/gates/run.sh --level quick|merge|checkpoint [--paths "<changed>"] [--ccr CCR-n]` runs gates G0–G8 (ORCHESTRATION §6); gates that depend on a later step print `SKIP (not yet available — Pxx.yy)` until that step is ticked in `docs/PROGRESS.md`. Extra tools: `cargo-nextest`, `cargo-deny`, `gitleaks` (8.30+). Baselines live in `docs/orchestration/metrics.json` (master updates them at merge with `tools/gates/metrics.py update`).

@@ -1,7 +1,7 @@
 /**
  * Deterministic fixture data for the mock backend (P00.08). Master-owned.
  * Realistic shapes for UI work: a deck tree, note types, notes, cards with rendered HTML,
- * scheduling states and a year of review history. No real Anki data.
+ * scheduling states and a year of review history. All content is invented.
  */
 import type {
   Card,

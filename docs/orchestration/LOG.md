@@ -42,3 +42,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T05:14Z | DISPATCH  | master         | P00.08 | base=main@efa5dc2
 2026-11-19T05:14Z | DECISION  | master         | P00.08 | Mock = complete MockCommandHandlers (compile-time completeness) over a shared in-memory store + per-feature scenario overrides (scenarios/<feature>.ts owned by UI agents, registry master-owned); ?dataset=typical|empty, ?latency=ms; typed AppError via fail(); Playwright e2e added to just check + CI
 2026-11-19T05:14Z | GATE      | master         | P00.08 | just check exit 0 (rust 31, vitest 10 [+6], playwright 2 [+2]); app renders in plain browser with VITE_IPC=mock
+2026-11-19T05:21Z | MERGE     | master         | P00.08 | main@7fd9498 unblocked: P00.06
+2026-11-19T05:21Z | DISPATCH  | master         | P00.06 | base=main@7fd9498
+2026-11-19T05:21Z | DECISION  | master         | P00.06 | Gates self-enable when their step is ticked in PROGRESS.md (no manual flips); test families by module name (data_safety, security, op_changes_invariant); G5 public API = own normalised snapshot docs/contracts/public-api.txt (cargo public-api needs nightly) with --ccr override; G7 bundle budget = +20% over baseline (ARCH §7 has no absolute bundle budget); gitleaks 8.30.1 installed (checksum verified)
+2026-11-19T05:21Z | GATE      | master         | P00.06 | negative tests: G8 FAIL on planted "Anki", G5 FAIL on API change / PASS with --ccr, G1 FAIL on planted .skip (after baseline), gitleaks detects planted token — all as designed
+2026-11-19T05:21Z | GATE      | master         | P00.06 | GATES merge: PASS G0 G1 G4 G5 G7 G8 · SKIP G2 G3 G6 · FAIL — (24s)

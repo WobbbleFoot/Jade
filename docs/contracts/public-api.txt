@@ -1,0 +1,659 @@
+crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
+crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
+crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
+crates/core/src/brand.rs: pub const APP_NAME: &str = "Athena";
+crates/core/src/brand.rs: pub const APP_ID: &str = "app.athena.desktop";
+crates/core/src/brand.rs: pub const PROJECT_NAME: &str = "Project Hercules";
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserColumn { SortField, Question, Answer, Deck, Due, Interval, Ease, Stability, Retrievability, Reps, Lapses, CardCreated, CardModified, NoteModified, Notetype, Template, Tags, Position, Flag, OriginalPosition, CardCount, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserColumnInfo { pub column: BrowserColumn, pub label_key: String, pub sortable: bool, pub cards_mode: bool, pub notes_mode: bool, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum RowState { Default, Marked, Suspended, Buried, Flagged(crate::cards::Flag), }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserCell { pub text: String, pub is_rtl: bool, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserRow { pub id: i64, pub cells: Vec<BrowserCell>, pub state: RowState, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FindReplaceRequest { pub note_ids: Vec<NoteId>, pub search: String, pub replacement: String, pub regex: bool, pub match_case: bool, pub field_name: Option<String>, }
+crates/core/src/browser/mod.rs: pub fn browser_columns(&self) -> Vec<BrowserColumnInfo>
+crates/core/src/browser/mod.rs: pub fn browser_search( &mut self, search: &str, mode: BrowserMode, column: BrowserColumn, reverse: bool, ) -> Result<Vec<i64>>
+crates/core/src/browser/mod.rs: pub fn browser_rows( &mut self, ids: &[i64], mode: BrowserMode, columns: &[BrowserColumn], ) -> Result<Vec<BrowserRow>>
+crates/core/src/browser/mod.rs: pub fn set_deck(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn add_tags_to_notes(&mut self, note_ids: &[NoteId], tags: &str) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn remove_tags_from_notes( &mut self, note_ids: &[NoteId], tags: &str, ) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn clear_note_tags(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn find_and_replace_tag( &mut self, note_ids: &[NoteId], search: &str, replacement: &str, regex: bool, match_case: bool, ) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn toggle_mark_notes(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>>
+crates/core/src/browser/mod.rs: pub fn find_and_replace(&mut self, request: FindReplaceRequest) -> Result<OpOutput<u32>>
+crates/core/src/cardgen/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct CardToGenerate { pub ord: u16, pub target_deck_id: Option<DeckId>, }
+crates/core/src/cardgen/mod.rs: pub fn cards_required(&self, notetype: &Notetype, note: &Note) -> Result<Vec<CardToGenerate>>
+crates/core/src/cardgen/mod.rs: pub fn generate_cards_for_note(&mut self, note: &Note, deck_id: DeckId) -> Result<u32>
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] #[repr(u8)] pub enum CardType { #[default] New = 0, Learn = 1, Review = 2, Relearn = 3, }
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] #[repr(i8)] pub enum CardQueue { #[default] New = 0, Learn = 1, Review = 2, DayLearn = 3, PreviewRepeat = 4, Suspended = -1, SchedBuried = -2, UserBuried = -3, }
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] #[repr(u8)] pub enum Flag { #[default] None = 0, Red = 1, Orange = 2, Green = 3, Blue = 4, Pink = 5, Turquoise = 6, Purple = 7, }
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FsrsMemoryState { pub stability: f32, pub difficulty: f32, }
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] pub struct CardData { #[serde(rename = "pos", default, skip_serializing_if = "Option::is_none")] pub original_position: Option<u32>, #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")] pub fsrs_stability: Option<f32>, #[serde(rename = "d", default, skip_serializing_if = "Option::is_none")] pub fsrs_difficulty: Option<f32>, #[serde(rename = "dr", default, skip_serializing_if = "Option::is_none")] pub fsrs_desired_retention: Option<f32>, #[serde(rename = "decay", default, skip_serializing_if = "Option::is_none")] pub fsrs_decay: Option<f32>, #[serde(rename = "lrt", default, skip_serializing_if = "Option::is_none")] pub last_review_time: Option<TimestampSecs>, #[serde(rename = "cd", default, skip_serializing_if = "Option::is_none")] pub custom_data: Option<String>, }
+crates/core/src/cards/mod.rs: pub fn from_json(text: &str) -> Self
+crates/core/src/cards/mod.rs: pub fn to_json(&self) -> String
+crates/core/src/cards/mod.rs: pub fn memory_state(&self) -> Option<FsrsMemoryState>
+crates/core/src/cards/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Card { pub id: CardId, pub note_id: NoteId, pub deck_id: DeckId, pub template_idx: u16, pub mtime: TimestampSecs, pub usn: Usn, pub ctype: CardType, pub queue: CardQueue, pub due: i32, pub interval: u32, pub ease_factor: u16, pub reps: u32, pub lapses: u32, pub remaining_steps: u32, pub original_due: i32, pub original_deck_id: DeckId, pub flags: u8, pub data: CardData, }
+crates/core/src/cards/mod.rs: pub fn flag(&self) -> Flag
+crates/core/src/cards/mod.rs: pub fn home_deck_id(&self) -> DeckId
+crates/core/src/cards/mod.rs: pub fn get_card(&self, id: CardId) -> Result<Option<Card>>
+crates/core/src/cards/mod.rs: pub fn get_cards_of_note(&self, note_id: NoteId) -> Result<Vec<Card>>
+crates/core/src/cards/mod.rs: pub fn add_card(&mut self, card: &mut Card) -> Result<()>
+crates/core/src/cards/mod.rs: pub fn update_card(&mut self, card: &Card) -> Result<()>
+crates/core/src/cards/mod.rs: pub fn remove_cards(&mut self, ids: &[CardId]) -> Result<()>
+crates/core/src/cloze/mod.rs: pub fn cloze_ordinals(text: &str) -> BTreeSet<u16>
+crates/core/src/cloze/mod.rs: pub fn render_cloze_question(text: &str, ord: u16) -> Result<String>
+crates/core/src/cloze/mod.rs: pub fn render_cloze_answer(text: &str, ord: u16) -> Result<String>
+crates/core/src/cloze/mod.rs: pub fn cloze_only(text: &str, ord: u16) -> Result<String>
+crates/core/src/collection/mod.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct CollectionPaths { pub collection: PathBuf, pub media_folder: PathBuf, pub media_db: PathBuf, }
+crates/core/src/collection/mod.rs: pub fn beside(collection: &Path) -> Self
+crates/core/src/collection/mod.rs: #[derive(Debug, Clone)] pub struct CollectionBuilder { paths: CollectionPaths, clock: Arc<dyn Clock>, fuzz: FuzzMode, in_memory: bool, }
+crates/core/src/collection/mod.rs: pub fn new(path: impl AsRef<Path>) -> Self
+crates/core/src/collection/mod.rs: pub fn in_memory() -> Self
+crates/core/src/collection/mod.rs: #[must_use] pub fn paths(mut self, paths: CollectionPaths) -> Self
+crates/core/src/collection/mod.rs: #[must_use] pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self
+crates/core/src/collection/mod.rs: #[must_use] pub fn fuzz(mut self, fuzz: FuzzMode) -> Self
+crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
+crates/core/src/collection/mod.rs: #[derive(Debug)] #[allow(dead_code)] // Contract skeleton: fields are read once P01.02/P01.10/P05.04 land. pub struct Collection { pub(crate) storage: SqliteStorage, pub(crate) paths: CollectionPaths, pub(crate) clock: Arc<dyn Clock>, pub(crate) state: CollectionState, }
+crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>
+crates/core/src/collection/mod.rs: pub fn new_in_memory(clock: FixedClock) -> Result<Self>
+crates/core/src/collection/mod.rs: pub fn close(self, downgrade: bool) -> Result<()>
+crates/core/src/collection/mod.rs: pub fn clock(&self) -> &dyn Clock
+crates/core/src/collection/mod.rs: pub fn now_millis(&self) -> TimestampMillis
+crates/core/src/collection/mod.rs: pub fn now_secs(&self) -> TimestampSecs
+crates/core/src/collection/mod.rs: pub fn paths(&self) -> &CollectionPaths
+crates/core/src/collection/mod.rs: pub fn fuzz_mode(&self) -> FuzzMode
+crates/core/src/collection/mod.rs: pub fn creation_stamp(&self) -> Result<TimestampSecs>
+crates/core/src/collection/mod.rs: pub fn schema_modified(&self) -> Result<TimestampMillis>
+crates/core/src/collection/mod.rs: pub fn set_schema_modified(&mut self) -> Result<()>
+crates/core/src/collection/mod.rs: pub fn modified(&self) -> Result<TimestampMillis>
+crates/core/src/config/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub enum ConfigKey { Rollover, LearnAheadSecs, CurrentDeckId, CurrentNotetypeId, NextNewCardPosition, NewSpread, CreationOffset, LocalOffset, SchedulerVersion, AnswerTimeLimitSecs, BrowserSortColumn, BrowserSortBackwards, LastUnburiedDay, Backups, LastSyncUsn, }
+crates/core/src/config/mod.rs: pub const fn as_str(self) -> &'static str
+crates/core/src/config/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BoolKey { Fsrs, Sched2021, AddToCurrentDeck, NewCardsIgnoreReviewLimit, ApplyAllParentLimits, LoadBalancerEnabled, FsrsShortTermWithStepsEnabled, FsrsHealthCheck, BrowserNotesMode, HideAudioPlayButtons, InterruptAudioWhenAnswering, PasteImagesAsPng, PasteStripsFormatting, }
+crates/core/src/config/mod.rs: pub const fn as_str(self) -> &'static str
+crates/core/src/config/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupLimits { pub daily: u32, pub weekly: u32, pub monthly: u32, pub minimum_interval_mins: u32, }
+crates/core/src/config/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Preferences { pub rollover: u8, pub learn_ahead_mins: u32, pub time_limit_mins: u32, pub add_to_current_deck: bool, pub new_cards_ignore_review_limit: bool, pub apply_all_parent_limits: bool, pub fsrs: bool, pub load_balancer: bool, pub backups: BackupLimits, }
+crates/core/src/config/mod.rs: pub fn get_config_json(&self, key: &str) -> Result<Option<serde_json::Value>>
+crates/core/src/config/mod.rs: pub fn set_config_json(&mut self, key: &str, value: serde_json::Value) -> Result<OpOutput<()>>
+crates/core/src/config/mod.rs: pub fn remove_config(&mut self, key: &str) -> Result<OpOutput<()>>
+crates/core/src/config/mod.rs: pub fn get_config<T: serde::de::DeserializeOwned>(&self, key: ConfigKey) -> Result<Option<T>>
+crates/core/src/config/mod.rs: pub fn set_config<T: Serialize>(&mut self, key: ConfigKey, value: &T) -> Result<()>
+crates/core/src/config/mod.rs: pub fn get_bool(&self, key: BoolKey) -> Result<bool>
+crates/core/src/config/mod.rs: pub fn set_bool(&mut self, key: BoolKey, value: bool) -> Result<OpOutput<()>>
+crates/core/src/config/mod.rs: pub fn rollover_hour(&self) -> Result<u8>
+crates/core/src/config/mod.rs: pub fn learn_ahead_secs(&self) -> Result<u32>
+crates/core/src/config/mod.rs: pub fn current_deck_id(&self) -> Result<DeckId>
+crates/core/src/config/mod.rs: pub fn current_notetype_id(&self) -> Result<Option<NotetypeId>>
+crates/core/src/config/mod.rs: pub fn next_new_card_position(&mut self) -> Result<u32>
+crates/core/src/config/mod.rs: pub fn backup_limits(&self) -> Result<BackupLimits>
+crates/core/src/config/mod.rs: pub fn get_preferences(&self) -> Result<Preferences>
+crates/core/src/config/mod.rs: pub fn set_preferences(&mut self, prefs: Preferences) -> Result<OpOutput<()>>
+crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CheckDatabaseOutput { pub problems: Vec<(String, u32)>, pub integrity_ok: bool, }
+crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct EmptyCardsNote { pub note_id: NoteId, pub card_ids: Vec<CardId>, pub will_delete_note: bool, }
+crates/core/src/dbcheck/mod.rs: pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>>
+crates/core/src/dbcheck/mod.rs: pub fn empty_cards_report(&self) -> Result<Vec<EmptyCardsNote>>
+crates/core/src/dbcheck/mod.rs: pub fn remove_empty_cards(&mut self, card_ids: &[CardId]) -> Result<OpOutput<u32>>
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardInsertOrder { Due, Random, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardGatherPriority { Deck, DeckThenRandomNotes, LowestPosition, HighestPosition, RandomNotes, RandomCards, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardSortOrder { Template, NoSort, TemplateThenRandom, RandomNoteThenTemplate, RandomCard, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum ReviewCardOrder { Day, DayThenDeck, DeckThenDay, IntervalsAscending, IntervalsDescending, EaseAscending, EaseDescending, RetrievabilityAscending, RetrievabilityDescending, RelativeOverdueness, Random, Added, ReverseAdded, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum ReviewMix { MixWithReviews, AfterReviews, BeforeReviews, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum LeechAction { Suspend, TagOnly, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum QuestionAction { ShowAnswer, ShowReminder, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum AnswerAction { BuryCard, AnswerAgain, AnswerGood, AnswerHard, ShowReminder, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckConfigInner { pub learn_steps: Vec<f32>, pub relearn_steps: Vec<f32>, pub new_per_day: u32, pub reviews_per_day: u32, pub new_per_day_minimum: u32, pub initial_ease: f32, pub easy_multiplier: f32, pub hard_multiplier: f32, pub lapse_multiplier: f32, pub interval_multiplier: f32, pub maximum_review_interval: u32, pub minimum_lapse_interval: u32, pub graduating_interval_good: u32, pub graduating_interval_easy: u32, pub new_card_insert_order: NewCardInsertOrder, pub new_card_gather_priority: NewCardGatherPriority, pub new_card_sort_order: NewCardSortOrder, pub review_order: ReviewCardOrder, pub new_mix: ReviewMix, pub interday_learning_mix: ReviewMix, pub leech_action: LeechAction, pub leech_threshold: u32, pub cap_answer_time_to_secs: u32, pub show_timer: bool, pub stop_timer_on_answer: bool, pub seconds_to_show_question: f32, pub seconds_to_show_answer: f32, pub question_action: QuestionAction, pub answer_action: AnswerAction, pub disable_autoplay: bool, pub wait_for_audio: bool, pub skip_question_when_replaying_answer: bool, pub bury_new: bool, pub bury_reviews: bool, pub bury_interday_learning: bool, pub desired_retention: f32, pub fsrs_params_4: Vec<f32>, pub fsrs_params_5: Vec<f32>, pub fsrs_params_6: Vec<f32>, pub historical_retention: f32, pub ignore_revlogs_before_date: String, pub param_search: String, pub easy_days_percentages: Vec<f32>, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckConfig { pub id: DeckConfigId, pub name: String, pub mtime: TimestampSecs, pub usn: Usn, pub inner: DeckConfigInner, }
+crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckConfigWithUse { pub config: DeckConfig, pub use_count: u32, }
+crates/core/src/deckconfig/mod.rs: pub fn get_deck_config(&self, id: DeckConfigId) -> Result<Option<DeckConfig>>
+crates/core/src/deckconfig/mod.rs: pub fn get_deck_configs(&self) -> Result<Vec<DeckConfigWithUse>>
+crates/core/src/deckconfig/mod.rs: pub fn add_deck_config( &mut self, name: &str, inner: Option<DeckConfigInner>, ) -> Result<OpOutput<DeckConfigId>>
+crates/core/src/deckconfig/mod.rs: pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>>
+crates/core/src/deckconfig/mod.rs: pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>>
+crates/core/src/deckconfig/mod.rs: pub fn config_for_deck(&self, deck_id: DeckId) -> Result<DeckConfig>
+crates/core/src/decks/mod.rs: pub const DECK_NAME_SEPARATOR: &str = "::";
+crates/core/src/decks/mod.rs: pub const NATIVE_DECK_NAME_SEPARATOR: char = '\x1f';
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)] pub struct NativeDeckName(pub String);
+crates/core/src/decks/mod.rs: pub fn from_human_name(name: &str) -> Result<Self>
+crates/core/src/decks/mod.rs: pub fn human_name(&self) -> String
+crates/core/src/decks/mod.rs: pub fn components(&self) -> impl Iterator<Item = &str>
+crates/core/src/decks/mod.rs: pub fn parent(&self) -> Option<NativeDeckName>
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckCommon { pub study_collapsed: bool, pub browser_collapsed: bool, pub last_day_studied: u32, pub new_studied: i32, pub review_studied: i32, pub learning_studied: i32, pub milliseconds_studied: i32, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NormalDeck { pub config_id: DeckConfigId, pub extend_new: u32, pub extend_review: u32, pub description: String, pub markdown_description: bool, pub review_limit: Option<u32>, pub new_limit: Option<u32>, pub review_limit_today: Option<DayLimit>, pub new_limit_today: Option<DayLimit>, pub desired_retention: Option<f32>, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DayLimit { pub limit: u32, pub today: u32, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FilteredSearchOrder { OldestReviewedFirst, Random, IntervalsAscending, IntervalsDescending, Lapses, Added, Due, ReverseAdded, RetrievabilityAscending, RetrievabilityDescending, RelativeOverdueness, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FilteredSearchTerm { pub search: String, pub limit: u32, pub order: FilteredSearchOrder, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FilteredDeck { pub reschedule: bool, pub search_terms: Vec<FilteredSearchTerm>, pub preview_again_secs: u32, pub preview_hard_secs: u32, pub preview_good_secs: u32, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum DeckKind { Normal(NormalDeck), Filtered(FilteredDeck), }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Deck { pub id: DeckId, pub name: String, pub mtime: TimestampSecs, pub usn: Usn, pub common: DeckCommon, pub kind: DeckKind, }
+crates/core/src/decks/mod.rs: pub fn is_filtered(&self) -> bool
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckTreeNode { pub deck_id: DeckId, pub name: String, pub level: u32, pub collapsed: bool, pub filtered: bool, pub children: Vec<DeckTreeNode>, }
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum RemoveDeckCards { Delete, MoveTo(DeckId), }
+crates/core/src/decks/mod.rs: pub fn get_deck(&self, id: DeckId) -> Result<Option<Deck>>
+crates/core/src/decks/mod.rs: pub fn get_deck_by_name(&self, name: &str) -> Result<Option<Deck>>
+crates/core/src/decks/mod.rs: pub fn get_all_decks(&self) -> Result<Vec<Deck>>
+crates/core/src/decks/mod.rs: pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>>
+crates/core/src/decks/mod.rs: pub fn get_or_create_normal_deck(&mut self, name: &str) -> Result<DeckId>
+crates/core/src/decks/mod.rs: pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>>
+crates/core/src/decks/mod.rs: pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>>
+crates/core/src/decks/mod.rs: pub fn reparent_decks( &mut self, ids: &[DeckId], new_parent: Option<DeckId>, ) -> Result<OpOutput<u32>>
+crates/core/src/decks/mod.rs: pub fn remove_decks( &mut self, ids: &[DeckId], cards: RemoveDeckCards, ) -> Result<OpOutput<u32>>
+crates/core/src/decks/mod.rs: pub fn deck_tree(&self) -> Result<DeckTreeNode>
+crates/core/src/decks/mod.rs: pub fn deck_and_child_ids(&self, id: DeckId) -> Result<Vec<DeckId>>
+crates/core/src/decks/mod.rs: pub fn set_current_deck(&mut self, id: DeckId) -> Result<OpOutput<()>>
+crates/core/src/decks/mod.rs: pub fn set_deck_collapsed( &mut self, id: DeckId, collapsed: bool, browser: bool, ) -> Result<OpOutput<()>>
+crates/core/src/decks/mod.rs: pub fn update_deck_studied_counts( &mut self, id: DeckId, today: u32, delta: StudiedDelta, ) -> Result<()>
+crates/core/src/decks/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)] pub struct StudiedDelta { pub new: i32, pub review: i32, pub learning: i32, pub millis: i32, }
+crates/core/src/error.rs: pub type Result<T, E = AppError> = std::result::Result<T, E>;
+crates/core/src/error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] pub enum AppErrorKind { NotFound, InvalidInput, Conflict, Db, Io, ImportFailed, TemplateError, SearchError, SyncAuth, SyncConflict, Interrupted, NotImplemented, Internal, }
+crates/core/src/error.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, thiserror::Error)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[error("{kind:?}: {message}")] pub struct AppError { pub kind: AppErrorKind, pub message: String, #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "specta", specta(optional))] pub details: Option<serde_json::Value>, }
+crates/core/src/error.rs: pub fn new(kind: AppErrorKind, message: impl Into<String>) -> Self
+crates/core/src/error.rs: #[must_use] pub fn with_details(mut self, details: serde_json::Value) -> Self
+crates/core/src/error.rs: pub fn not_found(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn invalid_input(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn conflict(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn db(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn io(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn import_failed(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn template(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn search(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn sync_auth(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn sync_conflict(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn interrupted() -> Self
+crates/core/src/error.rs: pub fn internal(message: impl Into<String>) -> Self
+crates/core/src/error.rs: pub fn not_implemented(step: &str) -> Self
+crates/core/src/ids.rs: #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(transparent)] pub struct $name(pub i64);
+crates/core/src/ids.rs: pub const DEFAULT: Self = Self(1);
+crates/core/src/ids.rs: pub const DEFAULT: Self = Self(1);
+crates/core/src/ids.rs: #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(transparent)] pub struct Usn(pub i32);
+crates/core/src/ids.rs: pub const PENDING: Self = Self(-1);
+crates/core/src/ids.rs: pub const fn is_pending_sync(self) -> bool
+crates/core/src/ids.rs: #[derive(Debug, Default, Clone)] pub struct IdGenerator { last_issued: i64, }
+crates/core/src/ids.rs: pub const fn new() -> Self
+crates/core/src/ids.rs: pub fn next<T: From<i64>>( &mut self, clock: &dyn Clock, mut exists: impl FnMut(i64) -> Result<bool>, ) -> Result<T>
+crates/core/src/image_occlusion/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum OcclusionShape { Rect { left: f32, top: f32, width: f32, height: f32, }, Ellipse { left: f32, top: f32, rx: f32, ry: f32, }, Polygon { points: Vec<(f32, f32)>, }, Text { left: f32, top: f32, text: String, scale: f32, }, }
+crates/core/src/image_occlusion/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Occlusion { pub ordinal: u16, pub shapes: Vec<OcclusionShape>, }
+crates/core/src/image_occlusion/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ImageOcclusionNote { pub image: String, pub occlusions: Vec<Occlusion>, pub header: String, pub back_extra: String, pub tags: Vec<String>, pub occlude_inactive: bool, }
+crates/core/src/image_occlusion/mod.rs: pub fn add_image_occlusion_note( &mut self, note: ImageOcclusionNote, deck_id: DeckId, ) -> Result<OpOutput<NoteId>>
+crates/core/src/image_occlusion/mod.rs: pub fn get_image_occlusion_note(&self, note_id: NoteId) -> Result<ImageOcclusionNote>
+crates/core/src/image_occlusion/mod.rs: pub fn update_image_occlusion_note( &mut self, note_id: NoteId, note: ImageOcclusionNote, ) -> Result<OpOutput<()>>
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum PackageVersion { Legacy1, Legacy2, Latest, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum UpdateCondition { IfNewer, Always, Never, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ImportAnkiPackageOptions { pub merge_notetypes: bool, pub update_notes: UpdateCondition, pub update_notetypes: UpdateCondition, pub with_scheduling: bool, pub with_deck_configs: bool, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LogNote { pub id: NoteId, pub preview: String, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ImportLog { pub new: Vec<LogNote>, pub updated: Vec<LogNote>, pub duplicate: Vec<LogNote>, pub conflicting: Vec<LogNote>, pub first_field_match: Vec<LogNote>, pub missing_notetype: Vec<LogNote>, pub empty_first_field: Vec<LogNote>, pub found_notes: u32, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum ExportScope { WholeCollection, Deck(DeckId), Notes(Vec<NoteId>), }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ExportAnkiPackageOptions { pub scope: ExportScope, pub with_scheduling: bool, pub with_deck_configs: bool, pub with_media: bool, pub legacy: bool, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CsvDelimiter { Tab, Comma, Semicolon, Pipe, Colon, Space, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CsvDupeResolution { Update, Preserve, Duplicate, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CsvMetadata { pub delimiter: CsvDelimiter, pub is_html: bool, pub column_labels: Vec<String>, pub preview: Vec<Vec<String>>, pub notetype_id: Option<NotetypeId>, pub notetype_column: Option<u32>, pub deck_id: Option<DeckId>, pub deck_column: Option<u32>, pub tags_column: Option<u32>, pub guid_column: Option<u32>, pub field_columns: Vec<Option<u32>>, pub global_tags: Vec<String>, pub dupe_resolution: CsvDupeResolution, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ExportNoteCsvOptions { pub scope: ExportScope, pub with_html: bool, pub with_tags: bool, pub with_deck: bool, pub with_notetype: bool, pub with_guid: bool, }
+crates/core/src/import_export/mod.rs: pub fn inspect_package(path: &Path) -> Result<PackageVersion>
+crates/core/src/import_export/mod.rs: pub fn import_apkg( &mut self, path: &Path, options: ImportAnkiPackageOptions, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
+crates/core/src/import_export/mod.rs: pub fn export_apkg( &mut self, out_path: &Path, options: ExportAnkiPackageOptions, job: &JobContext, ) -> Result<u32>
+crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path: &Path, include_media: bool, legacy: bool, job: &JobContext, ) -> Result<()>
+crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, ) -> Result<CsvMetadata>
+crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path, metadata: CsvMetadata, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
+crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, ) -> Result<u32>
+crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, job: &JobContext, ) -> Result<u32>
+crates/core/src/latex/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LatexOutput { pub generated: u32, pub toolchain_available: bool, pub errors: Vec<(NoteId, String)>, }
+crates/core/src/latex/mod.rs: pub fn generate_latex_images( &mut self, note_ids: &[NoteId], job: &JobContext, ) -> Result<LatexOutput>
+crates/core/src/lib.rs: pub mod brand;
+crates/core/src/lib.rs: pub mod error;
+crates/core/src/lib.rs: pub mod ids;
+crates/core/src/lib.rs: pub mod ops;
+crates/core/src/lib.rs: pub mod progress;
+crates/core/src/lib.rs: pub mod time;
+crates/core/src/lib.rs: pub mod cards;
+crates/core/src/lib.rs: pub mod collection;
+crates/core/src/lib.rs: pub mod config;
+crates/core/src/lib.rs: pub mod dbcheck;
+crates/core/src/lib.rs: pub mod deckconfig;
+crates/core/src/lib.rs: pub mod decks;
+crates/core/src/lib.rs: pub mod media;
+crates/core/src/lib.rs: pub mod revlog;
+crates/core/src/lib.rs: pub mod storage;
+crates/core/src/lib.rs: pub mod tags;
+crates/core/src/lib.rs: pub mod undo;
+crates/core/src/lib.rs: pub mod cardgen;
+crates/core/src/lib.rs: pub mod cloze;
+crates/core/src/lib.rs: pub mod image_occlusion;
+crates/core/src/lib.rs: pub mod latex;
+crates/core/src/lib.rs: pub mod notes;
+crates/core/src/lib.rs: pub mod notetype;
+crates/core/src/lib.rs: pub mod template;
+crates/core/src/lib.rs: pub mod text;
+crates/core/src/lib.rs: pub mod scheduler;
+crates/core/src/lib.rs: pub mod browser;
+crates/core/src/lib.rs: pub mod search;
+crates/core/src/lib.rs: pub mod stats;
+crates/core/src/lib.rs: pub mod backup;
+crates/core/src/lib.rs: pub mod import_export;
+crates/core/src/lib.rs: pub mod media_sync;
+crates/core/src/lib.rs: pub mod sync_client;
+crates/core/src/lib.rs: pub use collection::Collection;
+crates/core/src/lib.rs: pub use error::{AppError, AppErrorKind, Result};
+crates/core/src/lib.rs: pub use ops::{Op, OpChanges, OpOutput};
+crates/core/src/lib.rs: pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
+crates/core/src/media/mod.rs: pub const DECK_ASSET_PREFIX: char = '_';
+crates/core/src/media/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct MediaCheckOutput { pub missing: Vec<String>, pub unused: Vec<String>, pub renamed: Vec<(String, String)>, pub missing_media_notes: Vec<crate::ids::NoteId>, pub trash_count: u32, }
+crates/core/src/media/mod.rs: pub fn add_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
+crates/core/src/media/mod.rs: pub fn trash_media_files(&mut self, names: &[String]) -> Result<()>
+crates/core/src/media/mod.rs: pub fn media_file_path(&self, name: &str) -> Result<PathBuf>
+crates/core/src/media/mod.rs: pub fn check_media(&mut self, job: &JobContext) -> Result<MediaCheckOutput>
+crates/core/src/media/mod.rs: pub fn trash_unused_media(&mut self, names: &[String]) -> Result<OpOutput<u32>>
+crates/core/src/media/mod.rs: pub fn restore_media_trash(&mut self) -> Result<u32>
+crates/core/src/media/mod.rs: pub fn empty_media_trash(&mut self) -> Result<u32>
+crates/core/src/media/mod.rs: pub fn tag_missing_media(&mut self, output: &MediaCheckOutput) -> Result<OpOutput<u32>>
+crates/core/src/media_sync/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct MediaChanges { pub added: u32, pub changed: u32, pub removed: u32, }
+crates/core/src/media_sync/mod.rs: pub fn register_media_changes(&mut self, job: &JobContext) -> Result<MediaChanges>
+crates/core/src/media_sync/mod.rs: pub fn dirty_media_count(&self) -> Result<u32>
+crates/core/src/notes/mod.rs: pub const FIELD_SEPARATOR: char = '\x1f';
+crates/core/src/notes/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Note { pub id: NoteId, pub guid: String, pub notetype_id: NotetypeId, pub mtime: TimestampSecs, pub usn: Usn, pub tags: Vec<String>, pub fields: Vec<String>, pub sort_field: Option<String>, pub checksum: Option<u32>, }
+crates/core/src/notes/mod.rs: pub const GUID_ALPHABET: &str =
+crates/core/src/notes/mod.rs: pub fn new_guid() -> String
+crates/core/src/notes/mod.rs: pub fn field_checksum(text: &str) -> u32
+crates/core/src/notes/mod.rs: pub fn join_fields(fields: &[String]) -> String
+crates/core/src/notes/mod.rs: pub fn split_fields(flds: &str) -> Vec<String>
+crates/core/src/notes/mod.rs: pub fn join_tags(tags: &[String]) -> String
+crates/core/src/notes/mod.rs: pub fn split_tags(tags: &str) -> Vec<String>
+crates/core/src/notes/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NoteFieldsState { Normal, Empty, Duplicate, MissingCloze, NotetypeNotCloze, FieldNotCloze, }
+crates/core/src/notes/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DuplicateGroup { pub text: String, pub note_ids: Vec<NoteId>, }
+crates/core/src/notes/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct AddNoteRequest { pub note: Note, pub deck_id: DeckId, }
+crates/core/src/notes/mod.rs: pub fn get_note(&self, id: NoteId) -> Result<Option<Note>>
+crates/core/src/notes/mod.rs: pub fn card_ids_of_note(&self, id: NoteId) -> Result<Vec<CardId>>
+crates/core/src/notes/mod.rs: pub fn add_note_only(&mut self, note: &mut Note) -> Result<()>
+crates/core/src/notes/mod.rs: pub fn update_note_only(&mut self, note: &Note) -> Result<()>
+crates/core/src/notes/mod.rs: pub fn new_note(&self, notetype_id: NotetypeId) -> Result<Note>
+crates/core/src/notes/mod.rs: pub fn add_note(&mut self, note: &mut Note, deck_id: DeckId) -> Result<OpOutput<NoteId>>
+crates/core/src/notes/mod.rs: pub fn add_notes(&mut self, requests: &mut [AddNoteRequest]) -> Result<OpOutput<Vec<NoteId>>>
+crates/core/src/notes/mod.rs: pub fn update_note(&mut self, note: &mut Note) -> Result<OpOutput<()>>
+crates/core/src/notes/mod.rs: pub fn remove_notes(&mut self, ids: &[NoteId]) -> Result<OpOutput<u32>>
+crates/core/src/notes/mod.rs: pub fn note_fields_check(&self, note: &Note) -> Result<NoteFieldsState>
+crates/core/src/notes/mod.rs: pub fn find_duplicates( &self, notetype_id: NotetypeId, field_name: &str, search: &str, ) -> Result<Vec<DuplicateGroup>>
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NotetypeKind { #[default] Normal, Cloze, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum StockNotetypeKind { Basic, BasicAndReversed, BasicOptionalReversed, BasicTyping, Cloze, ImageOcclusion, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NoteFieldConfig { pub sticky: bool, pub rtl: bool, pub font_name: String, pub font_size: u32, pub description: String, pub plain_text: bool, pub collapsed: bool, pub exclude_from_search: bool, pub prevent_deletion: bool, pub tag: Option<u32>, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NoteField { pub ord: Option<u32>, pub name: String, pub config: NoteFieldConfig, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardTemplateConfig { pub q_format: String, pub a_format: String, pub q_format_browser: String, pub a_format_browser: String, pub target_deck_id: Option<DeckId>, pub browser_font_name: String, pub browser_font_size: u32, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardTemplate { pub ord: Option<u32>, pub name: String, pub mtime: TimestampSecs, pub usn: Usn, pub config: CardTemplateConfig, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NotetypeConfig { pub kind: NotetypeKind, pub sort_field_idx: u32, pub css: String, pub latex_pre: String, pub latex_post: String, pub latex_svg: bool, pub original_stock_kind: Option<StockNotetypeKind>, pub original_id: Option<NotetypeId>, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Notetype { pub id: NotetypeId, pub name: String, pub mtime: TimestampSecs, pub usn: Usn, pub config: NotetypeConfig, pub fields: Vec<NoteField>, pub templates: Vec<CardTemplate>, }
+crates/core/src/notetype/mod.rs: pub fn is_cloze(&self) -> bool
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NotetypeNameIdUse { pub id: NotetypeId, pub name: String, pub use_count: u32, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ChangeNotetypeRequest { pub note_ids: Vec<NoteId>, pub old_notetype_id: NotetypeId, pub new_notetype_id: NotetypeId, pub new_fields: Vec<Option<u32>>, pub new_templates: Option<Vec<Option<u32>>>, }
+crates/core/src/notetype/mod.rs: pub fn get_notetype(&self, id: NotetypeId) -> Result<Option<Notetype>>
+crates/core/src/notetype/mod.rs: pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>>
+crates/core/src/notetype/mod.rs: pub fn get_notetype_names(&self) -> Result<Vec<NotetypeNameIdUse>>
+crates/core/src/notetype/mod.rs: pub fn add_notetype_inner(&mut self, notetype: &mut Notetype) -> Result<()>
+crates/core/src/notetype/mod.rs: pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()>
+crates/core/src/notetype/mod.rs: pub fn add_stock_notetypes(&mut self) -> Result<()>
+crates/core/src/notetype/mod.rs: pub fn stock_notetype(&self, kind: StockNotetypeKind) -> Result<Notetype>
+crates/core/src/notetype/mod.rs: pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>>
+crates/core/src/notetype/mod.rs: pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>>
+crates/core/src/notetype/mod.rs: pub fn notetype_update_card_removals(&self, notetype: &Notetype) -> Result<u32>
+crates/core/src/notetype/mod.rs: pub fn clone_notetype( &mut self, id: NotetypeId, new_name: &str, ) -> Result<OpOutput<NotetypeId>>
+crates/core/src/notetype/mod.rs: pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>>
+crates/core/src/notetype/mod.rs: pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>>
+crates/core/src/ops.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum Op { AddDeck, RenameDeck, ReparentDecks, RemoveDecks, UpdateDeck, SetCurrentDeck, AddDeckConfig, UpdateDeckConfig, RemoveDeckConfig, UpdateConfig, RenameTag, ReparentTags, RemoveTags, ClearUnusedTags, SetTagCollapsed, CheckDatabase, CheckMedia, EmptyCards, AddNote, UpdateNote, RemoveNotes, AddNotetype, UpdateNotetype, RemoveNotetype, ChangeNotetype, ImageOcclusion, AnswerCard, Bury, Unbury, Suspend, Unsuspend, SetDueDate, Forget, RepositionNew, SetFlag, BuildFilteredDeck, EmptyFilteredDeck, UpdateMemoryStates, RescheduleCards, SetDeck, AddTags, RemoveTagsFromNotes, ClearTags, ReplaceTags, ToggleMark, FindAndReplace, Import, SkipUndo, Custom(String), }
+crates/core/src/ops.rs: pub fn label_key(&self) -> String
+crates/core/src/ops.rs: pub fn is_undoable(&self) -> bool
+crates/core/src/ops.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct OpChanges { pub cards: bool, pub notes: bool, pub decks: bool, pub tags: bool, pub notetypes: bool, pub config: bool, pub deck_config: bool, pub study_queues: bool, pub browser_table: bool, pub note_text: bool, pub mtime: bool, }
+crates/core/src/ops.rs: pub fn none() -> Self
+crates/core/src/ops.rs: pub fn is_empty(&self) -> bool
+crates/core/src/ops.rs: #[must_use] pub fn merged(self, other: &OpChanges) -> Self
+crates/core/src/ops.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct OpOutput<T> { pub output: T, pub changes: OpChanges, pub op: Op, }
+crates/core/src/ops.rs: pub fn map<U>(self, f: impl FnOnce(T) -> U) -> OpOutput<U>
+crates/core/src/ops.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct UndoStatus { pub undo: Option<Op>, pub redo: Option<Op>, }
+crates/core/src/progress.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Progress { pub label: String, pub current: u32, pub total: Option<u32>, }
+crates/core/src/progress.rs: #[derive(Debug, Clone, Default)] pub struct CancellationToken(Arc<AtomicBool>);
+crates/core/src/progress.rs: pub fn new() -> Self
+crates/core/src/progress.rs: pub fn cancel(&self)
+crates/core/src/progress.rs: pub fn is_cancelled(&self) -> bool
+crates/core/src/progress.rs: #[derive(Clone, Default)] pub struct JobContext { cancel: CancellationToken, on_progress: Option<Arc<ProgressFn>>, }
+crates/core/src/progress.rs: pub fn none() -> Self
+crates/core/src/progress.rs: pub fn new( cancel: CancellationToken, on_progress: impl Fn(&Progress) + Send + Sync + 'static, ) -> Self
+crates/core/src/progress.rs: pub fn report(&self, label: &str, current: u32, total: Option<u32>)
+crates/core/src/progress.rs: pub fn check_cancelled(&self) -> Result<()>
+crates/core/src/progress.rs: pub fn token(&self) -> &CancellationToken
+crates/core/src/revlog/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] #[repr(u8)] pub enum RevlogReviewKind { #[default] Learning = 0, Review = 1, Relearning = 2, Filtered = 3, Manual = 4, Rescheduled = 5, }
+crates/core/src/revlog/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RevlogEntry { pub id: RevlogId, pub card_id: CardId, pub usn: Usn, pub button_chosen: u8, pub interval: i32, pub last_interval: i32, pub ease_factor: u32, pub taken_millis: u32, pub review_kind: RevlogReviewKind, }
+crates/core/src/revlog/mod.rs: pub fn interval_secs(&self) -> i64
+crates/core/src/revlog/mod.rs: pub fn last_interval_secs(&self) -> i64
+crates/core/src/revlog/mod.rs: pub fn add_revlog_entry(&mut self, entry: &mut RevlogEntry) -> Result<RevlogId>
+crates/core/src/revlog/mod.rs: pub fn get_revlog_for_card(&self, card_id: CardId) -> Result<Vec<RevlogEntry>>
+crates/core/src/scheduler/answering.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardAnswer { pub card_id: CardId, pub current_state: CardState, pub new_state: CardState, pub rating: Rating, pub answered_at: TimestampMillis, pub milliseconds_taken: u32, pub custom_data: Option<String>, }
+crates/core/src/scheduler/answering.rs: pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<()>>
+crates/core/src/scheduler/custom.rs: pub fn custom_scheduling_script(&self) -> Result<String>
+crates/core/src/scheduler/custom.rs: pub fn set_custom_scheduling_script(&mut self, script: &str) -> Result<OpOutput<()>>
+crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FilteredDeckForUpdate { pub id: DeckId, pub name: String, pub config: FilteredDeck, }
+crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CustomStudyRequest { NewLimitDelta(i32), ReviewLimitDelta(i32), ForgotDays(u32), ReviewAheadDays(u32), PreviewDays(u32), Cram(CustomStudyCram), }
+crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CramKind { New, Due, Review, All, }
+crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CustomStudyCram { pub kind: CramKind, pub card_limit: u32, pub tags_to_include: Vec<String>, pub tags_to_exclude: Vec<String>, }
+crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CustomStudyDefaults { pub extend_new: u32, pub extend_review: u32, pub available_new: u32, pub available_review: u32, pub tags: Vec<String>, }
+crates/core/src/scheduler/filtered/mod.rs: pub fn get_or_create_filtered_deck(&self, id: DeckId) -> Result<FilteredDeckForUpdate>
+crates/core/src/scheduler/filtered/mod.rs: pub fn add_or_update_filtered_deck( &mut self, deck: FilteredDeckForUpdate, ) -> Result<OpOutput<DeckId>>
+crates/core/src/scheduler/filtered/mod.rs: pub fn rebuild_filtered_deck(&mut self, id: DeckId) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/filtered/mod.rs: pub fn empty_filtered_deck(&mut self, id: DeckId) -> Result<OpOutput<()>>
+crates/core/src/scheduler/filtered/mod.rs: pub fn custom_study_defaults(&self, deck_id: DeckId) -> Result<CustomStudyDefaults>
+crates/core/src/scheduler/filtered/mod.rs: pub fn custom_study( &mut self, deck_id: DeckId, request: CustomStudyRequest, ) -> Result<OpOutput<()>>
+crates/core/src/scheduler/fsrs/mod.rs: pub const DEFAULT_PARAMS: [f32; 21] = [
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FsrsScope { Preset(DeckConfigId), Search(String), }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ComputeParamsResponse { pub params: Vec<f32>, pub fsrs_items: u32, pub not_enough_data: bool, }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FsrsEvaluation { pub log_loss: f32, pub rmse_bins: f32, }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SimulateWorkloadRequest { pub preset_id: DeckConfigId, pub params: Vec<f32>, pub desired_retentions: Vec<f32>, pub days_to_simulate: u32, }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct WorkloadPoint { pub desired_retention: f32, pub reviews_per_day: f32, pub minutes_per_day: f32, pub memorized: f32, }
+crates/core/src/scheduler/fsrs/mod.rs: pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn current_retrievability(&self, card: &Card) -> Result<Option<f32>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn recompute_memory_states( &mut self, scope: FsrsScope, job: &JobContext, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn compute_fsrs_params( &mut self, scope: FsrsScope, ignore_before: Option<String>, job: &JobContext, ) -> Result<ComputeParamsResponse>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params( &mut self, scope: FsrsScope, params: Vec<f32>, job: &JobContext, ) -> Result<FsrsEvaluation>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn reschedule_cards_on_change( &mut self, preset_id: DeckConfigId, job: &JobContext, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn simulate_workload( &mut self, request: SimulateWorkloadRequest, job: &JobContext, ) -> Result<Vec<WorkloadPoint>>
+crates/core/src/scheduler/fuzz.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)] pub enum FuzzMode { #[default] On, Off, }
+crates/core/src/scheduler/manual.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BuryOrSuspendMode { BurySched, BuryUser, Suspend, }
+crates/core/src/scheduler/manual.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum UnburyDeckMode { All, SchedOnly, UserOnly, }
+crates/core/src/scheduler/manual.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ForgetOptions { pub restore_position: bool, pub reset_counts: bool, }
+crates/core/src/scheduler/manual.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RepositionOptions { pub start: u32, pub step: u32, pub randomize: bool, pub shift_existing: bool, }
+crates/core/src/scheduler/manual.rs: pub fn bury_or_suspend_cards( &mut self, ids: &[CardId], mode: BuryOrSuspendMode, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn bury_notes(&mut self, ids: &[NoteId]) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn unsuspend_cards(&mut self, ids: &[CardId]) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn unbury_deck(&mut self, deck_id: DeckId, mode: UnburyDeckMode) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn unbury_if_day_rolled_over(&mut self) -> Result<bool>
+crates/core/src/scheduler/manual.rs: pub fn set_due_date(&mut self, ids: &[CardId], days: &str) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn forget_cards( &mut self, ids: &[CardId], options: ForgetOptions, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn reposition_new_cards( &mut self, ids: &[CardId], options: RepositionOptions, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/manual.rs: pub fn set_card_flag(&mut self, ids: &[CardId], flag: Flag) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/mod.rs: pub mod answering;
+crates/core/src/scheduler/mod.rs: pub mod custom;
+crates/core/src/scheduler/mod.rs: pub mod filtered;
+crates/core/src/scheduler/mod.rs: pub mod fsrs;
+crates/core/src/scheduler/mod.rs: pub mod fuzz;
+crates/core/src/scheduler/mod.rs: pub mod manual;
+crates/core/src/scheduler/mod.rs: pub mod queue;
+crates/core/src/scheduler/mod.rs: pub mod states;
+crates/core/src/scheduler/mod.rs: pub mod timing;
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum QueueEntryKind { New, Learning, Review, }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueueCounts { pub new: u32, pub learning: u32, pub review: u32, }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCard { pub card: Card, pub kind: QueueEntryKind, pub states: SchedulingStates, pub button_intervals_secs: [u32; 4], }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCards { pub cards: Vec<QueuedCard>, pub counts: QueueCounts, }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Default)] pub struct CardQueues { _private: (), }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckTreeNodeWithCounts { pub deck_id: DeckId, pub name: String, pub level: u32, pub collapsed: bool, pub filtered: bool, pub new_count: u32, pub learn_count: u32, pub review_count: u32, pub estimated_minutes: u32, pub children: Vec<DeckTreeNodeWithCounts>, }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CongratsInfo { pub learn_remaining: u32, pub secs_until_next_learn: u32, pub review_remaining: bool, pub new_remaining: bool, pub have_sched_buried: bool, pub have_user_buried: bool, pub is_filtered_deck: bool, pub next_day_at: TimestampSecs, }
+crates/core/src/scheduler/queue/mod.rs: pub fn get_queued_cards( &mut self, fetch_limit: u32, intraday_learning_only: bool, ) -> Result<QueuedCards>
+crates/core/src/scheduler/queue/mod.rs: pub fn queue_counts(&mut self) -> Result<QueueCounts>
+crates/core/src/scheduler/queue/mod.rs: pub fn clear_study_queues(&mut self)
+crates/core/src/scheduler/queue/mod.rs: pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts>
+crates/core/src/scheduler/queue/mod.rs: pub fn congrats_info(&mut self) -> Result<CongratsInfo>
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NewState { pub position: u32, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LearnState { pub remaining_steps: u32, pub scheduled_secs: u32, pub elapsed_secs: u32, pub memory_state: Option<FsrsMemoryState>, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ReviewState { pub scheduled_days: u32, pub elapsed_days: u32, pub ease_factor: f32, pub lapses: u32, pub leeched: bool, pub memory_state: Option<FsrsMemoryState>, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RelearnState { pub learning: LearnState, pub review: ReviewState, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NormalState { New(NewState), Learning(LearnState), Review(ReviewState), Relearning(RelearnState), }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct PreviewState { pub scheduled_secs: u32, pub finished: bool, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ReschedulingFilterState { pub original_state: NormalState, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FilteredState { Preview(PreviewState), Rescheduling(ReschedulingFilterState), }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CardState { Normal(NormalState), Filtered(FilteredState), }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SchedulingStates { pub current: CardState, pub again: CardState, pub hard: CardState, pub good: CardState, pub easy: CardState, }
+crates/core/src/scheduler/states/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum Rating { Again = 1, Hard = 2, Good = 3, Easy = 4, }
+crates/core/src/scheduler/states/mod.rs: pub fn get_scheduling_states(&mut self, card_id: CardId) -> Result<SchedulingStates>
+crates/core/src/scheduler/states/mod.rs: pub fn answer_button_intervals_secs(&self, states: &SchedulingStates) -> Result<[u32; 4]>
+crates/core/src/scheduler/timing.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SchedTimingToday { pub now: TimestampSecs, pub days_elapsed: u32, pub next_day_at: TimestampSecs, }
+crates/core/src/scheduler/timing.rs: pub fn timing_today(&self) -> Result<SchedTimingToday>
+crates/core/src/scheduler/timing.rs: pub fn timing_for_timestamp(&self, now: TimestampSecs) -> Result<SchedTimingToday>
+crates/core/src/search/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SearchOrder { None, Column { column: BrowserColumn, reverse: bool, }, Filtered(FilteredSearchOrder), }
+crates/core/src/search/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum StateSearch { New, Learn, Review, Due, Suspended, Buried, }
+crates/core/src/search/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SearchTerm { Text(String), Deck(String), Tag(String), Notetype(String), Flag(Flag), State(StateSearch), AddedInDays(u32), RatedInDays(u32), Not(Box<SearchTerm>), }
+crates/core/src/search/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SearchJoiner { And, Or, }
+crates/core/src/search/mod.rs: pub fn normalize_search(text: &str) -> Result<String>
+crates/core/src/search/mod.rs: pub fn build_search(terms: &[SearchTerm], joiner: SearchJoiner) -> Result<String>
+crates/core/src/search/mod.rs: pub fn search_cards(&mut self, search: &str, order: SearchOrder) -> Result<Vec<CardId>>
+crates/core/src/search/mod.rs: pub fn search_notes(&mut self, search: &str, order: SearchOrder) -> Result<Vec<NoteId>>
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TodayStats { pub answer_count: u32, pub answer_millis: u32, pub correct_count: u32, pub mature_correct: u32, pub mature_count: u32, pub learn_count: u32, pub review_count: u32, pub relearn_count: u32, pub early_review_count: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DayCount { pub day: i32, pub count: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ReviewDay { pub day: i32, pub learn: u32, pub relearn: u32, pub young: u32, pub mature: u32, pub filtered: u32, pub learn_millis: u32, pub relearn_millis: u32, pub young_millis: u32, pub mature_millis: u32, pub filtered_millis: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardCounts { pub new: u32, pub learn: u32, pub relearn: u32, pub young: u32, pub mature: u32, pub suspended: u32, pub buried: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct HistogramBucket { pub start: f32, pub count: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct HourStat { pub hour: u8, pub total: u32, pub correct: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ButtonCounts { pub learning: [u32; 4], pub young: [u32; 4], pub mature: [u32; 4], }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RetentionCell { pub passed: u32, pub failed: u32, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TrueRetentionRow { pub young: RetentionCell, pub mature: RetentionCell, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TrueRetentionTable { pub today: TrueRetentionRow, pub yesterday: TrueRetentionRow, pub week: TrueRetentionRow, pub month: TrueRetentionRow, pub year: TrueRetentionRow, pub all_time: TrueRetentionRow, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct GraphsData { pub today: TodayStats, pub future_due: Vec<DayCount>, pub future_due_has_backlog: bool, pub reviews: Vec<ReviewDay>, pub card_counts: CardCounts, pub intervals: Vec<HistogramBucket>, pub eases: Vec<HistogramBucket>, pub difficulty: Vec<HistogramBucket>, pub stability: Vec<HistogramBucket>, pub retrievability: Vec<HistogramBucket>, pub hours: Vec<HourStat>, pub buttons: ButtonCounts, pub added: Vec<DayCount>, pub true_retention: TrueRetentionTable, pub fsrs: bool, pub rollover_hour: u8, }
+crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardStats { pub card_id: CardId, pub note_id: NoteId, pub deck: String, pub notetype: String, pub template: String, pub added: TimestampSecs, pub first_review: Option<TimestampSecs>, pub latest_review: Option<TimestampSecs>, pub due_date: Option<TimestampSecs>, pub due_position: Option<u32>, pub interval_days: u32, pub ease: u32, pub reviews: u32, pub lapses: u32, pub average_millis: u32, pub total_millis: u32, pub memory_state: Option<FsrsMemoryState>, pub retrievability: Option<f32>, pub desired_retention: Option<f32>, pub custom_data: String, pub revlog: Vec<RevlogEntry>, }
+crates/core/src/stats/mod.rs: pub fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData>
+crates/core/src/stats/mod.rs: pub fn card_stats(&mut self, card_id: CardId) -> Result<CardStats>
+crates/core/src/storage/mod.rs: pub const SCHEMA_VERSION: u8 = 18;
+crates/core/src/storage/mod.rs: pub const SCHEMA_MIN_READ: u8 = 11;
+crates/core/src/storage/mod.rs: pub const APP_SCHEMA_VERSION: u32 = 1;
+crates/core/src/storage/mod.rs: #[derive(Debug)] pub struct SqliteStorage { _private: (), }
+crates/core/src/storage/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[repr(u8)] pub enum GraveKind { Card = 0, Note = 1, Deck = 2, }
+crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] pub struct SyncAuth { pub endpoint: String, pub access_token: String, pub refresh_token: String, }
+crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SyncStatus { Idle, Syncing, Error, NeedsFullSync, }
+crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FullSyncReason { SchemaChanged, FirstSync, SanityFailed, ServerReset, }
+crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SyncOutcome { NoChanges, Success, FullSyncRequired(FullSyncReason), }
+crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FullSyncDirection { Upload, Download, }
+crates/core/src/sync_client/mod.rs: pub fn sync_collection(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<SyncOutcome>
+crates/core/src/sync_client/mod.rs: pub fn full_sync( &mut self, auth: &SyncAuth, direction: FullSyncDirection, job: &JobContext, ) -> Result<()>
+crates/core/src/sync_client/mod.rs: pub fn sync_media(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<()>
+crates/core/src/tags/mod.rs: pub const MARKED_TAG: &str = "marked";
+crates/core/src/tags/mod.rs: pub const LEECH_TAG: &str = "leech";
+crates/core/src/tags/mod.rs: pub const MISSING_MEDIA_TAG: &str = "missing-media";
+crates/core/src/tags/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Tag { pub name: String, pub usn: Usn, pub collapsed: bool, }
+crates/core/src/tags/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TagTreeNode { pub name: String, pub full_name: String, pub collapsed: bool, pub children: Vec<TagTreeNode>, }
+crates/core/src/tags/mod.rs: pub fn all_tags(&self) -> Result<Vec<Tag>>
+crates/core/src/tags/mod.rs: pub fn tag_tree(&self) -> Result<Vec<TagTreeNode>>
+crates/core/src/tags/mod.rs: pub fn register_tags(&mut self, tags: &[String]) -> Result<Vec<String>>
+crates/core/src/tags/mod.rs: pub fn rename_tag(&mut self, old: &str, new: &str) -> Result<OpOutput<u32>>
+crates/core/src/tags/mod.rs: pub fn reparent_tags( &mut self, tags: &[String], new_parent: Option<String>, ) -> Result<OpOutput<u32>>
+crates/core/src/tags/mod.rs: pub fn remove_tags(&mut self, tags: &[String]) -> Result<OpOutput<u32>>
+crates/core/src/tags/mod.rs: pub fn clear_unused_tags(&mut self) -> Result<OpOutput<u32>>
+crates/core/src/tags/mod.rs: pub fn set_tag_collapsed(&mut self, tag: &str, collapsed: bool) -> Result<OpOutput<()>>
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct RenderContext { pub fields: HashMap<String, String>, pub card_ord: u16, pub answer_side: bool, pub front_side: Option<String>, pub tags: String, pub notetype_name: String, pub deck_name: String, pub template_name: String, pub card_flag: u8, pub card_id: i64, }
+crates/core/src/template/mod.rs: pub fn render_template(template: &str, ctx: &RenderContext) -> Result<String>
+crates/core/src/template/mod.rs: pub fn template_field_refs(template: &str) -> Result<Vec<String>>
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum AvTag { Sound { filename: String }, Tts { text: String, lang: String, voices: Vec<String>, speed: f32, }, }
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RenderedCard { pub question_html: String, pub answer_html: String, pub css: String, pub question_av_tags: Vec<AvTag>, pub answer_av_tags: Vec<AvTag>, pub notetype_kind: NotetypeKind, pub ord: u16, pub template_name: String, pub latex_missing: bool, }
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RenderOptions { pub browser: bool, pub partial: bool, }
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum DiffToken { Good(String), Bad(String), Missed(String), }
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TypeAnswerOptions { pub ignore_combining: bool, pub case_insensitive: bool, }
+crates/core/src/template/mod.rs: pub fn compare_typed_answer( expected: &str, provided: &str, options: TypeAnswerOptions, ) -> Vec<DiffToken>
+crates/core/src/template/mod.rs: pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard>
+crates/core/src/template/mod.rs: pub fn render_note_preview( &mut self, note: &Note, template_idx: u16, options: RenderOptions, ) -> Result<RenderedCard>
+crates/core/src/text/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] pub enum MediaRefKind { Html, Sound, }
+crates/core/src/text/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)] pub struct MediaRef { pub fname: String, pub kind: MediaRefKind, }
+crates/core/src/text/mod.rs: pub fn strip_html(html: &str) -> Cow<'_, str>
+crates/core/src/text/mod.rs: pub fn strip_html_preserving_media_filenames(html: &str) -> Cow<'_, str>
+crates/core/src/text/mod.rs: pub fn decode_entities(text: &str) -> Cow<'_, str>
+crates/core/src/text/mod.rs: pub fn normalize_to_nfc(text: &str) -> Cow<'_, str>
+crates/core/src/text/mod.rs: pub fn normalize_field(text: &str) -> Cow<'_, str>
+crates/core/src/text/mod.rs: pub fn extract_media_refs(html: &str) -> Vec<MediaRef>
+crates/core/src/text/mod.rs: pub fn html_to_text_line(html: &str) -> Cow<'_, str>
+crates/core/src/time.rs: #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(transparent)] pub struct TimestampSecs(pub i64);
+crates/core/src/time.rs: #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(transparent)] pub struct TimestampMillis(pub i64);
+crates/core/src/time.rs: pub const DAY: i64 = 86_400;
+crates/core/src/time.rs: pub const fn as_millis(self) -> TimestampMillis
+crates/core/src/time.rs: pub const fn adding_secs(self, secs: i64) -> Self
+crates/core/src/time.rs: pub const fn elapsed_since(self, earlier: Self) -> i64
+crates/core/src/time.rs: pub const fn as_secs(self) -> TimestampSecs
+crates/core/src/time.rs: pub const fn adding_millis(self, millis: i64) -> Self
+crates/core/src/time.rs: pub trait Clock: Send + Sync + std::fmt::Debug { fn now_millis(&self) -> TimestampMillis; fn local_offset_mins(&self) -> i32 { self.local_offset_mins_at(self.now_secs()) } fn local_offset_mins_at(&self, stamp: TimestampSecs) -> i32; fn now_secs(&self) -> TimestampSecs { self.now_millis().as_secs() } }
+crates/core/src/time.rs: #[derive(Debug, Clone, Copy, Default)] pub struct SystemClock;
+crates/core/src/time.rs: #[derive(Debug, Clone)] pub struct FixedClock { millis: Arc<AtomicI64>, offset_mins_west: Arc<AtomicI32>, }
+crates/core/src/time.rs: pub fn new(now: TimestampMillis) -> Self
+crates/core/src/time.rs: pub fn with_offset(now: TimestampMillis, offset_mins_west: i32) -> Self
+crates/core/src/time.rs: pub fn at_secs(secs: i64) -> Self
+crates/core/src/time.rs: pub fn set(&self, now: TimestampMillis)
+crates/core/src/time.rs: pub fn advance_millis(&self, millis: i64)
+crates/core/src/time.rs: pub fn advance_secs(&self, secs: i64)
+crates/core/src/time.rs: pub fn advance_days(&self, days: i64)
+crates/core/src/time.rs: pub fn set_offset_mins(&self, offset_mins_west: i32)
+crates/core/src/undo/mod.rs: pub const UNDO_LIMIT: usize = 30;
+crates/core/src/undo/mod.rs: #[derive(Debug, Default)] pub struct UndoManager { _private: (), }
+crates/core/src/undo/mod.rs: pub fn transact<T>( &mut self, op: Op, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<OpOutput<T>>
+crates/core/src/undo/mod.rs: pub fn transact_no_undo<T>( &mut self, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<T>
+crates/core/src/undo/mod.rs: pub fn undo(&mut self) -> Result<OpOutput<()>>
+crates/core/src/undo/mod.rs: pub fn redo(&mut self) -> Result<OpOutput<()>>
+crates/core/src/undo/mod.rs: pub fn undo_status(&self) -> UndoStatus
+crates/core/src/undo/mod.rs: pub fn clear_undo(&mut self)
+crates/core/src/undo/mod.rs: pub fn mark_changes(&mut self, changes: &OpChanges)
+app/src-tauri/src/commands/app.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")] pub struct AppInfo { pub name: String, pub version: String, pub core_version: String, pub platform: String, }
+app/src-tauri/src/commands/app.rs: pub fn current_app_info() -> AppInfo
+app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn app_info() -> AppInfo
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_columns() -> Result<Vec<athena_core::browser::BrowserColumnInfo>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_search( text: String, mode: athena_core::browser::BrowserMode, column: athena_core::browser::BrowserColumn, reverse: bool, ) -> Result<Vec<i64>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_rows( ids: Vec<i64>, mode: athena_core::browser::BrowserMode, columns: Vec<athena_core::browser::BrowserColumn>, ) -> Result<Vec<athena_core::browser::BrowserRow>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_set_deck( card_ids: Vec<athena_core::ids::CardId>, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_add_tags( note_ids: Vec<athena_core::ids::NoteId>, tags: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_remove_tags( note_ids: Vec<athena_core::ids::NoteId>, tags: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_clear_tags( note_ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_replace_tag( note_ids: Vec<athena_core::ids::NoteId>, search: String, replacement: String, regex: bool, match_case: bool, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_toggle_mark( note_ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_and_replace( request: athena_core::browser::FindReplaceRequest, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo() -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_redo() -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo_status() -> Result<athena_core::ops::UndoStatus, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_preferences() -> Result<athena_core::config::Preferences, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_preferences( prefs: athena_core::config::Preferences, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_bool(key: athena_core::config::BoolKey) -> Result<bool, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_bool( key: athena_core::config::BoolKey, value: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_json(key: String) -> Result<Option<serde_json::Value>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_json( key: String, value: serde_json::Value, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get( id: athena_core::ids::DeckId, ) -> Result<Option<athena_core::decks::Deck>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get_all() -> Result<Vec<athena_core::decks::Deck>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_tree() -> Result<athena_core::decks::DeckTreeNode, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_add( name: String, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckId>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_update( deck: athena_core::decks::Deck, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_rename( id: athena_core::ids::DeckId, new_name: String, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_reparent( ids: Vec<athena_core::ids::DeckId>, new_parent: Option<athena_core::ids::DeckId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_remove( ids: Vec<athena_core::ids::DeckId>, cards: athena_core::decks::RemoveDeckCards, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_set_current( id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_set_collapsed( id: athena_core::ids::DeckId, collapsed: bool, browser: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_all() -> Result<Vec<athena_core::deckconfig::DeckConfigWithUse>, AppError> 
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_for_deck( deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::deckconfig::DeckConfig, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_add( name: String, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckConfigId>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( config: athena_core::deckconfig::DeckConfig, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_remove( id: athena_core::ids::DeckConfigId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_apkg( out_path: String, options: athena_core::import_export::ExportAnkiPackageOptions, job_id: u32, ) -> Result<u32, AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_colpkg( out_path: String, include_media: bool, legacy: bool, job_id: u32, ) -> Result<(), AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_note_csv( out_path: String, options: athena_core::import_export::ExportNoteCsvOptions, ) -> Result<u32, AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_backup_now() -> Result<Option<String>, AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_list_backups() -> Result<Vec<athena_core::backup::BackupInfo>, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_inspect_package( path: String, ) -> Result<athena_core::import_export::PackageVersion, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_apkg( path: String, options: athena_core::import_export::ImportAnkiPackageOptions, job_id: u32, ) -> Result<athena_core::ops::OpOutput<athena_core::import_export::ImportLog>, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv_metadata( path: String, delimiter: Option<athena_core::import_export::CsvDelimiter>, notetype_id: Option<athena_core::ids::NotetypeId>, ) -> Result<athena_core::import_export::CsvMetadata, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv( path: String, metadata: athena_core::import_export::CsvMetadata, job_id: u32, ) -> Result<athena_core::ops::OpOutput<athena_core::import_export::ImportLog>, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_colpkg(path: String, job_id: u32) -> Result<u32, AppError>
+app/src-tauri/src/commands/jobs.rs: #[tauri::command] #[specta::specta] pub async fn jobs_cancel(job_id: u32) -> Result<(), AppError>
+app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_check_database( job_id: u32, ) -> Result<athena_core::ops::OpOutput<athena_core::dbcheck::CheckDatabaseOutput>, AppError>
+app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_empty_cards_report() -> Result<Vec<athena_core::dbcheck::EmptyCardsNote>, AppError>
+app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_remove_empty_cards( card_ids: Vec<athena_core::ids::CardId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_add_file(desired_name: String, data: Vec<u8>) -> Result<String, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_check(job_id: u32) -> Result<athena_core::media::MediaCheckOutput, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_trash_unused( names: Vec<String>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_restore_trash() -> Result<u32, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_empty_trash() -> Result<u32, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_tag_missing( output: athena_core::media::MediaCheckOutput, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/mod.rs: pub mod app;
+app/src-tauri/src/commands/mod.rs: pub mod browser;
+app/src-tauri/src/commands/mod.rs: pub mod collection;
+app/src-tauri/src/commands/mod.rs: pub mod config;
+app/src-tauri/src/commands/mod.rs: pub mod decks;
+app/src-tauri/src/commands/mod.rs: pub mod export;
+app/src-tauri/src/commands/mod.rs: pub mod import;
+app/src-tauri/src/commands/mod.rs: pub mod jobs;
+app/src-tauri/src/commands/mod.rs: pub mod maintenance;
+app/src-tauri/src/commands/mod.rs: pub mod media;
+app/src-tauri/src/commands/mod.rs: pub mod notes;
+app/src-tauri/src/commands/mod.rs: pub mod notetypes;
+app/src-tauri/src/commands/mod.rs: pub mod profiles;
+app/src-tauri/src/commands/mod.rs: pub mod render;
+app/src-tauri/src/commands/mod.rs: pub mod scheduler;
+app/src-tauri/src/commands/mod.rs: pub mod search;
+app/src-tauri/src/commands/mod.rs: pub mod stats;
+app/src-tauri/src/commands/mod.rs: pub mod study;
+app/src-tauri/src/commands/mod.rs: pub mod sync;
+app/src-tauri/src/commands/mod.rs: pub mod tags;
+app/src-tauri/src/commands/mod.rs: pub fn all() -> tauri_specta::Commands<tauri::Wry>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_new( notetype_id: athena_core::ids::NotetypeId, ) -> Result<athena_core::notes::Note, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_get( id: athena_core::ids::NoteId, ) -> Result<Option<athena_core::notes::Note>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_card_ids( id: athena_core::ids::NoteId, ) -> Result<Vec<athena_core::ids::CardId>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_add( note: athena_core::notes::Note, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::NoteId>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_update( note: athena_core::notes::Note, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_remove( ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_fields_check( note: athena_core::notes::Note, ) -> Result<athena_core::notes::NoteFieldsState, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_find_duplicates( notetype_id: athena_core::ids::NotetypeId, field_name: String, search: String, ) -> Result<Vec<athena_core::notes::DuplicateGroup>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_add_image_occlusion( note: athena_core::image_occlusion::ImageOcclusionNote, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::NoteId>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_get_image_occlusion( id: athena_core::ids::NoteId, ) -> Result<athena_core::image_occlusion::ImageOcclusionNote, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_update_image_occlusion( id: athena_core::ids::NoteId, note: athena_core::image_occlusion::ImageOcclusionNote, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_generate_latex( note_ids: Vec<athena_core::ids::NoteId>, job_id: u32, ) -> Result<athena_core::latex::LatexOutput, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_get( id: athena_core::ids::NotetypeId, ) -> Result<Option<athena_core::notetype::Notetype>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_names() -> Result<Vec<athena_core::notetype::NotetypeNameIdUse>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_stock( kind: athena_core::notetype::StockNotetypeKind, ) -> Result<athena_core::notetype::Notetype, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_add( notetype: athena_core::notetype::Notetype, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::NotetypeId>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_update( notetype: athena_core::notetype::Notetype, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_card_removals( notetype: athena_core::notetype::Notetype, ) -> Result<u32, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_clone( id: athena_core::ids::NotetypeId, new_name: String, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::NotetypeId>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_remove( id: athena_core::ids::NotetypeId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_change( request: athena_core::notetype::ChangeNotetypeRequest, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list() -> Result<Vec<ProfileInfo>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current() -> Result<Option<String>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename(old_name: String, new_name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( card_id: athena_core::ids::CardId, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( note: athena_core::notes::Note, template_idx: u16, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: athena_core::template::TypeAnswerOptions, ) -> Result<Vec<athena_core::template::DiffToken>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( card_id: athena_core::ids::CardId, ) -> Result<athena_core::scheduler::states::SchedulingStates, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_or_suspend( card_ids: Vec<athena_core::ids::CardId>, mode: athena_core::scheduler::manual::BuryOrSuspendMode, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_notes( note_ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_unsuspend( card_ids: Vec<athena_core::ids::CardId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_unbury_deck( deck_id: athena_core::ids::DeckId, mode: athena_core::scheduler::manual::UnburyDeckMode, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_set_due_date( card_ids: Vec<athena_core::ids::CardId>, days: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_forget( card_ids: Vec<athena_core::ids::CardId>, options: athena_core::scheduler::manual::ForgetOptions, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_reposition( card_ids: Vec<athena_core::ids::CardId>, options: athena_core::scheduler::manual::RepositionOptions, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_set_flag( card_ids: Vec<athena_core::ids::CardId>, flag: athena_core::cards::Flag, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_filtered_get( deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::scheduler::filtered::FilteredDeckForUpdate, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_filtered_save( deck: athena_core::scheduler::filtered::FilteredDeckForUpdate, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckId>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_filtered_rebuild( deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_filtered_empty( deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_study_defaults( deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::scheduler::filtered::CustomStudyDefaults, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_study( deck_id: athena_core::ids::DeckId, request: athena_core::scheduler::filtered::CustomStudyRequest, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_compute_params( scope: athena_core::scheduler::fsrs::FsrsScope, ignore_before: Option<String>, job_id: u32, ) -> Result<athena_core::scheduler::fsrs::ComputeParamsResponse, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_evaluate( scope: athena_core::scheduler::fsrs::FsrsScope, params: Vec<f32>, job_id: u32, ) -> Result<athena_core::scheduler::fsrs::FsrsEvaluation, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_recompute( scope: athena_core::scheduler::fsrs::FsrsScope, job_id: u32, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_reschedule( preset_id: athena_core::ids::DeckConfigId, job_id: u32, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_simulate( request: athena_core::scheduler::fsrs::SimulateWorkloadRequest, job_id: u32, ) -> Result<Vec<athena_core::scheduler::fsrs::WorkloadPoint>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_get() -> Result<String, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_set( script: String, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_normalize(text: String) -> Result<String, AppError>
+app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_build( terms: Vec<athena_core::search::SearchTerm>, joiner: athena_core::search::SearchJoiner, ) -> Result<String, AppError>
+app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_cards( text: String, order: athena_core::search::SearchOrder, ) -> Result<Vec<athena_core::ids::CardId>, AppError>
+app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_notes( text: String, order: athena_core::search::SearchOrder, ) -> Result<Vec<athena_core::ids::NoteId>, AppError>
+app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_graphs( search: String, days: u32, ) -> Result<athena_core::stats::GraphsData, AppError>
+app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_card( card_id: athena_core::ids::CardId, ) -> Result<athena_core::stats::CardStats, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_queued_cards( fetch_limit: u32, intraday_learning_only: bool, ) -> Result<athena_core::scheduler::queue::QueuedCards, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_counts() -> Result<athena_core::scheduler::queue::QueueCounts, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_deck_tree() -> Result<athena_core::scheduler::queue::DeckTreeNodeWithCounts, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_congrats_info() -> Result<athena_core::scheduler::queue::CongratsInfo, AppError> 
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_login( endpoint: String, username: String, password: String, ) -> Result<(), AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_logout() -> Result<(), AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_status() -> Result<athena_core::sync_client::SyncStatus, AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_collection( job_id: u32, ) -> Result<athena_core::sync_client::SyncOutcome, AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_full( direction: athena_core::sync_client::FullSyncDirection, job_id: u32, ) -> Result<(), AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_media(job_id: u32) -> Result<(), AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_all() -> Result<Vec<athena_core::tags::Tag>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_tree() -> Result<Vec<athena_core::tags::TagTreeNode>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_rename( old_name: String, new_name: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_reparent( tags: Vec<String>, new_parent: Option<String>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_remove(tags: Vec<String>) -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_clear_unused() -> Result<athena_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_set_collapsed( tag: String, collapsed: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "progress")] pub struct ProgressEvent { pub job_id: u32, pub progress: athena_core::progress::Progress, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "op_changes")] pub struct OpChangesEvent { pub changes: athena_core::OpChanges, pub op: athena_core::Op, pub origin_window: String, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "day_rolled_over")] pub struct DayRolledOverEvent { pub days_elapsed: u32, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "sync_state")] pub struct SyncStateEvent { pub status: athena_core::sync_client::SyncStatus, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "deep_link")] pub struct DeepLinkEvent { pub url: String, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "media_changed")] pub struct MediaChangedEvent { pub changed: u32, }
+app/src-tauri/src/events.rs: pub fn all() -> tauri_specta::Events
