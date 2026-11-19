@@ -22,7 +22,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## State types (P03.02) — what exists
 - `states/interval_kind.rs`: `IntervalKind::{InSecs, InDays}` + `maybe_as_days(secs_until_rollover)`, `as_seconds`, `as_revlog_interval` (Anki port).
-- `states/steps.rs`: minimal `LearningSteps<'a>` (`new`, private `index`/`secs_at_index`, `current_delay_secs`). **P03.03 extends this file** (again/hard/good delays, remaining_for_good/failed) rather than creating a new one.
+- `states/steps.rs`: full Anki `LearningSteps<'a>` port (P03.03): `again_delay_secs_learn`, `hard_delay_secs` (first-step special case, +1 day cap before day rounding), `good_delay_secs` (None = graduate), `current_delay_secs`, `remaining_for_good`, `remaining_for_failed`, `is_empty`. hard/good/remaining_for_good/is_empty carry `dead_code` allows until P03.06.
 - `states/context.rs`: `StateContext<'a>` (Anki fields minus load balancer / fsrs short-term flags; `filtered: Option<FilteredContext{reschedule, preview_delays}>` replaces Anki's `in_filtered_deck` + `preview_delays` → use `ctx.in_filtered_deck()`; extra `fuzz_mode` for learning-fuzz replay). `StateContext::new(&DeckConfigInner, &DeckKind, &Card, FuzzMode)`; fuzz_factor = factor(seed(id, reps)). `FsrsNextStates` is an empty placeholder struct — P04.01 swaps in `fsrs::NextStates` (needs the fsrs dep via master).
 - `Collection::card_scheduling_inputs(&Card) -> CardSchedulingInputs{deck, config, fuzz_mode}`; `.state_context(&card)`. Normal deck → its own preset; filtered → `config_for_deck(odid)` (Anki home_deck_config).
 - `states/card_state.rs`: `current_state(&Card, &SchedTimingToday, &StateContext) -> CardState` (Anki `current_card_state`). Uses `timing.now`. Negative elapsed clamps to 0 (Anki wraps via `as u32`).
@@ -32,7 +32,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Review arithmetic (P03.05) — what exists
 - `states/review.rs`: `ReviewState::{days_late (i64), interval_kind, revlog_kind, next_states, failing_review_interval -> f32, answer_again, passing_review_intervals}`, `leech_threshold_met`, ease consts (`INITIAL_EASE_FACTOR` etc.). Private `review_card_state`/`relearn_card_state` wrap into `CardState` (no `From` impls on contract types). Tests in `states/review/tests.rs` (ctx helper = `StateContext::new(default preset, normal deck, Card::default(), Off)`).
 - FSRS TODO (P04.01): fsrs intervals in passing/failing, memory states per answer (SM-2 → `None`), short-term Again branch (relearn when interval < 0.5 d, scheduled_secs = days × 86 400; needs `fsrs_allow_short_term`/`fsrs_short_term_with_steps_enabled` ctx flags).
-- `steps.rs` now has `remaining_for_failed`, `again_delay_secs_learn` (P03.03 adds the rest around them).
 - `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
 - With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
 
