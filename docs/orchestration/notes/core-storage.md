@@ -63,6 +63,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `add_revlog_entry`: id 0 → IdGenerator+table check; taken explicit id → +1 ms bump (Anki ensure_unique); usn −1.
   `remove_cards` = Anki `remove_cards_and_orphaned_notes`; `storage.remove_note_with_cards` (for P02.07 remove_notes).
   Revlog survives card deletion. Tests in `revlog/tests.rs`.
+- Tags (P01.08): `storage/tag.rs` (`get_tag` unicase, `all_tags`, `put_tag` keeps config, `remove_tag`,
+  `preferred_tag_case`, `note_ids_with_tags_matching`, `all_tags_in_notes` incl. parents); `tags/registry.rs`
+  (`normalize_tag_name`, `canonical_tag_name`, `register_tag_inner`, `canonify_tags` = what `register_tags` returns,
+  `PrefixRenames` + `rename_tag_prefixes` shared by rename/reparent, `remove_tags_inner`, `clear_unused_tags_inner`,
+  `set_tag_collapsed_inner`, `tags_to_tree`). Prefix match is per `::` component + unicase. Note rewrites: get_note →
+  tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -84,7 +90,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
 - Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
 - `next_new_card_position` must be called inside transact (it writes directly).
-- P01.10: undo test owed for note/card rows, revlog rows and `remove_cards` (cards + note + graves).
+- P01.10: undo test owed for note/card rows, revlog rows and `remove_cards` (cards + note + graves), and tag ops.
+- Unicase order compares folded code points: `ö` sorts after `s`, `é` after `x` (don't expect locale order).
+- A `#[cfg(test)] mod tests;` in a contract mod.rs must be at the END (public-API snapshot stops at it).
 - Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
