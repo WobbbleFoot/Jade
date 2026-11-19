@@ -31,7 +31,6 @@ pub(crate) struct FsrsNextStates;
 
 /// Per-card scheduling inputs. Built once per card before computing the four outcomes.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Fields consumed by P03.05/P03.06 (next states) and P04.01 (FSRS).
 pub(crate) struct StateContext<'a> {
     /// Fuzz on/off; learning-step fuzz seeds derive from it (ANALYSIS §7).
     pub fuzz_mode: FuzzMode,
@@ -97,7 +96,6 @@ impl<'a> StateContext<'a> {
         }
     }
 
-    #[allow(dead_code)] // Consumed by P03.06 (filtered transitions).
     pub(crate) fn in_filtered_deck(&self) -> bool {
         self.filtered.is_some()
     }
@@ -112,14 +110,12 @@ impl<'a> StateContext<'a> {
 
 /// The card's current deck and governing preset, owned so a [`StateContext`] can borrow them.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Consumed by P03.06 (`get_scheduling_states`) / P03.07 (answering).
 pub(crate) struct CardSchedulingInputs {
     pub deck: Deck,
     pub config: DeckConfig,
     pub fuzz_mode: FuzzMode,
 }
 
-#[allow(dead_code)] // Consumed by P03.06 (`get_scheduling_states`) / P03.07 (answering).
 impl CardSchedulingInputs {
     pub(crate) fn state_context(&self, card: &Card) -> StateContext<'_> {
         StateContext::new(&self.config.inner, &self.deck.kind, card, self.fuzz_mode)
@@ -130,7 +126,6 @@ impl Collection {
     /// The card's current deck and preset. A normal deck uses its own preset; a filtered deck
     /// uses the preset of the card's home deck (`odid`), as Anki's `home_deck_config` does.
     /// Missing current or home deck → `NotFound`.
-    #[allow(dead_code)] // Consumed by P03.06 (`get_scheduling_states`) / P03.07 (answering).
     pub(crate) fn card_scheduling_inputs(&self, card: &Card) -> Result<CardSchedulingInputs> {
         let deck = self
             .get_deck(card.deck_id)?

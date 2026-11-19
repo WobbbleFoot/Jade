@@ -112,7 +112,6 @@ pub(crate) fn is_unix_timestamp(due: i32) -> bool {
 impl SchedTimingToday {
     /// Seconds from `now` until the next study day starts (0 if it already has).
     /// Used to turn learning delays into interday steps (ANALYSIS §4).
-    #[allow(dead_code)] // Consumed by interval kinds (P03.02) and learning transitions (P03.06).
     pub(crate) fn secs_until_rollover(&self) -> u32 {
         let secs = self.next_day_at.0.saturating_sub(self.now.0).max(0);
         u32::try_from(secs).unwrap_or(u32::MAX)

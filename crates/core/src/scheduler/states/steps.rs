@@ -50,7 +50,6 @@ impl<'a> LearningSteps<'a> {
 
     /// Delay after Hard: the current step, except on the first step, where it falls between
     /// Again and Good (Anki `hard_delay_secs`). `None` without steps.
-    #[allow(dead_code)] // Consumed by P03.06 (learning/relearning transitions).
     pub(crate) fn hard_delay_secs(self, remaining: u32) -> Option<u32> {
         let idx = self.index(remaining);
         self.secs_at_index(idx)
@@ -77,13 +76,11 @@ impl<'a> LearningSteps<'a> {
     }
 
     /// Delay after Good: the next step, `None` on the last step (graduate).
-    #[allow(dead_code)] // Consumed by P03.06 (learning/relearning transitions).
     pub(crate) fn good_delay_secs(self, remaining: u32) -> Option<u32> {
         self.secs_at_index(self.index(remaining).saturating_add(1))
     }
 
     /// Steps left after Good (Anki `remaining_for_good`).
-    #[allow(dead_code)] // Consumed by P03.06 (learning/relearning transitions).
     pub(crate) fn remaining_for_good(self, remaining: u32) -> u32 {
         let left = self
             .steps

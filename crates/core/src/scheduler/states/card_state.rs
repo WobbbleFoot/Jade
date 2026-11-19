@@ -16,7 +16,6 @@ const DAY_SECS: i64 = 86_400;
 /// The card's current state. The type decides the variant (the queue only affects elapsed
 /// time), so suspended and buried cards keep their underlying state. In a filtered deck the
 /// normal state is wrapped (`Rescheduling`) or replaced by `Preview`.
-#[allow(dead_code)] // Consumed by P03.06 (`get_scheduling_states`) / P03.07 (answering).
 pub(crate) fn current_state(
     card: &Card,
     timing: &SchedTimingToday,
