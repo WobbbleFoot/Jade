@@ -184,3 +184,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T19:54Z | REPORT    | scheduler      | P03.03 | status=done sha=7715ccc tests+=5
 2026-11-19T20:00Z | REVIEW    | master         | P03.03 | APPROVE — full port of Anki LearningSteps; golden values match Anki delay_secs test; first-step Hard cap before rounding as Anki
 2026-11-19T20:00Z | MERGE     | master         | P03.03 | main@8afe076 unblocked: P03.06 (critical path) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (145s)
+2026-11-19T20:00Z | DISPATCH  | scheduler      | P03.06 | base=main@490383a agent_id=aea33497ea1b2149b
