@@ -11,7 +11,7 @@ use super::entities::NAMED_ENTITIES;
 use super::*;
 use crate::notes::field_checksum;
 
-fn is_borrowed(cow: &Cow<'_, str>) -> bool {
+fn is_borrowed(cow: Cow<'_, str>) -> bool {
     matches!(cow, Cow::Borrowed(_))
 }
 
@@ -61,9 +61,9 @@ fn strip_html_removes_tags_spaces_blocks_and_decodes_entities() {
 
 #[test]
 fn strip_html_borrows_when_nothing_changes() {
-    assert!(is_borrowed(&strip_html("plain text")));
-    assert!(is_borrowed(&strip_html("AT&T")));
-    assert!(!is_borrowed(&strip_html("<b>x</b>")));
+    assert!(is_borrowed(strip_html("plain text")));
+    assert!(is_borrowed(strip_html("AT&T")));
+    assert!(!is_borrowed(strip_html("<b>x</b>")));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn strip_html_preserving_media_filenames_matches_anki() {
             "strip_html_preserving_media_filenames({input:?})"
         );
     }
-    assert!(is_borrowed(&strip_html_preserving_media_filenames("plain")));
+    assert!(is_borrowed(strip_html_preserving_media_filenames("plain")));
 }
 
 #[test]
@@ -146,8 +146,8 @@ fn decode_entities_is_anki_strict() {
             "decode_entities({input:?})"
         );
     }
-    assert!(is_borrowed(&decode_entities("AT&T")));
-    assert!(is_borrowed(&decode_entities("plain")));
+    assert!(is_borrowed(decode_entities("AT&T")));
+    assert!(is_borrowed(decode_entities("plain")));
 }
 
 #[test]
@@ -160,8 +160,8 @@ fn entity_table_is_sorted_and_complete() {
 fn normalize_to_nfc_composes() {
     assert_eq!(normalize_to_nfc("cafe\u{301}"), "caf\u{e9}");
     assert_eq!(normalize_to_nfc("\u{1100}\u{1161}"), "\u{ac00}");
-    assert!(is_borrowed(&normalize_to_nfc("caf\u{e9}")));
-    assert!(is_borrowed(&normalize_to_nfc("")));
+    assert!(is_borrowed(normalize_to_nfc("caf\u{e9}")));
+    assert!(is_borrowed(normalize_to_nfc("")));
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn normalize_field_removes_ascii_controls_except_newline_and_tab() {
             "normalize_field({input:?})"
         );
     }
-    assert!(is_borrowed(&normalize_field("clean\ttext\n")));
+    assert!(is_borrowed(normalize_field("clean\ttext\n")));
 }
 
 fn html(fname: &str) -> MediaRef {
@@ -294,7 +294,7 @@ fn html_to_text_line_matches_anki_browser_cells() {
             "html_to_text_line({input:?})"
         );
     }
-    assert!(is_borrowed(&html_to_text_line("  plain  ")));
+    assert!(is_borrowed(html_to_text_line("  plain  ")));
 }
 
 #[test]

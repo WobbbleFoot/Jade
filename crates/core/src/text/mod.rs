@@ -325,10 +325,10 @@ pub fn extract_media_refs(html: &str) -> Vec<MediaRef> {
     let mut found: Vec<(usize, MediaRef)> = Vec::new();
     let mut collect = |regex: &Regex, kind: MediaRefKind| {
         for caps in regex.captures_iter(html) {
-            if let (Some(whole), Some(name)) = (caps.get(0), first_group(&caps)) {
-                if let Some(fname) = media_filename(name) {
-                    found.push((whole.start(), MediaRef { fname, kind }));
-                }
+            if let (Some(whole), Some(name)) = (caps.get(0), first_group(&caps))
+                && let Some(fname) = media_filename(name)
+            {
+                found.push((whole.start(), MediaRef { fname, kind }));
             }
         }
     };
