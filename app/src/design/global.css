@@ -1,0 +1,51 @@
+/*
+ * The app's global stylesheet (imported once, by main.tsx). Order matters:
+ * Tailwind (preflight + utilities) → bundled fonts → tokens → Tailwind theme → base element styles.
+ */
+/* Class candidates are scanned from app/src only (not src-tauri, e2e or docs). */
+@import "tailwindcss" source("..");
+@import "./fonts.css";
+@import "./tokens.css";
+@import "./theme.css";
+
+@layer base {
+  html {
+    font-family: var(--font-stack-sans);
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-leading);
+    font-feature-settings:
+      "cv11" 1,
+      "ss01" 1;
+    font-optical-sizing: auto;
+    color: var(--label);
+    background-color: var(--bg-window);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-stack-mono);
+    font-feature-settings: normal;
+  }
+
+  ::selection {
+    background-color: var(--selection-bg);
+  }
+
+  /* Focus ring (§7): 3 px, 2 px offset, follows the element's radius via `outline`. */
+  :focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* Reduce Motion (§2.5): no smooth scrolling; component motion is handled in motion.ts. */
+  .reduce-motion {
+    scroll-behavior: auto;
+  }
+}

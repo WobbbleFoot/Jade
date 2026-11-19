@@ -1,0 +1,10 @@
+/*!
+ * Bundled typefaces (DESIGN_SYSTEM §2.2), both under the SIL Open Font License 1.1.
+ * Full notices: app/src/design/fonts/OFL-Inter.txt and app/src/design/fonts/OFL-JetBrainsMono.txt
+ *   Inter Variable (wght + opsz axes)  Copyright 2016 The Inter Project Authors
+ *   JetBrains Mono Variable (wght)     Copyright 2020 The JetBrains Mono Project Authors
+ * The woff2 files come from @fontsource-variable/* and are emitted into the build by Vite (no CDN).
+ * No SF Pro / SF Symbols files are bundled: on macOS the font stack resolves to the system font.
+ */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
