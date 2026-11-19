@@ -132,9 +132,13 @@ impl SchedTimingToday {
     /// The instant study day `day` starts (inverse of [`Self::day_for`]).
     #[allow(dead_code)] // Consumed by search (`rated:`/`added:`) and stats cutoffs.
     pub(crate) fn day_start(&self, day: i64) -> TimestampSecs {
-        let days_from_today = day.saturating_sub(i64::from(self.days_elapsed));
-        let today_start = self.next_day_at.0.saturating_sub(DAY);
-        TimestampSecs(today_start.saturating_add(days_from_today.saturating_mul(DAY)))
+        // i128 so extreme `day`s saturate as a whole instead of clamping an intermediate step.
+        let days_from_today = i128::from(day) - i128::from(self.days_elapsed);
+        let today_start = i128::from(self.next_day_at.0) - i128::from(DAY);
+        let start = today_start + days_from_today * i128::from(DAY);
+        let clamped = start.clamp(i128::from(i64::MIN), i128::from(i64::MAX));
+        // In range after the clamp, so the conversion cannot fail.
+        TimestampSecs(i64::try_from(clamped).unwrap_or(i64::MAX))
     }
 }
 
