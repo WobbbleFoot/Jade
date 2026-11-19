@@ -9,4 +9,6 @@ disallowed-methods = [
   { path = "std::time::SystemTime::now", reason = "inject time via the Clock trait (ADR-0004)" },
   { path = "chrono::Utc::now", reason = "inject time via the Clock trait (ADR-0004)" },
   { path = "chrono::Local::now", reason = "inject time via the Clock trait (ADR-0004)" },
+  { path = "jiff::Timestamp::now", reason = "inject time via the Clock trait (ADR-0004)" },
+  { path = "jiff::ZonedDateTime::now", reason = "inject time via the Clock trait (ADR-0004)" },
 ]

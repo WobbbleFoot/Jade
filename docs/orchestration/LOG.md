@@ -24,3 +24,9 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T04:45Z | DISPATCH  | master         | P00.05 | base=main@ec6f151
 2026-11-19T04:45Z | DECISION  | master         | P00.05 | IPC: tauri-specta ErrorHandlingMode::Result (typed {status,data|error}); i64 exported as TS number (ids/mtime < 2^53, Q6); mocks() helper exported for tests/P00.08; bindings via export_bindings bin (deterministic), drift = Rust test + CI job
 2026-11-19T04:45Z | GATE      | master         | P00.05 | just check PASS (rust 5, app 4); drift test proven to FAIL on stale bindings; tauri dev window shows AppInfo (screenshot)
+2026-11-19T04:48Z | MERGE     | master         | P00.05 | main@91b6912 unblocked: P01.01
+2026-11-19T04:48Z | DISPATCH  | master         | P01.01 | base=main@91b6912
+2026-11-19T04:48Z | DECISION  | master         | P01.01 | AppErrorKind gains NotImplemented (contract stubs, details.step) — ARCHITECTURE §5 updated; Clock offsets are minutes WEST (Anki convention) + local_offset_mins_at(stamp) for DST; IdGenerator takes an exists() callback so storage plugs in the table check; core IPC derives behind optional 'specta' feature
+2026-11-19T04:48Z | GATE      | master         | P01.01 | just check PASS (rust 22 [+17], app 4); clippy --all-features PASS; cargo deny PASS
+2026-11-19T04:50Z | NOTE      | master         | P01.01 | Correction: previous GATE line wrongly said cargo deny PASS — it FAILED (RUSTSEC-2026-0543, chrono unmaintained, direct dep). Replaced chrono with jiff 1.0 (MIT/Unlicense), added a fixed-zone DST/sign test, fixed clippy disallowed path (jiff::ZonedDateTime::now). Commit amended before any push.
+2026-11-19T04:50Z | GATE      | master         | P01.01 | re-run AFTER fix: just check PASS (rust 23, app 4); cargo deny exit 0. Process fix: GATE lines are written only after gates exit 0.

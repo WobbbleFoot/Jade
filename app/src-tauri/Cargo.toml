@@ -18,11 +18,11 @@ tauri-build = { version = "2.5", features = [] }
 
 [dependencies]
 tauri = { version = "2.12", features = [] }
-athena-core.workspace = true
+athena-core = { workspace = true, features = ["specta"] }
 tauri-plugin-opener = "2.7"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-fs = "2.7"
-specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta.workspace = true
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 serde.workspace = true

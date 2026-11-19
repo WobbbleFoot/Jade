@@ -99,7 +99,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 
 **ADR-0003 Operations & change sets.** Every mutating core function is an *operation* that (1) runs inside one SQLite transaction, (2) records an undo entry, (3) returns `OpChanges { cards, notes, decks, tags, notetypes, config, deck_config, study_queues, browser_table, note_text, mtime }`. The UI maps `OpChanges` to TanStack Query invalidations. No other side channel for "something changed".
 
-**ADR-0004 Time is injected.** Core never calls `now()` directly; it takes a `Clock` trait (system clock in production, fixed clock in tests). This makes scheduling tests deterministic.
+**ADR-0004 Time is injected.** Core never calls `now()` directly; it takes a `Clock` trait (system clock in production, fixed clock in tests). This makes scheduling tests deterministic. Offsets use Anki's convention: minutes **west** of UTC (`local_offset_mins()`, `local_offset_mins_at(stamp)` for DST).
 
 **ADR-0005 Determinism.** Fuzz uses `StdRng::seed_from_u64(card_id + reps)` (rand `=0.9.4`, see ADR-0011) → `random_range(0.0f32..1.0)`. A `FuzzMode::{On, Off}` switch (Off in tests and in the parity harness, mirroring Anki's `ANKI_TEST_MODE`).
 
@@ -120,7 +120,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 ## 5. IPC contract
 
 - Commands are grouped by feature: `collection_*`, `decks_*`, `study_*`, `notes_*`, `notetypes_*`, `browser_*`, `search_*`, `media_*`, `import_*`, `export_*`, `stats_*`, `config_*`, `sync_*`, `undo_*`.
-- Every command returns `Result<T, AppError>`; `AppError { kind: AppErrorKind, message: String, details?: Json }`. Kinds: `NotFound, InvalidInput, Conflict, Db, Io, ImportFailed, TemplateError, SearchError, SyncAuth, SyncConflict, Interrupted, Internal`.
+- Every command returns `Result<T, AppError>`; `AppError { kind: AppErrorKind, message: String, details?: Json }`. Kinds: `NotFound, InvalidInput, Conflict, Db, Io, ImportFailed, TemplateError, SearchError, SyncAuth, SyncConflict, Interrupted, NotImplemented, Internal` (`NotImplemented` marks contract stubs whose step has not merged; `details.step` names it). Serialised as `{ kind, message, details? }` with the kind as its variant name. TS receives command results as `{ status: "ok", data } | { status: "error", error: AppError }` (OPEN_QUESTIONS Q7).
 - Mutations return `OpOutput<T> { output: T, changes: OpChanges }`.
 - Events (Rust → UI): `progress {job_id, label, current, total}`, `op_changes`, `day_rolled_over`, `sync_state`, `deep_link`, `media_changed`.
 - Bindings generated at build time into `app/src/ipc/bindings.ts`; CI fails if regenerating changes the file.
