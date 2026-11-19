@@ -8,8 +8,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `data_safety.rs` (G3 durability tests; keep `#[cfg(test)] mod data_safety;` LAST in `storage/mod.rs` — the public-API
   snapshot stops reading a file at its first test attribute).
 - **Every data write goes through `SqliteStorage::put_row(Table, &Row)` / `delete_row(Table, &key)`** (rows.rs). They return the
-  before image. P01.10: add undo recording at the two `// P01.10: record …` comments; undo/redo replays `(table, before, after)`
-  through the same helpers. Typed table files (`storage/deck.rs`, `card.rs`, …) convert struct <-> `Row` and must not write SQL.
+  before image and, inside an op, record a `RowChange (table, before, after)` (identical rewrites are NOT recorded).
+  Undo/redo replays them via `restore_row`. Typed table files (`storage/deck.rs`, `card.rs`, …) convert struct <-> `Row` and must not write SQL.
   Only exception: `app_meta` (schema bookkeeping, outside undo). Bulk ops later may need a `put_rows` batch variant — keep it in rows.rs.
 - `Table::columns()` must match the SQL column order exactly (test `table_columns_match_the_created_schema_in_order`).
   Primary key = leading `key_len()` columns (graves/fields/templates: 2).
@@ -17,17 +17,25 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   assert + test enforce agreement. Runner is called inside the caller's trx (`upgrade_or_create`), so failures roll back.
 - `app_meta` keys: `schemaVersion`, `migration:<name>` = applied-at ms.
 - Error mapping: constraint violation → `Conflict`, no rows → `NotFound`, else `Db`.
-- Transactions: `begin_trx` (BEGIN IMMEDIATE) / `commit_trx` / `rollback_trx` / `in_trx(f)`. `Collection::transact` (P01.10) should use them.
-- `col.mod` setter `set_modified` exists for transact (P01.10); `set_schema_modified` only touches `scm`.
+- Transactions: `begin_trx` (BEGIN IMMEDIATE) / `commit_trx` / `rollback_trx` / `in_trx(f)`. Tests that call `*_inner`
+  helpers under raw `begin_trx` record nothing (recorder is only on inside `transact`).
+- `set_schema_modified` only touches `scm`; `col.mod` is bumped by transact (recorded, so undo restores scm/mod too).
 - Config (P01.03): `storage/config.rs` = `get_config_text` / `set_config_text(key, json, usn, mtime)` /
   `remove_config_key` (reads Text or Anki Blob). `config/mod.rs` bodies; tests in `config/tests.rs` (mod declared last).
   Invalid JSON or wrong type → `None` → default. Rollover: `u8` then `min(23)`; non-u8 → 4 (Anki `get_rollover`).
   Op writers use `put_config_json_if_changed` (unchanged value = no write, no usn bump); `set_preferences` diffs against
   effective `get_preferences()` (minutes are lossy views of seconds). `affects_study_queues(key)` lists scheduling keys.
-- **P01.10 HOOK (single choke point):** `pub(crate) Collection::op_stand_in(op, f -> Result<(T, OpChanges)>)` in
-  collection/mod.rs = interim transact: begin_trx → f → set_modified if changes non-empty (+`mtime`) → commit /
-  rollback. Config's private `config_op` and every deck op call it. P01.10: replace its body with `transact`, keep the
-  explicit study_queues flags (config key list; deck collapse = no study_queues), then delete it. No undo entry yet.
+- Undo (P01.10, `undo/mod.rs`): `transact` = begin_trx → recorder on + `marks` → f → changes = derived-from-tables ∪
+  marks → if non-empty set_modified + `mtime` → commit → push entry (empty ops push nothing; SkipUndo clears both
+  stacks; new entry clears redo; cap 30) → `clear_study_queues` if `study_queues`. Derivation: cards → cards+browser
+  +study_queues (not for `Op::AnswerCard`); notes/notetypes → +browser_table+note_text; decks/tags/config/deck_config
+  → own flag; revlog/graves/col → mtime only. Nested transact joins the outer op (no savepoint).
+  `transact_no_undo` = same trx, rows discarded, col.mod still bumped. Undo/redo replay in one trx, bump col.mod, report
+  entry.changes + study_queues if cards; replay failure rolls back and clears both stacks.
+- `transact_reporting(op, f -> (T, OpChanges))` (collection/mod.rs) = transact + `mark_changes`; config/deck/preset/tag
+  ops use it (replaced `op_stand_in`). New ops can just use `transact` and mark extra flags.
+- G5: `op_changes_invariant_*` tests live in `undo/tests.rs`; add one per new op family (non-empty + mtime; no-op = empty
+  and no undo entry).
 - Tauri `commands/{config,decks}.rs` bodies still stubbed: wait for P09.02's collection-access helper.
 - Decks (P01.04): `decks/{name,update,tree}.rs` + `tests.rs`; contract bodies in mod.rs delegate to `*_inner` helpers
   (write directly — call inside an op). `storage/deck.rs` works on `(NativeDeckName, Deck)` pairs; `put_deck(name, deck)`
@@ -83,14 +91,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
-- P01.10: undo round-trip test owed for note type rows too (via P02.08 ops or a direct transact test).
-- P01.10: undo round-trip tests owed for config, deck and preset ops (all via `op_stand_in`); remove-preset also
-  touches `col.scm` — make sure undo restores it (col row is outside the row helpers today).
 - P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
 - P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
 - Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
 - `next_new_card_position` must be called inside transact (it writes directly).
-- P01.10: undo test owed for note/card rows, revlog rows and `remove_cards` (cards + note + graves), and tag ops.
+- Tauri `commands/collection.rs` undo/redo/status are still stubs (wait for P09.02's collection-access helper).
+- Sync (P10) must call `clear_undo` (or run as `SkipUndo`): replaying pre-sync before-images would resurrect stale usns.
 - Unicase order compares folded code points: `ö` sorts after `s`, `é` after `x` (don't expect locale order).
 - A `#[cfg(test)] mod tests;` in a contract mod.rs must be at the END (public-API snapshot stops at it).
 - Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
