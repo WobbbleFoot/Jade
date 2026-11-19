@@ -1,0 +1,327 @@
+//! Decks: normal and filtered, hierarchy via `::` (ANALYSIS §2, §3.7).
+//!
+//! Owner: core-storage (P01.04); filtered-deck building: scheduler (P12.01). Contract: master.
+
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::ids::{DeckConfigId, DeckId, Usn};
+use crate::ops::OpOutput;
+use crate::time::TimestampSecs;
+
+/// Separator used in the API and UI.
+pub const DECK_NAME_SEPARATOR: &str = "::";
+/// Separator used in storage (`decks.name`).
+pub const NATIVE_DECK_NAME_SEPARATOR: char = '\x1f';
+
+/// A deck name in storage form (components joined by `\x1f`). Convert at the boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct NativeDeckName(pub String);
+
+impl NativeDeckName {
+    /// From a human name (`A::B`): trims components, drops empty ones. Empty → `InvalidInput`.
+    pub fn from_human_name(name: &str) -> Result<Self> {
+        crate::stub!("P01.04", name)
+    }
+
+    /// The human form (`A::B`).
+    pub fn human_name(&self) -> String {
+        self.0
+            .replace(NATIVE_DECK_NAME_SEPARATOR, DECK_NAME_SEPARATOR)
+    }
+
+    /// Name components (`["A", "B"]`).
+    pub fn components(&self) -> impl Iterator<Item = &str> {
+        self.0.split(NATIVE_DECK_NAME_SEPARATOR)
+    }
+
+    /// The parent's name, if any.
+    pub fn parent(&self) -> Option<NativeDeckName> {
+        self.0
+            .rsplit_once(NATIVE_DECK_NAME_SEPARATOR)
+            .map(|(p, _)| NativeDeckName(p.to_owned()))
+    }
+}
+
+/// Today's study counters kept on each deck (`decks.common`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct DeckCommon {
+    /// Collapsed in the study (home) tree.
+    pub study_collapsed: bool,
+    /// Collapsed in the browser sidebar.
+    pub browser_collapsed: bool,
+    /// Day number the counters below belong to; counters reset when it isn't today.
+    pub last_day_studied: u32,
+    /// New cards studied that day (may be negative after "extend limits").
+    pub new_studied: i32,
+    /// Reviews studied that day.
+    pub review_studied: i32,
+    /// Learning cards studied that day.
+    pub learning_studied: i32,
+    /// Milliseconds studied that day.
+    pub milliseconds_studied: i32,
+}
+
+/// Settings of a normal deck.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NormalDeck {
+    /// Linked options preset.
+    pub config_id: DeckConfigId,
+    /// Legacy "extend new limit" amount.
+    pub extend_new: u32,
+    /// Legacy "extend review limit" amount.
+    pub extend_review: u32,
+    /// Description shown on the overview.
+    pub description: String,
+    /// Description is Markdown rather than HTML.
+    pub markdown_description: bool,
+    /// This-deck-only review limit override.
+    pub review_limit: Option<u32>,
+    /// This-deck-only new limit override.
+    pub new_limit: Option<u32>,
+    /// Today-only review limit override.
+    pub review_limit_today: Option<DayLimit>,
+    /// Today-only new limit override.
+    pub new_limit_today: Option<DayLimit>,
+    /// Per-deck FSRS desired retention override.
+    pub desired_retention: Option<f32>,
+}
+
+impl Default for NormalDeck {
+    fn default() -> Self {
+        Self {
+            config_id: DeckConfigId::DEFAULT,
+            extend_new: 0,
+            extend_review: 0,
+            description: String::new(),
+            markdown_description: false,
+            review_limit: None,
+            new_limit: None,
+            review_limit_today: None,
+            new_limit_today: None,
+            desired_retention: None,
+        }
+    }
+}
+
+/// A limit that only applies on one study day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct DayLimit {
+    /// The limit.
+    pub limit: u32,
+    /// The day number it applies to.
+    pub today: u32,
+}
+
+/// Card order for a filtered-deck search term (ANALYSIS §18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum FilteredSearchOrder {
+    OldestReviewedFirst,
+    Random,
+    IntervalsAscending,
+    IntervalsDescending,
+    Lapses,
+    Added,
+    Due,
+    ReverseAdded,
+    RetrievabilityAscending,
+    RetrievabilityDescending,
+    RelativeOverdueness,
+}
+
+/// One search term of a filtered deck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FilteredSearchTerm {
+    /// Search string (ANALYSIS §16).
+    pub search: String,
+    /// Maximum cards pulled in.
+    pub limit: u32,
+    /// Order cards are picked in.
+    pub order: FilteredSearchOrder,
+}
+
+/// Settings of a filtered deck (ANALYSIS §18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FilteredDeck {
+    /// Answers affect scheduling (true) or are previews (false).
+    pub reschedule: bool,
+    /// One or two search terms.
+    pub search_terms: Vec<FilteredSearchTerm>,
+    /// Preview delay for Again, seconds (0 = return home).
+    pub preview_again_secs: u32,
+    /// Preview delay for Hard, seconds.
+    pub preview_hard_secs: u32,
+    /// Preview delay for Good, seconds.
+    pub preview_good_secs: u32,
+}
+
+/// Normal or filtered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum DeckKind {
+    Normal(NormalDeck),
+    Filtered(FilteredDeck),
+}
+
+/// A deck row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Deck {
+    pub id: DeckId,
+    /// Human name (`A::B`); storage uses `\x1f`.
+    pub name: String,
+    pub mtime: TimestampSecs,
+    pub usn: Usn,
+    pub common: DeckCommon,
+    pub kind: DeckKind,
+}
+
+impl Deck {
+    /// True for filtered decks.
+    pub fn is_filtered(&self) -> bool {
+        matches!(self.kind, DeckKind::Filtered(_))
+    }
+}
+
+/// A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct DeckTreeNode {
+    pub deck_id: DeckId,
+    /// Last name component.
+    pub name: String,
+    /// Depth from the root (top-level decks are 0).
+    pub level: u32,
+    pub collapsed: bool,
+    pub filtered: bool,
+    /// Children sorted by name (unicase).
+    pub children: Vec<DeckTreeNode>,
+}
+
+/// What to do with the cards of a removed deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum RemoveDeckCards {
+    /// Delete the cards (and notes left without cards).
+    Delete,
+    /// Move them to this deck.
+    MoveTo(DeckId),
+}
+
+impl Collection {
+    /// A deck by id.
+    pub fn get_deck(&self, id: DeckId) -> Result<Option<Deck>> {
+        crate::stub!("P01.04", id)
+    }
+
+    /// A deck by human name (unicase).
+    pub fn get_deck_by_name(&self, name: &str) -> Result<Option<Deck>> {
+        crate::stub!("P01.04", name)
+    }
+
+    /// All decks.
+    pub fn get_all_decks(&self) -> Result<Vec<Deck>> {
+        crate::stub!("P01.04")
+    }
+
+    /// Adds a normal deck named `name`, creating missing parents; a unicase clash appends `+`.
+    pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>> {
+        crate::stub!("P01.04", name)
+    }
+
+    /// Returns the id of deck `name`, creating it (and parents) if missing. Call inside `transact`.
+    pub fn get_or_create_normal_deck(&mut self, name: &str) -> Result<DeckId> {
+        crate::stub!("P01.04", name)
+    }
+
+    /// Saves changes to an existing deck (description, limits, preset link, kind settings).
+    pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>> {
+        crate::stub!("P01.04", deck)
+    }
+
+    /// Renames a deck; children move with it.
+    pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>> {
+        crate::stub!("P01.04", id, new_name)
+    }
+
+    /// Moves decks under `new_parent` (`None` = top level). Drag & drop in the deck list.
+    pub fn reparent_decks(
+        &mut self,
+        ids: &[DeckId],
+        new_parent: Option<DeckId>,
+    ) -> Result<OpOutput<u32>> {
+        crate::stub!("P01.04", ids, new_parent)
+    }
+
+    /// Removes decks and their children (graves). Default deck is kept (emptied).
+    /// Filtered decks are emptied first. Returns the number of cards affected.
+    pub fn remove_decks(
+        &mut self,
+        ids: &[DeckId],
+        cards: RemoveDeckCards,
+    ) -> Result<OpOutput<u32>> {
+        crate::stub!("P01.04", ids, cards)
+    }
+
+    /// The deck hierarchy, sorted by name (unicase).
+    pub fn deck_tree(&self) -> Result<DeckTreeNode> {
+        crate::stub!("P01.04")
+    }
+
+    /// `id` and all its descendants.
+    pub fn deck_and_child_ids(&self, id: DeckId) -> Result<Vec<DeckId>> {
+        crate::stub!("P01.04", id)
+    }
+
+    /// Sets the selected deck (`curDeck`).
+    pub fn set_current_deck(&mut self, id: DeckId) -> Result<OpOutput<()>> {
+        crate::stub!("P01.04", id)
+    }
+
+    /// Collapses/expands a deck in the study tree or browser sidebar.
+    pub fn set_deck_collapsed(
+        &mut self,
+        id: DeckId,
+        collapsed: bool,
+        browser: bool,
+    ) -> Result<OpOutput<()>> {
+        crate::stub!("P01.04", id, collapsed, browser)
+    }
+
+    /// Adds `delta` to today's counters of `id` (resetting them first if `last_day_studied` is
+    /// not `today`). Used by answering (P03.07) and limit extension. Call inside `transact`.
+    pub fn update_deck_studied_counts(
+        &mut self,
+        id: DeckId,
+        today: u32,
+        delta: StudiedDelta,
+    ) -> Result<()> {
+        crate::stub!("P01.04", id, today, delta)
+    }
+}
+
+/// Increments for a deck's daily counters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StudiedDelta {
+    pub new: i32,
+    pub review: i32,
+    pub learning: i32,
+    pub millis: i32,
+}

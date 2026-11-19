@@ -1,0 +1,223 @@
+//! Note types: fields, card templates, CSS (ANALYSIS §11).
+//!
+//! Owners: model + storage core-storage (P01.06, in `storage/notetype.rs`); stock types (P02.06)
+//! and schema operations (P02.08) templates. Contract: master.
+
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
+use crate::ops::OpOutput;
+use crate::time::TimestampSecs;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum NotetypeKind {
+    #[default]
+    Normal,
+    Cloze,
+}
+
+/// Stock note types (ANALYSIS §11.4); kept in `original_stock_kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum StockNotetypeKind {
+    Basic,
+    BasicAndReversed,
+    BasicOptionalReversed,
+    BasicTyping,
+    Cloze,
+    ImageOcclusion,
+}
+
+/// Field options (ANALYSIS §11.1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteFieldConfig {
+    pub sticky: bool,
+    pub rtl: bool,
+    pub font_name: String,
+    pub font_size: u32,
+    /// Placeholder text in the editor.
+    pub description: String,
+    pub plain_text: bool,
+    pub collapsed: bool,
+    pub exclude_from_search: bool,
+    pub prevent_deletion: bool,
+    /// Image occlusion field role.
+    pub tag: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteField {
+    /// Position; `None` for a field not yet saved.
+    pub ord: Option<u32>,
+    pub name: String,
+    pub config: NoteFieldConfig,
+}
+
+/// Template options (ANALYSIS §11.2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CardTemplateConfig {
+    pub q_format: String,
+    pub a_format: String,
+    pub q_format_browser: String,
+    pub a_format_browser: String,
+    /// Deck override for cards of this template.
+    pub target_deck_id: Option<DeckId>,
+    pub browser_font_name: String,
+    pub browser_font_size: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CardTemplate {
+    pub ord: Option<u32>,
+    pub name: String,
+    pub mtime: TimestampSecs,
+    pub usn: Usn,
+    pub config: CardTemplateConfig,
+}
+
+/// Note type options (ANALYSIS §11.3).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotetypeConfig {
+    pub kind: NotetypeKind,
+    pub sort_field_idx: u32,
+    pub css: String,
+    pub latex_pre: String,
+    pub latex_post: String,
+    pub latex_svg: bool,
+    pub original_stock_kind: Option<StockNotetypeKind>,
+    pub original_id: Option<NotetypeId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Notetype {
+    pub id: NotetypeId,
+    pub name: String,
+    pub mtime: TimestampSecs,
+    pub usn: Usn,
+    pub config: NotetypeConfig,
+    pub fields: Vec<NoteField>,
+    pub templates: Vec<CardTemplate>,
+}
+
+impl Notetype {
+    /// True for cloze note types.
+    pub fn is_cloze(&self) -> bool {
+        self.config.kind == NotetypeKind::Cloze
+    }
+}
+
+/// A note type with usage count (note types manager).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotetypeNameIdUse {
+    pub id: NotetypeId,
+    pub name: String,
+    pub use_count: u32,
+}
+
+/// Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeNotetypeRequest {
+    pub note_ids: Vec<NoteId>,
+    pub old_notetype_id: NotetypeId,
+    pub new_notetype_id: NotetypeId,
+    pub new_fields: Vec<Option<u32>>,
+    pub new_templates: Option<Vec<Option<u32>>>,
+}
+
+// Storage (core-storage, P01.06).
+impl Collection {
+    /// A note type by id.
+    pub fn get_notetype(&self, id: NotetypeId) -> Result<Option<Notetype>> {
+        crate::stub!("P01.06", id)
+    }
+
+    /// A note type by name (unicase).
+    pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>> {
+        crate::stub!("P01.06", name)
+    }
+
+    /// All note types with note counts, sorted by name.
+    pub fn get_notetype_names(&self) -> Result<Vec<NotetypeNameIdUse>> {
+        crate::stub!("P01.06")
+    }
+
+    /// Inserts a note type (id assigned if 0; unicase-unique name; contiguous ords).
+    /// Call inside `transact`; use `add_notetype` for the user op.
+    pub fn add_notetype_inner(&mut self, notetype: &mut Notetype) -> Result<()> {
+        crate::stub!("P01.06", notetype)
+    }
+
+    /// Writes a note type row set. Call inside `transact`.
+    pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
+        crate::stub!("P01.06", notetype)
+    }
+}
+
+// Operations (templates, P02.06 / P02.08).
+impl Collection {
+    /// Inserts the stock note types into a new collection.
+    pub fn add_stock_notetypes(&mut self) -> Result<()> {
+        crate::stub!("P02.06")
+    }
+
+    /// A fresh stock note type (not saved).
+    pub fn stock_notetype(&self, kind: StockNotetypeKind) -> Result<Notetype> {
+        crate::stub!("P02.06", kind)
+    }
+
+    /// Adds a note type as a user op.
+    pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
+        crate::stub!("P02.08", notetype)
+    }
+
+    /// Saves a note type: field/template add/rename/remove/reorder rewrite notes and cards;
+    /// renames update `{{Field}}` references; schema changes bump `col.scm`.
+    pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
+        crate::stub!("P02.08", notetype)
+    }
+
+    /// Cards that would be deleted by saving `notetype` (removed templates), for confirmation.
+    pub fn notetype_update_card_removals(&self, notetype: &Notetype) -> Result<u32> {
+        crate::stub!("P02.08", notetype)
+    }
+
+    /// Clones a note type under `new_name`.
+    pub fn clone_notetype(
+        &mut self,
+        id: NotetypeId,
+        new_name: &str,
+    ) -> Result<OpOutput<NotetypeId>> {
+        crate::stub!("P02.08", id, new_name)
+    }
+
+    /// Deletes a note type and all its notes.
+    pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>> {
+        crate::stub!("P02.08", id)
+    }
+
+    /// Changes the note type of notes with field/template mapping.
+    pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
+        crate::stub!("P02.08", request)
+    }
+}
