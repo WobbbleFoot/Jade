@@ -39,14 +39,14 @@ pub mod tags;
 pub mod undo;
 
 // Note content (owner: templates).
-// pub mod cardgen; (P00.07b/c)
-// pub mod cloze; (P00.07b/c)
-// pub mod image_occlusion; (P00.07b/c)
-// pub mod latex; (P00.07b/c)
+pub mod cardgen;
+pub mod cloze;
+pub mod image_occlusion;
+pub mod latex;
 pub mod notes;
 pub mod notetype;
-// pub mod template; (P00.07b/c)
-// pub mod text; (P00.07b/c)
+pub mod template;
+pub mod text;
 
 // Scheduling (owner: scheduler; `scheduler::queue` owner: queues-search).
 pub mod scheduler;
@@ -57,12 +57,12 @@ pub mod search;
 pub mod stats;
 
 // Interop (owner: interop-parity).
-// pub mod backup; (P00.07b/c)
-// pub mod import_export; (P00.07b/c)
+pub mod backup;
+pub mod import_export;
 
 // Sync (owner: sync).
-// pub mod media_sync; (P00.07b/c)
-// pub mod sync_client; (P00.07b/c)
+pub mod media_sync;
+pub mod sync_client;
 
 pub use collection::Collection;
 pub use error::{AppError, AppErrorKind, Result};

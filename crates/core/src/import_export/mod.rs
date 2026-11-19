@@ -1,0 +1,239 @@
+//! `.apkg`, `.colpkg` and CSV/TSV (ANALYSIS §20 RULE). Protobuf decoding lives only here.
+//!
+//! Owner: interop-parity (P08.01–P08.06). Contract: master.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::ids::{DeckId, NoteId, NotetypeId};
+use crate::ops::OpOutput;
+use crate::progress::JobContext;
+
+/// `.apkg` package versions (ANALYSIS §20.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum PackageVersion {
+    /// `collection.anki2`, schema 11, JSON media map.
+    Legacy1,
+    /// `collection.anki21`, schema 11, JSON media map.
+    Legacy2,
+    /// `collection.anki21b`, schema 18, zstd, protobuf media map.
+    Latest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateCondition {
+    IfNewer,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAnkiPackageOptions {
+    pub merge_notetypes: bool,
+    pub update_notes: UpdateCondition,
+    pub update_notetypes: UpdateCondition,
+    pub with_scheduling: bool,
+    pub with_deck_configs: bool,
+}
+
+impl Default for ImportAnkiPackageOptions {
+    fn default() -> Self {
+        Self {
+            merge_notetypes: false,
+            update_notes: UpdateCondition::IfNewer,
+            update_notetypes: UpdateCondition::IfNewer,
+            with_scheduling: true,
+            with_deck_configs: true,
+        }
+    }
+}
+
+/// One note in the import log, with a short first-field preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct LogNote {
+    pub id: NoteId,
+    pub preview: String,
+}
+
+/// What an import did (shown on the import result screen).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ImportLog {
+    pub new: Vec<LogNote>,
+    pub updated: Vec<LogNote>,
+    pub duplicate: Vec<LogNote>,
+    pub conflicting: Vec<LogNote>,
+    pub first_field_match: Vec<LogNote>,
+    pub missing_notetype: Vec<LogNote>,
+    pub empty_first_field: Vec<LogNote>,
+    pub found_notes: u32,
+}
+
+/// Export scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum ExportScope {
+    WholeCollection,
+    /// A deck and its children.
+    Deck(DeckId),
+    Notes(Vec<NoteId>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ExportAnkiPackageOptions {
+    pub scope: ExportScope,
+    pub with_scheduling: bool,
+    pub with_deck_configs: bool,
+    pub with_media: bool,
+    /// Legacy (schema 11) format for old clients.
+    pub legacy: bool,
+}
+
+/// CSV/TSV delimiter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum CsvDelimiter {
+    Tab,
+    Comma,
+    Semicolon,
+    Pipe,
+    Colon,
+    Space,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum CsvDupeResolution {
+    Update,
+    Preserve,
+    Duplicate,
+}
+
+/// Parsed header + preview of a CSV file, with editable mapping (P08.06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CsvMetadata {
+    pub delimiter: CsvDelimiter,
+    pub is_html: bool,
+    pub column_labels: Vec<String>,
+    /// First rows for the preview.
+    pub preview: Vec<Vec<String>>,
+    pub notetype_id: Option<NotetypeId>,
+    pub notetype_column: Option<u32>,
+    pub deck_id: Option<DeckId>,
+    pub deck_column: Option<u32>,
+    pub tags_column: Option<u32>,
+    pub guid_column: Option<u32>,
+    /// For each notetype field, the source column (`None` = empty).
+    pub field_columns: Vec<Option<u32>>,
+    pub global_tags: Vec<String>,
+    pub dupe_resolution: CsvDupeResolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ExportNoteCsvOptions {
+    pub scope: ExportScope,
+    pub with_html: bool,
+    pub with_tags: bool,
+    pub with_deck: bool,
+    pub with_notetype: bool,
+    pub with_guid: bool,
+}
+
+impl Collection {
+    /// Detects the package version without importing.
+    pub fn inspect_package(path: &Path) -> Result<PackageVersion> {
+        crate::stub!("P08.01", path)
+    }
+
+    /// Imports an `.apkg` (automatic backup first; progress + cancel).
+    pub fn import_apkg(
+        &mut self,
+        path: &Path,
+        options: ImportAnkiPackageOptions,
+        job: &JobContext,
+    ) -> Result<OpOutput<ImportLog>> {
+        crate::stub!("P08.03", path, options, job)
+    }
+
+    /// Exports an `.apkg`; returns notes exported.
+    pub fn export_apkg(
+        &mut self,
+        out_path: &Path,
+        options: ExportAnkiPackageOptions,
+        job: &JobContext,
+    ) -> Result<u32> {
+        crate::stub!("P08.04", out_path, options, job)
+    }
+
+    /// Exports the whole collection (+ media) as `.colpkg`.
+    pub fn export_colpkg(
+        &mut self,
+        out_path: &Path,
+        include_media: bool,
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
+        crate::stub!("P08.05", out_path, include_media, legacy, job)
+    }
+
+    /// Reads a CSV's header and preview and proposes a mapping.
+    pub fn get_csv_metadata(
+        &mut self,
+        path: &Path,
+        delimiter: Option<CsvDelimiter>,
+        notetype_id: Option<NotetypeId>,
+    ) -> Result<CsvMetadata> {
+        crate::stub!("P08.06", path, delimiter, notetype_id)
+    }
+
+    /// Imports a CSV with the given mapping.
+    pub fn import_csv(
+        &mut self,
+        path: &Path,
+        metadata: CsvMetadata,
+        job: &JobContext,
+    ) -> Result<OpOutput<ImportLog>> {
+        crate::stub!("P08.06", path, metadata, job)
+    }
+
+    /// Exports notes as TSV.
+    pub fn export_note_csv(
+        &mut self,
+        out_path: &Path,
+        options: ExportNoteCsvOptions,
+    ) -> Result<u32> {
+        crate::stub!("P08.06", out_path, options)
+    }
+}
+
+/// Replaces the collection at `col_path` with the `.colpkg` at `colpkg` (the caller closes the
+/// collection first and has backed it up). Returns the media files restored.
+pub fn import_colpkg(
+    colpkg: &Path,
+    col_path: &Path,
+    media_folder: &Path,
+    job: &JobContext,
+) -> Result<u32> {
+    crate::stub!("P08.05", colpkg, col_path, media_folder, job)
+}

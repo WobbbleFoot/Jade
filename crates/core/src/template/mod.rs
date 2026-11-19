@@ -1,0 +1,137 @@
+//! The template language and card rendering (ANALYSIS §12, §14; ARCHITECTURE §6).
+//!
+//! Owner: templates (P02.02 parser, P02.03 renderer, P02.09 card rendering + type-in).
+//! Contract: master. The parse tree (`ParsedTemplate`) is the owner's to design.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::ids::CardId;
+use crate::notes::Note;
+use crate::notetype::NotetypeKind;
+
+/// Values for special fields and side selection when rendering.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RenderContext {
+    /// Field name → HTML.
+    pub fields: HashMap<String, String>,
+    /// 1-based card ordinal (cloze number).
+    pub card_ord: u16,
+    /// Rendering the answer side (enables `{{FrontSide}}`).
+    pub answer_side: bool,
+    /// Rendered question, for `{{FrontSide}}`.
+    pub front_side: Option<String>,
+    pub tags: String,
+    pub notetype_name: String,
+    pub deck_name: String,
+    pub template_name: String,
+    pub card_flag: u8,
+    pub card_id: i64,
+}
+
+/// Renders a template string to HTML. Errors render inline (styled message), not `Err`;
+/// `Err(TemplateError)` only for internal failures.
+pub fn render_template(template: &str, ctx: &RenderContext) -> Result<String> {
+    crate::stub!("P02.03", template, ctx)
+}
+
+/// Field names a template references (used by renames and card generation).
+pub fn template_field_refs(template: &str) -> Result<Vec<String>> {
+    crate::stub!("P02.02", template)
+}
+
+/// An audio/TTS tag pulled out of card HTML.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum AvTag {
+    /// `[sound:file]`.
+    Sound { filename: String },
+    /// `{{tts …}}`.
+    Tts {
+        text: String,
+        lang: String,
+        voices: Vec<String>,
+        speed: f32,
+    },
+}
+
+/// A card rendered for the card frame (ARCHITECTURE §6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RenderedCard {
+    /// Question HTML with AV tags replaced by replay-button markers.
+    pub question_html: String,
+    pub answer_html: String,
+    /// Note type CSS.
+    pub css: String,
+    pub question_av_tags: Vec<AvTag>,
+    pub answer_av_tags: Vec<AvTag>,
+    pub notetype_kind: NotetypeKind,
+    /// 0-based template ordinal.
+    pub ord: u16,
+    pub template_name: String,
+    /// LaTeX images missing from the media folder (P12.04).
+    pub latex_missing: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RenderOptions {
+    /// Use the browser templates when present.
+    pub browser: bool,
+    /// Question only.
+    pub partial: bool,
+}
+
+/// Type-in comparison token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum DiffToken {
+    Good(String),
+    Bad(String),
+    Missed(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct TypeAnswerOptions {
+    /// `nc`: ignore combining characters.
+    pub ignore_combining: bool,
+    /// `ci`: case-insensitive.
+    pub case_insensitive: bool,
+}
+
+/// Compares typed text with the expected answer (`typeGood/typeBad/typeMissed`).
+pub fn compare_typed_answer(
+    expected: &str,
+    provided: &str,
+    options: TypeAnswerOptions,
+) -> Vec<DiffToken> {
+    let _ = (expected, provided, options);
+    Vec::new() // STUB(P02.09)
+}
+
+impl Collection {
+    /// Renders an existing card.
+    pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard> {
+        crate::stub!("P02.09", card_id, options)
+    }
+
+    /// Renders an unsaved note's card `template_idx` (Add screen, editor preview).
+    pub fn render_note_preview(
+        &mut self,
+        note: &Note,
+        template_idx: u16,
+        options: RenderOptions,
+    ) -> Result<RenderedCard> {
+        crate::stub!("P02.09", note, template_idx, options)
+    }
+}

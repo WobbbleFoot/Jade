@@ -24,7 +24,7 @@
 
 ### P03.04 — Deterministic fuzz
 **Read:** ANALYSIS §7 (RULE); ADR-0005.
-**Do:** `fuzz_delta`, `fuzz_bounds`, `constrained_fuzz_bounds`, `with_review_fuzz(factor, ivl, min, max)`, `minimum_review_fuzz_interval(ivl, prev, max)`; seed = `card_id.wrapping_add(reps)`; factor = `StdRng::seed_from_u64(seed).random_range(0.0f32..1.0)` (rand 0.10); `FuzzMode::Off` returns the rounded, clamped interval. Learning-step fuzz: `secs + rng[0, min(25 % of secs, 300 s))`.
+**Do:** `fuzz_delta`, `fuzz_bounds`, `constrained_fuzz_bounds`, `with_review_fuzz(factor, ivl, min, max)`, `minimum_review_fuzz_interval(ivl, prev, max)`; seed = `card_id.wrapping_add(reps)`; factor = `StdRng::seed_from_u64(seed).random_range(0.0f32..1.0)` (rand `=0.9.4`, ADR-0011); `FuzzMode::Off` returns the rounded, clamped interval. Learning-step fuzz: `secs + rng[0, min(25 % of secs, 300 s))`.
 **Tests:** Anki's check values (2.5 → 2/3/4 at factors 0/0.5/0.99; 7 → 5/7/9; 17 → 14/17/20; < 2.5 unfuzzed; max respected); same seed → same result.
 **Commit:** `feat(scheduler): deterministic fuzz (P03.04)`
 
