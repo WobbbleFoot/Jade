@@ -17,3 +17,6 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q11 | Two HTML strippers. | Public `strip_html` inserts spaces for `<br>`/blocks (spec); Anki-exact `strip_html_exact` (pub(crate)) is used for `sfld`/`csum`/empty checks — required for parity. | P02.01 | decided |
 | Q12 | CSS `url()` in field HTML counts as a media reference (Anki ignores it). | Kept: Check Media is more conservative (never reports a file used by inline style as unused). | P02.01 | review |
 | Q13 | `--label-2/3` alphas and accent fill darkened vs DESIGN_SYSTEM §2.1 to meet WCAG AA. | Accepted; DESIGN_SYSTEM §2.1 updated to match. | P10.01 | decided |
+| Q14 | `loadBalancerEnabled` default (Anki ≥ 24.11 may default it on). | Off, per P04.05 "default off for parity"; verify against Anki 26.09.4 source in P04.05. | P01.03 | review |
+| Q15 | Missing `nextPos`: 0 or 1? | 1 per ANALYSIS §3.5; verify against Anki's `get_next_card_position` in P02.05. | P01.03 | review |
+| Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | decided |
