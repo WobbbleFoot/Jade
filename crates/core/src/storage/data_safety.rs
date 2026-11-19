@@ -1,0 +1,539 @@
+//! Durability tests for the storage layer (gate G3 runs every `data_safety` test).
+//! ADR-0002 (schema mirror + app_meta), ADR-0008 (WAL, checkpoint on close), ANALYSIS §3.1.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use rusqlite::types::Value;
+
+use super::migrations::{MIGRATIONS, Migration, VERSION_KEY};
+use super::rows::Table;
+use super::{APP_SCHEMA_VERSION, SqliteStorage};
+use crate::collection::{Collection, CollectionBuilder};
+use crate::deckconfig::DeckConfigInner;
+use crate::decks::{DeckCommon, DeckKind, NormalDeck};
+use crate::error::AppErrorKind;
+use crate::time::{Clock, FixedClock, TimestampMillis, TimestampSecs};
+
+// 2024-03-10T15:30:00Z
+const NOW: i64 = 1_710_084_600;
+
+/// A unique, self-deleting directory under the system temp dir.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("athena-core-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open(path: &Path, clock: &FixedClock) -> Collection {
+    CollectionBuilder::new(path)
+        .clock(Arc::new(clock.clone()))
+        .build()
+        .unwrap()
+}
+
+fn text(storage: &SqliteStorage, sql: &str) -> String {
+    storage.db().query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn int(storage: &SqliteStorage, sql: &str) -> i64 {
+    storage.db().query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn config_json(storage: &SqliteStorage, key: &str) -> serde_json::Value {
+    let raw: String = storage
+        .db()
+        .query_row("SELECT val FROM config WHERE KEY = ?1", [key], |r| r.get(0))
+        .unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+/// `sqlite_master` minus app_meta, as comparable text.
+fn schema_snapshot(storage: &SqliteStorage) -> Vec<(String, String, Option<String>)> {
+    let mut stmt = storage
+        .db()
+        .prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap()
+}
+
+// ANALYSIS §3.1 + ADR-0002: a new collection is schema 18 with the Default deck and preset.
+#[test]
+fn new_collection_has_col_row_default_deck_preset_and_config() {
+    let clock = FixedClock::with_offset(TimestampSecs(NOW).as_millis(), -60);
+    let col = Collection::new_in_memory(clock).unwrap();
+    let s = &col.storage;
+
+    assert_eq!(int(s, "SELECT count(*) FROM col"), 1);
+    assert_eq!(int(s, "SELECT id FROM col"), 1);
+    assert_eq!(int(s, "SELECT ver FROM col"), 18);
+    assert_eq!(int(s, "SELECT dty + usn + ls FROM col"), 0);
+    for column in ["conf", "models", "decks", "dconf", "tags"] {
+        assert_eq!(text(s, &format!("SELECT {column} FROM col")), "{}");
+    }
+    // crt: 04:00 local (UTC+1) of the creation day = 03:00Z; scm/mod: the creation instant.
+    let crt = TimestampSecs(1_710_039_600); // 2024-03-10T03:00:00Z
+    assert_eq!(col.creation_stamp().unwrap(), crt);
+    assert_eq!(col.schema_modified().unwrap(), TimestampMillis(NOW * 1000));
+    assert_eq!(col.modified().unwrap(), TimestampMillis(NOW * 1000));
+
+    // Default deck: id 1, JSON blobs per ADR-0002.
+    assert_eq!(text(s, "SELECT name FROM decks WHERE id = 1"), "Default");
+    assert_eq!(int(s, "SELECT count(*) FROM decks"), 1);
+    let common: DeckCommon =
+        serde_json::from_str(&text(s, "SELECT common FROM decks WHERE id = 1")).unwrap();
+    assert_eq!(common, DeckCommon::default());
+    let kind: DeckKind =
+        serde_json::from_str(&text(s, "SELECT kind FROM decks WHERE id = 1")).unwrap();
+    assert_eq!(kind, DeckKind::Normal(NormalDeck::default()));
+
+    // Default preset: id 1, every option at its ANALYSIS §3.6 default.
+    assert_eq!(
+        text(s, "SELECT name FROM deck_config WHERE id = 1"),
+        "Default"
+    );
+    let inner: DeckConfigInner =
+        serde_json::from_str(&text(s, "SELECT config FROM deck_config WHERE id = 1")).unwrap();
+    assert_eq!(inner, DeckConfigInner::default());
+
+    // Config: offsets in minutes west (ANALYSIS §3.5), schema-11 defaults, no note types yet.
+    assert_eq!(config_json(s, "creationOffset"), serde_json::json!(-60));
+    assert_eq!(config_json(s, "localOffset"), serde_json::json!(-60));
+    assert_eq!(config_json(s, "curDeck"), serde_json::json!(1));
+    assert_eq!(config_json(s, "nextPos"), serde_json::json!(1));
+    assert_eq!(config_json(s, "collapseTime"), serde_json::json!(1200));
+    assert_eq!(config_json(s, "schedVer"), serde_json::json!(2));
+    assert_eq!(config_json(s, "sched2021"), serde_json::json!(true));
+    assert_eq!(config_json(s, "fsrs"), serde_json::json!(true));
+    assert_eq!(int(s, "SELECT count(*) FROM config WHERE usn != 0"), 0);
+    assert_eq!(int(s, "SELECT count(*) FROM notetypes"), 0);
+
+    // Our bookkeeping.
+    assert_eq!(
+        s.get_meta(VERSION_KEY).unwrap(),
+        Some(APP_SCHEMA_VERSION.to_string())
+    );
+    assert_eq!(
+        s.get_meta("migration:0001_initial").unwrap(),
+        Some((NOW * 1000).to_string())
+    );
+}
+
+// ANALYSIS §3.1: every table and the listed indices exist.
+#[test]
+fn schema_has_every_table_and_index() {
+    let col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let s = &col.storage;
+    let exists = |kind: &str, name: &str| -> bool {
+        s.db()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+                [kind, name],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    for table in Table::ALL {
+        assert!(exists("table", table.name()), "table {}", table.name());
+    }
+    assert!(exists("table", "app_meta"));
+    for index in [
+        "ix_notes_usn",
+        "ix_cards_usn",
+        "ix_revlog_usn",
+        "ix_cards_nid",
+        "ix_cards_sched",
+        "ix_revlog_cid",
+        "ix_notes_csum",
+        "idx_graves_pending",
+        "idx_fields_name_ntid",
+        "idx_templates_name_ntid",
+        "idx_templates_usn",
+        "idx_notetypes_name",
+        "idx_notetypes_usn",
+        "idx_decks_name",
+        "idx_notes_mid",
+        "idx_cards_odid",
+    ] {
+        assert!(exists("index", index), "index {index}");
+    }
+    // The scheduling index covers (did, queue, due) in that order.
+    let mut stmt = s
+        .db()
+        .prepare("SELECT name FROM pragma_index_info('ix_cards_sched') ORDER BY seqno")
+        .unwrap();
+    let columns: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    assert_eq!(columns, ["did", "queue", "due"]);
+}
+
+// P01.02 "Done when": create → close → open round-trip keeps everything and does not reseed.
+#[test]
+fn create_close_open_round_trip_preserves_data() {
+    let dir = TempDir::new("roundtrip");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::with_offset(TimestampSecs(NOW).as_millis(), 300);
+
+    let col = open(&path, &clock);
+    let crt = col.creation_stamp().unwrap();
+    col.storage
+        .put_row(
+            Table::Config,
+            &vec![
+                Value::Text("rollover".into()),
+                Value::Integer(-1),
+                Value::Integer(NOW),
+                Value::Text("2".into()),
+            ],
+        )
+        .unwrap();
+    let before = schema_snapshot(&col.storage);
+    col.close(false).unwrap();
+    assert!(path.exists());
+
+    // Reopen days later in another time zone: nothing is re-created or overwritten.
+    clock.advance_days(3);
+    clock.set_offset_mins(-540);
+    let col = open(&path, &clock);
+    assert_eq!(col.creation_stamp().unwrap(), crt);
+    assert_eq!(col.modified().unwrap(), TimestampMillis(NOW * 1000));
+    assert_eq!(config_json(&col.storage, "rollover"), serde_json::json!(2));
+    assert_eq!(
+        config_json(&col.storage, "creationOffset"),
+        serde_json::json!(300)
+    );
+    assert_eq!(int(&col.storage, "SELECT count(*) FROM decks"), 1);
+    assert_eq!(int(&col.storage, "SELECT count(*) FROM deck_config"), 1);
+    assert_eq!(schema_snapshot(&col.storage), before);
+    assert_eq!(col.paths().collection, path);
+    col.close(false).unwrap();
+}
+
+// ADR-0008: the file connection runs in WAL mode with the session pragmas.
+#[test]
+fn file_connection_uses_wal_and_session_pragmas() {
+    let dir = TempDir::new("pragmas");
+    let col = open(&dir.path("collection.db"), &FixedClock::at_secs(NOW));
+    let s = &col.storage;
+    assert_eq!(text(s, "PRAGMA journal_mode"), "wal");
+    assert_eq!(int(s, "PRAGMA synchronous"), 1); // NORMAL
+    assert_eq!(int(s, "PRAGMA foreign_keys"), 1);
+    assert_eq!(int(s, "PRAGMA temp_store"), 2); // MEMORY
+    assert_eq!(int(s, "PRAGMA cache_size"), -40 * 1024);
+    col.close(false).unwrap();
+}
+
+// ADR-0008: close runs a FULL checkpoint, leaving the main file complete on its own.
+#[test]
+fn close_checkpoints_the_wal_into_the_main_file() {
+    let dir = TempDir::new("checkpoint");
+    let path = dir.path("collection.db");
+    let col = open(&path, &FixedClock::at_secs(NOW));
+    col.close(false).unwrap();
+    let wal = dir.path("collection.db-wal");
+    assert!(
+        !wal.exists() || std::fs::metadata(&wal).unwrap().len() == 0,
+        "WAL left behind after close"
+    );
+    // Copy only the main file: it must be a complete collection.
+    let copy = dir.path("copy.db");
+    std::fs::copy(&path, &copy).unwrap();
+    let col = open(&copy, &FixedClock::at_secs(NOW + 60));
+    assert_eq!(int(&col.storage, "SELECT ver FROM col"), 18);
+    assert_eq!(int(&col.storage, "SELECT count(*) FROM decks"), 1);
+}
+
+// Migration idempotence: re-running the runner on an up-to-date database changes nothing.
+#[test]
+fn migrations_are_idempotent() {
+    let clock = FixedClock::at_secs(NOW);
+    let storage = SqliteStorage::open_in_memory().unwrap();
+    assert!(storage.upgrade_or_create(&clock).unwrap());
+    let before = schema_snapshot(&storage);
+    clock.advance_secs(10);
+    assert!(!storage.upgrade_or_create(&clock).unwrap());
+    let applied = storage
+        .in_trx(|s| s.run_migrations(MIGRATIONS, clock.now_millis()))
+        .unwrap();
+    assert_eq!(applied, 0);
+    assert_eq!(schema_snapshot(&storage), before);
+    assert_eq!(storage.app_schema_version().unwrap(), APP_SCHEMA_VERSION);
+    // History keeps the original application time.
+    assert_eq!(
+        storage.get_meta("migration:0001_initial").unwrap(),
+        Some((NOW * 1000).to_string())
+    );
+}
+
+// Reopening a file twice is idempotent too (the real-world path).
+#[test]
+fn reopening_a_file_repeatedly_is_idempotent() {
+    let dir = TempDir::new("reopen");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    open(&path, &clock).close(false).unwrap();
+    let first = {
+        let col = open(&path, &clock);
+        let snapshot = schema_snapshot(&col.storage);
+        col.close(false).unwrap();
+        snapshot
+    };
+    let col = open(&path, &clock);
+    assert_eq!(schema_snapshot(&col.storage), first);
+    assert_eq!(int(&col.storage, "SELECT count(*) FROM col"), 1);
+}
+
+// The runner applies only newer migrations, in order, and records each.
+#[test]
+fn pending_migrations_apply_in_order_on_open() {
+    const EXTRA: &[Migration] = &[
+        MIGRATIONS[0],
+        Migration {
+            version: 2,
+            name: "0002_test_a",
+            sql: "CREATE TABLE test_a (x integer)",
+        },
+        Migration {
+            version: 3,
+            name: "0003_test_b",
+            sql: "INSERT INTO test_a VALUES (3)",
+        },
+    ];
+    let clock = FixedClock::at_secs(NOW);
+    let storage = SqliteStorage::open_in_memory().unwrap();
+    storage.upgrade_or_create(&clock).unwrap();
+    clock.advance_secs(5);
+    assert!(!storage.upgrade_or_create_with(EXTRA, &clock).unwrap());
+    assert_eq!(storage.app_schema_version().unwrap(), 3);
+    assert_eq!(int(&storage, "SELECT x FROM test_a"), 3);
+    assert_eq!(
+        storage.get_meta("migration:0002_test_a").unwrap(),
+        Some(((NOW + 5) * 1000).to_string())
+    );
+    // Running again applies nothing (the INSERT would otherwise duplicate).
+    storage.upgrade_or_create_with(EXTRA, &clock).unwrap();
+    assert_eq!(int(&storage, "SELECT count(*) FROM test_a"), 1);
+}
+
+// A failing migration rolls back completely: version, tables and data stay as before.
+#[test]
+fn failing_migration_rolls_back_everything() {
+    const BROKEN: &[Migration] = &[
+        MIGRATIONS[0],
+        Migration {
+            version: 2,
+            name: "0002_broken",
+            sql: "CREATE TABLE half_done (x integer); THIS IS NOT SQL;",
+        },
+    ];
+    let clock = FixedClock::at_secs(NOW);
+    let storage = SqliteStorage::open_in_memory().unwrap();
+    storage.upgrade_or_create(&clock).unwrap();
+    let before = schema_snapshot(&storage);
+    let err = storage.upgrade_or_create_with(BROKEN, &clock).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Db);
+    assert_eq!(storage.app_schema_version().unwrap(), 1);
+    assert_eq!(schema_snapshot(&storage), before);
+    assert!(storage.db().is_autocommit(), "transaction left open");
+}
+
+// A failure while creating leaves no half-built collection behind.
+#[test]
+fn failed_creation_leaves_an_empty_database() {
+    const BROKEN: &[Migration] = &[Migration {
+        version: 1,
+        name: "0001_broken",
+        sql: "CREATE TABLE col (id integer); NOT SQL;",
+    }];
+    let storage = SqliteStorage::open_in_memory().unwrap();
+    assert!(
+        storage
+            .upgrade_or_create_with(BROKEN, &FixedClock::at_secs(NOW))
+            .is_err()
+    );
+    assert!(schema_snapshot(&storage).is_empty());
+}
+
+// A collection written by a newer app version is refused rather than misread.
+#[test]
+fn newer_schema_version_is_refused() {
+    let dir = TempDir::new("newer");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let col = open(&path, &clock);
+    col.storage
+        .db()
+        .execute(
+            "UPDATE app_meta SET value = ?1 WHERE key = ?2",
+            [
+                (APP_SCHEMA_VERSION + 1).to_string(),
+                VERSION_KEY.to_string(),
+            ],
+        )
+        .unwrap();
+    col.close(false).unwrap();
+    let err = CollectionBuilder::new(&path)
+        .clock(Arc::new(clock))
+        .build()
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Db);
+    assert!(err.message.contains("newer"), "{}", err.message);
+}
+
+// A foreign SQLite file (e.g. an Anki collection) is not silently migrated.
+#[test]
+fn foreign_sqlite_file_is_refused_untouched() {
+    let dir = TempDir::new("foreign");
+    let path = dir.path("collection.anki2");
+    {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE col (id integer primary key, ver integer)")
+            .unwrap();
+    }
+    let err = CollectionBuilder::new(&path)
+        .clock(Arc::new(FixedClock::at_secs(NOW)))
+        .build()
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Db);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let has_meta: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'app_meta')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!has_meta, "a refused file must not be modified");
+}
+
+// A collection whose col.ver is not 18 is refused.
+#[test]
+fn unexpected_col_version_is_refused() {
+    let dir = TempDir::new("ver");
+    let path = dir.path("collection.db");
+    let col = open(&path, &FixedClock::at_secs(NOW));
+    col.storage
+        .db()
+        .execute("UPDATE col SET ver = 11", [])
+        .unwrap();
+    col.close(false).unwrap();
+    let err = CollectionBuilder::new(&path)
+        .clock(Arc::new(FixedClock::at_secs(NOW)))
+        .build()
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Db);
+}
+
+// The unicase collation is registered on every connection, including reopened files, so
+// unicase-unique indices keep working after a restart (ANALYSIS §3.1, 'Ä' = 'ä').
+#[test]
+fn collation_works_after_reopen() {
+    let dir = TempDir::new("collation");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let col = open(&path, &clock);
+    col.storage
+        .db()
+        .execute(
+            "INSERT INTO decks VALUES (2, 'Ärger', 0, 0, '{}', '{}')",
+            [],
+        )
+        .unwrap();
+    col.close(false).unwrap();
+    let col = open(&path, &clock);
+    let found = int(&col.storage, "SELECT id FROM decks WHERE name = 'ärger'");
+    assert_eq!(found, 2);
+    let err = col
+        .storage
+        .db()
+        .execute(
+            "INSERT INTO decks VALUES (3, 'äRGER', 0, 0, '{}', '{}')",
+            [],
+        )
+        .unwrap_err();
+    assert_eq!(
+        crate::error::AppError::from(err).kind,
+        AppErrorKind::Conflict
+    );
+}
+
+#[test]
+fn set_schema_modified_uses_the_clock_and_persists() {
+    let dir = TempDir::new("scm");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    clock.advance_secs(42);
+    col.set_schema_modified().unwrap();
+    assert_eq!(
+        col.schema_modified().unwrap(),
+        TimestampMillis((NOW + 42) * 1000)
+    );
+    // Only scm changes; mod is transact's job (P01.10).
+    assert_eq!(col.modified().unwrap(), TimestampMillis(NOW * 1000));
+    col.close(false).unwrap();
+    let col = open(&path, &clock);
+    assert_eq!(
+        col.schema_modified().unwrap(),
+        TimestampMillis((NOW + 42) * 1000)
+    );
+}
+
+#[test]
+fn close_with_downgrade_is_deferred_to_export() {
+    let col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let err = col.close(true).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotImplemented);
+    assert_eq!(err.details, Some(serde_json::json!({ "step": "P08.04" })));
+}
+
+#[test]
+fn in_memory_collection_is_independent_and_fuzz_off() {
+    let a = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let b = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    a.storage
+        .db()
+        .execute(
+            "INSERT INTO decks VALUES (5, 'Only A', 0, 0, '{}', '{}')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(int(&b.storage, "SELECT count(*) FROM decks"), 1);
+    assert_eq!(a.fuzz_mode(), crate::scheduler::fuzz::FuzzMode::Off);
+    a.close(false).unwrap();
+}
+
+// Opening a path in a missing directory fails cleanly instead of panicking.
+#[test]
+fn opening_in_a_missing_directory_is_an_error() {
+    let dir = TempDir::new("missing");
+    let result = CollectionBuilder::new(dir.path("no/such/dir/collection.db"))
+        .clock(Arc::new(FixedClock::at_secs(NOW)))
+        .build();
+    assert!(result.is_err());
+}
