@@ -201,3 +201,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:21Z | REPORT    | core-storage   | P01.10 | status=done sha=ea13d57 tests+=~20
 2026-11-19T20:25Z | REVIEW    | master         | P01.10 | APPROVE — transact with per-row before/after images through the row-helper choke point (col row too); undo/redo byte-for-byte across 12 tables; failing closure records nothing; op_stand_in retired; 5 op_changes_invariant tests; data_safety undo reopen
 2026-11-19T20:25Z | MERGE     | master         | P01.10 | main@0420f1d unblocked: P03.07 (critical), P01.11, P02.07, P06.04, P13.03, P07.02 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (68s)
+2026-11-19T20:26Z | DISPATCH  | scheduler      | P03.07 | base=main@0420f1d agent_id=a6671f6c12c76b31f
+2026-11-19T20:26Z | DISPATCH  | templates      | P02.04 | base=main@0420f1d agent_id=aadecc08538a8d204
