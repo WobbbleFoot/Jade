@@ -14,6 +14,7 @@
 //! - `deck.rs` — `decks` rows (native `\x1f` names, JSON `common`/`kind`) (P01.04).
 //! - `deckconfig.rs` — `deck_config` rows (JSON `config`, missing keys default) (P01.05).
 //! - `graves.rs` — `graves` rows (P01.04; P01.09 extends).
+//! - `notetype.rs` — `notetypes`/`fields`/`templates` rows (JSON configs) and save normalization (P01.06).
 //! - `deck_cards.rs` — interim raw card/note helpers for deck removal; P01.07 absorbs them.
 //!
 //! Owner: core-storage (P01.02+). Contract: master.
@@ -25,10 +26,12 @@ mod deck_cards;
 mod deckconfig;
 mod graves;
 mod migrations;
+mod notetype;
 mod rows;
 mod sqlite;
 
 pub(crate) use deck_cards::CardDeckColumn;
+pub(crate) use notetype::{normalize_notetype_for_save, same_content};
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;
@@ -62,3 +65,5 @@ pub enum GraveKind {
 // the public-API snapshot stops reading a file at its first test attribute.
 #[cfg(test)]
 mod data_safety;
+#[cfg(test)]
+mod notetype_tests;
