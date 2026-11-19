@@ -50,3 +50,14 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T05:26Z | DECISION  | master         | —      | Wave 1 deps pre-added on main (licence-checked): rusqlite 0.43 bundled, unicase, regex, unicode-normalization, nom 8, html-escape, zip 9 (deflate), zstd, prost 0.14 (hand-written derives, no protoc), schemars; JS tailwindcss 4.3 + @tailwindcss/vite, @fontsource-variable/inter + jetbrains-mono (OFL-1.1 allowed for fonts), @tiptap/core/pm/starter-kit 3.34. Gates: GATES merge: PASS G0 G1 G4 G5 G7 G8 · SKIP G2 G3 G6 · FAIL — (104s)
 2026-11-19T05:26Z | CHECKPOINT| master         | CP-00  | Wave 0 complete: 9/134 merged, main@2749bc1 green (PASS G0 G1 G4 G5 G7 G8, SKIP G2 G3 G6 GN). Stubs 173+17 core, 130 cmd. Next: dispatch 9 Wave 1 steps. → checkpoints/CP-00.md
 2026-11-19T05:28Z | DECISION  | master         | —      | deps: sha1 0.10 (field checksum P01.07/P02.01), rand =0.9.4 (fuzz parity P03.04, ADR-0011). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (47s)
+2026-11-19T05:28Z | CCR       | master         | P09.05 | CCR-1 (pre-approved at dispatch): platform adds command `windows_open(window: WindowKind)` in new app/src-tauri/src/commands/windows.rs + registry line in commands/mod.rs, and `MenuActionEvent` (event name `menu_action`) in events.rs + registry; frontend bus in new app/src/platform/. Affects platform only (UI agents consume later). G5 runs with --ccr CCR-1 at merge.
+2026-11-19T05:28Z | DECISION  | master         | —      | Dispatch rule for all agents: new items must be pub(crate)/private — any new `pub` item changes docs/contracts/public-api.txt and fails G5 without a CCR.
+2026-11-19T05:29Z | DISPATCH  | core-storage   | P01.02 | base=main@8fd366f branch=agent/core-storage/P01.02 agent_id=aa666af356c62befb
+2026-11-19T05:29Z | DISPATCH  | design-system  | P10.01 | base=main@8fd366f branch=agent/design-system/P10.01 agent_id=a1b0eea3043286f18
+2026-11-19T05:29Z | DISPATCH  | scheduler      | P03.01 | base=main@8fd366f branch=agent/scheduler/P03.01 agent_id=a7ffbd3c00e958b2b
+2026-11-19T05:29Z | DISPATCH  | templates      | P02.01 | base=main@8fd366f branch=agent/templates/P02.01 agent_id=ad51542b1706be07e
+2026-11-19T05:29Z | DISPATCH  | platform       | P09.05 | base=main@8fd366f branch=agent/platform/P09.05 agent_id=abb5961c44f7cb9f8
+2026-11-19T05:29Z | DISPATCH  | sync           | P13.01 | base=main@8fd366f branch=agent/sync/P13.01 agent_id=a5e1ddd4f429ca378
+2026-11-19T05:29Z | DISPATCH  | interop-parity | P08.01 | base=main@8fd366f branch=agent/interop-parity/P08.01 agent_id=afff69f31a284578a
+2026-11-19T05:29Z | DISPATCH  | queues-search  | P06.01 | base=main@8fd366f branch=agent/queues-search/P06.01 agent_id=ac62366e7bf0ffbbf
+2026-11-19T05:29Z | DISPATCH  | ui-authoring   | P11.06a | base=main@8fd366f branch=agent/ui-authoring/P11.06a agent_id=abc34a204e4e848e9
