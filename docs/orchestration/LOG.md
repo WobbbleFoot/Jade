@@ -115,3 +115,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:45Z | REPORT    | templates      | P02.02 | revision 1 done sha=52b3e33 on agent/templates/P02.02-r1 (old branch locked by finished worktree)
 2026-11-19T10:49Z | REVIEW    | master         | P02.02 | APPROVE — rev 1 resolves the parity finding: {{}} parses as Anki does, EmptyKey reserved for render (P02.03); error cases converted not dropped (36 tree + 5 error cases); nom parser linear on delimiter floods
 2026-11-19T10:49Z | MERGE     | master         | P02.02 | main@2dc8bbe unblocked: P02.03 (templates, with P02.01) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (109s)
+2026-11-19T10:49Z | NOTE      | master         | P02.02 | ANALYSIS §12 updated with the parser quirks (empty key parses, error at render).

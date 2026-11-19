@@ -546,7 +546,9 @@ Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse
 
 Built-in filters: `text` (strip HTML), `hint` (click-to-reveal link), `type` (type-in-answer box: `{{type:Field}}`, `{{type:cloze:Text}}`, modifiers `nc` = ignore combining characters, `ci` = case-insensitive), `cloze`, `cloze-only`, `furigana`, `kana`, `kanji` (Japanese ruby: `漢字[かんじ]`), `tts` (`{{tts en_US voices=… speed=…:Field}}`). Unknown filters render the text unchanged (Anki forwards them to add-ons).
 
-Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
+Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash.
+
+**Parser details (verified against rslib/src/template.rs, P02.02).** An unclosed `{{` or `<!--` is literal text. `{{#}}` is a field named `#`. Whitespace around `:` inside a handle is not trimmed (`{{ text : F }}` has key `" F"`). An empty key (`{{}}`, `{{  }}`) **parses**; the "empty field name" error is raised only when rendering. An empty key *with* a filter (`{{tts en_US:}}`) runs the filter on empty text. Filters apply right-to-left. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
 
 ---
 
