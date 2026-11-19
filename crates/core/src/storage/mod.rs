@@ -10,10 +10,12 @@
 //! - `rows.rs` — the generic row-image write helpers (`put_row` / `delete_row`): the single choke
 //!   point every write goes through, so P01.10 can record undo changes in one place.
 //! - `col.rs` — the `col` row and seeding of a new collection.
+//! - `config.rs` — `config` table rows (JSON text; Anki blobs readable) (P01.03).
 //!
 //! Owner: core-storage (P01.02+). Contract: master.
 
 mod col;
+mod config;
 mod migrations;
 mod rows;
 mod sqlite;
