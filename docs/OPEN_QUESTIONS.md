@@ -12,3 +12,8 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q6 | i64 values (ids, mtime, usn) in IPC. | Exported as TS `number` via `dangerously_cast_bigints_to_number`: Anki ids are ms timestamps (~1.7e12) ≪ 2^53. Revisit if any field can exceed 2^53. | P00.05 | decided |
 | Q7 | Command error shape in TS. | tauri-specta `ErrorHandlingMode::Result`: `{status:"ok",data}` / `{status:"error",error:AppError}`. | P00.05 | decided |
 | Q8 | The P00.05 AppInfo page has hard-coded English strings ("Loading…", "Version"). | Temporary dev page; replaced by the app frame (P10.08) before i18n (P15.05). | P00.05 | decided |
+| Q9 | `crt` at creation. | Anki's 04:00 rule (`v1_creation_date`), not raw now — keeps day numbers identical to Anki collections. | P01.02 | decided |
+| Q10 | New collections: FSRS on by default. | `fsrs: true` in initial config (kit decision); imported presets keep their own settings. | P01.02 | decided |
+| Q11 | Two HTML strippers. | Public `strip_html` inserts spaces for `<br>`/blocks (spec); Anki-exact `strip_html_exact` (pub(crate)) is used for `sfld`/`csum`/empty checks — required for parity. | P02.01 | decided |
+| Q12 | CSS `url()` in field HTML counts as a media reference (Anki ignores it). | Kept: Check Media is more conservative (never reports a file used by inline style as unused). | P02.01 | review |
+| Q13 | `--label-2/3` alphas and accent fill darkened vs DESIGN_SYSTEM §2.1 to meet WCAG AA. | Accepted; DESIGN_SYSTEM §2.1 updated to match. | P10.01 | decided |
