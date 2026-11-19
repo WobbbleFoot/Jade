@@ -126,6 +126,14 @@ In schema 18 the `col` row still exists but `models/decks/dconf/tags/conf` are e
 | `tags` | Space-separated, **padded with a leading and trailing space**: `" tag1 tag2 "` (empty string when none). |
 | `flags`, `data` | Unused (0 / ""). |
 
+**RULE** [text.rs `strip_html_preserving_media_filenames`, notes/mod.rs]. The stripper used for `sfld` and `csum` must match Anki byte for byte:
+1. Every `<img|audio|video|object|source …>` tag with a `src=`/`data=` attribute (double-quoted, single-quoted or bare) becomes `" <filename> "` (one space on each side).
+2. Comments `<!--…-->`, `<style…>…</style>`, `<script…>…</script>` and then any `<…>` are removed **without** inserting spaces (`a<br>b` → `ab`). A `<` with no later `>` is not a tag.
+3. Entities are decoded **all-or-nothing** (Anki uses the `htmlescape` crate): every `&` must start a well-formed entity ending in `;` — a case-sensitive HTML 4 name (no `&apos;`), `&#123;` or `&#x7B;` (lowercase `x`). If any one is unknown or malformed (`AT&T`, `&amp` without `;`), the whole text is left undecoded. On success every U+00A0 becomes a plain space.
+4. `[sound:…]` tags are plain text and stay. No NFC and no trimming here: fields are normalised (control chars except `\n`/`\t` removed, then NFC when "normalise note text" is on) *before* stripping.
+
+Goldens: `csum("test") = 2840236005`, `csum("今日") = 1464653051`, `csum('<img src="a.jpg">') = sha1(" a.jpg ")[..4] = 1196959972`.
+
 ### 3.3 `cards`
 
 | Column | Meaning |
@@ -564,6 +572,8 @@ Errors (unclosed conditional, missing field) render an inline error message with
 
 - Files live in a flat folder `collection.media/` next to the collection; **filenames are unique keys**, referenced from field HTML (`<img src="x.jpg">`, `[sound:x.mp3]`, CSS `url()`, `<object>`/`<source>`).
 - Names are NFC-normalised, stripped of path separators/illegal characters and length-limited; on conflict with different content, `-<40-hex SHA-1 of the data>` is appended to the file stem.
+- Reference extraction [text.rs `extract_media_refs`]: Anki matches `<img|audio|video|object|source>` `src`/`data` attributes and `[sound:…]` tags, entity-decoding the names; Check Media skips `http(s)://` names. Anki does **not** look at CSS `url()` in fields (only `_`-prefixed `url()`/`@import` in templates/CSS). Athena also counts field `url()` references and skips `//…` and `data:` URLs, so a file used only from an inline style is not reported as unused.
+- Browser cells use `html_to_text_line(html, preserve_media_filenames = true)`: `<br>`, `<div>` and `\n` → space, `[[type:…]]` dropped, `[sound:x]` → `x`, then the stripper above, then trim.
 - Files whose names start with `_` are "deck assets" (fonts, scripts) referenced only from templates/CSS; *Check Media* never reports them as unused.
 - **Check Media**: scans all fields (and templates for `_` files) to report missing and unused files, and normalises bad names.
 - Anki tracks media changes in a separate small database for media sync.

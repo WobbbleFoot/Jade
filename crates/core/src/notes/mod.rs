@@ -46,8 +46,9 @@ pub fn new_guid() -> String {
 
 /// First-field checksum: SHA-1 of the HTML-stripped field (media names kept), first 4 bytes BE.
 pub fn field_checksum(text: &str) -> u32 {
-    let _ = text;
-    0 // STUB(P01.07)
+    // `text` is the raw first-field HTML (already normalised); stripping happens here, so do
+    // not pre-strip it (stripping twice can decode entities twice). ANALYSIS §3.2.
+    crate::text::checksum_of_stripped(&crate::text::strip_html_preserving_media_filenames(text))
 }
 
 /// Joins fields with `\x1f`.
