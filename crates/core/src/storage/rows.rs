@@ -207,7 +207,6 @@ impl SqliteStorage {
     }
 
     /// Deletes the row with primary key `key`. Returns the before image (`None` if absent).
-    #[allow(dead_code)] // First production callers: P01.03 (remove_config), P01.09 (graves).
     pub(crate) fn delete_row(&self, table: Table, key: &[Value]) -> Result<Option<Row>> {
         let before = self.get_row(table, key)?;
         if before.is_some() {

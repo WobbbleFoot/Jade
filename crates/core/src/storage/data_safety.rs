@@ -537,3 +537,32 @@ fn opening_in_a_missing_directory_is_an_error() {
         .build();
     assert!(result.is_err());
 }
+
+// Config writes (P01.03) are durable: values and removals survive a reopen.
+#[test]
+fn config_writes_survive_reopening_a_file() {
+    use crate::config::{BoolKey, ConfigKey};
+    let dir = TempDir::new("config");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    col.set_config(ConfigKey::Rollover, &7u8).unwrap();
+    col.set_config_json("savedSearches", serde_json::json!({"a": "b"}))
+        .unwrap();
+    col.remove_config("savedSearches").unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    assert!(col.get_bool(BoolKey::LoadBalancerEnabled).unwrap());
+    assert_eq!(col.rollover_hour().unwrap(), 7);
+    assert_eq!(col.get_config_json("savedSearches").unwrap(), None);
+    assert_eq!(
+        int(
+            &col.storage,
+            "SELECT usn FROM config WHERE KEY = 'rollover'"
+        ),
+        -1
+    );
+    col.close(false).unwrap();
+}

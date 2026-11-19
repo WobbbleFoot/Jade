@@ -5,9 +5,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
-use crate::ids::{DeckId, NotetypeId};
-use crate::ops::OpOutput;
+use crate::error::{AppError, Result};
+use crate::ids::{DeckId, NotetypeId, Usn};
+use crate::ops::{Op, OpChanges, OpOutput};
 
 /// Non-boolean config keys with their exact JSON key names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -174,77 +174,318 @@ pub struct Preferences {
 
 impl Collection {
     /// Raw JSON value of `key`, or `None` if unset.
+    ///
+    /// A stored value that is not valid JSON also reads as `None` (tolerant, like Anki).
     pub fn get_config_json(&self, key: &str) -> Result<Option<serde_json::Value>> {
-        crate::stub!("P01.03", key)
+        Ok(self
+            .storage
+            .get_config_text(key)?
+            .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
     /// Sets a raw JSON value under any key (UI-only keys such as `savedSearches`); undoable op.
     pub fn set_config_json(&mut self, key: &str, value: serde_json::Value) -> Result<OpOutput<()>> {
-        crate::stub!("P01.03", key, value)
+        if key.is_empty() {
+            return Err(AppError::invalid_input("config key must not be empty"));
+        }
+        let key = key.to_owned();
+        self.config_op(move |col| {
+            let changed = col.put_config_json_if_changed(&key, &value)?;
+            Ok(config_changes(changed, affects_study_queues(&key)))
+        })
     }
 
     /// Removes a key; undoable op.
     pub fn remove_config(&mut self, key: &str) -> Result<OpOutput<()>> {
-        crate::stub!("P01.03", key)
+        let key = key.to_owned();
+        self.config_op(move |col| {
+            let removed = col.storage.remove_config_key(&key)?;
+            Ok(config_changes(removed, affects_study_queues(&key)))
+        })
     }
 
     /// Typed getter; missing or invalid values yield `None` (callers apply defaults).
     pub fn get_config<T: serde::de::DeserializeOwned>(&self, key: ConfigKey) -> Result<Option<T>> {
-        crate::stub!("P01.03", key)
+        Ok(self
+            .get_config_json(key.as_str())?
+            .and_then(|value| serde_json::from_value(value).ok()))
     }
 
     /// Sets `key` (marks `usn = -1`, bumps `mtime_secs`). Call inside `transact`.
     pub fn set_config<T: Serialize>(&mut self, key: ConfigKey, value: &T) -> Result<()> {
-        crate::stub!("P01.03", key, value)
+        let json = serde_json::to_string(value)?;
+        self.write_config_text(key.as_str(), &json)
     }
 
     /// Boolean getter with the documented default.
     pub fn get_bool(&self, key: BoolKey) -> Result<bool> {
-        crate::stub!("P01.03", key)
+        Ok(self
+            .get_config_json(key.as_str())?
+            .and_then(|value| value.as_bool())
+            .unwrap_or_else(|| key.default_value()))
     }
 
     /// Sets a boolean key as an undoable op.
     pub fn set_bool(&mut self, key: BoolKey, value: bool) -> Result<OpOutput<()>> {
-        crate::stub!("P01.03", key, value)
+        self.config_op(move |col| {
+            let changed = col.put_config_json_if_changed(key.as_str(), &value.into())?;
+            Ok(config_changes(changed, affects_study_queues(key.as_str())))
+        })
     }
 
     /// Rollover hour, default 4, clamped to 0–23.
+    ///
+    /// Like Anki's `get_rollover`: values above 23 read as 23; values that are not a `u8`
+    /// (negative, fractional, text) read as the default.
     pub fn rollover_hour(&self) -> Result<u8> {
-        crate::stub!("P01.03")
+        Ok(self
+            .get_config::<u8>(ConfigKey::Rollover)?
+            .map_or(DEFAULT_ROLLOVER_HOUR, |hour| hour.min(MAX_ROLLOVER_HOUR)))
     }
 
     /// Learn-ahead limit in seconds, default 1200.
     pub fn learn_ahead_secs(&self) -> Result<u32> {
-        crate::stub!("P01.03")
+        Ok(self
+            .get_config(ConfigKey::LearnAheadSecs)?
+            .unwrap_or(DEFAULT_LEARN_AHEAD_SECS))
     }
 
     /// Currently selected deck, default `DeckId::DEFAULT`.
     pub fn current_deck_id(&self) -> Result<DeckId> {
-        crate::stub!("P01.03")
+        Ok(self
+            .get_config(ConfigKey::CurrentDeckId)?
+            .unwrap_or(DeckId::DEFAULT))
     }
 
     /// Last used note type, if any.
     pub fn current_notetype_id(&self) -> Result<Option<NotetypeId>> {
-        crate::stub!("P01.03")
+        self.get_config(ConfigKey::CurrentNotetypeId)
     }
 
     /// Returns `nextPos` and increments it (new-card positions). Call inside `transact`.
     pub fn next_new_card_position(&mut self) -> Result<u32> {
-        crate::stub!("P01.03")
+        let position: u32 = self
+            .get_config(ConfigKey::NextNewCardPosition)?
+            .unwrap_or(DEFAULT_NEXT_POSITION);
+        // Anki wraps rather than failing; 4 billion new cards is not a practical concern.
+        self.set_config(ConfigKey::NextNewCardPosition, &position.wrapping_add(1))?;
+        Ok(position)
     }
 
     /// Backup retention, default 12/10/9/30.
     pub fn backup_limits(&self) -> Result<BackupLimits> {
-        crate::stub!("P01.03")
+        Ok(self.get_config(ConfigKey::Backups)?.unwrap_or_default())
     }
 
     /// All Preferences-window settings.
     pub fn get_preferences(&self) -> Result<Preferences> {
-        crate::stub!("P01.03")
+        Ok(Preferences {
+            rollover: self.rollover_hour()?,
+            learn_ahead_mins: self.learn_ahead_secs()? / 60,
+            time_limit_mins: self
+                .get_config::<u32>(ConfigKey::AnswerTimeLimitSecs)?
+                .unwrap_or(0)
+                / 60,
+            add_to_current_deck: self.get_bool(BoolKey::AddToCurrentDeck)?,
+            new_cards_ignore_review_limit: self.get_bool(BoolKey::NewCardsIgnoreReviewLimit)?,
+            apply_all_parent_limits: self.get_bool(BoolKey::ApplyAllParentLimits)?,
+            fsrs: self.get_bool(BoolKey::Fsrs)?,
+            load_balancer: self.get_bool(BoolKey::LoadBalancerEnabled)?,
+            backups: self.backup_limits()?,
+        })
     }
 
     /// Saves Preferences-window settings as one undoable op.
+    ///
+    /// Only settings that differ from the current (effective) preferences are written, so an
+    /// unchanged save reports no changes and leaves sync state (`usn`) untouched. A rollover
+    /// above 23, or minute values that overflow when converted to seconds, are rejected with
+    /// `InvalidInput` before anything is written.
     pub fn set_preferences(&mut self, prefs: Preferences) -> Result<OpOutput<()>> {
-        crate::stub!("P01.03", prefs)
+        if prefs.rollover > MAX_ROLLOVER_HOUR {
+            return Err(AppError::invalid_input(format!(
+                "rollover hour must be 0–23, got {}",
+                prefs.rollover
+            )));
+        }
+        let to_secs = |mins: u32, what: &str| {
+            mins.checked_mul(60)
+                .ok_or_else(|| AppError::invalid_input(format!("{what} is too large: {mins} min")))
+        };
+        let learn_ahead_secs = to_secs(prefs.learn_ahead_mins, "learn-ahead limit")?;
+        let time_limit_secs = to_secs(prefs.time_limit_mins, "time limit")?;
+        let old = self.get_preferences()?;
+        let candidates: [(bool, &str, serde_json::Value); 9] = [
+            (
+                old.rollover != prefs.rollover,
+                ConfigKey::Rollover.as_str(),
+                prefs.rollover.into(),
+            ),
+            (
+                old.learn_ahead_mins != prefs.learn_ahead_mins,
+                ConfigKey::LearnAheadSecs.as_str(),
+                learn_ahead_secs.into(),
+            ),
+            (
+                old.time_limit_mins != prefs.time_limit_mins,
+                ConfigKey::AnswerTimeLimitSecs.as_str(),
+                time_limit_secs.into(),
+            ),
+            (
+                old.add_to_current_deck != prefs.add_to_current_deck,
+                BoolKey::AddToCurrentDeck.as_str(),
+                prefs.add_to_current_deck.into(),
+            ),
+            (
+                old.new_cards_ignore_review_limit != prefs.new_cards_ignore_review_limit,
+                BoolKey::NewCardsIgnoreReviewLimit.as_str(),
+                prefs.new_cards_ignore_review_limit.into(),
+            ),
+            (
+                old.apply_all_parent_limits != prefs.apply_all_parent_limits,
+                BoolKey::ApplyAllParentLimits.as_str(),
+                prefs.apply_all_parent_limits.into(),
+            ),
+            (
+                old.fsrs != prefs.fsrs,
+                BoolKey::Fsrs.as_str(),
+                prefs.fsrs.into(),
+            ),
+            (
+                old.load_balancer != prefs.load_balancer,
+                BoolKey::LoadBalancerEnabled.as_str(),
+                prefs.load_balancer.into(),
+            ),
+            (
+                old.backups != prefs.backups,
+                ConfigKey::Backups.as_str(),
+                serde_json::to_value(prefs.backups)?,
+            ),
+        ];
+        self.config_op(move |col| {
+            let mut changes = OpChanges::none();
+            for (_, key, value) in candidates.iter().filter(|(differs, ..)| *differs) {
+                let changed = col.put_config_json_if_changed(key, value)?;
+                changes = changes.merged(&config_changes(changed, affects_study_queues(key)));
+            }
+            Ok(changes)
+        })
+    }
+
+    /// Writes `json` under `key` as a local change (`usn = -1`, `mtime_secs` = now).
+    fn write_config_text(&mut self, key: &str, json: &str) -> Result<()> {
+        let mtime = self.now_secs();
+        self.storage.set_config_text(key, json, Usn::PENDING, mtime)
+    }
+
+    /// Writes `value` under `key` unless the stored value is already equal. Returns true if it
+    /// wrote. An undecodable stored value counts as different.
+    fn put_config_json_if_changed(&mut self, key: &str, value: &serde_json::Value) -> Result<bool> {
+        if self.get_config_json(key)?.as_ref() == Some(value) {
+            return Ok(false);
+        }
+        self.write_config_text(key, &value.to_string())?;
+        Ok(true)
+    }
+
+    /// Runs a config op in one SQLite transaction, bumping `col.mod` when something changed.
+    ///
+    /// P01.10 HOOK: interim stand-in for `Collection::transact`, which is not merged yet. Once
+    /// it lands, replace the body with `self.transact(Op::UpdateConfig, f)` (the change set then
+    /// comes from the recorded undo entries) and delete this helper. Until then these ops are
+    /// atomic and report `OpChanges`, but record no undo entry.
+    fn config_op(
+        &mut self,
+        f: impl FnOnce(&mut Collection) -> Result<OpChanges>,
+    ) -> Result<OpOutput<()>> {
+        self.storage.begin_trx()?;
+        let result = f(self).and_then(|mut changes| {
+            if !changes.is_empty() {
+                self.storage.set_modified(self.now_millis())?;
+                changes.mtime = true;
+            }
+            Ok(changes)
+        });
+        match result {
+            Ok(changes) => {
+                self.storage.commit_trx()?;
+                Ok(OpOutput {
+                    output: (),
+                    changes,
+                    op: Op::UpdateConfig,
+                })
+            }
+            Err(err) => {
+                // The original error matters more than a failed rollback.
+                let _ = self.storage.rollback_trx();
+                Err(err)
+            }
+        }
     }
 }
+
+/// `rollover` default (ANALYSIS §3.5).
+const DEFAULT_ROLLOVER_HOUR: u8 = 4;
+/// Highest valid rollover hour.
+const MAX_ROLLOVER_HOUR: u8 = 23;
+/// `collapseTime` default: 20 minutes (ANALYSIS §3.5).
+const DEFAULT_LEARN_AHEAD_SECS: u32 = 1200;
+/// `nextPos` default (ANALYSIS §3.5).
+const DEFAULT_NEXT_POSITION: u32 = 1;
+
+impl BoolKey {
+    /// The value used when the key is missing or not a JSON boolean (contract doc comments).
+    const fn default_value(self) -> bool {
+        match self {
+            Self::Fsrs
+            | Self::Sched2021
+            | Self::AddToCurrentDeck
+            | Self::FsrsHealthCheck
+            | Self::InterruptAudioWhenAnswering => true,
+            Self::NewCardsIgnoreReviewLimit
+            | Self::ApplyAllParentLimits
+            | Self::LoadBalancerEnabled
+            | Self::FsrsShortTermWithStepsEnabled
+            | Self::BrowserNotesMode
+            | Self::HideAudioPlayButtons
+            | Self::PasteImagesAsPng
+            | Self::PasteStripsFormatting => false,
+        }
+    }
+}
+
+/// Config keys whose value changes what is due, the limits or the order of the study queues.
+fn affects_study_queues(key: &str) -> bool {
+    const KEYS: [&str; 16] = [
+        ConfigKey::Rollover.as_str(),
+        ConfigKey::LearnAheadSecs.as_str(),
+        ConfigKey::CurrentDeckId.as_str(),
+        ConfigKey::NewSpread.as_str(),
+        ConfigKey::CreationOffset.as_str(),
+        ConfigKey::LocalOffset.as_str(),
+        ConfigKey::SchedulerVersion.as_str(),
+        ConfigKey::LastUnburiedDay.as_str(),
+        BoolKey::Fsrs.as_str(),
+        BoolKey::Sched2021.as_str(),
+        BoolKey::NewCardsIgnoreReviewLimit.as_str(),
+        BoolKey::ApplyAllParentLimits.as_str(),
+        BoolKey::LoadBalancerEnabled.as_str(),
+        BoolKey::FsrsShortTermWithStepsEnabled.as_str(),
+        "activeDecks",
+        "dayLearnFirst",
+    ];
+    KEYS.contains(&key)
+}
+
+/// The change set of one config write: nothing if it was a no-op.
+fn config_changes(changed: bool, study_queues: bool) -> OpChanges {
+    OpChanges {
+        config: changed,
+        study_queues: changed && study_queues,
+        ..OpChanges::none()
+    }
+}
+
+// Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod tests;

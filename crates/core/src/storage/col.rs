@@ -228,8 +228,7 @@ impl SqliteStorage {
         self.col_int(COL_MOD).map(TimestampMillis)
     }
 
-    /// Sets `col.mod` (bumped by `transact` when an op changes data, P01.10).
-    #[allow(dead_code)] // First caller: Collection::transact (P01.10).
+    /// Sets `col.mod` (bumped by `transact` when an op changes data, P01.10; config ops, P01.03).
     pub(crate) fn set_modified(&self, stamp: TimestampMillis) -> Result<()> {
         self.set_col_int(COL_MOD, stamp.0)
     }
