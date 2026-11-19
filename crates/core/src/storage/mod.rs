@@ -15,22 +15,29 @@
 //! - `deckconfig.rs` — `deck_config` rows (JSON `config`, missing keys default) (P01.05).
 //! - `graves.rs` — `graves` rows (P01.04; P01.09 extends).
 //! - `notetype.rs` — `notetypes`/`fields`/`templates` rows (JSON configs) and save normalization (P01.06).
-//! - `deck_cards.rs` — interim raw card/note helpers for deck removal; P01.07 absorbs them.
+//! - `note.rs` — `notes` rows (`\x1f` fields, padded tags, text `sfld` in an integer column) (P01.07).
+//! - `card.rs` — `cards` rows (exact `type`/`queue` integers, `CardData` JSON) (P01.07).
 //!
 //! Owner: core-storage (P01.02+). Contract: master.
 
+mod card;
 mod col;
 mod config;
 mod deck;
-mod deck_cards;
 mod deckconfig;
 mod graves;
 mod migrations;
+mod note;
 mod notetype;
 mod rows;
 mod sqlite;
 
-pub(crate) use deck_cards::CardDeckColumn;
+pub(crate) use card::CardDeckColumn;
+#[cfg(test)]
+pub(crate) use card::{
+    card_queue_from_i64, card_queue_to_i64, card_type_from_i64, card_type_to_i64,
+};
+pub(crate) use note::fill_sort_field_and_checksum;
 pub(crate) use notetype::{normalize_notetype_for_save, same_content};
 
 /// Anki schema version we mirror (`col.ver`).
@@ -65,5 +72,7 @@ pub enum GraveKind {
 // the public-API snapshot stops reading a file at its first test attribute.
 #[cfg(test)]
 mod data_safety;
+#[cfg(test)]
+mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;

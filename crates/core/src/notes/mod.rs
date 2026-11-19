@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, NotetypeId, Usn};
 use crate::ops::OpOutput;
 use crate::time::TimestampSecs;
@@ -41,7 +41,25 @@ pub const GUID_ALPHABET: &str =
 
 /// A fresh random base-91 GUID (random u64, ANALYSIS §3.2).
 pub fn new_guid() -> String {
-    String::new() // STUB(P01.07)
+    // Non-scheduling randomness: the thread RNG, not the injected clock or the fuzz RNG.
+    to_base91(rand::Rng::random(&mut rand::rng()))
+}
+
+/// Anki's `to_custom_base` with the base-91 table: most significant digit first, no padding
+/// (`0` → `"a"`), so a GUID is 1–10 characters long.
+fn to_base91(mut n: u64) -> String {
+    let table = GUID_ALPHABET.as_bytes();
+    let base = table.len() as u64;
+    let mut digits = Vec::with_capacity(10);
+    loop {
+        // `n % base < 91`, a valid index into the 91-byte ASCII table.
+        digits.push(char::from(table[(n % base) as usize]));
+        n /= base;
+        if n == 0 {
+            break;
+        }
+    }
+    digits.iter().rev().collect()
 }
 
 /// First-field checksum: SHA-1 of the HTML-stripped field (media names kept), first 4 bytes BE.
@@ -116,22 +134,69 @@ pub struct AddNoteRequest {
 impl Collection {
     /// A note by id.
     pub fn get_note(&self, id: NoteId) -> Result<Option<Note>> {
-        crate::stub!("P01.07", id)
+        self.storage.get_note(id)
     }
 
     /// Card ids of a note.
     pub fn card_ids_of_note(&self, id: NoteId) -> Result<Vec<CardId>> {
-        crate::stub!("P01.07", id)
+        self.storage.card_ids_of_note(id)
     }
 
     /// Inserts a note row as-is (no normalisation, no cards). Prefer `add_note`.
+    ///
+    /// `mtime`/`usn`/fields/tags are written as given. Filled in (also on `note`): the id if 0
+    /// (an explicit id already taken is a `Conflict`), a fresh GUID if empty, and `sfld`/`csum`
+    /// from the note type (`NotFound` if it doesn't exist).
     pub fn add_note_only(&mut self, note: &mut Note) -> Result<()> {
-        crate::stub!("P01.07", note)
+        let mut prepared = note.clone();
+        self.fill_derived_note_columns(&mut prepared)?;
+        if prepared.guid.is_empty() {
+            prepared.guid = new_guid();
+        }
+        if prepared.id.0 == 0 {
+            let Collection {
+                state,
+                storage,
+                clock,
+                ..
+            } = self;
+            prepared.id = state
+                .ids
+                .next(clock.as_ref(), |candidate| storage.note_exists(candidate))?;
+        } else if self.storage.note_exists(prepared.id.0)? {
+            return Err(AppError::conflict(format!(
+                "note {} already exists",
+                prepared.id
+            )));
+        }
+        self.storage.put_note(&prepared)?;
+        *note = prepared;
+        Ok(())
     }
 
     /// Writes a note row as-is. Prefer `update_note`.
+    ///
+    /// The note must exist (`NotFound` otherwise). `sfld`/`csum` are recomputed from the note
+    /// type; everything else is written as given.
     pub fn update_note_only(&mut self, note: &Note) -> Result<()> {
-        crate::stub!("P01.07", note)
+        if !self.storage.note_exists(note.id.0)? {
+            return Err(AppError::not_found(format!("note {} not found", note.id)));
+        }
+        let mut prepared = note.clone();
+        self.fill_derived_note_columns(&mut prepared)?;
+        self.storage.put_note(&prepared)
+    }
+
+    /// Computes `sfld`/`csum` with the note's note type (ANALYSIS §3.2).
+    fn fill_derived_note_columns(&self, note: &mut Note) -> Result<()> {
+        let notetype = self
+            .storage
+            .get_notetype(note.notetype_id)?
+            .ok_or_else(|| {
+                AppError::not_found(format!("note type {} not found", note.notetype_id))
+            })?;
+        crate::storage::fill_sort_field_and_checksum(note, &notetype);
+        Ok(())
     }
 }
 
@@ -191,5 +256,17 @@ mod tests {
         assert_eq!(join_fields(&["x".into(), "y".into()]), "x\x1fy");
         assert_eq!(split_fields("x\x1fy"), vec!["x", "y"]);
         assert_eq!(GUID_ALPHABET.chars().count(), 91);
+    }
+
+    #[test]
+    fn base91_matches_anki_to_custom_base() {
+        assert_eq!(to_base91(0), "a");
+        assert_eq!(to_base91(90), "~");
+        assert_eq!(to_base91(91), "ba");
+        assert_eq!(to_base91(91 * 91 + 2), "bac");
+        assert_eq!(to_base91(u64::MAX).len(), 10);
+        let guid = new_guid();
+        assert!((1..=10).contains(&guid.len()));
+        assert!(guid.chars().all(|c| GUID_ALPHABET.contains(c)));
     }
 }

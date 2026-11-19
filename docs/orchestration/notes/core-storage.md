@@ -33,7 +33,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   (write directly — call inside an op). `storage/deck.rs` works on `(NativeDeckName, Deck)` pairs; `put_deck(name, deck)`
   takes the native name explicitly (human `::` round trips are lossy for components with `:` at the edges).
   Children = Anki range query `name > p\x1f AND name < p\x20` (unicase column collation). Default deck re-created on
-  open (`ensure_default_deck`). `storage/deck_cards.rs` = interim raw card/note helpers (P01.07 absorbs);
+  open (`ensure_default_deck`). Deck-removal card/note helpers now live in `storage/{card,note}.rs`;
   `storage/graves.rs::add_grave` (P01.09 reuses). `put_config_json_if_changed` is now pub(crate).
 - `update_deck_studied_counts` (CCR-2, P01.05) updates the deck AND every ancestor, per-deck day reset; orphans skipped.
 - Presets (P01.05): `deckconfig/{mod,update,tests}.rs`; `storage/deckconfig.rs` (JSON text, missing keys merged from
@@ -50,6 +50,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   data_safety by rustfmt — fine, both are test mods). Collection block in `notetype/mod.rs` (templates owns the rest).
   Notetype name clash → `+` (Anki), also on update (`&Notetype` → stored copy may differ; callers re-read).
   Incoming `ord` = previous position (identity for template stamps / sort field). Explicit non-zero id taken → Conflict.
+- Notes/cards (P01.07): `storage/note.rs` (`get_note` reads `CAST(sfld AS TEXT)`; `put_note` needs sort_field+checksum
+  set, keeps old `flags`/`data` on update; `fill_sort_field_and_checksum(note, nt)`; `remove_note_if_orphaned`),
+  `storage/card.rs` (`get_card`, `get_cards_of_note`/`card_ids_of_note` ORDER BY ord, id; `put_card`; `card_exists`;
+  `CardDeckColumn` helpers; `card_{type,queue}_{to,from}_i64`). Unknown type/queue or out-of-range ints → Db error;
+  bad `data` JSON → tolerated. Collection: `add_card` stamps mtime/usn=-1; `update_card` NotFound if missing, always
+  writes; `add_note_only` keeps mtime/usn, fills id/guid(if empty)/sfld/csum, missing notetype → NotFound;
+  `update_note_only` recomputes sfld/csum. Tests: `storage/note_card_tests.rs`, `cards/tests.rs`.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -70,6 +77,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
 - P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
 - Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
-- P01.07: `next_new_card_position` must be called inside transact (it writes directly).
+- `next_new_card_position` must be called inside transact (it writes directly).
+- P01.09: `remove_cards` should reuse `storage.remove_card_with_grave`. P01.10: undo test owed for note/card rows.
+- Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
