@@ -32,6 +32,7 @@ mod notetype;
 mod revlog;
 mod rows;
 mod sqlite;
+mod tag;
 
 pub(crate) use card::CardDeckColumn;
 #[cfg(test)]

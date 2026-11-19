@@ -840,3 +840,56 @@ fn revlog_and_graves_survive_reopening_a_file() {
     assert_eq!(next.id.0, review.id.0 + 1);
     col.close(false).unwrap();
 }
+
+#[test]
+fn tag_ops_survive_reopening_a_file() {
+    use crate::ids::{NoteId, NotetypeId, Usn};
+    use crate::notes::Note;
+    let dir = TempDir::new("tags");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    col.storage
+        .put_note(&Note {
+            id: NoteId(1),
+            guid: "g".into(),
+            notetype_id: NotetypeId(1),
+            mtime: TimestampSecs(100),
+            usn: Usn(0),
+            tags: vec!["Lang::DE".into(), "marked".into()],
+            fields: vec!["f".into()],
+            sort_field: Some("f".into()),
+            checksum: Some(0),
+        })
+        .unwrap();
+    col.storage.begin_trx().unwrap();
+    col.register_tags(&["Lang::DE".into(), "marked".into(), "stale".into()])
+        .unwrap();
+    col.storage.commit_trx().unwrap();
+    col.rename_tag("lang", "Sprache").unwrap();
+    col.set_tag_collapsed("sprache::de", true).unwrap();
+    col.clear_unused_tags().unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    let note = col.storage.get_note(NoteId(1)).unwrap().unwrap();
+    assert_eq!(note.tags, ["Sprache::DE", "marked"]);
+    assert_eq!(
+        text(&col.storage, "SELECT tags FROM notes WHERE id = 1"),
+        " Sprache::DE marked "
+    );
+    let tags: Vec<(String, bool)> = col
+        .all_tags()
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.name, t.collapsed))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("marked".to_owned(), false),
+            ("Sprache::DE".to_owned(), true)
+        ]
+    );
+    col.close(false).unwrap();
+}
