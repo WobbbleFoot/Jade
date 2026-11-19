@@ -234,6 +234,8 @@ From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/
 | `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
 | `new_per_day_minimum` | 0 | |
 
+Removing a preset (never id 1) moves its decks to preset 1 and bumps `col.scm` (full sync), as Anki's `remove_deck_config_inner` does — the UI warns first.
+
 Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this deck only), `review_limit_today` / `new_limit_today` (today only), and `desired_retention` (per-deck FSRS target).
 
 ### 3.7 Decks (schema 18 encoding)
