@@ -572,6 +572,7 @@ app/src-tauri/src/commands/mod.rs: pub mod stats;
 app/src-tauri/src/commands/mod.rs: pub mod study;
 app/src-tauri/src/commands/mod.rs: pub mod sync;
 app/src-tauri/src/commands/mod.rs: pub mod tags;
+app/src-tauri/src/commands/mod.rs: pub mod windows;
 app/src-tauri/src/commands/mod.rs: pub fn all() -> tauri_specta::Commands<tauri::Wry>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_new( notetype_id: athena_core::ids::NotetypeId, ) -> Result<athena_core::notes::Note, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_get( id: athena_core::ids::NoteId, ) -> Result<Option<athena_core::notes::Note>, AppError>
@@ -650,10 +651,15 @@ app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub asyn
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_remove(tags: Vec<String>) -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_clear_unused() -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_set_collapsed( tag: String, collapsed: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum WindowKind { Main, Add, Browse, NoteTypes, Settings, CardInfo, DeckOptions, Stats, }
+app/src-tauri/src/commands/windows.rs: pub const ALL: [WindowKind; 8] = [
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open(app: tauri::AppHandle, window: WindowKind) -> Result<(), AppError>
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "progress")] pub struct ProgressEvent { pub job_id: u32, pub progress: athena_core::progress::Progress, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "op_changes")] pub struct OpChangesEvent { pub changes: athena_core::OpChanges, pub op: athena_core::Op, pub origin_window: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "day_rolled_over")] pub struct DayRolledOverEvent { pub days_elapsed: u32, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "sync_state")] pub struct SyncStateEvent { pub status: athena_core::sync_client::SyncStatus, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "deep_link")] pub struct DeepLinkEvent { pub url: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "media_changed")] pub struct MediaChangedEvent { pub changed: u32, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "menu_action")] pub struct MenuActionEvent { pub action: MenuAction, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum MenuAction { About, OpenSettings, OpenAdd, NewDeck, NewFilteredDeck, Import, Export, Sync, SwitchProfile, CreateBackup, CheckDatabase, CheckMedia, EmptyCards, Undo, Redo, Find, ToggleSidebar, ZoomIn, ZoomOut, ZoomReset, GoBack, GoForward, GoToday, GoDecks, CommandPalette, StudyNow, CustomStudy, ShowAnswer, AnswerAgain, AnswerHard, AnswerGood, AnswerEasy, EditNote, FlagRed, FlagOrange, FlagGreen, FlagBlue, FlagPink, FlagTurquoise, FlagPurple, ToggleMark, BuryCard, BuryNote, SuspendCard, SuspendNote, OpenCardInfo, ReplayAudio, RecordVoice, OpenDeckOptions, DeleteNote, OpenMain, OpenBrowse, OpenNoteTypes, OpenStats, OpenHelp, ShowShortcuts, ShowOnboarding, }
 app/src-tauri/src/events.rs: pub fn all() -> tauri_specta::Events

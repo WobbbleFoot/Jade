@@ -20,3 +20,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q14 | `loadBalancerEnabled` default (Anki ≥ 24.11 may default it on). | Off, per P04.05 "default off for parity"; verify against Anki 26.09.4 source in P04.05. | P01.03 | review |
 | Q15 | Missing `nextPos`: 0 or 1? | 1 per ANALYSIS §3.5; verify against Anki's `get_next_card_position` in P02.05. | P01.03 | review |
 | Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | decided |
+| Q17 | macOS sidebar vibrancy needs Tauri `macos-private-api` (rules out Mac App Store). | Not enabled; sidebar material configured but opaque until the owner decides distribution. | P09.05 | owner |
+| Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | decided |
