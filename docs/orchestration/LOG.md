@@ -208,3 +208,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:41Z | MERGE     | master         | P10.03 | main@ec7ecb0 unblocked: P10.07 (needs P10.06), P11.06b (with P11.06a, P10.04 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (203s)
 2026-11-19T20:44Z | DISPATCH  | design-system  | P10.06 | base=main@1e994ec
 2026-11-19T20:44Z | DECISION  | master         | P10.06 | deps added: d3-scale@4.0.3 d3-shape@3.2.1 d3-array@3.2.5 @types/d3-scale@4.0.9 @types/d3-shape@3.2.0 @types/d3-array@3.2.2  (ISC; charts per ARCHITECTURE §2). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (144s)
+2026-11-19T20:44Z | DISPATCH  | design-system  | P10.06 | re-dispatch after dep race, base=main@42c34ba agent_id=aef3ba3ecde44d3da
+2026-11-19T20:44Z | REPORT    | templates      | P02.04 | status=done tests+=23; one P02.03 assertion corrected to Anki (c<ord> pseudo-field) — accepted, not weakened
+2026-11-19T20:48Z | REVIEW    | master         | P02.04 | APPROVE — port of Anki cloze.rs incl. MathJax regions, nesting, IO shapes; byte-exact §13 markup; htmlescape-equivalent attribute encoding; Q21 resolved from Anki notetype/render.rs (c<ord> pseudo-field)
+2026-11-19T20:48Z | MERGE     | master         | P02.04 | main@c56302b unblocked: P02.05 P02.09 (with P01.07 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
