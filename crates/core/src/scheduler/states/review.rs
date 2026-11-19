@@ -29,7 +29,6 @@ impl ReviewState {
     }
 
     /// Early reviews log as Filtered (type 3), others as Review (ANALYSIS §6.5).
-    #[allow(dead_code)] // Consumed by P03.07 (revlog kind).
     pub(crate) fn revlog_kind(self) -> RevlogReviewKind {
         if self.days_late() < 0 {
             RevlogReviewKind::Filtered

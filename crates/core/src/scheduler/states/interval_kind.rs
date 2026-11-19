@@ -28,7 +28,6 @@ impl IntervalKind {
     }
 
     /// The revlog `ivl` convention: days positive, seconds negative (ANALYSIS §3.4).
-    #[allow(dead_code)] // Consumed by P03.07 (revlog `ivl`/`lastIvl`).
     pub(crate) fn as_revlog_interval(self) -> i32 {
         match self {
             IntervalKind::InDays(days) => i32::try_from(days).unwrap_or(i32::MAX),
