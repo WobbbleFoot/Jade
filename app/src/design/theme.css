@@ -228,6 +228,16 @@
   }
 }
 
+/* ───────────────────────────── Focus (§7) ───────────────────────────── */
+/* The §7 focus ring on a composite control (text field frame, slider thumb) whose focusable
+   element is inside it. The inner element hides its own ring with `outline-none`. */
+@utility focus-ring-within {
+  &:has(:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
+
 /* ───────────────────────────── Materials (§2.4) ───────────────────────────── */
 /* Blur behind translucent surfaces (pair with bg-material-popover / bg-material-bar). The blur
    token becomes `none` under .reduce-transparency, where the backgrounds also turn opaque. */
