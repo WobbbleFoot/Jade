@@ -154,3 +154,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:23Z | REPORT    | scheduler      | P03.02 | status=done sha=937867e tests+=18
 2026-11-19T15:26Z | REVIEW    | master         | P03.02 | APPROVE — port of Anki current_card_state for every queue/type incl. filtered Preview/Rescheduling; home-deck preset for filtered; IntervalKind port; pub(crate) only; negative elapsed clamp logged Q22
 2026-11-19T15:26Z | MERGE     | master         | P03.02 | main@ee05259 unblocked: P03.05 (with P03.04 ✔), P05.02 (with P05.01) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
+2026-11-19T15:26Z | REPORT    | design-system  | P10.04 | status=done sha=e8c4d5f tests+=~40
+2026-11-19T15:29Z | REVIEW    | master         | P10.04 | APPROVE — Base UI overlays; destructive Alert focuses Cancel + Mod+Backspace; own toast store with exact queue semantics (justified: fake-timer reliability); live regions; Reduce Motion enforced by test; screenshots reviewed
+2026-11-19T15:29Z | MERGE     | master         | P10.04 | main@e5cc4b3 unblocked: P10.07 (with P10.03/05/06), P10.08 (with P10.05) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (30s)
