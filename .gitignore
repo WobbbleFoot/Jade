@@ -1,7 +1,29 @@
+# Rust
 target/
+
+# Node / app
 node_modules/
 dist/
-.env
-*.key
 app/src-tauri/gen/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Secrets (never commit)
+.env
+.env.*
+*.key
+*.p12
+*.pem
+
+# Test corpora (large, licence-restricted)
+tests/corpus/*.apkg
+tests/corpus/*.colpkg
+
+# Agent worktrees
+.claude/worktrees/
+
+# OS / editors
 .DS_Store
+*.swp
+.idea/
