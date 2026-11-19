@@ -167,3 +167,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:48Z | MERGE     | master         | P01.07 | main@a1a2290 unblocked: P01.08, P01.09 (core-storage); P02.05, P02.09 (templates); P06.02 (queues-search, needs P06.01); P08.02 partial · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (123s)
 2026-11-19T15:48Z | RETRY     | scheduler      | P03.05 | revision 1 agent_id=ae1902ff2346dccb8
 2026-11-19T15:48Z | DISPATCH  | core-storage   | P01.09 | base=main@4f6f72d agent_id=a40683c06d00e9341
+2026-11-19T15:54Z | REPORT    | scheduler      | P03.05 | revision 1 done sha=cb711ee
+2026-11-19T15:59Z | REVIEW    | master         | P03.05 | APPROVE — rev 1: Anki-exact f32 fuzz incl. +1 overshoot pinned by fuzz_can_exceed_max_like_anki; overshoot tolerance strictly scoped; replaced test was branch-only (never on main); SM-2 chain/early/lapse/leech per §6
+2026-11-19T15:59Z | MERGE     | master         | P03.05 | main@31541c5 unblocked: P03.06 (needs P03.03), P04.x later · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (80s)
