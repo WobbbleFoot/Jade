@@ -26,8 +26,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `text::regex()` is pub(crate) now (constant patterns only).
 - Worktree guard rejects compound bash commands with git; run git commands alone. `git reset --hard` is denied; drop a stale commit with rebase + skip.
 
+- Cloze (P02.04): `cloze/mod.rs` is a port of Anki cloze.rs (tokenizer + MathJax regions, tree, reveal). `cloze/image.rs` covers IO shapes. Tests are in `cloze/tests.rs`. pub(crate) helpers: `reveal_cloze_text(_only)`, `extract_cloze_for_typing` (P02.09), `contains_cloze` (P02.07), `strip_clozes`, `image::{parse_image_occlusions, parse_image_cloze, image_cloze_data, ImageClozeShape}` (P12.03a). `text::encode_attribute` = htmlescape 0.3.1 port (the `html-escape` crate in the manifest differs and must not be used for parity output).
+- Anki source is reachable: curl `raw.githubusercontent.com/ankitects/anki/main/rslib/src/<file>` into the scratchpad (do not use a compound command that mentions `git…`, because the guard rejects it). Crate sources: `static.crates.io/crates/<name>/<name>-<ver>.crate`.
+- Q21 resolved: the renderer adds pseudo-field `c<card_ord>` = "1" (all notetypes; a real field wins), as in Anki's notetype/render.rs. Cardgen must NOT include it.
+
 ## Ideas for later steps
-- P02.04: replace the `STUB(P02.04)` dispatch test in `render_tests.rs` (`cloze_filters_dispatch_to_cloze_engine`) with real cloze goldens. Cloze fns get `ctx.card_ord` (1-based). Consider `{{#c1}}` truthiness (Anki may set cN non-empty for cloze notetypes; currently always false) — verify against Anki source.
+- P12.04: port `expand_clozes_to_reveal_latex` (needs `latex::contains_latex`).
 - P02.05/P02.08: add `renders_with_fields`, `rename_and_remove_fields`, `to_template_string` (legacy templates serialise in `{{ }}` syntax) to parser.rs.
 - P02.09: FrontSide audio stripping happens before filling `ctx.front_side`; error block may want a localised message via `data-code` + a help link (none emitted now).
 - P02.09 AV-tag extraction can reuse the `AV_TAGS` regex pattern from text/.

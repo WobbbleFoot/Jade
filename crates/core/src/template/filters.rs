@@ -73,13 +73,16 @@ fn apply_filter<'t>(
         "kana" => furigana(text, Ruby::Kana),
         "kanji" => furigana(text, Ruby::Kanji),
         "hint" => hint(text, field_name, fctx),
-        // STUB(P02.04): the cloze functions return NotImplemented until the cloze engine lands;
-        // the renderer only dispatches here.
         "cloze" if ctx.answer_side => {
             Cow::Owned(crate::cloze::render_cloze_answer(text, ctx.card_ord)?)
         }
         "cloze" => Cow::Owned(crate::cloze::render_cloze_question(text, ctx.card_ord)?),
-        "cloze-only" => Cow::Owned(crate::cloze::cloze_only(text, ctx.card_ord)?),
+        // Question side: the active clozes' hints (`...` by default); answer side: their text.
+        "cloze-only" => Cow::Owned(crate::cloze::reveal_cloze_text_only(
+            text,
+            ctx.card_ord,
+            !ctx.answer_side,
+        )),
         _ => match filter.strip_prefix("tts ") {
             Some(args) => Cow::Owned(format!("[anki:tts lang={args}]{text}[/anki:tts]")),
             None => return Ok(None),

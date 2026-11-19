@@ -2,7 +2,6 @@
 
 use super::render::field_is_empty;
 use super::{RenderContext, render_template};
-use crate::error::AppErrorKind;
 
 const BASIC_FRONT: &str = "{{Front}}";
 const BASIC_BACK: &str = "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}";
@@ -308,8 +307,27 @@ fn missing_field_error() {
             "Found &#39;{{&lt;i&gt;}}&#39;, but there is no field called &#39;&lt;i&gt;&#39;"
         )
     );
-    // Cloze conditionals without a field are false, not errors.
-    assert_eq!(render("{{#c1}}a{{/c1}}{{^c2}}b{{/c2}}", &c), "b");
+    // Cloze conditionals without a field are not errors. As in Anki's notetype/render.rs, the
+    // card's own `c<ord>` exists with value "1" (Q21), so it is true; other ordinals are false.
+    assert_eq!(
+        render(
+            "{{#c1}}a{{/c1}}{{^c1}}x{{/c1}}{{#c2}}y{{/c2}}{{^c2}}b{{/c2}}",
+            &c
+        ),
+        "ab"
+    );
+    assert_eq!(render("{{c1}}", &c), "1");
+    assert_eq!(
+        render("{{c2}}", &c),
+        error(
+            "noSuchField",
+            false,
+            "Found &#39;{{c2}}&#39;, but there is no field called &#39;c2&#39;"
+        )
+    );
+    // A real field of that name wins.
+    let c = ctx(&[("c1", "")]);
+    assert_eq!(render("{{#c1}}a{{/c1}}[{{c1}}]", &c), "[]");
 }
 
 #[test]
@@ -396,20 +414,36 @@ fn text_comments_and_legacy_delimiters() {
 }
 
 #[test]
-fn cloze_filters_dispatch_to_cloze_engine() {
-    // STUB(P02.04): the cloze engine is a stub, so dispatch shows up as its NotImplemented error.
-    let c = ctx(&[("Text", "{{c1::a}}")]);
-    for (template, side) in [
-        ("{{cloze:Text}}", false),
-        ("{{cloze:Text}}", true),
-        ("{{cloze-only:Text}}", false),
+fn cloze_filters_render_clozes() {
+    let c = ctx(&[("Text", "{{c1::a::h}} {{c2::b}}"), ("Extra", "")]);
+    for (template, side, expected) in [
+        (
+            "{{cloze:Text}}",
+            false,
+            r#"<span class="cloze" data-cloze="a" data-ordinal="1">[h]</span> <span class="cloze-inactive" data-ordinal="2">b</span>"#,
+        ),
+        (
+            "{{cloze:Text}}",
+            true,
+            r#"<span class="cloze" data-ordinal="1">a</span> <span class="cloze-inactive" data-ordinal="2">b</span>"#,
+        ),
+        ("{{cloze-only:Text}}", false, "h"),
+        ("{{cloze-only:Text}}", true, "a"),
+        // The stock Cloze front with Anki's conditionals.
+        (
+            "{{#c1}}one{{/c1}}{{^c2}}!{{/c2}}{{text:cloze:Text}}",
+            false,
+            "one![h] b",
+        ),
     ] {
         let mut c = c.clone();
         c.answer_side = side;
-        let err = render_template(template, &c).expect_err(template);
-        assert_eq!(err.kind, AppErrorKind::NotImplemented, "{template}");
-        assert!(err.to_string().contains("P02.04"), "{template}: {err}");
+        assert_eq!(render(template, &c), expected, "{template} answer={side}");
     }
+    // Another card's ordinal: no active cloze, so the cloze render is empty.
+    let mut c3 = c.clone();
+    c3.card_ord = 3;
+    assert_eq!(render("[{{cloze:Text}}]", &c3), "[]");
     // `type:cloze` is a placeholder modifier, not a cloze render.
     assert_eq!(render("{{type:cloze:Text}}", &c), "[[type:cloze:Text]]");
 }
