@@ -151,3 +151,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T15:20Z | REPORT    | core-storage   | P01.06 | status=done sha=f9e97e5 tests+=15
 2026-11-19T15:23Z | REVIEW    | master         | P01.06 | APPROVE — Anki prepare_for_update rules (NFC names, + suffix, contiguous ords, sort-field follows, cloze single template); diff-only writes via row helpers; data_safety reopen
 2026-11-19T15:23Z | MERGE     | master         | P01.06 | main@c0e7076 unblocked: P01.07 (core-storage), P08.02 partial · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (69s)
+2026-11-19T15:23Z | REPORT    | scheduler      | P03.02 | status=done sha=937867e tests+=18
+2026-11-19T15:26Z | REVIEW    | master         | P03.02 | APPROVE — port of Anki current_card_state for every queue/type incl. filtered Preview/Rescheduling; home-deck preset for filtered; IntervalKind port; pub(crate) only; negative elapsed clamp logged Q22
+2026-11-19T15:26Z | MERGE     | master         | P03.02 | main@ee05259 unblocked: P03.05 (with P03.04 ✔), P05.02 (with P05.01) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
