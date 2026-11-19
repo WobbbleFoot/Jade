@@ -14,7 +14,25 @@ ITEM = re.compile(r"^\s*pub (?:async )?(?:const )?(fn|struct|enum|trait|type|con
 
 
 def strip_tests(text: str) -> str:
-    return text.split("#[cfg(test)]")[0]
+    """Drops each `#[cfg(test)]` item: a one-line `mod x;` or a brace-balanced block."""
+    lines, out, i = text.splitlines(), [], 0
+    while i < len(lines):
+        if lines[i].strip() == "#[cfg(test)]":
+            i += 1
+            if i < len(lines) and lines[i].rstrip().endswith(";"):
+                i += 1
+                continue
+            depth, opened = 0, False
+            while i < len(lines):
+                depth += lines[i].count("{") - lines[i].count("}")
+                opened = opened or "{" in lines[i]
+                i += 1
+                if opened and depth <= 0:
+                    break
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
 
 
 def items(path: pathlib.Path):
