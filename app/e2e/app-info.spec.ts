@@ -7,7 +7,7 @@ test("app info renders against the mock backend", async ({ page }) => {
 });
 
 test("mock latency keeps the loading state visible", async ({ page }) => {
-  await page.goto("/?latency=400");
+  await page.goto("/?latency=1500", { waitUntil: "commit" });
   await expect(page.getByText("Loading…")).toBeVisible();
   await expect(page.getByText("mock", { exact: true })).toBeVisible();
 });
