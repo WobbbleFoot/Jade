@@ -22,3 +22,4 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | decided |
 | Q17 | macOS sidebar vibrancy needs Tauri `macos-private-api` (rules out Mac App Store). | Not enabled; sidebar material configured but opaque until the owner decides distribution. | P09.05 | owner |
 | Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | decided |
+| Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | decided |

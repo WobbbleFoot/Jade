@@ -119,3 +119,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T10:52Z | REPORT    | design-system  | P10.02 | status=done sha=0a0a036 tests+=~60 ccr=0 requests=1 (lucide-react)
 2026-11-19T10:53Z | REVIEW    | master         | P10.02 | APPROVE — Base UI primitives + spring system (transform/opacity only, full Reduce Motion fallback); focus ring verified in screenshots; AA-driven CountPill/Badge change accepted (Q19); 2.5k lines (1.15k impl) kept whole — shared motion layer, accepted
 2026-11-19T10:53Z | MERGE     | master         | P10.02 | main@76fb6b4 unblocked: P10.03 P10.04 P10.05 (design-system) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (42s)
+2026-11-19T10:54Z | DECISION  | master         | P10.02 | dep lucide-react 1.76.0 ISC added (icons per ARCHITECTURE §2). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (38s)
