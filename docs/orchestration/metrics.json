@@ -19,13 +19,13 @@
   "merges": [],
   "stubs": {
     "commands": 130,
-    "core": 150,
+    "core": 149,
     "value": 9
   },
   "tests": {
     "e2e": 2,
-    "rust": 132,
+    "rust": 142,
     "vitest": 99
   },
-  "updated": "2026-11-19T10:44Z"
+  "updated": "2026-11-19T10:49Z"
 }
