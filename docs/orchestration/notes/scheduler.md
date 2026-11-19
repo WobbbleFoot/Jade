@@ -14,6 +14,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `is_unix_timestamp(due: i32)` (> 1e9), `SchedTimingToday::{secs_until_rollover, day_for(stamp) -> i64, day_start(day) -> TimestampSecs}`.
 - `Collection::timing_for_timestamp` uses `clock().local_offset_mins_at(now)` (Anki uses the offset at the *real* now; same for timing_today). No caching (contract is `&self`); Anki caches in `scheduler_info` and also writes `localOffset` config when it changes — we don't (see report follow-ups).
 
+## Fuzz (P03.04) — what exists
+- `scheduler::fuzz` (all pub(crate)): `fuzz_seed(card_id, reps, FuzzMode) -> Option<u64>`, `fuzz_factor(seed) -> Option<f32>`, `with_review_fuzz(factor: Option<f32>, ivl, min, max)`, `minimum_review_fuzz_interval`, `constrained_fuzz_bounds`, `fuzz_bounds`, `fuzz_delta`, `learning_ivl_with_fuzz(seed, secs)`.
+- Fuzz off = `None` factor/seed (Anki style). Rescheduling an answered card: pass `reps.saturating_sub(1)` (Anki's `for_reschedule`).
+- P03.05: put `fuzz_factor: Option<f32>` in the state context; the load balancer (P04.05) wraps `with_review_fuzz`. Remove the `dead_code` allows as consumers land.
+- Golden factors (rand 0.9.4): seed 0 → 0.8014592, 1 → 0.8249526, 42 → 0.13340974.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
