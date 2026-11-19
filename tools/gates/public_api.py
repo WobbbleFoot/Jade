@@ -34,7 +34,11 @@ def items(path: pathlib.Path):
         buf, depth = [], 0
         while i < len(lines):
             line = lines[i]
-            buf.append(line.strip())
+            stripped = line.strip()
+            # Inside a struct body keep only public fields (private fields are not API).
+            if kind == "struct" and depth > 0 and re.match(r"^(pub\((crate|super)\)\s+)?[a-z_][a-z0-9_]*\s*:", stripped):
+                stripped = ""
+            buf.append(stripped)
             if kind == "fn":
                 if "{" in line or line.rstrip().endswith(";"):
                     buf[-1] = buf[-1].split("{")[0].strip()

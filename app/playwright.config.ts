@@ -1,6 +1,8 @@
+import process from "node:process";
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 1430;
+// Gates pick a free port (PW_PORT) so parallel agents and integration runs never collide.
+const PORT = Number(process.env.PW_PORT ?? "1430");
 
 /** UI tests run in a plain browser against the mock IPC backend (P00.08). */
 export default defineConfig({

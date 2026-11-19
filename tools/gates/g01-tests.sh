@@ -18,6 +18,8 @@ if $full || app_changed; then
   echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
 fi
 if $full; then
+  PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
+  export PW_PORT
   PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json || fail "playwright"
   e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
   echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")
