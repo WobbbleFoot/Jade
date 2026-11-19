@@ -58,6 +58,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   writes; `add_note_only` keeps mtime/usn, fills id/guid(if empty)/sfld/csum, missing notetype → NotFound;
   `update_note_only` recomputes sfld/csum. Tests: `storage/note_card_tests.rs`, `cards/tests.rs`.
 
+- Revlog/graves (P01.09): `storage/revlog.rs` (`put_revlog`, `revlog_exists`, `get_revlog_entry`,
+  `get_revlog_for_card` ORDER BY id; bad `time`/`type` → 0/Learning like Anki, other bad ints → Db).
+  `add_revlog_entry`: id 0 → IdGenerator+table check; taken explicit id → +1 ms bump (Anki ensure_unique); usn −1.
+  `remove_cards` = Anki `remove_cards_and_orphaned_notes`; `storage.remove_note_with_cards` (for P02.07 remove_notes).
+  Revlog survives card deletion. Tests in `revlog/tests.rs`.
+
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
   `creationOffset` uses `clock.local_offset_mins_at(crt)`, `localOffset` uses `clock.local_offset_mins()` (minutes WEST).
@@ -78,7 +84,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
 - Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
 - `next_new_card_position` must be called inside transact (it writes directly).
-- P01.09: `remove_cards` should reuse `storage.remove_card_with_grave`. P01.10: undo test owed for note/card rows.
+- P01.10: undo test owed for note/card rows, revlog rows and `remove_cards` (cards + note + graves).
 - Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.

@@ -766,3 +766,77 @@ fn notes_and_cards_survive_reopening_a_file() {
     assert_eq!(text(&col.storage, "SELECT tags FROM notes"), " leech a::b ");
     col.close(false).unwrap();
 }
+
+// ANALYSIS §3.4 / §2: revlog rows and graves survive reopening a file; a rolled-back answer or
+// deletion leaves neither behind, and a new session never reuses a stored revlog id.
+#[test]
+fn revlog_and_graves_survive_reopening_a_file() {
+    use crate::cards::Card;
+    use crate::ids::{CardId, DeckId, NoteId};
+    use crate::revlog::{RevlogEntry, RevlogReviewKind};
+    let dir = TempDir::new("revlog-graves");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    for id in [11, 12] {
+        col.storage
+            .put_card(&Card {
+                id: CardId(id),
+                note_id: NoteId(1),
+                deck_id: DeckId(1),
+                ..Card::default()
+            })
+            .unwrap();
+    }
+    let mut review = RevlogEntry {
+        card_id: CardId(11),
+        button_chosen: 3,
+        interval: 12,
+        last_interval: -600,
+        ease_factor: 2650,
+        taken_millis: 8_250,
+        review_kind: RevlogReviewKind::Relearning,
+        ..RevlogEntry::default()
+    };
+    col.storage.begin_trx().unwrap();
+    col.add_revlog_entry(&mut review).unwrap();
+    col.remove_cards(&[CardId(12)]).unwrap();
+    col.storage.commit_trx().unwrap();
+
+    col.storage.begin_trx().unwrap();
+    col.add_revlog_entry(&mut RevlogEntry {
+        card_id: CardId(11),
+        ..RevlogEntry::default()
+    })
+    .unwrap();
+    col.remove_cards(&[CardId(11)]).unwrap();
+    col.storage.rollback_trx().unwrap();
+    col.close(false).unwrap();
+
+    let mut col = open(&path, &clock);
+    assert_eq!(
+        col.get_revlog_for_card(CardId(11)).unwrap(),
+        [review.clone()]
+    );
+    assert_eq!(int(&col.storage, "SELECT count() FROM revlog"), 1);
+    assert_eq!(int(&col.storage, "SELECT count() FROM cards"), 1);
+    assert_eq!(
+        int(
+            &col.storage,
+            "SELECT count() FROM graves WHERE oid = 12 AND type = 0 AND usn = -1"
+        ),
+        1
+    );
+    assert_eq!(int(&col.storage, "SELECT count() FROM graves"), 1);
+
+    // Same clock in a new session: the generator starts fresh but the table check skips the id.
+    let mut next = RevlogEntry {
+        card_id: CardId(11),
+        ..RevlogEntry::default()
+    };
+    col.storage.begin_trx().unwrap();
+    col.add_revlog_entry(&mut next).unwrap();
+    col.storage.commit_trx().unwrap();
+    assert_eq!(next.id.0, review.id.0 + 1);
+    col.close(false).unwrap();
+}
