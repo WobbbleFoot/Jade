@@ -130,3 +130,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-19T11:00Z | DISPATCH  | templates      | P02.03 | base=main@2935d1c agent_id=acdbf98b0ddc49026
 2026-11-19T11:00Z | DISPATCH  | scheduler      | P03.04 | base=main@2935d1c agent_id=a913dd7790f71efa5
 2026-11-19T14:40Z | PARTIAL   | master         | P01.05 P10.04 P02.03 P03.04 | usage cap hit again at 4 agents; WIP snapshotted on branches; cap lowered to 3 (R5)
+2026-11-19T14:41Z | RETRY     | core-storage   | P01.05 | base=main@d711daa agent_id=a53abcd61438e37e8
+2026-11-19T14:41Z | RETRY     | templates      | P02.03 | WIP continue agent_id=afbe6ee6d06da5b4c
+2026-11-19T14:41Z | RETRY     | scheduler      | P03.04 | agent_id=a0d4c9082e6465a88
+2026-11-19T14:41Z | NOTE      | master         | P10.04 | queued (cap 3)
