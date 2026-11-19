@@ -1,0 +1,365 @@
+//! Table-driven tests for the HTML/text utilities (ANALYSIS §3.2, §15).
+//!
+//! Expected values for the Anki-parity functions (`strip_html_preserving_media_filenames`,
+//! `decode_entities`, `html_to_text_line`, checksums) follow Anki's rslib/src/text.rs and
+//! notes/mod.rs; checksum goldens were computed independently with Python:
+//! `int.from_bytes(hashlib.sha1(s.encode()).digest()[:4], "big")`.
+
+use std::borrow::Cow;
+
+use super::entities::NAMED_ENTITIES;
+use super::*;
+use crate::notes::field_checksum;
+
+fn is_borrowed(cow: Cow<'_, str>) -> bool {
+    matches!(cow, Cow::Borrowed(_))
+}
+
+#[test]
+fn strip_html_removes_tags_spaces_blocks_and_decodes_entities() {
+    // (input, expected)
+    let cases: &[(&str, &str)] = &[
+        ("test", "test"),
+        ("", ""),
+        ("t<b>e</b>st", "test"),
+        ("so<SCRIPT>t<b>e</b>st</script>me", "some"),
+        ("a<!-- <b>x</b> {{Front}} -->b", "ab"),
+        ("a<style>.x { color: red }</style>b", "ab"),
+        ("a<style type=\"text/css\">\n.x{}\n</style>b", "ab"),
+        // nested inline tags
+        ("<b><i><u>deep</u></i></b>", "deep"),
+        ("<span\nclass=\"x\">multi-line tag</span>", "multi-line tag"),
+        // <br> and block-level tags become a space
+        ("a<br>b", "a b"),
+        ("a<br/>b", "a b"),
+        ("a<BR />b", "a b"),
+        ("<div>a</div><div>b</div>", " a  b "),
+        ("<div class=\"x\"><b>nested</b></div>", " nested "),
+        ("<p>one</p><p>two</p>", " one  two "),
+        ("<ul><li>x</li></ul>", "  x  "),
+        ("<table><tr><td>a</td><td>b</td></tr></table>", "   a  b   "),
+        ("<h1>T</h1>x", " T x"),
+        ("a<hr id=answer>b", "a b"),
+        // inline tags that merely start with a block tag's letters are not blocks
+        ("a<param name=x>b<pre>c</pre>", "ab c "),
+        ("a<b>b</b>", "ab"),
+        // entities are decoded after stripping
+        ("a &amp; b", "a & b"),
+        ("&lt;b&gt;bold&lt;/b&gt;", "<b>bold</b>"),
+        ("a&nbsp;b", "a b"),
+        ("&#65;&#x42;&eacute;", "ABé"),
+        // a stray `<` without `>` is not a tag (Anki parity)
+        ("1 < 2", "1 < 2"),
+        // media tags are removed entirely
+        ("x<img src=\"a.jpg\">y", "xy"),
+        ("[sound:a.mp3]", "[sound:a.mp3]"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(strip_html(input), *expected, "strip_html({input:?})");
+    }
+}
+
+#[test]
+fn strip_html_borrows_when_nothing_changes() {
+    assert!(is_borrowed(strip_html("plain text")));
+    assert!(is_borrowed(strip_html("AT&T")));
+    assert!(!is_borrowed(strip_html("<b>x</b>")));
+}
+
+#[test]
+fn strip_html_preserving_media_filenames_matches_anki() {
+    // ANALYSIS §3.2: the csum/sfld stripper. No <br>/block spacing (Anki's strip_html).
+    let cases: &[(&str, &str)] = &[
+        // from Anki's own tests (rslib/src/text.rs `stripping`)
+        ("<img src=foo.jpg>", " foo.jpg "),
+        ("<img src='foo.jpg'><html>", " foo.jpg "),
+        ("<html>", ""),
+        ("test", "test"),
+        // quoting variants
+        ("<img src=\"foo bar.jpg\">", " foo bar.jpg "),
+        ("<img class=x src=bar.jpg width=10>", " bar.jpg "),
+        ("<IMG alt='a>b' SRC=\"x.png\" />", " x.png "),
+        ("<img alt=\"q>r\" src='y.png'>", " y.png "),
+        // other media tags
+        ("<object data=\"movie.swf\"></object>", " movie.swf "),
+        (
+            "<audio controls><source src=\"s.ogg\" type=\"audio/ogg\"></audio>",
+            " s.ogg ",
+        ),
+        ("<video src=v.mp4></video>", " v.mp4 "),
+        // entities in the filename are decoded
+        ("<img src=\"a&amp;b.jpg\">", " a&b.jpg "),
+        // sound tags are plain text and survive
+        ("[sound:a.mp3]", "[sound:a.mp3]"),
+        // no <br>/block spacing here (Anki parity for csum/sfld)
+        ("a<br>b", "ab"),
+        ("<div>a</div><div>b</div>", "ab"),
+        // text around media
+        ("before <img src=\"i.png\"> after", "before  i.png  after"),
+        ("<b>x</b><!-- c -->", "x"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            strip_html_preserving_media_filenames(input),
+            *expected,
+            "strip_html_preserving_media_filenames({input:?})"
+        );
+    }
+    assert!(is_borrowed(strip_html_preserving_media_filenames("plain")));
+}
+
+#[test]
+fn decode_entities_is_anki_strict() {
+    // Anki decodes with `htmlescape`: all or nothing. Any malformed or unknown entity leaves
+    // the whole string untouched; on success U+00A0 becomes a plain space.
+    let cases: &[(&str, &str)] = &[
+        ("no entities", "no entities"),
+        ("a &amp; b", "a & b"),
+        ("&lt;&gt;&quot;", "<>\""),
+        ("&#39;&#x27;", "''"),
+        ("&#x4A;&#x4a;", "JJ"),
+        ("&eacute;&Eacute;&euro;&hellip;", "éÉ€…"),
+        ("a&nbsp;b&#160;c", "a b c"),
+        ("&#0;", "\0"),
+        // all-or-nothing failures
+        ("AT&T", "AT&T"),
+        ("Q&A &amp;", "Q&A &amp;"),
+        ("&amp; &bogus;", "&amp; &bogus;"),
+        ("&apos;", "&apos;"),
+        ("&Amp;", "&Amp;"),
+        ("&#X41;", "&#X41;"),
+        ("&#;", "&#;"),
+        ("&#x;", "&#x;"),
+        ("&#12a;", "&#12a;"),
+        ("&#xD800;", "&#xD800;"),
+        ("&#99999999999;", "&#99999999999;"),
+        ("&;", "&;"),
+        ("trailing &amp", "trailing &amp"),
+        // a raw U+00A0 is only rewritten when a decode happens (Anki parity)
+        ("x\u{a0}y", "x\u{a0}y"),
+        ("x\u{a0}y&amp;", "x y&"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            decode_entities(input),
+            *expected,
+            "decode_entities({input:?})"
+        );
+    }
+    assert!(is_borrowed(decode_entities("AT&T")));
+    assert!(is_borrowed(decode_entities("plain")));
+}
+
+#[test]
+fn entity_table_is_sorted_and_complete() {
+    assert_eq!(NAMED_ENTITIES.len(), 252);
+    assert!(NAMED_ENTITIES.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
+#[test]
+fn normalize_to_nfc_composes() {
+    assert_eq!(normalize_to_nfc("cafe\u{301}"), "caf\u{e9}");
+    assert_eq!(normalize_to_nfc("\u{1100}\u{1161}"), "\u{ac00}");
+    assert!(is_borrowed(normalize_to_nfc("caf\u{e9}")));
+    assert!(is_borrowed(normalize_to_nfc("")));
+}
+
+#[test]
+fn normalize_field_removes_ascii_controls_except_newline_and_tab() {
+    let cases: &[(&str, &str)] = &[
+        ("plain", "plain"),
+        ("a\x1fb", "ab"),
+        ("a\x00b\x07c\x7f", "abc"),
+        ("line\r\nnext", "line\nnext"),
+        ("tab\there", "tab\there"),
+        // C1 controls are not ASCII and are kept (Anki parity)
+        ("x\u{85}y", "x\u{85}y"),
+        // NFC after removal
+        ("e\x01\u{301}", "\u{e9}"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            normalize_field(input),
+            *expected,
+            "normalize_field({input:?})"
+        );
+    }
+    assert!(is_borrowed(normalize_field("clean\ttext\n")));
+}
+
+fn html(fname: &str) -> MediaRef {
+    MediaRef {
+        fname: fname.into(),
+        kind: MediaRefKind::Html,
+    }
+}
+
+fn sound(fname: &str) -> MediaRef {
+    MediaRef {
+        fname: fname.into(),
+        kind: MediaRefKind::Sound,
+    }
+}
+
+#[test]
+fn extract_media_refs_finds_every_reference_kind() {
+    let cases: Vec<(&str, Vec<MediaRef>)> = vec![
+        ("no media", vec![]),
+        ("<img src=\"a.jpg\">", vec![html("a.jpg")]),
+        ("<img src='b c.jpg'>", vec![html("b c.jpg")]),
+        ("<img src=d.png>", vec![html("d.png")]),
+        (
+            "<img class=foo src=bar.jpg width=10>",
+            vec![html("bar.jpg")],
+        ),
+        ("<img alt=\"x>y\" src=\"z.jpg\">", vec![html("z.jpg")]),
+        ("<IMG SRC=\"UP.JPG\">", vec![html("UP.JPG")]),
+        ("<img src=\"a&amp;b.jpg\">", vec![html("a&b.jpg")]),
+        ("[sound:x.mp3]", vec![sound("x.mp3")]),
+        ("[sound:a&amp;b.mp3]", vec![sound("a&b.mp3")]),
+        (
+            "<audio controls><source src=\"s.ogg\" type=\"audio/ogg\"></audio>",
+            vec![html("s.ogg")],
+        ),
+        ("<object data=\"f.swf\"></object>", vec![html("f.swf")]),
+        (
+            "<div style=\"background-image: url('bg.png')\">x</div>",
+            vec![html("bg.png")],
+        ),
+        (
+            "<style>.c { background: URL( \"sp ace.png\" ) }</style>",
+            vec![html("sp ace.png")],
+        ),
+        (
+            "<span style=\"background:url(&quot;q.png&quot;)\">",
+            vec![html("q.png")],
+        ),
+        (
+            "<span style=\"background:url(plain.gif)\">",
+            vec![html("plain.gif")],
+        ),
+        (
+            "<a href=\"x.html\"><img src=\"i.jpg\"></a>",
+            vec![html("i.jpg")],
+        ),
+        // remote and inline data are not media files
+        ("<img src=\"https://example.com/a.png\">", vec![]),
+        ("<img src=\"HTTP://example.com/a.png\">", vec![]),
+        ("<img src=\"data:image/png;base64,AAAA\">", vec![]),
+        (
+            "<div style=\"background:url(//cdn.example/x.png)\">",
+            vec![],
+        ),
+        ("<img src=\"\">", vec![]),
+        // document order across kinds; duplicates kept
+        (
+            "[sound:1.mp3]<img src=\"2.jpg\">[sound:3.mp3]<img src=\"2.jpg\">",
+            vec![sound("1.mp3"), html("2.jpg"), sound("3.mp3"), html("2.jpg")],
+        ),
+        (
+            "<img style=\"background:url(a.png)\" src=\"b.png\">",
+            vec![html("b.png"), html("a.png")],
+        ),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            extract_media_refs(input),
+            expected,
+            "extract_media_refs({input:?})"
+        );
+    }
+}
+
+#[test]
+fn html_to_text_line_matches_anki_browser_cells() {
+    // Anki's `html_to_text_line(html, preserve_media_filenames = true)` (browser_table.rs).
+    let cases: &[(&str, &str)] = &[
+        ("  plain  ", "plain"),
+        ("a<br>b", "a b"),
+        ("a<br />b", "a b"),
+        ("<div>a</div><div>b</div>", "a b"),
+        ("line1\nline2", "line1 line2"),
+        ("[sound:x.mp3]", "x.mp3"),
+        ("Q: [[type:Front]]", "Q:"),
+        ("<img src=\"pic.jpg\"> caption", "pic.jpg  caption"),
+        ("&lt;tag&gt; &amp;", "<tag> &"),
+        ("<p>para</p>", "para"),
+        ("<b>bold</b> and <i>it</i>", "bold and it"),
+        ("", ""),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            html_to_text_line(input),
+            *expected,
+            "html_to_text_line({input:?})"
+        );
+    }
+    assert!(is_borrowed(html_to_text_line("  plain  ")));
+}
+
+#[test]
+fn utilities_survive_malformed_input() {
+    let inputs = [
+        "<",
+        ">",
+        "&",
+        "&#",
+        "&#x",
+        "<!-- unclosed",
+        "<img src=",
+        "<img src=\"unterminated",
+        "[sound:",
+        "url(",
+        "<style>no end",
+        "日本語<b>太字</b>&amp;",
+        "\u{feff}\u{0}\u{1f}",
+    ];
+    for input in inputs {
+        let _ = strip_html(input);
+        let _ = strip_html_preserving_media_filenames(input);
+        let _ = decode_entities(input);
+        let _ = normalize_field(input);
+        let _ = extract_media_refs(input);
+        let _ = html_to_text_line(input);
+        let _ = field_checksum(input);
+    }
+    // without a closing `>` nothing is a tag (Anki parity)
+    assert_eq!(strip_html("<!-- unclosed"), "<!-- unclosed");
+    assert_eq!(extract_media_refs("<img src=\"unterminated"), vec![]);
+}
+
+#[test]
+fn field_checksum_goldens() {
+    // ANALYSIS §3.2 RULE: SHA-1 of the first field, HTML stripped with media filenames kept,
+    // first 4 bytes as a big-endian u32. `field_checksum` takes the raw field and strips it.
+    let cases: &[(&str, u32)] = &[
+        // Anki's own goldens (notes/mod.rs `test_field_checksum`)
+        ("test", 2_840_236_005),
+        ("今日", 1_464_653_051),
+        // stripping happens first
+        ("<b>test</b>", 2_840_236_005),
+        ("<div>test</div><!-- c -->", 2_840_236_005),
+        // sha1(" a.jpg ")
+        ("<img src=\"a.jpg\">", 1_196_959_972),
+        // sha1(" x.jpg  y.mp3 ")
+        ("<img src=x.jpg><img src='y.mp3'>", 1_056_247_458),
+        // sha1("")
+        ("", 3_661_210_606),
+        // sha1("Q&A")
+        ("Q&amp;A", 2_136_065_763),
+        // sha1("ab"): <br> is not spaced in the checksum stripper (Anki parity)
+        ("a<br>b", 3_659_751_758),
+        // sha1("a b"): &nbsp; decodes to a plain space
+        ("a&nbsp;b", 2_109_598_005),
+        // no NFC inside the checksum (fields are normalised before saving)
+        ("caf\u{e9}", 4_096_017_706),
+        ("cafe\u{301}", 922_075_179),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            field_checksum(input),
+            *expected,
+            "field_checksum({input:?})"
+        );
+    }
+}
