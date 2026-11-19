@@ -118,7 +118,7 @@ In schema 18 the `col` row still exists but `models/decks/dconf/tags/conf` are e
 | Column | Meaning |
 |---|---|
 | `id` | Creation time in **milliseconds** (unique). |
-| `guid` | Globally unique id used to match notes across collections on import. Anki generates a random `u64` encoded in a **base-91** alphabet: `a–z A–Z 0–9 !#$%&()*+,-./:;<=>?@[]^_\`{|}~` [notes/mod.rs]. |
+| `guid` | Globally unique id used to match notes across collections on import. Anki generates a random `u64` encoded in a **base-91** alphabet: `a–z A–Z 0–9 !#$%&()*+,-./:;<=>?@[]^_\`{|}~` [notes/mod.rs]: random u64 written most-significant digit first, no padding (1–10 chars). |
 | `mid` | Note type id. |
 | `flds` | Field values joined with the **unit separator `\x1f`**. |
 | `sfld` | Sort field value with HTML stripped. Declared `integer` *deliberately* so numeric values sort numerically. |
