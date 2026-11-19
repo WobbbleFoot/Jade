@@ -34,7 +34,9 @@ pub(crate) enum TemplateError {
         closed: String,
         currently_open: Option<String>,
     },
-    /// `{{}}`: a replacement with no field name and no filter.
+    /// `{{}}`: a replacement with no field name and no filter. The parser accepts `{{}}` as an
+    /// empty-key replacement (Anki, ANALYSIS §12); the renderer (P02.03) raises this.
+    #[allow(dead_code)] // Constructed by the renderer (P02.03).
     EmptyKey,
 }
 
@@ -132,8 +134,8 @@ impl ParsedTemplate {
     }
 
     /// Every key referenced by a replacement or conditional, deduplicated, in order of first
-    /// appearance. Includes special fields (`FrontSide`, `Tags`, …); excludes the empty key of
-    /// filter-only handles (`{{tts en_US:}}`).
+    /// appearance. Includes special fields (`FrontSide`, `Tags`, …); excludes the empty key
+    /// (`{{}}`, filter-only handles like `{{tts en_US:}}`).
     pub(crate) fn field_refs(&self) -> Vec<&str> {
         fn walk<'a>(nodes: &'a [ParsedNode], out: &mut Vec<&'a str>) {
             for node in nodes {
@@ -304,10 +306,8 @@ fn parse_inner<'a>(
                 let mut parts = t.rsplit(':');
                 // `rsplit` always yields at least one item.
                 let key = parts.next().unwrap_or_default();
+                // An empty key (`{{}}`, `{{ }}`) parses, as in Anki; the renderer reports it.
                 let filters: Vec<String> = parts.map(str::to_owned).collect();
-                if key.is_empty() && filters.is_empty() {
-                    return Err(TemplateError::EmptyKey);
-                }
                 ParsedNode::Replacement {
                     key: key.to_owned(),
                     filters,

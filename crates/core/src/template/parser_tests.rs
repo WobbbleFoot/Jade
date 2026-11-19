@@ -164,6 +164,15 @@ fn parse_trees_match_expected() {
             "{{\n#A\n}}{{/A}}",
             r#"[Conditional { key: "A", children: [] }]"#,
         ),
+        // 34. An empty key parses as a replacement, as in Anki (the renderer raises EmptyKey).
+        ("{{}}", r#"[Replacement { key: "", filters: [] }]"#),
+        // 35. A whitespace-only key trims to the empty key.
+        ("{{   }}", r#"[Replacement { key: "", filters: [] }]"#),
+        // 36. An empty key inside a conditional.
+        (
+            "{{#A}}{{ }}{{/A}}",
+            r#"[Conditional { key: "A", children: [Replacement { key: "", filters: [] }] }]"#,
+        ),
     ];
     let mut failures = Vec::new();
     for (i, (template, expected)) in cases.iter().enumerate() {
@@ -199,9 +208,6 @@ fn parse_errors_match_expected() {
             "x{{/A}}",
             r#"ERR ConditionalNotOpen { closed: "A", currently_open: None }"#,
         ),
-        ("{{}}", "ERR EmptyKey"),
-        ("{{   }}", "ERR EmptyKey"),
-        ("{{#A}}{{ }}{{/A}}", "ERR EmptyKey"),
     ];
     for (template, expected) in cases {
         assert_eq!(tree(template), *expected, "template {template:?}");
@@ -271,6 +277,24 @@ fn template_field_refs_lists_unique_keys_in_order() {
             "Extra".into(),
             "Tags".into()
         ])
+    );
+}
+
+/// `{{}}` parses (Anki), and the empty key is not a field reference.
+#[test]
+fn template_field_refs_skips_empty_key() {
+    let refs = super::template_field_refs("{{}}{{Front}}{{ }}");
+    assert_eq!(refs.ok(), Some(vec!["Front".to_string()]));
+}
+
+/// The renderer (P02.03) raises EmptyKey; its UI code stays `emptyFieldName`.
+#[test]
+fn empty_key_error_keeps_its_details_code() {
+    let err: crate::error::AppError = TemplateError::EmptyKey.into();
+    assert_eq!(err.kind, AppErrorKind::TemplateError);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "code": "emptyFieldName" }))
     );
 }
 
