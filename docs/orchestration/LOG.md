@@ -129,3 +129,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-19T11:00Z | DISPATCH  | design-system  | P10.04 | base=main@2935d1c agent_id=a820d119f837af7e7
 2026-11-19T11:00Z | DISPATCH  | templates      | P02.03 | base=main@2935d1c agent_id=acdbf98b0ddc49026
 2026-11-19T11:00Z | DISPATCH  | scheduler      | P03.04 | base=main@2935d1c agent_id=a913dd7790f71efa5
+2026-11-19T14:40Z | PARTIAL   | master         | P01.05 P10.04 P02.03 P03.04 | usage cap hit again at 4 agents; WIP snapshotted on branches; cap lowered to 3 (R5)
