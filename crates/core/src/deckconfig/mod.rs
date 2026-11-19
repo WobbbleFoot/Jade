@@ -4,10 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
+mod update;
+
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::decks::DeckKind;
+use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpChanges, OpOutput};
 use crate::time::TimestampSecs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -227,35 +230,108 @@ pub struct DeckConfigWithUse {
 impl Collection {
     /// A preset by id.
     pub fn get_deck_config(&self, id: DeckConfigId) -> Result<Option<DeckConfig>> {
-        crate::stub!("P01.05", id)
+        self.storage.get_deck_config(id)
     }
 
     /// All presets with use counts.
+    ///
+    /// Ordered by name (unicase). `use_count` = normal decks linked to the preset.
     pub fn get_deck_configs(&self) -> Result<Vec<DeckConfigWithUse>> {
-        crate::stub!("P01.05")
+        let counts = self.deck_config_use_counts()?;
+        Ok(self
+            .storage
+            .get_all_deck_configs()?
+            .into_iter()
+            .map(|config| DeckConfigWithUse {
+                use_count: counts.get(&config.id).copied().unwrap_or(0),
+                config,
+            })
+            .collect())
     }
 
     /// Adds a preset (defaults if `inner` is `None`).
+    ///
+    /// The name is trimmed and must not be empty; names need not be unique (as in Anki).
     pub fn add_deck_config(
         &mut self,
         name: &str,
         inner: Option<DeckConfigInner>,
     ) -> Result<OpOutput<DeckConfigId>> {
-        crate::stub!("P01.05", name, inner)
+        let name = update::validated_name(name)?;
+        let inner = inner.unwrap_or_default();
+        update::validate_inner(&inner)?;
+        self.op_stand_in(Op::AddDeckConfig, |col| {
+            let id = col.add_deck_config_inner(name, inner)?;
+            Ok((id, update::preset_changes(false)))
+        })
     }
 
     /// Saves a preset.
+    ///
+    /// `mtime`/`usn` are stamped here; an unchanged name and options is a no-op. Unknown id →
+    /// `NotFound`; empty name or non-finite numbers → `InvalidInput`.
     pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>> {
-        crate::stub!("P01.05", config)
+        let name = update::validated_name(&config.name)?;
+        update::validate_inner(&config.inner)?;
+        let original = self.require_deck_config(config.id)?;
+        self.op_stand_in(Op::UpdateDeckConfig, |col| {
+            let changed = col.update_deck_config_inner(&original, name, config.inner)?;
+            let changes = if changed {
+                update::preset_changes(true)
+            } else {
+                OpChanges::none()
+            };
+            Ok(((), changes))
+        })
     }
 
     /// Removes a preset; its decks fall back to preset 1. Preset 1 → `InvalidInput`.
+    ///
+    /// Like Anki (`remove_deck_config_inner`), this bumps `col.scm`: sync has no preset graves,
+    /// so only a full sync can propagate the deletion.
     pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>> {
-        crate::stub!("P01.05", id)
+        if id == DeckConfigId::DEFAULT {
+            return Err(AppError::invalid_input(
+                "the Default options preset can't be removed",
+            ));
+        }
+        self.require_deck_config(id)?;
+        self.op_stand_in(Op::RemoveDeckConfig, |col| {
+            let moved = col.remove_deck_config_inner(id)?;
+            Ok((
+                (),
+                OpChanges {
+                    decks: moved > 0,
+                    ..update::preset_changes(moved > 0)
+                },
+            ))
+        })
     }
 
     /// The preset governing `deck_id` (filtered decks resolve via the card's home deck → pass it).
+    ///
+    /// A filtered deck id yields the Default preset (filtered decks have no preset; callers
+    /// scheduling a card in one pass its home deck `odid`). A normal deck whose preset is missing
+    /// also falls back to Default, and a missing Default row to the §3.6 defaults (Anki
+    /// `get_deck_config(.., fallback = true)`). Unknown deck → `NotFound`.
     pub fn config_for_deck(&self, deck_id: DeckId) -> Result<DeckConfig> {
-        crate::stub!("P01.05", deck_id)
+        let deck = self
+            .storage
+            .get_deck(deck_id)?
+            .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?
+            .1;
+        if let DeckKind::Normal(normal) = &deck.kind
+            && let Some(config) = self.storage.get_deck_config(normal.config_id)?
+        {
+            return Ok(config);
+        }
+        Ok(self
+            .storage
+            .get_deck_config(DeckConfigId::DEFAULT)?
+            .unwrap_or_else(update::fallback_default_preset))
     }
 }
+
+// Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod tests;

@@ -35,7 +35,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Children = Anki range query `name > p\x1f AND name < p\x20` (unicase column collation). Default deck re-created on
   open (`ensure_default_deck`). `storage/deck_cards.rs` = interim raw card/note helpers (P01.07 absorbs);
   `storage/graves.rs::add_grave` (P01.09 reuses). `put_config_json_if_changed` is now pub(crate).
-- `update_deck_studied_counts` updates only the given deck (contract); Anki also updates ancestors → CCR raised in P01.04.
+- `update_deck_studied_counts` (CCR-2, P01.05) updates the deck AND every ancestor, per-deck day reset; orphans skipped.
+- Presets (P01.05): `deckconfig/{mod,update,tests}.rs`; `storage/deckconfig.rs` (JSON text, missing keys merged from
+  defaults, wrong type = Db error). Remove: id 1 → InvalidInput; decks re-pointed via
+  `decks/update.rs::reassign_deck_config_inner` (pub(crate)); bumps `col.scm` (Anki parity, no preset graves).
+  `config_for_deck`: filtered / dangling → preset 1 → synthesized defaults. Non-finite floats → InvalidInput
+  (JSON null would make the row unreadable). `deck_config_exists` still lives in `storage/deck.rs`.
 
 ## Gotchas
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
@@ -50,8 +55,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
-- P01.05: deleting a preset must re-point decks' `NormalDeck.config_id` via `update_deck_inner`-style writes;
-  `update_deck` already rejects a `config_id` with no preset row.
+- P01.10: undo round-trip tests owed for config, deck and preset ops (all via `op_stand_in`); remove-preset also
+  touches `col.scm` — make sure undo restores it (col row is outside the row helpers today).
 - P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
 - P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
 - Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.

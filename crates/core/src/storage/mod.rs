@@ -12,6 +12,7 @@
 //! - `col.rs` — the `col` row and seeding of a new collection.
 //! - `config.rs` — `config` table rows (JSON text; Anki blobs readable) (P01.03).
 //! - `deck.rs` — `decks` rows (native `\x1f` names, JSON `common`/`kind`) (P01.04).
+//! - `deckconfig.rs` — `deck_config` rows (JSON `config`, missing keys default) (P01.05).
 //! - `graves.rs` — `graves` rows (P01.04; P01.09 extends).
 //! - `deck_cards.rs` — interim raw card/note helpers for deck removal; P01.07 absorbs them.
 //!
@@ -21,6 +22,7 @@ mod col;
 mod config;
 mod deck;
 mod deck_cards;
+mod deckconfig;
 mod graves;
 mod migrations;
 mod rows;

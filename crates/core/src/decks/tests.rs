@@ -565,6 +565,41 @@ fn studied_counts_accumulate_and_reset_on_a_new_day() {
     );
 }
 
+/// CCR-2 (ANALYSIS §9.2): answering in A::B::C bumps A, A::B and A::B::C; each deck applies
+/// its own new-day reset; siblings are untouched.
+#[test]
+fn studied_counts_also_apply_to_every_ancestor() {
+    let mut col = col();
+    let c = add(&mut col, "A::B::C");
+    let a = col.get_deck_by_name("A").unwrap().unwrap().id;
+    let b = col.get_deck_by_name("A::B").unwrap().unwrap().id;
+    let sibling = add(&mut col, "A::X");
+    let one_new = StudiedDelta {
+        new: 1,
+        millis: 1_000,
+        ..StudiedDelta::default()
+    };
+    // Day 9: only A::B is studied (A follows, C doesn't).
+    col.update_deck_studied_counts(b, 9, one_new).unwrap();
+    // Day 10: A::B::C studied twice.
+    col.update_deck_studied_counts(c, 10, one_new).unwrap();
+    col.update_deck_studied_counts(c, 10, one_new).unwrap();
+    let common = |col: &Collection, id| col.get_deck(id).unwrap().unwrap().common;
+    for id in [a, b, c] {
+        let got = common(&col, id);
+        assert_eq!(
+            (
+                got.last_day_studied,
+                got.new_studied,
+                got.milliseconds_studied
+            ),
+            (10, 2, 2_000),
+            "deck {id}"
+        );
+    }
+    assert_eq!(common(&col, sibling), DeckCommon::default());
+}
+
 // ---- remove (ANALYSIS §2: Default deck can't be deleted; graves) ----
 
 #[test]
