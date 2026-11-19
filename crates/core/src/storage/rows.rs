@@ -10,8 +10,9 @@
 //! | `put_row` (update) | old row | the row |
 //! | `delete_row` | old row | `None` |
 //!
-//! P01.10 hooks undo recording into `put_row` / `delete_row` (one place), and undo/redo replays
-//! `(table, before, after)` triples through the same helpers. Typed table files
+//! Inside an op (`Collection::transact`, P01.10) `put_row` / `delete_row` record every real
+//! change as a [`RowChange`] `(table, before, after)`; undo/redo replays those images through the
+//! same helpers ([`SqliteStorage::restore_row`]). Typed table files
 //! (`storage/card.rs`, …) convert their structs to/from [`Row`] and never write SQL directly.
 //! Schema bookkeeping (`app_meta`) is the only exception.
 
@@ -202,7 +203,7 @@ impl SqliteStorage {
         self.db()
             .prepare_cached(&sql)?
             .execute(rusqlite::params_from_iter(row))?;
-        // P01.10: record (table, before, Some(row)) here.
+        self.record(table, before.as_ref(), Some(row));
         Ok(before)
     }
 
@@ -213,10 +214,85 @@ impl SqliteStorage {
             self.db()
                 .prepare_cached(&table.delete_sql())?
                 .execute(rusqlite::params_from_iter(key))?;
-            // P01.10: record (table, before, None) here.
+            self.record(table, before.as_ref(), None);
         }
         Ok(before)
     }
+
+    /// Starts recording row changes (the start of an op, P01.10). Restarts if already recording.
+    pub(crate) fn start_recording(&self) {
+        *self.recorder.borrow_mut() = Some(Vec::new());
+    }
+
+    /// Stops recording and returns the changes recorded since `start_recording`.
+    pub(crate) fn stop_recording(&self) -> Vec<RowChange> {
+        self.recorder.borrow_mut().take().unwrap_or_default()
+    }
+
+    /// Number of changes recorded so far (0 when not recording).
+    pub(crate) fn recorded_len(&self) -> usize {
+        self.recorder.borrow().as_ref().map_or(0, Vec::len)
+    }
+
+    /// Runs `f` over the changes recorded from index `start` on (empty when not recording).
+    pub(crate) fn with_recorded_since<R>(
+        &self,
+        start: usize,
+        f: impl FnOnce(&[RowChange]) -> R,
+    ) -> R {
+        let recorder = self.recorder.borrow();
+        let rows = recorder
+            .as_deref()
+            .and_then(|rows| rows.get(start..))
+            .unwrap_or(&[]);
+        f(rows)
+    }
+
+    /// Sets the row identified by `target`/`other` to `target` (`None` deletes it): one step of
+    /// undo/redo. `other` supplies the key when `target` is `None`.
+    pub(crate) fn restore_row(
+        &self,
+        table: Table,
+        target: Option<&Row>,
+        other: Option<&Row>,
+    ) -> Result<()> {
+        match (target, other) {
+            (Some(row), _) => {
+                self.put_row(table, row)?;
+            }
+            (None, Some(row)) => {
+                let key = row
+                    .get(..table.key_len())
+                    .ok_or_else(|| AppError::internal("undo row image is too short"))?;
+                self.delete_row(table, key)?;
+            }
+            (None, None) => {}
+        }
+        Ok(())
+    }
+
+    /// Appends one change to the running op's record. Writes that leave the row identical are
+    /// not changes (so re-saving unchanged data reports nothing and undoes nothing).
+    fn record(&self, table: Table, before: Option<&Row>, after: Option<&Row>) {
+        if before == after {
+            return;
+        }
+        if let Some(rows) = self.recorder.borrow_mut().as_mut() {
+            rows.push(RowChange {
+                table,
+                before: before.cloned(),
+                after: after.cloned(),
+            });
+        }
+    }
+}
+
+/// One recorded row-level change: the row's image before and after a write (`None` = absent).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowChange {
+    pub(crate) table: Table,
+    pub(crate) before: Option<Row>,
+    pub(crate) after: Option<Row>,
 }
 
 fn check_len(table: Table, what: &str, got: usize, expected: usize) -> Result<()> {

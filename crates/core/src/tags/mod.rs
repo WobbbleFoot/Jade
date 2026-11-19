@@ -68,7 +68,7 @@ impl Collection {
             Some(old) => PrefixRenames::new(vec![(old, new)]),
             None => PrefixRenames::new(Vec::new()),
         };
-        self.op_stand_in(Op::RenameTag, |col| {
+        self.transact_reporting(Op::RenameTag, |col| {
             let (notes, registry) = col.rename_tag_prefixes(&renames)?;
             Ok((notes, tag_changes(notes, registry)))
         })
@@ -91,7 +91,7 @@ impl Collection {
             })
             .collect();
         let renames = PrefixRenames::new(rules);
-        self.op_stand_in(Op::ReparentTags, |col| {
+        self.transact_reporting(Op::ReparentTags, |col| {
             let (notes, registry) = col.rename_tag_prefixes(&renames)?;
             Ok((notes, tag_changes(notes, registry)))
         })
@@ -99,7 +99,7 @@ impl Collection {
 
     /// Removes tags (and children) from the registry and all notes.
     pub fn remove_tags(&mut self, tags: &[String]) -> Result<OpOutput<u32>> {
-        self.op_stand_in(Op::RemoveTags, |col| {
+        self.transact_reporting(Op::RemoveTags, |col| {
             let (notes, registry) = col.remove_tags_inner(tags)?;
             Ok((notes, tag_changes(notes, registry)))
         })
@@ -107,7 +107,7 @@ impl Collection {
 
     /// Drops registry entries no note uses.
     pub fn clear_unused_tags(&mut self) -> Result<OpOutput<u32>> {
-        self.op_stand_in(Op::ClearUnusedTags, |col| {
+        self.transact_reporting(Op::ClearUnusedTags, |col| {
             let removed = col.clear_unused_tags_inner()?;
             Ok((removed, tag_changes(0, removed > 0)))
         })
@@ -115,7 +115,7 @@ impl Collection {
 
     /// Collapses/expands a tag in the sidebar.
     pub fn set_tag_collapsed(&mut self, tag: &str, collapsed: bool) -> Result<OpOutput<()>> {
-        self.op_stand_in(Op::SetTagCollapsed, |col| {
+        self.transact_reporting(Op::SetTagCollapsed, |col| {
             let changed = col.set_tag_collapsed_inner(tag, collapsed)?;
             Ok(((), tag_changes(0, changed)))
         })

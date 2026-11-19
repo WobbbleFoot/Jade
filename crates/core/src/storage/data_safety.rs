@@ -893,3 +893,99 @@ fn tag_ops_survive_reopening_a_file() {
     );
     col.close(false).unwrap();
 }
+
+/// All rows of the given tables, in key order (round-trip comparisons).
+fn table_rows(storage: &SqliteStorage, tables: &[Table]) -> Vec<Vec<Value>> {
+    let mut out = Vec::new();
+    for table in tables {
+        let width = table.columns().len();
+        let order = if table.key_len() == 2 { "1, 2" } else { "1" };
+        let mut stmt = storage
+            .db()
+            .prepare(&format!("SELECT * FROM {} ORDER BY {order}", table.name()))
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| (0..width).map(|i| r.get::<_, Value>(i)).collect())
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<Vec<Value>>>>()
+            .unwrap();
+        out.extend(rows);
+    }
+    out
+}
+
+// P01.10 / ANALYSIS §21: undo and redo are committed transactions. After closing and reopening a
+// file, an undone op stays undone and a redone op stays redone, byte-for-byte; `col.scm` bumped
+// by preset removal comes back too.
+#[test]
+fn undo_and_redo_survive_reopening_a_file() {
+    let dir = TempDir::new("undo");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let tables = [
+        Table::Decks,
+        Table::DeckConfig,
+        Table::Config,
+        Table::Graves,
+    ];
+    let mut col = open(&path, &clock);
+    let preset = col.add_deck_config("Fast", None).unwrap().output;
+    col.add_deck("Kept").unwrap();
+    col.close(false).unwrap();
+
+    let mut col = open(&path, &clock);
+    let before = table_rows(&col.storage, &tables);
+    let scm = col.schema_modified().unwrap();
+    clock.advance_secs(60);
+    col.add_deck("Lang::Spanish").unwrap();
+    col.remove_deck_config(preset).unwrap();
+    let after = table_rows(&col.storage, &tables);
+    let scm_after = col.schema_modified().unwrap();
+    assert!(scm_after > scm);
+    col.undo().unwrap();
+    col.undo().unwrap();
+    col.close(false).unwrap();
+
+    let mut col = open(&path, &clock);
+    assert_eq!(table_rows(&col.storage, &tables), before);
+    assert_eq!(col.schema_modified().unwrap(), scm);
+    // The undo history is per session: a reopened collection starts empty.
+    assert!(col.undo().is_err());
+    col.add_deck("Lang::Spanish").unwrap();
+    col.remove_deck_config(preset).unwrap();
+    col.undo().unwrap();
+    col.undo().unwrap();
+    col.redo().unwrap();
+    col.redo().unwrap();
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    assert_eq!(table_rows(&col.storage, &tables), after);
+    assert_eq!(col.schema_modified().unwrap(), scm_after);
+    col.close(false).unwrap();
+}
+
+// P01.10: a failing op leaves the file exactly as it was, including `col.mod`.
+#[test]
+fn failed_op_leaves_the_file_untouched_after_reopen() {
+    use crate::error::AppError;
+    use crate::ops::Op;
+    let dir = TempDir::new("failed-op");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let all = Table::ALL;
+    let mut col = open(&path, &clock);
+    let before = table_rows(&col.storage, &all);
+    clock.advance_secs(60);
+    let result: crate::error::Result<_> = col.transact(Op::AddDeck, |col| {
+        col.get_or_create_normal_deck("Lost")?;
+        col.set_config_json("lost", serde_json::json!(true))?;
+        Err::<(), _>(AppError::invalid_input("boom"))
+    });
+    assert!(result.is_err());
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    assert_eq!(table_rows(&col.storage, &all), before);
+    col.close(false).unwrap();
+}

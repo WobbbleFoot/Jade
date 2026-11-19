@@ -200,41 +200,19 @@ impl Collection {
         self.storage.modified()
     }
 
-    /// Runs a mutating op in one SQLite transaction, bumping `col.mod` when something changed.
-    /// `f` returns the op's output and its change set; on `Err` everything rolls back.
-    ///
-    /// P01.10 HOOK: the single interim stand-in for `Collection::transact`, which is not merged
-    /// yet. Every op of config (P01.03) and decks (P01.04) runs through here. Once `transact`
-    /// lands, replace the body with `self.transact(op, …)` (the change set then comes from the
-    /// recorded undo entries; keep the explicit `study_queues` flags) and delete this helper.
-    /// Until then these ops are atomic and report `OpChanges`, but record no undo entry.
-    pub(crate) fn op_stand_in<T>(
+    /// Runs `op` through [`Collection::transact`] for ops that compute their own change set:
+    /// `f` returns its output and the flags it wants reported (e.g. `study_queues`), which are
+    /// merged into the flags derived from the recorded rows (`mark_changes`). Config, deck,
+    /// preset and tag ops use this.
+    pub(crate) fn transact_reporting<T>(
         &mut self,
         op: Op,
         f: impl FnOnce(&mut Collection) -> Result<(T, OpChanges)>,
     ) -> Result<OpOutput<T>> {
-        self.storage.begin_trx()?;
-        let result = f(self).and_then(|(output, mut changes)| {
-            if !changes.is_empty() {
-                self.storage.set_modified(self.now_millis())?;
-                changes.mtime = true;
-            }
-            Ok((output, changes))
-        });
-        match result {
-            Ok((output, changes)) => {
-                self.storage.commit_trx()?;
-                Ok(OpOutput {
-                    output,
-                    changes,
-                    op,
-                })
-            }
-            Err(err) => {
-                // The original error matters more than a failed rollback.
-                let _ = self.storage.rollback_trx();
-                Err(err)
-            }
-        }
+        self.transact(op, |col| {
+            let (output, changes) = f(col)?;
+            col.mark_changes(&changes);
+            Ok(output)
+        })
     }
 }

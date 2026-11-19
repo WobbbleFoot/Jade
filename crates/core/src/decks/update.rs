@@ -1,7 +1,7 @@
 //! Deck write paths shared by the deck ops: adding, updating/renaming (children follow),
 //! reparenting and removing (ANALYSIS §2, §3.7; mirrors Anki `decks/{add,rename,reparent,remove}.rs`).
 //!
-//! These helpers write directly and expect to run inside an op (`op_stand_in`, later `transact`).
+//! These helpers write directly and expect to run inside an op (`transact`).
 
 use std::collections::{BTreeSet, HashSet};
 
