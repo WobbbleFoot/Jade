@@ -1,0 +1,85 @@
+# Sync Protocol & Server (Athena Sync v1)
+
+> Our own protocol and server. It reuses Anki's proven *concepts* (USN, mtime, graves, schema-change → full sync, separate media sync) but is not wire-compatible with AnkiWeb, and never talks to it.
+
+---
+
+## 1. Server architecture
+
+- **Binary:** `crates/sync-server` (axum, tokio). Stateless HTTP layer.
+- **Accounts & sessions:** `sqlx` with **Postgres** (production) or **SQLite** (single-user self-host), selected by `DATABASE_URL`.
+- **Collections:** one SQLite collection file per user on a data volume (`/data/users/<user_id>/collection.db`), opened through **`athena-core`** storage code — the server applies changes with the same code the client uses, which removes a whole class of divergence bugs. Per-user async mutex: one sync at a time per user.
+- **Media:** content-addressed blobs (`sha1`) on disk or any S3-compatible store (`MEDIA_STORE=fs|s3`), plus a per-user `media` table (`fname`, `sha1 | NULL when deleted`, `usn`).
+- **Deploy:** Dockerfile + `docker-compose.yml` (server, Postgres, optional MinIO, Caddy for automatic TLS). Health `GET /healthz`, Prometheus `/metrics`, structured JSON logs. Config via env vars only.
+
+## 2. Transport
+
+- HTTPS only. JSON request/response bodies, `Content-Encoding: zstd` for bodies > 1 KB.
+- Header `X-Athena-Sync-Version: 1`; the server rejects unsupported versions with `426` and a message the client shows ("Please update Athena").
+- Auth: `Authorization: Bearer <access_token>`.
+- Errors: `{ "error": { "kind": "...", "message": "..." } }` with kinds `auth`, `conflict`, `full_sync_required`, `quota`, `invalid`, `server`.
+
+## 3. Accounts
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/auth/register` | email + password (argon2id; min 10 chars; breached-password check optional). Registration can be disabled (`ALLOW_REGISTRATION=false`) for private servers. |
+| `POST /v1/auth/login` | Returns `access_token` (1 h) + `refresh_token` (90 d). Tokens are 256-bit random; only SHA-256 hashes are stored. |
+| `POST /v1/auth/refresh`, `POST /v1/auth/logout` | Rotation and revocation. |
+| `POST /v1/auth/password-reset/*` | Only when SMTP is configured. |
+| `GET /v1/account`, `DELETE /v1/account` | Info (quota usage) and full deletion (collection + media + account). |
+| `GET /v1/account/export` | Download the server copy as `.colpkg`. |
+
+Rate limits on auth endpoints (per IP and per account). Lockout with exponential backoff.
+
+## 4. Collection sync
+
+Client and server collections each have: `usn` (server's counter), `scm` (schema modified time), `mod` (last modified), and the client stores `last_sync_usn`. Locally modified rows carry `usn = -1`.
+
+### 4.1 Meta
+`POST /v1/sync/meta { client_version, scm, mod, last_sync_usn, empty }` →
+`{ server_usn, scm, mod, empty, decision }` where `decision` is one of:
+- `no_changes` — client has no `usn=-1` rows and `server_usn == last_sync_usn`.
+- `incremental`
+- `full_sync_required { reason: schema_changed | first_sync | sanity_failed | server_reset }` — if *both* sides have content, the user must choose upload or download; if one side is empty the other wins automatically.
+
+### 4.2 Incremental sync (one session, all steps idempotent by `session_id` + `seq`)
+1. `POST /v1/sync/start { last_sync_usn }` → `{ session_id, server_graves }` (graves with `usn > last_sync_usn`). Client applies deletions.
+2. `POST /v1/sync/graves { client_graves }` — client's pending graves; server applies.
+3. `POST /v1/sync/small { decks, deck_configs, notetypes (with fields & templates), tags, config }` (client rows with `usn=-1`) → server returns its small objects with `usn > last_sync_usn`. **Conflict rule: newer `mtime` wins per object**; a notetype schema conflict can't happen here because schema changes force full sync.
+4. Large objects in both directions, chunked (≤ 500 rows per table per chunk):
+   - `GET /v1/sync/chunk?session_id&seq` → `{ revlog[], cards[], notes[], done }` (server rows with `usn > last_sync_usn`).
+   - `POST /v1/sync/chunk { seq, revlog[], cards[], notes[], done }`.
+   - Cards/notes: newer `mtime` wins. Revlog: insert-or-ignore by id (append-only).
+5. `POST /v1/sync/sanity { counts }` — client sends totals (cards, notes, revlog, graves, decks, deck configs, notetypes, tags, plus per-queue card counts). Mismatch → server marks `full_sync_required(sanity_failed)` and aborts.
+6. `POST /v1/sync/finish` → server sets `usn = server_usn + 1`, returns `{ new_usn, mod }`. Client stamps all its `usn=-1` rows with the sync's usn, sets `last_sync_usn = new_usn`, commits.
+
+Any failure before `finish` → client rolls back its local transaction; the server discards the session.
+
+### 4.3 Full sync
+- **Upload:** `POST /v1/sync/upload` streaming a zstd-compressed collection file. The server runs `PRAGMA integrity_check` and a schema/version check before atomically replacing the user's collection.
+- **Download:** `GET /v1/sync/download` streams the server collection; the client verifies it, backs up the local one, then swaps.
+- After a full sync both sides set fresh `usn`/`scm`.
+
+## 5. Media sync
+
+Runs after collection sync (or alone).
+1. `POST /v1/media/begin` → `{ media_usn }`.
+2. `GET /v1/media/changes?since=<last_media_usn>` → list of `{ fname, sha1 | null, usn }`.
+3. Client downloads needed files: `POST /v1/media/download { fnames[] }` → zip (≤ 25 files / 100 MB per batch). Deleted files are removed locally.
+4. Client uploads local changes: `POST /v1/media/upload` zip with a manifest `{ fname, sha1 | null }[]`. Server stores blobs by sha1 (dedup), updates its table, returns new `media_usn`.
+5. Conflicts (same name, different sha1, both changed): server version wins; the local file is kept as `name-<sha1>.ext` and the user is notified.
+6. `POST /v1/media/sanity { file_count }`.
+
+Local media tracking table: `media(fname PRIMARY KEY, sha1, mtime, dirty)`, refreshed by a folder scan before syncing.
+
+## 6. Client behaviour & UX
+
+- Sync on open/close (default on), manual sync (⌘Y), optional periodic background sync while idle.
+- Toolbar status: idle · syncing · error · needs full sync.
+- Full-sync dialog: "Your devices have changes that can't be merged. Choose which copy to keep." Buttons: **Keep this device's** (upload) / **Keep server's** (download) / Cancel, with counts of what each side contains.
+- Never auto-resolve a full sync when both sides have content.
+
+## 7. Security & privacy checklist
+
+TLS only · argon2id · hashed tokens · per-user path isolation (no user-controlled paths) · zip-slip and size limits on uploads · request body limits · CORS disabled (desktop client) · account deletion & export · no analytics · server logs never contain card content.

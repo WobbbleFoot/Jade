@@ -1,0 +1,155 @@
+# Architecture & Decisions
+
+> Read with `ANKI_ANALYSIS.md` (behaviour), `DESIGN_SYSTEM.md` (UI/UX) and `SYNC_PROTOCOL.md` (sync).
+> **Project Hercules** builds the app **Athena**. Every user-visible name comes from one constant (`APP_NAME = "Athena"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+1. Behavioural parity with Anki 26.x for scheduling (SM-2 + FSRS-6), card generation, templates, cloze, search and `.apkg`/`.colpkg` import/export.
+2. The best desktop UI/UX of any spaced-repetition app: Apple-grade clarity, motion and polish on macOS, Windows and Linux.
+3. Fast and dependable: instant review flow, no data loss, works fully offline.
+4. Public-release quality: signed installers, auto-update, own sync server, docs, accessibility, i18n.
+
+**Non-goals**
+- Talking to AnkiWeb or running Anki's Python add-ons.
+- Reusing Anki's code. (The fastest route to perfect parity would be linking Anki's AGPL `rslib` behind a new UI. This plan deliberately builds a clean core instead, so the team understands and owns every line.)
+
+---
+
+## 2. Stack
+
+| Concern | Choice | Why |
+|---|---|---|
+| Shell | **Tauri 2** | Small binaries, native webview, Rust backend, Linux/macOS/Windows (+ iOS/Android later). |
+| Core | **Rust (stable)** crate `athena-core`, no Tauri dependency | Mirrors Anki's rslib; testable headless; reusable by CLI and sync server. |
+| Database | **SQLite** via `rusqlite` (bundled) | Same engine as Anki; WAL mode. |
+| FSRS | **`fsrs` crate pinned to `=6.6.2`** (BSD-3) | Same version Anki 26.09.4 locks → identical memory states. |
+| Parsing | `nom` | Template and search grammars. |
+| Packages | `zip`, `zstd`, `prost` (decode schema-18 blobs), `serde_json`, `sha1` | `.apkg` formats. |
+| RNG | `rand` **0.10**, `StdRng::seed_from_u64` | Reproduces Anki's fuzz factor bit-for-bit. |
+| IPC bindings | `tauri-specta` (+ `specta`) to generate TypeScript types for every command and event | One source of truth for types. If it's unstable for the Tauri version in use, fall back to `ts-rs`. |
+| Frontend | **React 19 + TypeScript (strict) + Vite** | Mature ecosystem, best-in-class component libraries. |
+| Routing / data | TanStack Router, **TanStack Query** (IPC cache + invalidation), Zustand (UI state) | |
+| Styling | **Tailwind CSS v4** driven entirely by CSS-variable design tokens | Tokens live in one file (`DESIGN_SYSTEM.md` §2). |
+| Primitives | **Radix UI** (headless, accessible) | Menus, dialogs, popovers, tooltips, tabs, sliders with correct a11y. |
+| Motion | **Motion** (`motion/react`) springs | Interruptible spring animations. |
+| Lists | TanStack Table + TanStack Virtual | 100k-row browser. |
+| Rich editor | **TipTap** (ProseMirror) | Field editor producing clean HTML. |
+| Code editor | CodeMirror 6 | Template/CSS editing with syntax highlighting. |
+| Charts | Custom SVG with `d3-scale` / `d3-shape` / `d3-array` | Full visual control. |
+| Command palette | `cmdk` | ⌘K. |
+| Icons | **Lucide** (ISC) | Clean, consistent line icons. SF Symbols may not be used. |
+| Font | System stack first (SF on macOS), **Inter Variable** bundled for Windows/Linux | SF Pro may not be bundled. |
+| Math | MathJax 3 inside the card iframe | Anki-compatible `\(…\)` / `\[…\]`. |
+| i18n | `i18next` (UI) + `fluent`-style message ids in core errors | |
+| Sync server | `axum` + `sqlx` (Postgres) + S3-compatible media store | Self-hostable via Docker. |
+| Tests | `cargo nextest`, `proptest`, `insta` snapshots; Vitest + Testing Library; Playwright (UI against mocked IPC); `tauri-driver` WebDriver smoke tests on Linux/Windows | |
+| Lint/format | `rustfmt`, `clippy -D warnings`, ESLint (typescript-eslint strict), Prettier, `cargo deny` | |
+| Package manager | `pnpm` | |
+
+Use the latest stable versions at build time, except where pinned above, and commit lockfiles.
+
+---
+
+## 3. Repository layout
+
+```
+/
+├─ CLAUDE.md                     # rules for Claude Code (copy from kit)
+├─ Cargo.toml                    # workspace
+├─ crates/
+│  ├─ core/                      # athena-core: ALL domain logic
+│  │  └─ src/{brand, error, ids, time, storage/, collection/, notetype/, template/,
+│  │          cloze/, cardgen/, notes/, cards/, decks/, deckconfig/, tags/, revlog/,
+│  │          scheduler/{states, fuzz, steps, answering, queue/, fsrs/, filtered/},
+│  │          search/, browser/, media/, import_export/{apkg, colpkg, csv}, undo/,
+│  │          stats/, dbcheck/, backup/, sync_client/, image_occlusion/}
+│  ├─ testkit/                   # builders, fixtures, golden vectors, parity harness
+│  ├─ sync-types/                # serde types shared by client & server
+│  ├─ sync-server/               # axum server + Dockerfile
+│  └─ cli/                       # athena-cli: import/export/inspect/simulate (dev tool)
+├─ app/
+│  ├─ src-tauri/                 # Tauri: commands, events, menus, windows, protocols, plugins
+│  └─ src/
+│     ├─ config/brand.ts
+│     ├─ design/                 # tokens.css, primitives/, motion.ts, icons.ts
+│     ├─ ipc/                    # generated bindings + query hooks
+│     ├─ features/{home, deck, study, editor, browser, stats, options,
+│     │            notetypes, settings, onboarding, sync, palette, import}
+│     └─ card-frame/             # sandboxed card renderer page (separate Vite entry)
+├─ docs/                         # the kit's docs + ADRs (docs/adr/NNNN-*.md)
+├─ e2e/
+├─ tools/parity/                 # Python harness comparing against the `anki` PyPI package
+└─ .github/workflows/
+```
+
+---
+
+## 4. Architecture decisions (ADRs)
+
+Create each as `docs/adr/NNNN-title.md` in Phase 0.
+
+**ADR-0001 Core/UI split.** All logic in `athena-core`. Tauri commands are thin adapters; React holds no business rules (it may format, never compute schedules).
+
+**ADR-0002 Native schema.** Our database mirrors **Anki schema 18**: same tables, columns, enums and `due`/`left`/`data` semantics, so import/export is mechanical and parity bugs are easy to diff. Differences: (a) config blobs (`notetypes.config`, `fields.config`, `templates.config`, `decks.common/kind`, `deck_config.config`, `config.val`) are stored as **JSON** with camelCase keys, not protobuf, for debuggability; (b) an extra `app_meta` table (key/value) holds our schema version and migration history; (c) deck names use `\x1f` as in Anki. Protobuf decoding lives only in `import_export`.
+
+**ADR-0003 Operations & change sets.** Every mutating core function is an *operation* that (1) runs inside one SQLite transaction, (2) records an undo entry, (3) returns `OpChanges { cards, notes, decks, tags, notetypes, config, deck_config, study_queues, browser_table, note_text, mtime }`. The UI maps `OpChanges` to TanStack Query invalidations. No other side channel for "something changed".
+
+**ADR-0004 Time is injected.** Core never calls `now()` directly; it takes a `Clock` trait (system clock in production, fixed clock in tests). This makes scheduling tests deterministic.
+
+**ADR-0005 Determinism.** Fuzz uses `StdRng::seed_from_u64(card_id + reps)` (rand 0.10) → `random_range(0.0f32..1.0)`. A `FuzzMode::{On, Off}` switch (Off in tests and in the parity harness, mirroring Anki's `ANKI_TEST_MODE`).
+
+**ADR-0006 Card sandbox.** Card HTML/CSS/JS runs only inside an `<iframe sandbox="allow-scripts">` (**no** `allow-same-origin`) loaded from the `athena-card://` custom protocol with a strict CSP. Media is served from `athena-media://` (read-only, collection media folder only, path-traversal checked). The frame talks to the app only through a versioned `postMessage` protocol (`ready`, `resize`, `typeAnswer`, `audio:*`, `link:open`), validated with a schema. The main app window has its own strict CSP and minimal Tauri capabilities.
+
+**ADR-0007 Concurrency.** One open `Collection` per profile, held in `Mutex<Option<Collection>>` in Tauri state. Long jobs (import, export, FSRS optimise, check DB, check media, sync) run on `spawn_blocking` with progress events and cooperative cancellation.
+
+**ADR-0008 Durability.** SQLite WAL, `foreign_keys=ON` where applicable, `synchronous=NORMAL` during sessions and a `FULL` checkpoint on close/backup. Automatic backups follow Anki's policy (min 30 min, keep 12 daily / 10 weekly / 9 monthly) as `.colpkg`. A crash must never lose more than the last answered card.
+
+**ADR-0009 Licensing.** Project license **AGPL-3.0-or-later** (Anki-compatible; allows consulting Anki's `.proto` definitions for interop). Dependencies must be AGPL-compatible (`cargo deny` + `license-checker` in CI). No SF Pro / SF Symbols in the bundle.
+
+**ADR-0010 Privacy.** No telemetry by default. Crash reports are opt-in and scrubbed of card content. Sync is optional and self-hostable.
+
+---
+
+## 5. IPC contract
+
+- Commands are grouped by feature: `collection_*`, `decks_*`, `study_*`, `notes_*`, `notetypes_*`, `browser_*`, `search_*`, `media_*`, `import_*`, `export_*`, `stats_*`, `config_*`, `sync_*`, `undo_*`.
+- Every command returns `Result<T, AppError>`; `AppError { kind: AppErrorKind, message: String, details?: Json }`. Kinds: `NotFound, InvalidInput, Conflict, Db, Io, ImportFailed, TemplateError, SearchError, SyncAuth, SyncConflict, Interrupted, Internal`.
+- Mutations return `OpOutput<T> { output: T, changes: OpChanges }`.
+- Events (Rust → UI): `progress {job_id, label, current, total}`, `op_changes`, `day_rolled_over`, `sync_state`, `deep_link`, `media_changed`.
+- Bindings generated at build time into `app/src/ipc/bindings.ts`; CI fails if regenerating changes the file.
+
+---
+
+## 6. Rendering pipeline (reviewer & previews)
+
+1. UI asks `study_next_card(deck_id)` → core returns `{card_id, question_html, answer_html, css, av_tags, states (4 outcomes + labels), counts, context}`. The answer side is pre-rendered so reveal is instant.
+2. UI posts `{html, css, theme, platform classes, fontScale}` into the card iframe.
+3. The frame applies `<div id="qa" class="card cardN nightMode? platform">`, runs MathJax, wires `[sound:]` replay buttons, reports its height.
+4. While the user looks at the question, the UI **prefetches the next card** (render + states) so answering → next card stays well under 50 ms.
+
+---
+
+## 7. Performance budgets (CI-checked where possible)
+
+| Metric | Budget |
+|---|---|
+| Cold start → deck list interactive | < 1.2 s on a 2018 laptop (e.g. ThinkPad T480) |
+| Answer → next card painted | < 50 ms p95 |
+| Deck list with 500 decks / 200k cards | < 100 ms to compute counts |
+| Browser search over 200k cards | < 150 ms first page |
+| Import 30k-note `.apkg` with media | < 20 s, with progress, cancellable |
+| Frame rate during animations | 60 fps (120 on ProMotion) |
+| Idle CPU | ~0 % |
+
+---
+
+## 8. Parity testing strategy
+
+1. **Golden vectors** — hand-derived tables from `ANKI_ANALYSIS.md` (learning steps, review intervals, fuzz bounds, FSRS outputs) as `insta` snapshots.
+2. **Property tests** — e.g. `hard ≤ good ≤ easy`, intervals within `[1, max_ivl]`, fuzz within bounds, card generation idempotent.
+3. **Differential harness** (`tools/parity/`) — Python script using the official `anki` package from PyPI (which embeds Anki's Rust backend), run with `ANKI_TEST_MODE=1` to disable fuzz. It builds collections, sets card states, records Anki's computed next states / queue order / rendered templates / search results as JSON fixtures. Our core replays the same scenarios and must match. Fixtures are committed so CI doesn't need Python.
+4. **Real-deck corpus** — round-trip a set of public `.apkg` files the developer supplies (`tests/corpus/`, git-ignored if large).

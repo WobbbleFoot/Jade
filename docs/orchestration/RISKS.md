@@ -1,0 +1,10 @@
+# Risk Register
+
+| ID | Risk | Likelihood | Impact | Owner | Mitigation | Status |
+|---|---|---|---|---|---|---|
+| R1 | Parallel agents diverge from the core contract | M | H | master | Contract-first (P00.07), G5 public-API gate, CCR process | open |
+| R2 | Scheduling drifts from Anki | M | H | scheduler, queues-search | Parity fixtures (P05.06a/b), G2 on every core merge | open |
+| R3 | UI built on mocks never wired to real commands | M | M | master | WIRE- follow-ups after each backend merge; checkpoint tracks them | open |
+| R4 | Card or plugin JavaScript escapes the sandbox | L | H | platform | ADR-0006, G4 isolation tests, P15.03 review | open |
+| R5 | Token cost of 10 concurrent agents | H | M | master | Dispatch only ready work; the human can cap concurrency | open |
+| R6 | Merge conflicts in shared registries | M | L | master | Master-owned shared files; per-feature command files and mock scenarios | open |

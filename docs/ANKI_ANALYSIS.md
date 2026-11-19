@@ -1,0 +1,713 @@
+# How Anki Works — A Fundamental-Level Study
+
+> **Purpose.** This is the reference study behind the clone. It explains *how Anki actually works* down to the storage format, scheduler arithmetic and queue-building rules, so a reimplementation behaves identically where it matters (scheduling, card generation, import/export) and can improve freely where it doesn't (UI/UX).
+>
+> **Sources.** Everything here was verified against Anki's own source code at version **26.09.4** (`ankitects/anki`, commit `0302650`, Nov 2026) — chiefly `rslib/` (the Rust core) and `proto/` (data definitions) — and the `fsrs-rs` crate. File paths in `[brackets]` point into that repository so any claim can be re-checked.
+>
+> **Normative language.** Sections marked **RULE** are behaviour the clone MUST reproduce exactly. Sections marked **NOTE** are context or explanation.
+
+---
+
+## Table of contents
+
+1. Architecture of Anki (what we are cloning)
+2. The core concepts
+3. On-disk storage: the SQLite collection (schema 18)
+4. Identity, time and "days"
+5. The card state machine
+6. The SM-2 family scheduler as Anki implements it
+7. Fuzz
+8. FSRS — the modern scheduler
+9. Building the daily study queue (the "v3" scheduler)
+10. Burying, suspending, flags, marks, leeches
+11. Note types, fields and templates
+12. The template language
+13. Cloze deletions
+14. Card rendering environment
+15. Media
+16. Search language
+17. The Browser
+18. Filtered decks and Custom Study
+19. Image Occlusion
+20. Import and export formats
+21. Undo, integrity checks and backups
+22. Statistics
+23. Anki's sync (for context — we build our own)
+24. Legal constraints for a clone
+25. The 30 things a clone most often gets wrong
+
+---
+
+## 1. Architecture of Anki
+
+**NOTE.** Modern Anki is three layers:
+
+| Layer | Tech | Responsibility |
+|---|---|---|
+| **rslib** | Rust | *All* business logic: storage, scheduling, FSRS, search→SQL, templates, card generation, import/export, media, sync, undo. Exposed as a protobuf RPC "backend". |
+| **ts/** | Svelte + TypeScript | Modern screens (deck options, editor, graphs, image occlusion, import pages, change-notetype). Rendered in a web view. |
+| **qt/ + pylib/** | Python + PyQt | Desktop shell: windows, menus, reviewer host, add-on system. Calls rslib through the protobuf bridge. |
+
+Implications for the clone:
+
+- **Put all logic in a Rust core crate** with no UI dependencies — exactly Anki's best architectural decision. The UI only ever calls typed commands.
+- Anki's protobuf boundary exists because Python and TS both call Rust. We have one consumer (the Tauri web view), so typed Tauri commands with generated TypeScript bindings replace it.
+- Python add-ons cannot be supported; a sandboxed JavaScript plugin API is the realistic replacement (see the build plan).
+
+---
+
+## 2. The core concepts
+
+**Collection.** A single SQLite file holding everything for one user profile, plus a sibling media folder. One collection = one profile.
+
+**Note vs card — the most important idea in Anki.**
+- A **note** is a fact: an ordered list of field values (e.g. `Front = "Hund"`, `Back = "dog"`) plus tags.
+- A **card** is one *reviewable prompt* generated from a note by a **card template**. One note produces 0…n cards. A "Basic (and reversed)" note yields 2 cards (Front→Back, Back→Front). A cloze note yields one card per cloze number.
+- **Scheduling state lives on cards; content lives on notes.** Editing a note changes every sibling card's content but none of their scheduling.
+- Cards from the same note are **siblings**.
+
+**Note type** (historically "model"). Defines: ordered field list, ≥1 card templates (front HTML, back HTML), shared CSS, kind (`normal` or `cloze`), sort field index, LaTeX header/footer. Changing a note type's fields or templates is a **schema change** (see §23).
+
+**Deck.** A named container of *cards* (not notes — siblings may sit in different decks). Hierarchy uses `::` in names (`Japanese::Vocab::N5`). Two kinds:
+- **Normal deck** — linked to one **deck options preset** (shared config).
+- **Filtered deck** — temporarily *borrows* cards matching a search from their home decks (§18).
+
+**Deck options preset** (`deck_config`). Shared settings: daily limits, learning steps, ease/FSRS parameters, ordering, burying, leech handling, audio/timer behaviour. Many decks can share one preset. Preset id `1` is "Default" and can't be deleted.
+
+**Tags.** Space-separated, case-insensitive, hierarchical with `::` (`lang::de`). The special tag `marked` is the "Mark note" feature; `leech` is added automatically to leeches.
+
+**Flags.** A per-*card* colour flag 0–7 (0 none, 1 red, 2 orange, 3 green, 4 blue, 5 pink, 6 turquoise, 7 purple), stored in the low 3 bits of `cards.flags`.
+
+**Review log (revlog).** Append-only history: one row per answer or manual reschedule. It is the ground truth for statistics and for FSRS training.
+
+**Graves.** Tombstones of deleted cards/notes/decks, needed by sync.
+
+**USN & mtime.** Every syncable row has `mtime` (last modified, seconds) and `usn` (update sequence number). `usn = -1` means "changed locally, not yet synced". See §23.
+
+---
+
+## 3. On-disk storage: the SQLite collection (schema 18)
+
+**RULE.** Current Anki uses schema version **18** (`col.ver = 18`). Older shared decks use schema **11** (everything stored as JSON inside the `col` row). The clone must *read both* and *write at least the legacy (11) package format* (§20). Our native database should mirror schema 18's tables and semantics (see the ADR in `ARCHITECTURE.md`), which makes import/export a near-mechanical mapping.
+
+### 3.1 Tables
+
+```sql
+-- [rslib/src/storage/schema11.sql] + upgrades/schema14..18
+col       (id, crt, mod, scm, ver, dty, usn, ls, conf, models, decks, dconf, tags)
+notes     (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data)
+cards     (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses,
+           left, odue, odid, flags, data)
+revlog    (id, cid, usn, ease, ivl, lastIvl, factor, time, type)
+graves    (oid, type, usn)  PRIMARY KEY (oid, type)           -- v18
+deck_config (id, name COLLATE unicase, mtime_secs, usn, config BLOB)
+config    (KEY PRIMARY KEY, usn, mtime_secs, val BLOB)
+tags      (tag PRIMARY KEY COLLATE unicase, usn, collapsed, config BLOB)
+fields    (ntid, ord, name COLLATE unicase, config BLOB)       PK (ntid, ord)
+templates (ntid, ord, name COLLATE unicase, mtime_secs, usn, config BLOB) PK (ntid, ord)
+notetypes (id, name COLLATE unicase, mtime_secs, usn, config BLOB)
+decks     (id, name COLLATE unicase, mtime_secs, usn, common BLOB, kind BLOB)
+```
+
+Indices worth copying: `cards(did, queue, due)` (scheduling), `cards(nid)`, `notes(csum)` (duplicate check), `revlog(cid)`, `*(usn)` (sync), `cards(odid) WHERE odid != 0`, `notes(mid)`.
+
+In schema 18 the `col` row still exists but `models/decks/dconf/tags/conf` are empty `{}`; the real data moved to the dedicated tables. **BLOB columns hold protobuf-encoded messages** (`proto/anki/*.proto`). `unicase` is a custom case-insensitive collation that Anki registers on the SQLite connection; the clone must register an equivalent Unicode-aware collation.
+
+### 3.2 `notes`
+
+| Column | Meaning |
+|---|---|
+| `id` | Creation time in **milliseconds** (unique). |
+| `guid` | Globally unique id used to match notes across collections on import. Anki generates a random `u64` encoded in a **base-91** alphabet: `a–z A–Z 0–9 !#$%&()*+,-./:;<=>?@[]^_\`{|}~` [notes/mod.rs]. |
+| `mid` | Note type id. |
+| `flds` | Field values joined with the **unit separator `\x1f`**. |
+| `sfld` | Sort field value with HTML stripped. Declared `integer` *deliberately* so numeric values sort numerically. |
+| `csum` | First-field checksum for duplicate detection: SHA-1 of the first field (HTML stripped, media filenames preserved), first 4 bytes read as a big-endian u32. |
+| `tags` | Space-separated, **padded with a leading and trailing space**: `" tag1 tag2 "` (empty string when none). |
+| `flags`, `data` | Unused (0 / ""). |
+
+### 3.3 `cards`
+
+| Column | Meaning |
+|---|---|
+| `id` | Creation time in ms. |
+| `nid`, `did`, `ord` | Note, *current* deck, template index (for cloze: cloze number − 1). |
+| `type` | **CardType**: 0 New, 1 Learn, 2 Review, 3 Relearn. |
+| `queue` | **CardQueue**: 0 New, 1 Learn (intraday), 2 Review, 3 DayLearn (interday learning), 4 PreviewRepeat, −1 Suspended, −2 SchedBuried (sibling), −3 UserBuried (manual). |
+| `due` | *Meaning depends on queue* — see table below. |
+| `ivl` | Current interval in days (review cards). |
+| `factor` | Ease in permille (2500 = 250%). Unused for scheduling under FSRS. |
+| `reps`, `lapses` | Review count; times forgotten after graduating. |
+| `left` | Remaining learning steps. Legacy encoding stored `today_count*1000 + remaining`; always read it as `left % 1000`. |
+| `odue`, `odid` | Original due and original (home) deck while in a filtered deck; 0 otherwise. |
+| `flags` | Low 3 bits = flag colour. |
+| `data` | JSON object: `pos` (original new-queue position), `s` (FSRS stability), `d` (FSRS difficulty 1–10), `dr` (desired retention override), `decay`, `lrt` (last review time, secs), `cd` (custom data string for custom scheduling). Keys omitted when unset. [storage/card/data.rs] |
+
+**RULE — what `due` means:**
+
+| queue | `due` holds |
+|---|---|
+| 0 New | Position in the new-card order (an integer counter `nextPos`). |
+| 1 Learn | Unix timestamp (seconds) when it's due again today. |
+| 2 Review | **Day number** = days since collection creation (`crt`), see §4. |
+| 3 DayLearn | Day number. |
+| 4 PreviewRepeat | Unix timestamp. |
+| −1/−2/−3 | Keeps the value that its `type` implies, so unsuspending/unburying restores it instantly. |
+
+### 3.4 `revlog`
+
+| Column | Meaning |
+|---|---|
+| `id` | Answer time in **ms** (unique, also the timestamp). |
+| `ease` | Button: 1 Again, 2 Hard, 3 Good, 4 Easy; **0 = manual reschedule**. |
+| `ivl` / `lastIvl` | New/previous interval. **Positive = days, negative = seconds** (learning). |
+| `factor` | Ease after answering (permille). Under FSRS: difficulty normalised to **100–1100** (so 0 can still mean "SM-2 learning"). |
+| `time` | Milliseconds taken to answer, capped by the preset's "maximum answer seconds" (default 60). |
+| `type` | 0 Learning, 1 Review, 2 Relearning, 3 Filtered/"early", 4 Manual, 5 Rescheduled. |
+
+### 3.5 Config keys (the `config` table)
+
+Values are JSON. Important keys and defaults [config/mod.rs, config/schema11.rs]:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rollover` | 4 | Hour (0–23) at which a new study day starts. |
+| `collapseTime` | 1200 | **Learn-ahead limit** in seconds (20 min). |
+| `curDeck` | 1 | Currently selected deck. |
+| `curModel` | — | Last used note type. |
+| `nextPos` | 1 | Next new-card position counter. |
+| `newSpread` | 0 | Legacy new/review mix. |
+| `creationOffset` / `localOffset` | — | UTC offsets (minutes **west** of UTC) used for day calculation. |
+| `schedVer` | 2 | Scheduler version (we only implement the current one). |
+| `sched2021` | true | Marks the v3 scheduler. |
+| `timeLim` | 0 | Session time limit in seconds (0 = off). |
+| `sortType`, `sortBackwards` | `noteFld`, false | Browser sort. |
+| `addToCur` | true | Add cards to current deck vs note type's last deck. |
+| `fsrs` | false | Global FSRS switch (bool key). |
+| `backups` | daily 12, weekly 10, monthly 9, min interval 30 min | Backup retention. |
+
+### 3.6 Deck options preset fields and defaults
+
+From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/mod.rs]:
+
+| Option | Default | Notes |
+|---|---|---|
+| `learn_steps` | `[1, 10]` minutes | Steps for new cards. |
+| `relearn_steps` | `[10]` minutes | Steps after a lapse. |
+| `new_per_day` | 20 | |
+| `reviews_per_day` | 200 | |
+| `initial_ease` | 2.5 | SM-2 starting ease. |
+| `easy_multiplier` | 1.3 | "Easy bonus". |
+| `hard_multiplier` | 1.2 | |
+| `lapse_multiplier` | 0.0 | "New interval" after lapse. |
+| `interval_multiplier` | 1.0 | "Interval modifier". |
+| `maximum_review_interval` | 36 500 days | |
+| `minimum_lapse_interval` | 1 day | |
+| `graduating_interval_good` | 1 day | |
+| `graduating_interval_easy` | 4 days | |
+| `new_card_insert_order` | Due | (Due \| Random) |
+| `new_card_gather_priority` | Deck | Deck, DeckThenRandomNotes, LowestPosition, HighestPosition, RandomNotes, RandomCards |
+| `new_card_sort_order` | Template | Template, NoSort, TemplateThenRandom, RandomNoteThenTemplate, RandomCard |
+| `review_order` | Day | Day, DayThenDeck, DeckThenDay, IntervalsAsc/Desc, EaseAsc/Desc, RetrievabilityAsc/Desc, RelativeOverdueness, Random, Added, ReverseAdded |
+| `new_mix` | MixWithReviews | (Mix \| AfterReviews \| BeforeReviews) |
+| `interday_learning_mix` | MixWithReviews | same enum |
+| `leech_action` | TagOnly | (Suspend \| TagOnly) |
+| `leech_threshold` | 8 | lapses |
+| `cap_answer_time_to_secs` | 60 | |
+| `show_timer`, `stop_timer_on_answer` | false, false | |
+| `seconds_to_show_question/answer` | 0, 0 | Auto-advance (0 = off). |
+| `question_action` / `answer_action` | ShowAnswer / BuryCard | Auto-advance actions. |
+| `disable_autoplay`, `wait_for_audio`, `skip_question_when_replaying_answer` | false, true, false | |
+| `bury_new`, `bury_reviews`, `bury_interday_learning` | false ×3 | Sibling burying. |
+| `desired_retention` | 0.9 | FSRS. |
+| `fsrs_params_6` (fallback `_5`, `_4`) | empty → defaults | FSRS weights. |
+| `historical_retention` | 0.9 | Used when converting SM-2 history. |
+| `ignore_revlogs_before_date` | "" | FSRS training cut-off. |
+| `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
+| `new_per_day_minimum` | 0 | |
+
+Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this deck only), `review_limit_today` / `new_limit_today` (today only), and `desired_retention` (per-deck FSRS target).
+
+### 3.7 Decks (schema 18 encoding)
+
+- `decks.name` stores the hierarchy with `\x1f` **instead of** `::` (`"Japanese\x1fVocab"`); convert at the boundary.
+- `common` blob: `study_collapsed`, `browser_collapsed`, `last_day_studied`, `new_studied`, `review_studied`, `learning_studied`, `milliseconds_studied` (today's counters).
+- `kind` blob: oneof `normal { config_id, extend_new, extend_review, description, markdown_description, review_limit?, new_limit?, review_limit_today, new_limit_today, desired_retention? }` or `filtered { reschedule, search_terms[{search, limit, order}], preview_again_secs, preview_hard_secs, preview_good_secs, … }`.
+- Deck id 1 is "Default" and always exists.
+
+---
+
+## 4. Identity, time and "days"
+
+**RULE — ids.** Note, card and revlog ids are millisecond timestamps. When adding many objects quickly, bump by +1 ms until unique. Deck, preset and note type ids are also ms timestamps.
+
+**RULE — study days.** Anki does not use calendar days. A study day starts at the **rollover hour** (default 04:00 local). The collection stores `crt` (creation time). [scheduler/timing.rs]:
+
+```
+rollover_today  = today's date at rollover_hour:00:00 (local offset)
+rollover_passed = rollover_today <= now
+next_day_at     = rollover_today + (rollover_passed ? 1 day : 0)
+days_elapsed    = (now.date - created.date) in days, minus 1 if !rollover_passed, min 0
+```
+
+- `days_elapsed` is "today" for every review-due comparison: a review card is due when `due <= days_elapsed`.
+- Intraday learning cards are due when `due (unix secs) <= now + learn_ahead_secs` (§9.5).
+- **Converting a learning delay to days:** if a learning step's delay reaches past `next_day_at`, it becomes an interday step: `days = ((secs − secs_until_rollover) / 86 400) + 1`, card goes to queue 3 (DayLearn) with `due = days_elapsed + days`. [states/interval_kind.rs]
+
+---
+
+## 5. The card state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> New
+    New --> Learning: any answer
+    Learning --> Learning: Again / Hard / Good (steps remain)
+    Learning --> Review: Good on last step / Easy (graduate)
+    Review --> Review: Hard / Good / Easy
+    Review --> Relearning: Again (lapse) & relearn steps exist
+    Review --> Review: Again with no relearn steps (interval shrinks)
+    Relearning --> Relearning: Again / Hard / Good (steps remain)
+    Relearning --> Review: Good on last step / Easy
+    New --> Suspended
+    Learning --> Suspended
+    Review --> Suspended
+    Suspended --> New: unsuspend (restores by type)
+    note right of Review: Buried = hidden until next day
+```
+
+**RULE.** The scheduler is a pure function: `next_states(current_state, context) → {again, hard, good, easy}`. Anki computes all four outcomes *before* the user answers (that's how the buttons show "<10m · 1d · 3d · 7d"), then applies the chosen one. Model it the same way: a `SchedulingStates` struct with five states (current + four outcomes), each one `New | Learning | Review | Relearning | Preview | Rescheduling`.
+
+States carry:
+- `LearnState { remaining_steps, scheduled_secs, elapsed_secs, memory_state? }`
+- `ReviewState { scheduled_days, elapsed_days, ease_factor, lapses, leeched, memory_state? }`
+- `RelearnState { learning: LearnState, review: ReviewState }`
+
+---
+
+## 6. The SM-2 family scheduler as Anki implements it
+
+**NOTE.** Anki's default (non-FSRS) algorithm descends from SuperMemo-2 but differs substantially. Implement *Anki's* version.
+
+### 6.1 Constants [states/review.rs]
+
+```
+INITIAL_EASE = 2.5   MIN_EASE = 1.3
+AGAIN Δease = −0.20  HARD Δease = −0.15  EASY Δease = +0.15  GOOD Δease = 0
+```
+
+### 6.2 Learning steps [states/steps.rs, states/learning.rs]
+
+Steps are minutes, e.g. `[1, 10]`. `remaining` counts steps left; `index = len − (remaining % 1000)`, clamped to `[0, len−1]`.
+
+| Button | Result while learning |
+|---|---|
+| **Again** | Back to the first step (`remaining = len`, delay = step[0]). If there are no steps → graduate with `graduating_interval_good`. |
+| **Hard** | Repeat current step. *Special case on the first step:* delay = average of step[0] and step[1]; if only one step, `min(step[0]×1.5, step[0] + 1 day)`. Delays over a day are rounded to whole days. |
+| **Good** | Advance to step[index+1]; if none left → **graduate** to Review with interval `graduating_interval_good` (fuzzed). |
+| **Easy** | Graduate immediately with `graduating_interval_easy` (fuzzed). Under FSRS, Easy is forced ≥ fuzzed Good + 1. |
+
+On graduation the ease is set to `initial_ease`. **Relearning** uses the same step logic with `relearn_steps`, but graduation differs [states/relearning.rs]: **Good** on the last step returns to Review with the interval stored at the lapse (§6.4) — under FSRS, the fuzzed FSRS Good interval instead; **Easy** returns to Review with *stored interval + 1 day* (SM-2) or, under FSRS, the FSRS Easy interval forced ≥ fuzzed Good + 1. Ease is not reset on relearning graduation.
+
+**Learning-step fuzz** (intraday only): the actual due time is `now + secs + random[0, min(25% of secs, 300 s))`, using a seeded RNG [answering/learning.rs].
+
+### 6.3 Review answers (not early) [states/review.rs]
+
+Let `ivl = max(scheduled_days, 1)`, `late = max(elapsed_days − scheduled_days, 0)`, `ease = card ease`, `IM = interval_multiplier`.
+
+```
+hard  = ivl × hard_multiplier                    min: scheduled_days+1 if hard_multiplier > 1, else 0
+good  = (ivl + late/2) × ease                    min: hard+1 (or scheduled_days+1 if hard_multiplier ≤ 1)
+easy  = (ivl + late) × ease × easy_multiplier    min: good+1
+each  → × IM → fuzz (§7) → clamp to [max(min,1), maximum_review_interval]
+ease  : hard −0.15 (floor 1.3), good unchanged, easy +0.15
+```
+
+Each interval is computed from the *already-constrained* previous one, which is why hard < good < easy always holds.
+
+### 6.4 Lapses (Again on a review card)
+
+```
+lapses += 1
+leeched = leech_threshold_met(lapses, threshold)
+new_ivl = fuzz( max(ivl,1) × lapse_multiplier ), clamped to [minimum_lapse_interval, max]
+ease    = max(ease − 0.20, 1.3)
+if relearn_steps non-empty → Relearning (step[0]), review part remembers new_ivl
+else                       → stays Review with new_ivl
+```
+
+**Leech rule:** `lapses >= threshold && (lapses − threshold) % ceil(threshold/2) == 0` — i.e. at 8, 12, 16… for threshold 8. Threshold 0 disables. Action: tag `leech` and optionally suspend.
+
+### 6.5 Early reviews (filtered decks with rescheduling)
+
+When `elapsed < scheduled` [states/review.rs `passing_early_review_intervals`]:
+
+```
+hard = max(elapsed × hard_mult, scheduled × hard_mult/2)
+good = max(elapsed × ease, scheduled)
+easy = max(elapsed × ease, scheduled) × (easy_mult − (easy_mult−1)/2)
+(no fuzz; revlog type = 3 Filtered)
+```
+
+### 6.6 Persisting a chosen state [answering/*.rs]
+
+| New state | Card fields written |
+|---|---|
+| Learning | `type=1 (or 3 if relearning)`, `left=remaining`, `queue=1 & due=unix secs` (intraday) **or** `queue=3 & due=day` (interday). Remember `original_position` when leaving New. |
+| Review | `type=2, queue=2, ivl=days, due=days_elapsed+days, factor=round(ease×1000), lapses, left=0`. |
+| Always | `reps += 1`, `mtime`, `usn = −1`, FSRS memory state into `data`, append a revlog row; record the deck's "studied today" counters. |
+
+---
+
+## 7. Fuzz
+
+**RULE** [states/fuzz.rs]. Review intervals are randomised so cards added together spread out:
+
+```
+fuzz_delta(ivl) = 0                                    if ivl < 2.5
+                = 1 + 0.15×overlap(ivl, 2.5..7)
+                    + 0.10×overlap(ivl, 7..20)
+                    + 0.05×overlap(ivl, 20..∞)          otherwise
+lower = round(ivl − delta), upper = round(ivl + delta), both clamped to [min, max]
+if lower == upper && 2 < upper < max: upper = lower + 1
+result = floor(lower + fuzz_factor × (1 + upper − lower))
+```
+
+`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (optional, Anki ≥ 24.11) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
+
+Worked check values from Anki's tests: ivl 2.5 → range 2–4; ivl 7 → 5–9; ivl 17 → 14–20.
+
+---
+
+## 8. FSRS — the modern scheduler
+
+**NOTE.** FSRS (Free Spaced Repetition Scheduler) has been built into Anki since 23.10 and is the recommended scheduler. Anki 26.09.4 locks the `fsrs` crate at **v6.6.2** implementing **FSRS-6 (21 parameters)**; the crate's main branch has since moved to FSRS-7 (v7.0, 34 parameters). **Pin FSRS-6 for parity with Anki** and treat FSRS-7 as a later upgrade.
+
+### 8.1 The model: D, S, R
+
+Each card has a memory state:
+- **Stability S** (days): the interval at which recall probability falls to 90%.
+- **Difficulty D** ∈ [1, 10].
+- **Retrievability R** ∈ [0,1]: probability of recall *now*, derived from S and elapsed time t.
+
+### 8.2 Equations (FSRS-6) [fsrs-rs src/model_v6.rs]
+
+Parameters `w[0..20]`; `decay = −w[20]`; `factor = 0.9^(1/decay) − 1`; G = rating 1..4.
+
+```
+Forgetting curve   R(t,S) = (1 + factor · t/S)^decay
+Next interval      I(S, DR) = S/factor · (DR^(1/decay) − 1)     (clamped 0..36500)
+
+Initial stability  S0(G) = w[G−1]
+Initial difficulty D0(G) = w4 − e^(w5·(G−1)) + 1
+Next difficulty    ΔD = −w6·(G−3);  D' = D + ΔD·(10−D)/9
+                   D'' = w7·D0(4) + (1−w7)·D'        (mean reversion), clamp [1,10]
+
+Recall (G≥2)       S' = S·(e^w8 · (11−D) · S^(−w9) · (e^(w10·(1−R)) − 1) · hard · easy + 1)
+                   hard = w15 if G=2 else 1;  easy = w16 if G=4 else 1
+Forget (G=1)       S'f = w11 · D^(−w12) · ((S+1)^w13 − 1) · e^(w14·(1−R))
+                   S' = min(S'f, S / e^(w17·w18))
+Same-day review    S' = S · e^(w17·(G−3+w18)) · S^(−w19)   (never < S when G≥2)
+Clamps             S ∈ [0.0001, 36500], D ∈ [1, 10]; t rounded to whole days
+```
+
+FSRS-6 default parameters:
+
+```
+0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796,
+1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542
+```
+
+### 8.3 How Anki wires FSRS in
+
+- FSRS **replaces interval and ease arithmetic** but *keeps* the learning/relearning step machinery: while steps remain, steps decide the delay; FSRS updates the memory state on every answer.
+- After a lapse, FSRS supplies the new review interval (`again.interval`); fuzz is applied when the card leaves relearning.
+- Passing review intervals: `hard ≥ 1`, `good ≥ hard+1`, `easy ≥ good+1`, each fuzzed and clamped to the max interval; the interval modifier is **not** applied under FSRS.
+- If a card has no steps and FSRS's interval is < 0.5 days, Anki can keep it as a same-day learning card ("short-term" behaviour), subject to settings.
+- Memory state persists in `cards.data` (`s`, `d`) together with `lrt` (last review time), `dr` and `decay`.
+- `revlog.factor` stores difficulty as `((D−1)/9 + 0.1) × 1000` (range 100–1100).
+- **Desired retention** (default 0.9) is per preset, overridable per deck.
+- **Optimizer**: trains `w` from the revlog (per preset, optionally restricted by a search and `ignore_revlogs_before_date`). It excludes manual/rescheduled entries and cram reviews; a card reset discards earlier history. With too little data, defaults are used.
+- **SM-2 → FSRS migration**: cards without a memory state get one derived from their current interval and ease (`memory_state_from_sm2`, using `historical_retention`), or by replaying their revlog.
+- **Rescheduling** on parameter/retention change is optional; it writes revlog type 5 entries.
+- **Simulator / optimal retention**: the crate can simulate future workload to suggest a desired retention.
+
+### 8.4 Extra ordering keys
+
+FSRS makes `retrievability_ascending/descending` and `relative_overdueness` meaningful review orders, and adds search properties `prop:s`, `prop:d`, `prop:r` (§16).
+
+---
+
+## 9. Building the daily study queue (the "v3" scheduler)
+
+[scheduler/queue/builder/*.rs]
+
+### 9.1 Gathering order
+
+When a deck is selected for study:
+
+1. **Intraday learning** cards (queue 1, due before `next_day_at`) from the selected deck and its children — *always* shown, no limit applies.
+2. **Interday learning** cards (queue 3, `due <= today`) — count against the **review** limit.
+3. **Reviews** (queue 2, `due <= today`) in the preset's `review_order` — count against the review limit.
+4. **New** cards per `new_card_gather_priority` — count against the new limit **and** against whatever review limit remains (unless the global option "new cards ignore review limit" is on).
+
+### 9.2 Limits are a tree
+
+**RULE.** Each deck has new/review limits from its preset, possibly overridden for this deck or for today, minus what was already studied today (counters in `decks.common`). When studying deck X, a card can be taken only if **its own deck and every ancestor up to X** still have room; taking it decrements all of them. Limits of X's *parents* are ignored unless "apply all parent limits" is enabled. The limit counters reset when `last_day_studied != today`.
+
+### 9.3 Sorting
+
+- New cards: gathered by priority (deck order → position, or random by note/card with a day-based salt), then sorted by `new_card_sort_order` (by template index, random, etc.).
+- Reviews: the SQL already orders them by `review_order`.
+- Intraday learning: sorted by `(reps == 0, due)` — cards attempted before come first, then by due time.
+
+### 9.4 Mixing
+
+`main_queue = merge_new( merge_day_learning(reviews, interday_learning, interday_learning_mix), new, new_mix )`.
+
+`MixWithReviews` uses an **intersperser** that spreads the shorter list evenly through the longer one: with lengths a, b and `ratio = (a+1)/(b+1)`, take from b when `(idx_b+1)·ratio < idx_a+1`, else from a. `BeforeReviews`/`AfterReviews` simply chain.
+
+### 9.5 Presentation order & learn-ahead
+
+```
+next card = first of:
+  1. intraday learning cards with due <= now                      ("now")
+  2. the main queue (interday learning / reviews / new, mixed)
+  3. intraday learning cards with due <= now + learn_ahead (20 min)  ("ahead")
+```
+
+When nothing is left but learning cards due later than the learn-ahead cutoff, the session shows "congrats" with a countdown. After answering, a learning card is **re-inserted** by due time; if it would be shown again immediately and the main queue is empty, Anki nudges it behind the next learning card to avoid instant repeats.
+
+### 9.6 Counts
+
+The three numbers shown on the deck list and study screen are **New (blue)**, **Learning (red)** and **To review (green)**. Learning counts *cards* (intraday cards due within the learn-ahead cutoff + interday ones). Counts update incrementally after each answer; the queue is rebuilt lazily when the day rolls over, when settings change, or after a sync/undo.
+
+---
+
+## 10. Burying, suspending, flags, marks, leeches
+
+- **Suspend** (`queue = −1`): hidden until manually unsuspended. Unsuspending restores `queue` from `type` (new→0, learn→1 or 3 depending on whether `due` looks like a timestamp, review→2).
+- **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`).
+- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so.
+- **Flags**: low 3 bits of `cards.flags`, settable in the reviewer (Ctrl/⌘+1..7) and the browser; searchable (`flag:1`).
+- **Mark**: toggles the `marked` tag on the *note*.
+- **Leeches**: §6.4.
+
+---
+
+## 11. Note types, fields and templates
+
+### 11.1 Field config
+`name, ord, sticky` (keep value after adding), `rtl, font_name, font_size, description` (placeholder), `plain_text` (no rich editor), `collapsed, exclude_from_search, prevent_deletion`, optional `tag` (used by image occlusion).
+
+### 11.2 Template config
+`name, ord, q_format, a_format, q_format_browser, a_format_browser` (optional shorter browser rendering), `target_deck_id` (deck override: cards from this template go to that deck), `browser_font_name/size`.
+
+### 11.3 Note type config
+`kind (normal|cloze), sort_field_idx, css, latex_pre, latex_post, latex_svg, reqs` (legacy card requirements), `original_stock_kind, original_id`.
+
+### 11.4 Stock note types to ship
+Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.
+
+### 11.5 Card generation **RULE** [notetype/cardgen.rs]
+- **Normal note types:** a card exists for template *i* iff rendering its **front** template with the note's non-empty fields produces a non-empty question. `{{FrontSide}}` counts as empty on the front. Conditionals like `{{#Tags}}` are honoured. Generation is **additive**: editing a note can create new cards; it never deletes cards automatically (that is "Empty Cards", a separate cleanup tool).
+- **Cloze note types:** one card per distinct cloze number found in any field referenced by a `{{cloze:Field}}` in the front template; `ord = n − 1`.
+- New cards go to: template's deck override → else current deck (if `addToCur`) or the deck chosen in the Add screen; filtered decks are never targets (fall back to Default). `due` = next position from `nextPos` (or a random position if the preset's insert order is Random).
+
+---
+
+## 12. The template language
+
+**RULE** [template.rs, template_filters.rs]. A Mustache-like language rendered by the core:
+
+| Syntax | Meaning |
+|---|---|
+| `{{Field}}` | Field HTML. |
+| `{{#Field}}…{{/Field}}` | Render if field non-empty. |
+| `{{^Field}}…{{/Field}}` | Render if field empty. |
+| `{{filter:Field}}` | Apply filter(s); filters apply **right-to-left** (the one nearest the field first): `{{text:cloze:Text}}` = cloze, then strip HTML. |
+| `{{FrontSide}}` | Answer side only: the rendered question (with audio stripped to avoid replay). |
+| Special fields | `{{Tags}}`, `{{Type}}` (note type name), `{{Deck}}`, `{{Subdeck}}`, `{{Card}}` (template name), `{{CardFlag}}`, `{{CardID}}`. A real field with the same name wins. |
+| `<!-- … -->` | Comments are preserved as-is. |
+| `{{=<% %>=}}` | Legacy alternate delimiters. |
+
+Built-in filters: `text` (strip HTML), `hint` (click-to-reveal link), `type` (type-in-answer box: `{{type:Field}}`, `{{type:cloze:Text}}`, modifiers `nc` = ignore combining characters, `ci` = case-insensitive), `cloze`, `cloze-only`, `furigana`, `kana`, `kanji` (Japanese ruby: `漢字[かんじ]`), `tts` (`{{tts en_US voices=… speed=…:Field}}`). Unknown filters render the text unchanged (Anki forwards them to add-ons).
+
+Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
+
+---
+
+## 13. Cloze deletions
+
+**RULE** [cloze.rs]
+- Syntax: `{{c1::answer}}`, `{{c1::answer::hint}}`, multiple ordinals `{{c1,2::x}}`, **nesting** allowed: `{{c1::outer {{c2::inner}} text}}`.
+- Card *n* front: active cloze n → `<span class="cloze" data-cloze="<escaped answer>" data-ordinal="n">[...]</span>` (or `[hint]`); other clozes show their text inside `<span class="cloze-inactive" data-ordinal="m">`.
+- Back: active cloze shows the answer in `<span class="cloze" data-ordinal="n">`.
+- `cloze-only` renders only the active cloze answers (used by type-in).
+- MathJax inside clozes is handled specially so `\(…\)` survives.
+- Image occlusion reuses cloze syntax: `{{c1::image-occlusion:rect:left=.2:top=.3:width=.2:height=.1:oi=1}}` (shapes: rect, ellipse, polygon, text).
+
+---
+
+## 14. Card rendering environment
+
+**NOTE.** Anki renders the card as HTML inside a web view with:
+- `<div id="qa" class="card card1 [nightMode night_mode] [mac|win|linux] …">`; the note type CSS applies to `.card`.
+- `[sound:file.mp3]` tags are pulled out of the HTML into an **audio playlist**, replaced by replay buttons; autoplay unless disabled.
+- MathJax (`\(…\)`, `\[…\]`) and LaTeX (`[latex]…[/latex]` → pre-rendered images in media) are supported.
+- **Cards can contain JavaScript**, and Anki runs it. Shared decks rely on this. The clone must run card scripts **inside a sandboxed iframe** with a strict CSP and no access to the app's IPC (§ security in `ARCHITECTURE.md`).
+- Type-in answer: on reveal, the typed text is compared with the expected answer and shown as a coloured diff (`typeGood`, `typeBad`, `typeMissed` classes).
+
+---
+
+## 15. Media
+
+- Files live in a flat folder `collection.media/` next to the collection; **filenames are unique keys**, referenced from field HTML (`<img src="x.jpg">`, `[sound:x.mp3]`, CSS `url()`, `<object>`/`<source>`).
+- Names are NFC-normalised, stripped of path separators/illegal characters and length-limited; on conflict with different content, `-<40-hex SHA-1 of the data>` is appended to the file stem.
+- Files whose names start with `_` are "deck assets" (fonts, scripts) referenced only from templates/CSS; *Check Media* never reports them as unused.
+- **Check Media**: scans all fields (and templates for `_` files) to report missing and unused files, and normalises bad names.
+- Anki tracks media changes in a separate small database for media sync.
+
+---
+
+## 16. Search language
+
+**RULE** [search/parser.rs → sqlwriter.rs]. Searches compile to SQL. Implicit AND between terms; `or`, `-` (negate), parentheses, quotes `"a b"`, wildcards `*` (any) and `_` (one char), escapes `\`.
+
+| Term | Matches |
+|---|---|
+| `dog` | any field contains "dog" (case-insensitive, HTML ignored) |
+| `field:value`, `front:*dog*`, `field:` (empty) | field-specific (wildcards; a key that isn't a known keyword is treated as a field name) |
+| `deck:Name` (`deck:Name::*`, `deck:filtered`) | deck incl. children |
+| `note:Type`, `card:1` / `card:Reverse` | note type; template by ord or name |
+| `tag:x`, `tag:x::*`, `tag:none` | tags (hierarchical) |
+| `is:new / learn / review / due / suspended / buried / buried-manually / buried-sibling` | state |
+| `flag:0..7` | flag |
+| `prop:ivl>=10`, `prop:due=1`, `prop:reps`, `prop:lapses`, `prop:ease`, `prop:pos`, `prop:s`, `prop:d`, `prop:r` | numeric properties |
+| `added:7`, `edited:n`, `rated:n[:ease]`, `introduced:n`, `resched:n` | relative day ranges |
+| `nid:`, `cid:`, `did:`, `mid:` | id lists |
+| `re:` | regex; `nc:` ignore combining characters; `w:` word boundary; `sc:` strip clozes |
+| `dupe:ntid,text` | duplicates |
+| `preset:Name` | decks using a preset |
+| `has-cd:key` | custom data present |
+
+The Browser's search bar, filtered decks, and FSRS's preset search all use this one engine.
+
+---
+
+## 17. The Browser
+
+Two modes: **cards** (one row per card) or **notes** (one row per note). Configurable columns: sort field, question, answer, deck, due, interval, ease/difficulty, stability, retrievability, reps, lapses, created, modified (card/note), note type, template, tags, position. Sorting is pushed into SQL (Anki keeps per-column ORDER BY snippets). Bulk operations on the selection: change deck, change note type (field/template mapping), set due date (`0`, `1-7`, `5!` to also set interval), forget/reset, reposition new cards, suspend/bury, flag, add/remove/clear tags, find & replace (optionally regex, per field), find duplicates, export selection, delete notes, toggle mark, card info. A side panel shows the editor for the current note and a preview.
+
+---
+
+## 18. Filtered decks and Custom Study
+
+- A filtered deck has 1–2 search terms, each with a limit and an order (oldest reviewed, random, intervals asc/desc, lapses, added, due, reverse added, retrievability asc/desc, relative overdueness).
+- **Building** moves matching cards in: `odid = home deck`, `odue = original due`, `did = filtered deck`. Excluded: suspended, buried, cards already in another filtered deck.
+- **Reschedule = on**: answers count normally (early reviews use §6.5).
+- **Reschedule = off** ("preview"): answers do not change scheduling; Again/Hard/Good use preview delays in seconds (`preview_again_secs` / `preview_hard_secs` / `preview_good_secs`, 0 = return card to home deck immediately); cards use queue 4.
+- **Emptying** restores `did = odid`, `due = odue`, clears `odid/odue`.
+- **Custom Study** is a wizard producing filtered decks or temporary limit bumps: increase today's new/review limit, review forgotten cards (last n days), review ahead, preview new cards, study by state or tag.
+
+---
+
+## 19. Image Occlusion
+
+A stock note type plus an editor: the user draws shapes (rect/ellipse/polygon/text) over an image; each shape group becomes a cloze ordinal encoded as `image-occlusion:` cloze text (§13). Coordinates are **normalised 0–1** relative to the image. Modes: "hide all, guess one" vs "hide one, guess one" — the `oi=1` property ("occlude inactive") keeps the *other* shapes masked too; without it only the active shape is hidden. Rendering draws the masks on a canvas over the image in the card.
+
+---
+
+## 20. Import and export formats
+
+### 20.1 `.apkg` (deck package) and `.colpkg` (whole collection) [import_export/package/*]
+
+Both are **ZIP** files:
+
+| Package version | Detection | Collection file | Media map | Compression |
+|---|---|---|---|---|
+| Legacy 1 | `meta` absent (or version 1), has `collection.anki2` | `collection.anki2` (schema 11) | `media` = JSON `{"0":"a.jpg","1":"b.mp3"}` | zip deflate |
+| Legacy 2 | `meta` absent (or version 2), has `collection.anki21` | `collection.anki21` (schema 11) | JSON as above | zip deflate for the collection; media files stored |
+| Latest | `meta` = protobuf `PackageMetadata{version=3}` | `collection.anki21b` (**schema 18**) | `media` = protobuf `MediaEntries{entries[{name,size,sha1}]}` | **zstd** for the collection, the media map *and* each media file; zip entries "stored" |
+
+- Detection order: read `meta` if present (version 0/unknown → "too new" error); otherwise `collection.anki21` → Legacy 2, else Legacy 1.
+- Media files are stored in the zip under numeric names `0`, `1`, `2`… matching the media map order.
+- Modern Anki always writes `meta` (also for its "legacy" export, with version 2) and a *dummy* `collection.anki2` containing one note telling old clients to update — so never assume `collection.anki2` is the real data when another collection file is present.
+- Schema 11 collections keep note types/decks/presets as JSON in `col.models`, `col.decks`, `col.dconf`. Key JSON names: notetype `{id, name, type (0/1), mod, usn, sortf, did, tmpls[{name, ord, qfmt, afmt, bqfmt, bafmt, did, bfont, bsize, id}], flds[{name, ord, sticky, rtl, font, size, description, plainText, collapsed, excludeFromSearch, id, tag, preventDeletion}], css, latexPre, latexPost, latexsvg, req, originalStockKind, originalId}`; preset `{id, name, mod, usn, new{delays, ints[good,easy,_], initialFactor, order, perDay, bury}, rev{perDay, ease4, ivlFct, maxIvl, hardFactor, bury}, lapse{delays, mult, minInt, leechFails, leechAction}, …}`.
+
+**Import semantics (apkg).** Notes are matched by **GUID**. Options: update existing notes *if newer* / always / never; same for note types; "merge note types" when the same original note type was modified. A note type is considered the same if id (or `original_id`) and schema match; otherwise it is copied under a new id. Decks map by name. With "include scheduling", card state and revlog come along; otherwise cards import as new. Media is deduplicated by name+checksum (renamed on conflict, with field references rewritten).
+
+**Export options.** Scope (whole collection / deck / selected notes), with or without scheduling, deck presets, media, and **legacy format** (for compatibility with old clients).
+
+### 20.2 Text (CSV/TSV)
+Header lines like `#separator:Tab`, `#html:true`, `#notetype column:1`, `#deck column:2`, `#tags column:5`, `#guid column:…`; duplicate resolution: update / keep both / skip; field mapping UI.
+
+---
+
+## 21. Undo, integrity checks and backups
+
+- **Undo** is operation-based: every user-level op (answer card, edit note, delete, bulk change) records reversible row changes; Undo/Redo apply them and emit "what changed" so the UI refreshes only affected views. Answering a card is undoable even mid-session; the queue state is restored too.
+- **Check Database**: fixes invalid properties (e.g. bad due values, missing decks/note types, duplicate ordinals, cards with no note), rebuilds the tag list, reports what changed.
+- **Empty Cards**: lists cards whose template now renders an empty question and lets the user delete them.
+- **Backups**: periodic while open (every ≥30 min) plus on close; thinned to 12 daily, 10 weekly, 9 monthly by default. A backup is a `.colpkg`.
+
+---
+
+## 22. Statistics
+
+Anki's stats page (per deck or collection, period 1 month / 1 year / all):
+
+Today (studied count, time, again count, correct %, learn/review/relearn/filtered split) · Future Due (forecast histogram, with backlog) · Calendar heatmap · Reviews (count & time per day, stacked by type) · Card Counts (new/learning/relearning/young/mature/suspended/buried) · Review Intervals histogram · Ease (SM-2) **or** Card Difficulty / Stability / Retrievability (FSRS) · Hourly Breakdown · Answer Buttons · Added · **True Retention** table (pass rate of young/mature reviews by period). Young = interval < 21 days, mature ≥ 21.
+
+All stats are computed from `revlog` + `cards`. Card Info shows one card's full history and FSRS state.
+
+---
+
+## 23. Anki's sync (context only)
+
+Anki sync is client-server with **USN-based incremental sync**: each sync, the server's USN increments; locally changed rows carry `usn = −1` and are stamped with the new server USN when sent. A **schema change** (`col.scm` modified — e.g. editing a note type's fields) forces a **one-way full sync** (upload or download). Media syncs separately. Third-party access to AnkiWeb is prohibited by its terms, so **the clone ships its own sync server** (see `SYNC_PROTOCOL.md`), reusing the same *concepts* (usn, mtime, graves, schema-change → full sync).
+
+---
+
+## 24. Legal constraints for a clone
+
+- **Code:** Anki is AGPL-3.0-or-later (with some BSD-3 portions). Copying or porting its code makes the clone AGPL. The kit defaults the project to **AGPL-3.0-or-later**, which also allows consulting Anki's `.proto` definitions for import/export interop. If a different license is wanted, Claude Code must implement purely from this spec and never copy Anki code.
+- **Name:** "Anki" is a registered trademark of Ankitects Pty Ltd. The clone must **not** use "Anki" in its name, icon or marketing beyond factual compatibility statements ("imports .apkg files").
+- **Services:** do not call AnkiWeb or scrape shared decks/add-ons; users import files they downloaded themselves.
+- **Fonts & icons:** Apple's SF Pro and SF Symbols are licensed only for apps on Apple platforms — **don't bundle them**. Use system font stacks (which resolve to SF on macOS) plus an open font (Inter) elsewhere, and an open icon set.
+- **FSRS crate:** BSD-3-Clause — fine for any license.
+
+---
+
+## 25. The 30 things a clone most often gets wrong
+
+1. Treating notes and cards as one thing.
+2. Calendar days instead of rollover-based study days.
+3. Storing review `due` as a timestamp instead of a day number.
+4. Forgetting that `left % 1000` is the remaining-step count.
+5. Missing the Hard-on-first-step special case.
+6. Computing Hard/Good/Easy independently (they must chain with min constraints).
+7. Applying the interval modifier under FSRS.
+8. Unseeded (non-deterministic) fuzz — previews then disagree with results.
+9. Fuzzing intervals < 2.5 days.
+10. Not converting long learning steps into interday (queue 3) cards.
+11. Limits applied per deck instead of per deck *tree*.
+12. New cards not respecting the remaining review limit.
+13. Showing learning cards ahead of time without the learn-ahead rule.
+14. Instant repeat of a just-failed learning card when it's the only card left.
+15. Not unburying at rollover.
+16. Unsuspend restoring the wrong queue.
+17. Deleting cards when a template stops matching (should be additive).
+18. `{{FrontSide}}` treated as non-empty during card generation.
+19. Filters applied left-to-right.
+20. Nested clozes and `c1,2` not supported.
+21. Running card JavaScript with access to the app.
+22. Media filename collisions silently overwriting files.
+23. Tag storage without the padding spaces (breaks `tags like '% x %'` queries).
+24. Case-sensitive deck/tag/note-type names.
+25. Deck names stored with `::` in schema 18 (must be `\x1f`).
+26. Not reading zstd-compressed Latest `.apkg` files.
+27. Importing by note id instead of GUID.
+28. Revlog `ivl` sign convention (negative = seconds).
+29. Recording answer time uncapped.
+30. Undo that restores the card but not the queue / counts.

@@ -1,0 +1,199 @@
+# Project Hercules — Orchestration (1 Master Agent + 10 Sub-Agents)
+
+> How the project is built by a team of agents in Claude Code. The **master** runs in the main session (`claude --agent master`). The **10 sub-agents** are defined in `.claude/agents/`, run **concurrently in the background**, each in its **own git worktree** (`isolation: worktree`), and report back to the master. The master logs every event, runs the safety gates, reviews like a senior engineer, merges, and keeps the whole project healthy.
+>
+> Companion files: `SUBAGENT_PROTOCOL.md` (rules every sub-agent follows), `ASSIGNMENTS.md` (who owns which step and what each step needs), `BOARD.md`, `LOG.md`, `RISKS.md`, `reports/`, `checkpoints/`, `notes/`.
+
+---
+
+## 1. Roles
+
+### Master agent (main session) — the senior engineer
+1. **Planner & dispatcher.** Keeps a ready queue from `ASSIGNMENTS.md` and dispatches steps to idle sub-agents, up to 10 at once (one step per agent at a time).
+2. **Logger.** Records every dispatch, report, gate run, review verdict, merge, retry, decision and escalation in `LOG.md`, and keeps `BOARD.md`, `docs/PROGRESS.md` and `metrics.json` current.
+3. **Safety officer.** Owns the gate suite (`tools/gates`, §6). No branch reaches `main` without passing the merge gates, and `main` must always be green.
+4. **Senior reviewer.** Reads every diff against the step, the RULE sections and the architecture (§7). Approves, requests changes, or rejects.
+5. **Integrator.** Merges approved branches into `main` one at a time, regenerates IPC bindings, resolves trivial conflicts and re-runs gates after each merge.
+6. **Health monitor.** Runs checkpoints (§9), watches trends, manages `RISKS.md`, and reports to the human.
+
+The master **writes code only** in Wave 0 (P00.01–P00.08, P01.01) and for **integration fixes** of at most ~30 lines (merge conflicts, regenerated files, wiring). Anything bigger goes back to the owning agent.
+
+### Sub-agents — domain owners
+| Agent | Domain | Owns (paths) | Steps | Colour |
+|---|---|---|---|---|
+| `core-storage` | Database, models, config, decks, presets, tags, revlog, undo, media files, check DB, CLI | `crates/core/src/{storage,collection,config,decks,deckconfig,tags,revlog,cards,undo,media,dbcheck}/`, `crates/cli/`, `commands/{collection,decks,config,media,maintenance}.rs` | 13 | blue |
+| `templates` | HTML utils, templates, cloze, card generation, note types, note ops, rendering, image occlusion core, LaTeX | `crates/core/src/{text,template,cloze,cardgen,notetype,notes,image_occlusion,latex}/`, `commands/{notes,notetypes,render}.rs` | 11 | purple |
+| `scheduler` | Timing, states, SM-2, fuzz, answering, manual ops, FSRS, filtered decks, custom scheduling | `crates/core/src/scheduler/` (except `queue/`), `commands/scheduler.rs` | 15 | red |
+| `queues-search` | Limits, queue building, session, deck counts, search, browser backend, stats, performance | `crates/core/src/{scheduler/queue,search,browser,stats}/`, `crates/core/benches/`, `commands/{study,search,browser,stats}.rs` | 11 | orange |
+| `interop-parity` | Parity harness, `.apkg`/`.colpkg`/CSV, backups, parity sweeps | `crates/core/src/{import_export,backup}/`, `crates/core/proto/`, `crates/testkit/`, `tools/parity/`, `commands/{import,export}.rs` | 9 | cyan |
+| `platform` | Tauri shell, IPC framework, jobs, protocols, menus, windows, plugins runtime, security review, packaging, signing, updater, release CI | `app/src-tauri/` (except `commands/<feature>.rs` bodies), `.github/workflows/release*.yml`, `packaging/` | 15 | green |
+| `design-system` | Tokens, motion, components, charts, gallery, app frame, palette, themes, a11y audit, polish, website | `app/src/design/`, `app/src/app-frame/`, `app/src/features/dev-gallery/`, `website/` | 12 | pink |
+| `ui-study` | Home, deck overview, card frame, reviewer, stats screen, onboarding, card info, filtered/custom study UI, TTS, mobile | `app/src/features/{home,deck,study,stats,onboarding,card-info,filtered}/`, `app/src/card-frame/`, `app/src/ipc/mock/scenarios/{home,deck,study,stats}.ts` | 12 | yellow |
+| `ui-authoring` | Editor, Add, Browser, deck options, FSRS options, note types, settings, import/export UI, IO editor, recording, maintenance UI, profiles, i18n | `app/src/features/{editor,add,browser,options,notetypes,settings,import,maintenance,profiles}/`, `app/src/i18n/`, matching mock scenarios | 17 | purple |
+| `sync` | Media change tracking, sync types, server, client engine, sync UI, deployment, reliability | `crates/{sync-types,sync-server}/`, `crates/core/src/{sync_client,media_sync}/`, `app/src/features/sync/`, `deploy/` | 10 | cyan |
+
+Master-owned (no sub-agent edits): root `Cargo.toml`, root and app `package.json`/lockfiles, `justfile`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/orchestration/*` (except files a sub-agent is told to write, §5), `docs/PROGRESS.md`, `docs/OPEN_QUESTIONS.md`, `docs/contracts/*`, `docs/adr/*`, `tools/gates/`, generated `app/src/ipc/bindings.ts`, `crates/core/src/lib.rs` (module list), and the shared contract types (`crates/core/src/{ops,error,ids,time,brand}.rs`).
+
+---
+
+## 2. Lifecycle of a step
+
+```
+ READY ──dispatch──▶ IN_PROGRESS ──report──▶ IN_REVIEW ──gates+review──▶ APPROVED ──merge──▶ MERGED
+   ▲                     │                         │                         │
+   │                     └──partial/blocked──▶ BLOCKED                       └─conflict─▶ back to owner
+   └────────── CHANGES_REQUESTED (resume same agent, max 2 rounds) ◀─────────┘
+```
+
+1. **Ready:** all `Needs` are MERGED on `main`, and the owner is idle.
+2. **Dispatch** (master): spawn the owning sub-agent with the dispatch template (§3). Log `DISPATCH`.
+3. **Work** (sub-agent, in its worktree branched from current `main`): follows `SUBAGENT_PROTOCOL.md`, commits on `agent/<agent>/<step>`, writes `docs/orchestration/reports/<step>.md`, returns a report.
+4. **Review** (master): read the report, `git diff main...agent/<agent>/<step>`, run `tools/gates/run.sh --level merge` in a temporary integration worktree, apply the review checklist (§7). Log `REPORT`, `GATE`, `REVIEW`.
+5. **Merge** (master): `git merge --no-ff` into `main` (rebasing first if `main` moved), regenerate bindings, re-run quick gates on `main`, update `PROGRESS.md`, `BOARD.md`, `metrics.json`. Log `MERGE`.
+6. **Unblock:** recompute the ready queue and dispatch immediately.
+
+---
+
+## 3. Dispatch template (what the master sends a sub-agent)
+
+```
+STEP: P03.05 — Review and lapse arithmetic (SM-2)
+PLAN FILE: prompts/phase-03-scheduler-sm2.md
+BASE: main @ <sha> (contains: P03.02, P03.04)
+BRANCH TO CREATE: agent/scheduler/P03.05
+OWNED PATHS: (from ORCHESTRATION §1) + any extra paths allowed for this step: <none>
+CONTEXT FROM MASTER: <decisions, review feedback from earlier steps, gotchas, contract notes>
+PARALLEL WORK RIGHT NOW: <other agents' active steps that touch neighbouring areas>
+DELIVER: commits on the branch, docs/orchestration/reports/P03.05.md, final message in the report format.
+```
+
+For a **retry**, the master resumes the same agent (SendMessage to its id) with the gate output and the review findings, instead of starting a fresh agent, so it keeps its context.
+
+---
+
+## 4. Contracts and ownership rules
+
+- **Contract-first.** P00.07 creates the full public API skeleton of `athena-core` (types + signatures returning `NotImplemented("Pxx.yy")`) and `docs/contracts/ipc.md`. Agents fill in bodies; they do **not** change public signatures on their own.
+- **Contract change request (CCR).** If a step needs a different signature or a new shared type, the agent stops and puts a CCR in its report (what, why, who is affected). The master decides, applies the change to `main` itself (it owns contract files), logs `DECISION`, and tells the affected agents in their next dispatch. CCRs touching ≥ 3 agents are escalated to the human.
+- **Feature commands.** Each feature owner fills in its own `app/src-tauri/src/commands/<feature>.rs` bodies. Only `platform` changes the command framework. Only the master regenerates `bindings.ts`.
+- **Mock scenarios.** UI agents keep `app/src/ipc/mock/scenarios/<feature>.ts` in sync with the contract so UI work never waits for the backend. When the real command merges, the master opens a `WIRE-<step>` follow-up for the UI owner if the screen still uses the mock.
+- **Cross-path edits** are allowed only when the step says so (e.g. P12.03b touches the card frame) or the master grants it in the dispatch. Otherwise, request it.
+- **Dependencies:** agents never edit manifests. They list needed crates/packages (name, version, licence, reason) under "Requests". The master adds them to `main` *before* dispatching, or adds them at merge and re-runs the gates.
+
+---
+
+## 5. Files and logs
+
+| File | Writer | Purpose |
+|---|---|---|
+| `docs/orchestration/LOG.md` | master | Append-only event log (§8). |
+| `docs/orchestration/BOARD.md` | master | Kanban: one row per agent (current step, state, since) + columns Ready / In progress / In review / Blocked / Merged today. |
+| `docs/orchestration/reports/<step>.md` | sub-agent (in its branch) | The step report (format in `SUBAGENT_PROTOCOL.md`). |
+| `docs/orchestration/notes/<agent>.md` | sub-agent (in its branch) | Hand-off notes for that agent's future runs: conventions, gotchas, unfinished ideas. Read at the start of every dispatch. |
+| `docs/orchestration/checkpoints/CP-NN.md` | master | Health checkpoint reports (§9). |
+| `docs/orchestration/RISKS.md` | master | Risk register: id, risk, likelihood, impact, owner, mitigation, status. |
+| `docs/orchestration/metrics.json` | master | Baselines: tests per crate/package, benchmarks, bundle size, stub count, gate pass rate. |
+| `docs/PROGRESS.md` | master | Step checklist with owner and merge commit. |
+| `docs/OPEN_QUESTIONS.md` | master (from agent reports) | Decisions for the human to review. |
+
+---
+
+## 6. Safety gates (`tools/gates/run.sh`)
+
+| Gate | Checks | Quick | Merge | Checkpoint |
+|---|---|---|---|---|
+| **G0 Hygiene** | `cargo fmt --check`, `clippy -D warnings`, ESLint, `tsc --noEmit`; no `unwrap/expect` in non-test Rust; no `todo!/unimplemented!/dbg!`; no `console.log` in app code | ✔ | ✔ | ✔ |
+| **G1 Tests** | `cargo nextest`, Vitest, Playwright (mock IPC). **The test count may not drop** versus `metrics.json`. No new `#[ignore]`, `.skip` or `.only` without a master-approved reason in the report | ✔ (affected crates) | ✔ (all) | ✔ |
+| **G2 Parity** | Parity fixtures replay (after P05.06b); every RULE-section test passes | — | ✔ when core paths change | ✔ |
+| **G3 Data safety** | Undo/redo round-trip suite; migrations from every earlier schema version; import idempotence; backup/restore round-trip; no writes outside the profile dir; kill-during-write tests (after P15.02) | — | ✔ when core paths change | ✔ |
+| **G4 Security** | Card-iframe isolation test (card JS can't reach IPC); protocol traversal tests; CSP headers present; Tauri capability diff flagged for review; `cargo deny`, `cargo audit`, `pnpm audit`; `gitleaks` secret scan | — | ✔ | ✔ |
+| **G5 Contracts** | Bindings regenerate with no diff; public API diff (`cargo public-api`) of contract modules must be empty unless an approved CCR is referenced; `OpChanges` invariants (every mutating op returns non-empty changes) | — | ✔ | ✔ |
+| **G6 UI quality** | Playwright screenshot diffs; axe = 0 violations on gallery and touched screens; reduced-motion snapshot | — | ✔ when `app/src` changes | ✔ |
+| **G7 Performance** | Criterion benches vs. baseline (fail at > 20 % regression); answer→next-card and browser-page budgets; app bundle size budget | — | ✔ when perf-relevant paths change | ✔ |
+| **G8 Brand & legal** | No "Anki" in user-visible strings, bundle ids or icons except allowlisted compatibility phrases; no SF Pro or SF Symbols files; licence check of all dependencies (AGPL-compatible) | ✔ | ✔ | ✔ |
+| **Nightly extras** | `cargo fuzz` targets (10 min each), `cargo mutants` on `scheduler/` and `search/` (survivors reported), full parity regeneration diff | — | — | ✔ |
+
+A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main`** (any merge-level gate failing after a merge) **freezes merges**: the master reverts the offending merge (`git revert -m 1`), logs `FREEZE`/`REVERT`, and sends the step back to its owner.
+
+---
+
+## 7. Senior review checklist (every merge)
+
+1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
+2. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
+3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
+4. **Architecture:** logic in the core; ops through `transact`; time via `Clock`; no UI business logic; card HTML only in the iframe; tokens only in the UI.
+5. **Contracts:** no unapproved public API change; IPC types match `docs/contracts/ipc.md`.
+6. **Failure modes:** errors mapped to `AppError` kinds; no panics on user data; transactions roll back; cancellation honoured.
+7. **Security & privacy:** paths validated, no new capabilities, no secrets, no card content in logs.
+8. **Performance:** no N+1 queries; indices used; UI virtualised where lists can be large.
+9. **UX (UI steps):** the DESIGN_SYSTEM §9 checklist, with screenshots attached in the report.
+10. **Docs:** ANALYSIS updated if behaviour was clarified; notes file updated; open questions logged.
+
+**Verdicts:** `APPROVE` → merge. `CHANGES_REQUESTED` → resume the same agent with numbered findings (max 2 rounds). `REJECT` → the approach is wrong: re-plan the step (possibly split it) and dispatch again with new guidance. After 2 failed rounds, escalate (§10).
+
+---
+
+## 8. Log format (`LOG.md`, append-only)
+
+One line per event, newest at the bottom, UTC timestamps:
+
+```
+2026-11-19T14:02Z | DISPATCH  | scheduler      | P03.05 | base=main@4f1c2ab branch=agent/scheduler/P03.05
+2026-11-19T14:41Z | REPORT    | scheduler      | P03.05 | status=done sha=91be0d3 tests+=23 ccr=0 requests=0
+2026-11-19T14:44Z | GATE      | master         | P03.05 | merge PASS G0 G1 G2 G3 G4 G5 G8, SKIP G6 G7 (3m12s)
+2026-11-19T14:52Z | REVIEW    | master         | P03.05 | APPROVE — early-review path verified by hand (ANALYSIS §6.5)
+2026-11-19T14:53Z | MERGE     | master         | P03.05 | main@c0ffee1 unblocked: P03.06
+```
+
+Event types: `DISPATCH, REPORT, PARTIAL, BLOCKED, GATE, REVIEW, CHANGES_REQUESTED, REJECT, RETRY, MERGE, CONFLICT, REVERT, FREEZE, UNFREEZE, CCR, DECISION, RISK, CHECKPOINT, ESCALATE, NOTE`.
+
+---
+
+## 9. Health monitoring and checkpoints
+
+Run a **checkpoint** after every 8 merges, whenever a phase completes, and before reporting to the human. Steps: full `--level checkpoint` gates on `main`; update `metrics.json`; write `checkpoints/CP-NN.md`:
+
+- Progress: merged / total steps, per agent, critical-path position, ETA in remaining steps.
+- Quality: gate pass rate on first try, retries per agent, test count trend, coverage of `crates/core` (`cargo llvm-cov`), mutation survivors, flaky tests.
+- Debt: remaining `NotImplemented` stubs (should only belong to future steps), open CCRs, open WIRE- follow-ups, OPEN_QUESTIONS count.
+- Risks: top 5 from `RISKS.md` with changes since the last checkpoint.
+- Plan: what dispatches next and why.
+
+**Red flags** (the master acts immediately and logs `RISK`):
+- First-try gate pass rate < 60 % over the last 10 reports → tighten dispatch context; consider splitting steps.
+- The same agent gets 2 consecutive `CHANGES_REQUESTED` → re-read its notes file, give a stronger brief, or split the step.
+- Test count dropped, assertions loosened or tests skipped → reject.
+- Critical path idle for more than one dispatch cycle → prioritise it.
+- More than 2 open CCRs on one contract → freeze that contract and redesign with the affected owners' input.
+- A parity mismatch on a RULE section → block dependent merges until it's resolved or explicitly accepted by the human.
+- Stub count not shrinking for 2 checkpoints → find the stalled area.
+
+---
+
+## 10. Escalation to the human (the master stops and asks)
+
+- Product name, trademark, licence or anything legal.
+- Irreversible actions: publishing releases, rotating signing keys, deleting history, force-pushing, deploying the public sync server.
+- A CCR affecting 3 or more agents, or any change to ADRs.
+- A step that failed 2 review rounds and a re-plan.
+- A deliberate deviation from an Anki RULE.
+- Cost/time concerns (e.g. a phase taking more than twice its expected dispatches).
+
+Escalations use a short brief: situation, options (with a recommendation), impact of each. Work on unaffected agents continues meanwhile.
+
+---
+
+## 11. Failure handling
+
+- **Partial result** (agent hit `maxTurns` or ran out of context): log `PARTIAL`; resume the same agent once; if still partial, split the step (e.g. `P11.09a/b`), update the plan file, and re-dispatch.
+- **Blocked** (missing dependency or contract issue discovered): log `BLOCKED` with the reason, fix the cause (CCR, reorder), and re-dispatch.
+- **Merge conflict:** trivial ones (imports, generated files, lists) the master resolves; otherwise send `CONFLICT` back to the owner with "rebase on main@<sha>".
+- **Flaky test:** quarantine only with a linked RISK entry and an owner; fix within 2 checkpoints.
+- **Main broken:** freeze, revert, investigate (§6).
+
+---
+
+## 12. Cost and pacing
+
+Ten concurrent agents use many times the tokens of one. The master never invents work to keep agents busy: an idle agent costs nothing. Early on, often only 4–7 agents have ready work, and that's expected. The human can cap concurrency ("max 4 agents") at any time, and the master obeys it.
