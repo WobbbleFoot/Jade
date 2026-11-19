@@ -379,7 +379,7 @@ impl Collection {
         })
     }
 
-    /// Adds `delta` to today's counters of `id` (resetting them first if `last_day_studied` is
+    /// CCR-2: applies to `id` AND every ancestor deck (ANALYSIS §9.2). Adds `delta` to today's counters of `id` (resetting them first if `last_day_studied` is
     /// not `today`). Used by answering (P03.07) and limit extension. Call inside `transact`.
     pub fn update_deck_studied_counts(
         &mut self,
