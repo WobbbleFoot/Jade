@@ -251,3 +251,15 @@
     }
   }
 }
+
+/* ─────────────────────────────── Fade in ─────────────────────────────── */
+/* Opacity only, so it also runs under Reduce Motion (a crossfade). Empty states, late content. */
+@theme {
+  --animate-fade-in: fade-in var(--motion-dur-short) var(--motion-ease-out) both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

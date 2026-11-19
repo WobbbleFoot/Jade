@@ -103,6 +103,11 @@
   --focus-ring-width: 3px;
   --focus-ring-offset: 2px;
 
+  /* List/table row heights (§5.5 row density). They scale with text so 125 % never clips (§7).
+     The Table measures these (virtualisation needs the exact height). */
+  --table-row-regular: calc(28px * var(--text-scale));
+  --table-row-compact: calc(22px * var(--text-scale));
+
   /* Motion fallbacks for CSS-only transitions (§2.5). Springs live in motion.ts. */
   --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --motion-dur-micro: 120ms;

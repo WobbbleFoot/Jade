@@ -1,0 +1,531 @@
+/**
+ * Sidebar (DESIGN_SYSTEM §3 "Sidebar list", §4, §5.5): a source-list tree with section headers,
+ * disclosure, badges, accent-tinted icons, inline rename and drag & drop reparenting.
+ *
+ *   <Sidebar
+ *     label={t("sidebar.label")}
+ *     nodes={[{ id: "decks", label: t("sidebar.decks"), section: true, children: deckNodes }]}
+ *     selectedId={route} onSelect={navigate}
+ *     defaultExpanded={["decks"]}
+ *     onRename={(id, name) => renameDeck(id, name)} renameLabel={t("deck.rename")}
+ *     onMove={({ id, targetId, position }) => reparent(id, targetId, position)}
+ *     contextMenu={(node) => node && <DeckMenu id={node.id} />}
+ *   />
+ *
+ * Keyboard (WAI-ARIA tree, one tab stop): ↑/↓ move (selection follows focus), → expands or moves
+ * to the first child, ← collapses or moves to the parent (mirrored in RTL), Home/End, Enter/Space
+ * select (sections toggle), F2 renames, typing jumps to the next matching label. Drag & drop is
+ * pointer-based (works in every webview); the keyboard path for moving is a "Move to…" command in
+ * the caller's context menu. Rows are a flat list (`flattenVisible`), the virtualisation seam.
+ */
+import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
+import { ChevronRight } from "lucide-react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { cx } from "./cx";
+import { MENU_POPUP } from "./Menu";
+import {
+  dropPosition,
+  type FlatTreeNode,
+  flattenVisible,
+  isValidMove,
+  type TreeMove,
+  type TreeNode,
+} from "./tree";
+import { useControllableState } from "./useControllableState";
+
+export type { DropPosition, TreeMove, TreeNode } from "./tree";
+
+export interface SidebarProps {
+  /** Accessible name of the tree (already translated). */
+  label: string;
+  nodes: readonly TreeNode[];
+  selectedId?: string | null | undefined;
+  defaultSelectedId?: string | null | undefined;
+  onSelect?: ((id: string) => void) | undefined;
+  /** Ids of expanded nodes (controlled). */
+  expanded?: readonly string[] | undefined;
+  defaultExpanded?: readonly string[] | undefined;
+  onExpandedChange?: ((expanded: string[]) => void) | undefined;
+  /** Arrow keys select as they move focus. Default true (navigation sidebars). */
+  selectionFollowsFocus?: boolean | undefined;
+  /** The row being renamed (controlled), e.g. after a "Rename" menu command. */
+  renamingId?: string | null | undefined;
+  onRenamingIdChange?: ((id: string | null) => void) | undefined;
+  /** Commit of an inline rename: trimmed, non-empty and changed. */
+  onRename?: ((id: string, label: string) => void) | undefined;
+  /** Accessible name of the rename field (already translated). Default: the row's label. */
+  renameLabel?: string | undefined;
+  /** A drop of a dragged row. Only valid moves are reported (see `isValidMove`, `canDrop`). */
+  onMove?: ((move: TreeMove) => void) | undefined;
+  /** Extra veto on drops (e.g. filtered decks can't have children). */
+  canDrop?: ((move: TreeMove) => boolean) | undefined;
+  /** Context menu items for a row (`null` = the empty area below the rows). */
+  contextMenu?: ((node: TreeNode | null) => ReactNode) | undefined;
+  /** Accessible name of the context menu. */
+  contextMenuLabel?: string | undefined;
+  className?: string | undefined;
+}
+
+/** Pointer travel (CSS px) before a press becomes a drag. */
+export const DRAG_THRESHOLD = 4;
+/** Typeahead buffer reset delay (ms). */
+export const TYPEAHEAD_RESET_MS = 600;
+
+export const SIDEBAR = "group/tree flex min-h-0 flex-col p-2 text-body text-label select-none";
+
+/**
+ * A row: 28 px, rounded, indented by level. Selection is a neutral fill (stronger while the tree
+ * has focus) so badges and icons keep their contrast. The focus ring sits inside the row.
+ */
+export const SIDEBAR_ROW =
+  "group/row relative flex min-h-7 cursor-default items-center gap-1.5 rounded-sm ps-(--tree-indent) pe-2 -outline-offset-2 aria-selected:bg-fill-2 group-focus-within/tree:aria-selected:bg-fill-1 aria-disabled:text-label-disabled data-dragging:opacity-50 data-[drop=inside]:bg-fill-2 data-[drop=inside]:ring-2 data-[drop=inside]:ring-accent data-[drop=inside]:ring-inset before:pointer-events-none before:absolute before:end-0 before:start-(--tree-indent) before:hidden before:h-0.5 before:rounded-full before:bg-accent data-[drop=before]:before:block data-[drop=before]:before:-top-px data-[drop=after]:before:block data-[drop=after]:before:-bottom-px";
+
+export const SIDEBAR_SECTION =
+  "group/row relative flex min-h-7 cursor-default items-center gap-1 rounded-sm px-2 pt-2 text-subheadline font-semibold text-label-2 -outline-offset-2";
+
+/** Points to the inline end when collapsed (flipped in RTL), down when expanded. */
+export const SIDEBAR_CHEVRON =
+  "size-4 shrink-0 text-label-2 transition-[rotate] spring-snappy rtl:rotate-180 data-expanded:rotate-90 motion-reduce:transition-none";
+
+export const SIDEBAR_ICON = "flex shrink-0 text-accent-text [&_svg]:size-4";
+
+export const SIDEBAR_RENAME =
+  "min-w-0 flex-1 rounded-xs bg-content px-1 text-body text-label shadow-raised outline-2 outline-focus-ring";
+
+interface DragState {
+  id: string;
+  x: number;
+  y: number;
+  active: boolean;
+}
+
+function isRtl(element: Element | null) {
+  return element ? getComputedStyle(element).direction === "rtl" : false;
+}
+
+export function Sidebar({
+  label,
+  nodes,
+  selectedId,
+  defaultSelectedId = null,
+  onSelect,
+  expanded,
+  defaultExpanded = [],
+  onExpandedChange,
+  selectionFollowsFocus = true,
+  renamingId,
+  onRenamingIdChange,
+  onRename,
+  renameLabel,
+  onMove,
+  canDrop,
+  contextMenu,
+  contextMenuLabel,
+  className,
+}: SidebarProps) {
+  const [selected, setSelected] = useControllableState<string | null>(
+    selectedId,
+    defaultSelectedId,
+    onSelect as ((id: string | null) => void) | undefined,
+  );
+  const [expandedIds, setExpandedIds] = useControllableState<readonly string[]>(
+    expanded,
+    defaultExpanded,
+    onExpandedChange as ((ids: readonly string[]) => void) | undefined,
+  );
+  const [renaming, setRenaming] = useControllableState<string | null>(
+    renamingId,
+    null,
+    onRenamingIdChange,
+  );
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [contextId, setContextId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [drop, setDrop] = useState<TreeMove | null>(null);
+
+  const treeRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const dragRef = useRef<DragState | null>(null);
+  const dropRef = useRef<TreeMove | null>(null);
+  const suppressClick = useRef(false);
+  const typeahead = useRef({ text: "", at: 0 });
+
+  const rows = flattenVisible(nodes, new Set(expandedIds));
+  const byId = new Map(rows.map((row) => [row.node.id, row]));
+  const tabStop =
+    (focusedId !== null && byId.has(focusedId) && focusedId) ||
+    (selected !== null && byId.has(selected) && selected) ||
+    rows[0]?.node.id;
+
+  const focusRow = (id: string) => {
+    setFocusedId(id);
+    rowRefs.current.get(id)?.focus();
+  };
+  const select = (row: FlatTreeNode) => {
+    if (row.node.section || row.node.disabled) return;
+    if (row.node.id !== selected) setSelected(row.node.id);
+  };
+  const setExpanded = (id: string, open: boolean) => {
+    const has = expandedIds.includes(id);
+    if (open && !has) setExpandedIds([...expandedIds, id]);
+    if (!open && has) setExpandedIds(expandedIds.filter((x) => x !== id));
+  };
+  const startRename = (row: FlatTreeNode) => {
+    if (row.node.renamable && !row.node.disabled) setRenaming(row.node.id);
+  };
+
+  // ── Drag & drop (pointer-based; window listeners while a press is pending) ──
+  // Latest props for the drag listeners (which live across renders).
+  const byIdRef = useRef(byId);
+  const nodesRef = useRef(nodes);
+  const canDropRef = useRef(canDrop);
+  const onMoveRef = useRef(onMove);
+  useEffect(() => {
+    byIdRef.current = byId;
+    nodesRef.current = nodes;
+    canDropRef.current = canDrop;
+    onMoveRef.current = onMove;
+  });
+  const pending = drag !== null;
+  useEffect(() => {
+    if (!pending) return;
+    const reset = () => {
+      dragRef.current = null;
+      dropRef.current = null;
+      setDrag(null);
+      setDrop(null);
+    };
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const state = dragRef.current;
+      if (!state) return;
+      if (!state.active) {
+        if (Math.hypot(event.clientX - state.x, event.clientY - state.y) < DRAG_THRESHOLD) return;
+        state.active = true;
+        setDrag({ ...state });
+      }
+      const element = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-tree-id]");
+      const targetId = element?.dataset["treeId"];
+      const target = targetId ? byIdRef.current.get(targetId) : undefined;
+      let move: TreeMove | null = null;
+      if (element && target && treeRef.current?.contains(element)) {
+        const rect = element.getBoundingClientRect();
+        const position = dropPosition(
+          event.clientY - rect.top,
+          rect.height,
+          target.node.droppable === true,
+        );
+        const candidate = { id: state.id, targetId: target.node.id, position };
+        if (isValidMove(nodesRef.current, candidate) && (canDropRef.current?.(candidate) ?? true))
+          move = candidate;
+      }
+      const previous = dropRef.current;
+      if (
+        previous?.targetId !== move?.targetId ||
+        previous?.position !== move?.position ||
+        (previous === null) !== (move === null)
+      ) {
+        dropRef.current = move;
+        setDrop(move);
+      }
+    };
+    const onPointerUp = () => {
+      const state = dragRef.current;
+      const move = dropRef.current;
+      if (state?.active) {
+        suppressClick.current = true;
+        if (move) onMoveRef.current?.(move);
+      }
+      reset();
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && dragRef.current?.active) {
+        event.preventDefault();
+        suppressClick.current = true;
+        reset();
+      }
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", reset);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", reset);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [pending]);
+
+  const onRowPointerDown = (row: FlatTreeNode, event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !onMove || !row.node.draggable || row.node.disabled) return;
+    if (renaming === row.node.id) return;
+    const state = { id: row.node.id, x: event.clientX, y: event.clientY, active: false };
+    dragRef.current = state;
+    setDrag(state);
+  };
+
+  const onRowClick = (row: FlatTreeNode, event: MouseEvent<HTMLDivElement>) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    if (renaming === row.node.id) return;
+    focusRow(row.node.id);
+    const onChevron = (event.target as Element).closest("[data-chevron]") !== null;
+    if (row.hasChildren && (onChevron || row.node.section)) {
+      setExpanded(row.node.id, !row.expanded);
+      return;
+    }
+    select(row);
+  };
+
+  // ── Keyboard ──
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if ((event.target as Element).tagName === "INPUT") return;
+    const id = (event.target as HTMLElement).dataset["treeId"];
+    const row = id === undefined ? undefined : byId.get(id);
+    if (!row) return;
+    const index = rows.indexOf(row);
+    const rtl = isRtl(treeRef.current);
+    const forward = rtl ? "ArrowLeft" : "ArrowRight";
+    const backward = rtl ? "ArrowRight" : "ArrowLeft";
+    const go = (target: FlatTreeNode | undefined) => {
+      if (!target) return;
+      focusRow(target.node.id);
+      if (selectionFollowsFocus) select(target);
+    };
+    let handled = true;
+    if (event.key === "ArrowDown") go(rows[index + 1]);
+    else if (event.key === "ArrowUp") go(rows[index - 1]);
+    else if (event.key === "Home") go(rows[0]);
+    else if (event.key === "End") go(rows.at(-1));
+    else if (event.key === forward) {
+      if (row.hasChildren && !row.expanded) setExpanded(row.node.id, true);
+      else if (row.expanded) go(rows[index + 1]);
+    } else if (event.key === backward) {
+      if (row.expanded) setExpanded(row.node.id, false);
+      else if (row.parentId !== null) go(byId.get(row.parentId));
+    } else if (event.key === "Enter" || event.key === " ") {
+      if (row.node.section && row.hasChildren) setExpanded(row.node.id, !row.expanded);
+      else select(row);
+    } else if (event.key === "F2") startRename(row);
+    else if (
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      event.key !== " "
+    ) {
+      const now = event.timeStamp;
+      const buffer = typeahead.current;
+      buffer.text = now - buffer.at > TYPEAHEAD_RESET_MS ? event.key : buffer.text + event.key;
+      buffer.at = now;
+      const query = buffer.text.toLocaleLowerCase();
+      // A repeated single letter cycles; a longer prefix stays on the current row if it matches.
+      const from = buffer.text.length === 1 ? index + 1 : index;
+      const ordered = [...rows.slice(from), ...rows.slice(0, from)];
+      go(ordered.find((r) => r.node.label.toLocaleLowerCase().startsWith(query)));
+    } else handled = false;
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  // ── Rows ──
+  // Rows directly under a section header aren't indented (macOS source lists).
+  const depths: number[] = [];
+  let underSection = false;
+  for (const row of rows) {
+    if (row.level === 1) underSection = row.node.section === true;
+    depths.push(row.level - 1 - (underSection && row.level > 1 ? 1 : 0));
+  }
+  const rendered = rows.map((row, rowIndex) => {
+    const { node, level } = row;
+    const depth = depths[rowIndex] ?? 0;
+    const style = {
+      "--tree-indent": `calc(var(--space-unit) * ${String(2 + depth * 4)})`,
+    } as CSSProperties;
+    const dropHere = drop?.targetId === node.id ? drop.position : undefined;
+    const common = {
+      ref: (element: HTMLDivElement | null) => {
+        if (element) rowRefs.current.set(node.id, element);
+        else rowRefs.current.delete(node.id);
+      },
+      "data-tree-id": node.id,
+      "aria-level": level,
+      "aria-setsize": row.setsize,
+      "aria-posinset": row.posinset,
+      "aria-expanded": row.hasChildren ? row.expanded : undefined,
+      "aria-disabled": node.disabled ? true : undefined,
+      onFocus: () => {
+        setFocusedId(node.id);
+      },
+    } as const;
+    const onClick = (event: MouseEvent<HTMLDivElement>) => {
+      onRowClick(row, event);
+    };
+
+    const chevron = row.hasChildren ? (
+      <ChevronRight
+        aria-hidden
+        data-chevron=""
+        data-expanded={row.expanded ? "" : undefined}
+        className={SIDEBAR_CHEVRON}
+      />
+    ) : (
+      <span aria-hidden className="size-4 shrink-0" />
+    );
+
+    if (node.section) {
+      return (
+        <div
+          key={node.id}
+          {...common}
+          role="treeitem"
+          tabIndex={node.id === tabStop ? 0 : -1}
+          aria-selected={false}
+          onClick={onClick}
+          onKeyDown={onKeyDown}
+          className={SIDEBAR_SECTION}
+        >
+          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+          {row.hasChildren && chevron}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={node.id}
+        {...common}
+        role="treeitem"
+        tabIndex={node.id === tabStop ? 0 : -1}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        aria-selected={node.id === selected}
+        data-dragging={drag?.active && drag.id === node.id ? "" : undefined}
+        data-drop={dropHere}
+        style={style}
+        onPointerDown={(event) => {
+          onRowPointerDown(row, event);
+        }}
+        className={SIDEBAR_ROW}
+      >
+        {chevron}
+        {node.icon !== undefined && (
+          <span aria-hidden className={SIDEBAR_ICON}>
+            {node.icon}
+          </span>
+        )}
+        {renaming === node.id ? (
+          <RenameField
+            node={node}
+            label={renameLabel ?? node.label}
+            onDone={(name) => {
+              setRenaming(null);
+              if (name !== null && name !== node.label) onRename?.(node.id, name);
+              focusRow(node.id);
+            }}
+          />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+        )}
+        {node.badge !== undefined && <span className="ms-auto shrink-0">{node.badge}</span>}
+      </div>
+    );
+  });
+
+  const tree = (
+    <div
+      ref={treeRef}
+      role="tree"
+      aria-label={label}
+      onContextMenuCapture={(event) => {
+        const row = (event.target as Element).closest<HTMLElement>("[data-tree-id]");
+        setContextId(row?.dataset["treeId"] ?? null);
+      }}
+      className={cx(SIDEBAR, className)}
+    >
+      {rendered}
+    </div>
+  );
+
+  if (!contextMenu) return tree;
+  const contextNode = contextId === null ? null : (byId.get(contextId)?.node ?? null);
+  return (
+    <BaseContextMenu.Root>
+      <BaseContextMenu.Trigger render={tree} />
+      <BaseContextMenu.Portal>
+        <BaseContextMenu.Positioner className="z-50">
+          <BaseContextMenu.Popup className={MENU_POPUP} aria-label={contextMenuLabel}>
+            {contextMenu(contextNode)}
+          </BaseContextMenu.Popup>
+        </BaseContextMenu.Positioner>
+      </BaseContextMenu.Portal>
+    </BaseContextMenu.Root>
+  );
+}
+
+function RenameField({
+  node,
+  label,
+  onDone,
+}: {
+  node: TreeNode;
+  label: string;
+  /** The trimmed new name, or null when cancelled/empty. */
+  onDone: (name: string | null) => void;
+}) {
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    const trimmed = value?.trim() ?? "";
+    onDone(trimmed === "" ? null : trimmed);
+  };
+  return (
+    <input
+      ref={(element) => {
+        if (element && !element.dataset["focused"]) {
+          element.dataset["focused"] = "true";
+          element.focus();
+          element.select();
+        }
+      }}
+      aria-label={label}
+      defaultValue={node.label}
+      className={SIDEBAR_RENAME}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finish(event.currentTarget.value);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(null);
+        }
+      }}
+      onBlur={(event) => {
+        finish(event.currentTarget.value);
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
