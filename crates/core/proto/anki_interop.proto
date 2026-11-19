@@ -1,0 +1,52 @@
+// Reference copy of the Anki protobuf messages Athena reads and writes in `.apkg`/`.colpkg`
+// packages (ANALYSIS §20.1 RULE: field numbers must match Anki's).
+//
+// This file is documentation only: there is no protoc/prost-build step. The Rust structs are
+// hand-written with `#[derive(prost::Message)]` in
+// `crates/core/src/import_export/package/proto.rs` and must keep the same field numbers
+// (golden-byte tests there were produced by Anki's own generated Python classes).
+//
+// Source: Anki 26.09.4, proto/anki/import_export.proto (AGPL-3.0-or-later). Field numbers were
+// verified against the descriptors shipped in the `anki` 26.09.4 Python package.
+//
+// P08.02 adds the schema-18 config blobs here: Notetype.Config, Notetype.Field.Config,
+// Notetype.Template.Config, Deck.Common, Deck.KindContainer (+ Normal, Filtered) and
+// DeckConfig.Config.
+
+syntax = "proto3";
+
+package anki.import_export;
+
+// The `meta` zip entry (stored uncompressed). Absent in packages written before Anki 2.1.50.
+message PackageMetadata {
+  enum Version {
+    // Rejected on import as "made by a newer version".
+    VERSION_UNKNOWN = 0;
+    // `collection.anki2`, schema 11, JSON media map.
+    VERSION_LEGACY_1 = 1;
+    // `collection.anki21`, schema 11, JSON media map.
+    VERSION_LEGACY_2 = 2;
+    // `collection.anki21b`, schema 18; collection, media map and media files zstd-compressed.
+    VERSION_LATEST = 3;
+  }
+
+  Version version = 1;
+}
+
+// The `media` zip entry of a Latest package (zstd-compressed). Entry `i` is stored in the zip
+// under the name `i` (or `legacy_zip_filename` when set).
+message MediaEntries {
+  message MediaEntry {
+    string name = 1;
+    // Uncompressed size in bytes.
+    uint32 size = 2;
+    // SHA-1 of the uncompressed file.
+    bytes sha1 = 3;
+
+    // Legacy media maps may include gaps in the media list, so the original file index is
+    // recorded when importing from a JSON map. Not set when exporting.
+    optional uint32 legacy_zip_filename = 255;
+  }
+
+  repeated MediaEntry entries = 1;
+}

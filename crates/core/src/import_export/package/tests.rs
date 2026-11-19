@@ -1,0 +1,636 @@
+//! Package reader tests (P08.01). Version detection and extraction follow ANALYSIS §20.1 (RULE).
+//! Zip-slip / zip-bomb tests live in the `security` module so gate G4 runs them.
+
+use serde_json::json;
+
+use super::test_writer::{
+    Method, PackageSpec, TestDir, meta, read_marker, sha1, sqlite_with_marker, write_zip, zstd,
+};
+use super::*;
+use crate::collection::Collection;
+use crate::error::{AppError, AppErrorKind};
+use crate::import_export::PackageVersion;
+
+fn reason(err: &AppError) -> &str {
+    assert_eq!(err.kind, AppErrorKind::ImportFailed, "{err:?}");
+    err.details
+        .as_ref()
+        .and_then(|details| details.get("reason"))
+        .and_then(|reason| reason.as_str())
+        .unwrap_or_default()
+}
+
+fn open(spec: &PackageSpec) -> (TestDir, PackageReader) {
+    let dir = TestDir::new();
+    let path = dir.file("deck.apkg");
+    spec.write(&path);
+    let reader = PackageReader::open(&path).unwrap();
+    (dir, reader)
+}
+
+fn open_raw(entries: &[(&str, &[u8], Method)], limits: ReadLimits) -> crate::error::Result<PackageReader> {
+    let dir = TestDir::new();
+    let path = dir.file("raw.apkg");
+    write_zip(&path, entries);
+    PackageReader::open_with_limits(&path, limits)
+}
+
+// ---- version detection (ANALYSIS §20.1 detection order) ----
+
+#[test]
+fn analysis_20_1_legacy1_without_meta_is_detected_from_collection_anki2() {
+    let (_dir, reader) = open(&PackageSpec::new(PackageVersion::Legacy1));
+    assert_eq!(reader.version(), PackageVersion::Legacy1);
+}
+
+#[test]
+fn analysis_20_1_legacy2_without_meta_is_detected_from_collection_anki21() {
+    let spec = PackageSpec::new(PackageVersion::Legacy2).with_meta(false);
+    let (_dir, reader) = open(&spec);
+    assert_eq!(reader.version(), PackageVersion::Legacy2);
+}
+
+#[test]
+fn analysis_20_1_legacy2_without_dummy_anki2_is_detected() {
+    let spec = PackageSpec::new(PackageVersion::Legacy2)
+        .with_meta(false)
+        .with_dummy(false);
+    let (_dir, reader) = open(&spec);
+    assert_eq!(reader.version(), PackageVersion::Legacy2);
+}
+
+#[test]
+fn analysis_20_1_meta_v2_with_dummy_anki2_is_legacy2() {
+    // Modern Anki's "legacy" export: meta v2 + collection.anki21 + dummy collection.anki2.
+    let spec = PackageSpec::new(PackageVersion::Legacy2).with_meta(true);
+    let (_dir, reader) = open(&spec);
+    assert_eq!(reader.version(), PackageVersion::Legacy2);
+}
+
+#[test]
+fn analysis_20_1_meta_v3_is_latest() {
+    let (_dir, reader) = open(&PackageSpec::new(PackageVersion::Latest));
+    assert_eq!(reader.version(), PackageVersion::Latest);
+    assert!(reader.is_zstd());
+}
+
+#[test]
+fn analysis_20_1_meta_version_wins_over_file_names() {
+    // meta says Legacy 1 even though collection.anki21 exists: meta is authoritative.
+    let real = sqlite_with_marker("real");
+    let reader = open_raw(
+        &[
+            ("meta", &meta(1), Method::Stored),
+            ("collection.anki2", &real, Method::Deflated),
+            ("collection.anki21", &real, Method::Deflated),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(reader.version(), PackageVersion::Legacy1);
+}
+
+#[test]
+fn analysis_20_1_unknown_meta_version_is_too_new() {
+    let real = sqlite_with_marker("real");
+    for version in [4, 99] {
+        let err = open_raw(
+            &[
+                ("meta", &meta(version), Method::Stored),
+                ("collection.anki21b", &zstd(&real), Method::Stored),
+            ],
+            ReadLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(reason(&err), "tooNew");
+        assert_eq!(err.details.unwrap()["version"], json!(version));
+    }
+}
+
+#[test]
+fn analysis_20_1_meta_version_0_is_too_new() {
+    // An empty `meta` decodes to version 0 (VERSION_UNKNOWN), like Anki we refuse it.
+    let real = sqlite_with_marker("real");
+    let err = open_raw(
+        &[
+            ("meta", &[], Method::Stored),
+            ("collection.anki21b", &zstd(&real), Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&err), "tooNew");
+}
+
+#[test]
+fn undecodable_meta_is_corrupt() {
+    let real = sqlite_with_marker("real");
+    let err = open_raw(
+        &[
+            ("meta", &[0xff, 0xff, 0xff], Method::Stored),
+            ("collection.anki21b", &zstd(&real), Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&err), "corrupt");
+}
+
+#[test]
+fn missing_collection_for_detected_version_is_rejected() {
+    // meta says Latest but only the dummy is present.
+    let dummy = sqlite_with_marker("dummy");
+    let err = open_raw(
+        &[
+            ("meta", &meta(3), Method::Stored),
+            ("collection.anki2", &dummy, Method::Deflated),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&err), "missingCollection");
+    let err = open_raw(&[("media", b"{}", Method::Stored)], ReadLimits::default()).unwrap_err();
+    assert_eq!(reason(&err), "missingCollection");
+}
+
+#[test]
+fn non_zip_file_is_not_a_package() {
+    let dir = TestDir::new();
+    let path = dir.file("notes.apkg");
+    std::fs::write(&path, b"this is not a zip file").unwrap();
+    let err = PackageReader::open(&path).unwrap_err();
+    assert_eq!(reason(&err), "notAPackage");
+}
+
+#[test]
+fn missing_file_is_not_found() {
+    let dir = TestDir::new();
+    let err = PackageReader::open(&dir.file("absent.apkg")).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+}
+
+#[test]
+fn inspect_package_reports_each_version() {
+    let dir = TestDir::new();
+    for version in [
+        PackageVersion::Legacy1,
+        PackageVersion::Legacy2,
+        PackageVersion::Latest,
+    ] {
+        let path = dir.file(&format!("{version:?}.apkg"));
+        PackageSpec::new(version).write(&path);
+        assert_eq!(Collection::inspect_package(&path).unwrap(), version);
+    }
+    let colpkg = dir.file("collection.colpkg");
+    PackageSpec::new(PackageVersion::Latest).write(&colpkg);
+    assert_eq!(
+        Collection::inspect_package(&colpkg).unwrap(),
+        PackageVersion::Latest
+    );
+}
+
+// ---- collection extraction (never the dummy collection.anki2) ----
+
+#[test]
+fn analysis_20_1_extracts_the_real_collection_for_every_version() {
+    for version in [
+        PackageVersion::Legacy1,
+        PackageVersion::Legacy2,
+        PackageVersion::Latest,
+    ] {
+        let spec = PackageSpec::new(version);
+        let (dir, mut reader) = open(&spec);
+        let extracted = reader.extract_collection_in(dir.path()).unwrap();
+        assert_eq!(read_marker(extracted.path()), spec.marker(), "{version:?}");
+    }
+}
+
+#[test]
+fn extracted_collection_is_deleted_on_drop() {
+    let (dir, mut reader) = open(&PackageSpec::new(PackageVersion::Latest));
+    let before = dir.entries();
+    let extracted = reader.extract_collection_in(dir.path()).unwrap();
+    let path = extracted.path().to_path_buf();
+    assert!(path.exists());
+    assert_eq!(dir.entries(), before + 1);
+    drop(extracted);
+    assert!(!path.exists());
+    assert_eq!(dir.entries(), before);
+}
+
+#[test]
+fn extract_collection_defaults_to_the_system_temp_dir() {
+    let (_dir, mut reader) = open(&PackageSpec::new(PackageVersion::Legacy2));
+    let extracted = reader.extract_collection().unwrap();
+    assert!(extracted.path().starts_with(std::env::temp_dir()));
+    assert_eq!(read_marker(extracted.path()), "real Legacy2");
+}
+
+#[test]
+fn latest_collection_that_is_not_zstd_is_corrupt() {
+    let real = sqlite_with_marker("real");
+    let dir = TestDir::new();
+    let mut reader = open_raw(
+        &[
+            ("meta", &meta(3), Method::Stored),
+            ("collection.anki21b", &real, Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    let err = reader.extract_collection_in(dir.path()).unwrap_err();
+    assert_eq!(reason(&err), "corrupt");
+    assert_eq!(dir.entries(), 0, "failed extraction leaves no temp file");
+}
+
+#[test]
+fn collection_that_is_not_sqlite_is_corrupt() {
+    let dir = TestDir::new();
+    let mut reader = open_raw(
+        &[("collection.anki21", b"definitely not sqlite", Method::Deflated)],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    let err = reader.extract_collection_in(dir.path()).unwrap_err();
+    assert_eq!(reason(&err), "corrupt");
+    assert_eq!(dir.entries(), 0);
+}
+
+// ---- media map + lazy media ----
+
+#[test]
+fn analysis_20_1_legacy_json_media_map_and_stored_files() {
+    let spec = PackageSpec::new(PackageVersion::Legacy2)
+        .media("a.jpg", b"jpeg bytes")
+        .media("b c.mp3", b"mp3 bytes");
+    let (_dir, mut reader) = open(&spec);
+    let entries = reader.media_entries().unwrap();
+    assert_eq!(
+        entries,
+        vec![
+            PackageMediaEntry {
+                name: "a.jpg".into(),
+                zip_name: "0".into(),
+                size: None,
+                sha1: None,
+            },
+            PackageMediaEntry {
+                name: "b c.mp3".into(),
+                zip_name: "1".into(),
+                size: None,
+                sha1: None,
+            },
+        ]
+    );
+    assert_eq!(
+        reader.read_media(&entries[1]).unwrap().unwrap(),
+        b"mp3 bytes"
+    );
+    assert_eq!(
+        reader.read_media(&entries[0]).unwrap().unwrap(),
+        b"jpeg bytes"
+    );
+}
+
+#[test]
+fn legacy_media_map_with_gaps_is_sorted_by_index() {
+    let real = sqlite_with_marker("real");
+    let mut reader = open_raw(
+        &[
+            ("collection.anki2", &real, Method::Deflated),
+            (
+                "media",
+                br#"{"10": "ten.png", "2": "two.png", "0": "zero.png"}"#,
+                Method::Stored,
+            ),
+            ("2", b"two", Method::Stored),
+            ("10", b"ten", Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    let entries = reader.media_entries().unwrap();
+    let pairs: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.zip_name.as_str(), entry.name.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("0", "zero.png"), ("2", "two.png"), ("10", "ten.png")]
+    );
+    // Listed but absent from the zip → None, not an error.
+    assert_eq!(reader.read_media(&entries[0]).unwrap(), None);
+    assert_eq!(reader.read_media(&entries[2]).unwrap().unwrap(), b"ten");
+}
+
+#[test]
+fn package_without_media_map_has_no_media() {
+    let real = sqlite_with_marker("real");
+    let mut reader = open_raw(
+        &[("collection.anki2", &real, Method::Deflated)],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    assert!(reader.media_entries().unwrap().is_empty());
+    let mut reader = open_raw(
+        &[
+            ("collection.anki2", &real, Method::Deflated),
+            ("media", b"", Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    assert!(reader.media_entries().unwrap().is_empty());
+}
+
+#[test]
+fn legacy_media_map_with_non_numeric_key_is_corrupt() {
+    let real = sqlite_with_marker("real");
+    let mut reader = open_raw(
+        &[
+            ("collection.anki2", &real, Method::Deflated),
+            ("media", br#"{"abc": "a.png"}"#, Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(reason(&reader.media_entries().unwrap_err()), "corrupt");
+}
+
+#[test]
+fn analysis_20_1_latest_protobuf_media_map_with_zstd_files() {
+    let spec = PackageSpec::new(PackageVersion::Latest)
+        .media("front.png", b"png data")
+        .media("empty.txt", b"");
+    let (_dir, mut reader) = open(&spec);
+    let entries = reader.media_entries().unwrap();
+    assert_eq!(
+        entries,
+        vec![
+            PackageMediaEntry {
+                name: "front.png".into(),
+                zip_name: "0".into(),
+                size: Some(8),
+                sha1: Some(sha1(b"png data")),
+            },
+            PackageMediaEntry {
+                name: "empty.txt".into(),
+                zip_name: "1".into(),
+                size: Some(0),
+                sha1: Some(sha1(b"")),
+            },
+        ]
+    );
+    assert_eq!(reader.read_media(&entries[0]).unwrap().unwrap(), b"png data");
+    assert_eq!(reader.read_media(&entries[1]).unwrap().unwrap(), b"");
+}
+
+#[test]
+fn latest_media_entry_uses_legacy_zip_filename_when_set() {
+    let real = sqlite_with_marker("real");
+    let map = proto::MediaEntries {
+        entries: vec![proto::MediaEntry {
+            name: "x.png".into(),
+            size: 1,
+            sha1: sha1(b"x").to_vec(),
+            legacy_zip_filename: Some(42),
+        }],
+    };
+    let map = zstd(&prost::Message::encode_to_vec(&map));
+    let mut reader = open_raw(
+        &[
+            ("meta", &meta(3), Method::Stored),
+            ("collection.anki21b", &zstd(&real), Method::Stored),
+            ("media", &map, Method::Stored),
+            ("42", &zstd(b"x"), Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    let entries = reader.media_entries().unwrap();
+    assert_eq!(entries[0].zip_name, "42");
+    assert_eq!(reader.read_media(&entries[0]).unwrap().unwrap(), b"x");
+}
+
+#[test]
+fn latest_media_checksum_or_size_mismatch_is_corrupt() {
+    let spec = PackageSpec::new(PackageVersion::Latest).media("a.png", b"abc");
+    let (_dir, mut reader) = open(&spec);
+    let entry = reader.media_entries().unwrap().remove(0);
+    let wrong_sha = PackageMediaEntry {
+        sha1: Some([0; 20]),
+        ..entry.clone()
+    };
+    assert_eq!(reason(&reader.read_media(&wrong_sha).unwrap_err()), "corrupt");
+    let wrong_size = PackageMediaEntry {
+        size: Some(4),
+        ..entry.clone()
+    };
+    assert_eq!(reason(&reader.read_media(&wrong_size).unwrap_err()), "corrupt");
+    assert_eq!(reader.read_media(&entry).unwrap().unwrap(), b"abc");
+}
+
+#[test]
+fn latest_media_map_that_is_not_zstd_is_corrupt() {
+    let real = sqlite_with_marker("real");
+    let mut reader = open_raw(
+        &[
+            ("meta", &meta(3), Method::Stored),
+            ("collection.anki21b", &zstd(&real), Method::Stored),
+            ("media", &[0x0a, 0x00], Method::Stored),
+        ],
+        ReadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(reason(&reader.media_entries().unwrap_err()), "corrupt");
+}
+
+/// Zip-slip and zip-bomb protections (mandatory). Module name is the gate G4 selector.
+mod security {
+    use super::*;
+
+    fn limits() -> ReadLimits {
+        ReadLimits {
+            max_entries: 10,
+            max_total_bytes: 1024 * 1024,
+            max_entry_bytes: 512 * 1024,
+            max_metadata_bytes: 64 * 1024,
+        }
+    }
+
+    #[test]
+    fn zip_slip_entry_names_are_rejected() {
+        let real = sqlite_with_marker("real");
+        for evil in [
+            "../evil",
+            "media/../../evil",
+            "..\\evil",
+            "a\\..\\..\\evil",
+            "/etc/evil",
+            "\\evil",
+            "C:\\evil",
+            "C:evil",
+            "..",
+        ] {
+            let err = open_raw(
+                &[
+                    ("collection.anki2", &real, Method::Deflated),
+                    (evil, b"x", Method::Stored),
+                ],
+                ReadLimits::default(),
+            )
+            .unwrap_err();
+            assert_eq!(reason(&err), "unsafePath", "{evil}");
+        }
+    }
+
+    #[test]
+    fn safe_entry_names_are_accepted() {
+        for name in ["meta", "media", "0", "123", "collection.anki21b", "dir/file", "a..b"] {
+            assert!(reader::is_safe_entry_name(name), "{name}");
+        }
+        assert!(!reader::is_safe_entry_name(""));
+        assert!(!reader::is_safe_entry_name("a\0b"));
+    }
+
+    #[test]
+    fn unsafe_media_map_names_are_rejected() {
+        let real = sqlite_with_marker("real");
+        for evil in ["../evil.jpg", "sub/evil.jpg", "..\\evil.jpg", "..", ".", ""] {
+            let map = serde_json::to_vec(&json!({ "0": evil })).unwrap();
+            let mut reader = open_raw(
+                &[
+                    ("collection.anki2", &real, Method::Deflated),
+                    ("media", &map, Method::Stored),
+                    ("0", b"x", Method::Stored),
+                ],
+                ReadLimits::default(),
+            )
+            .unwrap();
+            assert_eq!(
+                reason(&reader.media_entries().unwrap_err()),
+                "unsafeMediaName",
+                "{evil:?}"
+            );
+        }
+        let map = proto::MediaEntries {
+            entries: vec![proto::MediaEntry {
+                name: "../evil.jpg".into(),
+                ..Default::default()
+            }],
+        };
+        let map = zstd(&prost::Message::encode_to_vec(&map));
+        let mut reader = open_raw(
+            &[
+                ("meta", &meta(3), Method::Stored),
+                ("collection.anki21b", &zstd(&real), Method::Stored),
+                ("media", &map, Method::Stored),
+            ],
+            ReadLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            reason(&reader.media_entries().unwrap_err()),
+            "unsafeMediaName"
+        );
+    }
+
+    #[test]
+    fn too_many_entries_are_rejected() {
+        let real = sqlite_with_marker("real");
+        let names: Vec<String> = (0..11).map(|index| index.to_string()).collect();
+        let mut entries: Vec<(&str, &[u8], Method)> =
+            vec![("collection.anki2", &real, Method::Deflated)];
+        entries.extend(names.iter().map(|name| (name.as_str(), &b"x"[..], Method::Stored)));
+        let err = open_raw(&entries, limits()).unwrap_err();
+        assert_eq!(reason(&err), "tooManyEntries");
+        assert_eq!(err.details.unwrap()["limit"], json!(10));
+    }
+
+    #[test]
+    fn declared_entry_size_over_the_cap_is_rejected() {
+        // A deflate bomb: 2 MiB of zeros compresses to a few KiB.
+        let real = sqlite_with_marker("real");
+        let bomb = vec![0u8; 2 * 1024 * 1024];
+        let err = open_raw(
+            &[
+                ("collection.anki2", &real, Method::Deflated),
+                ("0", &bomb, Method::Deflated),
+            ],
+            limits(),
+        )
+        .unwrap_err();
+        assert_eq!(reason(&err), "tooLarge");
+    }
+
+    #[test]
+    fn declared_total_size_over_the_cap_is_rejected() {
+        let real = sqlite_with_marker("real");
+        let chunk = vec![0u8; 400 * 1024];
+        let err = open_raw(
+            &[
+                ("collection.anki2", &real, Method::Deflated),
+                ("0", &chunk, Method::Deflated),
+                ("1", &chunk, Method::Deflated),
+                ("2", &chunk, Method::Deflated),
+            ],
+            limits(),
+        )
+        .unwrap_err();
+        assert_eq!(reason(&err), "tooLarge");
+        assert_eq!(err.details.unwrap()["limit"], json!(1024 * 1024));
+    }
+
+    #[test]
+    fn zstd_bomb_in_latest_collection_is_stopped_while_streaming() {
+        // Declared (stored) size is tiny; the zstd payload decodes to 8 MiB.
+        let bomb = zstd(&vec![0u8; 8 * 1024 * 1024]);
+        let dir = TestDir::new();
+        let mut reader = open_raw(
+            &[
+                ("meta", &meta(3), Method::Stored),
+                ("collection.anki21b", &bomb, Method::Stored),
+            ],
+            limits(),
+        )
+        .unwrap();
+        let err = reader.extract_collection_in(dir.path()).unwrap_err();
+        assert_eq!(reason(&err), "tooLarge");
+        assert_eq!(dir.entries(), 0, "partial extraction is cleaned up");
+    }
+
+    #[test]
+    fn zstd_bomb_in_latest_media_map_is_stopped() {
+        let real = sqlite_with_marker("real");
+        let bomb = zstd(&vec![0u8; 1024 * 1024]);
+        let mut reader = open_raw(
+            &[
+                ("meta", &meta(3), Method::Stored),
+                ("collection.anki21b", &zstd(&real), Method::Stored),
+                ("media", &bomb, Method::Stored),
+            ],
+            limits(),
+        )
+        .unwrap();
+        assert_eq!(reason(&reader.media_entries().unwrap_err()), "tooLarge");
+    }
+
+    #[test]
+    fn decoded_media_counts_against_the_total_cap() {
+        // Each file is under the per-entry cap; together they exceed the total cap.
+        let file = vec![7u8; 400 * 1024];
+        let spec = PackageSpec::new(PackageVersion::Latest)
+            .media("a.bin", &file)
+            .media("b.bin", &file)
+            .media("c.bin", &file);
+        let dir = TestDir::new();
+        let path = dir.file("deck.apkg");
+        spec.write(&path);
+        let mut reader = PackageReader::open_with_limits(&path, limits()).unwrap();
+        let entries = reader.media_entries().unwrap();
+        assert!(reader.read_media(&entries[0]).unwrap().is_some());
+        assert!(reader.read_media(&entries[1]).unwrap().is_some());
+        let err = reader.read_media(&entries[2]).unwrap_err();
+        assert_eq!(reason(&err), "tooLarge");
+    }
+}
