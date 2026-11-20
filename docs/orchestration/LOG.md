@@ -269,3 +269,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T05:42Z | MERGE     | master         | P06.01 | main@fb671f0 unblocked: P06.02 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (49s)
 2026-11-20T05:42Z | NOTE      | master         | —      | Correction: fb671f0 (P06.01 merge) was committed+pushed with LOG.md conflict markers (a chained git add ran during an unresolved merge). Fixed forward (no history rewrite); code side was the reviewed branch, gates green. Process fix: never chain git add/commit after a merge without checking for conflicts.
 2026-11-20T05:44Z | GATE      | master         | CI     | Run 3: ubuntu+macOS PASS; windows: rustc-link-arg-tests invalid (no test targets) → Tauri-documented approach (new_without_app_manifest + one embedded manifest for all targets); gates: G6 visual 1% font diff on Ubuntu → CI runs a11y only (R11). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
+2026-11-20T05:44Z | RETRY     | core-storage   | P12.07a | WIP continue opus/low agent_id=a04e2d82722889bab
+2026-11-20T05:44Z | RETRY     | ui-study       | P11.03 | WIP continue opus/low agent_id=a87dfd56335df0237
+2026-11-20T05:44Z | DISPATCH  | queues-search  | P06.02 | base=main@4eff2b7 opus/low (grant storage/sqlite.rs fn registration) agent_id=a76d570f8a2623102
