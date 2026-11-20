@@ -234,3 +234,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:10Z | MERGE     | master         | P02.05 | main@ca6afff unblocked: P02.07 (with P01.10 ✔ P01.08 ✔), P02.06 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (66s)
 2026-11-20T01:13Z | REVIEW    | master         | P10.06 | APPROVE — token-only chart palette + stats roles with contrast tests; bar/histogram/line/heatmap/donut/retention table with figure+table fallback, keyboard tooltips, live region; screenshot reviewed. Follow-up: LineChart should use curveMonotoneX (smoothing overshoot misstates counts) — P10.07/P11.14
 2026-11-20T01:13Z | MERGE     | master         | P10.06 | main@94d847e unblocked: P10.07 (gallery: all component steps done), P11.14 (stats screen) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (48s)
+2026-11-20T01:14Z | DISPATCH  | templates      | P02.07 | base=main@5c14ebf opus/low agent_id=a491aec4906deb71e
+2026-11-20T01:14Z | DISPATCH  | core-storage   | P07.01 | base=main@5c14ebf opus/low (+SetFlag study_queues fix) agent_id=a850a2a24226ceea4
+2026-11-20T01:14Z | DISPATCH  | design-system  | P10.07 | base=main@5c14ebf opus/low agent_id=a1cbb348994b5afda
+2026-11-20T01:14Z | DECISION  | master         | P10.07 | dep @axe-core/playwright 4.14.0 MPL-2.0 (dev, a11y gate G6). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (51s)
