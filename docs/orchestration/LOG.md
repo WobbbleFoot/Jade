@@ -245,3 +245,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:39Z | REVIEW    | master         | P02.07 | APPROVE — Anki save path (field-count fix, normalise, register_tags, sfld/csum, additive cardgen); unchanged update no-op; graves on remove; dup check csum→exact; undo tests; find_duplicates search path pending CCR-3/P06.02
 2026-11-20T01:39Z | MERGE     | master         | P02.07 | main@a3b8218 unblocked: P02.08 (critical), P02.06, P08.03/P08.06 later, P12.03a · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (102s)
 2026-11-20T01:42Z | CCR       | master         | P02.07 | CCR-3 decided+applied: Collection::find_duplicates takes &mut self (needs search_notes, P06.02). Snapshot regenerated. Affects templates only. GATES merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (161s)
+2026-11-20T01:42Z | DISPATCH  | templates      | P02.08 | base=main@544d935 opus/low agent_id=a80ac30615fca2197
+2026-11-20T01:42Z | DISPATCH  | core-storage   | P07.02 | base=main@544d935 opus/low agent_id=aa6ebd7f5b8167271
