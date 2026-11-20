@@ -230,6 +230,33 @@
   --flag-5: var(--system-pink);
   --flag-6: var(--system-teal);
   --flag-7: var(--system-purple);
+
+  /* Charts (§3, §5.8). --chart-1…8 (per scheme below) are the categorical palette: every step is
+     ≥ 3:1 on the card surfaces (tested). Stats series use the roles; data never picks raw hues. */
+  --chart-new: var(--chart-1);
+  --chart-learn: var(--chart-2);
+  --chart-relearn: var(--chart-5);
+  --chart-young: var(--chart-3);
+  --chart-mature: var(--chart-6);
+  --chart-filtered: var(--chart-4);
+  --chart-suspended: var(--chart-7);
+  --chart-buried: var(--chart-8);
+  --chart-again: var(--chart-5);
+  --chart-hard: var(--chart-2);
+  --chart-good: var(--chart-3);
+  --chart-easy: var(--chart-1);
+  /* Heatmap: empty day, then four steps of one hue composited over the card. */
+  --chart-heat: var(--chart-3);
+  --chart-heat-0: var(--fill-3);
+  --chart-heat-1: color-mix(in srgb, var(--chart-heat) 30%, transparent);
+  --chart-heat-2: color-mix(in srgb, var(--chart-heat) 55%, transparent);
+  --chart-heat-3: color-mix(in srgb, var(--chart-heat) 78%, transparent);
+  --chart-heat-4: var(--chart-heat);
+  /* Chrome: baseline axis (≥ 3:1), gridlines (hairline), tick labels (text), hover crosshair. */
+  --chart-axis: var(--control-border);
+  --chart-grid: var(--separator);
+  --chart-label: var(--label-2);
+  --chart-crosshair: var(--label-3);
 }
 
 /* Body size is 13/18 on macOS, 14/20 elsewhere (§6). */
@@ -330,6 +357,17 @@
   --system-graphite-fill: #747479;
   --system-graphite-on-fill: #ffffff;
   --system-teal: #30b0c7;
+  --system-teal-text: #187a8c;
+
+  /* Categorical chart palette: hues where they reach 3:1 on white, deeper variants otherwise. */
+  --chart-1: var(--system-blue);
+  --chart-2: var(--system-orange-text);
+  --chart-3: var(--system-green-fill);
+  --chart-4: var(--system-purple);
+  --chart-5: var(--system-red);
+  --chart-6: var(--system-teal-text);
+  --chart-7: var(--system-yellow-text);
+  --chart-8: var(--system-graphite-text);
 }
 
 /* ───────────────────────────────── Dark ────────────────────────────────── */
@@ -401,6 +439,17 @@
   --system-graphite-fill: #747478;
   --system-graphite-on-fill: #ffffff;
   --system-teal: #40c8e0;
+  --system-teal-text: #40c8e0;
+
+  /* Categorical chart palette: the dark hues all reach 3:1 on the dark surfaces. */
+  --chart-1: var(--system-blue);
+  --chart-2: var(--system-orange);
+  --chart-3: var(--system-green);
+  --chart-4: var(--system-purple);
+  --chart-5: var(--system-red);
+  --chart-6: var(--system-teal);
+  --chart-7: var(--system-yellow);
+  --chart-8: var(--system-graphite);
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
