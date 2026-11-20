@@ -12,10 +12,10 @@ use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::NoteId;
-use crate::notes::{FIELD_SEPARATOR, Note};
-use crate::ops::{Op, OpOutput};
-use crate::progress::JobContext;
 use crate::ids::Usn;
+use crate::notes::{FIELD_SEPARATOR, Note};
+use crate::ops::Op;
+use crate::progress::JobContext;
 use crate::text::extract_media_refs;
 
 /// Tag added to notes that reference missing files (Anki's `missing-media`).
@@ -195,8 +195,8 @@ impl Collection {
             .collect();
         let mut renamed: Vec<(String, String)> = renamed.into_iter().collect();
         renamed.sort();
-        let trash_count = u32::try_from(list_files(&files::trash_folder(&folder))?.len())
-            .unwrap_or(u32::MAX);
+        let trash_count =
+            u32::try_from(list_files(&files::trash_folder(&folder))?.len()).unwrap_or(u32::MAX);
         job.report("media.check.notes", total, Some(total));
         Ok(MediaCheckOutput {
             missing: missing.into_iter().collect(),

@@ -95,16 +95,13 @@ impl Collection {
     }
 
     /// Hex SHA-1 of a media file's content, or `None` if it doesn't exist.
-    #[allow(
-        dead_code,
-        reason = "used by Check Media and media sync (P07.02, P07.03)"
-    )]
+    #[allow(dead_code, reason = "used by media sync change tracking (P07.03)")]
     pub(crate) fn media_file_sha1(&self, name: &str) -> Result<Option<String>> {
         files::file_sha1(&self.media_file_path(name)?)
     }
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod check_tests;
+#[cfg(test)]
+mod tests;
