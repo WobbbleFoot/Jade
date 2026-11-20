@@ -6,9 +6,15 @@
 
 mod builder;
 mod parser;
+mod sqlfuncs;
+pub(crate) mod sqlwriter;
+#[cfg(test)]
+mod sqlwriter_tests;
 #[cfg(test)]
 mod tests;
 mod writer;
+
+pub(crate) use sqlfuncs::register_search_functions;
 
 use serde::{Deserialize, Serialize};
 
@@ -100,11 +106,35 @@ pub fn build_search(terms: &[SearchTerm], joiner: SearchJoiner) -> Result<String
 impl Collection {
     /// Card ids matching `search`.
     pub fn search_cards(&mut self, search: &str, order: SearchOrder) -> Result<Vec<CardId>> {
-        crate::stub!("P06.02", search, order)
+        Ok(self
+            .search_ids(search, sqlwriter::SearchMode::Cards, &order)?
+            .into_iter()
+            .map(CardId)
+            .collect())
     }
 
     /// Note ids matching `search`.
     pub fn search_notes(&mut self, search: &str, order: SearchOrder) -> Result<Vec<NoteId>> {
-        crate::stub!("P06.02", search, order)
+        Ok(self
+            .search_ids(search, sqlwriter::SearchMode::Notes, &order)?
+            .into_iter()
+            .map(NoteId)
+            .collect())
+    }
+
+    /// Parses `search`, writes the SQL and runs it (ANALYSIS §16).
+    pub(crate) fn search_ids(
+        &self,
+        search: &str,
+        mode: sqlwriter::SearchMode,
+        order: &SearchOrder,
+    ) -> Result<Vec<i64>> {
+        let nodes = parser::parse(search).map_err(|err| err.into_app_error(search))?;
+        let (sql, args) = sqlwriter::build_query(self, &nodes, mode, order)?;
+        let mut stmt = self.storage.db().prepare(&sql)?;
+        let ids = stmt
+            .query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        Ok(ids)
     }
 }

@@ -1,0 +1,692 @@
+//! SQL writer tests against a fixture collection (ANALYSIS §16 RULE): each keyword family,
+//! card and note modes, orders, and SQL-injection attempts.
+
+use super::SearchOrder;
+use crate::browser::BrowserColumn;
+use crate::cards::{Card, CardData, CardQueue, CardType};
+use crate::collection::Collection;
+use crate::decks::FilteredSearchOrder;
+use crate::error::AppErrorKind;
+use crate::ids::{CardId, DeckId, NoteId, NotetypeId, RevlogId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::ops::Op;
+use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::time::{FixedClock, TimestampSecs};
+
+/// 2024-03-10 15:30 UTC.
+const NOW: i64 = 1_710_084_600;
+const DAY: i64 = 86_400;
+
+struct Fx {
+    col: Collection,
+    /// Card ids, by name.
+    hola_new: i64,
+    hola_rev: i64,
+    comer_learn: i64,
+    cafe_susp: i64,
+    naive_filtered: i64,
+    dupe_new: i64,
+    /// Note ids.
+    n_hola: i64,
+    n_comer: i64,
+    n_cafe: i64,
+    n_naive: i64,
+    n_dupe: i64,
+    spanish: DeckId,
+}
+
+fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str]) -> NotetypeId {
+    let mut nt = Notetype {
+        name: name.into(),
+        fields: fields
+            .iter()
+            .map(|n| NoteField {
+                name: (*n).into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: templates
+            .iter()
+            .map(|n| CardTemplate {
+                name: (*n).into(),
+                ..CardTemplate::default()
+            })
+            .collect(),
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt.id
+}
+
+fn note(
+    col: &mut Collection,
+    ntid: NotetypeId,
+    fields: &[&str],
+    tags: &[&str],
+    cards: Vec<Card>,
+) -> (i64, Vec<i64>) {
+    // Edited "now", except the untagged note (five days ago).
+    let mtime = if tags.is_empty() { NOW - 5 * DAY } else { NOW };
+    let mut note = Note {
+        mtime: TimestampSecs(mtime),
+        notetype_id: ntid,
+        fields: fields.iter().map(|f| (*f).to_string()).collect(),
+        tags: tags.iter().map(|t| (*t).to_string()).collect(),
+        ..Note::default()
+    };
+    let mut ids = Vec::new();
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        for mut card in cards {
+            card.note_id = note.id;
+            col.add_card(&mut card)?;
+            ids.push(card.id.0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    (note.id.0, ids)
+}
+
+fn revlog(col: &mut Collection, id_ms: i64, cid: i64, ease: u8, kind: RevlogReviewKind) {
+    let mut entry = RevlogEntry {
+        id: RevlogId(id_ms),
+        card_id: CardId(cid),
+        button_chosen: ease,
+        review_kind: kind,
+        ..RevlogEntry::default()
+    };
+    col.transact(Op::AnswerCard, |col| {
+        col.add_revlog_entry(&mut entry).map(|_| ())
+    })
+    .unwrap();
+}
+
+fn fixture() -> Fx {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let timing = col.timing_today().unwrap();
+    let today = i32::try_from(timing.days_elapsed).unwrap();
+    let next_day = timing.next_day_at.0;
+    let basic = notetype(&mut col, "Basic", &["Front", "Back"], &["Card 1", "Card 2"]);
+    let vocab = notetype(&mut col, "Vocab", &["Word", "Meaning"], &["Recognition"]);
+    let spanish = col.add_deck("Spanish").unwrap().output;
+    let verbs = col.add_deck("Spanish::Verbs").unwrap().output;
+    let french = col.add_deck("French").unwrap().output;
+    let filtered = col.add_deck("Cram").unwrap().output;
+
+    // Added today (card ids are creation times in ms).
+    let today_ms = (next_day - 3600) * 1000;
+    let old_ms = (next_day - 10 * DAY) * 1000;
+    let card = |id: i64, deck: DeckId, ord: u16| Card {
+        id: CardId(id),
+        deck_id: deck,
+        template_idx: ord,
+        ..Card::default()
+    };
+    let (n_hola, hola) = note(
+        &mut col,
+        basic,
+        &["<b>hola</b>", "hello"],
+        &["spanish::greeting"],
+        vec![
+            Card {
+                due: 5,
+                ..card(today_ms, spanish, 0)
+            },
+            Card {
+                ctype: CardType::Review,
+                queue: CardQueue::Review,
+                due: today,
+                interval: 10,
+                ease_factor: 2500,
+                reps: 3,
+                lapses: 1,
+                data: CardData {
+                    fsrs_stability: Some(12.5),
+                    fsrs_difficulty: Some(5.5),
+                    custom_data: Some(r#"{"v":3,"s":"abc"}"#.into()),
+                    ..CardData::default()
+                },
+                ..card(today_ms + 1, spanish, 1)
+            },
+        ],
+    );
+    let (n_comer, comer) = note(
+        &mut col,
+        basic,
+        &["comer", "to eat"],
+        &["spanish::verbs", "marked"],
+        vec![Card {
+            ctype: CardType::Learn,
+            queue: CardQueue::Learn,
+            due: i32::try_from(NOW + 60).unwrap(),
+            flags: 2,
+            reps: 1,
+            ..card(old_ms, verbs, 0)
+        }],
+    );
+    let (n_cafe, cafe) = note(
+        &mut col,
+        vocab,
+        &["café", "coffee"],
+        &[],
+        vec![Card {
+            ctype: CardType::Review,
+            queue: CardQueue::Suspended,
+            due: today + 5,
+            interval: 40,
+            ease_factor: 2100,
+            reps: 9,
+            lapses: 4,
+            ..card(old_ms + 1, french, 0)
+        }],
+    );
+    let (n_naive, naive) = note(
+        &mut col,
+        vocab,
+        &["naïve", "{{c1::secret}} 100%"],
+        &["french"],
+        vec![Card {
+            ctype: CardType::Review,
+            queue: CardQueue::Review,
+            due: today - 2,
+            interval: 3,
+            ease_factor: 2500,
+            original_deck_id: french,
+            original_due: today - 2,
+            ..card(old_ms + 2, filtered, 0)
+        }],
+    );
+    let (n_dupe, dupe) = note(
+        &mut col,
+        basic,
+        &["hola", "hi"],
+        &["Spanish::Greeting::Informal"],
+        vec![Card {
+            due: 6,
+            queue: CardQueue::SchedBuried,
+            ..card(old_ms + 3, spanish, 0)
+        }],
+    );
+
+    // Revlog: hola_rev answered Good today; comer first answered Again yesterday;
+    // café rescheduled today and reviewed 30 days ago.
+    revlog(
+        &mut col,
+        (next_day - 1800) * 1000,
+        hola[1],
+        3,
+        RevlogReviewKind::Review,
+    );
+    revlog(
+        &mut col,
+        (next_day - DAY - 1800) * 1000,
+        comer[0],
+        1,
+        RevlogReviewKind::Learning,
+    );
+    revlog(
+        &mut col,
+        (next_day - 1700) * 1000,
+        cafe[0],
+        0,
+        RevlogReviewKind::Manual,
+    );
+    revlog(
+        &mut col,
+        (next_day - 30 * DAY) * 1000,
+        cafe[0],
+        3,
+        RevlogReviewKind::Review,
+    );
+
+    Fx {
+        col,
+        hola_new: hola[0],
+        hola_rev: hola[1],
+        comer_learn: comer[0],
+        cafe_susp: cafe[0],
+        naive_filtered: naive[0],
+        dupe_new: dupe[0],
+        n_hola,
+        n_comer,
+        n_cafe,
+        n_naive,
+        n_dupe,
+        spanish,
+    }
+}
+
+impl Fx {
+    fn cards(&mut self, search: &str) -> Vec<i64> {
+        let mut ids: Vec<i64> = self
+            .col
+            .search_cards(search, SearchOrder::None)
+            .unwrap_or_else(|e| panic!("{search:?}: {e:?}"))
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn notes(&mut self, search: &str) -> Vec<i64> {
+        let mut ids: Vec<i64> = self
+            .col
+            .search_notes(search, SearchOrder::None)
+            .unwrap_or_else(|e| panic!("{search:?}: {e:?}"))
+            .into_iter()
+            .map(|n| n.0)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn all_cards(&self) -> Vec<i64> {
+        sorted(&[
+            self.hola_new,
+            self.hola_rev,
+            self.comer_learn,
+            self.cafe_susp,
+            self.naive_filtered,
+            self.dupe_new,
+        ])
+    }
+}
+
+fn sorted(ids: &[i64]) -> Vec<i64> {
+    let mut v = ids.to_vec();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn whole_collection_and_boolean_operators() {
+    let mut f = fixture();
+    let all = f.all_cards();
+    assert_eq!(f.cards(""), all);
+    assert_eq!(f.cards("deck:*"), all);
+    assert_eq!(
+        f.cards("comer or café"),
+        sorted(&[f.comer_learn, f.cafe_susp])
+    );
+    assert_eq!(f.cards("hola hello"), sorted(&[f.hola_new, f.hola_rev]));
+    let not_hola: Vec<i64> = all
+        .iter()
+        .copied()
+        .filter(|id| ![f.hola_new, f.hola_rev, f.dupe_new].contains(id))
+        .collect();
+    assert_eq!(f.cards("-hola"), not_hola);
+    assert_eq!(f.cards("-(hola or comer) -café"), vec![f.naive_filtered]);
+}
+
+/// Unqualified text: substring, case-insensitive, wildcards, non-ASCII case folding.
+#[test]
+fn unqualified_text() {
+    let mut f = fixture();
+    assert_eq!(
+        f.cards("HOLA"),
+        sorted(&[f.hola_new, f.hola_rev, f.dupe_new])
+    );
+    assert_eq!(f.cards("co*r"), sorted(&[f.comer_learn]));
+    assert_eq!(f.cards("c_mer"), vec![f.comer_learn]);
+    assert_eq!(f.cards("CAFÉ"), vec![f.cafe_susp]);
+    // `%` and `_` are literal when escaped / not wildcards in the user's language.
+    assert_eq!(f.cards("100%"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("1%0"), Vec::<i64>::new());
+    assert_eq!(f.cards(r"to\_eat"), Vec::<i64>::new());
+}
+
+/// `field:value` resolves names per note type (unicase), matches the whole field.
+#[test]
+fn single_field() {
+    let mut f = fixture();
+    assert_eq!(f.cards("front:comer"), vec![f.comer_learn]);
+    assert_eq!(f.cards("FRONT:com*"), vec![f.comer_learn]);
+    assert_eq!(f.cards("front:com"), Vec::<i64>::new());
+    assert_eq!(f.cards("word:CAFÉ"), vec![f.cafe_susp]);
+    assert_eq!(f.cards("nosuchfield:x"), Vec::<i64>::new());
+    // A glob over field names spans note types.
+    assert_eq!(f.cards("*:hola"), sorted(&[f.dupe_new]));
+    assert_eq!(f.cards("back:"), Vec::<i64>::new());
+    assert_eq!(f.cards("front:re:^co"), vec![f.comer_learn]);
+    assert_eq!(f.cards("word:nc:naive"), vec![f.naive_filtered]);
+}
+
+#[test]
+fn regex_nocombining_word_boundary_strip_clozes() {
+    let mut f = fixture();
+    assert_eq!(f.cards("re:^com"), vec![f.comer_learn]);
+    assert_eq!(f.cards("re:HELLO"), sorted(&[f.hola_new, f.hola_rev]));
+    assert_eq!(f.cards("nc:naive"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("nc:cafe"), vec![f.cafe_susp]);
+    assert_eq!(f.cards("w:eat"), vec![f.comer_learn]);
+    assert_eq!(f.cards("w:ea"), Vec::<i64>::new());
+    assert_eq!(f.cards("sc:secret*100"), vec![f.naive_filtered]);
+    // Plain text sees the cloze markup; `sc:` searches the cloze text.
+    assert_eq!(f.cards(r#""secret 100%""#), Vec::<i64>::new());
+    assert_eq!(f.cards(r#""sc:secret 100%""#), vec![f.naive_filtered]);
+}
+
+/// `deck:` includes children and cards whose home deck (`odid`) matches.
+#[test]
+fn decks() {
+    let mut f = fixture();
+    assert_eq!(
+        f.cards("deck:spanish"),
+        sorted(&[f.hola_new, f.hola_rev, f.comer_learn, f.dupe_new])
+    );
+    assert_eq!(f.cards("deck:Spanish::Verbs"), vec![f.comer_learn]);
+    assert_eq!(f.cards("deck:span*::v*"), vec![f.comer_learn]);
+    assert_eq!(
+        f.cards("deck:French"),
+        sorted(&[f.cafe_susp, f.naive_filtered])
+    );
+    assert_eq!(f.cards("deck:Cram"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("deck:filtered"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("deck:Span"), Vec::<i64>::new());
+    let id = f.spanish.0;
+    assert_eq!(
+        f.cards(&format!("did:{id}")),
+        sorted(&[f.hola_new, f.hola_rev, f.dupe_new])
+    );
+    f.col.set_current_deck(f.spanish).unwrap();
+    assert_eq!(
+        f.cards("deck:current"),
+        sorted(&[f.hola_new, f.hola_rev, f.comer_learn, f.dupe_new])
+    );
+}
+
+#[test]
+fn preset_matches_decks_using_it() {
+    let mut f = fixture();
+    // Every normal deck uses the default preset.
+    assert_eq!(f.cards("preset:default"), f.all_cards());
+    assert_eq!(f.cards("preset:nope"), Vec::<i64>::new());
+}
+
+#[test]
+fn notetypes_and_templates() {
+    let mut f = fixture();
+    assert_eq!(
+        f.cards("note:vocab"),
+        sorted(&[f.cafe_susp, f.naive_filtered])
+    );
+    assert_eq!(
+        f.cards("note:B*"),
+        sorted(&[f.hola_new, f.hola_rev, f.comer_learn, f.dupe_new])
+    );
+    assert_eq!(f.cards("card:2"), vec![f.hola_rev]);
+    assert_eq!(f.cards(r#""card:card 2""#), vec![f.hola_rev]);
+    assert_eq!(
+        f.cards("card:recog*"),
+        sorted(&[f.cafe_susp, f.naive_filtered])
+    );
+    let mid = f.col.get_notetype_by_name("Vocab").unwrap().unwrap().id.0;
+    assert_eq!(
+        f.cards(&format!("mid:{mid}")),
+        sorted(&[f.cafe_susp, f.naive_filtered])
+    );
+}
+
+/// `tag:` is hierarchical and case-insensitive; `tag:none` finds untagged notes.
+#[test]
+fn tags() {
+    let mut f = fixture();
+    assert_eq!(
+        f.notes("tag:spanish"),
+        sorted(&[f.n_hola, f.n_comer, f.n_dupe])
+    );
+    assert_eq!(
+        f.notes("tag:spanish::greeting"),
+        sorted(&[f.n_hola, f.n_dupe])
+    );
+    assert_eq!(f.notes("tag:span"), Vec::<i64>::new());
+    assert_eq!(
+        f.notes("tag:span*"),
+        sorted(&[f.n_hola, f.n_comer, f.n_dupe])
+    );
+    assert_eq!(f.notes("tag:*::verbs"), vec![f.n_comer]);
+    assert_eq!(f.notes("tag:none"), vec![f.n_cafe]);
+    assert_eq!(f.notes("tag:re:^fr"), vec![f.n_naive]);
+    assert_eq!(f.notes("tag:marked"), vec![f.n_comer]);
+}
+
+#[test]
+fn states_and_flags() {
+    let mut f = fixture();
+    assert_eq!(f.cards("is:new"), sorted(&[f.hola_new, f.dupe_new]));
+    assert_eq!(f.cards("is:learn"), vec![f.comer_learn]);
+    assert_eq!(
+        f.cards("is:review"),
+        sorted(&[f.hola_rev, f.cafe_susp, f.naive_filtered])
+    );
+    assert_eq!(
+        f.cards("is:due"),
+        sorted(&[f.hola_rev, f.comer_learn, f.naive_filtered])
+    );
+    assert_eq!(f.cards("is:suspended"), vec![f.cafe_susp]);
+    assert_eq!(f.cards("is:buried"), vec![f.dupe_new]);
+    assert_eq!(f.cards("is:buried-manually"), Vec::<i64>::new());
+    assert_eq!(f.cards("is:buried-sibling"), vec![f.dupe_new]);
+    assert_eq!(f.cards("flag:2"), vec![f.comer_learn]);
+    assert_eq!(f.cards("flag:0").len(), 5);
+}
+
+/// added/edited/rated/introduced/resched count days back from the next rollover.
+#[test]
+fn relative_days() {
+    let mut f = fixture();
+    assert_eq!(f.cards("added:1"), sorted(&[f.hola_new, f.hola_rev]));
+    assert_eq!(f.cards("added:11"), f.all_cards());
+    assert_eq!(f.cards("rated:1"), vec![f.hola_rev]);
+    assert_eq!(f.cards("rated:2"), sorted(&[f.hola_rev, f.comer_learn]));
+    assert_eq!(f.cards("rated:2:1"), vec![f.comer_learn]);
+    assert_eq!(f.cards("rated:31:3"), sorted(&[f.hola_rev, f.cafe_susp]));
+    assert_eq!(f.cards("resched:1"), vec![f.cafe_susp]);
+    assert_eq!(
+        f.cards("introduced:2"),
+        sorted(&[f.hola_rev, f.comer_learn])
+    );
+    assert_eq!(f.cards("introduced:1"), vec![f.hola_rev]);
+    assert_eq!(f.notes("edited:1").len(), 4);
+    assert_eq!(f.notes("edited:6").len(), 5);
+}
+
+#[test]
+fn properties() {
+    let mut f = fixture();
+    assert_eq!(f.cards("prop:ivl>=10"), sorted(&[f.hola_rev, f.cafe_susp]));
+    assert_eq!(f.cards("prop:ivl=3"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("prop:reps>3"), vec![f.cafe_susp]);
+    assert_eq!(
+        f.cards("prop:lapses!=0"),
+        sorted(&[f.hola_rev, f.cafe_susp])
+    );
+    assert_eq!(
+        f.cards("prop:ease<2.2"),
+        sorted(&[f.hola_new, f.comer_learn, f.cafe_susp, f.dupe_new])
+    );
+    assert_eq!(f.cards("prop:pos=5"), vec![f.hola_new]);
+    // Due relative to today: review due today; filtered card uses its original due.
+    assert_eq!(f.cards("prop:due=0"), sorted(&[f.hola_rev, f.comer_learn]));
+    assert_eq!(f.cards("prop:due=-2"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("prop:due>3"), Vec::<i64>::new()); // suspended is not in review queue
+    // Manual reschedules (ease 0) are not answers.
+    assert_eq!(f.cards("prop:rated=0"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:rated=-1"), vec![f.comer_learn]);
+    assert_eq!(f.cards("prop:s>10"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:d=0.5"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:cdn:v>2"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:cds:s=abc"), vec![f.hola_rev]);
+    assert_eq!(f.cards("has-cd:v"), vec![f.hola_rev]);
+    assert_eq!(f.cards("has-cd:zz"), Vec::<i64>::new());
+    let err = f
+        .col
+        .search_cards("prop:r<0.9", SearchOrder::None)
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotImplemented);
+}
+
+#[test]
+fn id_lists_and_duplicates() {
+    let mut f = fixture();
+    assert_eq!(
+        f.cards(&format!("cid:{},{}", f.hola_new, f.cafe_susp)),
+        sorted(&[f.hola_new, f.cafe_susp])
+    );
+    assert_eq!(f.notes(&format!("nid:{}", f.n_comer)), vec![f.n_comer]);
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    assert_eq!(
+        f.notes(&format!("dupe:{basic},hola")),
+        sorted(&[f.n_hola, f.n_dupe])
+    );
+    assert_eq!(f.notes(&format!("dupe:{basic},comer")), vec![f.n_comer]);
+}
+
+#[test]
+fn notes_mode_returns_each_note_once() {
+    let mut f = fixture();
+    assert_eq!(f.notes("hola"), sorted(&[f.n_hola, f.n_dupe]));
+    assert_eq!(f.notes("").len(), 5);
+}
+
+/// Values are bound parameters: quotes, comments and statements are just text.
+#[test]
+fn sql_injection_is_inert() {
+    let mut f = fixture();
+    let attempts = [
+        r#""x' OR 1=1 --""#,
+        r#""'); DROP TABLE cards; --""#,
+        r#"front:"' OR '1'='1""#,
+        r#"tag:"x' OR 1=1 --""#,
+        r#"deck:"x' OR 1=1 --""#,
+        r#"note:"Basic' OR 1=1 --""#,
+        r#"card:"x' OR 1=1 --""#,
+        r#"re:"' OR 1=1 --""#,
+        r#"prop:cds:k="' OR 1=1 --""#,
+        r#"has-cd:"a') OR 1=1 --""#,
+        r#"preset:"x' OR 1=1 --""#,
+    ];
+    for attempt in attempts {
+        assert_eq!(f.cards(attempt), Vec::<i64>::new(), "{attempt}");
+    }
+    // The tables survived.
+    assert_eq!(f.cards("").len(), 6);
+}
+
+#[test]
+fn orders() {
+    let mut f = fixture();
+    let ivl_desc: Vec<i64> = f
+        .col
+        .search_cards(
+            "is:review",
+            SearchOrder::Column {
+                column: BrowserColumn::Interval,
+                reverse: true,
+            },
+        )
+        .unwrap()
+        .into_iter()
+        .map(|c| c.0)
+        .collect();
+    assert_eq!(ivl_desc, vec![f.cafe_susp, f.hola_rev, f.naive_filtered]);
+    let added: Vec<i64> = f
+        .col
+        .search_cards("", SearchOrder::Filtered(FilteredSearchOrder::Lapses))
+        .unwrap()
+        .into_iter()
+        .map(|c| c.0)
+        .collect();
+    assert_eq!(added[..2], [f.cafe_susp, f.hola_rev]);
+    let sfld: Vec<NoteId> = f
+        .col
+        .search_notes(
+            "",
+            SearchOrder::Column {
+                column: BrowserColumn::SortField,
+                reverse: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(sfld.first(), Some(&NoteId(f.n_cafe)));
+    // Every column and filtered order produces valid SQL in both modes.
+    for column in [
+        BrowserColumn::SortField,
+        BrowserColumn::Question,
+        BrowserColumn::Answer,
+        BrowserColumn::Deck,
+        BrowserColumn::Due,
+        BrowserColumn::Interval,
+        BrowserColumn::Ease,
+        BrowserColumn::Stability,
+        BrowserColumn::Retrievability,
+        BrowserColumn::Reps,
+        BrowserColumn::Lapses,
+        BrowserColumn::CardCreated,
+        BrowserColumn::CardModified,
+        BrowserColumn::NoteModified,
+        BrowserColumn::Notetype,
+        BrowserColumn::Template,
+        BrowserColumn::Tags,
+        BrowserColumn::Position,
+        BrowserColumn::Flag,
+        BrowserColumn::OriginalPosition,
+        BrowserColumn::CardCount,
+    ] {
+        let order = SearchOrder::Column {
+            column,
+            reverse: false,
+        };
+        assert_eq!(f.col.search_cards("", order.clone()).unwrap().len(), 6);
+        assert_eq!(f.col.search_notes("", order).unwrap().len(), 5);
+    }
+    for order in [
+        FilteredSearchOrder::OldestReviewedFirst,
+        FilteredSearchOrder::Random,
+        FilteredSearchOrder::IntervalsAscending,
+        FilteredSearchOrder::IntervalsDescending,
+        FilteredSearchOrder::Lapses,
+        FilteredSearchOrder::Added,
+        FilteredSearchOrder::Due,
+        FilteredSearchOrder::ReverseAdded,
+        FilteredSearchOrder::RetrievabilityAscending,
+        FilteredSearchOrder::RetrievabilityDescending,
+        FilteredSearchOrder::RelativeOverdueness,
+    ] {
+        assert_eq!(
+            f.col
+                .search_cards("", SearchOrder::Filtered(order))
+                .unwrap()
+                .len(),
+            6
+        );
+    }
+}
+
+#[test]
+fn parse_errors_surface_as_search_errors() {
+    let mut f = fixture();
+    let err = f
+        .col
+        .search_cards("(unclosed", SearchOrder::None)
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::SearchError);
+}
+
+#[test]
+fn sql_functions() {
+    let f = fixture();
+    let db = f.col.storage.db();
+    let get = |sql: &str| -> String { db.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(get("SELECT field_at_index('a\x1fb\x1fc', 1)"), "b");
+    assert_eq!(get("SELECT field_at_index('a', 5)"), "");
+    assert_eq!(get("SELECT strip_combining('naïve café')"), "naive cafe");
+    let m: bool = db
+        .query_row("SELECT regexp('(?i)^AB', 'abc')", [], |r| r.get(0))
+        .unwrap();
+    assert!(m);
+}
