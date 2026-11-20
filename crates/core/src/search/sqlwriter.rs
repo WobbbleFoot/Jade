@@ -167,7 +167,7 @@ impl<'a> SqlWriter<'a> {
                 write!(self.sql, "n.mid = {id}").ok();
             }
             SearchNode::Notetype(name) => self.write_notetype(name)?,
-            SearchNode::Tag { tag, is_re } => self.write_tag(tag, *is_re),
+            SearchNode::Tag { tag, is_re } => self.write_tag(tag, *is_re)?,
             SearchNode::Duplicates { notetype_id, text } => {
                 self.write_dupe(*notetype_id, text)?;
             }
@@ -183,7 +183,7 @@ impl<'a> SqlWriter<'a> {
             }
             SearchNode::Property { operator, kind } => self.write_prop(*operator, kind)?,
             SearchNode::Regex(re) => {
-                let p = self.arg(format!("(?i){re}"));
+                let p = self.arg(user_regex(re)?);
                 write!(self.sql, "regexp({p}, n.flds)").ok();
             }
             SearchNode::NoCombining(text) => {
@@ -270,7 +270,7 @@ impl<'a> SqlWriter<'a> {
         }
         // One bound pattern shared by every field comparison.
         let (pattern_sql, pattern_is_regex) = match mode {
-            FieldSearchMode::Regex => (self.arg(format!("(?i){text}")), true),
+            FieldSearchMode::Regex => (self.arg(user_regex(text)?), true),
             FieldSearchMode::Normal | FieldSearchMode::NoCombining => {
                 let glob = if mode == FieldSearchMode::NoCombining {
                     without_combining(text).into_owned()
@@ -467,28 +467,29 @@ impl<'a> SqlWriter<'a> {
     }
 
     /// Tags are stored padded (`" a b "`); a tag matches itself and its `::` children.
-    fn write_tag(&mut self, tag: &str, is_re: bool) {
+    fn write_tag(&mut self, tag: &str, is_re: bool) -> Result<()> {
         if !is_re {
             match tag {
                 "none" => {
                     self.sql.push_str("n.tags = ''");
-                    return;
+                    return Ok(());
                 }
                 "*" => {
                     self.sql.push_str("true");
-                    return;
+                    return Ok(());
                 }
                 _ => {}
             }
         }
         if is_re {
-            let p = self.arg(format!("(?i){tag}"));
+            let p = self.arg(user_regex(tag)?);
             write!(self.sql, "regexp_tags({p}, n.tags)").ok();
         } else {
             let body = glob_to_custom_re(tag, r"\S");
             let p = self.arg(format!("(?i).* {body}(::| ).*"));
             write!(self.sql, "regexp({p}, n.tags)").ok();
         }
+        Ok(())
     }
 
     /// Notes of `notetype_id` whose stripped first field equals the stripped `text`.
@@ -617,6 +618,16 @@ fn data_expr(key: &str) -> String {
 fn custom_data_expr(path: &str) -> String {
     let cd = data_expr("cd");
     format!("(CASE WHEN json_valid({cd}) THEN json_extract({cd}, {path}) END)")
+}
+
+/// A user-written regex made case-insensitive; invalid patterns are a `SearchError`.
+fn user_regex(re: &str) -> Result<String> {
+    let pattern = format!("(?i){re}");
+    Regex::new(&pattern).map_err(|err| {
+        AppError::search(format!("Invalid regular expression: {err}"))
+            .with_details(serde_json::json!({ "reason": "invalidRegex" }))
+    })?;
+    Ok(pattern)
 }
 
 /// `$."key"` (quoted so any key is a single path step).
