@@ -296,7 +296,7 @@ impl Collection {
     /// Groups key on the field with HTML stripped (media names kept) and trimmed; empty values
     /// are ignored. Largest groups first, then by text. A non-empty `search` needs P06.02.
     pub fn find_duplicates(
-        &self,
+        &mut self,
         notetype_id: NotetypeId,
         field_name: &str,
         search: &str,

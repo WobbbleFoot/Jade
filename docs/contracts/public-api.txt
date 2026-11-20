@@ -268,7 +268,7 @@ crates/core/src/notes/mod.rs: pub fn add_notes(&mut self, requests: &mut [AddNot
 crates/core/src/notes/mod.rs: pub fn update_note(&mut self, note: &mut Note) -> Result<OpOutput<()>>
 crates/core/src/notes/mod.rs: pub fn remove_notes(&mut self, ids: &[NoteId]) -> Result<OpOutput<u32>>
 crates/core/src/notes/mod.rs: pub fn note_fields_check(&self, note: &Note) -> Result<NoteFieldsState>
-crates/core/src/notes/mod.rs: pub fn find_duplicates( &self, notetype_id: NotetypeId, field_name: &str, search: &str, ) -> Result<Vec<DuplicateGroup>>
+crates/core/src/notes/mod.rs: pub fn find_duplicates( &mut self, notetype_id: NotetypeId, field_name: &str, search: &str, ) -> Result<Vec<DuplicateGroup>>
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NotetypeKind { #[default] Normal, Cloze, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum StockNotetypeKind { Basic, BasicAndReversed, BasicOptionalReversed, BasicTyping, Cloze, ImageOcclusion, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NoteFieldConfig { pub sticky: bool, pub rtl: bool, pub font_name: String, pub font_size: u32, pub description: String, pub plain_text: bool, pub collapsed: bool, pub exclude_from_search: bool, pub prevent_deletion: bool, pub tag: Option<u32>, }

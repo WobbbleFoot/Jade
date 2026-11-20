@@ -28,3 +28,4 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | review |
 | Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | review |
 | Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | review |
+| Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | review |
