@@ -40,3 +40,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P02.08: add `rename_and_remove_fields`, `to_template_string` (legacy templates serialise in `{{ }}` syntax) to parser.rs; new templates → run `CardGenContext` over all notes of the notetype.
 - P02.09: FrontSide audio stripping happens before filling `ctx.front_side`; error block may want a localised message via `data-code` + a help link (none emitted now).
 - P02.09 AV-tag extraction can reuse the `AV_TAGS` regex pattern from text/.
+
+- Schema ops (P02.08): `notetype/schema.rs` (private impl) + `schema_tests.rs`. Incoming ords = old positions; save via `update_notetype_inner` twice (2nd after template rename). `ParsedTemplate::rename_and_remove_fields` returns None if untouched (keeps exact text). scm bumped only on ord changes. Notes stripped of all cards keep card 0 via cardgen. Test clocks: `FixedClock` clones share state (`advance_secs`).

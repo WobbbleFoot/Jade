@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpOutput};
 use crate::time::TimestampSecs;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -145,6 +145,10 @@ pub struct ChangeNotetypeRequest {
     pub new_templates: Option<Vec<Option<u32>>>,
 }
 
+mod schema;
+#[cfg(test)]
+mod schema_tests;
+
 // Storage (core-storage, P01.06).
 impl Collection {
     /// A note type by id.
@@ -247,18 +251,24 @@ impl Collection {
 
     /// Adds a note type as a user op.
     pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
-        crate::stub!("P02.08", notetype)
+        self.transact(Op::AddNotetype, |col| {
+            let mut notetype = notetype;
+            col.add_notetype_inner(&mut notetype)?;
+            Ok(notetype.id)
+        })
     }
 
     /// Saves a note type: field/template add/rename/remove/reorder rewrite notes and cards;
     /// renames update `{{Field}}` references; schema changes bump `col.scm`.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", notetype)
+        self.transact(Op::UpdateNotetype, |col| {
+            col.update_notetype_schema(&notetype)
+        })
     }
 
     /// Cards that would be deleted by saving `notetype` (removed templates), for confirmation.
     pub fn notetype_update_card_removals(&self, notetype: &Notetype) -> Result<u32> {
-        crate::stub!("P02.08", notetype)
+        self.card_removals_inner(notetype)
     }
 
     /// Clones a note type under `new_name`.
@@ -267,16 +277,20 @@ impl Collection {
         id: NotetypeId,
         new_name: &str,
     ) -> Result<OpOutput<NotetypeId>> {
-        crate::stub!("P02.08", id, new_name)
+        self.transact(Op::AddNotetype, |col| {
+            col.clone_notetype_inner(id, new_name)
+        })
     }
 
     /// Deletes a note type and all its notes.
     pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", id)
+        self.transact(Op::RemoveNotetype, |col| col.remove_notetype_inner(id))
     }
 
     /// Changes the note type of notes with field/template mapping.
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", request)
+        self.transact(Op::ChangeNotetype, |col| {
+            col.change_notetype_inner(&request)
+        })
     }
 }
