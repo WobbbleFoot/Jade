@@ -9,7 +9,7 @@ full=false; [ "$LEVEL" != quick ] && full=true
 
 if $full || rust_changed; then
   run_logged g1-nextest cargo nextest run --workspace --no-tests=pass || fail "cargo nextest"
-  rust=$(grep -oE '[0-9]+ tests? run' "$LOGDIR/g1-nextest.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+  rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
   echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
 fi
 if $full || app_changed; then
