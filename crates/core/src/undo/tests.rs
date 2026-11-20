@@ -444,6 +444,16 @@ fn mark_changes_adds_flags_and_derived_flags_follow_tables() {
         .unwrap();
     assert!(out.changes.cards && !out.changes.study_queues);
     assert!(col.undo().unwrap().changes.study_queues);
+
+    // Set Flag doesn't touch the study queues either (Anki excludes it the same way).
+    let out = col
+        .transact(Op::SetFlag, |col| {
+            let mut c = card.clone();
+            c.flags = 2;
+            col.update_card(&c)
+        })
+        .unwrap();
+    assert!(out.changes.cards && out.changes.browser_table && !out.changes.study_queues);
 }
 
 fn col_last_note(col: &Collection) -> NoteId {

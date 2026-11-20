@@ -264,7 +264,7 @@ impl Collection {
 /// scheduling config key → `study_queues`) with `mark_changes`; flags are only ever added.
 ///
 /// - cards → `cards`, `browser_table`, `study_queues` (except Answer Card, whose queue is
-///   updated in place by the scheduler)
+///   updated in place by the scheduler, and Set Flag, which doesn't affect queues)
 /// - notes → `notes`, `browser_table`, `note_text`
 /// - note types / fields / templates → `notetypes`, `browser_table`, `note_text`
 /// - decks → `decks`; tags → `tags`; config → `config`; deck_config → `deck_config`
@@ -276,7 +276,7 @@ fn changes_from_rows(op: &Op, rows: &[RowChange]) -> OpChanges {
             Table::Cards => {
                 changes.cards = true;
                 changes.browser_table = true;
-                changes.study_queues |= *op != Op::AnswerCard;
+                changes.study_queues |= !matches!(op, Op::AnswerCard | Op::SetFlag);
             }
             Table::Notes => {
                 changes.notes = true;
