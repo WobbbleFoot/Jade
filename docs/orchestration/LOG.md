@@ -260,11 +260,11 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T02:26Z | REVIEW    | master         | P07.02 | APPROVE — check media: renames + reference rewrite (plain & escaped), _ assets never unused, missing-media tagging undoable, trash/restore/empty; SkipUndo for disk renames (Anki parity); cancellation; master gates confirm fmt
 2026-11-20T02:26Z | MERGE     | master         | P07.02 | main@cf2a49b unblocked: P12.07a (critical: needs P02.08 ✔ P03.08 ✔ P07.02 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (65s)
 2026-11-20T02:28Z | GATE      | master         | CI     | Run 2: ubuntu+macOS PASS. Fixes: G1 strips ANSI before counting (CI colour → 0 tests); Windows lib test binary aborts at load → build.rs embeds Common-Controls v6 manifest into test binaries (unverified locally; next CI run decides; platform to own follow-up). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (73s)
-<<<<<<< HEAD
 2026-11-20T02:28Z | DISPATCH  | core-storage   | P12.07a | base=main@23eca12 opus/low agent_id=a0ed7f194ee0ff94d
 2026-11-20T02:28Z | DISPATCH  | ui-study       | P11.03 | base=main@23eca12 opus/low agent_id=ac6d394d8c8883491
 2026-11-20T02:28Z | RETRY     | queues-search  | P06.01 | WIP continue opus/low agent_id=af77a9ef370eb9af5
 2026-11-20T02:35Z | REPORT    | queues-search  | P06.01 | done sha=068ca98 tests+=24
-=======
->>>>>>> agent/queues-search/P06.01
 2026-11-20T05:41Z | PARTIAL   | master         | P12.07a P11.03 | usage cap (5th); WIP saved on branches
+2026-11-20T05:42Z | REVIEW    | master         | P06.01 | APPROVE — nom 8 port of Anki parser, round-trip writer, build_search escaping, 24 tests
+2026-11-20T05:42Z | MERGE     | master         | P06.01 | main@fb671f0 unblocked: P06.02 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (49s)
+2026-11-20T05:42Z | NOTE      | master         | —      | Correction: fb671f0 (P06.01 merge) was committed+pushed with LOG.md conflict markers (a chained git add ran during an unresolved merge). Fixed forward (no history rewrite); code side was the reviewed branch, gates green. Process fix: never chain git add/commit after a merge without checking for conflicts.
