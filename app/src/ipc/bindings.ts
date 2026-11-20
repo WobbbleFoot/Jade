@@ -288,7 +288,7 @@ export const events = {
 };
 
 /* Constants */
-export const APP_ID = "app.athena.desktop" as const;
+export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
 export const APP_NAME = "Athena" as const;
 
