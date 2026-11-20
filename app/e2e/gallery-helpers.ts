@@ -49,6 +49,6 @@ export async function openSection(
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
   }
   // Fonts and spring animations settle before a screenshot or an axe run.
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate("document.fonts.ready.then(() => true)");
   await page.waitForTimeout(600);
 }

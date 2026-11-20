@@ -1,5 +1,5 @@
 import { Copy, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -22,6 +22,11 @@ import {
   createToaster,
 } from "../../design/primitives";
 import { type GallerySection, Variant } from "./layout";
+
+/** Keeps a trigger at its natural width (a section stacks its children full-width). */
+function Inline({ children }: { children: ReactNode }) {
+  return <div className="flex">{children}</div>;
+}
 
 function MenuContent() {
   return (
@@ -187,7 +192,11 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     group: "Overlays",
     covers: ["Dialog"],
     isolated: true,
-    render: () => <DialogDemo open />,
+    render: () => (
+      <Inline>
+        <DialogDemo open />
+      </Inline>
+    ),
   },
   {
     id: "sheet-open",
@@ -195,7 +204,11 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     group: "Overlays",
     covers: ["Sheet"],
     isolated: true,
-    render: () => <SheetDemo open />,
+    render: () => (
+      <Inline>
+        <SheetDemo open />
+      </Inline>
+    ),
   },
   {
     id: "alert-open",
@@ -203,7 +216,11 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     group: "Overlays",
     covers: ["Alert"],
     isolated: true,
-    render: () => <AlertDemo open />,
+    render: () => (
+      <Inline>
+        <AlertDemo open />
+      </Inline>
+    ),
   },
   {
     id: "popover-open",
@@ -211,7 +228,11 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     group: "Overlays",
     covers: ["Popover"],
     isolated: true,
-    render: () => <PopoverDemo open />,
+    render: () => (
+      <Inline>
+        <PopoverDemo open />
+      </Inline>
+    ),
   },
   {
     id: "menu-open",
@@ -229,13 +250,15 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     ],
     isolated: true,
     render: () => (
-      <Menu
-        label="Deck actions"
-        defaultOpen
-        trigger={<Button variant="secondary">Open menu</Button>}
-      >
-        <MenuContent />
-      </Menu>
+      <Inline>
+        <Menu
+          label="Deck actions"
+          defaultOpen
+          trigger={<Button variant="secondary">Open menu</Button>}
+        >
+          <MenuContent />
+        </Menu>
+      </Inline>
     ),
   },
   {
