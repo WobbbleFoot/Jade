@@ -220,3 +220,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T00:44Z | DISPATCH  | scheduler      | P03.08 | base=main@d934b34 agent_id=ac2eb95d777b5d320
 2026-11-20T00:44Z | RETRY     | design-system  | P10.06 | continue WIP agent_id=a42e2197576a5e8e6
 2026-11-20T00:44Z | DISPATCH  | templates      | P02.05 | base=main@d934b34 agent_id=aad8b14ac1cb28faa
+2026-11-20T00:46Z | DECISION  | human→master   | —      | Owner instruction: sub-agents run on Opus 5.5 at low effort. Agent frontmatter set model: opus, effort: low; dispatches pass model=opus effort=low. 3 agents already running (P03.08, P10.06, P02.05) keep their settings.
