@@ -238,3 +238,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:14Z | DISPATCH  | core-storage   | P07.01 | base=main@5c14ebf opus/low (+SetFlag study_queues fix) agent_id=a850a2a24226ceea4
 2026-11-20T01:14Z | DISPATCH  | design-system  | P10.07 | base=main@5c14ebf opus/low agent_id=a1cbb348994b5afda
 2026-11-20T01:14Z | DECISION  | master         | P10.07 | dep @axe-core/playwright 4.14.0 MPL-2.0 (dev, a11y gate G6). GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (51s)
+2026-11-20T01:26Z | REPORT    | core-storage   | P07.01 | done sha=9556c86 tests+=7 (agent did not rerun full gates after fix — master merge gates decide)
+2026-11-20T01:31Z | REVIEW    | master         | P07.01 | APPROVE — port of Anki media/files.rs (normalise/validate/dedupe sha1 suffix/atomic write/trash); traversal rejected; SetFlag excluded from study_queues with test; master merge gates green
+2026-11-20T01:31Z | MERGE     | master         | P07.01 | main@5c176fb unblocked: P07.02 (with P02.01 ✔ P01.10 ✔), P07.03 (sync), P09.04 (with P09.01), P12.04 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (79s)
