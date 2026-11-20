@@ -22,6 +22,7 @@ mod render;
 mod render_tests;
 
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError};
+pub(crate) use render::field_is_empty;
 
 /// Values for special fields and side selection when rendering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

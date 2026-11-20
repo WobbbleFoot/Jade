@@ -311,3 +311,40 @@ fn long_unclosed_input_parses_as_text() {
     let parsed = ParsedTemplate::from_text(&input);
     assert!(matches!(parsed, Ok(ref p) if p.nodes().len() == 1));
 }
+
+/// Anki template.rs `nonempty` test plus card-generation cases (ANALYSIS §11.5).
+#[test]
+fn renders_with_fields_matches_anki() {
+    let fields: std::collections::HashSet<&str> = ["1", "3"].into_iter().collect();
+    let cases: &[(&str, bool)] = &[
+        ("{{2}}{{1}}", true),
+        ("{{2}}", false),
+        ("{{2}}{{4}}", false),
+        ("{{#3}}{{^2}}{{1}}{{/2}}{{/3}}", true),
+        ("{{^1}}{{3}}{{/1}}", false),
+        ("{{^2}}{{3}}{{/2}}", true),
+        ("{{#2}}{{1}}{{/2}}", false),
+        ("{{#3}}static{{/3}}", false),
+        ("static text only", false),
+        ("<!-- {{1}} -->", false),
+        ("{{text:hint:1}}", true),
+        ("{{FrontSide}}{{Tags}}", false),
+        ("{{#Tags}}{{1}}{{/Tags}}", false),
+        ("{{^Tags}}{{1}}{{/Tags}}", true),
+        ("{{#c1}}{{1}}{{/c1}}", false),
+        ("{{}}", false),
+    ];
+    for &(template, expected) in cases {
+        let parsed = ParsedTemplate::from_text(template).unwrap();
+        assert_eq!(parsed.renders_with_fields(&fields), expected, "{template}");
+    }
+}
+
+#[test]
+fn cloze_field_names_follow_cloze_filters() {
+    let parsed = ParsedTemplate::from_text(
+        "{{cloze:Text}}{{#Extra}}{{text:cloze:Extra}}{{/Extra}}{{Back}}{{cloze:Text}}{{type:cloze:Typed}}",
+    )
+    .unwrap();
+    assert_eq!(parsed.cloze_field_names(), ["Text", "Extra", "Typed"]);
+}
