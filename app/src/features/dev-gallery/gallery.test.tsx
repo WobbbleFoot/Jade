@@ -44,7 +44,12 @@ describe("gallery params", () => {
       compare: false,
     });
     const p = parseGalleryParams("?theme=dark-hc&motion=reduce&section=table&compare");
-    expect(p).toMatchObject({ theme: "dark-hc", reduceMotion: true, section: "table", compare: true });
+    expect(p).toMatchObject({
+      theme: "dark-hc",
+      reduceMotion: true,
+      section: "table",
+      compare: true,
+    });
     expect(parseGalleryParams("?theme=neon").theme).toBe("light");
   });
 
@@ -64,7 +69,9 @@ describe("gallery params", () => {
 describe("Gallery", () => {
   it("renders one section alone with a page heading", () => {
     renderThemed(<Gallery params={parseGalleryParams("?section=badge")} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Badge and CountPill" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Badge and CountPill" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Danger")).toBeInTheDocument();
   });
 

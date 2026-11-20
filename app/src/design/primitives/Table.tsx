@@ -651,7 +651,18 @@ export function Table<Row>({
           header
         )}
       </div>
-      {rowCount === 0 && emptyState !== undefined ? emptyState : bodyWithMenu}
+      {rowCount === 0 && emptyState !== undefined ? (
+        // A grid owns rows only (ARIA): the empty state is one full-width cell.
+        <div role="rowgroup">
+          <div role="row">
+            <div role="gridcell" aria-colspan={visible.length}>
+              {emptyState}
+            </div>
+          </div>
+        </div>
+      ) : (
+        bodyWithMenu
+      )}
     </div>
   );
 }

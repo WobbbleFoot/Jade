@@ -22,7 +22,10 @@ if (!rootElement) throw new Error("Root element #root is missing");
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ThemeProvider storage={createMemoryAppearanceStorage(galleryAppearance(params))} platform="linux">
+    <ThemeProvider
+      storage={createMemoryAppearanceStorage(galleryAppearance(params))}
+      platform="linux"
+    >
       <Gallery params={params} />
     </ThemeProvider>
   </StrictMode>,

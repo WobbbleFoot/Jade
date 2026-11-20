@@ -25,7 +25,7 @@ exports[`class contract > snapshots the exported input/form class constants (vis
   "INPUT_ADORNMENT": "flex shrink-0 items-center text-label-2",
   "INPUT_CLEAR": "relative -me-1 flex size-5 shrink-0 cursor-default items-center justify-center rounded-full text-label-3 before:absolute before:-inset-1 before:content-[''] hover:text-label-2",
   "INPUT_CONTROL": "min-w-0 flex-1 self-stretch bg-transparent text-inherit outline-none placeholder:text-label-3 disabled:cursor-default",
-  "INPUT_FRAME": "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-disabled:bg-fill-3 has-disabled:text-label-disabled has-disabled:ring-separator [&_svg]:size-4 [&_svg]:shrink-0",
+  "INPUT_FRAME": "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-[:is(input,textarea):disabled]:bg-fill-3 has-[:is(input,textarea):disabled]:text-label-disabled has-[:is(input,textarea):disabled]:ring-separator [&_svg]:size-4 [&_svg]:shrink-0",
   "INPUT_SIZES": {
     "md": "min-h-7 px-2 text-body",
     "sm": "min-h-6 px-1.5 text-subheadline",

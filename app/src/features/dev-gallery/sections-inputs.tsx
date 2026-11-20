@@ -161,7 +161,12 @@ export const INPUT_SECTIONS: GallerySection[] = [
     render: () => (
       <>
         <Variant label="stepper: regular, unit, at min, disabled">
-          <Stepper aria-label="New cards" defaultValue={20} decrementLabel="Decrease" incrementLabel="Increase" />
+          <Stepper
+            aria-label="New cards"
+            defaultValue={20}
+            decrementLabel="Decrease"
+            incrementLabel="Increase"
+          />
           <Stepper
             aria-label="Retention"
             defaultValue={0.9}
@@ -180,7 +185,13 @@ export const INPUT_SECTIONS: GallerySection[] = [
             decrementLabel="Decrease"
             incrementLabel="Increase"
           />
-          <Stepper aria-label="Disabled" defaultValue={5} disabled decrementLabel="Decrease" incrementLabel="Increase" />
+          <Stepper
+            aria-label="Disabled"
+            defaultValue={5}
+            disabled
+            decrementLabel="Decrease"
+            incrementLabel="Increase"
+          />
         </Variant>
         <Variant label="slider: plain, ticks + bubble, disabled">
           <Column>
@@ -213,7 +224,12 @@ export const INPUT_SECTIONS: GallerySection[] = [
       <>
         <Variant label="enabled, disabled">
           <ColorPicker aria-label="Accent colour" defaultValue="blue" colorLabel={colorLabel} />
-          <ColorPicker aria-label="Disabled accent" defaultValue="pink" colorLabel={colorLabel} disabled />
+          <ColorPicker
+            aria-label="Disabled accent"
+            defaultValue="pink"
+            colorLabel={colorLabel}
+            disabled
+          />
         </Variant>
       </>
     ),
@@ -237,7 +253,11 @@ export const INPUT_SECTIONS: GallerySection[] = [
               <Select options={THEMES} defaultValue="system" />
             </FormRow>
           </FormSection>
-          <FormField label="Learning steps" description="Separate with spaces" error="Use spaces, not commas">
+          <FormField
+            label="Learning steps"
+            description="Separate with spaces"
+            error="Use spaces, not commas"
+          >
             <TextField defaultValue="1m,10m" />
           </FormField>
           <FormField label="Description" disabled>

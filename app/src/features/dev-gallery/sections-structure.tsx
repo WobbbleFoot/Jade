@@ -28,7 +28,18 @@ interface CardRow {
   due: number;
 }
 
-const WORDS = ["hablar", "comer", "vivir", "ser", "estar", "tener", "hacer", "poder", "decir", "ir"];
+const WORDS = [
+  "hablar",
+  "comer",
+  "vivir",
+  "ser",
+  "estar",
+  "tener",
+  "hacer",
+  "poder",
+  "decir",
+  "ir",
+];
 
 /** Deterministic rows (screenshots must not change between runs). */
 const row = (index: number): CardRow => ({
@@ -75,11 +86,16 @@ const TREE: readonly TreeNode[] = [
         id: "spanish",
         label: "Spanish",
         icon: <Folder />,
-        badge: <CountPill kind="review" count={143} label="143 due" />,
+        badge: <CountPill count={143} label="143 due" />,
         renamable: true,
         draggable: true,
         children: [
-          { id: "verbs", label: "Verbs", icon: <Folder />, badge: <CountPill kind="new" count={20} label="20 new" /> },
+          {
+            id: "verbs",
+            label: "Verbs",
+            icon: <Folder />,
+            badge: <CountPill count={20} label="20 due" />,
+          },
           { id: "nouns", label: "Nouns", icon: <Folder /> },
         ],
       },
@@ -87,7 +103,7 @@ const TREE: readonly TreeNode[] = [
         id: "a-very-long-deck",
         label: "Anatomy and Physiology of the Human Body: Second Edition",
         icon: <Folder />,
-        badge: <CountPill kind="learn" count={7} label="7 learning" />,
+        badge: <CountPill count={7} label="7 due" />,
       },
     ],
   },
@@ -175,8 +191,21 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
       const actions = [
         { id: "add", label: "Add", icon: <Plus />, shortcut: "Mod+N", onSelect: () => undefined },
         { id: "sync", label: "Sync", icon: <RefreshCw />, onSelect: () => undefined },
-        { id: "filter", label: "Filter", icon: <Filter />, pressed: true, onSelect: () => undefined },
-        { id: "delete", label: "Delete", icon: <Trash2 />, destructive: true, disabled: true, onSelect: () => undefined },
+        {
+          id: "filter",
+          label: "Filter",
+          icon: <Filter />,
+          pressed: true,
+          onSelect: () => undefined,
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          icon: <Trash2 />,
+          destructive: true,
+          disabled: true,
+          onSelect: () => undefined,
+        },
       ];
       return (
         <>
@@ -205,7 +234,12 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
     render: () => (
       <Frame>
         <div className="w-64 bg-sidebar">
-          <Sidebar label="Library" nodes={TREE} defaultExpanded={["decks", "spanish", "tags"]} defaultSelectedId="verbs" />
+          <Sidebar
+            label="Library"
+            nodes={TREE}
+            defaultExpanded={["decks", "spanish", "tags"]}
+            defaultSelectedId="verbs"
+          />
         </div>
       </Frame>
     ),

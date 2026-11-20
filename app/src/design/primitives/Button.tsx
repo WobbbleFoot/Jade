@@ -93,7 +93,7 @@ export function Button({
       data-size={size}
       className={buttonClassName(variant, size, disabled, cx(fullWidth && "w-full", className))}
     >
-      <span className={cx("inline-flex items-center gap-1.5", loading && "invisible")}>
+      <span className={cx("inline-flex items-center gap-1.5", loading && "opacity-0")}>
         {icon}
         {children}
       </span>

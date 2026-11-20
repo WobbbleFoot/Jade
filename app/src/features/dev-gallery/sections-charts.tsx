@@ -79,7 +79,9 @@ export const CHART_SECTIONS: GallerySection[] = [
           </Column>
         </Variant>
         <Variant label="legend alone">
-          <Legend items={REVIEW_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color }))} />
+          <Legend
+            items={REVIEW_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color }))}
+          />
         </Variant>
       </>
     ),
@@ -101,12 +103,7 @@ export const CHART_SECTIONS: GallerySection[] = [
         </Variant>
         <Variant label="table shown">
           <Column wide>
-            <LineChart
-              title="With table"
-              data={HOURS.slice(0, 6)}
-              series={HOUR_SERIES}
-              showTable
-            />
+            <LineChart title="With table" data={HOURS.slice(0, 6)} series={HOUR_SERIES} showTable />
           </Column>
         </Variant>
       </>

@@ -127,7 +127,11 @@ function ToastDemo() {
   const [toaster] = useState(() => createToaster({ maxVisible: 3 }));
   useEffect(() => {
     toaster.show({ title: "Deck exported", kind: "success", duration: Infinity });
-    toaster.undoable("Deleted 3 cards", { label: "Undo", onUndo: () => undefined }, { duration: Infinity });
+    toaster.undoable(
+      "Deleted 3 cards",
+      { label: "Undo", onUndo: () => undefined },
+      { duration: Infinity },
+    );
     toaster.show({
       title: "Sync failed",
       description: "The server could not be reached.",
@@ -146,7 +150,16 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     id: "overlays",
     title: "Overlay triggers",
     group: "Overlays",
-    covers: ["Dialog", "DialogClose", "Sheet", "Alert", "Popover", "PopoverClose", "Menu", "ContextMenu"],
+    covers: [
+      "Dialog",
+      "DialogClose",
+      "Sheet",
+      "Alert",
+      "Popover",
+      "PopoverClose",
+      "Menu",
+      "ContextMenu",
+    ],
     render: () => (
       <>
         <Variant label="closed (open states: see the isolated entries)">
@@ -216,7 +229,11 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     ],
     isolated: true,
     render: () => (
-      <Menu label="Deck actions" defaultOpen trigger={<Button variant="secondary">Open menu</Button>}>
+      <Menu
+        label="Deck actions"
+        defaultOpen
+        trigger={<Button variant="secondary">Open menu</Button>}
+      >
         <MenuContent />
       </Menu>
     ),

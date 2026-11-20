@@ -159,6 +159,25 @@ describe("Stepper", () => {
     expect(input).toHaveValue("9");
     expect(onChange).toHaveBeenLastCalledWith(9);
   });
+
+  it("does not look disabled at its min or max (only a disabled input greys the frame)", () => {
+    renderThemed(
+      <Stepper
+        aria-label="Interval"
+        defaultValue={0}
+        min={0}
+        decrementLabel="-"
+        incrementLabel="+"
+      />,
+    );
+    // At min the decrement <button> is disabled; a bare `has-disabled:` matched it and greyed the
+    // value to 1.9:1 contrast (axe, P10.07). The frame must key off the text control only.
+    expect(screen.getByRole("button", { name: "-" })).toBeDisabled();
+    expect(primitives.INPUT_FRAME).not.toMatch(/(^|\s)has-disabled:/);
+    expect(primitives.INPUT_FRAME).toContain(
+      "has-[:is(input,textarea):disabled]:text-label-disabled",
+    );
+  });
 });
 
 describe("Slider", () => {

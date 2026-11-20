@@ -87,14 +87,20 @@ export function Gallery({ params }: { params: GalleryParams }) {
   const groups = [...new Set(GALLERY_SECTIONS.map((s) => s.group))];
   return (
     <div className="flex min-h-screen bg-window">
-      <nav aria-label="Gallery sections" className="sticky top-0 h-screen w-56 shrink-0 overflow-y-auto border-e border-separator bg-sidebar p-4">
+      <nav
+        aria-label="Gallery sections"
+        className="sticky top-0 h-screen w-56 shrink-0 overflow-y-auto border-e border-separator bg-sidebar p-4"
+      >
         {groups.map((group) => (
           <div key={group} className="mb-4">
             <h2 className="mb-1 text-footnote text-label-2">{group}</h2>
             <ul className="flex flex-col gap-1">
               {GALLERY_SECTIONS.filter((s) => s.group === group).map((s) => (
                 <li key={s.id}>
-                  <a className={LINK} href={s.isolated ? galleryHref({ ...params, section: s.id }) : `#${s.id}`}>
+                  <a
+                    className={LINK}
+                    href={s.isolated ? galleryHref({ ...params, section: s.id }) : `#${s.id}`}
+                  >
                     {s.title}
                   </a>
                 </li>

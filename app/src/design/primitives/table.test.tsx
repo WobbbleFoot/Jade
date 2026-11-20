@@ -301,5 +301,10 @@ describe("Table", () => {
     );
     expect(screen.getByRole("heading", { name: "No cards match" })).toBeInTheDocument();
     expect(grid()).toHaveAttribute("aria-rowcount", "1");
+    // A grid may only own rows (axe aria-required-children): the empty state sits in a full-width
+    // cell of its own rowgroup.
+    const cell = screen.getByRole("gridcell");
+    expect(cell).toContainElement(screen.getByRole("heading", { name: "No cards match" }));
+    expect(cell).toHaveAttribute("aria-colspan", "3");
   });
 });
