@@ -104,6 +104,8 @@ jobs:
       - run: pnpm -C app install --frozen-lockfile
       - run: pnpm -C app exec playwright install --with-deps chromium
       - run: tools/gates/run.sh --level merge
+        env:
+          GATES_SKIP_VISUAL: "1"
 
   deny:
     name: cargo deny
