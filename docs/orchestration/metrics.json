@@ -40,7 +40,8 @@
     "P10.06": "pass",
     "P10.07": "pass",
     "P10.08": "pass",
-    "P11.03": "pass"
+    "P11.03": "pass",
+    "P12.07a": "pass"
   },
   "ignored": {
     "rust": 0,
@@ -49,13 +50,13 @@
   "merges": [],
   "stubs": {
     "commands": 130,
-    "core": 59,
+    "core": 56,
     "value": 2
   },
   "tests": {
     "e2e": 114,
-    "rust": 472,
+    "rust": 490,
     "vitest": 372
   },
-  "updated": "2026-11-20T06:04Z"
+  "updated": "2026-11-20T06:09Z"
 }

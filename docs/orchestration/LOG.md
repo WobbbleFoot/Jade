@@ -277,3 +277,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T05:59Z | REPORT    | core-storage   | P12.07a | done tests+=18; commands wait for P09.02 (expected, all commands still stubbed)
 2026-11-20T06:04Z | REVIEW    | master         | P11.03 | APPROVE — sandboxed card frame (allow-scripts only, null origin), v1 schema-validated postMessage with source check, audio queue/MathJax/link interception, @security e2e proves no parent/IPC access; G6 green
 2026-11-20T06:04Z | MERGE     | master         | P11.03 | main@7b0d37c unblocked: P11.04 (with P10.08 ✔), P12.05, P12.03b later, P14.01 (with P09.04) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (75s)
+2026-11-20T06:09Z | REVIEW    | master         | P12.07a | APPROVE — check_database: integrity first, all listed repairs in one undoable op, VACUUM/ANALYZE after, cancellable, i18n-keyed report; empty cards via cards_required; 18 tests incl. data_safety
+2026-11-20T06:09Z | MERGE     | master         | P12.07a | main@0567a3b unblocked: P12.07b (ui-authoring; critical path → P15.04) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)
