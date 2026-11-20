@@ -24,7 +24,7 @@ use crate::scheduler::states::{
     CardState, FilteredState, LearnState, NewState, NormalState, PreviewState, Rating,
     RelearnState, ReviewState,
 };
-use crate::scheduler::timing::{SchedTimingToday, is_unix_timestamp};
+use crate::scheduler::timing::SchedTimingToday;
 use crate::tags::LEECH_TAG;
 use crate::time::TimestampMillis;
 
@@ -235,7 +235,7 @@ fn permille(ease_factor: f32) -> u16 {
     (ease_factor * 1000.0).round() as u16
 }
 
-fn saturating_i32(value: i64) -> i32 {
+pub(crate) fn saturating_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
 }
 
@@ -395,7 +395,7 @@ impl CardStateUpdater {
 
 /// Anki `remove_from_filtered_deck_before_reschedule`: home deck back, original due dropped
 /// (the caller writes a new due).
-fn remove_from_filtered_deck_before_reschedule(card: &mut Card) {
+pub(crate) fn remove_from_filtered_deck_before_reschedule(card: &mut Card) {
     if card.original_deck_id.0 != 0 {
         card.deck_id = card.original_deck_id;
         card.original_deck_id = DeckId(0);
@@ -416,12 +416,7 @@ fn remove_from_filtered_deck_restoring_queue(card: &mut Card) {
         card.original_due = 0;
     }
     if (card.queue as i8) >= 0 {
-        card.queue = match card.ctype {
-            CardType::New => CardQueue::New,
-            CardType::Review => CardQueue::Review,
-            CardType::Learn | CardType::Relearn if is_unix_timestamp(card.due) => CardQueue::Learn,
-            CardType::Learn | CardType::Relearn => CardQueue::DayLearn,
-        };
+        card.restore_queue_from_type();
     }
 }
 
