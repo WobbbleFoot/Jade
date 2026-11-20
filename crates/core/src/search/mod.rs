@@ -4,6 +4,12 @@
 //! Owner: queues-search (P06.01 parser, P06.02 SQL writer). Contract: master. The AST
 //! (`SearchNode`) is the owner's to design; other agents pass search strings.
 
+mod builder;
+mod parser;
+#[cfg(test)]
+mod tests;
+mod writer;
+
 use serde::{Deserialize, Serialize};
 
 use crate::browser::BrowserColumn;
@@ -78,12 +84,17 @@ pub enum SearchJoiner {
 
 /// Normalises a search (parse + `write_search`); `SearchError` with position on bad input.
 pub fn normalize_search(text: &str) -> Result<String> {
-    crate::stub!("P06.01", text)
+    let nodes = parser::parse(text).map_err(|err| err.into_app_error(text))?;
+    Ok(writer::write_nodes(&nodes))
 }
 
 /// Builds normalised search text from structured terms (correct quoting/escaping).
+///
+/// Deck, tag and note type names are matched literally (`*`, `_` and `\\` are escaped); an
+/// empty term list is the whole collection (`deck:*`). `Text` terms that parse to more than
+/// one node are parenthesised so the joiner cannot change their meaning.
 pub fn build_search(terms: &[SearchTerm], joiner: SearchJoiner) -> Result<String> {
-    crate::stub!("P06.01", terms, joiner)
+    builder::build_search(terms, joiner)
 }
 
 impl Collection {
