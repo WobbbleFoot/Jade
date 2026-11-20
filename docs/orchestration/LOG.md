@@ -275,3 +275,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T05:49Z | REPORT    | ui-study       | P11.03 | done; G8 needs allowlist for internal marker
 2026-11-20T05:49Z | DECISION  | master         | P11.03 | brand-allowlist += anki:play, anki:tts (internal renderer↔frame AV markers, not user-visible). P02.09 must emit exactly the marker format the frame parses (align plan text data-av buttons vs [anki:play:q:N]).
 2026-11-20T05:59Z | REPORT    | core-storage   | P12.07a | done tests+=18; commands wait for P09.02 (expected, all commands still stubbed)
+2026-11-20T06:04Z | REVIEW    | master         | P11.03 | APPROVE — sandboxed card frame (allow-scripts only, null origin), v1 schema-validated postMessage with source check, audio queue/MathJax/link interception, @security e2e proves no parent/IPC access; G6 green
+2026-11-20T06:04Z | MERGE     | master         | P11.03 | main@7b0d37c unblocked: P11.04 (with P10.08 ✔), P12.05, P12.03b later, P14.01 (with P09.04) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (75s)
