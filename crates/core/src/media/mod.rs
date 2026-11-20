@@ -2,6 +2,7 @@
 //!
 //! Owner: core-storage (P07.01, P07.02). Contract: master.
 
+mod check;
 mod files;
 
 use std::path::{Path, PathBuf};
@@ -55,27 +56,31 @@ impl Collection {
 
     /// Scans notes and templates for missing/unused/badly named files.
     pub fn check_media(&mut self, job: &JobContext) -> Result<MediaCheckOutput> {
-        crate::stub!("P07.02", job)
+        self.check_media_inner(job)
     }
 
     /// Trashes all unused files reported by the last check.
     pub fn trash_unused_media(&mut self, names: &[String]) -> Result<OpOutput<u32>> {
-        crate::stub!("P07.02", names)
+        self.transact(crate::ops::Op::CheckMedia, |col| {
+            col.trash_unused_media_inner(names)
+        })
     }
 
     /// Restores every file from the media trash.
     pub fn restore_media_trash(&mut self) -> Result<u32> {
-        crate::stub!("P07.02")
+        self.restore_media_trash_inner()
     }
 
     /// Permanently deletes the media trash.
     pub fn empty_media_trash(&mut self) -> Result<u32> {
-        crate::stub!("P07.02")
+        self.empty_media_trash_inner()
     }
 
     /// Tags notes with missing media `missing-media`.
     pub fn tag_missing_media(&mut self, output: &MediaCheckOutput) -> Result<OpOutput<u32>> {
-        crate::stub!("P07.02", output)
+        self.transact(crate::ops::Op::AddTags, |col| {
+            col.tag_missing_media_inner(&output.missing_media_notes)
+        })
     }
 
     /// The media folder; in-memory collections without explicit paths have none.
@@ -101,3 +106,5 @@ impl Collection {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod check_tests;
