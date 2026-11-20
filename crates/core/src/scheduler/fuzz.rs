@@ -49,7 +49,6 @@ static FUZZ_RANGES: [FuzzRange; 3] = [
 /// Seed for a card at a given number of reps: `card_id + reps` (wrapping), or
 /// `None` when fuzz is off. Callers rescheduling an already-answered card pass
 /// `reps - 1` (saturating) to match the previous review, as Anki does.
-#[allow(dead_code)] // Consumed by P03.07 (answering) / P04.04 (rescheduling).
 pub(crate) fn fuzz_seed(card_id: CardId, reps: u32, mode: FuzzMode) -> Option<u64> {
     match mode {
         FuzzMode::On => Some((card_id.0 as u64).wrapping_add(u64::from(reps))),
@@ -164,7 +163,6 @@ pub(crate) fn fuzz_delta(interval: f32) -> f32 {
 
 /// Learning-step fuzz: `secs` plus a seeded random amount in
 /// `[0, min(25 % of secs, 300 s))`. `None` seed = fuzz off → `secs`.
-#[allow(dead_code)] // Consumed by P03.07 (intraday learning due).
 pub(crate) fn learning_ivl_with_fuzz(seed: Option<u64>, secs: u32) -> u32 {
     if let Some(seed) = seed {
         let mut rng = StdRng::seed_from_u64(seed);

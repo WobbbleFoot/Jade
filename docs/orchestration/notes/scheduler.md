@@ -41,7 +41,16 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `Collection::get_scheduling_states` / `answer_button_intervals_secs` are live (contract). Tests: `states/tests.rs` (walk, filtered, collection with `col.add_card`).
 - Relearning Again re-applies `failing_review_interval` (current-Anki recollection, NOT verified upstream; fetch was blocked in P03.06). If parity fixtures disagree, change `RelearnState::answer_again` + `relearning_steps_and_graduation`.
 - f32 ease in tests: write derived eases as expressions (`2.5 - 0.2 - 0.15`), since a literal `2.15` is a different f32.
-- P03.07 needs: `revlog_kind` for New/Learn/Relearn/Filtered states (not written yet), `as_revlog_interval` (allow still on).
+
+## Answering (P03.07) — what exists
+- `answering.rs`: `answer_card` = `transact(Op::AnswerCard, answer_card_inner)`. Private `CardStateUpdater` (Anki port: apply_{new,learning,review,relearning,preview}_state), `RevlogPartial` (kind from the state *before*), `bury_siblings`, `add_leech_tag`, `validate_custom_data`, `remove_from_filtered_deck_{before_reschedule,restoring_queue}` (free fns; P03.08/P12.01 may lift them to `pub(crate)`).
+- Private `CardState::{revlog_kind, leeched, new_position, learn_state(_mut), normal_state(_mut)}` + `NormalState::{revlog_kind, leeched}` live in answering.rs.
+- Learning fuzz seed = id + reps *before* the answer (= `reps − 1` replay in `current_state`). Due uses `timing.now` (clock), not `answered_at`; revlog id = `answered_at` ms.
+- Filtered: Review/New outcomes move the card home; (re)learning stays in the filtered deck with `odue = 0`. Preview: no reps, no `lrt`, revlog kind Filtered; finished → home, restore odue + queue from type.
+- Deck counters go to the card's *current* deck (Anki `updater.deck`), queue New → new+1, Review → review+1; millis capped.
+- `study_queues` marked only if siblings buried or card suspended (Answer Card doesn't set it from card rows).
+- Tests: `answering/tests.rs` (16). Fixture: in-memory col + `add_notetype_inner` + `add_note_only`; filtered decks via `UPDATE decks SET kind`. No `Op::UpdateCard` exists — tests use `Op::SetDueDate` for setup writes.
+- FSRS TODO (P04.01/02): revlog `factor` = difficulty scaled 100–1100 under FSRS; memory state is written from the next state (SM-2 → cleared, as Anki).
 - Fetching upstream: shell commands mentioning the raw-content host got blocked (worktree guard / classifier). Ask master for sources if needed.
 
 ## Gotchas
