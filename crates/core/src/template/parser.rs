@@ -11,6 +11,7 @@
 //! characters are always replacements (`{{#}}` is the field `#`); only the whole handle is
 //! trimmed, not the parts around `:`.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use nom::Parser;
@@ -165,6 +166,61 @@ impl ParsedTemplate {
         walk(&self.0, &mut out);
         out
     }
+
+    /// Anki's `renders_with_fields`: true if some replacement of a field in `nonempty` would be
+    /// reached when rendering (card generation, ANALYSIS §11.5). Literal text never counts;
+    /// conditionals and negated conditionals are evaluated against `nonempty`, so keys missing
+    /// from it (special fields, `FrontSide`, `c1`) are empty.
+    pub(crate) fn renders_with_fields(&self, nonempty: &HashSet<&str>) -> bool {
+        !template_is_empty(nonempty, &self.0)
+    }
+
+    /// Keys of replacements that use the `cloze` filter (anywhere in the chain), deduplicated,
+    /// in order of first appearance. Anki's `all_referenced_cloze_field_names`.
+    pub(crate) fn cloze_field_names(&self) -> Vec<&str> {
+        fn walk<'a>(nodes: &'a [ParsedNode], out: &mut Vec<&'a str>) {
+            for node in nodes {
+                match node {
+                    ParsedNode::Text(_) | ParsedNode::Comment(_) => {}
+                    ParsedNode::Replacement { key, filters } => {
+                        if filters.iter().any(|f| f == "cloze") && !out.contains(&key.as_str()) {
+                            out.push(key);
+                        }
+                    }
+                    ParsedNode::Conditional { children, .. }
+                    | ParsedNode::NegatedConditional { children, .. } => walk(children, out),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.0, &mut out);
+        out
+    }
+}
+
+/// Anki's `template_is_empty` with negated conditionals checked (`renders_with_fields`).
+fn template_is_empty(nonempty: &HashSet<&str>, nodes: &[ParsedNode]) -> bool {
+    for node in nodes {
+        match node {
+            ParsedNode::Text(_) | ParsedNode::Comment(_) => {}
+            ParsedNode::Replacement { key, .. } => {
+                if nonempty.contains(key.as_str()) {
+                    return false;
+                }
+            }
+            ParsedNode::Conditional { key, children } => {
+                if nonempty.contains(key.as_str()) && !template_is_empty(nonempty, children) {
+                    return false;
+                }
+            }
+            ParsedNode::NegatedConditional { key, children } => {
+                if !nonempty.contains(key.as_str()) && !template_is_empty(nonempty, children) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
