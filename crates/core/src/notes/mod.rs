@@ -3,12 +3,19 @@
 //! Owners: model + raw storage helpers core-storage (P01.07); operations templates (P02.07).
 //! Contract: master.
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
+use crate::cloze::contains_cloze;
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, NotetypeId, Usn};
-use crate::ops::OpOutput;
+use crate::notetype::Notetype;
+use crate::ops::{Op, OpOutput};
+use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
 /// Field separator in `notes.flds`.
@@ -203,46 +210,289 @@ impl Collection {
 // Note operations (templates, P02.07). Each is one undoable op.
 impl Collection {
     /// A new, empty note of `notetype_id` (fields sized to the note type; sticky values kept).
+    ///
+    /// Sticky fields are copied from the most recently added note of the note type, so the Add
+    /// screen keeps them across sessions (Anki keeps them in the editor only).
     pub fn new_note(&self, notetype_id: NotetypeId) -> Result<Note> {
-        crate::stub!("P02.07", notetype_id)
+        let notetype = self.require_notetype(notetype_id)?;
+        let mut fields = vec![String::new(); notetype.fields.len()];
+        if notetype.fields.iter().any(|f| f.config.sticky)
+            && let Some(last) = self.last_note_of_notetype(notetype_id)?
+        {
+            for (i, field) in notetype.fields.iter().enumerate() {
+                if field.config.sticky
+                    && let (Some(slot), Some(value)) = (fields.get_mut(i), last.fields.get(i))
+                {
+                    slot.clone_from(value);
+                }
+            }
+        }
+        Ok(Note {
+            guid: new_guid(),
+            notetype_id,
+            fields,
+            ..Note::default()
+        })
     }
 
     /// Normalises fields, computes `sfld`/`csum`, registers tags, adds the note and generates
     /// its cards into `deck_id` (template overrides win).
     pub fn add_note(&mut self, note: &mut Note, deck_id: DeckId) -> Result<OpOutput<NoteId>> {
-        crate::stub!("P02.07", note, deck_id)
+        self.transact(Op::AddNote, |col| col.add_note_inner(note, deck_id))
     }
 
     /// Adds many notes in one op.
     pub fn add_notes(&mut self, requests: &mut [AddNoteRequest]) -> Result<OpOutput<Vec<NoteId>>> {
-        crate::stub!("P02.07", requests)
+        self.transact(Op::AddNote, |col| {
+            requests
+                .iter_mut()
+                .map(|request| col.add_note_inner(&mut request.note, request.deck_id))
+                .collect()
+        })
     }
 
     /// Saves an edited note; generates new cards additively; unchanged → no-op (empty changes).
     pub fn update_note(&mut self, note: &mut Note) -> Result<OpOutput<()>> {
-        crate::stub!("P02.07", note)
+        self.transact(Op::UpdateNote, |col| col.update_note_inner(note))
     }
 
     /// Deletes notes and their cards (graves). Returns cards removed.
     pub fn remove_notes(&mut self, ids: &[NoteId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P02.07", ids)
+        self.transact(Op::RemoveNotes, |col| {
+            let mut removed = 0u32;
+            for &id in ids {
+                let cards = col.storage.remove_note_with_cards(id, Usn::PENDING)?;
+                removed = removed.saturating_add(cards);
+            }
+            Ok(removed)
+        })
     }
 
     /// Editor/Add-screen check (duplicate = same notetype, csum then exact stripped compare).
+    ///
+    /// Order as in Anki `note_fields_check`: empty first field → cloze problems → duplicate.
     pub fn note_fields_check(&self, note: &Note) -> Result<NoteFieldsState> {
-        crate::stub!("P02.07", note)
+        let Some(first) = note.fields.first() else {
+            return Ok(NoteFieldsState::Empty);
+        };
+        let first = crate::text::normalize_field(first);
+        let stripped = crate::text::strip_html_preserving_media_filenames(&first);
+        if stripped.trim().is_empty() {
+            return Ok(NoteFieldsState::Empty);
+        }
+        let notetype = self.require_notetype(note.notetype_id)?;
+        let cloze_state = field_cloze_check(&notetype, note);
+        if cloze_state != NoteFieldsState::Normal {
+            return Ok(cloze_state);
+        }
+        if self.is_duplicate(&stripped, note)? {
+            return Ok(NoteFieldsState::Duplicate);
+        }
+        Ok(NoteFieldsState::Normal)
     }
 
     /// Duplicate groups of `field_name` within `notetype_id`, optionally limited by `search`.
+    ///
+    /// Groups key on the field with HTML stripped (media names kept) and trimmed; empty values
+    /// are ignored. Largest groups first, then by text. A non-empty `search` needs P06.02.
     pub fn find_duplicates(
         &self,
         notetype_id: NotetypeId,
         field_name: &str,
         search: &str,
     ) -> Result<Vec<DuplicateGroup>> {
-        crate::stub!("P02.07", notetype_id, field_name, search)
+        if !search.trim().is_empty() {
+            return Err(AppError::not_implemented("P06.02"));
+        }
+        let notetype = self.require_notetype(notetype_id)?;
+        let idx = notetype
+            .fields
+            .iter()
+            .position(|f| f.name == field_name)
+            .ok_or_else(|| AppError::not_found(format!("field {field_name:?} not found")))?;
+        let mut groups: HashMap<String, Vec<NoteId>> = HashMap::new();
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT id, flds FROM notes WHERE mid = ?1 ORDER BY id")?;
+        let rows = stmt.query_map([notetype_id.0], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, flds) = row?;
+            let Some(field) = flds.split(FIELD_SEPARATOR).nth(idx) else {
+                continue;
+            };
+            let field = crate::text::normalize_field(field);
+            let text = crate::text::strip_html_preserving_media_filenames(&field);
+            let text = text.trim();
+            if !text.is_empty() {
+                groups.entry(text.to_owned()).or_default().push(NoteId(id));
+            }
+        }
+        let mut out: Vec<DuplicateGroup> = groups
+            .into_iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .map(|(text, note_ids)| DuplicateGroup { text, note_ids })
+            .collect();
+        out.sort_by(|a, b| {
+            b.note_ids
+                .len()
+                .cmp(&a.note_ids.len())
+                .then_with(|| a.text.cmp(&b.text))
+        });
+        Ok(out)
+    }
+
+    fn require_notetype(&self, id: NotetypeId) -> Result<Notetype> {
+        self.get_notetype(id)?
+            .ok_or_else(|| AppError::not_found(format!("note type {id} not found")))
+    }
+
+    fn last_note_of_notetype(&self, id: NotetypeId) -> Result<Option<Note>> {
+        let last: Option<i64> = self
+            .storage
+            .db()
+            .query_row(
+                "SELECT id FROM notes WHERE mid = ?1 ORDER BY id DESC LIMIT 1",
+                [id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match last {
+            Some(nid) => self.get_note(NoteId(nid)),
+            None => Ok(None),
+        }
+    }
+
+    /// Fixes the field count, normalises fields and canonicalises tags (Anki
+    /// `canonify_note_tags` + `prepare_for_update`).
+    fn prepare_note_for_save(&mut self, note: &mut Note) -> Result<()> {
+        let notetype = self.require_notetype(note.notetype_id)?;
+        fix_field_count(note, notetype.fields.len());
+        for field in &mut note.fields {
+            if let Cow::Owned(normalised) = crate::text::normalize_field(field) {
+                *field = normalised;
+            }
+        }
+        note.tags = self.register_tags(&note.tags)?;
+        Ok(())
+    }
+
+    fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
+        self.prepare_note_for_save(note)?;
+        note.mtime = self.now_secs();
+        note.usn = Usn::PENDING;
+        self.add_note_only(note)?;
+        self.generate_cards_for_note(note, deck_id)?;
+        Ok(note.id)
+    }
+
+    fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
+        let existing = self
+            .get_note(note.id)?
+            .ok_or_else(|| AppError::not_found(format!("note {} not found", note.id)))?;
+        if existing.notetype_id != note.notetype_id {
+            return Err(AppError::invalid_input(
+                "a note's type can't be changed by saving it; use change_notetype",
+            ));
+        }
+        self.prepare_note_for_save(note)?;
+        if existing.fields == note.fields && existing.tags == note.tags {
+            // Nothing to save: report the stored row back, write nothing.
+            *note = existing;
+            return Ok(());
+        }
+        note.guid.clone_from(&existing.guid);
+        note.mtime = self.now_secs();
+        note.usn = Usn::PENDING;
+        let notetype = self.require_notetype(note.notetype_id)?;
+        crate::storage::fill_sort_field_and_checksum(note, &notetype);
+        self.update_note_only(note)?;
+        let deck_id = self.current_deck_id()?;
+        self.generate_cards_for_note(note, deck_id)?;
+        Ok(())
+    }
+
+    /// Another note of the same type with the same stripped first field (csum, then exact).
+    fn is_duplicate(&self, stripped_first: &str, note: &Note) -> Result<bool> {
+        let csum = crate::text::checksum_of_stripped(stripped_first);
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT flds FROM notes WHERE csum = ?1 AND mid = ?2 AND id != ?3")?;
+        let rows = stmt.query_map(
+            rusqlite::params![i64::from(csum), note.notetype_id.0, note.id.0],
+            |row| row.get::<_, String>(0),
+        )?;
+        for row in rows {
+            let flds = row?;
+            let first = flds.split(FIELD_SEPARATOR).next().unwrap_or("");
+            if crate::text::strip_html_preserving_media_filenames(first) == stripped_first {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
+
+/// Anki `fix_field_count`: pads with empty fields; extra fields are appended to the last one.
+fn fix_field_count(note: &mut Note, wanted: usize) {
+    while note.fields.len() < wanted {
+        note.fields.push(String::new());
+    }
+    while note.fields.len() > wanted.max(1) {
+        if let Some(extra) = note.fields.pop()
+            && let Some(last) = note.fields.last_mut()
+        {
+            last.push_str(&extra);
+        }
+    }
+}
+
+/// Anki `field_cloze_check`: missing clozes first, then a cloze in the wrong place.
+fn field_cloze_check(notetype: &Notetype, note: &Note) -> NoteFieldsState {
+    let is_cloze = notetype.is_cloze();
+    let mut cloze_fields = HashSet::new();
+    if is_cloze {
+        let mut names = HashSet::new();
+        for template in &notetype.templates {
+            if let Ok(parsed) = ParsedTemplate::from_text(&template.config.q_format) {
+                names.extend(parsed.cloze_field_names().into_iter().map(str::to_owned));
+            }
+        }
+        cloze_fields.extend(
+            notetype
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| names.contains(&f.name))
+                .map(|(i, _)| i),
+        );
+    }
+    let mut has_cloze = false;
+    let mut extraneous = None;
+    for (i, field) in note.fields.iter().enumerate() {
+        if !contains_cloze(field) {
+            continue;
+        }
+        if !is_cloze {
+            extraneous.get_or_insert(NoteFieldsState::NotetypeNotCloze);
+        } else if cloze_fields.contains(&i) {
+            has_cloze = true;
+        } else {
+            extraneous.get_or_insert(NoteFieldsState::FieldNotCloze);
+        }
+    }
+    if is_cloze && !has_cloze {
+        NoteFieldsState::MissingCloze
+    } else {
+        extraneous.unwrap_or(NoteFieldsState::Normal)
+    }
+}
+
+#[cfg(test)]
+mod ops_tests;
 
 #[cfg(test)]
 mod tests {

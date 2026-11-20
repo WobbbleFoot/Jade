@@ -33,6 +33,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Cardgen (P02.05): `cardgen/mod.rs` pub(crate) `CardGenContext::new(&nt).cards_required(&note)` (pure); `generate_cards_for_note` = skip existing ords, deck override → shared sibling deck → requested → Default (filtered/missing), one nextPos per note (sibling's new position reused), `random_position` for Random, card-0 fallback. Parser has `renders_with_fields(&HashSet<&str>)` + `cloze_field_names()`; `template::field_is_empty` re-exported.
 - Raw Anki source fetch was blocked by the sandbox in P02.05 (the URL host contains "git"; splitting it was refused as a workaround). Ask the master for the file contents if exact source is needed.
 
+- Note ops (P02.07): `notes/mod.rs` ops block + `notes/ops_tests.rs`. Private helpers `prepare_note_for_save` (fix_field_count like Anki: extras appended to last field; normalize_field; register_tags), `require_notetype`, `is_duplicate` (raw SQL on csum+mid, then exact stripped compare), `field_cloze_check`. Update with unchanged fields+tags writes nothing (empty changes, no undo entry). Update generates cards into `current_deck_id()`. Sticky = copied from the newest note of the notetype (Athena choice). `find_duplicates` with non-empty search → `not_implemented("P06.02")` (search_notes needs &mut self; CCR filed).
+
 ## Ideas for later steps
 - P12.04: port `expand_clozes_to_reveal_latex` (needs `latex::contains_latex`).
 - P02.08: add `rename_and_remove_fields`, `to_template_string` (legacy templates serialise in `{{ }}` syntax) to parser.rs; new templates → run `CardGenContext` over all notes of the notetype.
