@@ -1,8 +1,9 @@
 import { type Page, expect, test } from "@playwright/test";
+import { modKey } from "./keys";
 
 /** App info lives in the frame's About view (P10.08), reached through the command palette. */
 async function openAbout(page: Page) {
-  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.press(`${await modKey(page)}+K`);
   const input = page.getByRole("combobox", { name: "Search actions and screens" });
   await expect(input).toBeFocused();
   await input.fill("about");

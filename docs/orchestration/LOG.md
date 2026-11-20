@@ -248,3 +248,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:42Z | DISPATCH  | templates      | P02.08 | base=main@544d935 opus/low agent_id=a80ac30615fca2197
 2026-11-20T01:42Z | DISPATCH  | core-storage   | P07.02 | base=main@544d935 opus/low agent_id=aa6ebd7f5b8167271
 2026-11-20T01:44Z | DECISION  | human→master   | —      | Owner: removed 'git push' deny rule from .claude/settings.json; force-push variants remain denied.
+2026-11-20T01:51Z | GATE      | master         | CI     | First GitHub runs: ubuntu PASS; macOS e2e failed (Desktop Chrome UA is Windows → app expects Ctrl, ControlOrMeta sent ⌘); windows rustfmt failed (CRLF checkout); gates job failed (install-action could not install gitleaks). Fixed: .gitattributes eol=lf, e2e modKey() from page UA, gitleaks via verified release. R9 → in progress.
