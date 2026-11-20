@@ -104,7 +104,6 @@ pub(crate) fn sched_timing(
 /// True if a learning card's `due` looks like a unix timestamp in seconds (intraday learning)
 /// rather than a day number (interday learning). ANALYSIS §4/§5; Anki's
 /// `is_unix_epoch_timestamp`.
-#[allow(dead_code)] // Consumed by state derivation (P03.02) and manual ops (P03.08).
 pub(crate) fn is_unix_timestamp(due: i32) -> bool {
     due > UNIX_TIMESTAMP_THRESHOLD
 }
