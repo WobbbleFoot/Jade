@@ -279,3 +279,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T06:04Z | MERGE     | master         | P11.03 | main@7b0d37c unblocked: P11.04 (with P10.08 ✔), P12.05, P12.03b later, P14.01 (with P09.04) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (75s)
 2026-11-20T06:09Z | REVIEW    | master         | P12.07a | APPROVE — check_database: integrity first, all listed repairs in one undoable op, VACUUM/ANALYZE after, cancellable, i18n-keyed report; empty cards via cards_required; 18 tests incl. data_safety
 2026-11-20T06:09Z | MERGE     | master         | P12.07a | main@0567a3b unblocked: P12.07b (ui-authoring; critical path → P15.04) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)
+2026-11-20T06:09Z | REPORT    | queues-search  | P06.02 | done sha=f1e8959 tests+=17; requests rusqlite 'functions' feature (no new crates) — approved
