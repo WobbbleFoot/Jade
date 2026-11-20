@@ -29,6 +29,7 @@
     "P03.07": "pass",
     "P03.08": "pass",
     "P07.01": "pass",
+    "P07.02": "pass",
     "P09.05": "pass",
     "P10.01": "pass",
     "P10.02": "pass",
@@ -46,13 +47,13 @@
   "merges": [],
   "stubs": {
     "commands": 130,
-    "core": 66,
+    "core": 61,
     "value": 2
   },
   "tests": {
     "e2e": 114,
-    "rust": 443,
+    "rust": 448,
     "vitest": 342
   },
-  "updated": "2026-11-20T02:20Z"
+  "updated": "2026-11-20T02:26Z"
 }
