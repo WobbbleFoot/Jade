@@ -217,3 +217,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T00:43Z | REPORT    | scheduler      | P03.07 | status=done (recovered; report gates placeholder superseded by master merge gates) tests+=16
 2026-11-20T00:44Z | REVIEW    | master         | P03.07 | APPROVE — port of Anki answering: conflict check, §6.6 writes, revlog kinds/ivl sign/time cap, CCR-2 counters once, leech tag+suspend, sibling bury, filtered return-home; one transact(AnswerCard); 16 tests; master merge gates green
 2026-11-20T00:44Z | MERGE     | master         | P03.07 | main@6fd5fa1 unblocked: P03.08 (critical), P04.02, P05.04 (with P05.03) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (58s)
+2026-11-20T00:44Z | DISPATCH  | scheduler      | P03.08 | base=main@d934b34 agent_id=ac2eb95d777b5d320
+2026-11-20T00:44Z | RETRY     | design-system  | P10.06 | continue WIP agent_id=a42e2197576a5e8e6
+2026-11-20T00:44Z | DISPATCH  | templates      | P02.05 | base=main@d934b34 agent_id=aad8b14ac1cb28faa
