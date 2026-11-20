@@ -12,7 +12,7 @@ exports[`class output > Button destructive (sizes, disabled, loading) 1`] = `
   ],
   "loading": [
     "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
-    "span: inline-flex items-center gap-1.5 invisible",
+    "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
@@ -39,7 +39,7 @@ exports[`class output > Button plain (sizes, disabled, loading) 1`] = `
   ],
   "loading": [
     "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
-    "span: inline-flex items-center gap-1.5 invisible",
+    "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
@@ -66,7 +66,7 @@ exports[`class output > Button primary (sizes, disabled, loading) 1`] = `
   ],
   "loading": [
     "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
-    "span: inline-flex items-center gap-1.5 invisible",
+    "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
@@ -93,7 +93,7 @@ exports[`class output > Button secondary (sizes, disabled, loading) 1`] = `
   ],
   "loading": [
     "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-elevated text-label shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
-    "span: inline-flex items-center gap-1.5 invisible",
+    "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],

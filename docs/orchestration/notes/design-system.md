@@ -80,15 +80,22 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - jsx-a11y: handlers + roles must be literal JSX attrs (not via spread) or it flags them; focusable `role="separator"` needs eslint-disable block (APG window splitter is interactive).
 - An open Base UI context menu hides the rest from the a11y tree: query with `{ hidden: true }`.
 
+## Gallery + visual/a11y tests (P10.07)
+- Dev page `/src/features/dev-gallery/index.html` (dev server only; not a build input). Query: `theme=light|dark|light-hc|dark-hc`, `motion=reduce`, `transparency=reduce`, `section=<id>`, `compare`. Entries in `sections-*.tsx` (`GallerySection{id,title,group,covers,isolated?,render}`); `isolated` = open overlays + `frame` (only via `?section=`).
+- NEW COMPONENT => add it to a section's `covers` (gallery.test fails otherwise) AND its id to `section-ids.ts` (plain list the e2e imports; test keeps it equal to the registry), then `PW_PORT=<free> pnpm exec playwright test --grep @visual --update-snapshots` and look at the new PNGs.
+- Baselines: `app/e2e/__screenshots__/gallery.visual.spec.ts/<id>-<theme>.png`, 1280×800, animations disabled, maxDiffPixelRatio 0.002. Linux only.
+- axe: tags WCAG 2.0–2.2 A/AA + best-practice; `region` disabled, `[data-base-ui-focus-guard]` excluded (gallery-helpers.ts). Until `@axe-core/playwright` is installed, a stand-in can inject `node_modules/.pnpm/axe-core@4.14.1/node_modules/axe-core/axe.min.js` via `page.addScriptTag` (don't commit it).
+- e2e is typechecked with tsconfig.node (no DOM lib): `page.evaluate("…string…")` for DOM globals.
+- Lessons from axe: `invisible` drops text from the a11y tree (use `opacity-0`); a bare `has-disabled:` on a frame matches disabled child buttons (Stepper at min); grids may only own rows; coloured count numerals fail 4.5:1 on fill-2 selected rows (sidebar uses neutral pills, as documented).
+
 ## Screenshots
-- Harness approach used in P10.02 and P10.04 (`?theme=light|dark|light-hc&view=…`, ThemeProvider with memory storage): temporary `app/src/features/dev-gallery/preview.{html,tsx}` (theme via `?theme=` → html classes), Vite dev on a free port, Playwright script in scratchpad (`chromium.launch()` from app/node_modules/@playwright/test). Deleted after; P10.07 replaces it with the real gallery.
+- Use the gallery: `?section=<id>&theme=…` on a Vite dev server, or copy from `app/e2e/__screenshots__`.
 
 ## Ideas for later steps
 - P15.04: live announcement of inline errors; Combobox chevron gets the field's label. P15.06: Lucide strokes are 2 px (spec 1.5).
-- P10.07: gallery entries for every P10.04 and P10.05 state (see reports' Follow-ups); Playwright 200k-table scroll benchmark + real-browser DnD test.
+- Later: Playwright 200k-table scroll benchmark + real-browser DnD test (not done in P10.07).
 - Sidebar follow-ups: DnD auto-scroll + hover auto-expand; windowing for huge tag trees.
-- P10.07 gallery: iframe per theme pane; motion lab can tweak `SPRINGS` and show `springEasing()` output.
 - P15.04: indicator dots 3:1 (yellow/orange on light fail); off-switch ring looks heavy in light mode, so revisit for polish (P15.06).
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
-- P10.07: gallery entry for the frame + palette. P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
+- P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
 - Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.

@@ -60,6 +60,9 @@ describe("Button", () => {
     const button = screen.getByRole("button", { name: "Sync" });
     expect(button).toHaveAttribute("aria-busy", "true");
     expect(button).toHaveAttribute("aria-disabled", "true");
+    // visibility:hidden would drop the label from the accessibility tree (axe button-name).
+    expect(screen.getByText("Sync")).not.toHaveClass("invisible");
+    expect(screen.getByText("Sync")).toHaveClass("opacity-0");
     await user.tab();
     expect(button).toHaveFocus();
     await user.click(button);

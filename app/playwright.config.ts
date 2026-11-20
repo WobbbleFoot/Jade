@@ -15,7 +15,17 @@ export default defineConfig({
     baseURL: `http://localhost:${String(PORT)}`,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // P10.07 visual tests: one Linux baseline per image (no platform suffix), stable rendering.
+  snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}{ext}",
+  expect: {
+    toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.002 },
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+    },
+  ],
   webServer: {
     command: `pnpm exec vite --port ${String(PORT)} --strictPort`,
     env: { VITE_IPC: "mock" },

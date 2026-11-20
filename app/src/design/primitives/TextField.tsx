@@ -69,7 +69,7 @@ export interface TextFieldProps extends TextInputCommon {
 
 /** The field frame. Fill + inset control border; the ring sits on the frame (focus-ring-within). */
 export const INPUT_FRAME =
-  "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-disabled:bg-fill-3 has-disabled:text-label-disabled has-disabled:ring-separator [&_svg]:size-4 [&_svg]:shrink-0";
+  "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-[:is(input,textarea):disabled]:bg-fill-3 has-[:is(input,textarea):disabled]:text-label-disabled has-[:is(input,textarea):disabled]:ring-separator [&_svg]:size-4 [&_svg]:shrink-0";
 
 export const INPUT_SIZES: Readonly<Record<TextFieldSize, string>> = {
   sm: "min-h-6 px-1.5 text-subheadline",
