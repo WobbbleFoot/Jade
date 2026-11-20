@@ -274,3 +274,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T05:44Z | DISPATCH  | queues-search  | P06.02 | base=main@4eff2b7 opus/low (grant storage/sqlite.rs fn registration) agent_id=a76d570f8a2623102
 2026-11-20T05:49Z | REPORT    | ui-study       | P11.03 | done; G8 needs allowlist for internal marker
 2026-11-20T05:49Z | DECISION  | master         | P11.03 | brand-allowlist += anki:play, anki:tts (internal renderer↔frame AV markers, not user-visible). P02.09 must emit exactly the marker format the frame parses (align plan text data-av buttons vs [anki:play:q:N]).
+2026-11-20T05:59Z | REPORT    | core-storage   | P12.07a | done tests+=18; commands wait for P09.02 (expected, all commands still stubbed)
