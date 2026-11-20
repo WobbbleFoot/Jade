@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: true,
+  // Screenshot baselines are Linux/Chromium-only: @visual runs only when PW_VISUAL=1 (gate G6).
+  ...(process.env.PW_VISUAL === "1" ? {} : { grepInvert: /@visual/ }),
   retries: 0,
   reporter: [["list"]],
   use: {
