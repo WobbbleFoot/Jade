@@ -247,3 +247,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:42Z | CCR       | master         | P02.07 | CCR-3 decided+applied: Collection::find_duplicates takes &mut self (needs search_notes, P06.02). Snapshot regenerated. Affects templates only. GATES merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (161s)
 2026-11-20T01:42Z | DISPATCH  | templates      | P02.08 | base=main@544d935 opus/low agent_id=a80ac30615fca2197
 2026-11-20T01:42Z | DISPATCH  | core-storage   | P07.02 | base=main@544d935 opus/low agent_id=aa6ebd7f5b8167271
+2026-11-20T01:44Z | DECISION  | human→master   | —      | Owner: removed 'git push' deny rule from .claude/settings.json; force-push variants remain denied.
