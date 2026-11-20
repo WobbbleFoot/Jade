@@ -41,6 +41,8 @@ impl SqliteStorage {
     /// Registers the collation and applies the session pragmas (ADR-0008).
     fn prepare(db: Connection) -> Result<Self> {
         db.create_collation(UNICASE_COLLATION, unicase_compare)?;
+        // Search functions (`regexp`, `strip_combining`, `field_at_index`, …; P06.02).
+        crate::search::register_search_functions(&db)?;
         // `journal_mode` reports the resulting mode; in-memory databases stay "memory".
         let _mode: String =
             db.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0))?;
