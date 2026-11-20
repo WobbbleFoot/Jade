@@ -56,6 +56,32 @@ const ON_FILL = [
   ["--danger-fg", "--danger-fill"],
 ] as const;
 
+/** Chart marks (bars, lines, slices, the darkest heatmap step): graphics, so ≥ 3:1 (WCAG 1.4.11). */
+const CHART_MARKS = [
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `--chart-${String(n)}`),
+  "--chart-new",
+  "--chart-learn",
+  "--chart-relearn",
+  "--chart-young",
+  "--chart-mature",
+  "--chart-filtered",
+  "--chart-suspended",
+  "--chart-buried",
+  "--chart-again",
+  "--chart-hard",
+  "--chart-good",
+  "--chart-easy",
+  "--chart-heat-4",
+  "--chart-axis",
+] as const;
+/** Chart cards sit on these surfaces. */
+const CHART_SURFACES = [
+  "--bg-content",
+  "--bg-elevated",
+  "--bg-grouped",
+  "--bg-grouped-row",
+] as const;
+
 const AA_TEXT = 4.5;
 const AAA_TEXT = 7;
 const NON_TEXT = 3;
@@ -130,6 +156,38 @@ describe.each(MODES)("tokens.css contrast — $name", ({ classes: modeClasses, h
   );
 });
 
+describe.each(MODES)("tokens.css chart marks — $name", ({ classes }) => {
+  it("every chart mark is ≥ 3:1 against the surfaces charts sit on", () => {
+    const failures: Failure[] = [];
+    const { color, surface } = themeFor(classes, "blue");
+    for (const bgToken of CHART_SURFACES) {
+      for (const fg of CHART_MARKS) {
+        check(failures, `${fg} on ${bgToken}`, color(fg), surface(bgToken), NON_TEXT);
+      }
+      // Tick labels and legends are text.
+      check(
+        failures,
+        `--chart-label on ${bgToken}`,
+        color("--chart-label"),
+        surface(bgToken),
+        AA_TEXT,
+      );
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("the heatmap ramp gets strictly stronger", () => {
+    const { color, surface } = themeFor(classes, "blue");
+    const bg = surface("--bg-grouped-row");
+    const ratios = [0, 1, 2, 3, 4].map((n) =>
+      contrastRatio(composite(color(`--chart-heat-${String(n)}`), bg), bg),
+    );
+    for (let i = 1; i < ratios.length; i++) {
+      expect(ratios[i], `step ${String(i)}`).toBeGreaterThan(ratios[i - 1] ?? 0);
+    }
+  });
+});
+
 describe("tokens.css structure", () => {
   const COLOR_TOKENS = [
     ...SURFACES,
@@ -164,6 +222,11 @@ describe("tokens.css structure", () => {
     ...[1, 2, 3, 4, 5, 6, 7].map((n) => `--flag-${String(n)}`),
     "--material-bar-bg",
     "--material-popover-bg",
+    ...CHART_MARKS,
+    "--chart-label",
+    "--chart-grid",
+    "--chart-crosshair",
+    ...[0, 1, 2, 3].map((n) => `--chart-heat-${String(n)}`),
   ];
 
   it.each(MODES)("every colour token resolves to a valid colour ($name)", ({ classes }) => {

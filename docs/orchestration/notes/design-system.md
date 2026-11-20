@@ -50,6 +50,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Base UI Autocomplete fires onValueChange after compositionend too → dedupe live searches.
 - Screenshots: same temp preview harness (now with ThemeProvider + memory storage).
 
+## Charts (P10.06)
+- `design/charts/` (index.ts): BarChart/Histogram/LineChart (CartesianChart.tsx; `ChartDatum {key,label,values[]}` + `SeriesDef {key,label,color}`), HeatmapCalendar (injected `today`), DonutChart (`Slice`), RetentionTable; ChartFrame (figure + summary + legend + focusable plot + live region + table), scales.ts (pure: yScale/xBand/stack/indexAtX/moveCursor/calendarCells/heatLevel), messages.ts (English defaults, `messages?: Partial<ChartMessages>`), adapters.ts (GraphsData → data), palette.ts (`ChartColor` → literal fill/stroke/bg class maps; Tailwind needs literal names).
+- Tokens: `--chart-1..8`, role aliases, `--chart-heat-0..4`, `--chart-axis/grid/label/crosshair`; `chart-grow` utility (use `motion-safe:chart-grow motion-reduce:animate-fade-in`).
+- `sr-only` on a `<table>` does not work (tables ignore height → page stretches). Put it on a wrapper div.
+- Colour utility names drop the `bg-` prefix of the token: `--bg-grouped-row` → `bg-grouped-row`/`stroke-grouped-row`/`fill-fill-3`.
+
 ## App frame (P10.08)
 - `app/src/app-frame/`: AppFrame (SplitView + Sidebar + Toolbar + `<main aria-labelledby=h1>` + CommandPalette + ToastViewport), navigation.ts (pure stack), fuzzy.ts, palette-model.ts (rankPalette, recents `athena.palette.recents`), CommandPalette (Base UI Dialog + combobox; pointer events delegated on the listbox), useActionHandlers.ts (`CommandBusContext`, `useActionHandlers(map)` = scoped handlers), windows-menu.ts (TS mirror of Rust non-mac menu; completeness test), screens.tsx (placeholders + AboutView), strings.ts (all frame labels; i18n replaces it in P15.05).
 - The bus IS the action registry (MenuAction ids, actions.json titles/shortcuts, `bus.handles` = enabled). Palette lists handled actions only; frame controls toast when unhandled.
