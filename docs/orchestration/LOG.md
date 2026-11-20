@@ -283,3 +283,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T06:14Z | REVIEW    | master         | P06.02 | APPROVE — port of Anki sqlwriter: fully parameterised (11-attack injection test), names resolved in Rust, SQL functions registered (incl. regexp_tags), timing-relative keywords; rusqlite functions feature approved (no new crates). Parity follow-up → P06.03: unqualified re: must not match across field separators
 2026-11-20T06:14Z | MERGE     | master         | P06.02 | main@9b2e7a7 unblocked: P06.03 (with P02.09), P06.04, P12.01 (critical-ish), P04.04 (with P04.02) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (58s)
 2026-11-20T06:15Z | CHECKPOINT| master         | CP-03  | 49/134, main@741d939; CI in_progress/. → checkpoints/CP-03.md
+2026-11-20T06:15Z | DISPATCH  | ui-authoring   | P12.07b | opus/low agent_id=a8272c9ea6df8e323
+2026-11-20T06:15Z | DISPATCH  | platform       | P09.01 | opus/low agent_id=a484c0c3f3eaa6c03
+2026-11-20T06:15Z | DISPATCH  | scheduler      | P12.01 | opus/low (grant decks/update.rs HOOK) agent_id=abc735bf867a336c9
