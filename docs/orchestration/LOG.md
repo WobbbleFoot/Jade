@@ -241,3 +241,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:26Z | REPORT    | core-storage   | P07.01 | done sha=9556c86 tests+=7 (agent did not rerun full gates after fix — master merge gates decide)
 2026-11-20T01:31Z | REVIEW    | master         | P07.01 | APPROVE — port of Anki media/files.rs (normalise/validate/dedupe sha1 suffix/atomic write/trash); traversal rejected; SetFlag excluded from study_queues with test; master merge gates green
 2026-11-20T01:31Z | MERGE     | master         | P07.01 | main@5c176fb unblocked: P07.02 (with P02.01 ✔ P01.10 ✔), P07.03 (sync), P09.04 (with P09.01), P12.04 · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (79s)
+2026-11-20T01:31Z | REPORT    | templates      | P02.07 | done sha=4513d15 tests+=11 ccr=1
+2026-11-20T01:39Z | REVIEW    | master         | P02.07 | APPROVE — Anki save path (field-count fix, normalise, register_tags, sfld/csum, additive cardgen); unchanged update no-op; graves on remove; dup check csum→exact; undo tests; find_duplicates search path pending CCR-3/P06.02
+2026-11-20T01:39Z | MERGE     | master         | P02.07 | main@a3b8218 unblocked: P02.08 (critical), P02.06, P08.03/P08.06 later, P12.03a · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (102s)
