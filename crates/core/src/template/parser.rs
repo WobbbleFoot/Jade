@@ -11,7 +11,7 @@
 //! characters are always replacements (`{{#}}` is the field `#`); only the whole handle is
 //! trimmed, not the parts around `:`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use nom::Parser;
@@ -195,6 +195,121 @@ impl ParsedTemplate {
         let mut out = Vec::new();
         walk(&self.0, &mut out);
         out
+    }
+}
+
+impl ParsedTemplate {
+    /// Anki's `rename_and_remove_fields` + `template_to_string`: `fields` maps an old field
+    /// name to its new name (`Some`) or to removal (`None`). Removed replacements are dropped;
+    /// a removed conditional is replaced by its children. Returns `None` when no node changed,
+    /// so untouched templates keep their exact text (legacy `<% %>` syntax, spacing).
+    pub(crate) fn rename_and_remove_fields(
+        &self,
+        fields: &HashMap<String, Option<String>>,
+    ) -> Option<String> {
+        let mut changed = false;
+        let nodes = rename_nodes(self.0.clone(), fields, &mut changed);
+        if !changed {
+            return None;
+        }
+        let mut buf = String::new();
+        nodes_to_string(&mut buf, &nodes);
+        Some(buf)
+    }
+}
+
+/// The renamed key, `Some(None)` if removed, `None` if untouched.
+fn renamed<'a>(
+    fields: &'a HashMap<String, Option<String>>,
+    key: &str,
+    changed: &mut bool,
+) -> Option<Option<&'a String>> {
+    let hit = fields.get(key).map(Option::as_ref);
+    if hit.is_some() {
+        *changed = true;
+    }
+    hit
+}
+
+fn rename_nodes(
+    nodes: Vec<ParsedNode>,
+    fields: &HashMap<String, Option<String>>,
+    changed: &mut bool,
+) -> Vec<ParsedNode> {
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node {
+            ParsedNode::Text(_) | ParsedNode::Comment(_) => out.push(node),
+            ParsedNode::Replacement { key, filters } => match renamed(fields, &key, changed) {
+                Some(Some(new)) => out.push(ParsedNode::Replacement {
+                    key: new.clone(),
+                    filters,
+                }),
+                Some(None) => {}
+                None => out.push(ParsedNode::Replacement { key, filters }),
+            },
+            ParsedNode::Conditional { key, children } => {
+                let children = rename_nodes(children, fields, changed);
+                match renamed(fields, &key, changed) {
+                    Some(Some(new)) => out.push(ParsedNode::Conditional {
+                        key: new.clone(),
+                        children,
+                    }),
+                    Some(None) => out.extend(children),
+                    None => out.push(ParsedNode::Conditional { key, children }),
+                }
+            }
+            ParsedNode::NegatedConditional { key, children } => {
+                let children = rename_nodes(children, fields, changed);
+                match renamed(fields, &key, changed) {
+                    Some(Some(new)) => out.push(ParsedNode::NegatedConditional {
+                        key: new.clone(),
+                        children,
+                    }),
+                    Some(None) => out.extend(children),
+                    None => out.push(ParsedNode::NegatedConditional { key, children }),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Serialises nodes in `{{ }}` syntax (Anki `nodes_to_string`).
+fn nodes_to_string(buf: &mut String, nodes: &[ParsedNode]) {
+    for node in nodes {
+        match node {
+            ParsedNode::Text(text) => buf.push_str(text),
+            ParsedNode::Comment(text) => {
+                buf.push_str(COMMENT_START);
+                buf.push_str(text);
+                buf.push_str(COMMENT_END);
+            }
+            ParsedNode::Replacement { key, filters } => {
+                buf.push_str("{{");
+                for filter in filters.iter().rev() {
+                    buf.push_str(filter);
+                    buf.push(':');
+                }
+                buf.push_str(key);
+                buf.push_str("}}");
+            }
+            ParsedNode::Conditional { key, children }
+            | ParsedNode::NegatedConditional { key, children } => {
+                let open = if matches!(node, ParsedNode::Conditional { .. }) {
+                    "{{#"
+                } else {
+                    "{{^"
+                };
+                buf.push_str(open);
+                buf.push_str(key);
+                buf.push_str("}}");
+                nodes_to_string(buf, children);
+                buf.push_str("{{/");
+                buf.push_str(key);
+                buf.push_str("}}");
+            }
+        }
     }
 }
 
