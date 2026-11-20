@@ -1,0 +1,922 @@
+//! Check Database repairs (ANALYSIS §21, P12.07a).
+//!
+//! Every repair runs inside one `Op::CheckDatabase` transaction and writes through the row
+//! helpers, so the whole check is undoable and a cancelled or failed check changes nothing.
+//! `PRAGMA integrity_check` runs before the transaction, `VACUUM`/`ANALYZE` after it.
+//!
+//! Order matters: config → presets → decks → note type ords → notes with a missing note type
+//! → field counts → `nextPos` → cards → notes without cards → tags. Each phase can rely on
+//! the ones before it (e.g. cards are checked against repaired note types and decks).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use rusqlite::types::Value;
+use serde_json::json;
+
+use super::CheckDatabaseOutput;
+use crate::cards::{CardQueue, CardType};
+use crate::collection::Collection;
+use crate::config::{BackupLimits, BoolKey, ConfigKey};
+use crate::deckconfig::{DeckConfig, DeckConfigInner};
+use crate::decks::{Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck};
+use crate::error::Result;
+use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
+use crate::notes::split_tags;
+use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeKind};
+use crate::ops::{Op, OpChanges, OpOutput};
+use crate::progress::JobContext;
+use crate::storage::Table;
+
+/// A new card's `due` above this is invalid (Anki's dbcheck limit).
+const MAX_NEW_POSITION: i64 = 1_000_000;
+/// A review/day-learning `due` (day number) above this is invalid (~270 years).
+const MAX_REVIEW_DAY: i64 = 100_000;
+/// Cloze cards use ords 0..499 (`c1`–`c500`).
+const MAX_CLOZE_ORD: i64 = 499;
+/// Name given to decks and note types recreated for orphaned rows.
+const RECOVERED_NAME: &str = "Recovered";
+/// Progress is reported (and cancellation checked) every this many rows.
+const PROGRESS_EVERY: usize = 500;
+
+// Column indexes of `cards` (see `Table::Cards.columns()`).
+const C_DID: usize = 2;
+const C_ORD: usize = 3;
+const C_MOD: usize = 4;
+const C_USN: usize = 5;
+const C_TYPE: usize = 6;
+const C_QUEUE: usize = 7;
+const C_DUE: usize = 8;
+const C_IVL: usize = 9;
+const C_ODUE: usize = 14;
+const C_ODID: usize = 15;
+
+/// i18n keys of the problems Check Database reports (`dbcheck.*`).
+pub(crate) mod keys {
+    pub(crate) const CONFIG_FIXED: &str = "dbcheck.configFixed";
+    pub(crate) const PRESETS_FIXED: &str = "dbcheck.presetsFixed";
+    pub(crate) const DECKS_FIXED: &str = "dbcheck.decksFixed";
+    pub(crate) const DECK_PRESETS_FIXED: &str = "dbcheck.deckPresetsFixed";
+    pub(crate) const MISSING_DECKS: &str = "dbcheck.missingDecks";
+    pub(crate) const NOTETYPE_ORDS_FIXED: &str = "dbcheck.notetypeOrdsFixed";
+    pub(crate) const MISSING_NOTETYPES: &str = "dbcheck.missingNotetypes";
+    pub(crate) const FIELD_COUNT_FIXED: &str = "dbcheck.fieldCountFixed";
+    pub(crate) const NEXT_POSITION_FIXED: &str = "dbcheck.nextPositionFixed";
+    pub(crate) const CARDS_WITHOUT_NOTES: &str = "dbcheck.cardsWithoutNotes";
+    pub(crate) const INVALID_CARD_TYPE: &str = "dbcheck.invalidCardType";
+    pub(crate) const INVALID_DUE: &str = "dbcheck.invalidDue";
+    pub(crate) const INVALID_INTERVAL: &str = "dbcheck.invalidInterval";
+    pub(crate) const INVALID_ORIGINAL_DECK: &str = "dbcheck.invalidOriginalDeck";
+    pub(crate) const DUPLICATE_ORDS: &str = "dbcheck.duplicateOrds";
+    pub(crate) const CARDS_WITH_MISSING_TEMPLATE: &str = "dbcheck.cardsWithMissingTemplate";
+    pub(crate) const NOTES_WITHOUT_CARDS: &str = "dbcheck.notesWithoutCards";
+    pub(crate) const TAGS_ADDED: &str = "dbcheck.tagsAdded";
+    pub(crate) const TAGS_REMOVED: &str = "dbcheck.tagsRemoved";
+}
+
+/// Problem counts in report order.
+#[derive(Default)]
+struct Tally(Vec<(String, u32)>);
+
+impl Tally {
+    fn add(&mut self, key: &str, count: u32) {
+        if count == 0 {
+            return;
+        }
+        match self.0.iter_mut().find(|(k, _)| k == key) {
+            Some((_, n)) => *n = n.saturating_add(count),
+            None => self.0.push((key.to_owned(), count)),
+        }
+    }
+}
+
+fn as_int(value: Option<&Value>) -> Option<i64> {
+    match value {
+        Some(Value::Integer(v)) => Some(*v),
+        _ => None,
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+impl Collection {
+    /// Body of [`Collection::check_database`].
+    pub(crate) fn check_database_inner(
+        &mut self,
+        job: &JobContext,
+    ) -> Result<OpOutput<CheckDatabaseOutput>> {
+        job.report("dbcheck.progress.integrity", 0, None);
+        let mut integrity_ok = self.storage.integrity_ok()?;
+        if !integrity_ok {
+            // Rebuilding the file and its indexes fixes most index-level corruption.
+            self.storage.db().execute_batch("VACUUM; REINDEX;")?;
+            integrity_ok = self.storage.integrity_ok()?;
+        }
+        if !integrity_ok {
+            // Writing to a damaged file risks making it worse: report and stop.
+            return Ok(OpOutput {
+                output: CheckDatabaseOutput {
+                    problems: Vec::new(),
+                    integrity_ok,
+                },
+                changes: OpChanges::none(),
+                op: Op::CheckDatabase,
+            });
+        }
+        job.check_cancelled()?;
+        let out = self.transact_reporting(Op::CheckDatabase, |col| {
+            let mut tally = Tally::default();
+            col.repair_all(job, &mut tally)?;
+            let changed = !tally.0.is_empty();
+            let changes = OpChanges {
+                study_queues: changed,
+                ..OpChanges::none()
+            };
+            Ok((tally.0, changes))
+        })?;
+        job.report("dbcheck.progress.optimize", 0, None);
+        self.storage.db().execute_batch("VACUUM; ANALYZE;")?;
+        Ok(out.map(|problems| CheckDatabaseOutput {
+            problems,
+            integrity_ok,
+        }))
+    }
+
+    fn repair_all(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        job.report("dbcheck.progress.config", 0, None);
+        self.check_config(tally)?;
+        job.check_cancelled()?;
+        self.check_presets(tally)?;
+        self.check_decks(tally)?;
+        job.check_cancelled()?;
+        job.report("dbcheck.progress.notetypes", 0, None);
+        self.check_notetype_ords(tally)?;
+        self.check_missing_notetypes(tally)?;
+        job.check_cancelled()?;
+        job.report("dbcheck.progress.notes", 0, None);
+        self.check_field_counts(job, tally)?;
+        self.check_next_position(tally)?;
+        job.report("dbcheck.progress.cards", 0, None);
+        self.check_cards(job, tally)?;
+        self.check_notes_without_cards(job, tally)?;
+        job.check_cancelled()?;
+        job.report("dbcheck.progress.tags", 0, None);
+        self.check_tags(tally)?;
+        Ok(())
+    }
+
+    // ---- config -------------------------------------------------------------------------
+
+    /// Known keys whose stored JSON has the wrong type (or doesn't parse) are reset to their
+    /// default; unknown keys that don't parse are dropped; `curDeck` must name a deck.
+    fn check_config(&mut self, tally: &mut Tally) -> Result<()> {
+        let offset = self.clock.local_offset_mins();
+        let defaults = config_defaults(offset);
+        let keys = self.storage.config_keys_with_prefix("")?;
+        let mut fixed = 0;
+        for key in keys {
+            let text = self.storage.get_config_text(&key)?;
+            let parsed = text
+                .as_deref()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
+            let default = defaults.get(key.as_str());
+            let valid = match (&parsed, default) {
+                (None, _) => false,
+                (Some(value), Some(default)) => same_json_kind(value, default, &key),
+                (Some(_), None) => true,
+            };
+            if valid {
+                continue;
+            }
+            match default {
+                Some(default) => {
+                    self.put_config_json_if_changed(&key, default)?;
+                }
+                None => {
+                    self.storage.remove_config_key(&key)?;
+                }
+            }
+            fixed += 1;
+        }
+        let current: Option<i64> = self.get_config(ConfigKey::CurrentDeckId).unwrap_or(None);
+        if let Some(id) = current
+            && !self.storage.deck_exists(id)?
+        {
+            self.put_config_json_if_changed(
+                ConfigKey::CurrentDeckId.as_str(),
+                &json!(DeckId::DEFAULT.0),
+            )?;
+            fixed += 1;
+        }
+        tally.add(keys::CONFIG_FIXED, fixed);
+        Ok(())
+    }
+
+    // ---- presets and decks ----------------------------------------------------------------
+
+    /// Presets whose JSON doesn't parse get default options (id and name kept); preset 1 is
+    /// recreated if missing.
+    fn check_presets(&mut self, tally: &mut Tally) -> Result<()> {
+        let now = self.now_secs();
+        let mut fixed = 0;
+        for (id, name) in self.raw_id_names("SELECT id, name FROM deck_config")? {
+            if self.storage.get_deck_config(DeckConfigId(id)).is_ok() {
+                continue;
+            }
+            self.storage.put_deck_config(&DeckConfig {
+                id: DeckConfigId(id),
+                name: name.unwrap_or_else(|| format!("{RECOVERED_NAME} {id}")),
+                mtime: now,
+                usn: Usn::PENDING,
+                inner: DeckConfigInner::default(),
+            })?;
+            fixed += 1;
+        }
+        if !self.storage.deck_config_exists(DeckConfigId::DEFAULT)? {
+            let mut name = "Default".to_owned();
+            while self.raw_exists("SELECT 1 FROM deck_config WHERE name = ?1", &name)? {
+                name.push('+');
+            }
+            self.storage.put_deck_config(&DeckConfig {
+                id: DeckConfigId::DEFAULT,
+                name,
+                mtime: now,
+                usn: Usn::PENDING,
+                inner: DeckConfigInner::default(),
+            })?;
+            fixed += 1;
+        }
+        tally.add(keys::PRESETS_FIXED, fixed);
+        Ok(())
+    }
+
+    /// Decks with unreadable JSON are reset to a normal deck; normal decks linked to a missing
+    /// preset are relinked to preset 1; Default and missing parents are recreated.
+    fn check_decks(&mut self, tally: &mut Tally) -> Result<()> {
+        let now = self.now_secs();
+        let mut fixed = 0;
+        for (id, name) in self.raw_id_names("SELECT id, name FROM decks")? {
+            if self.storage.get_deck(DeckId(id)).is_ok() {
+                continue;
+            }
+            let name = match name.filter(|n| !n.is_empty()) {
+                Some(name) => NativeDeckName(name),
+                None => self.unique_deck_native_name(&format!("{RECOVERED_NAME} {id}"))?,
+            };
+            self.storage
+                .put_deck(&name, &recovered_deck(DeckId(id), now))?;
+            fixed += 1;
+        }
+        tally.add(keys::DECKS_FIXED, fixed);
+
+        let mut relinked = 0;
+        for (name, mut deck) in self.storage.get_all_decks()? {
+            if let DeckKind::Normal(normal) = &mut deck.kind
+                && !self.storage.deck_config_exists(normal.config_id)?
+            {
+                normal.config_id = DeckConfigId::DEFAULT;
+                deck.mtime = now;
+                deck.usn = Usn::PENDING;
+                self.storage.put_deck(&name, &deck)?;
+                relinked += 1;
+            }
+        }
+        tally.add(keys::DECK_PRESETS_FIXED, relinked);
+
+        let mut missing = 0;
+        if !self.storage.deck_exists(DeckId::DEFAULT.0)? {
+            self.storage.ensure_default_deck(now)?;
+            missing += 1;
+        }
+        for (name, _) in self.storage.get_all_decks()? {
+            if let Some(parent) = name.parent()
+                && self.storage.get_deck_id(&parent)?.is_none()
+            {
+                let before = self.storage.get_all_decks()?.len();
+                self.get_or_create_normal_deck_inner(parent)?;
+                let after = self.storage.get_all_decks()?.len();
+                missing += after.saturating_sub(before);
+            }
+        }
+        tally.add(keys::MISSING_DECKS, count(missing));
+        Ok(())
+    }
+
+    /// A unique native deck name starting with `base` (`+` appended on a clash).
+    fn unique_deck_native_name(&self, base: &str) -> Result<NativeDeckName> {
+        let mut name = NativeDeckName(base.to_owned());
+        while self.storage.get_deck_id(&name)?.is_some() {
+            name.0.push('+');
+        }
+        Ok(name)
+    }
+
+    /// Recreates the missing deck `id` as a normal deck named "Recovered".
+    fn recreate_deck(&mut self, id: DeckId) -> Result<()> {
+        let name = self.unique_deck_native_name(RECOVERED_NAME)?;
+        let now = self.now_secs();
+        self.storage.put_deck(&name, &recovered_deck(id, now))
+    }
+
+    // ---- note types -----------------------------------------------------------------------
+
+    /// Field/template ords must be 0..n. Cards follow their template to its new ord; cards of
+    /// a normal note type whose ord has no template are removed first (they'd collide).
+    fn check_notetype_ords(&mut self, tally: &mut Tally) -> Result<()> {
+        let mut fixed = 0;
+        for id in self.raw_ids("SELECT id FROM notetypes ORDER BY id")? {
+            let ntid = NotetypeId(id);
+            let field_ords = self.raw_ords("fields", ntid)?;
+            let template_ords = self.raw_ords("templates", ntid)?;
+            if is_contiguous(&field_ords) && is_contiguous(&template_ords) {
+                continue;
+            }
+            let Ok(Some(mut notetype)) = self.storage.get_notetype(ntid) else {
+                continue;
+            };
+            if !notetype.is_cloze() && !is_contiguous(&template_ords) {
+                let remap: HashMap<i64, i64> = template_ords
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &old)| (old, i64::try_from(i).unwrap_or(i64::MAX)))
+                    .collect();
+                for (card, ord) in self.card_ords_of_notetype(ntid)? {
+                    match remap.get(&ord) {
+                        None => {
+                            self.storage.remove_card_with_grave(card, Usn::PENDING)?;
+                        }
+                        Some(&new) if new != ord => {
+                            self.update_card_row(card, |row| row[C_ORD] = Value::Integer(new))?;
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+            for (i, field) in notetype.fields.iter_mut().enumerate() {
+                field.ord = Some(u32::try_from(i).unwrap_or(u32::MAX));
+            }
+            for (i, template) in notetype.templates.iter_mut().enumerate() {
+                template.ord = Some(u32::try_from(i).unwrap_or(u32::MAX));
+            }
+            notetype.mtime = self.now_secs();
+            notetype.usn = Usn::PENDING;
+            self.storage.put_notetype(&notetype)?;
+            fixed += 1;
+        }
+        if fixed > 0 {
+            self.set_schema_modified()?;
+        }
+        tally.add(keys::NOTETYPE_ORDS_FIXED, fixed);
+        Ok(())
+    }
+
+    /// Notes whose note type is gone get a recreated "Recovered" note type under the old id,
+    /// with enough fields for their content and templates for their cards (Anki recovers
+    /// rather than deleting).
+    fn check_missing_notetypes(&mut self, tally: &mut Tally) -> Result<()> {
+        let mut stmt = self.storage.db().prepare(
+            "SELECT n.mid, n.flds, (SELECT max(c.ord) FROM cards c WHERE c.nid = n.id) \
+             FROM notes n WHERE n.mid NOT IN (SELECT id FROM notetypes)",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Value>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        // mid -> (max field count, max card ord, notes)
+        let mut missing: BTreeMap<i64, (usize, i64, u32)> = BTreeMap::new();
+        for (mid, flds, max_ord) in rows {
+            let fields = match flds {
+                Value::Text(t) => t.split('\x1f').count(),
+                _ => 1,
+            };
+            let entry = missing.entry(mid).or_insert((1, 0, 0));
+            entry.0 = entry.0.max(fields);
+            entry.1 = entry.1.max(max_ord.unwrap_or(0));
+            entry.2 += 1;
+        }
+        let mut notes = 0;
+        for (mid, (fields, max_ord, n)) in missing {
+            let templates = usize::try_from(max_ord.clamp(0, MAX_CLOZE_ORD)).unwrap_or(0) + 1;
+            let mut notetype = recovery_notetype(NotetypeId(mid), fields, templates);
+            self.add_notetype_inner(&mut notetype)?;
+            notes += n;
+        }
+        if notes > 0 {
+            self.set_schema_modified()?;
+        }
+        tally.add(keys::MISSING_NOTETYPES, notes);
+        Ok(())
+    }
+
+    /// Notes with too few fields are padded with empty ones; extra fields are joined into the
+    /// last field with `"; "` (Anki).
+    fn check_field_counts(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        let mut field_counts = HashMap::new();
+        {
+            let mut stmt = self
+                .storage
+                .db()
+                .prepare("SELECT ntid, count() FROM fields GROUP BY ntid")?;
+            let rows =
+                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
+            for row in rows {
+                let (ntid, n) = row?;
+                field_counts.insert(ntid, usize::try_from(n).unwrap_or(0));
+            }
+        }
+        let mut fixed = 0;
+        let ids = self.raw_ids("SELECT id FROM notes ORDER BY id")?;
+        for (i, id) in ids.into_iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+            }
+            let Some(mut note) = self.storage.get_note(NoteId(id))? else {
+                continue;
+            };
+            let Some(&wanted) = field_counts.get(&note.notetype_id.0) else {
+                continue;
+            };
+            if wanted == 0 || note.fields.len() == wanted {
+                continue;
+            }
+            if note.fields.len() < wanted {
+                note.fields.resize(wanted, String::new());
+            } else {
+                let extra = note.fields.split_off(wanted);
+                if let Some(last) = note.fields.last_mut() {
+                    for text in extra {
+                        last.push_str("; ");
+                        last.push_str(&text);
+                    }
+                }
+            }
+            note.mtime = self.now_secs();
+            note.usn = Usn::PENDING;
+            self.update_note_only(&note)?;
+            fixed += 1;
+        }
+        tally.add(keys::FIELD_COUNT_FIXED, fixed);
+        Ok(())
+    }
+
+    // ---- cards ----------------------------------------------------------------------------
+
+    /// `nextPos` must be a number above every valid new-card position.
+    fn check_next_position(&mut self, tally: &mut Tally) -> Result<()> {
+        let max: Option<i64> = self.storage.db().query_row(
+            "SELECT max(CASE WHEN odid != 0 THEN odue ELSE due END) FROM cards \
+             WHERE type = 0 AND (CASE WHEN odid != 0 THEN odue ELSE due END) \
+             BETWEEN 0 AND ?1",
+            [MAX_NEW_POSITION],
+            |row| row.get(0),
+        )?;
+        let needed = max.map_or(1, |m| m + 1);
+        let stored = self
+            .get_config_json(ConfigKey::NextNewCardPosition.as_str())?
+            .and_then(|v| v.as_i64());
+        if stored.is_some_and(|s| s >= needed && s <= MAX_NEW_POSITION) {
+            return Ok(());
+        }
+        self.put_config_json_if_changed(ConfigKey::NextNewCardPosition.as_str(), &json!(needed))?;
+        tally.add(keys::NEXT_POSITION_FIXED, 1);
+        Ok(())
+    }
+
+    /// Cards without notes are deleted; invalid type/queue, due, ivl and odid are fixed;
+    /// missing decks are recreated; cards whose template is gone and duplicate ords (same
+    /// note, same ord; the oldest card is kept) are deleted.
+    fn check_cards(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        let orphans =
+            self.raw_ids("SELECT id FROM cards WHERE nid NOT IN (SELECT id FROM notes)")?;
+        for &id in &orphans {
+            self.storage
+                .remove_card_with_grave(CardId(id), Usn::PENDING)?;
+        }
+        tally.add(keys::CARDS_WITHOUT_NOTES, count(orphans.len()));
+
+        let mut today: Option<i64> = None;
+        let mut created_decks = HashSet::new();
+        let ids = self.raw_ids("SELECT id FROM cards ORDER BY id")?;
+        for (i, id) in ids.iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+                job.report("dbcheck.progress.cards", count(i), Some(count(ids.len())));
+            }
+            let Some(mut row) = self.storage.get_row(Table::Cards, &[Value::Integer(*id)])? else {
+                continue;
+            };
+            let original = row.clone();
+            let did = as_int(row.get(C_DID)).unwrap_or(0);
+            if !self.storage.deck_exists(did)? {
+                if did > 0 && created_decks.insert(did) {
+                    self.recreate_deck(DeckId(did))?;
+                    tally.add(keys::MISSING_DECKS, 1);
+                } else if did <= 0 {
+                    row[C_DID] = Value::Integer(DeckId::DEFAULT.0);
+                    tally.add(keys::MISSING_DECKS, 1);
+                }
+            }
+            let did = as_int(row.get(C_DID)).unwrap_or(DeckId::DEFAULT.0);
+
+            // Original deck: must exist and differ from the current deck.
+            let odid = as_int(row.get(C_ODID));
+            let odue = as_int(row.get(C_ODUE));
+            match odid {
+                Some(0) => {
+                    if odue != Some(0) {
+                        row[C_ODUE] = Value::Integer(0);
+                        tally.add(keys::INVALID_ORIGINAL_DECK, 1);
+                    }
+                }
+                Some(o) if o != did && self.storage.deck_exists(o)? => {}
+                _ => {
+                    if let Some(d) = odue.filter(|&d| d != 0) {
+                        row[C_DUE] = Value::Integer(d);
+                    }
+                    row[C_ODID] = Value::Integer(0);
+                    row[C_ODUE] = Value::Integer(0);
+                    tally.add(keys::INVALID_ORIGINAL_DECK, 1);
+                }
+            }
+
+            // Type and queue.
+            let ctype = as_int(row.get(C_TYPE))
+                .filter(|t| crate::storage::card_type_from_i64(*t).is_some());
+            let ctype = match ctype {
+                Some(t) => t,
+                None => {
+                    row[C_TYPE] = Value::Integer(CardType::New as i64);
+                    row[C_QUEUE] = Value::Integer(CardQueue::New as i64);
+                    row[C_DUE] = Value::Integer(-1); // invalid: reset below
+                    tally.add(keys::INVALID_CARD_TYPE, 1);
+                    CardType::New as i64
+                }
+            };
+            let queue_valid = as_int(row.get(C_QUEUE))
+                .is_some_and(|q| crate::storage::card_queue_from_i64(q).is_some());
+            if !queue_valid {
+                let queue = match ctype {
+                    1 | 3 => CardQueue::Learn,
+                    2 => CardQueue::Review,
+                    _ => CardQueue::New,
+                };
+                row[C_QUEUE] = Value::Integer(queue as i64);
+                tally.add(keys::INVALID_CARD_TYPE, 1);
+            }
+            let queue = as_int(row.get(C_QUEUE)).unwrap_or(0);
+
+            // Due.
+            let due = as_int(row.get(C_DUE));
+            let new_due =
+                if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0) {
+                    match due {
+                        Some(d) if (0..=MAX_NEW_POSITION).contains(&d) => None,
+                        _ => Some(i64::from(self.next_new_card_position()?)),
+                    }
+                } else if queue == CardQueue::Review as i64 || queue == CardQueue::DayLearn as i64 {
+                    match due {
+                        Some(d) if (0..=MAX_REVIEW_DAY).contains(&d) => None,
+                        _ => {
+                            let day = match today {
+                                Some(day) => day,
+                                None => {
+                                    let day = i64::from(self.timing_today()?.days_elapsed);
+                                    today = Some(day);
+                                    day
+                                }
+                            };
+                            Some(day)
+                        }
+                    }
+                } else {
+                    match due {
+                        Some(d) if (0..=i64::from(i32::MAX)).contains(&d) => None,
+                        _ => Some(self.now_secs().0),
+                    }
+                };
+            if let Some(d) = new_due {
+                row[C_DUE] = Value::Integer(d);
+                // A type reset already counted this card.
+                if as_int(original.get(C_TYPE)) == Some(ctype) {
+                    tally.add(keys::INVALID_DUE, 1);
+                }
+            }
+
+            // Interval.
+            let ivl = as_int(row.get(C_IVL));
+            let min_ivl = if ctype == CardType::Review as i64 {
+                1
+            } else {
+                0
+            };
+            match ivl {
+                Some(v) if v >= min_ivl && v <= i64::from(i32::MAX) => {}
+                _ => {
+                    row[C_IVL] = Value::Integer(min_ivl);
+                    tally.add(keys::INVALID_INTERVAL, 1);
+                }
+            }
+
+            if row != original {
+                row[C_MOD] = Value::Integer(self.now_secs().0);
+                row[C_USN] = Value::Integer(i64::from(Usn::PENDING.0));
+                self.storage.put_row(Table::Cards, &row)?;
+            }
+        }
+
+        // Cards whose template is gone.
+        let templates = self.template_counts()?;
+        let mut missing_template = 0;
+        let mut stmt = self.storage.db().prepare(
+            "SELECT c.id, c.ord, n.mid FROM cards c JOIN notes n ON n.id = c.nid ORDER BY c.id",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Value>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for (id, ord, mid) in rows {
+            let Some(&(cloze, n)) = templates.get(&mid) else {
+                continue;
+            };
+            let limit = if cloze { MAX_CLOZE_ORD } else { n - 1 };
+            if !as_int(Some(&ord)).is_some_and(|o| (0..=limit).contains(&o)) {
+                self.storage
+                    .remove_card_with_grave(CardId(id), Usn::PENDING)?;
+                missing_template += 1;
+            }
+        }
+        tally.add(keys::CARDS_WITH_MISSING_TEMPLATE, missing_template);
+
+        let duplicates = self.raw_ids(
+            "SELECT c.id FROM cards c WHERE EXISTS (SELECT 1 FROM cards d \
+             WHERE d.nid = c.nid AND d.ord = c.ord AND d.id < c.id)",
+        )?;
+        for &id in &duplicates {
+            self.storage
+                .remove_card_with_grave(CardId(id), Usn::PENDING)?;
+        }
+        tally.add(keys::DUPLICATE_ORDS, count(duplicates.len()));
+        Ok(())
+    }
+
+    /// Notes left without cards get their cards regenerated (at least card 0) in the Default
+    /// deck, unless a template override says otherwise.
+    fn check_notes_without_cards(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        let ids = self
+            .raw_ids("SELECT id FROM notes WHERE id NOT IN (SELECT nid FROM cards) ORDER BY id")?;
+        let mut fixed = 0;
+        for (i, id) in ids.into_iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+            }
+            let Some(note) = self.storage.get_note(NoteId(id))? else {
+                continue;
+            };
+            if self.generate_cards_for_note(&note, DeckId::DEFAULT)? > 0 {
+                fixed += 1;
+            }
+        }
+        tally.add(keys::NOTES_WITHOUT_CARDS, fixed);
+        Ok(())
+    }
+
+    // ---- tags -----------------------------------------------------------------------------
+
+    /// Registers every tag used by a note and drops registry rows no note uses.
+    fn check_tags(&mut self, tally: &mut Tally) -> Result<()> {
+        let mut used = Vec::new();
+        {
+            let mut stmt = self
+                .storage
+                .db()
+                .prepare("SELECT DISTINCT tags FROM notes WHERE tags != ''")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                used.extend(split_tags(&row?));
+            }
+        }
+        let mut added = 0;
+        for tag in used {
+            if let Some((_, true)) = self.register_tag_inner(&tag, false)? {
+                added += 1;
+            }
+        }
+        tally.add(keys::TAGS_ADDED, added);
+        let removed = self.clear_unused_tags_inner()?;
+        tally.add(keys::TAGS_REMOVED, removed);
+        Ok(())
+    }
+
+    // ---- raw helpers ----------------------------------------------------------------------
+
+    fn raw_ids(&self, sql: &str) -> Result<Vec<i64>> {
+        let mut stmt = self.storage.db().prepare(sql)?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
+    /// `(id, name)` rows; a name that isn't UTF-8 text reads as `None`.
+    fn raw_id_names(&self, sql: &str) -> Result<Vec<(i64, Option<String>)>> {
+        let mut stmt = self.storage.db().prepare(sql)?;
+        let rows = stmt
+            .query_map([], |row| {
+                let name = match row.get::<_, Value>(1)? {
+                    Value::Text(t) => Some(t),
+                    Value::Blob(b) => String::from_utf8(b).ok(),
+                    _ => None,
+                };
+                Ok((row.get::<_, i64>(0)?, name))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    fn raw_exists(&self, sql: &str, param: &str) -> Result<bool> {
+        let mut stmt = self.storage.db().prepare(sql)?;
+        Ok(stmt.exists([param])?)
+    }
+
+    fn raw_ords(&self, table: &str, ntid: NotetypeId) -> Result<Vec<i64>> {
+        let mut stmt = self.storage.db().prepare(&format!(
+            "SELECT ord FROM {table} WHERE ntid = ?1 ORDER BY ord"
+        ))?;
+        let ords = stmt
+            .query_map([ntid.0], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ords)
+    }
+
+    fn card_ords_of_notetype(&self, ntid: NotetypeId) -> Result<Vec<(CardId, i64)>> {
+        let mut stmt = self.storage.db().prepare(
+            "SELECT c.id, c.ord FROM cards c JOIN notes n ON n.id = c.nid WHERE n.mid = ?1 \
+             ORDER BY c.id",
+        )?;
+        let rows = stmt
+            .query_map([ntid.0], |row| {
+                Ok((CardId(row.get::<_, i64>(0)?), row.get::<_, i64>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Note type id → (is cloze, template count), for readable note types with templates.
+    fn template_counts(&self) -> Result<HashMap<i64, (bool, i64)>> {
+        let mut out = HashMap::new();
+        for id in self.raw_ids("SELECT id FROM notetypes")? {
+            if let Ok(Some(nt)) = self.storage.get_notetype(NotetypeId(id))
+                && !nt.templates.is_empty()
+            {
+                let n = i64::try_from(nt.templates.len()).unwrap_or(i64::MAX);
+                out.insert(id, (nt.is_cloze(), n));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Rewrites one card row (mtime now, usn −1) through the row helpers.
+    fn update_card_row(&mut self, id: CardId, edit: impl FnOnce(&mut Vec<Value>)) -> Result<()> {
+        let Some(mut row) = self
+            .storage
+            .get_row(Table::Cards, &[Value::Integer(id.0)])?
+        else {
+            return Ok(());
+        };
+        edit(&mut row);
+        row[C_MOD] = Value::Integer(self.now_secs().0);
+        row[C_USN] = Value::Integer(i64::from(Usn::PENDING.0));
+        self.storage.put_row(Table::Cards, &row)?;
+        Ok(())
+    }
+}
+
+impl crate::storage::SqliteStorage {
+    /// True if `PRAGMA integrity_check` reports `ok`.
+    pub(crate) fn integrity_ok(&self) -> Result<bool> {
+        let mut stmt = self.db().prepare("PRAGMA integrity_check")?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.len() == 1 && rows.first().is_some_and(|r| r == "ok"))
+    }
+}
+
+fn is_contiguous(ords: &[i64]) -> bool {
+    ords.iter()
+        .enumerate()
+        .all(|(i, &ord)| i64::try_from(i).is_ok_and(|i| i == ord))
+}
+
+fn recovered_deck(id: DeckId, now: crate::time::TimestampSecs) -> Deck {
+    Deck {
+        id,
+        name: String::new(),
+        mtime: now,
+        usn: Usn::PENDING,
+        common: DeckCommon::default(),
+        kind: DeckKind::Normal(NormalDeck::default()),
+    }
+}
+
+/// A plain note type with fields "1".."n" and `templates` cards showing field 1.
+fn recovery_notetype(id: NotetypeId, fields: usize, templates: usize) -> Notetype {
+    Notetype {
+        id,
+        name: RECOVERED_NAME.to_owned(),
+        fields: (1..=fields.max(1))
+            .map(|i| NoteField {
+                name: i.to_string(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: (1..=templates.max(1))
+            .map(|i| CardTemplate {
+                name: format!("Card {i}"),
+                config: CardTemplateConfig {
+                    q_format: "{{1}}".to_owned(),
+                    a_format: "{{FrontSide}}".to_owned(),
+                    ..CardTemplateConfig::default()
+                },
+                ..CardTemplate::default()
+            })
+            .collect(),
+        config: crate::notetype::NotetypeConfig {
+            kind: NotetypeKind::Normal,
+            ..Default::default()
+        },
+        ..Notetype::default()
+    }
+}
+
+/// Defaults of the config keys Check Database knows the type of (ANALYSIS §3.5).
+fn config_defaults(local_offset: i32) -> HashMap<&'static str, serde_json::Value> {
+    let mut map: HashMap<&'static str, serde_json::Value> = [
+        (ConfigKey::Rollover, json!(4)),
+        (ConfigKey::LearnAheadSecs, json!(1200)),
+        (ConfigKey::CurrentDeckId, json!(DeckId::DEFAULT.0)),
+        (ConfigKey::NextNewCardPosition, json!(1)),
+        (ConfigKey::NewSpread, json!(0)),
+        (ConfigKey::CreationOffset, json!(local_offset)),
+        (ConfigKey::LocalOffset, json!(local_offset)),
+        (ConfigKey::SchedulerVersion, json!(2)),
+        (ConfigKey::AnswerTimeLimitSecs, json!(0)),
+        (ConfigKey::BrowserSortColumn, json!("noteFld")),
+        (ConfigKey::BrowserSortBackwards, json!(false)),
+        (ConfigKey::Backups, json!(BackupLimits::default())),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.as_str(), v))
+    .collect();
+    for (key, default) in [
+        (BoolKey::Fsrs, true),
+        (BoolKey::Sched2021, true),
+        (BoolKey::AddToCurrentDeck, true),
+        (BoolKey::NewCardsIgnoreReviewLimit, false),
+        (BoolKey::ApplyAllParentLimits, false),
+        (BoolKey::LoadBalancerEnabled, false),
+        (BoolKey::FsrsShortTermWithStepsEnabled, false),
+        (BoolKey::FsrsHealthCheck, true),
+        (BoolKey::BrowserNotesMode, false),
+        (BoolKey::HideAudioPlayButtons, false),
+        (BoolKey::InterruptAudioWhenAnswering, true),
+        (BoolKey::PasteImagesAsPng, false),
+        (BoolKey::PasteStripsFormatting, false),
+    ] {
+        map.insert(key.as_str(), json!(default));
+    }
+    map.insert("activeDecks", json!([DeckId::DEFAULT.0]));
+    map.insert("estTimes", json!(true));
+    map.insert("dueCounts", json!(true));
+    map.insert("dayLearnFirst", json!(false));
+    map
+}
+
+/// True if `value` has the JSON type of `default` (integers must be integers; `backups` must
+/// decode as [`BackupLimits`]).
+fn same_json_kind(value: &serde_json::Value, default: &serde_json::Value, key: &str) -> bool {
+    use serde_json::Value as J;
+    if key == ConfigKey::Backups.as_str() {
+        return serde_json::from_value::<BackupLimits>(value.clone()).is_ok();
+    }
+    match (value, default) {
+        (J::Bool(_), J::Bool(_)) | (J::String(_), J::String(_)) | (J::Array(_), J::Array(_)) => {
+            true
+        }
+        (J::Number(n), J::Number(_)) => n.is_i64() || n.is_u64(),
+        _ => false,
+    }
+}

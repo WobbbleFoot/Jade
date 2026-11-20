@@ -56,7 +56,7 @@ impl Collection {
     }
 
     /// Returns the id of the deck named `name` or adds it as a normal deck.
-    pub(super) fn get_or_create_normal_deck_inner(
+    pub(crate) fn get_or_create_normal_deck_inner(
         &mut self,
         name: NativeDeckName,
     ) -> Result<DeckId> {

@@ -105,3 +105,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
+- Check Database (P12.07a): `dbcheck/check.rs` (phase order documented in module doc; report keys in `check::keys`); empty cards in `dbcheck/empty.rs`; tests `dbcheck/tests.rs` + data_safety. `dbcheck.*` i18n keys still need strings.

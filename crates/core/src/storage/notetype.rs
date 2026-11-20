@@ -127,7 +127,6 @@ impl SqliteStorage {
 
     /// Deletes the note type row and its field/template rows. Returns true if it existed.
     /// Notes and cards are the caller's job (P02.08 `remove_notetype`).
-    #[allow(dead_code)] // Used by P02.08 (remove_notetype).
     pub(crate) fn remove_notetype(&self, id: NotetypeId) -> Result<bool> {
         self.replace_child_rows(Table::Fields, id, &[])?;
         self.replace_child_rows(Table::Templates, id, &[])?;

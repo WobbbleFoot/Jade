@@ -989,3 +989,50 @@ fn failed_op_leaves_the_file_untouched_after_reopen() {
     assert_eq!(table_rows(&col.storage, &all), before);
     col.close(false).unwrap();
 }
+
+// P12.07a: Check Database repairs (and its VACUUM outside the transaction) persist on disk,
+// and a cancelled check leaves the file untouched.
+#[test]
+fn check_database_repairs_survive_reopening_a_file() {
+    use crate::progress::{CancellationToken, JobContext};
+
+    let dir = TempDir::new("dbcheck");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let col = open(&path, &clock);
+    col.storage
+        .db()
+        .execute_batch(
+            "INSERT INTO tags (tag, usn, collapsed) VALUES ('orphan', 0, 0);
+             INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+             reps, lapses, left, odue, odid, flags, data) \
+             VALUES (5, 999, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '{}');",
+        )
+        .unwrap();
+    col.close(false).unwrap();
+
+    // Cancelled: nothing changes.
+    let mut col = open(&path, &clock);
+    let token = CancellationToken::new();
+    token.cancel();
+    assert!(col.check_database(&JobContext::new(token, |_| {})).is_err());
+    col.close(false).unwrap();
+    let col = open(&path, &clock);
+    assert_eq!(int(&col.storage, "SELECT count() FROM cards"), 1);
+    col.close(false).unwrap();
+
+    let mut col = open(&path, &clock);
+    let out = col.check_database(&JobContext::none()).unwrap().output;
+    assert!(out.integrity_ok);
+    assert!(!out.problems.is_empty());
+    col.close(false).unwrap();
+
+    let col = open(&path, &clock);
+    assert_eq!(int(&col.storage, "SELECT count() FROM cards"), 0);
+    assert_eq!(int(&col.storage, "SELECT count() FROM tags"), 0);
+    assert_eq!(
+        int(&col.storage, "SELECT count() FROM graves WHERE oid = 5"),
+        1
+    );
+    col.close(false).unwrap();
+}
