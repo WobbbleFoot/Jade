@@ -1,0 +1,212 @@
+/**
+ * Versioned postMessage protocol between the app (host) and the sandboxed card frame
+ * (ADR-0006, ARCHITECTURE §6). Every message carries `v: PROTOCOL_VERSION` and is validated on
+ * receipt; anything that fails validation is dropped. The frame runs with an opaque (`null`)
+ * origin, so both sides authenticate by `event.source` identity, not by origin string.
+ */
+
+export const PROTOCOL_VERSION = 1;
+
+export type CardSide = "question" | "answer";
+export type CardTheme = "light" | "dark";
+export type CardPlatform = "mac" | "win" | "linux" | "ios" | "android";
+
+/** One playable item of the card's audio playlist (mirrors bindings `AvTag`). */
+export type FrameAvTag =
+  | { kind: "sound"; filename: string }
+  | { kind: "tts"; text: string; lang: string; voices: string[]; speed: number | null };
+
+export interface RenderPayload {
+  html: string;
+  css: string;
+  side: CardSide;
+  /** 0-based template ordinal; the frame applies `card{ord+1}`. */
+  ord: number;
+  theme: CardTheme;
+  platform: CardPlatform;
+  /** Card content zoom (DESIGN_SYSTEM §1 text size × per-note-type zoom). */
+  fontScale: number;
+  /** Playlist of the side being shown, in template order. */
+  avTags: FrameAvTag[];
+  /** Play the playlist once rendered (deck option `disable_autoplay` inverted). */
+  autoplay: boolean;
+  /** URL prefix for media files (`athena-media://localhost/` once P09.04 lands). */
+  mediaBase: string;
+}
+
+export type HostToFrame =
+  | { v: 1; type: "render"; payload: RenderPayload }
+  | { v: 1; type: "audio:replay" }
+  | { v: 1; type: "audio:stop" }
+  /** The host finished a TTS utterance the frame asked for (P12.05); the queue advances. */
+  | { v: 1; type: "audio:ttsDone" };
+
+export type FrameToHost =
+  | { v: 1; type: "ready" }
+  /** `answerTop`: offset of `#answer` in CSS pixels on the answer side, else null. */
+  | { v: 1; type: "resize"; height: number; answerTop: number | null }
+  | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
+  | { v: 1; type: "audio:start"; index: number }
+  | { v: 1; type: "audio:end" }
+  | { v: 1; type: "audio:error"; index: number }
+  | {
+      v: 1;
+      type: "audio:tts";
+      index: number;
+      text: string;
+      lang: string;
+      voices: string[];
+      speed: number | null;
+    }
+  | { v: 1; type: "link:open"; url: string };
+
+/** Untrusted message object: every field we read is optional and unknown. */
+type Obj = Partial<
+  Record<
+    | "text"
+    | "lang"
+    | "voices"
+    | "speed"
+    | "kind"
+    | "filename"
+    | "html"
+    | "css"
+    | "side"
+    | "ord"
+    | "theme"
+    | "platform"
+    | "fontScale"
+    | "avTags"
+    | "autoplay"
+    | "mediaBase"
+    | "v"
+    | "type"
+    | "payload"
+    | "height"
+    | "answerTop"
+    | "value"
+    | "submit"
+    | "index"
+    | "url",
+    unknown
+  >
+>;
+
+const MAX_STRING = 1_000_000;
+const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
+const isStr = (x: unknown, max = MAX_STRING): x is string =>
+  typeof x === "string" && x.length <= max;
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isIndex = (x: unknown): x is number => isNum(x) && Number.isInteger(x) && x >= 0;
+const oneOf = <T extends string>(x: unknown, values: readonly T[]): x is T =>
+  typeof x === "string" && (values as readonly string[]).includes(x);
+
+const SIDES = ["question", "answer"] as const;
+const THEMES = ["light", "dark"] as const;
+const PLATFORMS = ["mac", "win", "linux", "ios", "android"] as const;
+
+/** Only these schemes may be handed to the app's "open link" confirmation. */
+const LINK_SCHEMES = ["http:", "https:", "mailto:"];
+
+export function isSafeExternalUrl(url: string): boolean {
+  try {
+    return LINK_SCHEMES.includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function isTts(x: Obj): boolean {
+  return (
+    isStr(x.text) &&
+    isStr(x.lang, 64) &&
+    Array.isArray(x.voices) &&
+    x.voices.every((v) => isStr(v, 256)) &&
+    (x.speed === null || isNum(x.speed))
+  );
+}
+
+function isAvTag(x: unknown): x is FrameAvTag {
+  if (!isObj(x)) return false;
+  if (x.kind === "sound") return isStr(x.filename, 4096);
+  if (x.kind === "tts") return isTts(x);
+  return false;
+}
+
+function isRenderPayload(x: unknown): x is RenderPayload {
+  return (
+    isObj(x) &&
+    isStr(x.html) &&
+    isStr(x.css) &&
+    oneOf(x.side, SIDES) &&
+    isIndex(x.ord) &&
+    oneOf(x.theme, THEMES) &&
+    oneOf(x.platform, PLATFORMS) &&
+    isNum(x.fontScale) &&
+    x.fontScale > 0 &&
+    x.fontScale <= 4 &&
+    Array.isArray(x.avTags) &&
+    x.avTags.every(isAvTag) &&
+    typeof x.autoplay === "boolean" &&
+    isStr(x.mediaBase, 2048)
+  );
+}
+
+/** Validates a message received by the frame from the host. */
+export function parseHostMessage(data: unknown): HostToFrame | null {
+  if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
+  switch (data.type) {
+    case "render":
+      return isRenderPayload(data.payload) ? { v: 1, type: "render", payload: data.payload } : null;
+    case "audio:replay":
+    case "audio:stop":
+    case "audio:ttsDone":
+      return { v: 1, type: data.type };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Validates a message received by the host from the frame. Card JS can forge these too, so every
+ * field is bounded and links are restricted to safe schemes.
+ */
+export function parseFrameMessage(data: unknown): FrameToHost | null {
+  if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
+  switch (data.type) {
+    case "ready":
+    case "audio:end":
+      return { v: 1, type: data.type };
+    case "resize":
+      return isNum(data.height) &&
+        data.height >= 0 &&
+        (data.answerTop === null || isNum(data.answerTop))
+        ? { v: 1, type: "resize", height: data.height, answerTop: data.answerTop }
+        : null;
+    case "typeAnswer":
+      return isStr(data.value, 10_000) && typeof data.submit === "boolean"
+        ? { v: 1, type: "typeAnswer", value: data.value, submit: data.submit }
+        : null;
+    case "audio:start":
+    case "audio:error":
+      return isIndex(data.index) ? { v: 1, type: data.type, index: data.index } : null;
+    case "audio:tts":
+      return isIndex(data.index) && isTts(data)
+        ? {
+            v: 1,
+            type: "audio:tts",
+            index: data.index,
+            text: data.text as string,
+            lang: data.lang as string,
+            voices: data.voices as string[],
+            speed: data.speed as number | null,
+          }
+        : null;
+    case "link:open":
+      return isStr(data.url, 8192) && isSafeExternalUrl(data.url)
+        ? { v: 1, type: "link:open", url: data.url }
+        : null;
+    default:
+      return null;
+  }
+}

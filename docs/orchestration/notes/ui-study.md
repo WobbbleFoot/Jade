@@ -7,3 +7,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Gotchas
 
 ## Ideas for later steps
+- P11.03: tsconfig uses noPropertyAccessFromIndexSignature; untrusted-message objects are typed as Partial<Record<known keys, unknown>>. e2e tsconfig has no DOM lib, so use string page.evaluate. G8 flags the `[anki:play]` marker; an allowlist entry was requested.
