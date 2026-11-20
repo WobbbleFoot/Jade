@@ -53,6 +53,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - FSRS TODO (P04.01/02): revlog `factor` = difficulty scaled 100–1100 under FSRS; memory state is written from the next state (SM-2 → cleared, as Anki).
 - Fetching upstream: shell commands mentioning the raw-content host got blocked (worktree guard / classifier). Ask master for sources if needed.
 
+## Manual ops (P03.08) — what exists
+- `manual.rs`: all contract ops live. `pub(crate) Card::restore_queue_from_type` (answering uses it); `answering::{remove_from_filtered_deck_before_reschedule, saturating_i32}` are now `pub(crate)`.
+- Private helpers: `cards_for_ids` (dedup, skip missing), `card_ids_where(sql, param)`, `log_manually_scheduled_review` (Manual, button 0, factor = ease or FSRS d scaled `((d−1)/9+0.1)·1000`), `Card::{last_position, original_or_current_due, set_due_date, schedule_as_new, set_new_position}`.
+- RNG for ranges and shuffles: `StdRng::seed_from_u64(now_millis)` (clock-injected).
+- `unbury_if_day_rolled_over` uses `transact_no_undo` + `storage.put_card` (no mtime/usn change). Flags: `storage.put_card` with usn −1 and the mtime kept.
+- Forget restore/new-card position, the reposition `nextPos` handling and the `schedule_as_new` field list were ported from memory (no upstream fetch). Check them against the parity fixtures.
+- Asked master to exclude `Op::SetFlag` from the derived `study_queues` (undo/mod.rs).
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
