@@ -79,6 +79,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
 ## Gotchas
+- Media (P07.01): `media/files.rs` holds name rules + folder ops; trash = `<media folder>.trash` (`files::trash_folder`). `col.media_folder()` errors for the default in-memory collection: tests use a TempDir collection (see `media/tests.rs`).
+- `Op::SetFlag` and `Op::AnswerCard` don't set `study_queues` going forward (undo still does).
 - `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
   `creationOffset` uses `clock.local_offset_mins_at(crt)`, `localOffset` uses `clock.local_offset_mins()` (minutes WEST).
 - Seeded config = Anki schema-11 defaults + `localOffset` + `fsrs: true` (KIT_README: new collections default to FSRS on).
