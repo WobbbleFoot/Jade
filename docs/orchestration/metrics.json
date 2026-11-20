@@ -1,7 +1,7 @@
 {
   "benches": {},
   "bundle": {
-    "bytes": 698104
+    "bytes": 704762
   },
   "gate_first_try": {
     "P01.02": "pass",
@@ -32,6 +32,7 @@
     "P10.03": "pass",
     "P10.04": "pass",
     "P10.05": "pass",
+    "P10.06": "pass",
     "P10.08": "pass"
   },
   "ignored": {
@@ -47,7 +48,7 @@
   "tests": {
     "e2e": 2,
     "rust": 417,
-    "vitest": 292
+    "vitest": 333
   },
-  "updated": "2026-11-20T01:10Z"
+  "updated": "2026-11-20T01:13Z"
 }
