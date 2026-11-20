@@ -188,7 +188,7 @@ impl SqliteStorage {
     /// Re-creates the Default deck (id 1, ANALYSIS §3.7: it always exists) if it is missing,
     /// e.g. after an external edit. Named "Default" (with Anki's `+` suffix on a clash) and
     /// marked as a local change so sync sends it.
-    fn ensure_default_deck(&self, now: TimestampSecs) -> Result<()> {
+    pub(crate) fn ensure_default_deck(&self, now: TimestampSecs) -> Result<()> {
         if self.deck_exists(DeckId::DEFAULT.0)? {
             return Ok(());
         }
