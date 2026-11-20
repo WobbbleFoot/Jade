@@ -249,3 +249,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T01:42Z | DISPATCH  | core-storage   | P07.02 | base=main@544d935 opus/low agent_id=aa6ebd7f5b8167271
 2026-11-20T01:44Z | DECISION  | human→master   | —      | Owner: removed 'git push' deny rule from .claude/settings.json; force-push variants remain denied.
 2026-11-20T01:51Z | GATE      | master         | CI     | First GitHub runs: ubuntu PASS; macOS e2e failed (Desktop Chrome UA is Windows → app expects Ctrl, ControlOrMeta sent ⌘); windows rustfmt failed (CRLF checkout); gates job failed (install-action could not install gitleaks). Fixed: .gitattributes eol=lf, e2e modKey() from page UA, gitleaks via verified release. R9 → in progress.
+2026-11-20T01:54Z | REPORT    | design-system  | P10.07 | done sha=0f96308; 111 visual + 111 axe (0 violations) + 3 a11y bugs fixed
+2026-11-20T02:05Z | REPORT    | templates      | P02.08 | done sha=bbbc54c tests+=9
+2026-11-20T02:05Z | REPORT    | core-storage   | P07.02 | done sha=e3aae07 tests+=5 (G0 not re-run after fmt — master gates decide)
+2026-11-20T02:06Z | REVIEW    | master         | P10.07 | APPROVE — dev gallery 38 entries all states/themes; 111 visual baselines + 0 axe violations; 3 real a11y bugs fixed test-first; LineChart regression test; activates G6
+2026-11-20T02:06Z | MERGE     | master         | P10.07 | main@6b7d423 unblocked: P11.14 P11.18 P11.09 P11.11 P11.16 P14.03 P12.09 P12.07b (with other needs) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (54s)
