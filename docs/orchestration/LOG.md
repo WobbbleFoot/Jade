@@ -213,3 +213,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-19T20:48Z | REVIEW    | master         | P02.04 | APPROVE — port of Anki cloze.rs incl. MathJax regions, nesting, IO shapes; byte-exact §13 markup; htmlescape-equivalent attribute encoding; Q21 resolved from Anki notetype/render.rs (c<ord> pseudo-field)
 2026-11-19T20:48Z | MERGE     | master         | P02.04 | main@c56302b unblocked: P02.05 P02.09 (with P01.07 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (61s)
 2026-11-19T20:44Z | RISK      | master         | —      | Ports are from Anki main, not the pinned 26.09.4 tag (cloze MathJax tracking is recent upstream). P05.06a fixtures (generated from anki==26.9.4) will expose any drift.
+2026-11-20T00:41Z | PARTIAL   | master         | P03.07 P10.06 | usage cap (4th); P03.07 complete (gated at 568dc42 + report) → reviewed directly; P10.06 early WIP saved
+2026-11-20T00:43Z | REPORT    | scheduler      | P03.07 | status=done (recovered; report gates placeholder superseded by master merge gates) tests+=16
+2026-11-20T00:44Z | REVIEW    | master         | P03.07 | APPROVE — port of Anki answering: conflict check, §6.6 writes, revlog kinds/ivl sign/time cap, CCR-2 counters once, leech tag+suspend, sibling bury, filtered return-home; one transact(AnswerCard); 16 tests; master merge gates green
+2026-11-20T00:44Z | MERGE     | master         | P03.07 | main@6fd5fa1 unblocked: P03.08 (critical), P04.02, P05.04 (with P05.03) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (58s)
