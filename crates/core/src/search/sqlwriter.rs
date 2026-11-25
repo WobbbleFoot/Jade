@@ -1,0 +1,805 @@
+//! [`Node`] tree → parameterised SQL (ANALYSIS §16 RULE). Port of Anki's
+//! `rslib/src/search/sqlwriter.rs`.
+//!
+//! Every user-supplied string is a bound parameter (`?N`). The only values written into the SQL
+//! text are numbers the parser already validated and ids this module looked up itself, so a
+//! search value can never change the shape of the query.
+
+use std::fmt::Write as _;
+
+use regex::Regex;
+
+use super::SearchOrder;
+use super::parser::{
+    FieldSearchMode, Node, Operator, PropertyKind, RatingKind, SearchNode, StateKind, TemplateKind,
+};
+use super::sqlfuncs::without_combining;
+use crate::browser::BrowserColumn;
+use crate::collection::Collection;
+use crate::decks::{DeckKind, FilteredSearchOrder};
+use crate::error::{AppError, Result};
+use crate::scheduler::timing::SchedTimingToday;
+
+/// Which rows the query returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchMode {
+    Cards,
+    Notes,
+}
+
+/// Queue/type numbers (ANALYSIS §3.3).
+const QUEUE_SUSPENDED: i8 = -1;
+const QUEUE_SCHED_BURIED: i8 = -2;
+const QUEUE_USER_BURIED: i8 = -3;
+const QUEUE_LEARN: i8 = 1;
+const QUEUE_REVIEW: i8 = 2;
+const QUEUE_DAY_LEARN: i8 = 3;
+const QUEUE_PREVIEW: i8 = 4;
+const DAY_SECS: i64 = 86_400;
+
+/// Builds the full `SELECT` for `nodes` with its bound arguments.
+pub(crate) fn build_query(
+    col: &Collection,
+    nodes: &[Node],
+    mode: SearchMode,
+    order: &SearchOrder,
+) -> Result<(String, Vec<String>)> {
+    let mut writer = SqlWriter::new(col)?;
+    writer.write_nodes(nodes)?;
+    let mut sql = match mode {
+        SearchMode::Cards => {
+            "SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ".to_string()
+        }
+        SearchMode::Notes => {
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ".to_string()
+        }
+    };
+    sql.push_str(&writer.sql);
+    if mode == SearchMode::Notes {
+        sql.push_str(" GROUP BY n.id");
+    }
+    let order_sql = order_clause(order, mode, writer.timing.days_elapsed);
+    if !order_sql.is_empty() {
+        sql.push_str(" ORDER BY ");
+        sql.push_str(&order_sql);
+    }
+    Ok((sql, writer.args))
+}
+
+struct SqlWriter<'a> {
+    col: &'a Collection,
+    timing: SchedTimingToday,
+    sql: String,
+    args: Vec<String>,
+}
+
+impl<'a> SqlWriter<'a> {
+    fn new(col: &'a Collection) -> Result<Self> {
+        Ok(Self {
+            col,
+            timing: col.timing_today()?,
+            sql: String::new(),
+            args: Vec::new(),
+        })
+    }
+
+    /// Binds `value` and returns its placeholder (`?N`).
+    fn arg(&mut self, value: String) -> String {
+        self.args.push(value);
+        format!("?{}", self.args.len())
+    }
+
+    fn write_nodes(&mut self, nodes: &[Node]) -> Result<()> {
+        for node in nodes {
+            self.write_node(node)?;
+        }
+        Ok(())
+    }
+
+    fn write_node(&mut self, node: &Node) -> Result<()> {
+        match node {
+            Node::And => self.sql.push_str(" AND "),
+            Node::Or => self.sql.push_str(" OR "),
+            Node::Not(inner) => {
+                self.sql.push_str("NOT ");
+                self.write_node(inner)?;
+            }
+            Node::Group(nodes) => {
+                self.sql.push('(');
+                self.write_nodes(nodes)?;
+                self.sql.push(')');
+            }
+            Node::Search(search) => {
+                // Parenthesised so `NOT` and operator precedence apply to the whole term.
+                self.sql.push('(');
+                self.write_search(search)?;
+                self.sql.push(')');
+            }
+        }
+        Ok(())
+    }
+
+    fn today(&self) -> i64 {
+        i64::from(self.timing.days_elapsed)
+    }
+
+    fn next_day_at(&self) -> i64 {
+        self.timing.next_day_at.0
+    }
+
+    fn write_search(&mut self, node: &SearchNode) -> Result<()> {
+        match node {
+            SearchNode::WholeCollection => self.sql.push_str("true"),
+            SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
+            SearchNode::SingleField { field, text, mode } => {
+                self.write_single_field(field, text, *mode)?;
+            }
+            SearchNode::AddedInDays(days) => {
+                let cutoff = (self.next_day_at() - DAY_SECS * i64::from(*days)) * 1000;
+                write!(self.sql, "c.id > {cutoff}").ok();
+            }
+            SearchNode::EditedInDays(days) => {
+                let cutoff = self.next_day_at() - DAY_SECS * i64::from(*days);
+                write!(self.sql, "n.mod > {cutoff}").ok();
+            }
+            SearchNode::IntroducedInDays(days) => {
+                let cutoff = (self.next_day_at() - DAY_SECS * i64::from(*days)) * 1000;
+                write!(
+                    self.sql,
+                    "c.id IN (SELECT cid FROM revlog WHERE ease > 0 \
+                     GROUP BY cid HAVING MIN(id) > {cutoff})"
+                )
+                .ok();
+            }
+            SearchNode::Rated { days, ease } => {
+                self.write_rated(Operator::Greater, -i64::from(*days), *ease);
+            }
+            SearchNode::CardTemplate(kind) => self.write_template(kind)?,
+            SearchNode::Deck(deck) => self.write_deck(deck)?,
+            SearchNode::DeckIdsWithoutChildren(ids) => {
+                write!(
+                    self.sql,
+                    "c.did IN ({ids}) OR (c.odid != 0 AND c.odid IN ({ids}))"
+                )
+                .ok();
+            }
+            SearchNode::NotetypeId(id) => {
+                write!(self.sql, "n.mid = {id}").ok();
+            }
+            SearchNode::Notetype(name) => self.write_notetype(name)?,
+            SearchNode::Tag { tag, is_re } => self.write_tag(tag, *is_re)?,
+            SearchNode::Duplicates { notetype_id, text } => {
+                self.write_dupe(*notetype_id, text)?;
+            }
+            SearchNode::State(state) => self.write_state(*state)?,
+            SearchNode::Flag(flag) => {
+                write!(self.sql, "(c.flags & 7) = {flag}").ok();
+            }
+            SearchNode::NoteIds(ids) => {
+                write!(self.sql, "n.id IN ({ids})").ok();
+            }
+            SearchNode::CardIds(ids) => {
+                write!(self.sql, "c.id IN ({ids})").ok();
+            }
+            SearchNode::Property { operator, kind } => self.write_prop(*operator, kind)?,
+            SearchNode::Regex(re) => {
+                let p = self.arg(user_regex(re)?);
+                write!(self.sql, "regexp({p}, n.flds)").ok();
+            }
+            SearchNode::NoCombining(text) => {
+                let glob = without_combining(text).into_owned();
+                let m = self.text_match("strip_combining(n.flds)", &glob, true);
+                self.sql.push_str(&m);
+            }
+            SearchNode::WordBoundary(word) => {
+                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(word)));
+                write!(self.sql, "regexp({p}, n.flds)").ok();
+            }
+            SearchNode::StripClozes(text) => {
+                let m = self.text_match("strip_clozes(n.flds)", text, true);
+                self.sql.push_str(&m);
+            }
+            SearchNode::CustomData(key) => {
+                let k = self.arg(json_key_path(key));
+                write!(self.sql, "{} IS NOT NULL", custom_data_expr(&k)).ok();
+            }
+            SearchNode::Preset(name) => self.write_preset(name)?,
+        }
+        Ok(())
+    }
+
+    /// `expr` matched against the glob `text` (case-insensitive). `contains` wraps it in `*…*`.
+    /// ASCII uses `LIKE` (fast, ASCII case folding); anything else uses a `(?i)` regex so
+    /// non-ASCII letters fold too.
+    fn text_match(&mut self, expr: &str, text: &str, contains: bool) -> String {
+        if text.is_ascii() {
+            let like = glob_to_like(text);
+            let like = if contains { format!("%{like}%") } else { like };
+            let p = self.arg(like);
+            format!("{expr} LIKE {p} ESCAPE '\\'")
+        } else {
+            let re = glob_to_re(text);
+            let re = if contains {
+                format!("(?is){re}")
+            } else {
+                format!("(?is)^{re}$")
+            };
+            let p = self.arg(re);
+            format!("regexp({p}, {expr})")
+        }
+    }
+
+    /// Anki: `n.sfld LIKE ?` or `n.flds LIKE ?`, with the text wrapped in `%`.
+    fn write_unqualified(&mut self, text: &str) {
+        if text.is_ascii() {
+            let p = self.arg(format!("%{}%", glob_to_like(text)));
+            write!(
+                self.sql,
+                "n.sfld LIKE {p} ESCAPE '\\' OR n.flds LIKE {p} ESCAPE '\\'"
+            )
+            .ok();
+        } else {
+            let p = self.arg(format!("(?is){}", glob_to_re(text)));
+            write!(self.sql, "regexp({p}, n.flds)").ok();
+        }
+    }
+
+    fn write_single_field(&mut self, field: &str, text: &str, mode: FieldSearchMode) -> Result<()> {
+        let field_re = unicase_glob_regex(field);
+        let mut by_notetype: Vec<(i64, Vec<i64>)> = Vec::new();
+        {
+            let mut stmt = self
+                .col
+                .storage
+                .db()
+                .prepare_cached("SELECT ntid, ord, name FROM fields ORDER BY ntid, ord")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let (ntid, ord, name): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+                if field_re.is_match(&name) {
+                    match by_notetype.last_mut() {
+                        Some((id, ords)) if *id == ntid => ords.push(ord),
+                        _ => by_notetype.push((ntid, vec![ord])),
+                    }
+                }
+            }
+        }
+        if by_notetype.is_empty() {
+            self.sql.push_str("false");
+            return Ok(());
+        }
+        // One bound pattern shared by every field comparison.
+        let (pattern_sql, pattern_is_regex) = match mode {
+            FieldSearchMode::Regex => (self.arg(user_regex(text)?), true),
+            FieldSearchMode::Normal | FieldSearchMode::NoCombining => {
+                let glob = if mode == FieldSearchMode::NoCombining {
+                    without_combining(text).into_owned()
+                } else {
+                    text.to_string()
+                };
+                if glob.is_ascii() {
+                    (self.arg(glob_to_like(&glob)), false)
+                } else {
+                    (self.arg(format!("(?is)^{}$", glob_to_re(&glob))), true)
+                }
+            }
+        };
+        let clauses: Vec<String> = by_notetype
+            .iter()
+            .map(|(ntid, ords)| {
+                let fields: Vec<String> = ords
+                    .iter()
+                    .map(|ord| {
+                        let mut value = format!("field_at_index(n.flds, {ord})");
+                        if mode == FieldSearchMode::NoCombining {
+                            value = format!("strip_combining({value})");
+                        }
+                        if pattern_is_regex {
+                            format!("regexp({pattern_sql}, {value})")
+                        } else {
+                            format!("{value} LIKE {pattern_sql} ESCAPE '\\'")
+                        }
+                    })
+                    .collect();
+                format!("(n.mid = {ntid} AND ({}))", fields.join(" OR "))
+            })
+            .collect();
+        self.sql.push_str(&clauses.join(" OR "));
+        Ok(())
+    }
+
+    /// `rated`/`resched`/`prop:rated`: revlog entries in a day range relative to today.
+    fn write_rated(&mut self, op: Operator, days: i64, ease: RatingKind) {
+        let today_cutoff = self.next_day_at();
+        let target_cutoff_ms = (today_cutoff + DAY_SECS * days) * 1000;
+        let day_before_cutoff_ms = (today_cutoff + DAY_SECS * (days - 1)) * 1000;
+        self.sql
+            .push_str("c.id IN (SELECT cid FROM revlog WHERE id");
+        match op {
+            Operator::Greater => write!(self.sql, " >= {target_cutoff_ms}"),
+            Operator::GreaterOrEqual => write!(self.sql, " >= {day_before_cutoff_ms}"),
+            Operator::Less => write!(self.sql, " < {day_before_cutoff_ms}"),
+            Operator::LessOrEqual => write!(self.sql, " < {target_cutoff_ms}"),
+            Operator::Equal => write!(
+                self.sql,
+                " BETWEEN {day_before_cutoff_ms} AND {}",
+                target_cutoff_ms - 1
+            ),
+            Operator::NotEqual => write!(
+                self.sql,
+                " NOT BETWEEN {day_before_cutoff_ms} AND {}",
+                target_cutoff_ms - 1
+            ),
+        }
+        .ok();
+        match ease {
+            RatingKind::AnswerButton(b) => write!(self.sql, " AND ease = {b})"),
+            RatingKind::AnyAnswerButton => write!(self.sql, " AND ease > 0)"),
+            RatingKind::ManualReschedule => write!(self.sql, " AND ease = 0)"),
+        }
+        .ok();
+    }
+
+    fn write_template(&mut self, kind: &TemplateKind) -> Result<()> {
+        match kind {
+            TemplateKind::Ordinal(ord) => {
+                write!(self.sql, "c.ord = {ord}").ok();
+            }
+            TemplateKind::Name(name) => {
+                let re = unicase_glob_regex(name);
+                let mut clauses = Vec::new();
+                let mut stmt =
+                    self.col.storage.db().prepare_cached(
+                        "SELECT ntid, ord, name FROM templates ORDER BY ntid, ord",
+                    )?;
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    let (ntid, ord, name): (i64, i64, String) =
+                        (row.get(0)?, row.get(1)?, row.get(2)?);
+                    if re.is_match(&name) {
+                        clauses.push(format!("(n.mid = {ntid} AND c.ord = {ord})"));
+                    }
+                }
+                if clauses.is_empty() {
+                    self.sql.push_str("false");
+                } else {
+                    self.sql.push_str(&clauses.join(" OR "));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_deck(&mut self, deck: &str) -> Result<()> {
+        match deck {
+            "*" => {
+                self.sql.push_str("true");
+                return Ok(());
+            }
+            "filtered" => {
+                self.sql.push_str("c.odid != 0");
+                return Ok(());
+            }
+            _ => {}
+        }
+        let ids: Vec<i64> = if deck == "current" {
+            let current = self.col.current_deck_id()?;
+            self.col
+                .deck_and_child_ids(current)?
+                .into_iter()
+                .map(|id| id.0)
+                .collect()
+        } else {
+            // Human `A::B*` → native `A\x1fB.*`; a match also takes in the deck's children.
+            let native = glob_to_re(deck).replace("::", "\x1f");
+            let re = case_insensitive_regex(&format!("^{native}($|\x1f)"));
+            self.col
+                .storage
+                .get_all_decks()?
+                .into_iter()
+                .filter(|(name, _)| re.is_match(&name.0))
+                .map(|(_, d)| d.id.0)
+                .collect()
+        };
+        let ids = join_ids(&ids);
+        if ids.is_empty() {
+            self.sql.push_str("false");
+        } else {
+            write!(
+                self.sql,
+                "c.did IN ({ids}) OR (c.odid != 0 AND c.odid IN ({ids}))"
+            )
+            .ok();
+        }
+        Ok(())
+    }
+
+    fn write_notetype(&mut self, name: &str) -> Result<()> {
+        let re = unicase_glob_regex(name);
+        let ids: Vec<i64> = self
+            .col
+            .storage
+            .get_notetype_names_with_use()?
+            .into_iter()
+            .filter(|nt| re.is_match(&nt.name))
+            .map(|nt| nt.id.0)
+            .collect();
+        let ids = join_ids(&ids);
+        if ids.is_empty() {
+            self.sql.push_str("false");
+        } else {
+            write!(self.sql, "n.mid IN ({ids})").ok();
+        }
+        Ok(())
+    }
+
+    fn write_preset(&mut self, name: &str) -> Result<()> {
+        let re = unicase_glob_regex(name);
+        let presets: Vec<i64> = self
+            .col
+            .storage
+            .get_all_deck_configs()?
+            .into_iter()
+            .filter(|c| re.is_match(&c.name))
+            .map(|c| c.id.0)
+            .collect();
+        let ids: Vec<i64> = self
+            .col
+            .storage
+            .get_all_decks()?
+            .into_iter()
+            .filter_map(|(_, d)| match &d.kind {
+                DeckKind::Normal(normal) if presets.contains(&normal.config_id.0) => Some(d.id.0),
+                _ => None,
+            })
+            .collect();
+        let ids = join_ids(&ids);
+        if ids.is_empty() {
+            self.sql.push_str("false");
+        } else {
+            write!(
+                self.sql,
+                "c.did IN ({ids}) OR (c.odid != 0 AND c.odid IN ({ids}))"
+            )
+            .ok();
+        }
+        Ok(())
+    }
+
+    /// Tags are stored padded (`" a b "`); a tag matches itself and its `::` children.
+    fn write_tag(&mut self, tag: &str, is_re: bool) -> Result<()> {
+        if !is_re {
+            match tag {
+                "none" => {
+                    self.sql.push_str("n.tags = ''");
+                    return Ok(());
+                }
+                "*" => {
+                    self.sql.push_str("true");
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        if is_re {
+            let p = self.arg(user_regex(tag)?);
+            write!(self.sql, "regexp_tags({p}, n.tags)").ok();
+        } else {
+            let body = glob_to_custom_re(tag, r"\S");
+            let p = self.arg(format!("(?i).* {body}(::| ).*"));
+            write!(self.sql, "regexp({p}, n.tags)").ok();
+        }
+        Ok(())
+    }
+
+    /// Notes of `notetype_id` whose stripped first field equals the stripped `text`.
+    fn write_dupe(&mut self, notetype_id: i64, text: &str) -> Result<()> {
+        let stripped = crate::text::strip_html_preserving_media_filenames(text).into_owned();
+        let csum = crate::text::checksum_of_stripped(&stripped);
+        let mut ids = Vec::new();
+        {
+            let mut stmt = self.col.storage.db().prepare_cached(
+                "SELECT id, field_at_index(flds, 0) FROM notes WHERE mid = ?1 AND csum = ?2",
+            )?;
+            let mut rows = stmt.query(rusqlite::params![notetype_id, i64::from(csum)])?;
+            while let Some(row) = rows.next()? {
+                let (id, first): (i64, String) = (row.get(0)?, row.get(1)?);
+                if crate::text::strip_html_preserving_media_filenames(&first) == stripped {
+                    ids.push(id);
+                }
+            }
+        }
+        let ids = join_ids(&ids);
+        if ids.is_empty() {
+            self.sql.push_str("false");
+        } else {
+            write!(self.sql, "n.id IN ({ids})").ok();
+        }
+        Ok(())
+    }
+
+    fn write_state(&mut self, state: StateKind) -> Result<()> {
+        let today = self.today();
+        match state {
+            StateKind::New => write!(self.sql, "c.type = 0"),
+            StateKind::Review => write!(self.sql, "c.type IN (2, 3)"),
+            StateKind::Learning => {
+                write!(self.sql, "c.queue IN ({QUEUE_LEARN}, {QUEUE_DAY_LEARN})")
+            }
+            StateKind::Due => {
+                let learn_cutoff = self.timing.now.0 + i64::from(self.col.learn_ahead_secs()?);
+                write!(
+                    self.sql,
+                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND \
+                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {today}) OR \
+                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND \
+                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {learn_cutoff})"
+                )
+            }
+            StateKind::Suspended => write!(self.sql, "c.queue = {QUEUE_SUSPENDED}"),
+            StateKind::Buried => write!(
+                self.sql,
+                "c.queue IN ({QUEUE_SCHED_BURIED}, {QUEUE_USER_BURIED})"
+            ),
+            StateKind::SchedBuried => write!(self.sql, "c.queue = {QUEUE_SCHED_BURIED}"),
+            StateKind::UserBuried => write!(self.sql, "c.queue = {QUEUE_USER_BURIED}"),
+        }
+        .ok();
+        Ok(())
+    }
+
+    fn write_prop(&mut self, op: Operator, kind: &PropertyKind) -> Result<()> {
+        let o = op.as_str();
+        match kind {
+            PropertyKind::Due(days) => {
+                let day = self.today() + i64::from(*days);
+                let next_day_at = self.next_day_at();
+                write!(
+                    self.sql,
+                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND \
+                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) {o} {day}) OR \
+                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND \
+                     (((CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) - {next_day_at}) \
+                     / {DAY_SECS}) {o} {days})"
+                )
+                .ok();
+            }
+            PropertyKind::Interval(n) => {
+                write!(self.sql, "c.ivl {o} {n}").ok();
+            }
+            PropertyKind::Reps(n) => {
+                write!(self.sql, "c.reps {o} {n}").ok();
+            }
+            PropertyKind::Lapses(n) => {
+                write!(self.sql, "c.lapses {o} {n}").ok();
+            }
+            PropertyKind::Ease(ease) => {
+                // Stored permille; rounding as Anki (`(ease * 1000.0) as u32`).
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let factor = (ease * 1000.0) as u32;
+                write!(self.sql, "c.factor {o} {factor}").ok();
+            }
+            PropertyKind::Position(pos) => {
+                write!(self.sql, "(c.type = 0 AND c.due {o} {pos})").ok();
+            }
+            PropertyKind::Rated(days, ease) => self.write_rated(op, i64::from(*days), *ease),
+            PropertyKind::Stability(s) => {
+                write!(self.sql, "{} {o} {s}", data_expr("s")).ok();
+            }
+            PropertyKind::Difficulty(d) => {
+                // Stored on the 1–10 scale; searched on 0–1 (Anki).
+                let stored = d * 9.0 + 1.0;
+                write!(self.sql, "{} {o} {stored}", data_expr("d")).ok();
+            }
+            PropertyKind::Retrievability(_) => {
+                return Err(AppError::not_implemented("P04.04"));
+            }
+            PropertyKind::CustomDataNumber { key, value } => {
+                let k = self.arg(json_key_path(key));
+                write!(self.sql, "{} {o} {value}", custom_data_expr(&k)).ok();
+            }
+            PropertyKind::CustomDataString { key, value } => {
+                let k = self.arg(json_key_path(key));
+                let v = self.arg(value.clone());
+                write!(self.sql, "{} {o} {v}", custom_data_expr(&k)).ok();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
+fn data_expr(key: &str) -> String {
+    format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)")
+}
+
+/// A key of the custom-data object (`cd`, itself JSON text inside `cards.data`); `path` is the
+/// placeholder of the bound JSON path.
+fn custom_data_expr(path: &str) -> String {
+    let cd = data_expr("cd");
+    format!("(CASE WHEN json_valid({cd}) THEN json_extract({cd}, {path}) END)")
+}
+
+/// A user-written regex made case-insensitive; invalid patterns are a `SearchError`.
+fn user_regex(re: &str) -> Result<String> {
+    let pattern = format!("(?i){re}");
+    Regex::new(&pattern).map_err(|err| {
+        AppError::search(format!("Invalid regular expression: {err}"))
+            .with_details(serde_json::json!({ "reason": "invalidRegex" }))
+    })?;
+    Ok(pattern)
+}
+
+/// `$."key"` (quoted so any key is a single path step).
+fn json_key_path(key: &str) -> String {
+    format!("$.\"{}\"", key.replace('"', ""))
+}
+
+fn join_ids(ids: &[i64]) -> String {
+    ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// Splits glob-escaped text into tokens: `Some(c)` literal, `None` for a wildcard marker.
+enum GlobToken {
+    Literal(char),
+    AnyRun,
+    AnyOne,
+}
+
+fn glob_tokens(text: &str) -> Vec<GlobToken> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(next) => out.push(GlobToken::Literal(next)),
+                None => out.push(GlobToken::Literal('\\')),
+            },
+            '*' => out.push(GlobToken::AnyRun),
+            '_' => out.push(GlobToken::AnyOne),
+            other => out.push(GlobToken::Literal(other)),
+        }
+    }
+    out
+}
+
+/// Search glob → `LIKE` pattern with `\` as escape character.
+pub(crate) fn glob_to_like(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for token in glob_tokens(text) {
+        match token {
+            GlobToken::AnyRun => out.push('%'),
+            GlobToken::AnyOne => out.push('_'),
+            GlobToken::Literal(c @ ('%' | '_' | '\\')) => {
+                out.push('\\');
+                out.push(c);
+            }
+            GlobToken::Literal(c) => out.push(c),
+        }
+    }
+    out
+}
+
+/// Search glob → regex body (`*` → `.*`, `_` → `.`, everything else literal).
+pub(crate) fn glob_to_re(text: &str) -> String {
+    glob_to_custom_re(text, ".")
+}
+
+/// Like [`glob_to_re`] with `wildcard` as the one-character class.
+fn glob_to_custom_re(text: &str, wildcard: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for token in glob_tokens(text) {
+        match token {
+            GlobToken::AnyRun => {
+                out.push_str(wildcard);
+                out.push('*');
+            }
+            GlobToken::AnyOne => out.push_str(wildcard),
+            GlobToken::Literal(c) => out.push_str(&regex::escape(c.encode_utf8(&mut [0; 4]))),
+        }
+    }
+    out
+}
+
+/// A whole-string, case-insensitive matcher for a glob name (field, template, note type…).
+fn unicase_glob_regex(glob: &str) -> Regex {
+    case_insensitive_regex(&format!("^{}$", glob_to_re(glob)))
+}
+
+fn case_insensitive_regex(body: &str) -> Regex {
+    // Bodies are built from escaped literals and fixed wildcards, so they always compile;
+    // fall back to a never-matching pattern rather than panicking.
+    Regex::new(&format!("(?is){body}")).unwrap_or_else(|_| crate::text::regex(r"[^\s\S]"))
+}
+
+/// The `ORDER BY` body for `order` (empty: database order).
+fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32) -> String {
+    match order {
+        SearchOrder::None => String::new(),
+        SearchOrder::Column { column, reverse } => {
+            let terms = column_order_terms(*column, mode);
+            let dir = if *reverse { " DESC" } else { " ASC" };
+            terms
+                .iter()
+                .map(|t| format!("{t}{dir}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        SearchOrder::Filtered(order) => match mode {
+            SearchMode::Cards => filtered_order(*order, today),
+            SearchMode::Notes => "n.id".to_string(),
+        },
+    }
+}
+
+/// Per-column sort terms (cards mode as Anki; notes mode aggregates card columns).
+fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
+    let card = |expr: &str| -> String {
+        match mode {
+            SearchMode::Cards => expr.to_string(),
+            SearchMode::Notes => format!("MIN({expr})"),
+        }
+    };
+    let terms: Vec<String> = match column {
+        BrowserColumn::SortField => vec!["n.sfld COLLATE unicase".into(), card("c.ord")],
+        BrowserColumn::Question | BrowserColumn::Answer => vec![],
+        BrowserColumn::Deck => vec![card(
+            "(SELECT name FROM decks WHERE id = c.did) COLLATE unicase",
+        )],
+        BrowserColumn::Due => vec![card("c.type"), card("c.due")],
+        BrowserColumn::Interval => vec![card("c.ivl")],
+        BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
+        BrowserColumn::Stability => vec![card(&data_expr("s"))],
+        BrowserColumn::Retrievability => vec![card(&data_expr("s"))],
+        BrowserColumn::Reps => vec![card("c.reps")],
+        BrowserColumn::Lapses => vec![card("c.lapses")],
+        BrowserColumn::CardCreated => vec!["n.id".into(), card("c.ord")],
+        BrowserColumn::CardModified => vec![card("c.mod")],
+        BrowserColumn::NoteModified => vec!["n.mod".into()],
+        BrowserColumn::Notetype => {
+            vec!["(SELECT name FROM notetypes WHERE id = n.mid) COLLATE unicase".into()]
+        }
+        BrowserColumn::Template => vec!["n.mid".into(), card("c.ord")],
+        BrowserColumn::Tags => vec!["n.tags".into()],
+        BrowserColumn::Position => vec![card("(c.type != 0)"), card("c.due")],
+        BrowserColumn::Flag => vec![card("(c.flags & 7)")],
+        BrowserColumn::OriginalPosition => vec![card(&data_expr("pos"))],
+        BrowserColumn::CardCount => match mode {
+            SearchMode::Cards => vec![],
+            SearchMode::Notes => vec!["COUNT(c.id)".into()],
+        },
+    };
+    let mut terms = terms;
+    // Stable tie-break.
+    terms.push(match mode {
+        SearchMode::Cards => "c.id".into(),
+        SearchMode::Notes => "n.id".into(),
+    });
+    terms
+}
+
+/// Filtered-deck orders (Anki `FilteredSearchOrder` SQL). The FSRS orders fall back to their
+/// SM-2 forms until P04.04 registers `fsrs_r`.
+fn filtered_order(order: FilteredSearchOrder, today: u32) -> String {
+    let overdue = format!(
+        "(CASE WHEN c.queue = {QUEUE_REVIEW} \
+         THEN CAST({today} - (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) AS REAL) \
+         / MAX(c.ivl, 1) ELSE 0 END)"
+    );
+    match order {
+        FilteredSearchOrder::OldestReviewedFirst => {
+            "(SELECT MAX(id) FROM revlog WHERE cid = c.id), c.id".into()
+        }
+        FilteredSearchOrder::Random => "random()".into(),
+        FilteredSearchOrder::IntervalsAscending => "c.ivl, c.id".into(),
+        FilteredSearchOrder::IntervalsDescending => "c.ivl DESC, c.id".into(),
+        FilteredSearchOrder::Lapses => "c.lapses DESC, c.id".into(),
+        FilteredSearchOrder::Added => "n.id, c.ord".into(),
+        FilteredSearchOrder::ReverseAdded => "n.id DESC, c.ord".into(),
+        FilteredSearchOrder::Due => "c.type, c.due, c.ord".into(),
+        FilteredSearchOrder::RetrievabilityAscending | FilteredSearchOrder::RelativeOverdueness => {
+            format!("{overdue} DESC, c.id")
+        }
+        FilteredSearchOrder::RetrievabilityDescending => format!("{overdue} ASC, c.id"),
+    }
+}

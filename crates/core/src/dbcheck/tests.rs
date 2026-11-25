@@ -1,0 +1,389 @@
+//! Check Database and Empty Cards tests (P12.07a, ANALYSIS §21): each corruption is injected
+//! with raw SQL, then the check must repair it and report it under the right i18n key.
+
+use super::check::keys;
+use crate::collection::Collection;
+use crate::error::AppErrorKind;
+use crate::ids::{CardId, DeckId, NoteId, NotetypeId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
+use crate::ops::Op;
+use crate::progress::{CancellationToken, JobContext};
+use crate::time::FixedClock;
+
+// 2024-03-10T15:30:00Z
+const NOW: i64 = 1_710_084_600;
+
+fn col() -> Collection {
+    Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
+}
+
+fn template(name: &str, q: &str) -> CardTemplate {
+    CardTemplate {
+        name: name.into(),
+        config: CardTemplateConfig {
+            q_format: q.into(),
+            a_format: "{{FrontSide}}".into(),
+            ..CardTemplateConfig::default()
+        },
+        ..CardTemplate::default()
+    }
+}
+
+/// "Front"/"Back" fields; card 1 shows Front, card 2 shows Back.
+fn add_notetype(col: &mut Collection) -> NotetypeId {
+    let mut nt = Notetype {
+        name: "Two-way".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![
+            template("Card 1", "{{Front}}"),
+            template("Card 2", "{{Back}}"),
+        ],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt.id
+}
+
+fn add_note(col: &mut Collection, ntid: NotetypeId, front: &str, back: &str) -> NoteId {
+    let mut note = Note {
+        notetype_id: ntid,
+        fields: vec![front.into(), back.into()],
+        tags: vec!["kept".into()],
+        ..Note::default()
+    };
+    col.add_note(&mut note, DeckId::DEFAULT).unwrap();
+    note.id
+}
+
+fn exec(col: &Collection, sql: &str) {
+    col.storage.db().execute_batch(sql).unwrap();
+}
+
+fn int(col: &Collection, sql: &str) -> i64 {
+    col.storage.db().query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn check(col: &mut Collection) -> super::CheckDatabaseOutput {
+    col.check_database(&JobContext::none()).unwrap().output
+}
+
+fn problem(out: &super::CheckDatabaseOutput, key: &str) -> u32 {
+    out.problems
+        .iter()
+        .find(|(k, _)| k == key)
+        .map_or(0, |(_, n)| *n)
+}
+
+fn setup() -> (Collection, NotetypeId, NoteId) {
+    let mut col = col();
+    let nt = add_notetype(&mut col);
+    let nid = add_note(&mut col, nt, "front", "back");
+    (col, nt, nid)
+}
+
+#[test]
+fn clean_collection_reports_nothing() {
+    let (mut col, _, _) = setup();
+    let out = check(&mut col);
+    assert!(out.integrity_ok);
+    assert_eq!(out.problems, Vec::<(String, u32)>::new());
+    // A second run is also clean.
+    assert!(check(&mut col).problems.is_empty());
+}
+
+#[test]
+fn cards_without_notes_are_removed() {
+    let (mut col, _, nid) = setup();
+    exec(
+        &col,
+        "INSERT INTO cards SELECT id + 1000, 999, did, ord, mod, usn, type, queue, due, ivl, \
+         factor, reps, lapses, left, odue, odid, flags, data FROM cards",
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::CARDS_WITHOUT_NOTES), 2);
+    assert_eq!(int(&col, "SELECT count() FROM cards WHERE nid = 999"), 0);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", nid.0)
+        ),
+        2
+    );
+}
+
+#[test]
+fn notes_without_cards_get_cards_regenerated() {
+    let (mut col, _, nid) = setup();
+    exec(&col, "DELETE FROM cards");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::NOTES_WITHOUT_CARDS), 1);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", nid.0)
+        ),
+        2
+    );
+}
+
+#[test]
+fn invalid_due_interval_and_original_deck_are_fixed() {
+    let (mut col, _, _) = setup();
+    exec(
+        &col,
+        "UPDATE cards SET due = -5, ivl = -3 WHERE ord = 0;
+         UPDATE cards SET odid = 12345, odue = 7 WHERE ord = 1;",
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(problem(&out, keys::INVALID_INTERVAL), 1);
+    assert_eq!(problem(&out, keys::INVALID_ORIGINAL_DECK), 1);
+    assert!(int(&col, "SELECT due FROM cards WHERE ord = 0") >= 0);
+    assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), 0);
+    assert_eq!(int(&col, "SELECT odid FROM cards WHERE ord = 1"), 0);
+    assert_eq!(int(&col, "SELECT due FROM cards WHERE ord = 1"), 7);
+    assert_eq!(int(&col, "SELECT usn FROM cards WHERE ord = 0"), -1);
+}
+
+#[test]
+fn invalid_card_type_is_reset_to_new() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE cards SET type = 9, queue = 9 WHERE ord = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_CARD_TYPE), 1);
+    assert_eq!(int(&col, "SELECT type FROM cards WHERE ord = 0"), 0);
+    assert_eq!(int(&col, "SELECT queue FROM cards WHERE ord = 0"), 0);
+}
+
+#[test]
+fn missing_deck_is_recreated() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE cards SET did = 4242 WHERE ord = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::MISSING_DECKS), 1);
+    assert_eq!(int(&col, "SELECT count() FROM decks WHERE id = 4242"), 1);
+}
+
+#[test]
+fn duplicate_ords_keep_the_oldest_card() {
+    let (mut col, _, _) = setup();
+    let oldest = int(&col, "SELECT id FROM cards WHERE ord = 0");
+    exec(
+        &col,
+        "INSERT INTO cards SELECT id + 1000, nid, did, ord, mod, usn, type, queue, due, ivl, \
+         factor, reps, lapses, left, odue, odid, flags, data FROM cards WHERE ord = 0",
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::DUPLICATE_ORDS), 1);
+    assert_eq!(int(&col, "SELECT count() FROM cards WHERE ord = 0"), 1);
+    assert_eq!(int(&col, "SELECT id FROM cards WHERE ord = 0"), oldest);
+}
+
+#[test]
+fn cards_with_missing_template_are_removed() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE cards SET ord = 7 WHERE ord = 1");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::CARDS_WITH_MISSING_TEMPLATE), 1);
+    assert_eq!(int(&col, "SELECT count() FROM cards"), 1);
+}
+
+#[test]
+fn field_count_mismatches_are_fixed() {
+    let (mut col, _, nid) = setup();
+    exec(
+        &col,
+        &format!(
+            "UPDATE notes SET flds = 'a' || char(31) || 'b' || char(31) || 'c' WHERE id = {}",
+            nid.0
+        ),
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::FIELD_COUNT_FIXED), 1);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields, vec!["a".to_owned(), "b; c".to_owned()]);
+}
+
+#[test]
+fn missing_notetype_is_recovered() {
+    let (mut col, nt, nid) = setup();
+    exec(
+        &col,
+        &format!(
+            "DELETE FROM notetypes WHERE id = {0}; DELETE FROM fields WHERE ntid = {0}; \
+             DELETE FROM templates WHERE ntid = {0};",
+            nt.0
+        ),
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::MISSING_NOTETYPES), 1);
+    let recovered = col.get_notetype(nt).unwrap().unwrap();
+    assert_eq!(recovered.fields.len(), 2);
+    assert_eq!(recovered.templates.len(), 2);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", nid.0)
+        ),
+        2
+    );
+}
+
+#[test]
+fn notetype_ord_gaps_are_closed_and_cards_follow() {
+    let (mut col, nt, _) = setup();
+    exec(
+        &col,
+        &format!(
+            "UPDATE templates SET ord = 5 WHERE ntid = {0} AND ord = 1; \
+             UPDATE cards SET ord = 5 WHERE ord = 1;",
+            nt.0
+        ),
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::NOTETYPE_ORDS_FIXED), 1);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT max(ord) FROM templates WHERE ntid = {}", nt.0)
+        ),
+        1
+    );
+    assert_eq!(int(&col, "SELECT count() FROM cards WHERE ord = 1"), 1);
+}
+
+#[test]
+fn wrong_typed_config_is_reset() {
+    let (mut col, _, _) = setup();
+    exec(
+        &col,
+        "UPDATE config SET val = '\"oops\"' WHERE key = 'nextPos'",
+    );
+    let out = check(&mut col);
+    assert!(problem(&out, keys::CONFIG_FIXED) + problem(&out, keys::NEXT_POSITION_FIXED) >= 1);
+    let next = int(
+        &col,
+        "SELECT CAST(CAST(val AS TEXT) AS INTEGER) FROM config WHERE key = 'nextPos'",
+    );
+    assert!(next >= 1);
+}
+
+#[test]
+fn deck_with_missing_preset_is_repointed() {
+    let (mut col, _, _) = setup();
+    let (name, mut deck) = col.storage.get_deck(DeckId::DEFAULT).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(n) = &mut deck.kind {
+        n.config_id = crate::ids::DeckConfigId(9999);
+    }
+    col.storage.put_deck(&name, &deck).unwrap();
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::DECK_PRESETS_FIXED), 1);
+    let (_, deck) = col.storage.get_deck(DeckId::DEFAULT).unwrap().unwrap();
+    let crate::decks::DeckKind::Normal(n) = deck.kind else {
+        panic!("normal deck")
+    };
+    assert_eq!(n.config_id, crate::ids::DeckConfigId(1));
+}
+
+#[test]
+fn tag_registry_is_rebuilt() {
+    let (mut col, _, _) = setup();
+    exec(
+        &col,
+        "DELETE FROM tags; INSERT INTO tags (tag, usn, collapsed) VALUES ('unused', 0, 0);",
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::TAGS_ADDED), 1);
+    assert_eq!(problem(&out, keys::TAGS_REMOVED), 1);
+    assert_eq!(int(&col, "SELECT count() FROM tags WHERE tag = 'kept'"), 1);
+    assert_eq!(
+        int(&col, "SELECT count() FROM tags WHERE tag = 'unused'"),
+        0
+    );
+}
+
+#[test]
+fn check_is_undoable() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE cards SET ivl = -3 WHERE ord = 0");
+    check(&mut col);
+    assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), 0);
+    col.undo().unwrap();
+    assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), -3);
+    col.redo().unwrap();
+    assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), 0);
+}
+
+#[test]
+fn cancelled_check_changes_nothing() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE cards SET ivl = -3 WHERE ord = 0");
+    let token = CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    let err = col.check_database(&job).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+    assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), -3);
+}
+
+#[test]
+fn empty_cards_are_reported_and_removed_keeping_live_cards() {
+    let mut col = col();
+    let nt = add_notetype(&mut col);
+    let full = add_note(&mut col, nt, "f", "b");
+    let half = add_note(&mut col, nt, "f", "b");
+    // Back is now empty: card 2 of `half` no longer renders.
+    exec(
+        &col,
+        &format!(
+            "UPDATE notes SET flds = 'f' || char(31) || '' WHERE id = {}",
+            half.0
+        ),
+    );
+    let report = col.empty_cards_report().unwrap();
+    assert_eq!(report.len(), 1);
+    assert_eq!(report[0].note_id, half);
+    assert!(!report[0].will_delete_note);
+    let empty = report[0].card_ids.clone();
+
+    // Non-empty ids passed in are ignored.
+    let live = CardId(int(
+        &col,
+        &format!("SELECT id FROM cards WHERE nid = {} AND ord = 0", full.0),
+    ));
+    let mut ids = empty.clone();
+    ids.push(live);
+    let out = col.remove_empty_cards(&ids).unwrap();
+    assert_eq!(out.output, 1);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", half.0)
+        ),
+        1
+    );
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", full.0)
+        ),
+        2
+    );
+    assert!(col.empty_cards_report().unwrap().is_empty());
+
+    col.undo().unwrap();
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE nid = {}", half.0)
+        ),
+        2
+    );
+}

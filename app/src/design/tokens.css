@@ -1,0 +1,614 @@
+/*
+ * Athena design tokens (DESIGN_SYSTEM §2). The ONLY file in the app allowed to contain raw
+ * colours and pixel values. Everything else uses these variables, directly or through the
+ * Tailwind theme in `theme.css`.
+ *
+ * The <html> element carries the state (set by ThemeProvider):
+ *   .theme-light | .theme-dark        colour scheme
+ *   .contrast-more                    increased contrast (OS `prefers-contrast: more` or toggle)
+ *   .reduce-motion                    reduce motion (OS or toggle)
+ *   .reduce-transparency              opaque materials (OS or toggle)
+ *   .platform-mac | -win | -linux     platform adaptation (§6)
+ *   [data-accent]                     blue | purple | pink | red | orange | yellow | green | graphite
+ *   [data-text-size]                  small | default | large | xlarge (§2.2)
+ *
+ * Colour rules (enforced by design/tokens.test.ts, DESIGN_SYSTEM §7):
+ *   - label, label-2, label-3, *-text, count-* are text colours: ≥ 4.5:1 on every surface
+ *     (and on control fills for labels) in every theme; labels ≥ 7:1 with increased contrast.
+ *   - accent-fg on accent and danger-fg on danger-fill: ≥ 4.5:1 (≥ 7:1 with increased contrast).
+ *   - focus-ring: ≥ 3:1 against every surface.
+ *   - system-* hues, danger/warning/success, again/hard/good/easy and flags are indicator colours
+ *     (dots, underlines, icons next to a label). Never use them for text: use the *-text variant.
+ *   - label-disabled is exempt (WCAG 1.4.3: inactive components). Use it for disabled controls only.
+ *
+ * Selectors are deliberately simple (:root, classes, [data-*]) and every theme value lives
+ * outside @media so the contrast test can evaluate the cascade.
+ *
+ * Contrast-safe values: the spec's label-2/label-3 alphas and the Apple system hues used as
+ * text do not reach WCAG AA on every surface, so this file adds *-text and *-fill variants and
+ * raises label alphas (documented in docs/orchestration/reports/P10.01.md).
+ */
+
+/* ───────────────────────── Scheme-independent tokens ───────────────────────── */
+
+:root {
+  /* Typography (§2.2). Sizes scale with the text-size preference via --text-scale. */
+  --font-stack-sans:
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Segoe UI Variable", system-ui,
+    sans-serif;
+  --font-stack-mono:
+    ui-monospace, "SF Mono", "JetBrains Mono Variable", "JetBrains Mono", Menlo, Consolas, monospace;
+  --text-scale: 1;
+
+  --type-body-base: 14px;
+  --type-body-leading-base: 20px;
+
+  --type-large-title-size: calc(26px * var(--text-scale));
+  --type-large-title-leading: calc(32px * var(--text-scale));
+  --type-large-title-weight: 700;
+  --type-large-title-tracking: 0.2px;
+  --type-title-1-size: calc(22px * var(--text-scale));
+  --type-title-1-leading: calc(28px * var(--text-scale));
+  --type-title-1-weight: 700;
+  --type-title-1-tracking: 0.1px;
+  --type-title-2-size: calc(17px * var(--text-scale));
+  --type-title-2-leading: calc(22px * var(--text-scale));
+  --type-title-2-weight: 700;
+  --type-title-2-tracking: 0px;
+  --type-title-3-size: calc(15px * var(--text-scale));
+  --type-title-3-leading: calc(20px * var(--text-scale));
+  --type-title-3-weight: 600;
+  --type-title-3-tracking: 0px;
+  --type-headline-size: calc(13px * var(--text-scale));
+  --type-headline-leading: calc(16px * var(--text-scale));
+  --type-headline-weight: 600;
+  --type-headline-tracking: 0px;
+  --type-body-size: calc(var(--type-body-base) * var(--text-scale));
+  --type-body-leading: calc(var(--type-body-leading-base) * var(--text-scale));
+  --type-body-weight: 400;
+  --type-body-tracking: 0px;
+  --type-callout-size: calc(12px * var(--text-scale));
+  --type-callout-leading: calc(16px * var(--text-scale));
+  --type-callout-weight: 400;
+  --type-callout-tracking: 0px;
+  --type-subheadline-size: calc(11px * var(--text-scale));
+  --type-subheadline-leading: calc(14px * var(--text-scale));
+  --type-subheadline-weight: 400;
+  --type-subheadline-tracking: 0px;
+  --type-footnote-size: calc(10px * var(--text-scale));
+  --type-footnote-leading: calc(13px * var(--text-scale));
+  --type-footnote-weight: 400;
+  --type-footnote-tracking: 0.1px;
+  --type-numeral-xl-size: calc(44px * var(--text-scale));
+  --type-numeral-xl-leading: calc(48px * var(--text-scale));
+  --type-numeral-xl-weight: 600;
+  --type-numeral-xl-tracking: -0.5px;
+
+  /* Spacing (§2.3): 4-pt grid. Tailwind's `p-1` = 4 px, `p-0.5` = 2 px … `p-16` = 64 px.
+     Use only 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16. */
+  --space-unit: 4px;
+
+  /* Radius (§2.3). Concentric rule: inner radius = outer radius − padding. */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-full: 9999px;
+
+  /* Hairlines: 1 px, 0.5 px on 2× displays (see @media below). */
+  --hairline: 1px;
+
+  /* Focus ring geometry (§7). */
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+
+  /* List/table row heights (§5.5 row density). They scale with text so 125 % never clips (§7).
+     The Table measures these (virtualisation needs the exact height). */
+  --table-row-regular: calc(28px * var(--text-scale));
+  --table-row-compact: calc(22px * var(--text-scale));
+
+  /* Motion fallbacks for CSS-only transitions (§2.5). Springs live in motion.ts. */
+  --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-dur-micro: 120ms;
+  --motion-dur-short: 200ms;
+  --motion-dur-medium: 300ms;
+  --motion-dur-long: 450ms;
+  --motion-dur-crossfade: 150ms;
+
+  /* Springs (§2.5) sampled into CSS linear() curves for interruptible CSS transitions. Generated
+     by springEasing() in motion.ts; a test keeps them in sync. Use via the spring-* utilities. */
+  --spring-snappy-easing: linear(
+    0,
+    0.045,
+    0.146,
+    0.271,
+    0.398,
+    0.516,
+    0.619,
+    0.706,
+    0.778,
+    0.834,
+    0.879,
+    0.913,
+    0.938,
+    0.957,
+    0.971,
+    0.981,
+    0.988,
+    0.992,
+    0.996,
+    0.998,
+    1
+  );
+  --spring-snappy-duration: 290ms;
+  --spring-smooth-easing: linear(
+    0,
+    0.071,
+    0.222,
+    0.391,
+    0.546,
+    0.676,
+    0.777,
+    0.852,
+    0.906,
+    0.943,
+    0.967,
+    0.982,
+    0.992,
+    0.997,
+    1,
+    1.001,
+    1.002,
+    1.002,
+    1.002,
+    1.001,
+    1
+  );
+  --spring-smooth-duration: 480ms;
+  --spring-gentle-easing: linear(
+    0,
+    0.066,
+    0.205,
+    0.36,
+    0.505,
+    0.627,
+    0.725,
+    0.801,
+    0.859,
+    0.901,
+    0.931,
+    0.953,
+    0.968,
+    0.979,
+    0.986,
+    0.991,
+    0.994,
+    0.996,
+    0.998,
+    0.998,
+    1
+  );
+  --spring-gentle-duration: 620ms;
+
+  /* Materials (§2.4). */
+  --material-blur: saturate(180%) blur(20px);
+  --material-bar-bg: color-mix(in srgb, var(--bg-content) 72%, transparent);
+  --material-popover-bg: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  --bg-sidebar: var(--bg-sidebar-translucent);
+
+  /* Semantic colours mapped onto the per-scheme system palette below. */
+  --accent: var(--system-blue-fill);
+  --accent-fg: var(--system-blue-on-fill);
+  --accent-text: var(--system-blue-text);
+  --focus-ring: color-mix(in srgb, var(--accent-text) var(--focus-ring-strength), transparent);
+  --selection-bg: color-mix(in srgb, var(--accent-text) 24%, transparent);
+
+  --danger: var(--system-red);
+  --danger-text: var(--system-red-text);
+  --danger-fill: var(--system-red-fill);
+  --danger-fg: var(--system-red-on-fill);
+  --warning: var(--system-orange);
+  --warning-text: var(--system-orange-text);
+  --success: var(--system-green);
+  --success-text: var(--system-green-text);
+
+  --again: var(--system-red);
+  --hard: var(--system-orange);
+  --good: var(--system-green);
+  --easy: var(--system-blue);
+
+  /* Deck counts are numbers, i.e. text: they use the text-safe variants. Learning is orange. */
+  --count-new: var(--system-blue-text);
+  --count-learn: var(--system-orange-text);
+  --count-review: var(--system-green-text);
+
+  --flag-1: var(--system-red);
+  --flag-2: var(--system-orange);
+  --flag-3: var(--system-green);
+  --flag-4: var(--system-blue);
+  --flag-5: var(--system-pink);
+  --flag-6: var(--system-teal);
+  --flag-7: var(--system-purple);
+
+  /* Charts (§3, §5.8). --chart-1…8 (per scheme below) are the categorical palette: every step is
+     ≥ 3:1 on the card surfaces (tested). Stats series use the roles; data never picks raw hues. */
+  --chart-new: var(--chart-1);
+  --chart-learn: var(--chart-2);
+  --chart-relearn: var(--chart-5);
+  --chart-young: var(--chart-3);
+  --chart-mature: var(--chart-6);
+  --chart-filtered: var(--chart-4);
+  --chart-suspended: var(--chart-7);
+  --chart-buried: var(--chart-8);
+  --chart-again: var(--chart-5);
+  --chart-hard: var(--chart-2);
+  --chart-good: var(--chart-3);
+  --chart-easy: var(--chart-1);
+  /* Heatmap: empty day, then four steps of one hue composited over the card. */
+  --chart-heat: var(--chart-3);
+  --chart-heat-0: var(--fill-3);
+  --chart-heat-1: color-mix(in srgb, var(--chart-heat) 30%, transparent);
+  --chart-heat-2: color-mix(in srgb, var(--chart-heat) 55%, transparent);
+  --chart-heat-3: color-mix(in srgb, var(--chart-heat) 78%, transparent);
+  --chart-heat-4: var(--chart-heat);
+  /* Chrome: baseline axis (≥ 3:1), gridlines (hairline), tick labels (text), hover crosshair. */
+  --chart-axis: var(--control-border);
+  --chart-grid: var(--separator);
+  --chart-label: var(--label-2);
+  --chart-crosshair: var(--label-3);
+}
+
+/* Body size is 13/18 on macOS, 14/20 elsewhere (§6). */
+.platform-mac {
+  --type-body-base: 13px;
+  --type-body-leading-base: 18px;
+}
+
+/* Bundled faces on Windows/Linux for a consistent identity (§2.2). */
+.platform-win,
+.platform-linux {
+  --font-stack-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+/* Text size preference (§2.2). Keep in sync with TEXT_SIZE_FACTORS (tested). */
+[data-text-size="small"] {
+  --text-scale: 0.92;
+}
+[data-text-size="default"] {
+  --text-scale: 1;
+}
+[data-text-size="large"] {
+  --text-scale: 1.12;
+}
+[data-text-size="xlarge"] {
+  --text-scale: 1.25;
+}
+
+/* ───────────────────────────────── Light ───────────────────────────────── */
+
+:root,
+.theme-light {
+  color-scheme: light;
+
+  --bg-window: #f5f5f7;
+  --bg-content: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-grouped: #f2f2f7;
+  --bg-grouped-row: #ffffff;
+  --bg-sidebar-translucent: rgba(246, 246, 248, 0.8);
+  --bg-sidebar-opaque: #f6f6f8;
+
+  --fill-1: rgba(120, 120, 128, 0.2);
+  --fill-2: rgba(120, 120, 128, 0.16);
+  --fill-3: rgba(120, 120, 128, 0.12);
+
+  /* Spec values tuned up for WCAG AA: label-2 0.64→0.84, label-3 0.36→0.78 (see report P10.01). */
+  --label: rgba(0, 0, 0, 0.88);
+  --label-2: rgba(60, 60, 67, 0.84);
+  --label-3: rgba(60, 60, 67, 0.78);
+  --label-disabled: rgba(60, 60, 67, 0.36);
+  --separator: rgba(60, 60, 67, 0.14);
+  --separator-opaque: #d8d8dc;
+  /* Boundary of unfilled controls (checkbox, radio, switch track): ≥ 3:1 (WCAG 1.4.11). */
+  --control-border: rgba(60, 60, 67, 0.6);
+  /* Switch thumb: always light, like the system switch. */
+  --control-knob: #ffffff;
+  --focus-ring-strength: 85%;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  /* Dims the window behind modal dialogs and centred sheets. */
+  --scrim: rgba(0, 0, 0, 0.2);
+
+  /* System palette: hue (indicators) · text (≥ 4.5:1 on surfaces) · fill + on-fill (≥ 4.5:1). */
+  --system-blue: #007aff;
+  --system-blue-text: #006add;
+  --system-blue-fill: #0071ec;
+  --system-blue-on-fill: #ffffff;
+  --system-purple: #af52de;
+  --system-purple-text: #9948c2;
+  --system-purple-fill: #a44dd0;
+  --system-purple-on-fill: #ffffff;
+  --system-pink: #ff2d55;
+  --system-pink-text: #d12546;
+  --system-pink-fill: #df274a;
+  --system-pink-on-fill: #ffffff;
+  --system-red: #ff3b30;
+  --system-red-text: #cf3027;
+  --system-red-fill: #db3329;
+  --system-red-on-fill: #ffffff;
+  --system-orange: #ff9500;
+  --system-orange-text: #9f5d00;
+  --system-orange-fill: #ff9500;
+  --system-orange-on-fill: #1c1c1e;
+  --system-yellow: #ffcc00;
+  --system-yellow-text: #856a00;
+  --system-yellow-fill: #ffcc00;
+  --system-yellow-on-fill: #1c1c1e;
+  --system-green: #34c759;
+  --system-green-text: #217d38;
+  --system-green-fill: #23853c;
+  --system-green-on-fill: #ffffff;
+  --system-graphite: #8e8e93;
+  --system-graphite-text: #6d6d70;
+  --system-graphite-fill: #747479;
+  --system-graphite-on-fill: #ffffff;
+  --system-teal: #30b0c7;
+  --system-teal-text: #187a8c;
+
+  /* Categorical chart palette: hues where they reach 3:1 on white, deeper variants otherwise. */
+  --chart-1: var(--system-blue);
+  --chart-2: var(--system-orange-text);
+  --chart-3: var(--system-green-fill);
+  --chart-4: var(--system-purple);
+  --chart-5: var(--system-red);
+  --chart-6: var(--system-teal-text);
+  --chart-7: var(--system-yellow-text);
+  --chart-8: var(--system-graphite-text);
+}
+
+/* ───────────────────────────────── Dark ────────────────────────────────── */
+
+.theme-dark {
+  color-scheme: dark;
+
+  --bg-window: #1c1c1e;
+  --bg-content: #232325;
+  --bg-elevated: #2c2c2e;
+  --bg-grouped: #1c1c1e;
+  --bg-grouped-row: #2c2c2e;
+  --bg-sidebar-translucent: rgba(30, 30, 32, 0.7);
+  --bg-sidebar-opaque: #1e1e20;
+
+  --fill-1: rgba(120, 120, 128, 0.36);
+  --fill-2: rgba(120, 120, 128, 0.32);
+  --fill-3: rgba(120, 120, 128, 0.24);
+
+  /* Spec values tuned up for WCAG AA: label-2 0.64→0.76, label-3 0.36→0.68. */
+  --label: rgba(255, 255, 255, 0.92);
+  --label-2: rgba(235, 235, 245, 0.76);
+  --label-3: rgba(235, 235, 245, 0.68);
+  --label-disabled: rgba(235, 235, 245, 0.3);
+  --separator: rgba(84, 84, 88, 0.55);
+  --separator-opaque: #3d3d41;
+  /* Boundary of unfilled controls (checkbox, radio, switch track): ≥ 3:1 (WCAG 1.4.11). */
+  --control-border: rgba(235, 235, 245, 0.44);
+  /* Switch thumb: always light, like the system switch. */
+  --control-knob: #ececf0;
+  --focus-ring-strength: 85%;
+
+  /* Dark mode: lighter surface + stronger hairline instead of heavier shadow (§2.3). */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  --scrim: rgba(0, 0, 0, 0.45);
+
+  --system-blue: #0a84ff;
+  --system-blue-text: #2f96ff;
+  --system-blue-fill: #0974df;
+  --system-blue-on-fill: #ffffff;
+  --system-purple: #bf5af2;
+  --system-purple-text: #c76ef4;
+  --system-purple-fill: #a34dcf;
+  --system-purple-on-fill: #ffffff;
+  --system-pink: #ff375f;
+  --system-pink-text: #ff5879;
+  --system-pink-fill: #db2f52;
+  --system-pink-on-fill: #ffffff;
+  --system-red: #ff453a;
+  --system-red-text: #ff5d54;
+  --system-red-fill: #d73a31;
+  --system-red-on-fill: #ffffff;
+  --system-orange: #ff9f0a;
+  --system-orange-text: #ff9f0a;
+  --system-orange-fill: #ff9f0a;
+  --system-orange-on-fill: #1c1c1e;
+  --system-yellow: #ffd60a;
+  --system-yellow-text: #ffd60a;
+  --system-yellow-fill: #ffd60a;
+  --system-yellow-on-fill: #1c1c1e;
+  --system-green: #30d158;
+  --system-green-text: #30d158;
+  --system-green-fill: #30d158;
+  --system-green-on-fill: #1c1c1e;
+  --system-graphite: #98989d;
+  --system-graphite-text: #98989d;
+  --system-graphite-fill: #747478;
+  --system-graphite-on-fill: #ffffff;
+  --system-teal: #40c8e0;
+  --system-teal-text: #40c8e0;
+
+  /* Categorical chart palette: the dark hues all reach 3:1 on the dark surfaces. */
+  --chart-1: var(--system-blue);
+  --chart-2: var(--system-orange);
+  --chart-3: var(--system-green);
+  --chart-4: var(--system-purple);
+  --chart-5: var(--system-red);
+  --chart-6: var(--system-teal);
+  --chart-7: var(--system-yellow);
+  --chart-8: var(--system-graphite);
+}
+
+/* ─────────────────────────── Increased contrast ────────────────────────── */
+/* Labels at full strength, stronger separators and hairlines, solid focus ring, AAA text. */
+
+.theme-light.contrast-more {
+  --label: rgba(0, 0, 0, 1);
+  --label-2: rgba(60, 60, 67, 0.97);
+  --label-3: rgba(60, 60, 67, 0.86);
+  --label-disabled: rgba(60, 60, 67, 0.5);
+  --separator: rgba(60, 60, 67, 0.42);
+  --separator-opaque: #8e8e93;
+  --control-border: rgba(60, 60, 67, 0.76);
+  --focus-ring-strength: 100%;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.32);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.48);
+
+  --system-blue-text: #004fa4;
+  --system-blue-fill: #0055b1;
+  --system-purple-text: #723590;
+  --system-purple-fill: #7b3a9d;
+  --system-pink-text: #9d1c34;
+  --system-pink-fill: #aa1e39;
+  --system-red-text: #9a241d;
+  --system-red-fill: #a7271f;
+  --system-orange-text: #774500;
+  --system-orange-on-fill: #000000;
+  --system-yellow-text: #624f00;
+  --system-yellow-on-fill: #000000;
+  --system-green-text: #185d29;
+  --system-green-fill: #1a642d;
+  --system-graphite-text: #515154;
+  --system-graphite-fill: #57575a;
+}
+
+.theme-dark.contrast-more {
+  --label: rgba(255, 255, 255, 1);
+  --label-2: rgba(235, 235, 245, 0.96);
+  --label-3: rgba(235, 235, 245, 0.8);
+  --label-disabled: rgba(235, 235, 245, 0.46);
+  --separator: rgba(142, 142, 147, 0.7);
+  --separator-opaque: #8e8e93;
+  --control-border: rgba(235, 235, 245, 0.62);
+  --focus-ring-strength: 100%;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.32);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.4);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.48);
+
+  --system-blue-text: #7ebeff;
+  --system-blue-fill: #0055b1;
+  --system-purple-text: #dca4f8;
+  --system-purple-fill: #7b3a9d;
+  --system-pink-text: #ff9db1;
+  --system-pink-fill: #aa1e39;
+  --system-red-text: #ffa09b;
+  --system-red-fill: #a7271f;
+  --system-orange-text: #ffa61b;
+  --system-orange-on-fill: #000000;
+  --system-yellow-text: #ffd60a;
+  --system-yellow-on-fill: #000000;
+  --system-green-text: #3ad360;
+  --system-green-on-fill: #000000;
+  --system-graphite-text: #b9b9bc;
+  --system-graphite-fill: #57575a;
+}
+
+/* ──────────────────────────────── Accents ──────────────────────────────── */
+/* Must come after the theme blocks; they only re-point the semantic accent tokens. */
+
+[data-accent="blue"] {
+  --accent: var(--system-blue-fill);
+  --accent-fg: var(--system-blue-on-fill);
+  --accent-text: var(--system-blue-text);
+}
+[data-accent="purple"] {
+  --accent: var(--system-purple-fill);
+  --accent-fg: var(--system-purple-on-fill);
+  --accent-text: var(--system-purple-text);
+}
+[data-accent="pink"] {
+  --accent: var(--system-pink-fill);
+  --accent-fg: var(--system-pink-on-fill);
+  --accent-text: var(--system-pink-text);
+}
+[data-accent="red"] {
+  --accent: var(--system-red-fill);
+  --accent-fg: var(--system-red-on-fill);
+  --accent-text: var(--system-red-text);
+}
+[data-accent="orange"] {
+  --accent: var(--system-orange-fill);
+  --accent-fg: var(--system-orange-on-fill);
+  --accent-text: var(--system-orange-text);
+}
+[data-accent="yellow"] {
+  --accent: var(--system-yellow-fill);
+  --accent-fg: var(--system-yellow-on-fill);
+  --accent-text: var(--system-yellow-text);
+}
+[data-accent="green"] {
+  --accent: var(--system-green-fill);
+  --accent-fg: var(--system-green-on-fill);
+  --accent-text: var(--system-green-text);
+}
+[data-accent="graphite"] {
+  --accent: var(--system-graphite-fill);
+  --accent-fg: var(--system-graphite-on-fill);
+  --accent-text: var(--system-graphite-text);
+}
+
+/* ─────────────────────────────── Materials ─────────────────────────────── */
+/* Linux has no compositor blur: opaque sidebar (§2.4). Reduced transparency: everything opaque. */
+
+.platform-linux {
+  --bg-sidebar: var(--bg-sidebar-opaque);
+}
+
+.reduce-transparency {
+  --bg-sidebar: var(--bg-sidebar-opaque);
+  --material-bar-bg: var(--bg-content);
+  --material-popover-bg: var(--bg-elevated);
+  --material-blur: none;
+}
+
+/* Reduce Motion (§2.5): every spring becomes the 150 ms crossfade. Components also drop their
+   movement (transforms) under `.reduce-motion`; only opacity changes remain. */
+.reduce-motion {
+  --spring-snappy-easing: linear;
+  --spring-snappy-duration: var(--motion-dur-crossfade);
+  --spring-smooth-easing: linear;
+  --spring-smooth-duration: var(--motion-dur-crossfade);
+  --spring-gentle-easing: linear;
+  --spring-gentle-duration: var(--motion-dur-crossfade);
+}
+
+/* ─────────────────────────── Media-driven extras ───────────────────────── */
+
+/* Engines without CSS linear() (older WebKitGTK) fall back to ease.out with the same durations. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root:not(.reduce-motion) {
+    --spring-snappy-easing: var(--motion-ease-out);
+    --spring-smooth-easing: var(--motion-ease-out);
+    --spring-gentle-easing: var(--motion-ease-out);
+  }
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --hairline: 0.5px;
+  }
+}
+
+/* Before ThemeProvider runs (first paint), follow the OS scheme so dark users see no flash. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.theme-light):not(.theme-dark) {
+    color-scheme: dark;
+    background-color: #1c1c1e;
+  }
+}

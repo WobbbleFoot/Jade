@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpOutput};
 use crate::time::TimestampSecs;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -145,32 +145,95 @@ pub struct ChangeNotetypeRequest {
     pub new_templates: Option<Vec<Option<u32>>>,
 }
 
+mod schema;
+#[cfg(test)]
+mod schema_tests;
+
 // Storage (core-storage, P01.06).
 impl Collection {
     /// A note type by id.
     pub fn get_notetype(&self, id: NotetypeId) -> Result<Option<Notetype>> {
-        crate::stub!("P01.06", id)
+        self.storage.get_notetype(id)
     }
 
     /// A note type by name (unicase).
     pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>> {
-        crate::stub!("P01.06", name)
+        let name = crate::text::normalize_to_nfc(name.trim());
+        match self.storage.get_notetype_id(&name)? {
+            Some(id) => self.storage.get_notetype(id),
+            None => Ok(None),
+        }
     }
 
     /// All note types with note counts, sorted by name.
     pub fn get_notetype_names(&self) -> Result<Vec<NotetypeNameIdUse>> {
-        crate::stub!("P01.06")
+        self.storage.get_notetype_names_with_use()
     }
 
     /// Inserts a note type (id assigned if 0; unicase-unique name; contiguous ords).
     /// Call inside `transact`; use `add_notetype` for the user op.
+    ///
+    /// Like Anki, a clashing name gets `+` appended. On success `notetype` holds exactly what
+    /// was stored (id, name, ords, `mtime = now`, `usn = -1`, template stamps). A non-zero id
+    /// that is already taken is a `Conflict`.
     pub fn add_notetype_inner(&mut self, notetype: &mut Notetype) -> Result<()> {
-        crate::stub!("P01.06", notetype)
+        let now = self.now_secs();
+        let mut prepared = notetype.clone();
+        crate::storage::normalize_notetype_for_save(&mut prepared, None, now)?;
+        if prepared.id.0 == 0 {
+            let Collection {
+                state,
+                storage,
+                clock,
+                ..
+            } = self;
+            prepared.id = state.ids.next(clock.as_ref(), |candidate| {
+                storage.notetype_exists(candidate)
+            })?;
+        } else if self.storage.notetype_exists(prepared.id.0)? {
+            return Err(crate::error::AppError::conflict(format!(
+                "note type {} already exists",
+                prepared.id
+            )));
+        }
+        self.unique_notetype_name(&mut prepared)?;
+        prepared.mtime = now;
+        prepared.usn = Usn::PENDING;
+        self.storage.put_notetype(&prepared)?;
+        *notetype = prepared;
+        Ok(())
     }
 
     /// Writes a note type row set. Call inside `transact`.
+    ///
+    /// The stored copy is normalized like [`Collection::add_notetype_inner`] (clashing name gets
+    /// `+`, ords renumbered, changed templates stamped), so re-read it with `get_notetype`.
+    /// Nothing is written if the content is unchanged; otherwise `mtime = now`, `usn = -1`.
+    /// Notes and cards are not touched (schema changes are P02.08's `update_notetype`).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
-        crate::stub!("P01.06", notetype)
+        let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
+            crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
+        })?;
+        let now = self.now_secs();
+        let mut prepared = notetype.clone();
+        crate::storage::normalize_notetype_for_save(&mut prepared, Some(&original), now)?;
+        self.unique_notetype_name(&mut prepared)?;
+        if crate::storage::same_content(&prepared, &original) {
+            return Ok(());
+        }
+        prepared.mtime = now;
+        prepared.usn = Usn::PENDING;
+        self.storage.put_notetype(&prepared)
+    }
+
+    /// Anki's `ensure_notetype_name_unique`: append `+` while another note type has the name.
+    fn unique_notetype_name(&self, notetype: &mut Notetype) -> Result<()> {
+        loop {
+            match self.storage.get_notetype_id(&notetype.name)? {
+                Some(id) if id != notetype.id => notetype.name.push('+'),
+                _ => return Ok(()),
+            }
+        }
     }
 }
 
@@ -188,18 +251,24 @@ impl Collection {
 
     /// Adds a note type as a user op.
     pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
-        crate::stub!("P02.08", notetype)
+        self.transact(Op::AddNotetype, |col| {
+            let mut notetype = notetype;
+            col.add_notetype_inner(&mut notetype)?;
+            Ok(notetype.id)
+        })
     }
 
     /// Saves a note type: field/template add/rename/remove/reorder rewrite notes and cards;
     /// renames update `{{Field}}` references; schema changes bump `col.scm`.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", notetype)
+        self.transact(Op::UpdateNotetype, |col| {
+            col.update_notetype_schema(&notetype)
+        })
     }
 
     /// Cards that would be deleted by saving `notetype` (removed templates), for confirmation.
     pub fn notetype_update_card_removals(&self, notetype: &Notetype) -> Result<u32> {
-        crate::stub!("P02.08", notetype)
+        self.card_removals_inner(notetype)
     }
 
     /// Clones a note type under `new_name`.
@@ -208,16 +277,20 @@ impl Collection {
         id: NotetypeId,
         new_name: &str,
     ) -> Result<OpOutput<NotetypeId>> {
-        crate::stub!("P02.08", id, new_name)
+        self.transact(Op::AddNotetype, |col| {
+            col.clone_notetype_inner(id, new_name)
+        })
     }
 
     /// Deletes a note type and all its notes.
     pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", id)
+        self.transact(Op::RemoveNotetype, |col| col.remove_notetype_inner(id))
     }
 
     /// Changes the note type of notes with field/template mapping.
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
-        crate::stub!("P02.08", request)
+        self.transact(Op::ChangeNotetype, |col| {
+            col.change_notetype_inner(&request)
+        })
     }
 }

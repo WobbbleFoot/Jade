@@ -1,0 +1,101 @@
+import { act, render } from "@testing-library/react";
+import type { RenderedCard } from "../ipc/bindings";
+import { CARD_FRAME_URL, CARD_SANDBOX, CardFrame, toFrameAvTags } from "./CardFrame";
+
+const card: RenderedCard = {
+  questionHtml: "<div>Q</div>",
+  answerHtml: '<div>Q</div><hr id="answer"><div>A</div>',
+  css: ".card { text-align: center; }",
+  questionAvTags: [{ sound: { filename: "q.mp3" } }],
+  answerAvTags: [],
+  notetypeKind: "normal",
+  ord: 0,
+  templateName: "Card 1",
+  latexMissing: false,
+};
+
+function mount(props: Partial<Parameters<typeof CardFrame>[0]> = {}) {
+  const utils = render(
+    <CardFrame card={card} side="question" theme="light" platform="mac" {...props} />,
+  );
+  const iframe = utils.container.querySelector("iframe");
+  if (!iframe?.contentWindow) throw new Error("no iframe");
+  const win = iframe.contentWindow;
+  const sent = vi.spyOn(win, "postMessage");
+  const fromFrame = (data: unknown, source: MessageEventSource | null = win) => {
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data, source }));
+    });
+  };
+  return { ...utils, iframe, sent, fromFrame };
+}
+
+describe("CardFrame", () => {
+  it("is sandboxed to scripts only and loads the frame entry", () => {
+    const { iframe } = mount();
+    expect(iframe.getAttribute("sandbox")).toBe(CARD_SANDBOX);
+    expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(iframe.getAttribute("src")).toBe(CARD_FRAME_URL);
+    expect(iframe).toHaveAttribute("title", "Card");
+  });
+
+  it("sends the chosen side after ready and re-sends on side change", () => {
+    const { sent, fromFrame, rerender } = mount();
+    expect(sent).not.toHaveBeenCalled();
+    fromFrame({ v: 1, type: "ready" });
+    expect(sent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        v: 1,
+        type: "render",
+        payload: expect.objectContaining({
+          html: "<div>Q</div>",
+          side: "question",
+          avTags: [{ kind: "sound", filename: "q.mp3" }],
+        }) as unknown,
+      }),
+      "*",
+    );
+    rerender(<CardFrame card={card} side="answer" theme="dark" platform="mac" />);
+    expect(sent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ side: "answer", theme: "dark" }) as unknown,
+      }),
+      "*",
+    );
+  });
+
+  it("reports height and resizes itself", () => {
+    const onHeight = vi.fn();
+    const { iframe, fromFrame } = mount({ onHeight });
+    fromFrame({ v: 1, type: "resize", height: 240, answerTop: 80 });
+    expect(onHeight).toHaveBeenCalledWith(240, 80);
+    expect(iframe.style.height).toBe(`${String(240)}px`);
+  });
+
+  it("surfaces type-in and links, and ignores messages from other sources or invalid ones", () => {
+    const onTypeAnswer = vi.fn();
+    const onLinkOpen = vi.fn();
+    const onHeight = vi.fn();
+    const { fromFrame } = mount({ onTypeAnswer, onLinkOpen, onHeight });
+    fromFrame({ v: 1, type: "typeAnswer", value: "dog", submit: true });
+    fromFrame({ v: 1, type: "link:open", url: "https://example.org" });
+    fromFrame({ v: 1, type: "link:open", url: "javascript:alert(1)" });
+    fromFrame({ v: 1, type: "resize", height: 10, answerTop: null }, window);
+    fromFrame({ v: 1, type: "resize", height: "10" });
+    expect(onTypeAnswer).toHaveBeenCalledWith("dog", true);
+    expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
+    expect(onHeight).not.toHaveBeenCalled();
+  });
+
+  it("maps bindings AvTags to frame tags", () => {
+    expect(
+      toFrameAvTags([
+        { sound: { filename: "a.mp3" } },
+        { tts: { text: "hi", lang: "en_US", voices: ["x"], speed: 1 } },
+      ]),
+    ).toEqual([
+      { kind: "sound", filename: "a.mp3" },
+      { kind: "tts", text: "hi", lang: "en_US", voices: ["x"], speed: 1 },
+    ]);
+  });
+});

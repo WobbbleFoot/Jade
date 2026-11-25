@@ -3,7 +3,72 @@
 _Hand-off notes for this agent's future runs. Written by the agent at the end of each dispatch; read at the start of the next. Keep under ~150 lines._
 
 ## Conventions
+- Pure math lives in free `pub(crate)` fns / `pub(crate)` inherent methods; `Collection` methods are thin wrappers. New `pub` items fail G5 without a CCR.
+- `pub(crate)` items not yet used by non-test code need `#[allow(dead_code)] // Consumed by <step>` (clippy runs with `-D warnings`). Remove the allow when the consumer lands.
+- Tests cite `ANALYSIS §n` in their doc comments. Test-time stamps: `at(y, m, d, h, mi, s, mins_west)` helper in `timing.rs` tests (via `jiff::civil::date(..).duration_since(date(1970,1,1))`).
+- jiff is **1.0** in this workspace: `civil::Date`/`DateTime` have no `to_zoned`; use `duration_since`, `in_tz`, `to_zoned_datetime`. Real zones: `TimeZone::get("America/New_York")`.
+- Anki reference source can be fetched from raw.githubusercontent.com/ankitects/anki/main/rslib/... into the scratchpad (AGPL, allowed).
+
+## Timing (P03.01) — what exists
+- `scheduler::timing::sched_timing(crt, creation_offset: Option<i32>, now, current_offset, rollover_hour) -> Result<SchedTimingToday>` — exact port of Anki's v2_new / v2_legacy (no V1). `None`/invalid (≥24 h) creation offset → legacy path.
+- `is_unix_timestamp(due: i32)` (> 1e9), `SchedTimingToday::{secs_until_rollover, day_for(stamp) -> i64, day_start(day) -> TimestampSecs}`.
+- `Collection::timing_for_timestamp` uses `clock().local_offset_mins_at(now)` (Anki uses the offset at the *real* now; same for timing_today). No caching (contract is `&self`); Anki caches in `scheduler_info` and also writes `localOffset` config when it changes — we don't (see report follow-ups).
+
+## Fuzz (P03.04) — what exists
+- `scheduler::fuzz` (all pub(crate)): `fuzz_seed(card_id, reps, FuzzMode) -> Option<u64>`, `fuzz_factor(seed) -> Option<f32>`, `with_review_fuzz(factor: Option<f32>, ivl, min, max)`, `minimum_review_fuzz_interval`, `constrained_fuzz_bounds`, `fuzz_bounds`, `fuzz_delta`, `learning_ivl_with_fuzz(seed, secs)`.
+- Fuzz off = `None` factor/seed (Anki style). Rescheduling an answered card: pass `reps.saturating_sub(1)` (Anki's `for_reschedule`).
+- P03.05: put `fuzz_factor: Option<f32>` in the state context; the load balancer (P04.05) wraps `with_review_fuzz`. Remove the `dead_code` allows as consumers land.
+- Golden factors (rand 0.9.4): seed 0 → 0.8014592, 1 → 0.8249526, 42 → 0.13340974.
+
+## State types (P03.02) — what exists
+- `states/interval_kind.rs`: `IntervalKind::{InSecs, InDays}` + `maybe_as_days(secs_until_rollover)`, `as_seconds`, `as_revlog_interval` (Anki port).
+- `states/steps.rs`: full Anki `LearningSteps<'a>` port (P03.03): `again_delay_secs_learn`, `hard_delay_secs` (first-step special case, +1 day cap before day rounding), `good_delay_secs` (None = graduate), `current_delay_secs`, `remaining_for_good`, `remaining_for_failed`, `is_empty`. hard/good/remaining_for_good/is_empty carry `dead_code` allows until P03.06.
+- `states/context.rs`: `StateContext<'a>` (Anki fields minus load balancer / fsrs short-term flags; `filtered: Option<FilteredContext{reschedule, preview_delays}>` replaces Anki's `in_filtered_deck` + `preview_delays` → use `ctx.in_filtered_deck()`; extra `fuzz_mode` for learning-fuzz replay). `StateContext::new(&DeckConfigInner, &DeckKind, &Card, FuzzMode)`; fuzz_factor = factor(seed(id, reps)). `FsrsNextStates` is an empty placeholder struct — P04.01 swaps in `fsrs::NextStates` (needs the fsrs dep via master).
+- `Collection::card_scheduling_inputs(&Card) -> CardSchedulingInputs{deck, config, fuzz_mode}`; `.state_context(&card)`. Normal deck → its own preset; filtered → `config_for_deck(odid)` (Anki home_deck_config).
+- `states/card_state.rs`: `current_state(&Card, &SchedTimingToday, &StateContext) -> CardState` (Anki `current_card_state`). Uses `timing.now`. Negative elapsed clamps to 0 (Anki wraps via `as u32`).
+- Tests live in `states/card_state/tests.rs` (15 tests incl. context + collection lookup).
+- Gotcha: in a normal deck a review card's due is `min(due, today)` → early display counts the full interval as elapsed; filtered decks use `odue` and see real elapsed days.
+
+## Review arithmetic (P03.05) — what exists
+- `states/review.rs`: `ReviewState::{days_late (i64), interval_kind, revlog_kind, next_states, failing_review_interval -> f32, answer_again, passing_review_intervals}`, `leech_threshold_met`, ease consts (`INITIAL_EASE_FACTOR` etc.). Private `review_card_state`/`relearn_card_state` wrap into `CardState` (no `From` impls on contract types). Tests in `states/review/tests.rs` (ctx helper = `StateContext::new(default preset, normal deck, Card::default(), Off)`).
+- FSRS TODO (P04.01): fsrs intervals in passing/failing, memory states per answer (SM-2 → `None`), short-term Again branch (relearn when interval < 0.5 d, scheduled_secs = days × 86 400; needs `fsrs_allow_short_term`/`fsrs_short_term_with_steps_enabled` ctx flags).
+- `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
+- With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
+
+## Transitions (P03.06) — what exists
+- `states/{learning,new,relearning,filtered}.rs`: `next_states` + `interval_kind` on every state; `CardState::next_states/interval_kind` dispatch lives in `filtered.rs` (private `CardState::normal()` strips the rescheduling wrapper).
+- Shared private wrappers in `states/mod.rs`: `learn_card_state`, `review_card_state`, `relearn_card_state` (children use them via `super::`).
+- `Collection::get_scheduling_states` / `answer_button_intervals_secs` are live (contract). Tests: `states/tests.rs` (walk, filtered, collection with `col.add_card`).
+- Relearning Again re-applies `failing_review_interval` (current-Anki recollection, NOT verified upstream; fetch was blocked in P03.06). If parity fixtures disagree, change `RelearnState::answer_again` + `relearning_steps_and_graduation`.
+- f32 ease in tests: write derived eases as expressions (`2.5 - 0.2 - 0.15`), since a literal `2.15` is a different f32.
+
+## Answering (P03.07) — what exists
+- `answering.rs`: `answer_card` = `transact(Op::AnswerCard, answer_card_inner)`. Private `CardStateUpdater` (Anki port: apply_{new,learning,review,relearning,preview}_state), `RevlogPartial` (kind from the state *before*), `bury_siblings`, `add_leech_tag`, `validate_custom_data`, `remove_from_filtered_deck_{before_reschedule,restoring_queue}` (free fns; P03.08/P12.01 may lift them to `pub(crate)`).
+- Private `CardState::{revlog_kind, leeched, new_position, learn_state(_mut), normal_state(_mut)}` + `NormalState::{revlog_kind, leeched}` live in answering.rs.
+- Learning fuzz seed = id + reps *before* the answer (= `reps − 1` replay in `current_state`). Due uses `timing.now` (clock), not `answered_at`; revlog id = `answered_at` ms.
+- Filtered: Review/New outcomes move the card home; (re)learning stays in the filtered deck with `odue = 0`. Preview: no reps, no `lrt`, revlog kind Filtered; finished → home, restore odue + queue from type.
+- Deck counters go to the card's *current* deck (Anki `updater.deck`), queue New → new+1, Review → review+1; millis capped.
+- `study_queues` marked only if siblings buried or card suspended (Answer Card doesn't set it from card rows).
+- Tests: `answering/tests.rs` (16). Fixture: in-memory col + `add_notetype_inner` + `add_note_only`; filtered decks via `UPDATE decks SET kind`. No `Op::UpdateCard` exists — tests use `Op::SetDueDate` for setup writes.
+- FSRS TODO (P04.01/02): revlog `factor` = difficulty scaled 100–1100 under FSRS; memory state is written from the next state (SM-2 → cleared, as Anki).
+- Fetching upstream: shell commands mentioning the raw-content host got blocked (worktree guard / classifier). Ask master for sources if needed.
+
+## Manual ops (P03.08) — what exists
+- `manual.rs`: all contract ops live. `pub(crate) Card::restore_queue_from_type` (answering uses it); `answering::{remove_from_filtered_deck_before_reschedule, saturating_i32}` are now `pub(crate)`.
+- Private helpers: `cards_for_ids` (dedup, skip missing), `card_ids_where(sql, param)`, `log_manually_scheduled_review` (Manual, button 0, factor = ease or FSRS d scaled `((d−1)/9+0.1)·1000`), `Card::{last_position, original_or_current_due, set_due_date, schedule_as_new, set_new_position}`.
+- RNG for ranges and shuffles: `StdRng::seed_from_u64(now_millis)` (clock-injected).
+- `unbury_if_day_rolled_over` uses `transact_no_undo` + `storage.put_card` (no mtime/usn change). Flags: `storage.put_card` with usn −1 and the mtime kept.
+- Forget restore/new-card position, the reposition `nextPos` handling and the `schedule_as_new` field list were ported from memory (no upstream fetch). Check them against the parity fixtures.
+- Asked master to exclude `Op::SetFlag` from the derived `study_queues` (undo/mod.rs).
 
 ## Gotchas
+- Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
+- DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
+- Legacy path: at exactly the rollover, `next_day_at == now` (secs_until_rollover 0).
+- Wired Collection methods return NotImplemented until P01.02 (`creation_stamp`) and P01.03 (`get_config`, `rollover_hour`) merge.
 
 ## Ideas for later steps
+- Integration test for `timing_today` on a real in-memory collection once P01.02/P01.03 land (set crt, creationOffset, rollover; FixedClock with offset).
+- Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).
+- G8 (JS licences) failed env-wide at P03.01 time ("Unknown" licences from pnpm). Not ours; report it, don't fix.
+- Gate output: don't pipe `run.sh` through `tail`, because G1 details get cut. Use `--only G1` and read `target/gates/g1-nextest.log`.

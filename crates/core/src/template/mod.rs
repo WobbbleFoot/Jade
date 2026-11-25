@@ -13,6 +13,17 @@ use crate::ids::CardId;
 use crate::notes::Note;
 use crate::notetype::NotetypeKind;
 
+mod filters;
+mod parser;
+#[cfg(test)]
+mod parser_tests;
+mod render;
+#[cfg(test)]
+mod render_tests;
+
+pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError};
+pub(crate) use render::field_is_empty;
+
 /// Values for special fields and side selection when rendering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderContext {
@@ -34,13 +45,21 @@ pub struct RenderContext {
 
 /// Renders a template string to HTML. Errors render inline (styled message), not `Err`;
 /// `Err(TemplateError)` only for internal failures.
+///
+/// A template problem (syntax error, `{{}}`, unknown field) replaces the whole side with an
+/// inline error block, as in Anki (ANALYSIS §12); rules in `render.rs`.
 pub fn render_template(template: &str, ctx: &RenderContext) -> Result<String> {
-    crate::stub!("P02.03", template, ctx)
+    render::render_template(template, ctx)
 }
 
 /// Field names a template references (used by renames and card generation).
+///
+/// Every replacement and conditional key, deduplicated, in order of first appearance. Special
+/// fields (`FrontSide`, `Tags`, …) are included; callers filter them. Fails with a
+/// [`crate::error::AppErrorKind::TemplateError`] if the template doesn't parse (ANALYSIS §12).
 pub fn template_field_refs(template: &str) -> Result<Vec<String>> {
-    crate::stub!("P02.02", template)
+    let parsed = ParsedTemplate::from_text(template)?;
+    Ok(parsed.field_refs().into_iter().map(str::to_owned).collect())
 }
 
 /// An audio/TTS tag pulled out of card HTML.

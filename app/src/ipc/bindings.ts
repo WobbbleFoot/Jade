@@ -272,6 +272,8 @@ export const commands = {
 	syncFull: (direction: FullSyncDirection, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_full", { direction, jobId }, options)),
 	/**  Media sync. (core step P13.06) */
 	syncMedia: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_media", { jobId }, options)),
+	/**  Opens the window, or focuses it (unminimising and showing it) if it is already open. */
+	windowsOpen: (window: WindowKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window }, options)),
 };
 
 /** Events */
@@ -279,13 +281,14 @@ export const events = {
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
+	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
 	progress: makeEvent<ProgressEvent, ProgressEvent>("progress"),
 	syncState: makeEvent<SyncStateEvent, SyncStateEvent>("sync_state"),
 };
 
 /* Constants */
-export const APP_ID = "app.athena.desktop" as const;
+export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
 export const APP_NAME = "Athena" as const;
 
@@ -1083,6 +1086,23 @@ export type MediaCheckOutput = {
 	trashCount: number,
 };
 
+/**
+ *  Every app action reachable from a menu, the shortcut table or the command palette (P09.05).
+ *  The serialised name is also the native menu item id and the i18n key suffix (`action.<name>`).
+ *  Titles, shortcuts and menu placement live in `shell::actions` / `shell::menu`.
+ *  OS roles (Quit, Close Window, Cut/Copy/Paste, Minimize, Hide, …) are not actions.
+ */
+export type MenuAction = "about" | "openSettings" | "openAdd" | "newDeck" | "newFilteredDeck" | "import" | "export" | "sync" | "switchProfile" | "createBackup" | "checkDatabase" | "checkMedia" | "emptyCards" | "undo" | "redo" | "find" | "toggleSidebar" | "zoomIn" | "zoomOut" | "zoomReset" | "goBack" | "goForward" | "goToday" | "goDecks" | "commandPalette" | "studyNow" | "customStudy" | "showAnswer" | "answerAgain" | "answerHard" | "answerGood" | "answerEasy" | "editNote" | "flagRed" | "flagOrange" | "flagGreen" | "flagBlue" | "flagPink" | "flagTurquoise" | "flagPurple" | "toggleMark" | "buryCard" | "buryNote" | "suspendCard" | "suspendNote" | "openCardInfo" | "replayAudio" | "recordVoice" | "openDeckOptions" | "deleteNote" | "openMain" | "openBrowse" | "openNoteTypes" | "openStats" | "openHelp" | "showShortcuts" | "showOnboarding";
+
+/**
+ *  An app action chosen from the native menu bar (P09.05, CCR-1). Sent only to the window that
+ *  should act on it (usually the focused one); the frontend command bus (`app/src/platform/`)
+ *  dispatches it like a keyboard shortcut or palette choice.
+ */
+export type MenuActionEvent = {
+	action: MenuAction,
+};
+
 export type NewCardGatherPriority = "deck" | "deckThenRandomNotes" | "lowestPosition" | "highestPosition" | "randomNotes" | "randomCards";
 
 export type NewCardInsertOrder = "due" | "random";
@@ -1640,6 +1660,12 @@ export type Usn = number;
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+/**
+ *  Every app window (DESIGN_SYSTEM §4). Each kind is a singleton with open-or-focus semantics and
+ *  restores its own size and position (window-state plugin, keyed by the window label).
+ */
+export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats";
+
 export type WorkloadPoint = {
 	desiredRetention: number | null,
 	/**  Average reviews per day. */
@@ -1820,6 +1846,7 @@ export type MockCommandHandlers = {
     syncCollection: (args: { jobId: number }) => SyncOutcome | Promise<SyncOutcome>,
     syncFull: (args: { direction: FullSyncDirection; jobId: number }) => null | Promise<null>,
     syncMedia: (args: { jobId: number }) => null | Promise<null>,
+    windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
 };
 
 /**
@@ -1977,6 +2004,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_collection": return mockCommandHandler(mockHandlers.syncCollection, "sync_collection", args);
             case "sync_full": return mockCommandHandler(mockHandlers.syncFull, "sync_full", args);
             case "sync_media": return mockCommandHandler(mockHandlers.syncMedia, "sync_media", args);
+            case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

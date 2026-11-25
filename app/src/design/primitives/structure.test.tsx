@@ -1,0 +1,326 @@
+/**
+ * Structure components (P10.05): Tabs, Disclosure, EmptyState, Toolbar, SplitView. Interaction
+ * and keyboard tests for the a11y contract.
+ */
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Plus, Trash2 } from "lucide-react";
+import {
+  Button,
+  Disclosure,
+  DisclosureGroup,
+  EmptyState,
+  SplitView,
+  type SplitViewStorage,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  Toolbar,
+} from ".";
+import { renderThemed } from "../testing";
+
+describe("Tabs", () => {
+  function Example({ onChange }: { onChange?: (value: string) => void }) {
+    return (
+      <Tabs defaultValue="editor" onValueChange={onChange}>
+        <TabList label="Inspector">
+          <Tab value="editor">Editor</Tab>
+          <Tab value="preview">Preview</Tab>
+          <Tab value="info" disabled>
+            Info
+          </Tab>
+        </TabList>
+        <TabPanel value="editor">Editor panel</TabPanel>
+        <TabPanel value="preview">Preview panel</TabPanel>
+        <TabPanel value="info">Info panel</TabPanel>
+      </Tabs>
+    );
+  }
+
+  it("exposes tablist/tab/tabpanel and switches with click and keyboard", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(<Example onChange={onChange} />);
+    expect(screen.getByRole("tablist", { name: "Inspector" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Editor panel");
+
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(onChange).toHaveBeenLastCalledWith("preview");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Preview panel");
+    expect(
+      screen.getByRole("tab", { name: "Preview" }).querySelector("[data-indicator]"),
+    ).not.toBeNull();
+
+    // Arrow keys move focus; Enter activates (activateOnFocus is off).
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Editor" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Editor panel");
+  });
+
+  it("picks the first tab without a default and keeps one indicator", () => {
+    renderThemed(
+      <Tabs>
+        <TabList label="Sections">
+          <Tab value="a">A</Tab>
+          <Tab value="b">B</Tab>
+        </TabList>
+        <TabPanel value="a">Panel A</TabPanel>
+        <TabPanel value="b">Panel B</TabPanel>
+      </Tabs>,
+    );
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelectorAll("[data-indicator]")).toHaveLength(1);
+  });
+
+  it("crossfades the indicator under Reduce Motion", async () => {
+    const user = userEvent.setup();
+    renderThemed(<Example />, { preferences: { reduceMotion: "on" } });
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(
+      screen.getByRole("tab", { name: "Preview" }).querySelector("[data-indicator]"),
+    ).not.toBeNull();
+  });
+});
+
+describe("Disclosure", () => {
+  it("toggles its region with the button and reports aria-expanded", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderThemed(
+      <DisclosureGroup>
+        <Disclosure title="Advanced" onOpenChange={onOpenChange}>
+          Hidden options
+        </Disclosure>
+        <Disclosure title="Burying" defaultOpen accessory={<span>3</span>}>
+          Burying options
+        </Disclosure>
+      </DisclosureGroup>,
+    );
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Hidden options")).toBeNull();
+    expect(screen.getByText("Burying options")).toBeVisible();
+
+    advanced.focus();
+    await user.keyboard("{Enter}");
+    expect(advanced).toHaveAttribute("aria-expanded", "true");
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText("Hidden options")).toBeInTheDocument();
+    await user.keyboard(" ");
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("EmptyState", () => {
+  it("renders a heading, one sentence and the actions", () => {
+    renderThemed(
+      <EmptyState
+        icon={<Plus />}
+        title="No cards yet"
+        description="Add your first note to start studying."
+        action={<Button variant="primary">Add note</Button>}
+        secondaryAction={<Button variant="plain">Import</Button>}
+        headingLevel={3}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 3, name: "No cards yet" })).toBeInTheDocument();
+    expect(screen.getByText("Add your first note to start studying.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add note" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+  });
+});
+
+describe("Toolbar", () => {
+  const actions = (onAdd = vi.fn(), onDelete = vi.fn(), onMark = vi.fn()) => [
+    { id: "add", label: "Add", icon: <Plus />, shortcut: "Mod+N", onSelect: onAdd },
+    { id: "mark", label: "Mark", pressed: true, onSelect: onMark },
+    { id: "delete", label: "Delete", icon: <Trash2 />, destructive: true, onSelect: onDelete },
+  ];
+
+  it("is a labelled toolbar with one tab stop and arrow-key navigation", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    renderThemed(
+      <Toolbar
+        label="Browse"
+        overflowLabel="More"
+        title="Browse"
+        actions={actions(onAdd)}
+        trailing={<input aria-label="Search" />}
+      />,
+    );
+    const toolbar = screen.getByRole("toolbar", { name: "Browse" });
+    expect(toolbar).toHaveClass("material");
+    const add = screen.getByRole("button", { name: "Add" });
+    const mark = screen.getByRole("button", { name: "Mark" });
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    // Measuring copies are hidden from AT and focus.
+    expect(screen.getAllByRole("button")).toHaveLength(3);
+
+    await user.tab();
+    expect(add).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(mark).toHaveFocus();
+    await user.keyboard("{ArrowLeft}{Enter}");
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
+  });
+
+  it("moves actions that don't fit into the More menu", async () => {
+    // jsdom has no layout: fake the zone (100 px) and every item (40 px).
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: (entries: unknown[]) => void) {
+          // Called once per observe(), like the real one.
+        }
+        observe() {
+          queueMicrotask(() => {
+            this.callback([]);
+          });
+        }
+        disconnect() {
+          // Nothing to release.
+        }
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 40,
+      height: 32,
+    } as DOMRect);
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    renderThemed(
+      <Toolbar label="Browse" overflowLabel="More" actions={actions(vi.fn(), onDelete)} />,
+    );
+    const more = await screen.findByRole("button", { name: "More" });
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+
+    await user.click(more);
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Mark" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("SplitView", () => {
+  function memoryStorage(initial: Record<string, string> = {}): SplitViewStorage & {
+    data: Record<string, string>;
+  } {
+    const data = { ...initial };
+    return {
+      data,
+      getItem: (key) => data[key] ?? null,
+      setItem: (key, value) => {
+        data[key] = value;
+      },
+    };
+  }
+
+  it("is a keyboard window splitter that clamps, collapses and persists", async () => {
+    const user = userEvent.setup();
+    const storage = memoryStorage();
+    const onSizeChange = vi.fn();
+    renderThemed(
+      <SplitView
+        separatorLabel="Resize sidebar"
+        start={<nav>Sidebar</nav>}
+        end={<main>Content</main>}
+        defaultSize={200}
+        minSize={180}
+        maxSize={320}
+        collapsible
+        persistKey="main"
+        storage={storage}
+        onSizeChange={onSizeChange}
+      />,
+    );
+    const separator = screen.getByRole("separator", { name: "Resize sidebar" });
+    expect(separator).toHaveAttribute("aria-orientation", "vertical");
+    expect(separator).toHaveAttribute("aria-valuenow", "200");
+    const pane = document.getElementById(separator.getAttribute("aria-controls") ?? "");
+    expect(pane).toHaveTextContent("Sidebar");
+    expect(pane).toHaveStyle({ width: "200px" });
+
+    await user.tab();
+    expect(separator).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(separator).toHaveAttribute("aria-valuenow", "208");
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(separator).toHaveAttribute("aria-valuenow", "248");
+    await user.keyboard("{End}");
+    expect(separator).toHaveAttribute("aria-valuenow", "320");
+    await user.keyboard("{Home}{ArrowLeft}");
+    expect(separator).toHaveAttribute("aria-valuenow", "180");
+    expect(onSizeChange).toHaveBeenLastCalledWith(180);
+
+    await user.keyboard("{Enter}");
+    expect(pane).not.toBeVisible();
+    expect(separator).toHaveAttribute("aria-valuenow", "0");
+    expect(JSON.parse(storage.data["athena.split.main"] ?? "{}")).toEqual({
+      size: 180,
+      collapsed: true,
+    });
+    await user.keyboard("{Enter}");
+    expect(pane).toBeVisible();
+  });
+
+  it("restores persisted state and resizes by dragging", () => {
+    const storage = memoryStorage({ "athena.split.inspector": '{"size":300}' });
+    renderThemed(
+      <SplitView
+        separatorLabel="Resize inspector"
+        fixed="end"
+        start={<div>Table</div>}
+        end={<div>Inspector</div>}
+        minSize={200}
+        maxSize={400}
+        persistKey="inspector"
+        storage={storage}
+      />,
+    );
+    const separator = screen.getByRole("separator", { name: "Resize inspector" });
+    expect(separator).toHaveAttribute("aria-valuenow", "300");
+    // jsdom lacks pointer capture.
+    separator.setPointerCapture = () => undefined;
+    // The end pane grows when the divider moves towards the start.
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 500 });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 450 });
+    expect(separator).toHaveAttribute("aria-valuenow", "350");
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 100 });
+    expect(separator).toHaveAttribute("aria-valuenow", "400");
+    fireEvent.pointerUp(separator, { pointerId: 1 });
+    expect(JSON.parse(storage.data["athena.split.inspector"] ?? "{}")).toEqual({ size: 400 });
+    // Double-click resets to the default size (clamped to the minimum).
+    act(() => {
+      fireEvent.doubleClick(separator);
+    });
+    expect(separator).toHaveAttribute("aria-valuenow", "240");
+  });
+
+  it("ignores corrupt persisted data", async () => {
+    const storage = memoryStorage({ "athena.split.x": "{not json" });
+    renderThemed(
+      <SplitView
+        separatorLabel="Resize"
+        start={<div>A</div>}
+        end={<div>B</div>}
+        persistKey="x"
+        storage={storage}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "240");
+    });
+  });
+});

@@ -1,0 +1,471 @@
+//! Card generation tests (ANALYSIS §11.5 RULE).
+
+use super::*;
+use crate::cards::CardQueue;
+use crate::config::ConfigKey;
+use crate::decks::FilteredDeck;
+use crate::ids::{NoteId, NotetypeId};
+use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, NotetypeConfig, NotetypeKind};
+use crate::ops::Op;
+use crate::time::FixedClock;
+
+fn col() -> Collection {
+    Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap()
+}
+
+fn notetype(kind: NotetypeKind, fields: &[&str], fronts: &[&str]) -> Notetype {
+    Notetype {
+        name: "Test".into(),
+        config: NotetypeConfig {
+            kind,
+            ..NotetypeConfig::default()
+        },
+        fields: fields
+            .iter()
+            .map(|&name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: fronts
+            .iter()
+            .enumerate()
+            .map(|(i, &front)| CardTemplate {
+                name: format!("Card {}", i + 1),
+                config: CardTemplateConfig {
+                    q_format: front.into(),
+                    a_format: "{{FrontSide}}<hr id=answer>".into(),
+                    ..CardTemplateConfig::default()
+                },
+                ..CardTemplate::default()
+            })
+            .collect(),
+        ..Notetype::default()
+    }
+}
+
+fn basic() -> Notetype {
+    notetype(NotetypeKind::Normal, &["Front", "Back"], &["{{Front}}"])
+}
+
+fn reversed() -> Notetype {
+    notetype(
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &["{{Front}}", "{{Back}}"],
+    )
+}
+
+fn optional_reversed() -> Notetype {
+    notetype(
+        NotetypeKind::Normal,
+        &["Front", "Back", "Add Reverse"],
+        &["{{Front}}", "{{#Add Reverse}}{{Back}}{{/Add Reverse}}"],
+    )
+}
+
+fn cloze() -> Notetype {
+    notetype(
+        NotetypeKind::Cloze,
+        &["Text", "Back Extra"],
+        &["{{cloze:Text}}"],
+    )
+}
+
+fn note(fields: &[&str]) -> Note {
+    Note {
+        fields: fields.iter().map(|&f| f.to_owned()).collect(),
+        ..Note::default()
+    }
+}
+
+/// Ords `cards_required` returns.
+fn ords(nt: &Notetype, note: &Note) -> Vec<u16> {
+    col()
+        .cards_required(nt, note)
+        .unwrap()
+        .iter()
+        .map(|c| c.ord)
+        .collect()
+}
+
+fn add_notetype(col: &mut Collection, mut nt: Notetype) -> Notetype {
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt
+}
+
+/// Saves `fields` as a note of `nt` and generates its cards into `deck`.
+fn add_note(col: &mut Collection, nt: &Notetype, fields: &[&str], deck: DeckId) -> (Note, u32) {
+    let mut note = note(fields);
+    note.notetype_id = nt.id;
+    let added = col
+        .transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            col.generate_cards_for_note(&note, deck)
+        })
+        .unwrap()
+        .output;
+    (note, added)
+}
+
+fn regenerate(col: &mut Collection, note: &Note, deck: DeckId) -> u32 {
+    col.transact(Op::UpdateNote, |col| {
+        col.storage.put_note(note)?;
+        col.generate_cards_for_note(note, deck)
+    })
+    .unwrap()
+    .output
+}
+
+fn cards(col: &Collection, id: NoteId) -> Vec<(u16, DeckId, i32)> {
+    col.get_cards_of_note(id)
+        .unwrap()
+        .iter()
+        .map(|c| (c.template_idx, c.deck_id, c.due))
+        .collect()
+}
+
+fn next_pos(col: &Collection) -> Option<u32> {
+    col.get_config(ConfigKey::NextNewCardPosition).unwrap()
+}
+
+fn add_deck(col: &mut Collection, name: &str) -> DeckId {
+    col.add_deck(name).unwrap().output
+}
+
+fn make_filtered(col: &mut Collection, name: &str) -> DeckId {
+    let id = add_deck(col, name);
+    let kind = DeckKind::Filtered(FilteredDeck {
+        reschedule: true,
+        search_terms: Vec::new(),
+        preview_again_secs: 60,
+        preview_hard_secs: 600,
+        preview_good_secs: 0,
+    });
+    col.storage
+        .db()
+        .execute(
+            "UPDATE decks SET kind = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&kind).unwrap(), id.0],
+        )
+        .unwrap();
+    id
+}
+
+// cards_required
+//----------------------------------------
+
+#[test]
+fn basic_needs_a_card_when_the_front_field_is_filled() {
+    assert_eq!(ords(&basic(), &note(&["q", "a"])), [0]);
+    assert_eq!(ords(&basic(), &note(&["", "a"])), Vec::<u16>::new());
+    // Anki's emptiness: whitespace and bare <br>/<div> are empty; &nbsp; is not.
+    assert_eq!(
+        ords(&basic(), &note(&[" <br> <div></div>", "a"])),
+        Vec::<u16>::new()
+    );
+    assert_eq!(ords(&basic(), &note(&["&nbsp;", ""])), [0]);
+}
+
+#[test]
+fn reversed_and_optional_reversed() {
+    assert_eq!(ords(&reversed(), &note(&["q", "a"])), [0, 1]);
+    assert_eq!(ords(&reversed(), &note(&["", "a"])), [1]);
+    assert_eq!(ords(&optional_reversed(), &note(&["q", "a", ""])), [0]);
+    assert_eq!(ords(&optional_reversed(), &note(&["q", "a", "y"])), [0, 1]);
+    // The conditional is on, but nothing non-empty is inside it.
+    assert_eq!(ords(&optional_reversed(), &note(&["q", "", "y"])), [0]);
+}
+
+#[test]
+fn front_side_and_literal_text_count_as_empty() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[
+            "{{FrontSide}}",
+            "Static text {{FrontSide}}",
+            "{{Back}}{{FrontSide}}",
+        ],
+    );
+    assert_eq!(ords(&nt, &note(&["q", "a"])), [2]);
+}
+
+/// Special fields are not note fields, so `{{#Tags}}` is false during card generation even
+/// on a tagged note; `{{^Tags}}` is true.
+#[test]
+fn tags_conditional_uses_note_fields_only() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[
+            "{{#Tags}}{{Front}}{{/Tags}}",
+            "{{^Tags}}{{Back}}{{/Tags}}",
+            "{{Tags}}",
+        ],
+    );
+    let mut tagged = note(&["q", "a"]);
+    tagged.tags = vec!["tag".into()];
+    assert_eq!(ords(&nt, &tagged), [1]);
+}
+
+/// A real field named like a special field wins (ANALYSIS §12).
+#[test]
+fn real_field_named_like_a_special_field_counts() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front", "Tags", "FrontSide"],
+        &["{{#Tags}}{{Front}}{{/Tags}}", "{{FrontSide}}"],
+    );
+    assert_eq!(ords(&nt, &note(&["q", "x", "y"])), [0, 1]);
+    let mut tagged = note(&["q", "", ""]);
+    tagged.tags = vec!["tag".into()];
+    assert_eq!(ords(&nt, &tagged), Vec::<u16>::new());
+}
+
+/// Q21: the renderer's `c<ord>` pseudo-field is not a field for card generation.
+#[test]
+fn card_ordinal_pseudo_field_is_not_counted() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front"],
+        &["{{#c1}}{{Front}}{{/c1}}", "{{^c2}}{{Front}}{{/c2}}"],
+    );
+    assert_eq!(ords(&nt, &note(&["q"])), [1]);
+}
+
+#[test]
+fn broken_template_makes_no_card() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front"],
+        &["{{#Front}}{{Front}}", "{{Front}}"],
+    );
+    assert_eq!(ords(&nt, &note(&["q"])), [1]);
+}
+
+#[test]
+fn template_deck_override_is_reported() {
+    let mut nt = reversed();
+    nt.templates[1].config.target_deck_id = Some(DeckId(42));
+    let required = col().cards_required(&nt, &note(&["q", "a"])).unwrap();
+    assert_eq!(
+        required,
+        [
+            CardToGenerate {
+                ord: 0,
+                target_deck_id: None
+            },
+            CardToGenerate {
+                ord: 1,
+                target_deck_id: Some(DeckId(42))
+            },
+        ]
+    );
+}
+
+#[test]
+fn cloze_makes_one_card_per_number() {
+    let text = "{{c1::a}} {{c3::b::hint}} {{c1,2::c}} {{c5::outer {{c4::inner}}}}";
+    assert_eq!(ords(&cloze(), &note(&[text, ""])), [0, 1, 2, 3, 4]);
+    assert_eq!(ords(&cloze(), &note(&["no clozes", ""])), Vec::<u16>::new());
+    // `c0` is not a cloze number.
+    assert_eq!(ords(&cloze(), &note(&["{{c0::x}}", ""])), Vec::<u16>::new());
+}
+
+/// Only fields read through `{{cloze:…}}` on the front contribute cloze numbers.
+#[test]
+fn cloze_numbers_come_from_cloze_fields_only() {
+    assert_eq!(
+        ords(&cloze(), &note(&["{{c2::a}}", "{{c7::ignored}}"])),
+        [1]
+    );
+    let nt = notetype(
+        NotetypeKind::Cloze,
+        &["Text", "Extra"],
+        &["{{cloze:Text}}{{text:cloze:Extra}}"],
+    );
+    assert_eq!(ords(&nt, &note(&["{{c2::a}}", "{{c7::b}}"])), [1, 6]);
+}
+
+#[test]
+fn cloze_cards_use_the_template_override() {
+    let mut nt = cloze();
+    nt.templates[0].config.target_deck_id = Some(DeckId(9));
+    let required = col()
+        .cards_required(&nt, &note(&["{{c2::a}}", ""]))
+        .unwrap();
+    assert_eq!(
+        required,
+        [CardToGenerate {
+            ord: 1,
+            target_deck_id: Some(DeckId(9))
+        }]
+    );
+}
+
+// generate_cards_for_note
+//----------------------------------------
+
+#[test]
+fn generated_cards_are_new_and_share_one_position() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, reversed());
+    let deck = add_deck(&mut col, "Spanish");
+    col.transact(Op::UpdateConfig, |col| {
+        col.set_config(ConfigKey::NextNewCardPosition, &7u32)
+    })
+    .unwrap();
+    let (note, added) = add_note(&mut col, &nt, &["q", "a"], deck);
+    assert_eq!(added, 2);
+    assert_eq!(cards(&col, note.id), [(0, deck, 7), (1, deck, 7)]);
+    assert_eq!(next_pos(&col), Some(8));
+    for card in col.get_cards_of_note(note.id).unwrap() {
+        assert_eq!(card.ctype, CardType::New);
+        assert_eq!(card.queue, CardQueue::New);
+    }
+    let (second, _) = add_note(&mut col, &nt, &["q2", ""], deck);
+    assert_eq!(cards(&col, second.id), [(0, deck, 8)]);
+}
+
+#[test]
+fn existing_ords_are_skipped_and_siblings_follow_existing_cards() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, optional_reversed());
+    let first = add_deck(&mut col, "First");
+    let other = add_deck(&mut col, "Other");
+    let (mut note, added) = add_note(&mut col, &nt, &["q", "a", ""], first);
+    assert_eq!(added, 1);
+    assert_eq!(regenerate(&mut col, &note, other), 0);
+
+    note.fields[2] = "y".into();
+    assert_eq!(regenerate(&mut col, &note, other), 1);
+    // The new sibling joins the existing card's deck and position; nextPos is not consumed.
+    assert_eq!(cards(&col, note.id), [(0, first, 1), (1, first, 1)]);
+    assert_eq!(next_pos(&col), Some(2));
+}
+
+#[test]
+fn generation_is_additive() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, reversed());
+    let (mut note, _) = add_note(&mut col, &nt, &["q", "a"], DeckId::DEFAULT);
+    note.fields = vec![String::new(), "a".into()];
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 0);
+    assert_eq!(cards(&col, note.id).len(), 2);
+}
+
+#[test]
+fn template_override_wins_and_bad_targets_fall_back_to_default() {
+    let mut col = col();
+    let chosen = add_deck(&mut col, "Chosen");
+    let override_deck = add_deck(&mut col, "Override");
+    let filtered = make_filtered(&mut col, "Filtered");
+
+    let mut nt = reversed();
+    nt.templates[1].config.target_deck_id = Some(override_deck);
+    let nt = add_notetype(&mut col, nt);
+    let (note, _) = add_note(&mut col, &nt, &["q", "a"], chosen);
+    assert_eq!(
+        cards(&col, note.id),
+        [(0, chosen, 1), (1, override_deck, 1)]
+    );
+
+    let plain = add_notetype(&mut col, basic());
+    let (note, _) = add_note(&mut col, &plain, &["q", ""], filtered);
+    assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 2)]);
+    let (note, _) = add_note(&mut col, &plain, &["q", ""], DeckId(999));
+    assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 3)]);
+
+    let mut nt = basic();
+    nt.name = "Override to filtered".into();
+    nt.templates[0].config.target_deck_id = Some(filtered);
+    let nt = add_notetype(&mut col, nt);
+    let (note, _) = add_note(&mut col, &nt, &["q", ""], chosen);
+    assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 4)]);
+}
+
+#[test]
+fn multi_cloze_note_gets_a_card_per_number() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, cloze());
+    let (mut note, added) = add_note(&mut col, &nt, &["{{c1::a}} {{c3::b}}", ""], DeckId::DEFAULT);
+    assert_eq!(added, 2);
+    assert_eq!(
+        cards(&col, note.id),
+        [(0, DeckId::DEFAULT, 1), (2, DeckId::DEFAULT, 1)]
+    );
+    note.fields[0] = "{{c1::a}} {{c2::b}}".into();
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 1);
+    let ords: Vec<_> = cards(&col, note.id).iter().map(|c| c.0).collect();
+    assert_eq!(ords, [0, 1, 2]);
+}
+
+/// Anki's `ensure_not_empty`: a note that would get no cards still gets card 0.
+#[test]
+fn note_without_any_card_gets_card_zero() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, cloze());
+    let (note, added) = add_note(&mut col, &nt, &["no clozes", ""], DeckId::DEFAULT);
+    assert_eq!(added, 1);
+    assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 1)]);
+    let basic = add_notetype(&mut col, basic());
+    let (note, added) = add_note(&mut col, &basic, &["", "a"], DeckId::DEFAULT);
+    assert_eq!(added, 1);
+    assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 2)]);
+}
+
+#[test]
+fn random_insert_order_randomises_the_position() {
+    let mut col = col();
+    let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    config.inner.new_card_insert_order = NewCardInsertOrder::Random;
+    col.update_deck_config(config).unwrap();
+    col.transact(Op::UpdateConfig, |col| {
+        col.set_config(ConfigKey::NextNewCardPosition, &5u32)
+    })
+    .unwrap();
+    let nt = add_notetype(&mut col, reversed());
+    let (note, _) = add_note(&mut col, &nt, &["q", "a"], DeckId::DEFAULT);
+    let expected = i32::try_from(random_position(5)).unwrap();
+    assert_eq!(
+        cards(&col, note.id),
+        [
+            (0, DeckId::DEFAULT, expected),
+            (1, DeckId::DEFAULT, expected)
+        ]
+    );
+    assert_eq!(next_pos(&col), Some(6));
+}
+
+#[test]
+fn random_position_is_deterministic_and_in_range() {
+    for highest in [0, 1, 5, 999, 1000, 5000, u32::MAX] {
+        let pos = random_position(highest);
+        assert_eq!(pos, random_position(highest));
+        assert!(pos >= 1 && pos < highest.max(1000), "{highest} -> {pos}");
+    }
+    assert_ne!(random_position(5), random_position(6));
+}
+
+#[test]
+fn unsaved_note_or_missing_notetype_is_an_error() {
+    let mut col = col();
+    let unsaved = note(&["q"]);
+    let err = col
+        .transact(Op::AddNote, |col| {
+            col.generate_cards_for_note(&unsaved, DeckId::DEFAULT)
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::InvalidInput);
+    let mut orphan = note(&["q"]);
+    orphan.id = NoteId(5);
+    orphan.notetype_id = NotetypeId(12345);
+    let err = col
+        .transact(Op::AddNote, |col| {
+            col.generate_cards_for_note(&orphan, DeckId::DEFAULT)
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::NotFound);
+}

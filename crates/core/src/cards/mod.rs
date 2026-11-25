@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, Usn};
 use crate::time::TimestampSecs;
 
@@ -101,13 +101,52 @@ pub struct CardData {
 impl CardData {
     /// Tolerant parse of the `cards.data` column.
     pub fn from_json(text: &str) -> Self {
-        let _ = text;
-        Self::default() // STUB(P01.07)
+        // Like Anki's `default_on_invalid`: an unreadable document is empty, and each key that
+        // doesn't hold a valid value of its type is dropped on its own.
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str(text) else {
+            return Self::default();
+        };
+        let float = |key: &str| {
+            map.get(key)
+                .and_then(serde_json::Value::as_f64)
+                .map(|v| v as f32)
+                .filter(|v| v.is_finite())
+        };
+        Self {
+            original_position: map
+                .get("pos")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok()),
+            fsrs_stability: float("s"),
+            fsrs_difficulty: float("d"),
+            fsrs_desired_retention: float("dr"),
+            fsrs_decay: float("decay"),
+            last_review_time: map
+                .get("lrt")
+                .and_then(serde_json::Value::as_i64)
+                .map(TimestampSecs),
+            custom_data: map
+                .get("cd")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        }
     }
 
     /// Serialises, omitting unset keys (`""` when nothing is set).
     pub fn to_json(&self) -> String {
-        String::new() // STUB(P01.07)
+        // Non-finite floats have no JSON form (they'd become `null`): omit them.
+        let finite = |v: Option<f32>| v.filter(|v| v.is_finite());
+        let data = Self {
+            fsrs_stability: finite(self.fsrs_stability),
+            fsrs_difficulty: finite(self.fsrs_difficulty),
+            fsrs_desired_retention: finite(self.fsrs_desired_retention),
+            fsrs_decay: finite(self.fsrs_decay),
+            ..self.clone()
+        };
+        match serde_json::to_string(&data) {
+            Ok(json) if json != "{}" => json,
+            _ => String::new(),
+        }
     }
 
     /// The memory state, when both `s` and `d` are set.
@@ -180,26 +219,75 @@ impl Card {
 impl Collection {
     /// A card by id.
     pub fn get_card(&self, id: CardId) -> Result<Option<Card>> {
-        crate::stub!("P01.07", id)
+        self.storage.get_card(id)
     }
 
     /// Cards of a note, ordered by template index.
     pub fn get_cards_of_note(&self, note_id: NoteId) -> Result<Vec<Card>> {
-        crate::stub!("P01.07", note_id)
+        self.storage.get_cards_of_note(note_id)
     }
 
     /// Inserts a new card (id assigned if 0). Call inside `transact`.
+    ///
+    /// Like Anki's `add_card_inner`, stamps `mtime = now` and `usn = -1` (also on `card`). An
+    /// explicit id that is already taken is a `Conflict`.
     pub fn add_card(&mut self, card: &mut Card) -> Result<()> {
-        crate::stub!("P01.07", card)
+        let mut prepared = card.clone();
+        if prepared.id.0 == 0 {
+            let Collection {
+                state,
+                storage,
+                clock,
+                ..
+            } = self;
+            prepared.id = state
+                .ids
+                .next(clock.as_ref(), |candidate| storage.card_exists(candidate))?;
+        } else if self.storage.card_exists(prepared.id.0)? {
+            return Err(AppError::conflict(format!(
+                "card {} already exists",
+                prepared.id
+            )));
+        }
+        prepared.mtime = self.now_secs();
+        prepared.usn = Usn::PENDING;
+        self.storage.put_card(&prepared)?;
+        *card = prepared;
+        Ok(())
     }
 
     /// Writes a changed card (bumps mtime, `usn = -1`). Call inside `transact`.
+    ///
+    /// The card must exist (`NotFound` otherwise). Like Anki, it is written even if unchanged.
     pub fn update_card(&mut self, card: &Card) -> Result<()> {
-        crate::stub!("P01.07", card)
+        if !self.storage.card_exists(card.id.0)? {
+            return Err(AppError::not_found(format!("card {} not found", card.id)));
+        }
+        let mut prepared = card.clone();
+        prepared.mtime = self.now_secs();
+        prepared.usn = Usn::PENDING;
+        self.storage.put_card(&prepared)
     }
 
     /// Deletes cards and writes graves. Call inside `transact`.
+    ///
+    /// Like Anki's `remove_cards_and_orphaned_notes`: each existing card gets a card grave
+    /// (`usn = -1`); notes left without cards are deleted too, with a note grave. Missing ids are
+    /// skipped. Revlog rows are kept.
     pub fn remove_cards(&mut self, ids: &[CardId]) -> Result<()> {
-        crate::stub!("P01.09", ids)
+        let usn = Usn::PENDING;
+        let mut notes = std::collections::BTreeSet::new();
+        for &id in ids {
+            if let Some(note) = self.storage.remove_card_with_grave(id, usn)? {
+                notes.insert(note);
+            }
+        }
+        for note in notes {
+            self.storage.remove_note_if_orphaned(note, usn)?;
+        }
+        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

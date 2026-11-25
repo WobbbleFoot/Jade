@@ -21,6 +21,7 @@ pub mod stats;
 pub mod study;
 pub mod sync;
 pub mod tags;
+pub mod windows;
 
 /// Every command, for the tauri-specta builder.
 pub fn all() -> tauri_specta::Commands<tauri::Wry> {
@@ -156,5 +157,6 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         sync::sync_collection,
         sync::sync_full,
         sync::sync_media,
+        windows::windows_open,
     ]
 }
