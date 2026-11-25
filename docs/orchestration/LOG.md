@@ -283,3 +283,15 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T06:14Z | REVIEW    | master         | P06.02 | APPROVE — port of Anki sqlwriter: fully parameterised (11-attack injection test), names resolved in Rust, SQL functions registered (incl. regexp_tags), timing-relative keywords; rusqlite functions feature approved (no new crates). Parity follow-up → P06.03: unqualified re: must not match across field separators
 2026-11-20T06:14Z | MERGE     | master         | P06.02 | main@9b2e7a7 unblocked: P06.03 (with P02.09), P06.04, P12.01 (critical-ish), P04.04 (with P04.02) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (58s)
 2026-11-20T06:15Z | CHECKPOINT| master         | CP-03  | 49/134, main@741d939; CI in_progress/. → checkpoints/CP-03.md
+2026-11-20T06:15Z | DISPATCH  | ui-authoring   | P12.07b | opus/low agent_id=a8272c9ea6df8e323
+2026-11-20T06:15Z | DISPATCH  | platform       | P09.01 | opus/low agent_id=a484c0c3f3eaa6c03
+2026-11-20T06:15Z | DISPATCH  | scheduler      | P12.01 | opus/low (grant decks/update.rs HOOK) agent_id=abc735bf867a336c9
+2026-11-25T00:00Z | RISK      | master         | P12.01 P09.01 P12.07b | Session restart: agents abc735bf867a336c9, a484c0c3f3eaa6c03, a8272c9ea6df8e323 lost; no commits on their branches (P09.01 has uncommitted WIP in worktree). Re-dispatching fresh.
+2026-11-25T00:00Z | NOTE      | master         | —      | BOARD.md regenerated from LOG.md on resume.
+2026-11-25T00:05Z | DISPATCH  | scheduler      | P12.01 | base=main@0a24fd7 fresh (grant decks/update.rs HOOK) agent_id=a2890ee18bef1c315
+2026-11-25T00:05Z | RETRY     | platform       | P09.01 | resume uncommitted WIP in existing worktree agent_id=a1e986600edb95f7d
+2026-11-25T00:05Z | DISPATCH  | ui-authoring   | P12.07b | base=main@0a24fd7 fresh (critical path) agent_id=a54d10e7196e1fb26
+2026-11-25T00:05Z | RETRY     | interop-parity | P08.01 | resume WIP commit, merge main agent_id=ae736a9b5d9fe2535
+2026-11-25T00:05Z | RETRY     | sync           | P13.01 | resume WIP commit, merge main agent_id=ae42f0f9724616956
+2026-11-25T00:05Z | HANDOFF   | master         | —      | active: P12.01 a2890ee18bef1c315 · P09.01 a1e986600edb95f7d · P12.07b a54d10e7196e1fb26 · P08.01 ae736a9b5d9fe2535 · P13.01 ae42f0f9724616956; waiting on: reports; next: review+merge reports in arrival order (P12.07b first if tied), dispatch idle agents (core-storage, templates, queues-search, design-system, ui-study) from ready queue, CP-04 at 8 merges after CP-03; open decisions: none
+2026-11-25T00:20Z | NOTE      | master         | P09.01 | Agent a1e986600edb95f7d blocked (isolation can't reach old worktree). Master committed WIP on agent/platform/P09.01 and removed old worktree; resumed same agent.
