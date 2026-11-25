@@ -1,0 +1,155 @@
+//! The package media map and lazy media decoding (ANALYSIS §20.1 RULE).
+//!
+//! Legacy: `media` = JSON `{"0": "a.jpg", …}`, files stored as-is under `0`, `1`, ….
+//! Latest: `media` = zstd(protobuf `MediaEntries`), entry `i` stored zstd-compressed under `i`
+//! (or `legacy_zip_filename`).
+
+use std::collections::HashMap;
+use std::io::Write;
+
+use prost::Message;
+use serde_json::json;
+use sha1::{Digest, Sha1};
+
+use super::error::{PackageFailure, corrupt};
+use super::proto::MediaEntries;
+use super::reader::{MEDIA_MAP, PackageReader};
+use crate::error::Result;
+
+/// One media file listed in a package. Names are only checked not to escape the media folder;
+/// Unicode/illegal-character normalisation is the importer's job (P08.03).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PackageMediaEntry {
+    /// File name in the collection's media folder.
+    pub name: String,
+    /// Zip entry holding the data (`"0"`, `"1"`, …).
+    pub zip_name: String,
+    /// Uncompressed size, when the package records it (Latest).
+    pub size: Option<u64>,
+    /// SHA-1 of the uncompressed data, when the package records it (Latest).
+    pub sha1: Option<[u8; 20]>,
+}
+
+impl PackageReader {
+    /// Decodes the media map. A package without a `media` entry has no media.
+    pub(crate) fn media_entries(&mut self) -> Result<Vec<PackageMediaEntry>> {
+        let zstd = self.is_zstd();
+        let Some(raw) = self.read_metadata_entry(MEDIA_MAP, zstd)? else {
+            return Ok(Vec::new());
+        };
+        let entries = if zstd {
+            parse_latest_media_map(&raw)?
+        } else {
+            parse_legacy_media_map(&raw)?
+        };
+        if entries.len() > self.limits().max_entries {
+            return Err(PackageFailure::TooManyEntries.error_with(
+                "media map lists too many files",
+                json!({ "limit": self.limits().max_entries }),
+            ));
+        }
+        Ok(entries)
+    }
+
+    /// Streams one media file into `out` (zstd-decoded for Latest), verifying the recorded size
+    /// and SHA-1 when present. `None` if the zip lacks the file (some legacy packages list files
+    /// they do not contain). On error `out` may hold partial data and must be discarded.
+    pub(crate) fn copy_media(
+        &mut self,
+        entry: &PackageMediaEntry,
+        out: &mut dyn Write,
+    ) -> Result<Option<u64>> {
+        let zstd = self.is_zstd();
+        let mut hasher = entry.sha1.map(|_| Sha1::new());
+        let Some(written) = self.copy_entry(&entry.zip_name, out, zstd, hasher.as_mut())? else {
+            return Ok(None);
+        };
+        if entry.size.is_some_and(|size| size != written) {
+            return Err(PackageFailure::Corrupt.error_with(
+                "media file size does not match the media map",
+                json!({ "zipName": entry.zip_name }),
+            ));
+        }
+        if let (Some(expected), Some(hasher)) = (entry.sha1, hasher)
+            && hasher.finalize().as_slice() != expected.as_slice()
+        {
+            return Err(PackageFailure::Corrupt.error_with(
+                "media file checksum does not match the media map",
+                json!({ "zipName": entry.zip_name }),
+            ));
+        }
+        Ok(Some(written))
+    }
+
+    /// [`Self::copy_media`] into memory.
+    pub(crate) fn read_media(&mut self, entry: &PackageMediaEntry) -> Result<Option<Vec<u8>>> {
+        let mut buf = Vec::new();
+        Ok(self.copy_media(entry, &mut buf)?.map(|_| buf))
+    }
+}
+
+/// `{"0": "a.jpg", "3": "b.mp3"}`, sorted by index; gaps are allowed. Empty input = no media.
+fn parse_legacy_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
+    if raw.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Vec::new());
+    }
+    let map: HashMap<String, String> =
+        serde_json::from_slice(raw).map_err(|err| corrupt("decoding the media map", err))?;
+    let mut entries = Vec::with_capacity(map.len());
+    for (key, name) in map {
+        let index: u32 = key
+            .parse()
+            .map_err(|err| corrupt("media map key is not an index", err))?;
+        check_media_name(&name)?;
+        entries.push((index, name));
+    }
+    entries.sort_unstable_by_key(|(index, _)| *index);
+    Ok(entries
+        .into_iter()
+        .map(|(index, name)| PackageMediaEntry {
+            name,
+            zip_name: index.to_string(),
+            size: None,
+            sha1: None,
+        })
+        .collect())
+}
+
+fn parse_latest_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
+    let decoded =
+        MediaEntries::decode(raw).map_err(|err| corrupt("decoding the media map", err))?;
+    decoded
+        .entries
+        .into_iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            check_media_name(&entry.name)?;
+            let sha1 = match entry.sha1.len() {
+                0 => None,
+                _ => Some(<[u8; 20]>::try_from(entry.sha1.as_slice()).map_err(|_| {
+                    PackageFailure::Corrupt.error("media map has a malformed SHA-1")
+                })?),
+            };
+            let zip_name = match entry.legacy_zip_filename {
+                Some(original) => original.to_string(),
+                None => index.to_string(),
+            };
+            Ok(PackageMediaEntry {
+                name: entry.name,
+                zip_name,
+                size: Some(u64::from(entry.size)),
+                sha1,
+            })
+        })
+        .collect()
+}
+
+/// A media name must be a single plain file name (no separators, `.`/`..`, or NUL).
+fn check_media_name(name: &str) -> Result<()> {
+    let safe = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0']);
+    if safe {
+        Ok(())
+    } else {
+        Err(PackageFailure::UnsafeMediaName.error("media map has an unsafe file name"))
+    }
+}

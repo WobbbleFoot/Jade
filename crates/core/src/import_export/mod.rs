@@ -12,6 +12,8 @@ use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
+mod package;
+
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -162,8 +164,15 @@ pub struct ExportNoteCsvOptions {
 
 impl Collection {
     /// Detects the package version without importing.
+    ///
+    /// Opens the zip with the zip-slip and size checks of the full reader, then applies the
+    /// ANALYSIS §20.1 detection order (`meta`, else `collection.anki21`, else
+    /// `collection.anki2`) and checks that the matching collection file exists. Failures are
+    /// [`AppErrorKind::ImportFailed`](crate::error::AppErrorKind::ImportFailed) with
+    /// `details.reason` (`notAPackage`, `unsafePath`, `tooManyEntries`, `tooLarge`, `tooNew`,
+    /// `missingCollection`, `corrupt`).
     pub fn inspect_package(path: &Path) -> Result<PackageVersion> {
-        crate::stub!("P08.01", path)
+        package::PackageReader::open(path).map(|reader| reader.version())
     }
 
     /// Imports an `.apkg` (automatic backup first; progress + cancel).
