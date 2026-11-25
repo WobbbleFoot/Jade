@@ -255,8 +255,13 @@ function TagItem({
       <span className="flex-1 truncate py-1.5">{row.name}</span>
       <Menu
         trigger={
-          <IconButton label={S.actionsFor(row.fullName)} size="sm" variant="plain">
-            …
+          <IconButton
+            label={S.actionsFor(row.fullName)}
+            size="sm"
+            variant="plain"
+            className="text-label-2"
+          >
+            <MoreIcon />
           </IconButton>
         }
       >
@@ -287,5 +292,16 @@ function TagItem({
         </MenuItem>
       </Menu>
     </div>
+  );
+}
+
+/** Horizontal ellipsis; inherits the secondary-label colour (a text "…" glyph was too faint). */
+function MoreIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+      <circle cx="3" cy="8" r="1.5" />
+      <circle cx="8" cy="8" r="1.5" />
+      <circle cx="13" cy="8" r="1.5" />
+    </svg>
   );
 }

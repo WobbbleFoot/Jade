@@ -173,6 +173,6 @@ export const STRINGS = {
     renamed: "Tag renamed",
     moved: "Tag moved",
     deleted: "Tag deleted",
-    actionsFor: (name: string) => `Actions for ${name}`,
+    actionsFor: (name: string) => `Actions for tag ${name}`,
   },
 } as const;

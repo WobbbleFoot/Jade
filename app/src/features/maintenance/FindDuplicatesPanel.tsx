@@ -27,12 +27,16 @@ export function FindDuplicatesPanel({ api = defaultApi }: { api?: MaintenanceApi
   useEffect(() => {
     if (ntId === null) return;
     let live = true;
-    void api.notetypesGet(Number(ntId)).then((r) => {
-      if (!live) return;
-      const names = r.status === "ok" && r.data ? r.data.fields.map((f) => f.name) : [];
-      setFields(names);
-      setField(names[0] ?? null);
-    });
+    void api
+      .notetypesGet(Number(ntId))
+      .then((r) => (r.status === "ok" && r.data ? r.data.fields.map((f) => f.name) : []))
+      // A transport failure (not an AppError) leaves the field list empty; Find stays disabled.
+      .catch((): string[] => [])
+      .then((names) => {
+        if (!live) return;
+        setFields(names);
+        setField(names[0] ?? null);
+      });
     return () => {
       live = false;
     };

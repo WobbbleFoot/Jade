@@ -14,7 +14,7 @@ export function Panel({
   footer?: ReactNode;
 }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 p-5">
+    <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 p-5">
       <p className="text-body text-label-2">{intro}</p>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       {footer && <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>}

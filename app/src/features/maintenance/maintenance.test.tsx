@@ -156,7 +156,7 @@ describe("Tag Manager", () => {
     renderThemed(<TagManagerPanel />);
     const tree = await screen.findByRole("tree", { name: "Tags" });
     expect(within(tree).getByText("es")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for tag biology" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => {
@@ -166,7 +166,7 @@ describe("Tag Manager", () => {
 
   it("reparents via the menu (keyboard alternative to drag)", async () => {
     renderThemed(<TagManagerPanel />);
-    await userEvent.click(await screen.findByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for tag biology" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Move to lang" }));
     await waitFor(async () => {
       const r = await commands.tagsTree();
@@ -178,7 +178,7 @@ describe("Tag Manager", () => {
 
   it("validates rename input", async () => {
     renderThemed(<TagManagerPanel />);
-    await userEvent.click(await screen.findByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for tag biology" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
     const input = await screen.findByRole("textbox", { name: "New name" });
     await userEvent.clear(input);
@@ -200,5 +200,38 @@ describe("Maintenance window", () => {
     renderThemed(<MaintenanceWindow initialTool="tags" />);
     expect(await screen.findByRole("tree", { name: "Tags" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Tags" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  // jsdom has no layout, so this guards the class contract that makes every panel fill the
+  // window (review: Tag Manager rendered narrower than the window in a row-flex parent).
+  it.each(["checkDatabase", "emptyCards", "checkMedia", "duplicates", "tags"] as const)(
+    "%s panel stretches to the full window width",
+    async (tool) => {
+      renderThemed(
+        <div className="flex">
+          <MaintenanceWindow initialTool={tool} />
+        </div>,
+      );
+      const panel = await screen.findByRole("tabpanel");
+      expect(panel.parentElement).toHaveClass("w-full", "flex-1", "min-w-0");
+      expect(panel).toHaveClass("w-full", "flex-1", "min-w-0");
+      const section = panel.querySelector("section");
+      if (section) expect(section).toHaveClass("w-full", "flex-1");
+      // Let the panel's initial loads settle before the mock IPC is torn down.
+      await waitFor(() => {
+        expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+      });
+      if (tool === "duplicates") {
+        await waitFor(() => {
+          expect(screen.getByRole("button", { name: "Find" })).toBeEnabled();
+        });
+      }
+    },
+  );
+
+  it("labels tag row actions and uses the secondary-label colour", async () => {
+    renderThemed(<TagManagerPanel />);
+    const btn = await screen.findByRole("button", { name: "Actions for tag jlpt::n5" });
+    expect(btn).toHaveClass("text-label-2");
   });
 });

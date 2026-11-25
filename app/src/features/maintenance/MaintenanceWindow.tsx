@@ -12,6 +12,12 @@ import { FindDuplicatesPanel } from "./FindDuplicatesPanel";
 import { STRINGS } from "./strings";
 import { TagManagerPanel } from "./TagManagerPanel";
 
+/**
+ * Every tab panel fills the window whatever it contains (w-full + flex-1): without it a panel
+ * inside a row-flex parent shrinks to its content (P12.07b review: narrow Tag Manager).
+ */
+export const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
+
 export type MaintenanceTool = "checkDatabase" | "emptyCards" | "checkMedia" | "duplicates" | "tags";
 
 export function MaintenanceWindow({
@@ -22,7 +28,10 @@ export function MaintenanceWindow({
   initialTool?: MaintenanceTool;
 }) {
   return (
-    <Tabs defaultValue={initialTool} className="flex h-full min-h-0 flex-col bg-window">
+    <Tabs
+      defaultValue={initialTool}
+      className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
+    >
       <div className="border-b border-separator px-5 pt-3">
         <TabList label={STRINGS.window.tabs}>
           <Tab value="checkDatabase">{STRINGS.checkDatabase.tab}</Tab>
@@ -32,19 +41,19 @@ export function MaintenanceWindow({
           <Tab value="tags">{STRINGS.tags.tab}</Tab>
         </TabList>
       </div>
-      <TabPanel value="checkDatabase" className="flex min-h-0 flex-1 flex-col">
+      <TabPanel value="checkDatabase" className={PANEL}>
         <CheckDatabasePanel api={api} />
       </TabPanel>
-      <TabPanel value="emptyCards" className="flex min-h-0 flex-1 flex-col">
+      <TabPanel value="emptyCards" className={PANEL}>
         <EmptyCardsPanel api={api} />
       </TabPanel>
-      <TabPanel value="checkMedia" className="flex min-h-0 flex-1 flex-col">
+      <TabPanel value="checkMedia" className={PANEL}>
         <CheckMediaPanel api={api} />
       </TabPanel>
-      <TabPanel value="duplicates" className="flex min-h-0 flex-1 flex-col">
+      <TabPanel value="duplicates" className={PANEL}>
         <FindDuplicatesPanel api={api} />
       </TabPanel>
-      <TabPanel value="tags" className="flex min-h-0 flex-1 flex-col">
+      <TabPanel value="tags" className={PANEL}>
         <TagManagerPanel api={api} />
       </TabPanel>
     </Tabs>
