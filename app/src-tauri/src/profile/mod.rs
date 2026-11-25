@@ -10,7 +10,7 @@ pub mod state;
 pub mod store;
 
 #[allow(unused_imports)] // `with_col` is consumed by feature commands from P09.02 on.
-pub use state::{with_col, AppState};
+pub use state::{AppState, with_col};
 pub use store::ProfileStore;
 
 /// Name of the profile created on first run.

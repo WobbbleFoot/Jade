@@ -35,10 +35,10 @@ impl CollectionLock {
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
-                return Err(AppError::conflict(
-                    "this profile is already open in another process",
-                )
-                .with_details(serde_json::json!({ "lock": path.display().to_string() })));
+                return Err(
+                    AppError::conflict("this profile is already open in another process")
+                        .with_details(serde_json::json!({ "lock": path.display().to_string() })),
+                );
             }
             Err(TryLockError::Error(err)) => return Err(err.into()),
         }
