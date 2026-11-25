@@ -13,20 +13,17 @@
 // only version detection is reachable from non-test code.
 #![allow(dead_code)]
 
-mod error;
-mod limits;
-mod media;
+// Later steps import the other types through these modules (e.g. `package::media::PackageMediaEntry`).
+pub(crate) mod error;
+pub(crate) mod limits;
+pub(crate) mod media;
 pub(crate) mod proto;
-mod reader;
-mod tempfile;
+pub(crate) mod reader;
+pub(crate) mod tempfile;
 
 #[cfg(test)]
 mod test_writer;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use error::PackageFailure;
-pub(crate) use limits::ReadLimits;
-pub(crate) use media::PackageMediaEntry;
-pub(crate) use reader::{PackageReader, collection_file_name};
-pub(crate) use tempfile::TempFile;
+pub(crate) use reader::PackageReader;

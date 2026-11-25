@@ -3,6 +3,8 @@
 
 use serde_json::json;
 
+use super::limits::ReadLimits;
+use super::media::PackageMediaEntry;
 use super::test_writer::{
     Method, PackageSpec, TestDir, meta, read_marker, sha1, sqlite_with_marker, write_zip, zstd,
 };
