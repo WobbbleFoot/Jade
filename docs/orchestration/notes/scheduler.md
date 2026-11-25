@@ -61,6 +61,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Forget restore/new-card position, the reposition `nextPos` handling and the `schedule_as_new` field list were ported from memory (no upstream fetch). Check them against the parity fixtures.
 - Asked master to exclude `Op::SetFlag` from the derived `study_queues` (undo/mod.rs).
 
+## Filtered decks (P12.01) — what exists
+- `filtered/mod.rs`: contract ops live; `pub(crate)` `empty_filtered_deck_inner`, `rebuild_filtered_deck_inner`, `save_and_build_filtered_deck` (empty build → InvalidInput, rolled back). `decks/update.rs` remove hook calls `empty_filtered_deck_inner`.
+- Build = search `(term) -is:suspended -is:buried -deck:filtered` with `SearchOrder::Filtered`, truncate to limit, positions from −100 000 running across terms; only positive dues are replaced (a day-0 review keeps 0). Reschedule off → queue Review on build.
+- `filtered/custom_study.rs`: limit bumps lower `new/review_studied` on deck + ancestors + descendants (from Python `extendLimits`, memory); session deck "Custom Study Session" (reused if filtered, error if normal). Defaults 10/50 when no stored extend amount. available_* = raw totals (not "beyond limit").
+- Deck names in tests: a fresh collection's day is 0.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.

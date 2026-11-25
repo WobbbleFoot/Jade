@@ -261,17 +261,9 @@ impl Collection {
             }
         }
         for (_, deck) in &targets {
-            // P12.01 HOOK: empty the filtered deck (return its cards home) instead of refusing.
-            if deck.is_filtered()
-                && !self
-                    .storage
-                    .card_ids_by_deck(deck.id, CardDeckColumn::Current)?
-                    .is_empty()
-            {
-                return Err(AppError::invalid_input(format!(
-                    "filtered deck '{}' still holds cards; empty it first",
-                    deck.name
-                )));
+            // P12.01 HOOK: a filtered deck is emptied (cards return home) before removal.
+            if deck.is_filtered() {
+                self.empty_filtered_deck_inner(deck.id)?;
             }
         }
 
