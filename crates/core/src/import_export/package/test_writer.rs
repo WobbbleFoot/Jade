@@ -19,10 +19,8 @@ pub(super) struct TestDir(PathBuf);
 
 impl TestDir {
     pub(super) fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "athena-p0801-test-{:016x}",
-            rand::random::<u64>()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("athena-p0801-test-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -148,7 +146,11 @@ impl PackageSpec {
         let latest = self.version == PackageVersion::Latest;
         let mut owned: Vec<(String, Vec<u8>, Method)> = Vec::new();
         if self.with_meta {
-            owned.push(("meta".into(), meta(version_number(self.version)), Method::Stored));
+            owned.push((
+                "meta".into(),
+                meta(version_number(self.version)),
+                Method::Stored,
+            ));
         }
         match self.version {
             PackageVersion::Legacy1 => {

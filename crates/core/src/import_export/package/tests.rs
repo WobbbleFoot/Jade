@@ -28,7 +28,10 @@ fn open(spec: &PackageSpec) -> (TestDir, PackageReader) {
     (dir, reader)
 }
 
-fn open_raw(entries: &[(&str, &[u8], Method)], limits: ReadLimits) -> crate::error::Result<PackageReader> {
+fn open_raw(
+    entries: &[(&str, &[u8], Method)],
+    limits: ReadLimits,
+) -> crate::error::Result<PackageReader> {
     let dir = TestDir::new();
     let path = dir.file("raw.apkg");
     write_zip(&path, entries);
@@ -247,7 +250,11 @@ fn latest_collection_that_is_not_zstd_is_corrupt() {
 fn collection_that_is_not_sqlite_is_corrupt() {
     let dir = TestDir::new();
     let mut reader = open_raw(
-        &[("collection.anki21", b"definitely not sqlite", Method::Deflated)],
+        &[(
+            "collection.anki21",
+            b"definitely not sqlite",
+            Method::Deflated,
+        )],
         ReadLimits::default(),
     )
     .unwrap();
@@ -381,7 +388,10 @@ fn analysis_20_1_latest_protobuf_media_map_with_zstd_files() {
             },
         ]
     );
-    assert_eq!(reader.read_media(&entries[0]).unwrap().unwrap(), b"png data");
+    assert_eq!(
+        reader.read_media(&entries[0]).unwrap().unwrap(),
+        b"png data"
+    );
     assert_eq!(reader.read_media(&entries[1]).unwrap().unwrap(), b"");
 }
 
@@ -421,12 +431,18 @@ fn latest_media_checksum_or_size_mismatch_is_corrupt() {
         sha1: Some([0; 20]),
         ..entry.clone()
     };
-    assert_eq!(reason(&reader.read_media(&wrong_sha).unwrap_err()), "corrupt");
+    assert_eq!(
+        reason(&reader.read_media(&wrong_sha).unwrap_err()),
+        "corrupt"
+    );
     let wrong_size = PackageMediaEntry {
         size: Some(4),
         ..entry.clone()
     };
-    assert_eq!(reason(&reader.read_media(&wrong_size).unwrap_err()), "corrupt");
+    assert_eq!(
+        reason(&reader.read_media(&wrong_size).unwrap_err()),
+        "corrupt"
+    );
     assert_eq!(reader.read_media(&entry).unwrap().unwrap(), b"abc");
 }
 
@@ -486,7 +502,15 @@ mod security {
 
     #[test]
     fn safe_entry_names_are_accepted() {
-        for name in ["meta", "media", "0", "123", "collection.anki21b", "dir/file", "a..b"] {
+        for name in [
+            "meta",
+            "media",
+            "0",
+            "123",
+            "collection.anki21b",
+            "dir/file",
+            "a..b",
+        ] {
             assert!(reader::is_safe_entry_name(name), "{name}");
         }
         assert!(!reader::is_safe_entry_name(""));
@@ -541,7 +565,11 @@ mod security {
         let names: Vec<String> = (0..11).map(|index| index.to_string()).collect();
         let mut entries: Vec<(&str, &[u8], Method)> =
             vec![("collection.anki2", &real, Method::Deflated)];
-        entries.extend(names.iter().map(|name| (name.as_str(), &b"x"[..], Method::Stored)));
+        entries.extend(
+            names
+                .iter()
+                .map(|name| (name.as_str(), &b"x"[..], Method::Stored)),
+        );
         let err = open_raw(&entries, limits()).unwrap_err();
         assert_eq!(reason(&err), "tooManyEntries");
         assert_eq!(err.details.unwrap()["limit"], json!(10));

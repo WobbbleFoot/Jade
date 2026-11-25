@@ -123,8 +123,17 @@ impl PackageReader {
 
     /// Reads a small entry (`meta`, media map) fully into memory, zstd-decoding it if asked.
     /// `None` if the entry does not exist.
-    pub(super) fn read_metadata_entry(&mut self, name: &str, zstd: bool) -> Result<Option<Vec<u8>>> {
-        read_small_entry(&mut self.archive, name, zstd, self.limits.max_metadata_bytes)
+    pub(super) fn read_metadata_entry(
+        &mut self,
+        name: &str,
+        zstd: bool,
+    ) -> Result<Option<Vec<u8>>> {
+        read_small_entry(
+            &mut self.archive,
+            name,
+            zstd,
+            self.limits.max_metadata_bytes,
+        )
     }
 
     /// Streams entry `name` into `out`, zstd-decoding if `zstd`, under the per-entry and

@@ -116,7 +116,8 @@ fn parse_legacy_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
 }
 
 fn parse_latest_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
-    let decoded = MediaEntries::decode(raw).map_err(|err| corrupt("decoding the media map", err))?;
+    let decoded =
+        MediaEntries::decode(raw).map_err(|err| corrupt("decoding the media map", err))?;
     decoded
         .entries
         .into_iter()
@@ -145,10 +146,7 @@ fn parse_latest_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
 
 /// A media name must be a single plain file name (no separators, `.`/`..`, or NUL).
 fn check_media_name(name: &str) -> Result<()> {
-    let safe = !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', '\0']);
+    let safe = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0']);
     if safe {
         Ok(())
     } else {

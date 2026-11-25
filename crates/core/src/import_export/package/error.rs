@@ -48,7 +48,11 @@ impl PackageFailure {
     }
 
     /// Like [`Self::error`], with extra detail fields merged in (no card content, ADR-0010).
-    pub(crate) fn error_with(self, message: impl Into<String>, extra: serde_json::Value) -> AppError {
+    pub(crate) fn error_with(
+        self,
+        message: impl Into<String>,
+        extra: serde_json::Value,
+    ) -> AppError {
         let mut details = json!({ "reason": self.code() });
         if let (Some(map), serde_json::Value::Object(extra)) = (details.as_object_mut(), extra) {
             map.extend(extra);
