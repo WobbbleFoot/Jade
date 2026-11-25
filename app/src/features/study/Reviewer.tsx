@@ -172,7 +172,9 @@ export function AnswerBar({
       onClick={onReveal}
     >
       {STUDY_STRINGS.showAnswer}
-      <Kbd keys={["Space"]} variant="subtle" className="opacity-80" />
+      <kbd className="rounded-xs px-1 font-sans text-subheadline font-normal text-accent-fg ring-1 ring-current ring-inset">
+        {STUDY_STRINGS.keys.space}
+      </kbd>
     </Button>
   );
 }
@@ -339,6 +341,8 @@ export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerPr
 
   const current = snap.current;
   const studying = snap.phase === "question" || snap.phase === "answer";
+  // No counts before the first queue answer or after an error (they would read "0 0 0").
+  const countsKnown = snap.phase !== "error" && (snap.shownSeq > 0 || snap.phase === "done");
 
   return (
     <section
@@ -347,10 +351,12 @@ export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerPr
     >
       <header className="flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5">
         <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
-        <StudyCounts
-          counts={snap.counts}
-          current={studying ? (current?.queued.kind ?? null) : null}
-        />
+        {countsKnown && (
+          <StudyCounts
+            counts={snap.counts}
+            current={studying ? (current?.queued.kind ?? null) : null}
+          />
+        )}
       </header>
 
       {snap.phase === "done" ? (

@@ -76,6 +76,14 @@ describe("frame runtime", () => {
     expect(posted.at(-1)).toMatchObject({ type: "resize", answerTop: null });
   });
 
+  it("sets the colour scheme so the frame stays transparent in dark mode (P11.04)", () => {
+    const { render } = setup();
+    render({ theme: "dark" });
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    render({ theme: "light" });
+    expect(document.documentElement.style.colorScheme).toBe("light");
+  });
+
   it("ignores invalid messages", () => {
     const { render, rt, qa } = setup();
     render({});

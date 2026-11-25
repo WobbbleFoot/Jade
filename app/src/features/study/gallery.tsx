@@ -11,9 +11,9 @@ import { AnswerBar, Reviewer, StudyCounts } from "./Reviewer";
 import { type StudyApi, StudySession } from "./session";
 import { fakeCard } from "./test-fixtures";
 
-const CSS = `.card { font-family: system-ui, sans-serif; font-size: 1.6em; text-align: center;
-  color: var(--card-fg, inherit); }
-.back { color: var(--card-muted, inherit); font-size: .8em; }
+const CSS = `.card { font-family: system-ui, sans-serif; font-size: 1.5em; text-align: center; }
+.back { font-size: .8em; }
+.long { font-size: .55em; text-align: start; }
 .example { font-size: .6em; font-style: italic; margin-top: .75em; }`;
 
 const DEMO: readonly [string, string, string][] = [
@@ -27,7 +27,7 @@ const DEMO: readonly [string, string, string][] = [
 const LONG = Array.from(
   { length: 18 },
   (_, i) =>
-    `<p>Paragraph ${String(i + 1)}: the reviewer must grow the card surface smoothly and scroll ` +
+    `<p class="long">Paragraph ${String(i + 1)}: the reviewer must grow the card surface smoothly and scroll ` +
     `the page when a card is much taller than the window, without clipping the answer.</p>`,
 ).join("");
 
@@ -64,7 +64,8 @@ function demoQueue(count: number): QueuedCard[] {
         buttonIntervalsSecs: [60, 360, 600, 4 * 86_400],
       };
     }
-    if (kind === "review") return { ...q, buttonIntervalsSecs: [600, 97 * 86_400, 400 * 86_400, 520 * 86_400] };
+    if (kind === "review")
+      return { ...q, buttonIntervalsSecs: [600, 97 * 86_400, 400 * 86_400, 520 * 86_400] };
     return q;
   });
 }
@@ -110,7 +111,7 @@ function DemoReviewer({
     });
   }, [session, reveal]);
   return (
-    <div className="h-dvh w-full">
+    <div className="h-180 w-full overflow-hidden rounded-lg border border-separator">
       <Reviewer session={session} deckName={deckName} onExit={() => undefined} />
     </div>
   );

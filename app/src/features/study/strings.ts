@@ -14,6 +14,7 @@ export const STUDY_STRINGS = {
   },
   card: "Card",
   showAnswer: "Show Answer",
+  keys: { space: "Space" },
   answerBar: "Answer",
   ratings: {
     again: "Again",

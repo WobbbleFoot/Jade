@@ -96,6 +96,9 @@ export function createFrameRuntime({ doc, post, audio, mathJax }: FrameRuntimeDe
     style.textContent = p.css;
     qa.className = classesFor(p);
     doc.body.className = classesFor(p);
+    // Match the app's scheme: Chromium/WebKit paint an iframe opaque (white) when its colour
+    // scheme differs from the embedder's, and system colours (CanvasText) follow it.
+    doc.documentElement.style.colorScheme = p.theme;
     qa.style.setProperty("zoom", String(p.fontScale));
     const mj = mathJax?.();
     mj?.typesetClear?.([qa]);
