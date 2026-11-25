@@ -29,3 +29,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | review |
 | Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | review |
 | Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | review |
+
+- **P08.01 (master, 2026-11-25):** Package protobufs are hand-written `prost::Message` derives; `crates/core/proto/anki_interop.proto` is documentation only (no prost-build/protoc). Schema-18 settings messages deferred to P08.02; test package writer lives in core until P08.04; media filename normalisation on import is P08.03's job.
