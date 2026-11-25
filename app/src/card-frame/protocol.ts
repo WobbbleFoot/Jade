@@ -62,7 +62,7 @@ export type FrameToHost =
   /**
    * A key pressed while the frame has focus and no text field is focused (P11.04), so the
    * reviewer stays keyboard-complete after a click into the card. Card JS can forge these, like
-   * Anki's own `pycmd`; the host treats them exactly like keys pressed in the app.
+   * the reference reviewer's `pycmd` bridge; the host treats them exactly like keys pressed in the app.
    */
   | ({ v: 1; type: "key" } & FrameKey);
 

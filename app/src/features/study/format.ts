@@ -1,5 +1,5 @@
 /**
- * Answer-button interval labels (DESIGN_SYSTEM §5.3), matching Anki's
+ * Answer-button interval labels (DESIGN_SYSTEM §5.3), matching the reference
  * `answer_button_time_collapsible` (rslib scheduler/timespan.rs):
  *   - the natural unit is s < 60 s ≤ m < 1 h ≤ h < 1 d ≤ d < 1 month (30.417 d) ≤ mo < 1 y ≤ y;
  *   - seconds and days are rounded to whole numbers, other units to one decimal;
@@ -9,7 +9,7 @@
  */
 import { STUDY_STRINGS } from "./strings";
 
-/** Anki's default learn-ahead limit (collapseTime = 20 min). */
+/** Default learn-ahead limit (collapseTime = 20 min). */
 export const DEFAULT_COLLAPSE_SECS = 1200;
 
 const MINUTE = 60;
