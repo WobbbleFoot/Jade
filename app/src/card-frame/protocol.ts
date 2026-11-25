@@ -58,7 +58,22 @@ export type FrameToHost =
       voices: string[];
       speed: number | null;
     }
-  | { v: 1; type: "link:open"; url: string };
+  | { v: 1; type: "link:open"; url: string }
+  /**
+   * A key pressed while the frame has focus and no text field is focused (P11.04), so the
+   * reviewer stays keyboard-complete after a click into the card. Card JS can forge these, like
+   * Anki's own `pycmd`; the host treats them exactly like keys pressed in the app.
+   */
+  | ({ v: 1; type: "key" } & FrameKey);
+
+export interface FrameKey {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  repeat: boolean;
+}
 
 /** Untrusted message object: every field we read is optional and unknown. */
 type Obj = Partial<
@@ -87,7 +102,13 @@ type Obj = Partial<
     | "value"
     | "submit"
     | "index"
-    | "url",
+    | "url"
+    | "key"
+    | "ctrlKey"
+    | "metaKey"
+    | "altKey"
+    | "shiftKey"
+    | "repeat",
     unknown
   >
 >;
@@ -206,6 +227,19 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
       return isStr(data.url, 8192) && isSafeExternalUrl(data.url)
         ? { v: 1, type: "link:open", url: data.url }
         : null;
+    case "key": {
+      const { key, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
+      if (
+        !isStr(key, 32) ||
+        typeof ctrlKey !== "boolean" ||
+        typeof metaKey !== "boolean" ||
+        typeof altKey !== "boolean" ||
+        typeof shiftKey !== "boolean" ||
+        typeof repeat !== "boolean"
+      )
+        return null;
+      return { v: 1, type: "key", key, ctrlKey, metaKey, altKey, shiftKey, repeat };
+    }
     default:
       return null;
   }

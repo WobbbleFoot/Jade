@@ -98,4 +98,21 @@ describe("CardFrame", () => {
       { kind: "tts", text: "hi", lang: "en_US", voices: ["x"], speed: 1 },
     ]);
   });
+
+  it("surfaces forwarded keys through onKey, not onAudio (P11.04)", () => {
+    const onKey = vi.fn();
+    const onAudio = vi.fn();
+    const { fromFrame } = mount({ onKey, onAudio });
+    const key = {
+      key: "1",
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      repeat: false,
+    };
+    fromFrame({ v: 1, type: "key", ...key });
+    expect(onKey).toHaveBeenCalledWith({ v: 1, type: "key", ...key });
+    expect(onAudio).not.toHaveBeenCalled();
+  });
 });

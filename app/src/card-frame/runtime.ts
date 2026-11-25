@@ -130,6 +130,24 @@ export function createFrameRuntime({ doc, post, audio, mathJax }: FrameRuntimeDe
 
   function onKey(event: KeyboardEvent): void {
     const t = event.target;
+    const editable =
+      t instanceof HTMLInputElement ||
+      t instanceof HTMLTextAreaElement ||
+      t instanceof HTMLSelectElement ||
+      (t instanceof HTMLElement && t.isContentEditable);
+    if (!editable) {
+      post({
+        v: 1,
+        type: "key",
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        repeat: event.repeat,
+      });
+      return;
+    }
     if (!(t instanceof HTMLInputElement) || t.id !== "typeans") return;
     if (event.key === "Enter") {
       event.preventDefault();

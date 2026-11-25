@@ -1,0 +1,426 @@
+/**
+ * The reviewer (P11.04, DESIGN_SYSTEM §5.3): focus layout with a slim bar (deck name + counts,
+ * the current card's count underlined), the card surface hosting three sandboxed card frames
+ * (active, outgoing, prefetched), and the answer bar (Show Answer, then Again · Hard · Good · Easy
+ * with interval labels). Keys: Space/↩ reveal then Good, 1–4 answer; keys pressed inside the
+ * card frame are forwarded by the frame (protocol `key`).
+ *
+ * Motion: the answered card exits up with opacity (180 ms), the next enters from 12 px below
+ * (`spring.smooth`); Again uses the same motion. Reduce Motion turns both into a crossfade.
+ */
+import { motion, type Transition } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CardPlatform } from "../../card-frame/protocol";
+import { CardFrame } from "../../card-frame/CardFrame";
+import { crossfade, ease, spring, useReducedMotion } from "../../design/motion";
+import { Button } from "../../design/primitives/Button";
+import { cx } from "../../design/primitives/cx";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Kbd } from "../../design/primitives/Kbd";
+import { Skeleton } from "../../design/primitives/Skeleton";
+import { useOptionalAppearance } from "../../design/theme";
+import type { QueueCounts, QueueEntryKind, Rating, RenderedCard } from "../../ipc/bindings";
+import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
+import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
+import { markNextShown } from "./perf";
+import type { SlotIndex, StudySession, StudySnapshot } from "./session";
+import { STUDY_STRINGS } from "./strings";
+
+const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
+
+const RATING_DOT: Readonly<Record<Rating, string>> = {
+  again: "bg-again",
+  hard: "bg-hard",
+  good: "bg-good",
+  easy: "bg-easy",
+};
+
+const COUNT_TEXT: Readonly<Record<QueueEntryKind, string>> = {
+  new: "text-count-new",
+  learning: "text-count-learn",
+  review: "text-count-review",
+};
+
+/** An empty document for frames with nothing to show yet (keeps the iframe booted). */
+const BLANK_CARD: RenderedCard = {
+  questionHtml: "",
+  answerHtml: "",
+  css: "",
+  questionAvTags: [],
+  answerAvTags: [],
+  notetypeKind: "normal",
+  ord: 0,
+  templateName: "",
+  latexMissing: false,
+};
+
+/** Exit: 180 ms (DESIGN_SYSTEM §5.3). */
+const EXIT: Transition = { duration: 0.18, ease: ease.out };
+const INSTANT: Transition = { duration: 0 };
+const ENTER_OFFSET = 12;
+
+type SlotRole = "active" | "next" | "outgoing";
+
+function roleOf(slot: SlotIndex, active: SlotIndex): SlotRole {
+  if (slot === active) return "active";
+  return slot === (active + 1) % 3 ? "next" : "outgoing";
+}
+
+// ───────────────────────────────── Counts ─────────────────────────────────
+
+export function StudyCounts({
+  counts,
+  current,
+}: {
+  counts: QueueCounts;
+  current: QueueEntryKind | null;
+}) {
+  const kinds: QueueEntryKind[] = ["new", "learning", "review"];
+  return (
+    <div
+      role="group"
+      aria-label={STUDY_STRINGS.counts.label}
+      className="flex items-center gap-3 text-headline tabular-nums"
+    >
+      {kinds.map((kind) => {
+        const isCurrent = kind === current;
+        return (
+          <span key={kind} className="inline-flex items-baseline">
+            <span
+              data-kind={kind}
+              aria-current={isCurrent ? "true" : undefined}
+              className={cx(
+                COUNT_TEXT[kind],
+                isCurrent && "underline decoration-2 underline-offset-4",
+              )}
+            >
+              {counts[kind]}
+            </span>
+            <span className="sr-only">
+              {` ${STUDY_STRINGS.counts.kinds[kind]}`}
+              {isCurrent ? `, ${STUDY_STRINGS.counts.current}` : ""}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// ───────────────────────────────── Answer bar ─────────────────────────────────
+
+export interface AnswerBarProps {
+  phase: StudySnapshot["phase"];
+  intervals: readonly number[] | null;
+  collapseSecs?: number;
+  onReveal: () => void;
+  onAnswer: (rating: Rating) => void;
+}
+
+export function AnswerBar({
+  phase,
+  intervals,
+  collapseSecs = DEFAULT_COLLAPSE_SECS,
+  onReveal,
+  onAnswer,
+}: AnswerBarProps) {
+  if (phase === "answer" && intervals) {
+    return (
+      <div
+        role="group"
+        aria-label={STUDY_STRINGS.answerBar}
+        className="grid w-full grid-cols-4 gap-2"
+      >
+        {RATINGS.map((rating, i) => {
+          const label = formatAnswerInterval(intervals[i] ?? 0, collapseSecs);
+          const name = STUDY_STRINGS.ratings[rating];
+          return (
+            <button
+              key={rating}
+              type="button"
+              aria-label={STUDY_STRINGS.ratingWithInterval(name, label)}
+              onClick={() => {
+                onAnswer(rating);
+              }}
+              className={cx(
+                "press flex min-h-14 cursor-default flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1.5 select-none",
+                rating === "good"
+                  ? "bg-elevated text-label shadow-raised ring-2 ring-good ring-inset"
+                  : "bg-elevated text-label shadow-raised",
+              )}
+            >
+              <span className="text-footnote text-label-2 tabular-nums" aria-hidden="true">
+                {label}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-headline" aria-hidden="true">
+                <span className={cx("size-2 rounded-full", RATING_DOT[rating])} />
+                {name}
+              </span>
+              <Kbd keys={[String(i + 1)]} variant="subtle" className="text-footnote" />
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <Button
+      variant="primary"
+      size="lg"
+      fullWidth
+      disabled={phase !== "question"}
+      onClick={onReveal}
+    >
+      {STUDY_STRINGS.showAnswer}
+      <Kbd keys={["Space"]} variant="subtle" className="opacity-80" />
+    </Button>
+  );
+}
+
+// ───────────────────────────────── Card stage ─────────────────────────────────
+
+function CardStage({
+  snap,
+  reduced,
+  scheme,
+  platform,
+  fontScale,
+  onKey,
+  onAnswerTop,
+}: {
+  snap: StudySnapshot;
+  reduced: boolean;
+  scheme: "light" | "dark";
+  platform: CardPlatform;
+  fontScale: number;
+  onKey: (key: StudyKey) => void;
+  /** The active card's `#answer` offset on the answer side. */
+  onAnswerTop: (top: number) => void;
+}) {
+  const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
+  const height = heights[snap.active];
+  const showAnswer = snap.phase === "answer";
+
+  const variants = {
+    active: { opacity: 1, y: 0, transition: reduced ? crossfade : spring.smooth },
+    next: { opacity: 0, y: reduced ? 0 : ENTER_OFFSET, transition: INSTANT },
+    outgoing: {
+      opacity: 0,
+      y: reduced ? 0 : -ENTER_OFFSET,
+      transition: reduced ? crossfade : EXIT,
+    },
+  };
+
+  return (
+    <div className="rounded-xl bg-content p-6 shadow-raised">
+      <div
+        className="relative transition-[height] spring-smooth"
+        style={height > 0 ? { height } : undefined}
+      >
+        {height === 0 && (
+          <div aria-busy="true" className="flex flex-col gap-3 py-2">
+            <Skeleton shape="text" lines={3} />
+          </div>
+        )}
+        {([0, 1, 2] as const).map((slot) => {
+          const role = roleOf(slot, snap.active);
+          const card = snap.slots[slot];
+          const side =
+            role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
+          return (
+            <motion.div
+              key={slot}
+              data-slot-role={role}
+              aria-hidden={role === "active" ? undefined : true}
+              inert={role !== "active"}
+              initial={false}
+              animate={role}
+              variants={variants}
+              className={cx("absolute inset-x-0 top-0", role !== "active" && "pointer-events-none")}
+            >
+              <CardFrame
+                card={card?.rendered ?? BLANK_CARD}
+                side={side}
+                theme={scheme}
+                platform={platform}
+                fontScale={fontScale}
+                autoplay={role === "active"}
+                title={STUDY_STRINGS.card}
+                {...(role === "active" ? { onKey } : {})}
+                onHeight={(h, answerTop) => {
+                  setHeights((prev) => {
+                    if (prev[slot] === h) return prev;
+                    const copy: [number, number, number] = [...prev];
+                    copy[slot] = h;
+                    return copy;
+                  });
+                  if (role === "active" && side === "answer" && answerTop !== null)
+                    onAnswerTop(answerTop);
+                }}
+              />
+            </motion.div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────────────── Reviewer ─────────────────────────────────
+
+/** Applies a key to the session; true when it was a reviewer key. */
+function handleStudyKey(session: StudySession, key: StudyKey): boolean {
+  const action = studyKeyAction(key, session.getSnapshot().phase);
+  if (!action) return false;
+  if (action.type === "reveal") session.reveal();
+  else session.answer(action.rating);
+  return true;
+}
+
+export interface ReviewerProps {
+  session: StudySession;
+  deckName: string;
+  /** Leave the reviewer (Back to Decks). */
+  onExit?: () => void;
+  /** Learn-ahead limit for the `<` interval prefix (config `collapseTime`). */
+  collapseSecs?: number;
+}
+
+export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerProps) {
+  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const appearance = useOptionalAppearance();
+  const reduced = useReducedMotion();
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const scheme = appearance?.resolved.scheme ?? "light";
+  const platform: CardPlatform = appearance?.resolved.platform ?? "linux";
+  const fontScale = appearance?.resolved.textScale ?? 1;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isEditableTarget(e.target)) return;
+      if (handleStudyKey(session, e)) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [session]);
+
+  // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
+  const scrolledFor = useRef(-1);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [snap.shownSeq]);
+  const onAnswerTop = (top: number) => {
+    const el = scroller.current;
+    if (!el || scrolledFor.current === snap.shownSeq || top <= el.clientHeight * 0.6) return;
+    scrolledFor.current = snap.shownSeq;
+    if (typeof el.scrollTo === "function")
+      el.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+    else el.scrollTop = top;
+  };
+
+  useEffect(() => {
+    const onVisibility = () => {
+      session.setHidden(document.hidden);
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [session]);
+
+  // Performance: the next card is on screen once React committed it.
+  useLayoutEffect(() => {
+    markNextShown();
+  }, [snap.shownSeq]);
+
+  const current = snap.current;
+  const studying = snap.phase === "question" || snap.phase === "answer";
+
+  return (
+    <section
+      aria-label={STUDY_STRINGS.region}
+      className="flex h-full min-h-0 w-full flex-col bg-window"
+    >
+      <header className="flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5">
+        <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
+        <StudyCounts
+          counts={snap.counts}
+          current={studying ? (current?.queued.kind ?? null) : null}
+        />
+      </header>
+
+      {snap.phase === "done" ? (
+        <EmptyState
+          title={STUDY_STRINGS.done.title}
+          description={STUDY_STRINGS.done.description}
+          action={
+            onExit && (
+              <Button variant="primary" onClick={onExit}>
+                {STUDY_STRINGS.done.back}
+              </Button>
+            )
+          }
+          className="flex-1"
+        />
+      ) : snap.phase === "error" ? (
+        <EmptyState
+          title={STUDY_STRINGS.error.title}
+          description={snap.error ?? undefined}
+          action={
+            <Button
+              variant="primary"
+              onClick={() => {
+                void session.start();
+              }}
+            >
+              {STUDY_STRINGS.error.retry}
+            </Button>
+          }
+          className="flex-1"
+        />
+      ) : (
+        <>
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-180 px-6 py-8">
+              <CardStage
+                snap={snap}
+                reduced={reduced}
+                scheme={scheme}
+                platform={platform}
+                fontScale={fontScale}
+                onAnswerTop={onAnswerTop}
+                onKey={(k) => {
+                  handleStudyKey(session, k);
+                }}
+              />
+              {snap.phase === "loading" && (
+                <p className="sr-only" role="status">
+                  {STUDY_STRINGS.loading}
+                </p>
+              )}
+            </div>
+          </div>
+          <footer className="shrink-0 border-t border-separator bg-material-bar px-6 py-3 material">
+            <div className="mx-auto w-full max-w-180">
+              <AnswerBar
+                phase={snap.phase}
+                intervals={current?.queued.buttonIntervalsSecs ?? null}
+                {...(collapseSecs === undefined ? {} : { collapseSecs })}
+                onReveal={() => {
+                  session.reveal();
+                }}
+                onAnswer={(rating) => {
+                  session.answer(rating);
+                }}
+              />
+            </div>
+          </footer>
+        </>
+      )}
+    </section>
+  );
+}

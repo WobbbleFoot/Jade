@@ -104,4 +104,21 @@ describe("parseFrameMessage", () => {
     ).toBeNull();
     expect(parseFrameMessage({ type: "ready" })).toBeNull();
   });
+
+  it("accepts key forwards with bounded fields (P11.04: keyboard-complete reviewer)", () => {
+    const key = {
+      v: 1,
+      type: "key",
+      key: "3",
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      repeat: false,
+    };
+    expect(parseFrameMessage(key)).toEqual(key);
+    expect(parseFrameMessage({ ...key, key: "x".repeat(33) })).toBeNull();
+    expect(parseFrameMessage({ ...key, metaKey: "yes" })).toBeNull();
+    expect(parseFrameMessage({ ...key, extra: 1 })).toEqual(key);
+  });
 });

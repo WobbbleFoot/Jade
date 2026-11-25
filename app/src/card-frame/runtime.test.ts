@@ -155,6 +155,29 @@ describe("frame runtime", () => {
     ]);
   });
 
+  it("forwards keys to the host unless typing in a field", () => {
+    const { render, posted } = setup();
+    render({ html: '<p id="p">x</p><input id="typeans">' });
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    document
+      .getElementById("typeans")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    expect(posted.filter((m) => m.type === "key")).toEqual([
+      {
+        v: 1,
+        type: "key",
+        key: " ",
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+        repeat: false,
+      },
+    ]);
+  });
+
   it("reports the #answer offset on the answer side", () => {
     const { render, posted } = setup();
     render({ side: "answer", html: 'front<hr id="answer">back' });
