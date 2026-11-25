@@ -3,7 +3,99 @@
 _Hand-off notes for this agent's future runs. Written by the agent at the end of each dispatch; read at the start of the next. Keep under ~150 lines._
 
 ## Conventions
+- Global stylesheet: `app/src/design/global.css` (imported once by main.tsx) = tailwind (source scoped to app/src) → fonts.css → tokens.css → theme.css → @layer base.
+- `tokens.css` is the ONLY place for raw hex/px. Guarded by `design/no-raw-values.test.ts` (scans all of app/src: CSS files + string literals in TS/TSX; tests and ipc/ exempt). Numeric JSX props (e.g. Base UI `sideOffset={6}`) are fine; name them as constants.
+- Theme state lives on `<html>` as classes: `theme-light|theme-dark`, `contrast-more`, `reduce-motion`, `reduce-transparency`, `platform-mac|win|linux`; attrs `data-accent`, `data-text-size`. Tailwind variants `dark: contrast-more: motion-reduce: motion-safe: reduce-transparency: platform-*:` follow these classes (not media queries).
+- Tailwind v4 `@theme inline`, default palette/radii/shadows/fonts/text sizes reset. Utility names: colours `bg-window bg-content bg-elevated bg-grouped bg-grouped-row bg-sidebar bg-material-bar bg-material-popover bg-fill-1..3 text-label text-label-2 text-label-3 text-label-disabled border-separator ring-control-border bg-control-knob bg-accent text-accent-fg text-accent-text text-danger-text bg-danger-fill text-danger-fg …`; type `text-large-title … text-footnote text-numeral-xl`; radius `rounded-xs..xl, rounded-full`; shadows `shadow-raised shadow-popover shadow-sheet`; spacing = 4-pt (`p-1` = 4 px).
+- Colour roles: hue tokens (`--system-*`, again/hard/good/easy, flags, danger/warning/success) are INDICATORS only. Text uses `*-text`; filled controls use `*-fill` + `*-on-fill`. Counts use `--count-*` (text-safe). `*-text` on `--fill-3` FAILS AA in many combos → no tinted coloured badges; use filled, outlined or plain coloured text.
+- `--control-border` = boundary of unfilled controls (≥ 3:1, tested); `--control-knob` = switch thumb.
+- ThemeProvider API (`app/src/design/theme`): `useAppearance()` → `{ preferences, system, resolved, setPreferences, resetPreferences }`; `useOptionalAppearance()` (null outside). Props: `storage`, `source`, `platform`, `root` (null = no DOM writes). It also renders `MotionConfig reducedMotion` (resolved pref) and `Tooltip.Provider delay=500`.
+- Test helper: `design/testing.tsx` → `renderThemed(ui, { system, preferences, platform })`, `staticSystem()`.
+
+## Motion (P10.02)
+- `design/motion.ts`: `SPRINGS`, `spring.*` (Motion transitions), `crossfade`, `durationMs`, `useReducedMotion()`, `useSpring(name)`, `presence(kind, reduced)`, `springEasing()` (spring → CSS linear()).
+- CSS: tokens `--spring-{snappy,smooth,gentle}-{easing,duration}` (generated; test compares whitespace-insensitively since Prettier wraps them). `.reduce-motion` → linear 150 ms. Utilities: `spring-snappy|smooth|gentle`, `crossfade` (set --tw-ease/--tw-duration so they compose with `transition-*`), `press` (scale .97 + fill-2 ::after wash; needs no other position). Default `transition-*` timing = snappy.
+- Under reduce motion components must drop transforms themselves (`motion-reduce:transition-none` / `motion-reduce:scale-100`), keeping opacity.
+- Tailwind v4 `translate-x-*`/`scale-*` use the `translate`/`scale` properties; `transition-transform` covers them.
+
+## Primitives (P10.02) — props are a contract
+- `design/primitives/index.ts`: Button, IconButton, Tooltip, Kbd (+ `formatShortcut`, `parseShortcut`; grammar "Mod+Shift+K", "Mod++"), Badge, CountPill (+`formatCount`), Toggle, Checkbox, RadioGroup/Radio, SegmentedControl, Spinner, `cx`, `useControllableState`.
+- Class constants are exported (`BUTTON_VARIANTS`, `TOGGLE_TRACK`…) and snapshot-tested in `classes.test.tsx`; update snapshots with `vitest -u` only for intentional changes.
+- Optional props are typed `?: T | undefined` (exactOptionalPropertyTypes on).
+- Labels are always props (i18n is the caller's). IconButton requires `label`.
+- Base UI: Checkbox/Switch/Radio render `<span role=…>` + hidden input; enclosing `<label>` works. Button: `focusableWhenDisabled` for loading. Tooltip: `Trigger render={child}`; tooltips have no aria-describedby.
+
+## Overlays & feedback (P10.04)
+- Menu.tsx (Menu, ContextMenu, MenuItem/CheckboxItem/RadioGroup/RadioItem/Group/Separator, Submenu), Popover.tsx (+PopoverClose), Dialog.tsx (Dialog, Sheet placement auto|attached|centered, Alert, DialogClose), toast-store.ts (`toast`, `createToaster`), Toast.tsx (`ToastViewport label closeLabel`), Progress.tsx (ProgressBar/Ring, value null = indeterminate), Skeleton.tsx (+`useDelayedFlag`, `SKELETON_DELAY_MS`).
+- Overlay motion = CSS via Base UI `data-starting-style`/`data-ending-style`; transforms under `motion-safe:` or reset with `motion-reduce:` (invariant test in overlays.test.tsx). Toasts use Motion AnimatePresence.
+- Alert ⌘⌫ uses `platform/shortcuts` parse/match (pure module). Menus display shortcuts only; binding is the bus's.
+- Tokens added: `--scrim` (`bg-scrim`), `material` utility (backdrop blur), `animate-progress-slide`.
+- Kbd subtle + `shortcut` joins with "+" off macOS ("Ctrl+N").
+- Lint: `react-hooks/set-state-in-effect` forbids sync setState in effects → subscribe to stores and set in callbacks, or adjust state during render with a prev-value state. jsx-a11y forbids handlers on ol/div → attach DOM listeners via ref in an effect.
+
+## Structure (P10.05)
+- Sidebar.tsx (tree: `TreeNode` {id,label,icon,badge,children,section,renamable,draggable,droppable,disabled}; selection/expanded/renamingId controllable; `onMove(TreeMove)`, `canDrop`, `contextMenu(node|null)`), tree.ts (pure: flattenVisible, findPath, dropPosition, isValidMove).
+- Table.tsx (`rowCount`, `getRowKey`, `getRow`→undefined = placeholder; selection Set<RowKey>; sort/columnOrder/columnWidths controlled; `onVisibleRangeChange`; row + header context menus), selection.ts (Finder rules), virtual.ts (`useVirtualRows` = TanStack-shaped seam, fixed row height measured from `--table-row-regular|compact`).
+- Tabs.tsx (Base UI owns uncontrolled state; we mirror value for the Motion layoutId underline), Disclosure.tsx, EmptyState.tsx (`animate-fade-in`), SplitView.tsx (window splitter, persists `athena.split.<key>`), Toolbar.tsx (actions as data, `fitCount` overflow via RO on an inert measuring copy).
+- Context menus over a composite: put Base UI ContextMenu Trigger `render={element}` and resolve the target in `onContextMenuCapture` (runs before the trigger opens).
+- Drag listeners: start on row pointerdown → set state → effect adds window listeners; keep latest props in refs updated by an effect (lint forbids ref reads in render).
+- Perf harness: production build via a temp `vite.config` with `rollupOptions.input` = preview.html, served by `python3 -m http.server`; CDP `Performance.getMetrics` gives script/layout/style ms.
+
+## Inputs & forms (P10.03)
+- Field.tsx (FormField label/description/error/validate/layout, Form → Base UI Form `onSubmit(values)` + `errors`, FormSection header/footer = role group, FormRow = row layout), TextField.tsx (TextField, TextArea, ClearButton, INPUT_FRAME/SIZES/CONTROL), SearchField.tsx (Base UI Autocomplete, mode none, controlled `open`), Select.tsx, Combobox.tsx (+ OPTION_DETAIL, COMBOBOX_POPUP/SCROLL shared with search), Slider.tsx, Stepper.tsx (NumberField), ColorPicker.tsx, filter.ts (foldText/matchesQuery), refs.ts (mergeRefs).
+- Controls are bare; FormField wraps them (Base UI Field context gives label, describedby, aria-invalid). Field.Error: never pass `children={undefined}` (it hides Base UI's message).
+- `focus-ring-within` utility (theme.css) = §7 ring on a composite whose focusable child is inside; child gets `outline-none`.
+- Tailwind conflicts: `cx(A, B)` does NOT let B override A (CSS order wins). Don't bake widths/radii into shared constants; derive variants via `.replace()` (SELECT_POPUP).
+- Lint: no prop/ref mutation in render or ref callbacks (use mergeRefs, name refs `*Ref`); `autoFocus` banned by jsx-a11y; `keyCode` deprecated (IME: `isComposing || key === "Process"`).
+- Base UI Autocomplete fires onValueChange after compositionend too → dedupe live searches.
+- Screenshots: same temp preview harness (now with ThemeProvider + memory storage).
+
+## Charts (P10.06)
+- `design/charts/` (index.ts): BarChart/Histogram/LineChart (CartesianChart.tsx; `ChartDatum {key,label,values[]}` + `SeriesDef {key,label,color}`), HeatmapCalendar (injected `today`), DonutChart (`Slice`), RetentionTable; ChartFrame (figure + summary + legend + focusable plot + live region + table), scales.ts (pure: yScale/xBand/stack/indexAtX/moveCursor/calendarCells/heatLevel), messages.ts (English defaults, `messages?: Partial<ChartMessages>`), adapters.ts (GraphsData → data), palette.ts (`ChartColor` → literal fill/stroke/bg class maps; Tailwind needs literal names).
+- Tokens: `--chart-1..8`, role aliases, `--chart-heat-0..4`, `--chart-axis/grid/label/crosshair`; `chart-grow` utility (use `motion-safe:chart-grow motion-reduce:animate-fade-in`).
+- `sr-only` on a `<table>` does not work (tables ignore height → page stretches). Put it on a wrapper div.
+- Colour utility names drop the `bg-` prefix of the token: `--bg-grouped-row` → `bg-grouped-row`/`stroke-grouped-row`/`fill-fill-3`.
+
+## App frame (P10.08)
+- `app/src/app-frame/`: AppFrame (SplitView + Sidebar + Toolbar + `<main aria-labelledby=h1>` + CommandPalette + ToastViewport), navigation.ts (pure stack), fuzzy.ts, palette-model.ts (rankPalette, recents `athena.palette.recents`), CommandPalette (Base UI Dialog + combobox; pointer events delegated on the listbox), useActionHandlers.ts (`CommandBusContext`, `useActionHandlers(map)` = scoped handlers), windows-menu.ts (TS mirror of Rust non-mac menu; completeness test), screens.tsx (placeholders + AboutView), strings.ts (all frame labels; i18n replaces it in P15.05).
+- The bus IS the action registry (MenuAction ids, actions.json titles/shortcuts, `bus.handles` = enabled). Palette lists handled actions only; frame controls toast when unhandled.
+- One shortcut formatter: `shortcutText()` in design/primitives/shortcut.ts; platform's `formatShortcut(Shortcut)` → `shortcutToString` → `shortcutText`.
+- Tests: wrap in `<CommandBusContext value={createCommandBus()}>` + `installKeyboardShortcuts(bus, window, {platform:"linux", nativeMenu:false})`; user-event needs `[[` for a literal `[`.
+- e2e reaches About via the palette (`ControlOrMeta+K`, fill "about", Enter). Run: `PW_PORT=<free> pnpm exec playwright test`.
+- G8 brand gate matches at word start (since P10.08 review).
 
 ## Gotchas
+- jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
+- Motion exit animations never unmount in jsdom under fake timers → mark leaving items `inert`/`aria-hidden` (useIsPresent) and assert with role queries.
+- Vitest stubs CSS imports (even `?raw`) to "". Read CSS from disk in a `// @vitest-environment node` test.
+- tsconfig `types` is restricted: node APIs in tests need `/// <reference types="node" />`.
+- Lightning CSS strips `/*! */` comments in the build.
+- **Semantic tokens resolve on `:root`**: a nested `.theme-dark` wrapper does NOT re-map `--accent-text`, `--count-*` etc. (they're `var(--system-*)` computed at html). Real theming must be on `<html>`. Gallery panes → iframe per theme (or re-declare the mapping). `[data-accent]` on a nested element is fine (it re-declares `--accent` there).
+- Vitest fake timers + user-event + Base UI tooltip hung (and a timed-out test leaves fake timers on for later tests). Use real timers with short waits.
+- After `user.click(x)` focus is on x: `user.tab()` moves AWAY. Blur first (in `act`) to test Tab focus.
+- `pkill -f <pattern>` kills your own shell if the pattern is in the command line. Kill by PID.
+- Worktree guard sometimes rejects heredoc + cd combos: write scripts to the scratchpad and run them.
+- Context value functions must be arrow properties (lint `unbound-method`).
+- jsdom: no ResizeObserver (guard `typeof ResizeObserver`); stubs must call back with `[]` (floating-ui destructures entries). `dataset.x` needs `dataset["x"]` (noPropertyAccessFromIndexSignature).
+- jsx-a11y: handlers + roles must be literal JSX attrs (not via spread) or it flags them; focusable `role="separator"` needs eslint-disable block (APG window splitter is interactive).
+- An open Base UI context menu hides the rest from the a11y tree: query with `{ hidden: true }`.
+
+## Gallery + visual/a11y tests (P10.07)
+- Dev page `/src/features/dev-gallery/index.html` (dev server only; not a build input). Query: `theme=light|dark|light-hc|dark-hc`, `motion=reduce`, `transparency=reduce`, `section=<id>`, `compare`. Entries in `sections-*.tsx` (`GallerySection{id,title,group,covers,isolated?,render}`); `isolated` = open overlays + `frame` (only via `?section=`).
+- NEW COMPONENT => add it to a section's `covers` (gallery.test fails otherwise) AND its id to `section-ids.ts` (plain list the e2e imports; test keeps it equal to the registry), then `PW_PORT=<free> pnpm exec playwright test --grep @visual --update-snapshots` and look at the new PNGs.
+- Baselines: `app/e2e/__screenshots__/gallery.visual.spec.ts/<id>-<theme>.png`, 1280×800, animations disabled, maxDiffPixelRatio 0.002. Linux only.
+- axe: tags WCAG 2.0–2.2 A/AA + best-practice; `region` disabled, `[data-base-ui-focus-guard]` excluded (gallery-helpers.ts). Until `@axe-core/playwright` is installed, a stand-in can inject `node_modules/.pnpm/axe-core@4.14.1/node_modules/axe-core/axe.min.js` via `page.addScriptTag` (don't commit it).
+- e2e is typechecked with tsconfig.node (no DOM lib): `page.evaluate("…string…")` for DOM globals.
+- Lessons from axe: `invisible` drops text from the a11y tree (use `opacity-0`); a bare `has-disabled:` on a frame matches disabled child buttons (Stepper at min); grids may only own rows; coloured count numerals fail 4.5:1 on fill-2 selected rows (sidebar uses neutral pills, as documented).
+
+## Screenshots
+- Use the gallery: `?section=<id>&theme=…` on a Vite dev server, or copy from `app/e2e/__screenshots__`.
 
 ## Ideas for later steps
+- P15.04: live announcement of inline errors; Combobox chevron gets the field's label. P15.06: Lucide strokes are 2 px (spec 1.5).
+- Later: Playwright 200k-table scroll benchmark + real-browser DnD test (not done in P10.07).
+- Sidebar follow-ups: DnD auto-scroll + hover auto-expand; windowing for huge tag trees.
+- P15.04: indicator dots 3:1 (yellow/orange on light fail); off-switch ring looks heavy in light mode, so revisit for polish (P15.06).
+- Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
+- P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
+- Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.

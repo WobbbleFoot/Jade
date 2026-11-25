@@ -1,0 +1,217 @@
+//! Opening and closing the SQLite connection (ADR-0002, ADR-0008, ANALYSIS §3.1).
+//!
+//! Every connection gets the Unicode-aware `unicase` collation and the session pragmas before any
+//! statement touches the schema. Transactions are explicit (`begin_trx` / `commit_trx` /
+//! `rollback_trx`) so `Collection::transact` (P01.10) can wrap whole operations.
+
+use std::cmp::Ordering;
+use std::path::Path;
+
+use rusqlite::{Connection, ErrorCode};
+use unicase::UniCase;
+
+use super::SqliteStorage;
+use crate::error::{AppError, Result};
+
+/// Name of the case-insensitive collation Anki registers (ANALYSIS §3.1).
+pub(crate) const UNICASE_COLLATION: &str = "unicase";
+
+/// Page cache size: negative = KiB, so 40 MiB (Anki uses the same value).
+const CACHE_SIZE_KIB: i64 = -40 * 1024;
+
+/// Unicode case-folding comparison, identical to Anki's (`UniCase::new(a).cmp(&UniCase::new(b))`):
+/// ASCII is compared case-insensitively, everything else by full Unicode case folding
+/// (`'Ä' == 'ä'`, `"straße" == "STRASSE"`).
+pub(crate) fn unicase_compare(a: &str, b: &str) -> Ordering {
+    UniCase::new(a).cmp(&UniCase::new(b))
+}
+
+impl SqliteStorage {
+    /// Opens (creating if missing) the database file and prepares the connection.
+    /// Does not touch the schema; see `upgrade_or_create`.
+    pub(crate) fn open_file(path: &Path) -> Result<Self> {
+        Self::prepare(Connection::open(path)?)
+    }
+
+    /// A fresh in-memory database, prepared like a file connection (tests).
+    pub(crate) fn open_in_memory() -> Result<Self> {
+        Self::prepare(Connection::open_in_memory()?)
+    }
+
+    /// Registers the collation and applies the session pragmas (ADR-0008).
+    fn prepare(db: Connection) -> Result<Self> {
+        db.create_collation(UNICASE_COLLATION, unicase_compare)?;
+        // Search functions (`regexp`, `strip_combining`, `field_at_index`, …; P06.02).
+        crate::search::register_search_functions(&db)?;
+        // `journal_mode` reports the resulting mode; in-memory databases stay "memory".
+        let _mode: String =
+            db.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0))?;
+        db.pragma_update(None, "synchronous", "NORMAL")?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.pragma_update(None, "temp_store", "MEMORY")?;
+        db.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
+        Ok(Self {
+            db,
+            recorder: std::cell::RefCell::new(None),
+        })
+    }
+
+    /// The raw connection, for the table files in `storage/`. Writes must go through the row
+    /// helpers in `rows.rs` (undo recording, P01.10).
+    pub(crate) fn db(&self) -> &Connection {
+        &self.db
+    }
+
+    /// Starts a write transaction (takes the write lock immediately).
+    pub(crate) fn begin_trx(&self) -> Result<()> {
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        Ok(())
+    }
+
+    /// Commits the open transaction.
+    pub(crate) fn commit_trx(&self) -> Result<()> {
+        self.db.execute_batch("COMMIT")?;
+        Ok(())
+    }
+
+    /// Rolls back the open transaction (no-op if none is open).
+    pub(crate) fn rollback_trx(&self) -> Result<()> {
+        if !self.db.is_autocommit() {
+            self.db.execute_batch("ROLLBACK")?;
+        }
+        Ok(())
+    }
+
+    /// Runs `f` in one transaction: committed on `Ok`, rolled back on `Err`.
+    pub(crate) fn in_trx<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        self.begin_trx()?;
+        match f(self) {
+            Ok(value) => {
+                self.commit_trx()?;
+                Ok(value)
+            }
+            Err(err) => {
+                // The original error matters more than a failed rollback.
+                let _ = self.rollback_trx();
+                Err(err)
+            }
+        }
+    }
+
+    /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
+    pub(crate) fn close(self) -> Result<()> {
+        let busy: i64 = self
+            .db
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(AppError::db(
+                "WAL checkpoint could not complete (database busy)",
+            ));
+        }
+        self.db.close().map_err(|(_, err)| AppError::from(err))
+    }
+}
+
+impl From<rusqlite::Error> for AppError {
+    /// Constraint violations (e.g. a unicase name clash) are `Conflict`, a missing row is
+    /// `NotFound`, everything else is `Db`. Messages carry SQLite's text, never bound values.
+    fn from(err: rusqlite::Error) -> Self {
+        match &err {
+            rusqlite::Error::SqliteFailure(failure, _)
+                if failure.code == ErrorCode::ConstraintViolation =>
+            {
+                AppError::conflict(err.to_string())
+            }
+            rusqlite::Error::QueryReturnedNoRows => AppError::not_found(err.to_string()),
+            _ => AppError::db(err.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::AppErrorKind;
+
+    fn conn() -> SqliteStorage {
+        SqliteStorage::open_in_memory().unwrap()
+    }
+
+    fn eq_unicase(db: &SqliteStorage, a: &str, b: &str) -> bool {
+        db.db()
+            .query_row("SELECT ?1 = ?2 COLLATE unicase", [a, b], |row| row.get(0))
+            .unwrap()
+    }
+
+    // ANALYSIS §3.1: unicase must be Unicode-aware, not ASCII-only.
+    #[test]
+    fn unicase_collation_matches_non_ascii_case_variants() {
+        let db = conn();
+        assert!(eq_unicase(&db, "Ä", "ä"));
+        assert!(eq_unicase(&db, "Ärger::Übung", "ärger::übung"));
+        assert!(eq_unicase(&db, "ΣΊΣΥΦΟΣ", "σίσυφος"));
+        assert!(eq_unicase(&db, "straße", "STRASSE"));
+        assert!(eq_unicase(&db, "Default", "DEFAULT"));
+        assert!(!eq_unicase(&db, "a", "á"));
+    }
+
+    #[test]
+    fn unicase_collation_orders_case_insensitively() {
+        let db = conn();
+        let less: bool = db
+            .db()
+            .query_row("SELECT 'apple' < 'Banana' COLLATE unicase", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(less, "binary order would put 'B' first");
+        assert_eq!(unicase_compare("é", "É"), Ordering::Equal);
+        assert_eq!(unicase_compare("a", "B"), Ordering::Less);
+    }
+
+    #[test]
+    fn constraint_violations_map_to_conflict_and_missing_rows_to_not_found() {
+        let db = conn();
+        db.db()
+            .execute_batch("CREATE TABLE t (name text PRIMARY KEY COLLATE unicase)")
+            .unwrap();
+        db.db().execute("INSERT INTO t VALUES ('Ä')", []).unwrap();
+        let err = AppError::from(
+            db.db()
+                .execute("INSERT INTO t VALUES ('ä')", [])
+                .unwrap_err(),
+        );
+        assert_eq!(err.kind, AppErrorKind::Conflict);
+        let err = AppError::from(
+            db.db()
+                .query_row("SELECT name FROM t WHERE 0", [], |r| r.get::<_, String>(0))
+                .unwrap_err(),
+        );
+        assert_eq!(err.kind, AppErrorKind::NotFound);
+        let err = AppError::from(db.db().execute_batch("SELEC nonsense").unwrap_err());
+        assert_eq!(err.kind, AppErrorKind::Db);
+    }
+
+    #[test]
+    fn in_trx_rolls_back_on_error_and_commits_on_ok() {
+        let db = conn();
+        db.db().execute_batch("CREATE TABLE t (x integer)").unwrap();
+        let failed: Result<()> = db.in_trx(|s| {
+            s.db().execute("INSERT INTO t VALUES (1)", [])?;
+            Err(AppError::internal("boom"))
+        });
+        assert!(failed.is_err());
+        db.in_trx(|s| Ok(s.db().execute("INSERT INTO t VALUES (2)", [])?))
+            .unwrap();
+        let rows: Vec<i64> = db
+            .db()
+            .prepare("SELECT x FROM t")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, vec![2]);
+        assert!(db.db().is_autocommit());
+    }
+}

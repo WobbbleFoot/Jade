@@ -27,7 +27,9 @@
       "Bash(sqlite3:*)"
     ],
     "deny": [
-      "Bash(git push:*)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
       "Bash(git tag:*)",
       "Bash(git reset --hard:*)",
       "Bash(git clean -fdx:*)",

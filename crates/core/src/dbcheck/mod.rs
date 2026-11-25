@@ -10,6 +10,9 @@ use crate::ids::{CardId, NoteId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
+mod check;
+mod empty;
+
 /// What Check Database fixed (i18n keys + counts, shown as a list).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -35,16 +38,19 @@ pub struct EmptyCardsNote {
 impl Collection {
     /// Repairs invalid rows, rebuilds the tag registry, checks integrity, optimises.
     pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>> {
-        crate::stub!("P12.07a", job)
+        self.check_database_inner(job)
     }
 
     /// Cards whose template now renders an empty question (uses P02.05).
     pub fn empty_cards_report(&self) -> Result<Vec<EmptyCardsNote>> {
-        crate::stub!("P12.07a")
+        self.empty_cards_report_inner()
     }
 
     /// Deletes the given empty cards (keeping at least one card per note unless the note goes).
     pub fn remove_empty_cards(&mut self, card_ids: &[CardId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P12.07a", card_ids)
+        self.remove_empty_cards_inner(card_ids)
     }
 }
+
+#[cfg(test)]
+mod tests;

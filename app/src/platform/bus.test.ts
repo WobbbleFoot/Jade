@@ -1,0 +1,127 @@
+import { mockCommands } from "../ipc/bindings";
+import { buildMockHandlers } from "../ipc/mock/install";
+import { createCommandBus, installKeyboardShortcuts, isEditableTarget } from "./bus";
+import { installCommandBus } from "./index";
+import { currentWindowKind } from "./windows";
+
+function press(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+describe("command bus", () => {
+  it("runs the most recent handler and restores the previous one", () => {
+    const bus = createCommandBus();
+    const calls: string[] = [];
+    bus.register("studyNow", () => void calls.push("default"));
+    const off = bus.register("studyNow", ({ source }) => void calls.push(`screen:${source}`));
+    expect(bus.dispatch("studyNow", "menu")).toBe(true);
+    off();
+    bus.dispatch("studyNow");
+    expect(calls).toEqual(["screen:menu", "default"]);
+  });
+
+  it("reports unhandled actions and notifies subscribers", () => {
+    const bus = createCommandBus();
+    const seen: string[] = [];
+    bus.subscribe(({ action }) => void seen.push(action));
+    expect(bus.dispatch("sync")).toBe(false);
+    expect(bus.handles("sync")).toBe(false);
+    expect(seen).toEqual(["sync"]);
+  });
+
+  it("keeps Undo inside a focused text field", () => {
+    const input = document.createElement("input");
+    const editUndo = vi.fn(() => true);
+    const collectionUndo = vi.fn();
+    const bus = createCommandBus({ editUndo, activeElement: () => input });
+    bus.register("undo", collectionUndo);
+    bus.dispatch("undo", "menu");
+    expect(editUndo).toHaveBeenCalledWith("undo");
+    expect(collectionUndo).not.toHaveBeenCalled();
+  });
+
+  it("routes handler failures to onError", async () => {
+    const onError = vi.fn();
+    const bus = createCommandBus({ onError });
+    bus.register("sync", () => Promise.reject(new Error("offline")));
+    bus.dispatch("sync");
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledWith("sync", expect.any(Error));
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  it("dispatches modifier shortcuts when there is no native menu (Windows, browser mock)", () => {
+    const bus = createCommandBus();
+    const handler = vi.fn();
+    bus.register("openBrowse", handler);
+    const off = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
+    const event = press({ key: "b", code: "KeyB", ctrlKey: true });
+    off();
+    expect(handler).toHaveBeenCalledWith({ action: "openBrowse", source: "keyboard" });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("leaves modifier shortcuts to the native menu", () => {
+    const bus = createCommandBus();
+    const handler = vi.fn();
+    bus.register("openBrowse", handler);
+    const off = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: true });
+    press({ key: "b", code: "KeyB", metaKey: true });
+    off();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("handles bare keys, but never while typing", () => {
+    const bus = createCommandBus();
+    const handler = vi.fn();
+    bus.register("answerGood", handler);
+    const off = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: true });
+    press({ key: "3", code: "Digit3" });
+    const input = document.createElement("textarea");
+    document.body.append(input);
+    press({ key: "3", code: "Digit3" }, input);
+    input.remove();
+    off();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets unhandled keys keep their default (Space scrolls)", () => {
+    const bus = createCommandBus();
+    const off = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: true });
+    const event = press({ key: " ", code: "Space" });
+    off();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("knows editable targets", () => {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    expect(isEditableTarget(checkbox)).toBe(false);
+    expect(isEditableTarget(document.createElement("input"))).toBe(true);
+    expect(isEditableTarget(null)).toBe(false);
+  });
+});
+
+describe("installCommandBus in the browser mock", () => {
+  it("opens windows through windows_open from the keyboard", async () => {
+    const { handlers } = buildMockHandlers("empty");
+    const windowsOpen = vi.fn(handlers.windowsOpen);
+    mockCommands({ ...handlers, windowsOpen });
+    const bus = createCommandBus();
+    const off = installCommandBus(bus, { platform: "linux", tauri: false });
+    press({ key: "b", code: "KeyB", ctrlKey: true });
+    off();
+    await vi.waitFor(() => {
+      expect(windowsOpen).toHaveBeenCalledWith({ window: "browse" });
+    });
+  });
+
+  it("reads the window kind from the URL", () => {
+    expect(currentWindowKind("")).toBe("main");
+    expect(currentWindowKind("?window=note-types")).toBe("noteTypes");
+    expect(currentWindowKind("?window=../../etc")).toBe("main");
+  });
+});

@@ -31,7 +31,7 @@
 ### P03.05 — Review and lapse arithmetic (SM-2)
 **Read:** ANALYSIS §6.1, §6.3–6.5 (RULE).
 **Do:** `ReviewState::next_states(ctx)`: chained hard/good/easy with minimums, interval modifier, fuzz, max clamp; early-review formulas when `elapsed < scheduled`; `answer_again`: lapses+1, leech check `leech_threshold_met`, lapse interval with `lapse_multiplier`/`minimum_lapse_interval`, ease floor 1.3, → Relearning if relearn steps exist else Review.
-**Tests:** port Anki's cases with fuzz factor 0 — `ease 1.3, ivl 1, elapsed 1` → `(2,3,4)`; same with interval modifier 10 and max interval 5 → `(5,5,5)`; hard multiplier 0.1, `ivl 2, ease 1.3` → `(1,3,4)` (a low hard multiplier must not pull Good down); leech threshold table (8 → 8, 12, 16…; 3 → 3, 5, 7…; 0 off); `proptest`: `1 ≤ hard ≤ good ≤ easy ≤ max` (strict when max allows).
+**Tests:** port Anki's cases with fuzz factor 0 — `ease 1.3, ivl 1, elapsed 1` → `(2,3,4)`; same with interval modifier 10 and max interval 5 → `(5,5,5)` at fuzz factor 0.99 or fuzz off (`(4,5,5)` at factor 0, as in Anki); hard multiplier 0.1, `ivl 2, ease 1.3` → `(1,3,4)` (a low hard multiplier must not pull Good down); leech threshold table (8 → 8, 12, 16…; 3 → 3, 5, 7…; 0 off); `proptest`: `1 ≤ hard ≤ good ≤ easy ≤ max` (strict when max allows).
 **Commit:** `feat(scheduler): SM-2 review and lapse math (P03.05)`
 
 ### P03.06 — Learning, relearning and new-card transitions

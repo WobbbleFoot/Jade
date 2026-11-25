@@ -2,11 +2,11 @@
 
 pub mod commands;
 pub mod events;
+mod shell;
 
 use std::path::Path;
 
 use specta_typescript::Typescript;
-use tauri::Manager;
 use tauri_specta::{Builder, ErrorHandlingMode};
 
 /// Path of the generated TypeScript bindings, relative to this crate.
@@ -45,12 +45,23 @@ pub fn run() {
     {
         app = app
             .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
+                let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
             }))
-            .plugin(tauri_plugin_window_state::Builder::default().build());
+            // Size/position per window label (P09.05). VISIBLE is not restored so a window can
+            // never come back hidden.
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(
+                        tauri_plugin_window_state::StateFlags::all()
+                            - tauri_plugin_window_state::StateFlags::VISIBLE,
+                    )
+                    .build(),
+            );
+        if shell::menu::has_native_menu_bar() {
+            app = app.menu(shell::menu::build).on_menu_event(|app, event| {
+                shell::menu::handle_menu_event(app, event.id().as_ref())
+            });
+        }
     }
 
     let result = app

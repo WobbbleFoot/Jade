@@ -3,7 +3,106 @@
 _Hand-off notes for this agent's future runs. Written by the agent at the end of each dispatch; read at the start of the next. Keep under ~150 lines._
 
 ## Conventions
+- `storage/` layout (P01.02): `sqlite.rs` (connection, collation, pragmas, trx, close, `From<rusqlite::Error> for AppError`),
+  `migrations.rs` + `migrations/NNNN_name.sql` (runner, `app_meta`), `rows.rs` (generic row helpers), `col.rs` (col row + seeding),
+  `data_safety.rs` (G3 durability tests; keep `#[cfg(test)] mod data_safety;` LAST in `storage/mod.rs` — the public-API
+  snapshot stops reading a file at its first test attribute).
+- **Every data write goes through `SqliteStorage::put_row(Table, &Row)` / `delete_row(Table, &key)`** (rows.rs). They return the
+  before image and, inside an op, record a `RowChange (table, before, after)` (identical rewrites are NOT recorded).
+  Undo/redo replays them via `restore_row`. Typed table files (`storage/deck.rs`, `card.rs`, …) convert struct <-> `Row` and must not write SQL.
+  Only exception: `app_meta` (schema bookkeeping, outside undo). Bulk ops later may need a `put_rows` batch variant — keep it in rows.rs.
+- `Table::columns()` must match the SQL column order exactly (test `table_columns_match_the_created_schema_in_order`).
+  Primary key = leading `key_len()` columns (graves/fields/templates: 2).
+- Migrations: add `NNNN_name.sql`, append to `MIGRATIONS`, bump `APP_SCHEMA_VERSION` (contract const → CCR). Compile-time
+  assert + test enforce agreement. Runner is called inside the caller's trx (`upgrade_or_create`), so failures roll back.
+- `app_meta` keys: `schemaVersion`, `migration:<name>` = applied-at ms.
+- Error mapping: constraint violation → `Conflict`, no rows → `NotFound`, else `Db`.
+- Transactions: `begin_trx` (BEGIN IMMEDIATE) / `commit_trx` / `rollback_trx` / `in_trx(f)`. Tests that call `*_inner`
+  helpers under raw `begin_trx` record nothing (recorder is only on inside `transact`).
+- `set_schema_modified` only touches `scm`; `col.mod` is bumped by transact (recorded, so undo restores scm/mod too).
+- Config (P01.03): `storage/config.rs` = `get_config_text` / `set_config_text(key, json, usn, mtime)` /
+  `remove_config_key` (reads Text or Anki Blob). `config/mod.rs` bodies; tests in `config/tests.rs` (mod declared last).
+  Invalid JSON or wrong type → `None` → default. Rollover: `u8` then `min(23)`; non-u8 → 4 (Anki `get_rollover`).
+  Op writers use `put_config_json_if_changed` (unchanged value = no write, no usn bump); `set_preferences` diffs against
+  effective `get_preferences()` (minutes are lossy views of seconds). `affects_study_queues(key)` lists scheduling keys.
+- Undo (P01.10, `undo/mod.rs`): `transact` = begin_trx → recorder on + `marks` → f → changes = derived-from-tables ∪
+  marks → if non-empty set_modified + `mtime` → commit → push entry (empty ops push nothing; SkipUndo clears both
+  stacks; new entry clears redo; cap 30) → `clear_study_queues` if `study_queues`. Derivation: cards → cards+browser
+  +study_queues (not for `Op::AnswerCard`); notes/notetypes → +browser_table+note_text; decks/tags/config/deck_config
+  → own flag; revlog/graves/col → mtime only. Nested transact joins the outer op (no savepoint).
+  `transact_no_undo` = same trx, rows discarded, col.mod still bumped. Undo/redo replay in one trx, bump col.mod, report
+  entry.changes + study_queues if cards; replay failure rolls back and clears both stacks.
+- `transact_reporting(op, f -> (T, OpChanges))` (collection/mod.rs) = transact + `mark_changes`; config/deck/preset/tag
+  ops use it (replaced `op_stand_in`). New ops can just use `transact` and mark extra flags.
+- G5: `op_changes_invariant_*` tests live in `undo/tests.rs`; add one per new op family (non-empty + mtime; no-op = empty
+  and no undo entry).
+- Tauri `commands/{config,decks}.rs` bodies still stubbed: wait for P09.02's collection-access helper.
+- Decks (P01.04): `decks/{name,update,tree}.rs` + `tests.rs`; contract bodies in mod.rs delegate to `*_inner` helpers
+  (write directly — call inside an op). `storage/deck.rs` works on `(NativeDeckName, Deck)` pairs; `put_deck(name, deck)`
+  takes the native name explicitly (human `::` round trips are lossy for components with `:` at the edges).
+  Children = Anki range query `name > p\x1f AND name < p\x20` (unicase column collation). Default deck re-created on
+  open (`ensure_default_deck`). Deck-removal card/note helpers now live in `storage/{card,note}.rs`;
+  `storage/graves.rs::add_grave` (P01.09 reuses). `put_config_json_if_changed` is now pub(crate).
+- `update_deck_studied_counts` (CCR-2, P01.05) updates the deck AND every ancestor, per-deck day reset; orphans skipped.
+- Presets (P01.05): `deckconfig/{mod,update,tests}.rs`; `storage/deckconfig.rs` (JSON text, missing keys merged from
+  defaults, wrong type = Db error). Remove: id 1 → InvalidInput; decks re-pointed via
+  `decks/update.rs::reassign_deck_config_inner` (pub(crate)); bumps `col.scm` (Anki parity, no preset graves).
+  `config_for_deck`: filtered / dangling → preset 1 → synthesized defaults. Non-finite floats → InvalidInput
+  (JSON null would make the row unreadable). `deck_config_exists` still lives in `storage/deck.rs`.
+- Note types (P01.06): `storage/notetype.rs` = rows (`get_notetype`, `get_notetype_id`, `notetype_exists`,
+  `get_notetype_names_with_use`, `put_notetype` (diffs child rows: deletes stale ones first so name swaps can't trip
+  the unique `(name, ntid)` index; unchanged rows not rewritten), `remove_notetype` (for P02.08)) + save
+  normalization `normalize_notetype_for_save` / `same_content` (Anki `prepare_for_update` subset: NFC/trim names,
+  field `fix_name`, `+` for dup field/template names, ≥1 field+template, cloze keeps 1 template, sort field follows
+  its field, ords 0..n, changed/new/moved templates stamped). Tests in `storage/notetype_tests.rs` (declared after
+  data_safety by rustfmt — fine, both are test mods). Collection block in `notetype/mod.rs` (templates owns the rest).
+  Notetype name clash → `+` (Anki), also on update (`&Notetype` → stored copy may differ; callers re-read).
+  Incoming `ord` = previous position (identity for template stamps / sort field). Explicit non-zero id taken → Conflict.
+- Notes/cards (P01.07): `storage/note.rs` (`get_note` reads `CAST(sfld AS TEXT)`; `put_note` needs sort_field+checksum
+  set, keeps old `flags`/`data` on update; `fill_sort_field_and_checksum(note, nt)`; `remove_note_if_orphaned`),
+  `storage/card.rs` (`get_card`, `get_cards_of_note`/`card_ids_of_note` ORDER BY ord, id; `put_card`; `card_exists`;
+  `CardDeckColumn` helpers; `card_{type,queue}_{to,from}_i64`). Unknown type/queue or out-of-range ints → Db error;
+  bad `data` JSON → tolerated. Collection: `add_card` stamps mtime/usn=-1; `update_card` NotFound if missing, always
+  writes; `add_note_only` keeps mtime/usn, fills id/guid(if empty)/sfld/csum, missing notetype → NotFound;
+  `update_note_only` recomputes sfld/csum. Tests: `storage/note_card_tests.rs`, `cards/tests.rs`.
+
+- Revlog/graves (P01.09): `storage/revlog.rs` (`put_revlog`, `revlog_exists`, `get_revlog_entry`,
+  `get_revlog_for_card` ORDER BY id; bad `time`/`type` → 0/Learning like Anki, other bad ints → Db).
+  `add_revlog_entry`: id 0 → IdGenerator+table check; taken explicit id → +1 ms bump (Anki ensure_unique); usn −1.
+  `remove_cards` = Anki `remove_cards_and_orphaned_notes`; `storage.remove_note_with_cards` (for P02.07 remove_notes).
+  Revlog survives card deletion. Tests in `revlog/tests.rs`.
+- Tags (P01.08): `storage/tag.rs` (`get_tag` unicase, `all_tags`, `put_tag` keeps config, `remove_tag`,
+  `preferred_tag_case`, `note_ids_with_tags_matching`, `all_tags_in_notes` incl. parents); `tags/registry.rs`
+  (`normalize_tag_name`, `canonical_tag_name`, `register_tag_inner`, `canonify_tags` = what `register_tags` returns,
+  `PrefixRenames` + `rename_tag_prefixes` shared by rename/reparent, `remove_tags_inner`, `clear_unused_tags_inner`,
+  `set_tag_collapsed_inner`, `tags_to_tree`). Prefix match is per `::` component + unicase. Note rewrites: get_note →
+  tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
 ## Gotchas
+- Check Media (P07.02): `media/check.rs`; ref rewrite runs as `Op::SkipUndo` (file renames not undoable); tagging = `Op::AddTags`; tests `media/check_tests.rs`.
+- Media (P07.01): `media/files.rs` holds name rules + folder ops; trash = `<media folder>.trash` (`files::trash_folder`). `col.media_folder()` errors for the default in-memory collection: tests use a TempDir collection (see `media/tests.rs`).
+- `Op::SetFlag` and `Op::AnswerCard` don't set `study_queues` going forward (undo still does).
+- `crt` follows Anki's `v1_creation_date` (04:00 local of the creation day, or previous day before 04:00), not raw "now".
+  `creationOffset` uses `clock.local_offset_mins_at(crt)`, `localOffset` uses `clock.local_offset_mins()` (minutes WEST).
+- Seeded config = Anki schema-11 defaults + `localOffset` + `fsrs: true` (KIT_README: new collections default to FSRS on).
+- Default deck/preset are seeded with mtime 0, usn 0 (Anki does the same so synced versions win). Name "Default".
+- Config blob columns are JSON **text** (ADR-0002); `col.conf/models/decks/dconf/tags` hold `{}` (unused in schema 18).
+- `foreign_keys=ON` is set but the schema has no FKs (Anki has none either).
+- In-memory DBs report journal_mode "memory" — don't assert WAL there.
+- Opening a non-Athena SQLite file (tables but no app_meta) is refused untouched; import goes through P08.
+- `close(downgrade=true)` → `NotImplemented("P08.04")`.
+- Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
 
 ## Ideas for later steps
+- P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.
+- P12.07a: repair orphan decks (missing parents are skipped by `deck_tree`) and invalid `common`/`kind` JSON.
+- Tests: use a scratch python script (`python3 -I script.py <file>`) for multi-replace edits; heredoc+chains are refused.
+- `next_new_card_position` must be called inside transact (it writes directly).
+- Tauri `commands/collection.rs` undo/redo/status are still stubs (wait for P09.02's collection-access helper).
+- Sync (P10) must call `clear_undo` (or run as `SkipUndo`): replaying pre-sync before-images would resurrect stale usns.
+- Unicase order compares folded code points: `ö` sorts after `s`, `é` after `x` (don't expect locale order).
+- A `#[cfg(test)] mod tests;` in a contract mod.rs must be at the END (public-API snapshot stops at it).
+- Shared `IdGenerator`: ids across tables are strictly increasing (a note added after a notetype gets now+1).
+- Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
+- P12.07a Check Database can iterate `Table::ALL`.
+- Check Database (P12.07a): `dbcheck/check.rs` (phase order documented in module doc; report keys in `check::keys`); empty cards in `dbcheck/empty.rs`; tests `dbcheck/tests.rs` + data_safety. `dbcheck.*` i18n keys still need strings.

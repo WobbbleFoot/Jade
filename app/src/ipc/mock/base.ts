@@ -323,6 +323,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     profilesRename: () => null,
     profilesRemove: () => null,
     jobsCancel: () => null,
+    // Windows (platform, P09.05): the browser has one page, so opening a window is a no-op.
+    windowsOpen: () => null,
 
     // Undo
     collectionUndo: () => {

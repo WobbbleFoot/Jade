@@ -1,0 +1,425 @@
+//! Config store tests (ANALYSIS §3.5).
+
+use super::*;
+use crate::error::AppErrorKind;
+use crate::time::{Clock, FixedClock, TimestampSecs};
+
+// 2023-11-14T22:13:20Z
+const NOW: i64 = 1_700_000_000;
+
+fn col() -> Collection {
+    Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
+}
+
+fn col_with_clock() -> (Collection, FixedClock) {
+    let clock = FixedClock::at_secs(NOW);
+    (Collection::new_in_memory(clock.clone()).unwrap(), clock)
+}
+
+/// Writes raw text under `key`, bypassing JSON encoding (simulates corrupt or foreign values).
+fn put_raw(col: &Collection, key: &str, text: &str) {
+    col.storage
+        .set_config_text(key, text, Usn(0), TimestampSecs(0))
+        .unwrap();
+}
+
+fn delete(col: &Collection, key: &str) {
+    col.storage.remove_config_key(key).unwrap();
+}
+
+fn usn_and_mtime(col: &Collection, key: &str) -> (i64, i64) {
+    col.storage
+        .db()
+        .query_row(
+            "SELECT usn, mtime_secs FROM config WHERE KEY = ?1",
+            [key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+const ALL_BOOL_KEYS: [BoolKey; 13] = [
+    BoolKey::Fsrs,
+    BoolKey::Sched2021,
+    BoolKey::AddToCurrentDeck,
+    BoolKey::NewCardsIgnoreReviewLimit,
+    BoolKey::ApplyAllParentLimits,
+    BoolKey::LoadBalancerEnabled,
+    BoolKey::FsrsShortTermWithStepsEnabled,
+    BoolKey::FsrsHealthCheck,
+    BoolKey::BrowserNotesMode,
+    BoolKey::HideAudioPlayButtons,
+    BoolKey::InterruptAudioWhenAnswering,
+    BoolKey::PasteImagesAsPng,
+    BoolKey::PasteStripsFormatting,
+];
+
+#[test]
+fn new_collection_reads_seeded_values() {
+    // ANALYSIS §3.5 defaults, as seeded by P01.02.
+    let col = col();
+    assert_eq!(col.rollover_hour().unwrap(), 4);
+    assert_eq!(col.learn_ahead_secs().unwrap(), 1200);
+    assert_eq!(col.current_deck_id().unwrap(), DeckId::DEFAULT);
+    assert_eq!(col.current_notetype_id().unwrap(), None);
+    assert_eq!(col.backup_limits().unwrap(), BackupLimits::default());
+    assert_eq!(
+        col.get_config::<i32>(ConfigKey::NewSpread).unwrap(),
+        Some(0)
+    );
+    assert_eq!(
+        col.get_config::<u8>(ConfigKey::SchedulerVersion).unwrap(),
+        Some(2)
+    );
+    assert_eq!(
+        col.get_config::<String>(ConfigKey::BrowserSortColumn)
+            .unwrap()
+            .as_deref(),
+        Some("noteFld")
+    );
+    assert!(
+        col.get_bool(BoolKey::Fsrs).unwrap(),
+        "Q10: FSRS on for new collections"
+    );
+    assert!(col.get_bool(BoolKey::Sched2021).unwrap());
+    assert!(col.get_bool(BoolKey::AddToCurrentDeck).unwrap());
+}
+
+#[test]
+fn missing_keys_yield_documented_defaults() {
+    // ANALYSIS §3.5: defaults apply when a key is absent (e.g. an imported collection).
+    let mut col = col();
+    for key in [
+        ConfigKey::Rollover,
+        ConfigKey::LearnAheadSecs,
+        ConfigKey::CurrentDeckId,
+        ConfigKey::NextNewCardPosition,
+        ConfigKey::Backups,
+        ConfigKey::AnswerTimeLimitSecs,
+    ] {
+        delete(&col, key.as_str());
+    }
+    for key in ALL_BOOL_KEYS {
+        delete(&col, key.as_str());
+    }
+    assert_eq!(col.get_config::<u8>(ConfigKey::Rollover).unwrap(), None);
+    assert_eq!(col.rollover_hour().unwrap(), 4);
+    assert_eq!(col.learn_ahead_secs().unwrap(), 1200);
+    assert_eq!(col.current_deck_id().unwrap(), DeckId(1));
+    assert_eq!(
+        col.backup_limits().unwrap(),
+        BackupLimits {
+            daily: 12,
+            weekly: 10,
+            monthly: 9,
+            minimum_interval_mins: 30
+        }
+    );
+    assert_eq!(col.next_new_card_position().unwrap(), 1);
+    let expected_true = [
+        BoolKey::Fsrs,
+        BoolKey::Sched2021,
+        BoolKey::AddToCurrentDeck,
+        BoolKey::FsrsHealthCheck,
+        BoolKey::InterruptAudioWhenAnswering,
+    ];
+    for key in ALL_BOOL_KEYS {
+        assert_eq!(
+            col.get_bool(key).unwrap(),
+            expected_true.contains(&key),
+            "{}",
+            key.as_str()
+        );
+    }
+}
+
+#[test]
+fn invalid_json_falls_back_to_defaults() {
+    let col = col();
+    for key in [
+        ConfigKey::Rollover,
+        ConfigKey::LearnAheadSecs,
+        ConfigKey::CurrentDeckId,
+        ConfigKey::CurrentNotetypeId,
+        ConfigKey::Backups,
+    ] {
+        put_raw(&col, key.as_str(), "{not json");
+    }
+    put_raw(&col, BoolKey::Fsrs.as_str(), "tru");
+    put_raw(&col, BoolKey::LoadBalancerEnabled.as_str(), "\"yes\"");
+    assert_eq!(col.get_config_json("rollover").unwrap(), None);
+    assert_eq!(col.rollover_hour().unwrap(), 4);
+    assert_eq!(col.learn_ahead_secs().unwrap(), 1200);
+    assert_eq!(col.current_deck_id().unwrap(), DeckId::DEFAULT);
+    assert_eq!(col.current_notetype_id().unwrap(), None);
+    assert_eq!(col.backup_limits().unwrap(), BackupLimits::default());
+    assert!(col.get_bool(BoolKey::Fsrs).unwrap());
+    assert!(!col.get_bool(BoolKey::LoadBalancerEnabled).unwrap());
+}
+
+#[test]
+fn wrong_typed_values_fall_back_and_rollover_clamps() {
+    let col = col();
+    for (raw, expected) in [
+        ("30", 23),
+        ("23", 23),
+        ("0", 0),
+        ("-1", 4),
+        ("4.5", 4),
+        ("\"5\"", 4),
+        ("null", 4),
+        ("300", 4), // not a u8
+    ] {
+        put_raw(&col, "rollover", raw);
+        assert_eq!(col.rollover_hour().unwrap(), expected, "rollover {raw}");
+    }
+    put_raw(&col, "collapseTime", "-5");
+    assert_eq!(col.learn_ahead_secs().unwrap(), 1200);
+    // A partial backups object is invalid as a whole.
+    put_raw(&col, "backups", r#"{"daily":3}"#);
+    assert_eq!(col.backup_limits().unwrap(), BackupLimits::default());
+}
+
+#[test]
+fn set_config_marks_usn_pending_and_mtime_from_clock() {
+    let (mut col, clock) = col_with_clock();
+    clock.advance_secs(100);
+    col.set_config(ConfigKey::CurrentNotetypeId, &NotetypeId(1234))
+        .unwrap();
+    assert_eq!(col.current_notetype_id().unwrap(), Some(NotetypeId(1234)));
+    assert_eq!(usn_and_mtime(&col, "curModel"), (-1, NOW + 100));
+    // The value is stored as JSON text.
+    let stored = col.storage.get_config_text("curModel").unwrap();
+    assert_eq!(stored.as_deref(), Some("1234"));
+}
+
+#[test]
+fn backup_limits_use_camel_case_json() {
+    let mut col = col();
+    let limits = BackupLimits {
+        daily: 1,
+        weekly: 2,
+        monthly: 3,
+        minimum_interval_mins: 4,
+    };
+    col.set_config(ConfigKey::Backups, &limits).unwrap();
+    assert_eq!(
+        col.get_config_json("backups").unwrap(),
+        Some(serde_json::json!({"daily":1,"weekly":2,"monthly":3,"minimumIntervalMins":4}))
+    );
+    assert_eq!(col.backup_limits().unwrap(), limits);
+}
+
+#[test]
+fn next_new_card_position_returns_and_increments() {
+    let mut col = col();
+    assert_eq!(col.next_new_card_position().unwrap(), 1);
+    assert_eq!(col.next_new_card_position().unwrap(), 2);
+    assert_eq!(
+        col.get_config::<u32>(ConfigKey::NextNewCardPosition)
+            .unwrap(),
+        Some(3)
+    );
+    assert_eq!(usn_and_mtime(&col, "nextPos").0, -1);
+}
+
+#[test]
+fn set_bool_round_trip_reports_changes_and_bumps_col_mod() {
+    let (mut col, clock) = col_with_clock();
+    clock.advance_secs(60);
+    let out = col.set_bool(BoolKey::Fsrs, false).unwrap();
+    assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
+    assert_eq!(out.op, Op::UpdateConfig);
+    assert!(out.changes.config && out.changes.study_queues && out.changes.mtime);
+    assert!(!out.changes.cards && !out.changes.decks);
+    assert_eq!(col.modified().unwrap(), clock.now_millis());
+    assert_eq!(usn_and_mtime(&col, "fsrs"), (-1, NOW + 60));
+
+    // A UI-only key changes config but not the study queues.
+    let out = col.set_bool(BoolKey::BrowserNotesMode, true).unwrap();
+    assert!(out.changes.config && !out.changes.study_queues);
+    assert!(col.get_bool(BoolKey::BrowserNotesMode).unwrap());
+}
+
+#[test]
+fn setting_an_unchanged_value_is_a_no_op() {
+    let (mut col, clock) = col_with_clock();
+    let modified = col.modified().unwrap();
+    clock.advance_secs(60);
+    // `fsrs` is seeded true with usn 0.
+    let out = col.set_bool(BoolKey::Fsrs, true).unwrap();
+    assert!(out.changes.is_empty());
+    assert_eq!(usn_and_mtime(&col, "fsrs").0, 0, "sync state untouched");
+    assert_eq!(col.modified().unwrap(), modified);
+}
+
+#[test]
+fn set_and_remove_raw_json_keys() {
+    let mut col = col();
+    let searches = serde_json::json!({"Due today": "prop:due=0"});
+    let out = col
+        .set_config_json("savedSearches", searches.clone())
+        .unwrap();
+    assert!(out.changes.config && !out.changes.study_queues);
+    assert_eq!(
+        col.get_config_json("savedSearches").unwrap(),
+        Some(searches)
+    );
+    assert_eq!(usn_and_mtime(&col, "savedSearches").0, -1);
+
+    let out = col.remove_config("savedSearches").unwrap();
+    assert!(out.changes.config && out.changes.mtime);
+    assert_eq!(col.get_config_json("savedSearches").unwrap(), None);
+    // Removing a missing key changes nothing.
+    assert!(
+        col.remove_config("savedSearches")
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+
+    // Scheduling keys rebuild the queues.
+    let out = col
+        .set_config_json("rollover", serde_json::json!(6))
+        .unwrap();
+    assert!(out.changes.study_queues);
+    assert_eq!(col.rollover_hour().unwrap(), 6);
+
+    let err = col.set_config_json("", serde_json::json!(1)).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+}
+
+#[test]
+fn preferences_round_trip() {
+    let mut col = col();
+    let defaults = col.get_preferences().unwrap();
+    assert_eq!(
+        defaults,
+        Preferences {
+            rollover: 4,
+            learn_ahead_mins: 20,
+            time_limit_mins: 0,
+            add_to_current_deck: true,
+            new_cards_ignore_review_limit: false,
+            apply_all_parent_limits: false,
+            fsrs: true,
+            load_balancer: false,
+            backups: BackupLimits::default(),
+        }
+    );
+    // Saving unchanged preferences is a no-op.
+    assert!(
+        col.set_preferences(defaults.clone())
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+
+    let prefs = Preferences {
+        rollover: 2,
+        learn_ahead_mins: 5,
+        time_limit_mins: 30,
+        add_to_current_deck: false,
+        new_cards_ignore_review_limit: true,
+        apply_all_parent_limits: true,
+        fsrs: false,
+        load_balancer: true,
+        backups: BackupLimits {
+            daily: 1,
+            weekly: 1,
+            monthly: 1,
+            minimum_interval_mins: 5,
+        },
+    };
+    let out = col.set_preferences(prefs.clone()).unwrap();
+    assert_eq!(out.op, Op::UpdateConfig);
+    assert!(out.changes.config && out.changes.study_queues && out.changes.mtime);
+    assert_eq!(col.get_preferences().unwrap(), prefs);
+    assert_eq!(col.learn_ahead_secs().unwrap(), 300);
+    assert_eq!(
+        col.get_config::<u32>(ConfigKey::AnswerTimeLimitSecs)
+            .unwrap(),
+        Some(1800)
+    );
+}
+
+#[test]
+fn saving_preferences_keeps_untouched_sub_minute_values() {
+    // Minutes are lossy views of seconds: re-saving must not rewrite 1230 s as 1200 s.
+    let mut col = col();
+    put_raw(&col, "collapseTime", "1230");
+    let mut prefs = col.get_preferences().unwrap();
+    assert_eq!(prefs.learn_ahead_mins, 20);
+    prefs.fsrs = false;
+    col.set_preferences(prefs).unwrap();
+    assert_eq!(col.learn_ahead_secs().unwrap(), 1230);
+    assert_eq!(usn_and_mtime(&col, "collapseTime").0, 0);
+}
+
+#[test]
+fn invalid_preferences_are_rejected_without_writing() {
+    let mut col = col();
+    let before = col.get_preferences().unwrap();
+    for prefs in [
+        Preferences {
+            rollover: 24,
+            fsrs: false,
+            ..before.clone()
+        },
+        Preferences {
+            learn_ahead_mins: u32::MAX,
+            fsrs: false,
+            ..before.clone()
+        },
+    ] {
+        let err = col.set_preferences(prefs).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+        assert_eq!(col.get_preferences().unwrap(), before);
+    }
+}
+
+#[test]
+fn a_failing_config_op_rolls_back_every_write() {
+    let mut col = col();
+    let err = col
+        .config_op(|col| {
+            col.put_config_json_if_changed("rollover", &serde_json::json!(9))?;
+            Err(AppError::internal("boom"))
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Internal);
+    assert_eq!(col.rollover_hour().unwrap(), 4);
+    // The connection is usable (no transaction left open).
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
+}
+
+/// P03.01 wired `timing_today` to `crt`, `creationOffset` and `rollover_hour`; with the config
+/// store in place it works end-to-end on a new collection (ANALYSIS §4).
+#[test]
+fn timing_today_works_on_a_new_collection() {
+    let (mut col, clock) = col_with_clock();
+    let today = col.timing_today().unwrap();
+    assert_eq!(today.now, TimestampSecs(NOW));
+    assert_eq!(today.days_elapsed, 0);
+    // NOW is 22:13 UTC, so the next 04:00 rollover is 5 h 46 m 40 s away.
+    assert_eq!(
+        today.next_day_at,
+        TimestampSecs(NOW + 5 * 3600 + 46 * 60 + 40)
+    );
+
+    clock.advance_days(1);
+    let tomorrow = col.timing_today().unwrap();
+    assert_eq!(tomorrow.days_elapsed, 1);
+    assert_eq!(
+        tomorrow.next_day_at.0,
+        today.next_day_at.0 + TimestampSecs::DAY
+    );
+
+    // Moving the rollover changes when the next day starts.
+    col.set_config_json("rollover", serde_json::json!(0))
+        .unwrap();
+    let midnight = col.timing_today().unwrap();
+    assert_eq!(midnight.next_day_at.0 % TimestampSecs::DAY, 0);
+    assert!(midnight.next_day_at > midnight.now);
+}
