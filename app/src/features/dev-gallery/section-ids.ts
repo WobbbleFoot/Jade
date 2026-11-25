@@ -41,4 +41,8 @@ export const SECTION_IDS = [
   "frame",
   "frame-preview",
   "motion-lab",
+  "maintenance",
+  "maintenance-tags",
+  "maintenance-media-worst",
+  "maintenance-error",
 ] as const;
