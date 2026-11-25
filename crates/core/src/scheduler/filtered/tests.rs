@@ -1,0 +1,489 @@
+//! Filtered decks and Custom Study (P12.01). ANALYSIS §18 (RULE), §3.3, §6.5, §10.
+
+use super::*;
+use crate::cards::CardType;
+use crate::decks::RemoveDeckCards;
+use crate::error::AppErrorKind;
+use crate::ids::{CardId, NotetypeId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::states::{CardState, Rating, SchedulingStates};
+use crate::time::FixedClock;
+
+/// 2024-03-10 15:30 UTC: 12.5 h before the 04:00 rollover.
+const NOW: i64 = 1_710_084_600;
+
+fn col() -> Collection {
+    Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
+}
+
+fn today(col: &Collection) -> i32 {
+    i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap()
+}
+
+fn add_notetype(col: &mut Collection) -> NotetypeId {
+    let mut nt = Notetype {
+        name: "Basic".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt.id
+}
+
+/// One note per card, tagged `tag`, in `deck`.
+fn add_card(
+    col: &mut Collection,
+    deck: DeckId,
+    ctype: CardType,
+    queue: CardQueue,
+    due: i32,
+    tag: &str,
+) -> Card {
+    let ntid = add_notetype(col);
+    let mut note = Note {
+        notetype_id: ntid,
+        fields: vec!["front".into(), "back".into()],
+        tags: vec![tag.into()],
+        ..Note::default()
+    };
+    let mut card = Card::default();
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        col.register_tags(&note.tags)?;
+        let review = ctype != CardType::New;
+        card = Card {
+            note_id: note.id,
+            deck_id: deck,
+            ctype,
+            queue,
+            due,
+            interval: if review { 10 } else { 0 },
+            ease_factor: if review { 2500 } else { 0 },
+            reps: if review { 5 } else { 0 },
+            lapses: if review { 1 } else { 0 },
+            remaining_steps: if ctype == CardType::Learn { 1 } else { 0 },
+            ..Card::default()
+        };
+        col.add_card(&mut card)
+    })
+    .unwrap();
+    card
+}
+
+fn card(col: &Collection, id: CardId) -> Card {
+    col.get_card(id).unwrap().unwrap()
+}
+
+/// Everything but `mtime`/`usn` (which a write always stamps).
+fn sched_fields(card: &Card) -> Card {
+    Card {
+        mtime: Default::default(),
+        usn: Default::default(),
+        ..card.clone()
+    }
+}
+
+fn config(search: &str, limit: u32, order: FilteredSearchOrder, reschedule: bool) -> FilteredDeck {
+    FilteredDeck {
+        reschedule,
+        search_terms: vec![FilteredSearchTerm {
+            search: search.into(),
+            limit,
+            order,
+        }],
+        preview_again_secs: 60,
+        preview_hard_secs: 600,
+        preview_good_secs: 0,
+    }
+}
+
+fn create(col: &mut Collection, name: &str, config: FilteredDeck) -> DeckId {
+    col.add_or_update_filtered_deck(FilteredDeckForUpdate {
+        id: DeckId(0),
+        name: name.into(),
+        config,
+    })
+    .unwrap()
+    .output
+}
+
+fn answer(col: &mut Collection, id: CardId, rating: Rating) {
+    let states: SchedulingStates = col.get_scheduling_states(id).unwrap();
+    let new_state: CardState = match rating {
+        Rating::Again => states.again,
+        Rating::Hard => states.hard,
+        Rating::Good => states.good,
+        Rating::Easy => states.easy,
+    };
+    col.answer_card(&CardAnswer {
+        card_id: id,
+        current_state: states.current,
+        new_state,
+        rating,
+        answered_at: col.now_millis(),
+        milliseconds_taken: 1000,
+        custom_data: None,
+    })
+    .unwrap();
+}
+
+/// A home deck with a new, a review (due today), a learning, a suspended and a buried card.
+struct Fixture {
+    col: Collection,
+    home: DeckId,
+    new: Card,
+    review: Card,
+    learn: Card,
+    suspended: Card,
+    buried: Card,
+}
+
+fn fixture() -> Fixture {
+    let mut col = col();
+    let home = col.add_deck("Home").unwrap().output;
+    let t = today(&col);
+    let stamp = i32::try_from(NOW - 60).unwrap();
+    let new = add_card(&mut col, home, CardType::New, CardQueue::New, 7, "a");
+    let review = add_card(&mut col, home, CardType::Review, CardQueue::Review, t, "b");
+    let learn = add_card(
+        &mut col,
+        home,
+        CardType::Learn,
+        CardQueue::Learn,
+        stamp,
+        "a",
+    );
+    let suspended = add_card(
+        &mut col,
+        home,
+        CardType::Review,
+        CardQueue::Suspended,
+        t,
+        "a",
+    );
+    let buried = add_card(&mut col, home, CardType::New, CardQueue::UserBuried, 8, "a");
+    Fixture {
+        col,
+        home,
+        new,
+        review,
+        learn,
+        suspended,
+        buried,
+    }
+}
+
+/// ANALYSIS §18: building moves matching cards in (`odid` = home, `odue` = original due,
+/// `did` = filtered deck), skipping suspended and buried cards; positive dues become build
+/// positions from −100 000 (Anki `move_into_filtered_deck`).
+#[test]
+fn build_moves_matching_cards_and_skips_suspended_and_buried() {
+    let mut f = fixture();
+    let did = create(
+        &mut f.col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    let in_deck = f
+        .col
+        .storage
+        .card_ids_by_deck(did, CardDeckColumn::Current)
+        .unwrap();
+    assert_eq!(in_deck.len(), 3);
+    for original in [&f.new, &f.review, &f.learn] {
+        let c = card(&f.col, original.id);
+        assert_eq!(c.deck_id, did);
+        assert_eq!(c.original_deck_id, f.home);
+        assert_eq!(c.original_due, original.due);
+        assert_eq!(c.queue, original.queue, "reschedule on keeps queues");
+    }
+    // Added order: new (pos 0), review (1), learn (2). The review card is due on day 0 of a
+    // fresh collection, and Anki only replaces a positive due, so it keeps 0.
+    assert_eq!(card(&f.col, f.new.id).due, FIRST_POSITION);
+    assert_eq!(card(&f.col, f.review.id).due, 0);
+    assert_eq!(card(&f.col, f.learn.id).due, FIRST_POSITION + 2);
+    assert_eq!(
+        sched_fields(&card(&f.col, f.suspended.id)),
+        sched_fields(&f.suspended)
+    );
+    assert_eq!(
+        sched_fields(&card(&f.col, f.buried.id)),
+        sched_fields(&f.buried)
+    );
+}
+
+/// ANALYSIS §18: per-term limit; the second term continues the positions and never takes
+/// cards already pulled in; cards in another filtered deck are excluded.
+#[test]
+fn two_terms_limits_and_other_filtered_decks() {
+    let mut f = fixture();
+    let mut cfg = config("tag:a", 1, FilteredSearchOrder::Added, true);
+    cfg.search_terms.push(FilteredSearchTerm {
+        search: "deck:Home".into(),
+        limit: 10,
+        order: FilteredSearchOrder::Added,
+    });
+    let first = create(&mut f.col, "One", cfg);
+    assert_eq!(card(&f.col, f.new.id).due, FIRST_POSITION);
+    assert_eq!(card(&f.col, f.review.id).due, 0);
+    assert_eq!(card(&f.col, f.learn.id).due, FIRST_POSITION + 2);
+    // Everything eligible is taken, so a second deck over the same cards finds nothing.
+    let err = f
+        .col
+        .add_or_update_filtered_deck(FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Two".into(),
+            config: config("deck:Home", 100, FilteredSearchOrder::Due, true),
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert!(
+        f.col.get_deck_by_name("Two").unwrap().is_none(),
+        "rolled back"
+    );
+    assert_eq!(f.col.rebuild_filtered_deck(first).unwrap().output, 3);
+}
+
+/// ANALYSIS §18: rebuild then empty restores every card exactly (bar mtime/usn); undo of the empty
+/// build restores the rows byte-for-byte.
+#[test]
+fn rebuild_empty_round_trip_and_undo() {
+    for reschedule in [true, false] {
+        let mut f = fixture();
+        let did = create(
+            &mut f.col,
+            "Cram",
+            config("", 100, FilteredSearchOrder::Random, reschedule),
+        );
+        assert_eq!(f.col.rebuild_filtered_deck(did).unwrap().output, 3);
+        f.col.empty_filtered_deck(did).unwrap();
+        for original in [&f.new, &f.review, &f.learn, &f.suspended, &f.buried] {
+            assert_eq!(
+                sched_fields(&card(&f.col, original.id)),
+                sched_fields(original)
+            );
+        }
+        // Undo the empty: cards are back in the deck.
+        f.col.undo().unwrap();
+        for original in [&f.new, &f.review, &f.learn] {
+            assert_eq!(card(&f.col, original.id).deck_id, did);
+        }
+    }
+}
+
+/// ANALYSIS §10/§18: undoing a build restores the original card rows byte-for-byte.
+#[test]
+fn undo_of_build_restores_rows_exactly() {
+    let mut f = fixture();
+    let did = create(
+        &mut f.col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Due, true),
+    );
+    f.col.undo().unwrap();
+    assert!(f.col.get_deck(did).unwrap().is_none());
+    for original in [&f.new, &f.review, &f.learn] {
+        assert_eq!(&card(&f.col, original.id), original);
+    }
+}
+
+/// ANALYSIS §18: with rescheduling off every card goes to the review queue; answers are
+/// previews (queue 4 with a seconds delay) and leave scheduling untouched; a 0-second delay
+/// (Good) returns the card home in its original state.
+#[test]
+fn preview_answers_do_not_touch_scheduling() {
+    let mut f = fixture();
+    let did = create(
+        &mut f.col,
+        "Preview",
+        config("deck:Home", 100, FilteredSearchOrder::Added, false),
+    );
+    for original in [&f.new, &f.review, &f.learn] {
+        assert_eq!(card(&f.col, original.id).queue, CardQueue::Review);
+    }
+    answer(&mut f.col, f.review.id, Rating::Again);
+    let c = card(&f.col, f.review.id);
+    assert_eq!(c.queue, CardQueue::PreviewRepeat);
+    assert_eq!(c.deck_id, did);
+    assert_eq!(c.due, i32::try_from(NOW + 60).unwrap());
+    assert_eq!(
+        (c.interval, c.ease_factor, c.reps, c.lapses),
+        (10, 2500, 5, 1)
+    );
+
+    answer(&mut f.col, f.new.id, Rating::Good);
+    assert_eq!(sched_fields(&card(&f.col, f.new.id)), sched_fields(&f.new));
+}
+
+/// ANALYSIS §18/§6.5: with rescheduling on, answering a review card counts normally and
+/// sends it home.
+#[test]
+fn rescheduling_answer_moves_review_card_home() {
+    let mut f = fixture();
+    create(
+        &mut f.col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    answer(&mut f.col, f.review.id, Rating::Good);
+    let c = card(&f.col, f.review.id);
+    assert_eq!(c.deck_id, f.home);
+    assert_eq!(c.original_deck_id, DeckId(0));
+    assert_eq!(c.original_due, 0);
+    assert_eq!(c.reps, 6);
+    assert!(c.interval > 10);
+}
+
+/// ANALYSIS §18: deleting a filtered deck empties it first.
+#[test]
+fn deleting_a_filtered_deck_returns_cards_home() {
+    let mut f = fixture();
+    let did = create(
+        &mut f.col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    f.col.remove_decks(&[did], RemoveDeckCards::Delete).unwrap();
+    for original in [&f.new, &f.review, &f.learn] {
+        assert_eq!(
+            sched_fields(&card(&f.col, original.id)),
+            sched_fields(original)
+        );
+    }
+}
+
+/// Defaults (Anki): "Filtered Deck N", "<current deck> is:due", 100, random, 60/600/0.
+#[test]
+fn defaults_and_editing_an_existing_deck() {
+    let mut f = fixture();
+    let defaults = f.col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+    assert_eq!(defaults.name, "Filtered Deck 1");
+    assert_eq!(
+        defaults.config.search_terms[0].search,
+        "deck:Default is:due"
+    );
+    assert_eq!(defaults.config.search_terms[0].limit, 100);
+    assert_eq!(
+        (
+            defaults.config.preview_again_secs,
+            defaults.config.preview_hard_secs,
+            defaults.config.preview_good_secs
+        ),
+        (60, 600, 0)
+    );
+    let did = create(
+        &mut f.col,
+        "Filtered Deck 1",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    assert_eq!(
+        f.col.get_or_create_filtered_deck(DeckId(0)).unwrap().name,
+        "Filtered Deck 2"
+    );
+    let mut existing = f.col.get_or_create_filtered_deck(did).unwrap();
+    existing.name = "Parent::Renamed".into();
+    existing.config.search_terms[0].search = "tag:b".into();
+    assert_eq!(
+        f.col.add_or_update_filtered_deck(existing).unwrap().output,
+        did
+    );
+    assert_eq!(
+        f.col.get_deck(did).unwrap().unwrap().name,
+        "Parent::Renamed"
+    );
+    assert_eq!(
+        card(&f.col, f.new.id).deck_id,
+        f.home,
+        "rebuilt with the new search"
+    );
+    assert_eq!(card(&f.col, f.review.id).deck_id, did);
+    // A filtered deck can't be a parent; a normal deck can't be treated as filtered.
+    let err = f
+        .col
+        .add_or_update_filtered_deck(FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Parent::Renamed::Child".into(),
+            config: config("", 10, FilteredSearchOrder::Due, true),
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(
+        f.col.rebuild_filtered_deck(f.home).unwrap_err().kind,
+        AppErrorKind::InvalidInput
+    );
+}
+
+/// ANALYSIS §18 Custom Study: a limit bump lowers today's studied counter of the deck, its
+/// parents and children, and remembers the amount.
+#[test]
+fn custom_study_extends_limits() {
+    let mut col = col();
+    let child = col.add_deck("P::C").unwrap().output;
+    let parent = col.get_deck_by_name("P").unwrap().unwrap().id;
+    col.custom_study(parent, CustomStudyRequest::NewLimitDelta(15))
+        .unwrap();
+    col.custom_study(parent, CustomStudyRequest::ReviewLimitDelta(-5))
+        .unwrap();
+    for id in [parent, child] {
+        let common = col.get_deck(id).unwrap().unwrap().common;
+        assert_eq!((common.new_studied, common.review_studied), (-15, 5));
+    }
+    let defaults = col.custom_study_defaults(parent).unwrap();
+    assert_eq!((defaults.extend_new, defaults.extend_review), (15, 50));
+}
+
+/// ANALYSIS §18 Custom Study: filtered choices build (and later rebuild) one
+/// "Custom Study Session" deck.
+#[test]
+fn custom_study_builds_session_deck() {
+    let mut f = fixture();
+    let defaults = f.col.custom_study_defaults(f.home).unwrap();
+    assert_eq!((defaults.available_new, defaults.available_review), (1, 1));
+    assert_eq!(defaults.tags, vec!["a".to_string(), "b".to_string()]);
+
+    f.col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    let session = f
+        .col
+        .get_deck_by_name("Custom Study Session")
+        .unwrap()
+        .unwrap();
+    let DeckKind::Filtered(cfg) = &session.kind else {
+        panic!("not filtered")
+    };
+    assert!(!cfg.reschedule);
+    assert_eq!(card(&f.col, f.new.id).deck_id, session.id);
+    assert_eq!(card(&f.col, f.review.id).deck_id, f.home);
+
+    f.col
+        .custom_study(
+            f.home,
+            CustomStudyRequest::Cram(CustomStudyCram {
+                kind: CramKind::Review,
+                card_limit: 10,
+                tags_to_include: vec!["b".into()],
+                tags_to_exclude: vec![],
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        card(&f.col, f.new.id).deck_id,
+        f.home,
+        "previous session emptied"
+    );
+    assert_eq!(card(&f.col, f.review.id).deck_id, session.id);
+    assert_eq!(card(&f.col, f.learn.id).deck_id, f.home, "tag:b only");
+}

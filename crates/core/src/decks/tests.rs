@@ -743,17 +743,21 @@ fn remove_resets_current_deck_and_per_deck_config() {
 }
 
 #[test]
-fn remove_refuses_filtered_decks_holding_cards_until_p12_01() {
+fn remove_empties_filtered_decks_holding_cards() {
+    // ANALYSIS §18 (P12.01): removing a filtered deck first returns its cards home.
     let mut col = col();
     let home = add(&mut col, "Home");
     let cram = add(&mut col, "Cram");
     make_filtered(&col, cram);
     add_note_with_cards(&col, 1, &[(11, cram, home)]);
-    let err = col
-        .remove_decks(&[cram], RemoveDeckCards::Delete)
-        .unwrap_err();
-    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    let out = col.remove_decks(&[cram], RemoveDeckCards::Delete).unwrap();
+    assert_eq!(out.output, 0, "returned cards are not counted as removed");
+    assert_eq!(col.get_deck(cram).unwrap(), None);
+    assert_eq!(int(&col, "SELECT did FROM cards WHERE id = 11"), home.0);
+    assert_eq!(int(&col, "SELECT odid FROM cards WHERE id = 11"), 0);
+    col.undo().unwrap();
     assert!(col.get_deck(cram).unwrap().is_some());
+    assert_eq!(int(&col, "SELECT did FROM cards WHERE id = 11"), cram.0);
     // An empty filtered deck can be removed.
     col.storage.db().execute("DELETE FROM cards", []).unwrap();
     assert_eq!(
@@ -784,11 +788,33 @@ fn failed_op_rolls_back_every_write() {
     make_filtered(&col, cram);
     add_note_with_cards(&col, 2, &[(21, cram, a)]);
     let before = col.modified().unwrap();
-    // Cram still holds cards, so removing both fails and nothing is written.
-    col.remove_decks(&[a, cram], RemoveDeckCards::Delete)
-        .unwrap_err();
-    assert_eq!(int(&col, "SELECT count(*) FROM cards"), 2);
-    assert_eq!(int(&col, "SELECT count(*) FROM graves"), 0);
+    let dump = |col: &Collection, table: &str| -> Vec<String> {
+        let mut stmt = col
+            .storage
+            .db()
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
+            .unwrap();
+        let n = stmt.column_count();
+        stmt.query_map([], |r| {
+            Ok((0..n)
+                .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                .collect::<Vec<_>>()
+                .join("|"))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    };
+    let tables = ["cards", "decks", "graves"].map(|t| dump(&col, t));
+    // Saving Cram with a search that matches nothing first writes (the deck row, then every
+    // card returned home by the rebuild's empty step) and only then fails: "no cards matched".
+    let mut update = col.get_or_create_filtered_deck(cram).unwrap();
+    update.name = "Renamed".into();
+    update.config.search_terms[0].search = "deck:NoSuchDeck".into();
+    let err = col.add_or_update_filtered_deck(update).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(["cards", "decks", "graves"].map(|t| dump(&col, t)), tables);
+    assert_eq!(int(&col, "SELECT did FROM cards WHERE id = 21"), cram.0);
     assert_eq!(col.modified().unwrap(), before);
 }
 

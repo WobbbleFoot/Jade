@@ -405,7 +405,7 @@ pub(crate) fn remove_from_filtered_deck_before_reschedule(card: &mut Card) {
 
 /// Anki `remove_from_filtered_deck_restoring_queue`: home deck and original due back; a card
 /// that isn't suspended or buried gets the queue implied by its type (ANALYSIS §10).
-fn remove_from_filtered_deck_restoring_queue(card: &mut Card) {
+pub(crate) fn remove_from_filtered_deck_restoring_queue(card: &mut Card) {
     if card.original_deck_id.0 == 0 {
         return;
     }
