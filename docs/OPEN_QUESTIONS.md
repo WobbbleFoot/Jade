@@ -31,3 +31,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 | Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | review |
 
 - **P08.01 (master, 2026-11-25):** Package protobufs are hand-written `prost::Message` derives; `crates/core/proto/anki_interop.proto` is documentation only (no prost-build/protoc). Schema-18 settings messages deferred to P08.02; test package writer lives in core until P08.04; media filename normalisation on import is P08.03's job.
+
+- **P12.01 (master, 2026-11-25):** Filtered/custom-study behaviours ported from memory, pending parity fixtures (P15.07): only positive dues replaced; empty build on save = error, plain rebuild returns 0; new filtered deck defaults; custom-study limit bumps reach ancestors+descendants (Python extendLimits); per-option search/order/resched; "Custom Study Session" untranslated core constant; defaults 10/50, available_* are raw totals.

@@ -312,3 +312,11 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T04:20Z | GATE      | master         | P08.01 | merge: PASS G0 G1 G3 G5 G8 · SKIP G2 G6 G7 · G4 PASS after main dep bump (advisories ok)
 2026-11-25T04:20Z | REVIEW    | master         | P08.01 | APPROVE — version detection per §20.1, zip-slip rejects abs/../NUL/colon, entry/total caps enforced while decoding (zstd bomb), media sha1/size checked, 35 tests; deviations accepted (OPEN_QUESTIONS)
 2026-11-25T04:20Z | MERGE     | master         | P08.01 | main@b7776f5 unblocked: P08.02 (with P01.05-07 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)
+2026-11-25T04:22Z | DISPATCH  | interop-parity | P08.02 | base=main@b7776f5 (resumed same agent) agent_id=ae736a9b5d9fe2535
+2026-11-25T05:00Z | REPORT    | interop-parity | P08.02 | done sha=6a90783 tests+=17 quick PASS; real-Anki-generated fixtures (anki 26.09.4 py) + expected.json; 7 decisions → review; base 6954961 = main docs commit after b7776f5 (OK)
+2026-11-25T05:40Z | GATE      | master         | P12.07b | merge: PASS G0 G1 G4 G5 G7 G8 · SKIP G2 G3 · FAIL G6 (12 new visual baselines missing only; axe 0). Master shared edits in integ: registry + section-ids.
+2026-11-25T05:40Z | REVIEW    | master         | P12.07b | CHANGES_REQUESTED r1 — (1) Tags tab panel narrower than window (dark strip right); (2) "…" row buttons faint, need token/focus/aria name; (3) check other tabs' width
+2026-11-25T05:42Z | NOTE      | master         | P12.07b | master gallery edits (registry + section-ids) saved on local branch master/gallery-maint (2 commits); cherry-pick at P12.07b merge. P12.01 merge gates started.
+2026-11-25T06:00Z | GATE      | master         | P12.01 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (295s)
+2026-11-25T06:00Z | REVIEW    | master         | P12.01 | APPROVE — 6 filtered ops + custom study via transact; rebuild/empty round trip byte-exact, undo exact, preview no-touch, delete empties first; rollback test now after-write (r1); from-memory items → OPEN_QUESTIONS
+2026-11-25T06:00Z | MERGE     | master         | P12.01 | main@3d216bc unblocked: P12.02 (filtered deck UI), P04.x · post-merge GATES quick: PASS
