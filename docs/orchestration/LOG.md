@@ -286,3 +286,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-20T06:15Z | DISPATCH  | ui-authoring   | P12.07b | opus/low agent_id=a8272c9ea6df8e323
 2026-11-20T06:15Z | DISPATCH  | platform       | P09.01 | opus/low agent_id=a484c0c3f3eaa6c03
 2026-11-20T06:15Z | DISPATCH  | scheduler      | P12.01 | opus/low (grant decks/update.rs HOOK) agent_id=abc735bf867a336c9
+2026-11-25T00:00Z | RISK      | master         | P12.01 P09.01 P12.07b | Session restart: agents abc735bf867a336c9, a484c0c3f3eaa6c03, a8272c9ea6df8e323 lost; no commits on their branches (P09.01 has uncommitted WIP in worktree). Re-dispatching fresh.
+2026-11-25T00:00Z | NOTE      | master         | —      | BOARD.md regenerated from LOG.md on resume.
