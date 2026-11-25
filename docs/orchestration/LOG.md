@@ -320,3 +320,11 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T06:00Z | GATE      | master         | P12.01 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (295s)
 2026-11-25T06:00Z | REVIEW    | master         | P12.01 | APPROVE — 6 filtered ops + custom study via transact; rebuild/empty round trip byte-exact, undo exact, preview no-touch, delete empties first; rollback test now after-write (r1); from-memory items → OPEN_QUESTIONS
 2026-11-25T06:00Z | MERGE     | master         | P12.01 | main@3d216bc unblocked: P12.02 (filtered deck UI), P04.x · post-merge GATES quick: PASS
+2026-11-25T06:10Z | DISPATCH  | templates      | P02.09 | base=main@948bae4 (align AV markers with card frame) agent_id=a0e7456a1cb8871b3
+2026-11-25T06:10Z | DISPATCH  | queues-search  | P05.01 | base=main@948bae4 agent_id=a4e84f2ab83111518
+2026-11-25T06:10Z | DISPATCH  | scheduler      | P04.01 | base=main@948bae4 (pin fsrs = Anki's) agent_id=a2b2285d2b918ce18
+2026-11-25T06:10Z | DISPATCH  | ui-study       | P11.04 | base=main@948bae4 mock IPC agent_id=aa38508f3d936e241
+2026-11-25T06:40Z | REPORT    | ui-authoring   | P12.07b | r1 done 0e9867c; width fix all 5 panels + class test, icon button token/aria, FindDuplicates unhandled rejection fixed; quick PASS. Queued for merge gates after P13.01.
+2026-11-25T07:00Z | GATE      | master         | P13.01 | merge: PASS G0 G1 G4 G5 G8 · SKIP G2 G3 G6 G7 · FAIL — (212s)
+2026-11-25T07:00Z | REVIEW    | master         | P13.01 | APPROVE — all endpoint types + error kinds + conflict rule + zstd bomb limit, schema snapshot, endpoint↔doc test; SYNC_PROTOCOL §4.2 abort sentence accepted
+2026-11-25T07:00Z | MERGE     | master         | P13.01 | main@744d49f unblocked: P13.02+ (sync), P07.03 already ready · post-merge GATES quick: PASS
