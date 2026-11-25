@@ -404,7 +404,6 @@ pub(crate) fn reveal_cloze_text_only(text: &str, cloze_ord: u16, question: bool)
 
 /// Anki's `extract_cloze_for_typing`: the expected answer of `{{type:cloze:…}}`. Like the
 /// answer-side `cloze-only`, but identical answers collapse into one.
-#[allow(dead_code)] // Consumed by P02.09 (type-in comparison).
 pub(crate) fn extract_cloze_for_typing(text: &str, cloze_ord: u16) -> String {
     let nodes = parse_text_with_clozes(text);
     let mut out = Vec::new();

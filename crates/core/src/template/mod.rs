@@ -8,11 +8,15 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::CardId;
 use crate::notes::Note;
 use crate::notetype::NotetypeKind;
 
+mod av;
+mod card;
+#[cfg(test)]
+mod card_tests;
 mod filters;
 mod parser;
 #[cfg(test)]
@@ -20,6 +24,7 @@ mod parser_tests;
 mod render;
 #[cfg(test)]
 mod render_tests;
+mod typeanswer;
 
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError};
 pub(crate) use render::field_is_empty;
@@ -134,14 +139,31 @@ pub fn compare_typed_answer(
     provided: &str,
     options: TypeAnswerOptions,
 ) -> Vec<DiffToken> {
-    let _ = (expected, provided, options);
-    Vec::new() // STUB(P02.09)
+    typeanswer::compare(expected, provided, options)
 }
 
 impl Collection {
     /// Renders an existing card.
     pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard> {
-        crate::stub!("P02.09", card_id, options)
+        let card = self
+            .get_card(card_id)?
+            .ok_or_else(|| AppError::not_found(format!("card {} not found", card_id.0)))?;
+        let note = self
+            .get_note(card.note_id)?
+            .ok_or_else(|| AppError::not_found(format!("note {} not found", card.note_id.0)))?;
+        let notetype = self.require_notetype_for_render(note.notetype_id)?;
+        // `{{Deck}}` is the home deck, as in Anki (a filtered deck is temporary).
+        let deck_name = self
+            .get_deck(card.home_deck_id())?
+            .map(|d| d.name)
+            .unwrap_or_default();
+        let info = card::CardInfo {
+            template_idx: card.template_idx,
+            deck_name,
+            flags: card.flags,
+            card_id: card.id.0,
+        };
+        card::render(&notetype, &note, info, options)
     }
 
     /// Renders an unsaved note's card `template_idx` (Add screen, editor preview).
@@ -151,6 +173,25 @@ impl Collection {
         template_idx: u16,
         options: RenderOptions,
     ) -> Result<RenderedCard> {
-        crate::stub!("P02.09", note, template_idx, options)
+        let notetype = self.require_notetype_for_render(note.notetype_id)?;
+        let deck_name = self
+            .get_deck(self.current_deck_id()?)?
+            .map(|d| d.name)
+            .unwrap_or_default();
+        let info = card::CardInfo {
+            template_idx,
+            deck_name,
+            flags: 0,
+            card_id: 0,
+        };
+        card::render(&notetype, note, info, options)
+    }
+
+    fn require_notetype_for_render(
+        &self,
+        id: crate::ids::NotetypeId,
+    ) -> Result<crate::notetype::Notetype> {
+        self.get_notetype(id)?
+            .ok_or_else(|| AppError::not_found(format!("note type {} not found", id.0)))
     }
 }
