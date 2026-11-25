@@ -6,6 +6,7 @@ import { FRAME_SECTIONS } from "./sections-frame";
 import { INPUT_SECTIONS } from "./sections-inputs";
 import { OVERLAY_SECTIONS } from "./sections-overlays";
 import { STRUCTURE_SECTIONS } from "./sections-structure";
+import { MAINTENANCE_SECTIONS } from "../maintenance/gallery";
 
 /** Every gallery entry, in display order. Playwright screenshots each one in every theme. */
 export const GALLERY_SECTIONS: readonly GallerySection[] = [
@@ -16,6 +17,7 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...CHART_SECTIONS,
   ...FRAME_SECTIONS,
   ...MOTION_SECTIONS,
+  ...MAINTENANCE_SECTIONS,
 ];
 
 export function findSection(id: string | null): GallerySection | undefined {
