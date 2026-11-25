@@ -1,0 +1,204 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderThemed } from "../../design/testing";
+import { commands, type AppError } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import { buildTagTree } from "../../ipc/mock/scenarios/maintenance";
+import type { MaintenanceApi } from "./api";
+import { CheckDatabasePanel } from "./CheckDatabasePanel";
+import { CheckMediaPanel } from "./CheckMediaPanel";
+import { EmptyCardsPanel } from "./EmptyCardsPanel";
+import { FindDuplicatesPanel } from "./FindDuplicatesPanel";
+import { MaintenanceWindow } from "./MaintenanceWindow";
+import { TagManagerPanel } from "./TagManagerPanel";
+
+const ERR: AppError = { kind: "Db", message: "boom" };
+const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
+
+/** The mock backend with some commands replaced. */
+const withApi = (over: Partial<MaintenanceApi>): MaintenanceApi => ({ ...commands, ...over });
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("Check Database", () => {
+  it("runs on demand and lists fixed problems via i18n, never raw keys", async () => {
+    renderThemed(<CheckDatabasePanel />);
+    await userEvent.click(screen.getByRole("button", { name: "Check Database" }));
+    expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
+    expect(screen.getByText("Fixed 3 cards with an invalid due date.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("dbcheck.");
+  });
+
+  it("shows the clean state", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    renderThemed(<CheckDatabasePanel autoStart />);
+    expect(await screen.findByText("No problems found")).toBeInTheDocument();
+  });
+
+  it("warns when the integrity check failed", async () => {
+    const api = withApi({
+      maintenanceCheckDatabase: () =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: {
+            output: { problems: [], integrityOk: false },
+            op: "checkDatabase" as const,
+            changes: {} as never,
+          },
+        }),
+    });
+    renderThemed(<CheckDatabasePanel api={api} autoStart />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("damaged");
+  });
+
+  it("shows an error with retry", async () => {
+    let calls = 0;
+    const api = withApi({
+      maintenanceCheckDatabase: () => {
+        calls++;
+        return fail();
+      },
+    });
+    renderThemed(<CheckDatabasePanel api={api} autoStart />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+  });
+});
+
+describe("Empty Cards", () => {
+  it("lists empty cards and deletes after confirmation", async () => {
+    const removed: number[][] = [];
+    const api = withApi({
+      maintenanceRemoveEmptyCards: async (ids) => {
+        removed.push(ids);
+        return commands.maintenanceRemoveEmptyCards(ids);
+      },
+    });
+    renderThemed(<EmptyCardsPanel api={api} />);
+    const del = await screen.findByRole("button", { name: /^Delete \d+ Cards?$/ });
+    await userEvent.click(del);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(removed).toHaveLength(1);
+    });
+    expect(removed[0]?.length).toBeGreaterThan(0);
+  });
+
+  it("shows the empty state", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    renderThemed(<EmptyCardsPanel />);
+    expect(await screen.findByText("No empty cards")).toBeInTheDocument();
+  });
+
+  it("shows errors", async () => {
+    renderThemed(<EmptyCardsPanel api={withApi({ maintenanceEmptyCardsReport: fail })} />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+});
+
+describe("Check Media", () => {
+  it("reports unused files and offers to trash them", async () => {
+    renderThemed(<CheckMediaPanel />);
+    expect(await screen.findByText("1 unused file")).toBeInTheDocument();
+    expect(screen.getByText("old-diagram.png")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Unused to Trash" })).toBeInTheDocument();
+  });
+
+  it("caps very long lists (worst case)", async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => `f${i}.jpg`);
+    const api = withApi({
+      mediaCheck: () =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: { missing: many, unused: [], renamed: [], missingMediaNotes: [1], trashCount: 0 },
+        }),
+    });
+    renderThemed(<CheckMediaPanel api={api} />);
+    expect(await screen.findByText("and 800 more")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tag Notes With Missing Media" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Find Duplicates", () => {
+  it("finds groups for the chosen note type and field", async () => {
+    renderThemed(<FindDuplicatesPanel />);
+    const find = await screen.findByRole("button", { name: "Find" });
+    await waitFor(() => {
+      expect(find).toBeEnabled();
+    });
+    await userEvent.click(find);
+    expect(await screen.findByText("la casa")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tag Duplicates" })).toBeInTheDocument();
+  });
+});
+
+describe("Tag Manager", () => {
+  it("builds the hierarchy in the mock", () => {
+    expect(buildTagTree(["lang::es", "lang::ja", "bio"]).map((n) => n.fullName)).toEqual([
+      "bio",
+      "lang",
+    ]);
+  });
+
+  it("shows the tree and deletes a tag after confirmation", async () => {
+    renderThemed(<TagManagerPanel />);
+    const tree = await screen.findByRole("tree", { name: "Tags" });
+    expect(within(tree).getByText("es")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(screen.queryByText("biology")).not.toBeInTheDocument();
+    });
+  });
+
+  it("reparents via the menu (keyboard alternative to drag)", async () => {
+    renderThemed(<TagManagerPanel />);
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Move to lang" }));
+    await waitFor(async () => {
+      const r = await commands.tagsTree();
+      expect(
+        r.status === "ok" && r.data.find((n) => n.fullName === "lang")?.children.map((c) => c.name),
+      ).toContain("biology");
+    });
+  });
+
+  it("validates rename input", async () => {
+    renderThemed(<TagManagerPanel />);
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for biology" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const input = await screen.findByRole("textbox", { name: "New name" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "two words");
+    expect(screen.getByText(/can’t be empty or contain spaces/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+  });
+
+  it("shows the empty state", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    renderThemed(<TagManagerPanel />);
+    expect(await screen.findByText("No tags yet")).toBeInTheDocument();
+  });
+});
+
+describe("Maintenance window", () => {
+  it("opens on the requested tool", async () => {
+    renderThemed(<MaintenanceWindow initialTool="tags" />);
+    expect(await screen.findByRole("tree", { name: "Tags" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Tags" })).toHaveAttribute("aria-selected", "true");
+  });
+});
