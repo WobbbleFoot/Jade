@@ -309,3 +309,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T03:10Z | REVIEW    | master         | P08.01 | CHANGES_REQUESTED r1 — fix G0; deviations 1-4 accepted (hand prost; settings msgs→P08.02; test_writer→P08.04; normalise_filename→P08.03)
 2026-11-25T03:40Z | REPORT    | interop-parity | P08.01 | r1 fix c73ae5a; quick PASS G0 G1 G8. Agent admits r0 clippy claim was false (tail hid errors) — NOTE for metrics: misreported gate. Merge gates re-running.
 2026-11-25T04:10Z | GATE      | master         | main   | G4 FAIL on new advisories RUSTSEC-2026-0592 (url 2.5.8) + RUSTSEC-2026-0594 (cookie 0.18.2), pre-existing on main. Fix: cargo update url 2.5.9, cookie 0.18.3 (patch bumps, no new crates). GATES quick: PASS G0 G1 G8 · deny advisories ok
+2026-11-25T04:20Z | GATE      | master         | P08.01 | merge: PASS G0 G1 G3 G5 G8 · SKIP G2 G6 G7 · G4 PASS after main dep bump (advisories ok)
+2026-11-25T04:20Z | REVIEW    | master         | P08.01 | APPROVE — version detection per §20.1, zip-slip rejects abs/../NUL/colon, entry/total caps enforced while decoding (zstd bomb), media sha1/size checked, 35 tests; deviations accepted (OPEN_QUESTIONS)
+2026-11-25T04:20Z | MERGE     | master         | P08.01 | main@b7776f5 unblocked: P08.02 (with P01.05-07 ✔) · post-merge GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)
