@@ -102,9 +102,15 @@ impl std::error::Error for CodecError {
 pub fn encode_json<T: Serialize + ?Sized>(value: &T) -> Result<EncodedBody, CodecError> {
     let json = serde_json::to_vec(value).map_err(CodecError::Json)?;
     if json.len() > COMPRESSION_THRESHOLD {
-        Ok(EncodedBody { bytes: compress(&json)?, zstd: true })
+        Ok(EncodedBody {
+            bytes: compress(&json)?,
+            zstd: true,
+        })
     } else {
-        Ok(EncodedBody { bytes: json, zstd: false })
+        Ok(EncodedBody {
+            bytes: json,
+            zstd: false,
+        })
     }
 }
 
@@ -143,7 +149,10 @@ pub fn decompress_bounded(bytes: &[u8], max_len: usize) -> Result<Vec<u8>, Codec
     let decoder = zstd::stream::read::Decoder::new(bytes).map_err(CodecError::Zstd)?;
     let cap = u64::try_from(max_len).unwrap_or(u64::MAX).saturating_add(1);
     let mut out = Vec::new();
-    decoder.take(cap).read_to_end(&mut out).map_err(CodecError::Zstd)?;
+    decoder
+        .take(cap)
+        .read_to_end(&mut out)
+        .map_err(CodecError::Zstd)?;
     if out.len() > max_len {
         return Err(CodecError::TooLarge { limit: max_len });
     }
@@ -176,7 +185,12 @@ mod tests {
             tags: vec!["t".into()],
             fields: vec!["some field text that repeats".into(); 4],
         };
-        Chunk { seq: 0, done: true, notes: vec![note; 100], ..Chunk::default() }
+        Chunk {
+            seq: 0,
+            done: true,
+            notes: vec![note; 100],
+            ..Chunk::default()
+        }
     }
 
     #[test]
@@ -204,7 +218,10 @@ mod tests {
     fn threshold_is_strictly_greater_than_1024() {
         // A JSON string of n chars serializes to n + 2 bytes (the quotes).
         let at_limit = "x".repeat(COMPRESSION_THRESHOLD - 2);
-        assert_eq!(serde_json::to_vec(&at_limit).unwrap().len(), COMPRESSION_THRESHOLD);
+        assert_eq!(
+            serde_json::to_vec(&at_limit).unwrap().len(),
+            COMPRESSION_THRESHOLD
+        );
         assert!(!encode_json(&at_limit).unwrap().zstd);
         let over = "x".repeat(COMPRESSION_THRESHOLD - 1);
         assert!(encode_json(&over).unwrap().zstd);

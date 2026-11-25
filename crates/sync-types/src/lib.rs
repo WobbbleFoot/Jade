@@ -54,8 +54,17 @@ pub fn is_supported_version(header: Option<&str>) -> bool {
 }
 
 /// A JSON object with no fields (`{}`), used for requests and responses without content.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[derive(schemars::JsonSchema)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 pub struct Empty {}
 
 #[cfg(test)]

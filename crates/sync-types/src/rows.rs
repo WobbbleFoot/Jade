@@ -219,8 +219,7 @@ mod tests {
             taken_millis: 4_000,
             kind: 0,
         };
-        let back: RevlogRow =
-            serde_json::from_str(&serde_json::to_string(&row).unwrap()).unwrap();
+        let back: RevlogRow = serde_json::from_str(&serde_json::to_string(&row).unwrap()).unwrap();
         assert_eq!(back, row);
     }
 
@@ -236,7 +235,12 @@ mod tests {
             fields: vec!["front".into(), "back\u{1f}x".into()],
         };
         let value = serde_json::to_value(&note).unwrap();
-        let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        let keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         assert!(!keys.contains(&"sort_field") && !keys.contains(&"checksum"));
         assert_eq!(serde_json::from_value::<NoteRow>(value).unwrap(), note);
     }

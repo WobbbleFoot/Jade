@@ -25,7 +25,10 @@ fn protocol_schema_matches_committed_snapshot() {
         return;
     }
     let committed_text = std::fs::read_to_string(&path).unwrap_or_else(|err| {
-        panic!("missing snapshot {}: {err}; run with UPDATE_SYNC_SCHEMA=1", path.display())
+        panic!(
+            "missing snapshot {}: {err}; run with UPDATE_SYNC_SCHEMA=1",
+            path.display()
+        )
     });
     let committed: serde_json::Value = serde_json::from_str(&committed_text).unwrap();
     // Compare parsed values, so key order (serde_json's preserve_order feature) can't matter.
@@ -53,6 +56,12 @@ fn every_endpoint_is_documented_in_sync_protocol() {
     let doc = std::fs::read_to_string(doc_path).unwrap();
     for endpoint in endpoints() {
         let needle = format!("{} {}", endpoint.method.as_str(), endpoint.path);
-        assert!(doc.contains(&needle), "SYNC_PROTOCOL.md doesn't mention `{needle}`");
+        // The spec groups optional families with a wildcard, e.g. `POST /v1/auth/password-reset/*`.
+        let wildcard = endpoint
+            .path
+            .rsplit_once('/')
+            .map(|(parent, _)| format!("{} {parent}/*", endpoint.method.as_str()));
+        let covered = doc.contains(&needle) || wildcard.is_some_and(|w| doc.contains(&w));
+        assert!(covered, "SYNC_PROTOCOL.md doesn't mention `{needle}`");
     }
 }

@@ -1,0 +1,1884 @@
+{
+  "$defs": {
+    "AbortRequest": {
+      "description": "`POST /v1/sync/abort`: the client gives up; the server discards the session and releases the\nlock. Unknown sessions are ignored (abort is idempotent).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "AccountInfo": {
+      "description": "`GET /v1/account`.",
+      "properties": {
+        "created_at": {
+          "description": "Account creation time, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "email": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/AccountUsage"
+        }
+      },
+      "required": [
+        "email",
+        "created_at",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "AccountUsage": {
+      "description": "Storage used by an account.",
+      "properties": {
+        "collection_bytes": {
+          "description": "Size of the server's collection file.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "media_bytes": {
+          "description": "Total size of the account's live media (each blob counted once per account).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "media_files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quota_bytes": {
+          "description": "Total quota (collection + media); `None` = unlimited.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "collection_bytes",
+        "media_bytes",
+        "media_files"
+      ],
+      "type": "object"
+    },
+    "ApiError": {
+      "description": "The `error` object of an error response.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ErrorKind"
+        },
+        "message": {
+          "description": "Human-readable detail for logs. Never contains card content.",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FullSyncReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set only when `kind` is `full_sync_required`."
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "CardRow": {
+      "description": "A row of the `cards` table.",
+      "properties": {
+        "ctype": {
+          "description": "Card type (`type`): 0 new, 1 learn, 2 review, 3 relearn.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "data": {
+          "description": "The `data` column, verbatim (a JSON object as text, or empty).",
+          "type": "string"
+        },
+        "deck_id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "due": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "ease_factor": {
+          "description": "`factor`, permille.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flags": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "interval": {
+          "description": "`ivl`, in days.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lapses": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mod`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "note_id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "original_deck_id": {
+          "description": "`odid` (0 when not in a filtered deck).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "original_due": {
+          "description": "`odue`.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "queue": {
+          "description": "Queue: -3 manually buried, -2 sibling buried, -1 suspended, 0 new, 1 learn, 2 review,\n3 day learn, 4 preview.",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "remaining_steps": {
+          "description": "`left` (remaining steps, encoded as in Anki).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "template_idx": {
+          "description": "Template index (`ord`); for cloze notetypes, the cloze number minus one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "note_id",
+        "deck_id",
+        "template_idx",
+        "mtime",
+        "usn",
+        "ctype",
+        "queue",
+        "due",
+        "interval",
+        "ease_factor",
+        "reps",
+        "lapses",
+        "remaining_steps",
+        "original_due",
+        "original_deck_id",
+        "flags",
+        "data"
+      ],
+      "type": "object"
+    },
+    "Chunk": {
+      "description": "One chunk of large objects (§4.2 step 4), in either direction. `seq` starts at 0 and goes up\nby one; the last chunk has `done = true` (it may be empty). Each list holds at most\n[`MAX_CHUNK_ROWS`] rows.",
+      "properties": {
+        "cards": {
+          "items": {
+            "$ref": "#/$defs/CardRow"
+          },
+          "type": "array"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/NoteRow"
+          },
+          "type": "array"
+        },
+        "revlog": {
+          "items": {
+            "$ref": "#/$defs/RevlogRow"
+          },
+          "type": "array"
+        },
+        "seq": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "done",
+        "revlog",
+        "cards",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "ChunkQuery": {
+      "description": "Query of `GET /v1/sync/chunk?session_id=…&seq=…`. Asking again for the same `seq` returns the\nsame chunk (retries are safe).",
+      "properties": {
+        "seq": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "seq"
+      ],
+      "type": "object"
+    },
+    "ChunkUpload": {
+      "description": "`POST /v1/sync/chunk`: one client chunk. Re-sending an already applied `seq` is a no-op;\nskipping a `seq` is a `conflict` error.",
+      "properties": {
+        "chunk": {
+          "$ref": "#/$defs/Chunk"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "chunk"
+      ],
+      "type": "object"
+    },
+    "ConfigRow": {
+      "description": "A row of the `config` table.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mtime_secs`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "The `val` JSON blob."
+        }
+      },
+      "required": [
+        "key",
+        "mtime",
+        "usn",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DeckConfigRow": {
+      "description": "A row of the `deck_config` table.",
+      "properties": {
+        "config": {
+          "description": "The `config` JSON blob."
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mtime_secs`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mtime",
+        "usn",
+        "config"
+      ],
+      "type": "object"
+    },
+    "DeckRow": {
+      "description": "A row of the `decks` table.",
+      "properties": {
+        "common": {
+          "description": "The `common` JSON blob."
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "kind": {
+          "description": "The `kind` JSON blob (normal or filtered deck)."
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mtime_secs`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Native name: components separated by `\\x1f`.",
+          "type": "string"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mtime",
+        "usn",
+        "common",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "DeleteAccountRequest": {
+      "description": "`DELETE /v1/account`: deletes the collection, media and account. Requires the password again\nso a stolen access token alone can't destroy the account.",
+      "properties": {
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object"
+    },
+    "Empty": {
+      "description": "A JSON object with no fields (`{}`), used for requests and responses without content.",
+      "type": "object"
+    },
+    "ErrorKind": {
+      "description": "The six error kinds of SYNC_PROTOCOL §2.",
+      "oneOf": [
+        {
+          "const": "auth",
+          "description": "Bad credentials, missing/expired/revoked token, registration disabled, rate limited.",
+          "type": "string"
+        },
+        {
+          "const": "conflict",
+          "description": "Another sync holds the user's lock, unknown/expired session, out-of-order `seq`.",
+          "type": "string"
+        },
+        {
+          "const": "full_sync_required",
+          "description": "The collections can't be merged; carries a [`FullSyncReason`] in `reason`.",
+          "type": "string"
+        },
+        {
+          "const": "quota",
+          "description": "Over quota or over a size limit.",
+          "type": "string"
+        },
+        {
+          "const": "invalid",
+          "description": "Malformed request, failed validation, unsupported protocol version.",
+          "type": "string"
+        },
+        {
+          "const": "server",
+          "description": "Anything else (the server's fault).",
+          "type": "string"
+        }
+      ]
+    },
+    "ErrorResponse": {
+      "description": "The full error response body: `{ \"error\": { ... } }`.",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ApiError"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "FinishRequest": {
+      "description": "`POST /v1/sync/finish` (§4.2 step 6).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "FinishResponse": {
+      "description": "Answer to [`FinishRequest`]: the client stamps its pending rows with `new_usn`, sets\n`last_sync_usn = new_usn` and `mod`, then commits.",
+      "properties": {
+        "mod": {
+          "description": "Collection modified time after the sync, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "new_usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "new_usn",
+        "mod"
+      ],
+      "type": "object"
+    },
+    "FullSyncReason": {
+      "description": "Why a full sync is needed (SYNC_PROTOCOL §4.1).",
+      "oneOf": [
+        {
+          "const": "schema_changed",
+          "description": "`scm` differs: one side changed a notetype's structure or similar.",
+          "type": "string"
+        },
+        {
+          "const": "first_sync",
+          "description": "The client has never synced with this server (`last_sync_usn == 0`) and the sides can't be\nmerged.",
+          "type": "string"
+        },
+        {
+          "const": "sanity_failed",
+          "description": "The last incremental sync ended with different counts on each side.",
+          "type": "string"
+        },
+        {
+          "const": "server_reset",
+          "description": "The server collection was replaced or reset since the client's last sync.",
+          "type": "string"
+        }
+      ]
+    },
+    "FullUploadResponse": {
+      "description": "Answer to `POST /v1/sync/upload` (§4.3): the server's state after replacing its collection.\nThe client sets `last_sync_usn = server_usn` and marks all its rows as synced.",
+      "properties": {
+        "mod": {
+          "description": "Collection modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "scm": {
+          "description": "Schema modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "server_usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "server_usn",
+        "scm",
+        "mod"
+      ],
+      "type": "object"
+    },
+    "Graves": {
+      "description": "Deletions (the `graves` table): ids of removed cards, notes and decks. Notetype and deck\nconfig removals are schema changes and force a full sync, so they never appear here.",
+      "properties": {
+        "cards": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "decks": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cards",
+        "notes",
+        "decks"
+      ],
+      "type": "object"
+    },
+    "GravesRequest": {
+      "description": "`POST /v1/sync/graves` (§4.2 step 2): the client's pending graves. May be sent several times\nin one session (e.g. split into [`MAX_CHUNK_ROWS`]-sized pieces); applying graves is\nidempotent.",
+      "properties": {
+        "graves": {
+          "$ref": "#/$defs/Graves"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "graves"
+      ],
+      "type": "object"
+    },
+    "LoginRequest": {
+      "description": "`POST /v1/auth/login`.",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "password"
+      ],
+      "type": "object"
+    },
+    "LogoutRequest": {
+      "description": "`POST /v1/auth/logout`: revokes the refresh token (and the access tokens issued with it).",
+      "properties": {
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "refresh_token"
+      ],
+      "type": "object"
+    },
+    "MediaBeginResponse": {
+      "description": "Answer to `POST /v1/media/begin`.",
+      "properties": {
+        "media_usn": {
+          "description": "The server's current media usn.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "media_usn"
+      ],
+      "type": "object"
+    },
+    "MediaChange": {
+      "description": "One entry of the server's per-user media table.",
+      "properties": {
+        "fname": {
+          "type": "string"
+        },
+        "sha1": {
+          "description": "Lowercase hex SHA-1 of the content; `None` = deleted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fname",
+        "usn"
+      ],
+      "type": "object"
+    },
+    "MediaChangesQuery": {
+      "description": "Query of `GET /v1/media/changes?since=…`.",
+      "properties": {
+        "since": {
+          "description": "The client's `last_media_usn`; the server lists entries with `usn > since`.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
+    "MediaChangesResponse": {
+      "description": "Answer to `GET /v1/media/changes`, ordered by `usn` ascending.",
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/MediaChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "type": "object"
+    },
+    "MediaDownloadRequest": {
+      "description": "`POST /v1/media/download`: at most [`MAX_MEDIA_FILES_PER_ZIP`] names. Answered with a media\nzip; names the server no longer has come back as deletions.",
+      "properties": {
+        "fnames": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "fnames"
+      ],
+      "type": "object"
+    },
+    "MediaSanityRequest": {
+      "description": "`POST /v1/media/sanity`: number of live (non-deleted) media files on the client.",
+      "properties": {
+        "file_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_count"
+      ],
+      "type": "object"
+    },
+    "MediaSanityResponse": {
+      "description": "Answer to [`MediaSanityRequest`]. On `mismatch` the client resets its `last_media_usn` to 0 so\nthe next media sync compares everything again.",
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "const": "ok",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "server_file_count": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "mismatch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "server_file_count"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MediaUploadResponse": {
+      "description": "Answer to `POST /v1/media/upload`.",
+      "properties": {
+        "media_usn": {
+          "description": "The server's media usn after the upload.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "processed": {
+          "description": "Manifest entries applied.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "processed",
+        "media_usn"
+      ],
+      "type": "object"
+    },
+    "MetaRequest": {
+      "description": "`POST /v1/sync/meta` (SYNC_PROTOCOL §4.1).",
+      "properties": {
+        "client_version": {
+          "description": "Free-form client identifier for logs, e.g. `\"athena/0.1.0 (macos)\"`.",
+          "type": "string"
+        },
+        "empty": {
+          "description": "The client collection has no cards.",
+          "type": "boolean"
+        },
+        "last_sync_usn": {
+          "description": "The server usn at the end of the client's last successful sync; 0 = never synced.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "mod": {
+          "description": "Collection modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "pending_changes": {
+          "description": "The client has rows or graves with `usn = -1`.",
+          "type": "boolean"
+        },
+        "scm": {
+          "description": "Schema modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "client_version",
+        "scm",
+        "mod",
+        "last_sync_usn",
+        "empty",
+        "pending_changes"
+      ],
+      "type": "object"
+    },
+    "MetaResponse": {
+      "description": "Answer to [`MetaRequest`].",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/SyncDecision"
+        },
+        "empty": {
+          "description": "The server collection has no cards.",
+          "type": "boolean"
+        },
+        "mod": {
+          "description": "Collection modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "scm": {
+          "description": "Schema modified time, Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "server_time": {
+          "description": "Server wall clock, Unix seconds; the client aborts if it differs from its own clock by more\nthan [`MAX_CLOCK_SKEW_SECS`].",
+          "format": "int64",
+          "type": "integer"
+        },
+        "server_usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "server_usn",
+        "scm",
+        "mod",
+        "empty",
+        "server_time",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "NoteRow": {
+      "description": "A row of the `notes` table, minus the derived `sfld`/`csum` columns.",
+      "properties": {
+        "fields": {
+          "description": "Field contents in notetype order (`flds` split on `\\x1f`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "guid": {
+          "type": "string"
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mod`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "notetype_id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "tags": {
+          "description": "Tags, without the padding spaces used in storage.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "guid",
+        "notetype_id",
+        "mtime",
+        "usn",
+        "tags",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "NotetypeFieldRow": {
+      "description": "A row of the `fields` table (its notetype id is implied).",
+      "properties": {
+        "config": {
+          "description": "The `config` JSON blob."
+        },
+        "name": {
+          "type": "string"
+        },
+        "ord": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ord",
+        "name",
+        "config"
+      ],
+      "type": "object"
+    },
+    "NotetypeRow": {
+      "description": "A notetype with its fields and templates (`notetypes`, `fields`, `templates` tables).\n\nField and template lists are sent whole. Adding, removing or reordering them is a schema\nchange, which forces a full sync, so an incremental sync only ever renames or reconfigures.",
+      "properties": {
+        "config": {
+          "description": "The `config` JSON blob."
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/NotetypeFieldRow"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mtime_secs`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "templates": {
+          "items": {
+            "$ref": "#/$defs/NotetypeTemplateRow"
+          },
+          "type": "array"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mtime",
+        "usn",
+        "config",
+        "fields",
+        "templates"
+      ],
+      "type": "object"
+    },
+    "NotetypeTemplateRow": {
+      "description": "A row of the `templates` table (its notetype id is implied).",
+      "properties": {
+        "config": {
+          "description": "The `config` JSON blob."
+        },
+        "mtime": {
+          "description": "Last modified, Unix seconds (`mtime_secs`).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ord": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ord",
+        "name",
+        "mtime",
+        "usn",
+        "config"
+      ],
+      "type": "object"
+    },
+    "PasswordResetConfirm": {
+      "description": "`POST /v1/auth/password-reset/confirm`: the emailed one-time token plus the new password.\nRevokes every existing token of the account.",
+      "properties": {
+        "new_password": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "new_password"
+      ],
+      "type": "object"
+    },
+    "PasswordResetRequest": {
+      "description": "`POST /v1/auth/password-reset/request` (only when SMTP is configured). Always answered with\n`{}`, whether or not the address has an account, so it can't be used to probe for accounts.",
+      "properties": {
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email"
+      ],
+      "type": "object"
+    },
+    "QueueCounts": {
+      "description": "Card counts by queue, part of [`SanityCounts`].",
+      "properties": {
+        "day_learning": {
+          "description": "Queue 3.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "learning": {
+          "description": "Queue 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "manually_buried": {
+          "description": "Queue -3.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "new": {
+          "description": "Queue 0.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preview": {
+          "description": "Queue 4.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review": {
+          "description": "Queue 2.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sibling_buried": {
+          "description": "Queue -2.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "suspended": {
+          "description": "Queue -1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "new",
+        "learning",
+        "review",
+        "day_learning",
+        "preview",
+        "suspended",
+        "sibling_buried",
+        "manually_buried"
+      ],
+      "type": "object"
+    },
+    "RefreshRequest": {
+      "description": "`POST /v1/auth/refresh`: exchanges a refresh token for a new pair; the old refresh token is\nrevoked (rotation).",
+      "properties": {
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "refresh_token"
+      ],
+      "type": "object"
+    },
+    "RegisterRequest": {
+      "description": "`POST /v1/auth/register`. Answered with a [`TokenResponse`] (the new account is signed in).",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "password"
+      ],
+      "type": "object"
+    },
+    "RevlogRow": {
+      "description": "A row of the `revlog` table. Append-only: the receiver inserts it or ignores it if the id\nexists (SYNC_PROTOCOL §4.2 step 4).",
+      "properties": {
+        "button_chosen": {
+          "description": "`ease`: answer button 1–4, or 0 for manual entries.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "card_id": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "ease_factor": {
+          "description": "`factor`: ease permille (SM-2) or difficulty (FSRS).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "Review time in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "interval": {
+          "description": "`ivl`: days, or negative seconds.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "kind": {
+          "description": "`type`: 0 learn, 1 review, 2 relearn, 3 filtered, 4 manual, 5 rescheduled.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_interval": {
+          "description": "`lastIvl`: days, or negative seconds.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "taken_millis": {
+          "description": "`time`: answer time in milliseconds.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "card_id",
+        "usn",
+        "button_chosen",
+        "interval",
+        "last_interval",
+        "ease_factor",
+        "taken_millis",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SanityCounts": {
+      "description": "Totals compared after both directions are applied (§4.2 step 5). All counts are whole-table\ntotals, independent of the current day.",
+      "properties": {
+        "cards": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deck_configs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "graves": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notetypes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queues": {
+          "$ref": "#/$defs/QueueCounts"
+        },
+        "revlog": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tags": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cards",
+        "notes",
+        "revlog",
+        "graves",
+        "decks",
+        "deck_configs",
+        "notetypes",
+        "tags",
+        "queues"
+      ],
+      "type": "object"
+    },
+    "SanityRequest": {
+      "description": "`POST /v1/sync/sanity`.",
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/SanityCounts"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "counts"
+      ],
+      "type": "object"
+    },
+    "SanityResponse": {
+      "description": "Answer to [`SanityRequest`]. On `mismatch` the server has already discarded the session and\nmarked the account `full_sync_required(sanity_failed)`; the client rolls back.",
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "const": "ok",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The server's counts, for the client's diagnostics log.",
+          "properties": {
+            "server": {
+              "$ref": "#/$defs/SanityCounts"
+            },
+            "status": {
+              "const": "mismatch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "server"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SmallChanges": {
+      "description": "Small objects changed on one side (§4.2 step 3). Conflict rule: [`crate::conflict`].",
+      "properties": {
+        "config": {
+          "items": {
+            "$ref": "#/$defs/ConfigRow"
+          },
+          "type": "array"
+        },
+        "deck_configs": {
+          "items": {
+            "$ref": "#/$defs/DeckConfigRow"
+          },
+          "type": "array"
+        },
+        "decks": {
+          "items": {
+            "$ref": "#/$defs/DeckRow"
+          },
+          "type": "array"
+        },
+        "notetypes": {
+          "items": {
+            "$ref": "#/$defs/NotetypeRow"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "description": "Tag names (tags are registered, never deleted, by sync).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "decks",
+        "deck_configs",
+        "notetypes",
+        "tags",
+        "config"
+      ],
+      "type": "object"
+    },
+    "SmallRequest": {
+      "description": "`POST /v1/sync/small`: the client's small objects with `usn = -1`.",
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/SmallChanges"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "SmallResponse": {
+      "description": "Answer to [`SmallRequest`]: the server's small objects with `usn > last_sync_usn`, as they\nwere *before* the client's changes were applied (the client resolves conflicts with the same\nrule, so both sides converge).",
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/SmallChanges"
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "type": "object"
+    },
+    "StartRequest": {
+      "description": "`POST /v1/sync/start` (§4.2 step 1). Takes the user's sync lock and opens a session.",
+      "properties": {
+        "last_sync_usn": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "last_sync_usn"
+      ],
+      "type": "object"
+    },
+    "StartResponse": {
+      "description": "Answer to [`StartRequest`].",
+      "properties": {
+        "server_graves": {
+          "$ref": "#/$defs/Graves",
+          "description": "Server graves with `usn > last_sync_usn`; the client applies them first."
+        },
+        "session_id": {
+          "description": "Opaque session id; every later step of this sync sends it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "server_graves"
+      ],
+      "type": "object"
+    },
+    "SyncDecision": {
+      "description": "What the client must do next. Wire form: `{\"kind\": \"incremental\"}`,\n`{\"kind\": \"full_sync_required\", \"reason\": \"schema_changed\"}`.",
+      "oneOf": [
+        {
+          "description": "Neither side has changes; nothing to do.",
+          "properties": {
+            "kind": {
+              "const": "no_changes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run the incremental sync of §4.2.",
+          "properties": {
+            "kind": {
+              "const": "incremental",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One side must replace the other (§4.3). If exactly one side is `empty`, the other wins\nautomatically; if both have content the user must choose.",
+          "properties": {
+            "kind": {
+              "const": "full_sync_required",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/FullSyncReason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TokenResponse": {
+      "description": "Tokens returned by register, login and refresh. Tokens are opaque 256-bit random strings;\nthe server stores only their SHA-256 hashes.",
+      "properties": {
+        "access_expires_in": {
+          "description": "Seconds until the access token expires (normally [`ACCESS_TOKEN_TTL_SECS`]).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "access_token": {
+          "type": "string"
+        },
+        "refresh_expires_in": {
+          "description": "Seconds until the refresh token expires (normally [`REFRESH_TOKEN_TTL_SECS`]).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_token",
+        "refresh_token",
+        "access_expires_in",
+        "refresh_expires_in"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "endpoints": [
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/register",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/RegisterRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/TokenResponse"
+        }
+      }
+    },
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/login",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/LoginRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/TokenResponse"
+        }
+      }
+    },
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/refresh",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/RefreshRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/TokenResponse"
+        }
+      }
+    },
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/logout",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/LogoutRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/password-reset/request",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/PasswordResetRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": false,
+      "method": "POST",
+      "path": "/v1/auth/password-reset/confirm",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/PasswordResetConfirm"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "path": "/v1/account",
+      "request": {
+        "kind": "none"
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/AccountInfo"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "DELETE",
+      "path": "/v1/account",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/DeleteAccountRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "path": "/v1/account/export",
+      "request": {
+        "kind": "none"
+      },
+      "response": {
+        "content_type": "application/zip",
+        "kind": "binary"
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/meta",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MetaRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MetaResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/start",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/StartRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/StartResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/graves",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/GravesRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/small",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/SmallRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/SmallResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "path": "/v1/sync/chunk",
+      "request": {
+        "kind": "query",
+        "schema": {
+          "$ref": "#/$defs/ChunkQuery"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Chunk"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/chunk",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/ChunkUpload"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/sanity",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/SanityRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/SanityResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/finish",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/FinishRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/FinishResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/abort",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/AbortRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/Empty"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/sync/upload",
+      "request": {
+        "content_type": "application/zstd",
+        "kind": "binary"
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/FullUploadResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "path": "/v1/sync/download",
+      "request": {
+        "kind": "none"
+      },
+      "response": {
+        "content_type": "application/zstd",
+        "kind": "binary"
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/media/begin",
+      "request": {
+        "kind": "none"
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaBeginResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "path": "/v1/media/changes",
+      "request": {
+        "kind": "query",
+        "schema": {
+          "$ref": "#/$defs/MediaChangesQuery"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaChangesResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/media/download",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaDownloadRequest"
+        }
+      },
+      "response": {
+        "content_type": "application/zip",
+        "kind": "binary"
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/media/upload",
+      "request": {
+        "content_type": "application/zip",
+        "kind": "binary"
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaUploadResponse"
+        }
+      }
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "path": "/v1/media/sanity",
+      "request": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaSanityRequest"
+        }
+      },
+      "response": {
+        "kind": "json",
+        "schema": {
+          "$ref": "#/$defs/MediaSanityResponse"
+        }
+      }
+    }
+  ],
+  "error": {
+    "$ref": "#/$defs/ErrorResponse"
+  },
+  "protocol_version": 1,
+  "title": "Athena Sync protocol"
+}

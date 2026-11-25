@@ -105,7 +105,10 @@ pub enum MediaSanityResponse {
 
 /// Whether `sha1` is 40 lowercase hex digits.
 pub fn is_valid_sha1_hex(sha1: &str) -> bool {
-    sha1.len() == 40 && sha1.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    sha1.len() == 40
+        && sha1
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Whether a media filename is safe to create on every desktop platform: non-empty, at most
@@ -118,9 +121,9 @@ pub fn is_safe_media_filename(name: &str) -> bool {
     if name.ends_with('.') || name.ends_with(' ') {
         return false;
     }
-    !name
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    !name.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    })
 }
 
 #[cfg(test)]
@@ -130,17 +133,31 @@ mod tests {
 
     #[test]
     fn sha1_format() {
-        assert!(is_valid_sha1_hex("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
-        assert!(!is_valid_sha1_hex("DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"));
-        assert!(!is_valid_sha1_hex("da39a3ee5e6b4b0d3255bfef95601890afd8070"));
-        assert!(!is_valid_sha1_hex("da39a3ee5e6b4b0d3255bfef95601890afd8070g"));
+        assert!(is_valid_sha1_hex(
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        ));
+        assert!(!is_valid_sha1_hex(
+            "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"
+        ));
+        assert!(!is_valid_sha1_hex(
+            "da39a3ee5e6b4b0d3255bfef95601890afd8070"
+        ));
+        assert!(!is_valid_sha1_hex(
+            "da39a3ee5e6b4b0d3255bfef95601890afd8070g"
+        ));
         assert!(!is_valid_sha1_hex(""));
     }
 
     #[test]
     fn safe_filenames() {
         // SYNC_PROTOCOL §7: zip-slip and per-user path isolation.
-        for ok in ["a.jpg", "über straße.mp3", "x..y.png", ".hidden", "日本語.png"] {
+        for ok in [
+            "a.jpg",
+            "über straße.mp3",
+            "x..y.png",
+            ".hidden",
+            "日本語.png",
+        ] {
             assert!(is_safe_media_filename(ok), "{ok}");
         }
         for bad in [
@@ -161,8 +178,12 @@ mod tests {
         ] {
             assert!(!is_safe_media_filename(bad), "{bad:?}");
         }
-        assert!(is_safe_media_filename(&"a".repeat(MAX_MEDIA_FILENAME_BYTES)));
-        assert!(!is_safe_media_filename(&"a".repeat(MAX_MEDIA_FILENAME_BYTES + 1)));
+        assert!(is_safe_media_filename(
+            &"a".repeat(MAX_MEDIA_FILENAME_BYTES)
+        ));
+        assert!(!is_safe_media_filename(
+            &"a".repeat(MAX_MEDIA_FILENAME_BYTES + 1)
+        ));
     }
 
     #[test]
@@ -173,7 +194,10 @@ mod tests {
                     fname: "a.jpg".into(),
                     sha1: Some("da39a3ee5e6b4b0d3255bfef95601890afd80709".into()),
                 },
-                MediaManifestEntry { fname: "gone.png".into(), sha1: None },
+                MediaManifestEntry {
+                    fname: "gone.png".into(),
+                    sha1: None,
+                },
             ],
         };
         assert_eq!(
@@ -189,9 +213,15 @@ mod tests {
 
     #[test]
     fn media_sanity_shapes() {
-        assert_eq!(serde_json::to_value(MediaSanityResponse::Ok).unwrap(), json!({"status": "ok"}));
         assert_eq!(
-            serde_json::to_value(MediaSanityResponse::Mismatch { server_file_count: 3 }).unwrap(),
+            serde_json::to_value(MediaSanityResponse::Ok).unwrap(),
+            json!({"status": "ok"})
+        );
+        assert_eq!(
+            serde_json::to_value(MediaSanityResponse::Mismatch {
+                server_file_count: 3
+            })
+            .unwrap(),
             json!({"status": "mismatch", "server_file_count": 3})
         );
     }

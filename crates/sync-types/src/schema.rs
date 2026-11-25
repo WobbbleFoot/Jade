@@ -6,8 +6,8 @@
 //! - `endpoints`: every endpoint with its method, path, auth and body (`$ref`s into `$defs`).
 //! - `$defs`: JSON Schema (draft 2020-12) of every wire type, including `ErrorResponse`.
 
-use schemars::generate::SchemaSettings;
 use schemars::SchemaGenerator;
+use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
 use crate::endpoints::{Body, endpoints};
@@ -77,7 +77,9 @@ mod tests {
         refs(&schema, &mut targets);
         assert!(!targets.is_empty());
         for target in targets {
-            let name = target.strip_prefix("#/$defs/").unwrap_or_else(|| panic!("{target}"));
+            let name = target
+                .strip_prefix("#/$defs/")
+                .unwrap_or_else(|| panic!("{target}"));
             assert!(defs.contains_key(name), "dangling $ref {target}");
         }
     }

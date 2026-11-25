@@ -49,11 +49,17 @@ mod tests {
     use super::*;
 
     fn changed(mtime: i64) -> Option<ExistingRow> {
-        Some(ExistingRow { mtime, changed_since_last_sync: true })
+        Some(ExistingRow {
+            mtime,
+            changed_since_last_sync: true,
+        })
     }
 
     fn unchanged(mtime: i64) -> Option<ExistingRow> {
-        Some(ExistingRow { mtime, changed_since_last_sync: false })
+        Some(ExistingRow {
+            mtime,
+            changed_since_last_sync: false,
+        })
     }
 
     #[test]
@@ -95,8 +101,15 @@ mod tests {
                 let client_takes_server =
                     incoming_wins(Side::Client, changed(client_mtime), server_mtime);
                 let server_final = if server_keeps_own { "server" } else { "client" };
-                let client_final = if client_takes_server { "server" } else { "client" };
-                assert_eq!(server_final, client_final, "c={client_mtime} s={server_mtime}");
+                let client_final = if client_takes_server {
+                    "server"
+                } else {
+                    "client"
+                };
+                assert_eq!(
+                    server_final, client_final,
+                    "c={client_mtime} s={server_mtime}"
+                );
             }
         }
     }

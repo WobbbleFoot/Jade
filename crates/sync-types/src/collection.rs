@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{
-    CardRow, ConfigRow, DeckConfigRow, DeckRow, NoteRow, NotetypeRow, RevlogRow, MAX_CHUNK_ROWS,
+    CardRow, ConfigRow, DeckConfigRow, DeckRow, MAX_CHUNK_ROWS, NoteRow, NotetypeRow, RevlogRow,
 };
 
 /// Largest client/server clock difference the client tolerates before refusing to sync, in
@@ -260,7 +260,9 @@ pub struct SanityRequest {
 pub enum SanityResponse {
     Ok,
     /// The server's counts, for the client's diagnostics log.
-    Mismatch { server: SanityCounts },
+    Mismatch {
+        server: SanityCounts,
+    },
 }
 
 /// `POST /v1/sync/finish` (§4.2 step 6).
@@ -355,7 +357,9 @@ mod tests {
         assert_eq!(response.modified, 5);
         assert_eq!(
             response.decision,
-            SyncDecision::FullSyncRequired { reason: FullSyncReason::FirstSync }
+            SyncDecision::FullSyncRequired {
+                reason: FullSyncReason::FirstSync
+            }
         );
     }
 
@@ -369,15 +373,24 @@ mod tests {
 
     #[test]
     fn sanity_response_shapes() {
-        assert_eq!(serde_json::to_value(SanityResponse::Ok).unwrap(), json!({"status": "ok"}));
+        assert_eq!(
+            serde_json::to_value(SanityResponse::Ok).unwrap(),
+            json!({"status": "ok"})
+        );
         let mismatch = SanityResponse::Mismatch {
-            server: SanityCounts { cards: 2, ..SanityCounts::default() },
+            server: SanityCounts {
+                cards: 2,
+                ..SanityCounts::default()
+            },
         };
         let value = serde_json::to_value(mismatch).unwrap();
         assert_eq!(value["status"], "mismatch");
         assert_eq!(value["server"]["cards"], 2);
         assert_eq!(value["server"]["queues"]["manually_buried"], 0);
-        assert_eq!(serde_json::from_value::<SanityResponse>(value).unwrap(), mismatch);
+        assert_eq!(
+            serde_json::from_value::<SanityResponse>(value).unwrap(),
+            mismatch
+        );
     }
 
     #[test]
@@ -392,7 +405,11 @@ mod tests {
             tags: vec![],
             fields: vec![],
         };
-        let mut chunk = Chunk { seq: 0, done: true, ..Chunk::default() };
+        let mut chunk = Chunk {
+            seq: 0,
+            done: true,
+            ..Chunk::default()
+        };
         assert!(chunk.is_empty() && chunk.within_limits());
         chunk.notes = vec![row; MAX_CHUNK_ROWS];
         assert!(chunk.within_limits());

@@ -5,11 +5,11 @@
 
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 
+use crate::Empty;
 use crate::account::*;
 use crate::codec::{CONTENT_TYPE_ZIP, CONTENT_TYPE_ZSTD};
 use crate::collection::*;
 use crate::media::*;
-use crate::Empty;
 
 pub const AUTH_REGISTER: &str = "/v1/auth/register";
 pub const AUTH_LOGIN: &str = "/v1/auth/login";
@@ -41,7 +41,7 @@ pub const HEALTHZ: &str = "/healthz";
 pub const METRICS: &str = "/metrics";
 
 /// HTTP method.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Method {
     Get,
     Post,
@@ -100,7 +100,13 @@ const fn endpoint(
     request: Body,
     response: Body,
 ) -> Endpoint {
-    Endpoint { method, path, auth, request, response }
+    Endpoint {
+        method,
+        path,
+        auth,
+        request,
+        response,
+    }
 }
 
 /// Every protocol endpoint, in SYNC_PROTOCOL order. Errors on any endpoint use
@@ -109,10 +115,34 @@ pub fn endpoints() -> Vec<Endpoint> {
     use Method::{Delete, Get, Post};
     vec![
         // §3 Accounts
-        endpoint(Post, AUTH_REGISTER, false, json::<RegisterRequest>(), json::<TokenResponse>()),
-        endpoint(Post, AUTH_LOGIN, false, json::<LoginRequest>(), json::<TokenResponse>()),
-        endpoint(Post, AUTH_REFRESH, false, json::<RefreshRequest>(), json::<TokenResponse>()),
-        endpoint(Post, AUTH_LOGOUT, false, json::<LogoutRequest>(), json::<Empty>()),
+        endpoint(
+            Post,
+            AUTH_REGISTER,
+            false,
+            json::<RegisterRequest>(),
+            json::<TokenResponse>(),
+        ),
+        endpoint(
+            Post,
+            AUTH_LOGIN,
+            false,
+            json::<LoginRequest>(),
+            json::<TokenResponse>(),
+        ),
+        endpoint(
+            Post,
+            AUTH_REFRESH,
+            false,
+            json::<RefreshRequest>(),
+            json::<TokenResponse>(),
+        ),
+        endpoint(
+            Post,
+            AUTH_LOGOUT,
+            false,
+            json::<LogoutRequest>(),
+            json::<Empty>(),
+        ),
         endpoint(
             Post,
             AUTH_PASSWORD_RESET_REQUEST,
@@ -128,19 +158,85 @@ pub fn endpoints() -> Vec<Endpoint> {
             json::<Empty>(),
         ),
         endpoint(Get, ACCOUNT, true, Body::None, json::<AccountInfo>()),
-        endpoint(Delete, ACCOUNT, true, json::<DeleteAccountRequest>(), json::<Empty>()),
-        endpoint(Get, ACCOUNT_EXPORT, true, Body::None, Body::Binary(CONTENT_TYPE_ZIP)),
+        endpoint(
+            Delete,
+            ACCOUNT,
+            true,
+            json::<DeleteAccountRequest>(),
+            json::<Empty>(),
+        ),
+        endpoint(
+            Get,
+            ACCOUNT_EXPORT,
+            true,
+            Body::None,
+            Body::Binary(CONTENT_TYPE_ZIP),
+        ),
         // §4.1 Meta
-        endpoint(Post, SYNC_META, true, json::<MetaRequest>(), json::<MetaResponse>()),
+        endpoint(
+            Post,
+            SYNC_META,
+            true,
+            json::<MetaRequest>(),
+            json::<MetaResponse>(),
+        ),
         // §4.2 Incremental sync
-        endpoint(Post, SYNC_START, true, json::<StartRequest>(), json::<StartResponse>()),
-        endpoint(Post, SYNC_GRAVES, true, json::<GravesRequest>(), json::<Empty>()),
-        endpoint(Post, SYNC_SMALL, true, json::<SmallRequest>(), json::<SmallResponse>()),
-        endpoint(Get, SYNC_CHUNK, true, query::<ChunkQuery>(), json::<Chunk>()),
-        endpoint(Post, SYNC_CHUNK, true, json::<ChunkUpload>(), json::<Empty>()),
-        endpoint(Post, SYNC_SANITY, true, json::<SanityRequest>(), json::<SanityResponse>()),
-        endpoint(Post, SYNC_FINISH, true, json::<FinishRequest>(), json::<FinishResponse>()),
-        endpoint(Post, SYNC_ABORT, true, json::<AbortRequest>(), json::<Empty>()),
+        endpoint(
+            Post,
+            SYNC_START,
+            true,
+            json::<StartRequest>(),
+            json::<StartResponse>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_GRAVES,
+            true,
+            json::<GravesRequest>(),
+            json::<Empty>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_SMALL,
+            true,
+            json::<SmallRequest>(),
+            json::<SmallResponse>(),
+        ),
+        endpoint(
+            Get,
+            SYNC_CHUNK,
+            true,
+            query::<ChunkQuery>(),
+            json::<Chunk>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_CHUNK,
+            true,
+            json::<ChunkUpload>(),
+            json::<Empty>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_SANITY,
+            true,
+            json::<SanityRequest>(),
+            json::<SanityResponse>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_FINISH,
+            true,
+            json::<FinishRequest>(),
+            json::<FinishResponse>(),
+        ),
+        endpoint(
+            Post,
+            SYNC_ABORT,
+            true,
+            json::<AbortRequest>(),
+            json::<Empty>(),
+        ),
         // §4.3 Full sync
         endpoint(
             Post,
@@ -149,10 +245,28 @@ pub fn endpoints() -> Vec<Endpoint> {
             Body::Binary(CONTENT_TYPE_ZSTD),
             json::<FullUploadResponse>(),
         ),
-        endpoint(Get, SYNC_DOWNLOAD, true, Body::None, Body::Binary(CONTENT_TYPE_ZSTD)),
+        endpoint(
+            Get,
+            SYNC_DOWNLOAD,
+            true,
+            Body::None,
+            Body::Binary(CONTENT_TYPE_ZSTD),
+        ),
         // §5 Media
-        endpoint(Post, MEDIA_BEGIN, true, Body::None, json::<MediaBeginResponse>()),
-        endpoint(Get, MEDIA_CHANGES, true, query::<MediaChangesQuery>(), json::<MediaChangesResponse>()),
+        endpoint(
+            Post,
+            MEDIA_BEGIN,
+            true,
+            Body::None,
+            json::<MediaBeginResponse>(),
+        ),
+        endpoint(
+            Get,
+            MEDIA_CHANGES,
+            true,
+            query::<MediaChangesQuery>(),
+            json::<MediaChangesResponse>(),
+        ),
         endpoint(
             Post,
             MEDIA_DOWNLOAD,
@@ -167,7 +281,13 @@ pub fn endpoints() -> Vec<Endpoint> {
             Body::Binary(CONTENT_TYPE_ZIP),
             json::<MediaUploadResponse>(),
         ),
-        endpoint(Post, MEDIA_SANITY, true, json::<MediaSanityRequest>(), json::<MediaSanityResponse>()),
+        endpoint(
+            Post,
+            MEDIA_SANITY,
+            true,
+            json::<MediaSanityRequest>(),
+            json::<MediaSanityResponse>(),
+        ),
     ]
 }
 
@@ -192,8 +312,11 @@ mod tests {
     #[test]
     fn only_registration_login_and_token_endpoints_skip_auth() {
         // SYNC_PROTOCOL §3: everything except the token endpoints needs a bearer token.
-        let public: Vec<&str> =
-            endpoints().iter().filter(|e| !e.auth).map(|e| e.path).collect();
+        let public: Vec<&str> = endpoints()
+            .iter()
+            .filter(|e| !e.auth)
+            .map(|e| e.path)
+            .collect();
         assert_eq!(
             public,
             [

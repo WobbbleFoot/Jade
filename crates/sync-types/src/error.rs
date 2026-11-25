@@ -85,12 +85,20 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into(), reason: None }
+        Self {
+            kind,
+            message: message.into(),
+            reason: None,
+        }
     }
 
     /// A `full_sync_required` error with its reason.
     pub fn full_sync_required(reason: FullSyncReason, message: impl Into<String>) -> Self {
-        Self { kind: ErrorKind::FullSyncRequired, message: message.into(), reason: Some(reason) }
+        Self {
+            kind: ErrorKind::FullSyncRequired,
+            message: message.into(),
+            reason: Some(reason),
+        }
     }
 }
 
@@ -113,7 +121,9 @@ pub struct ErrorResponse {
 
 impl ErrorResponse {
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self { error: ApiError::new(kind, message) }
+        Self {
+            error: ApiError::new(kind, message),
+        }
     }
 }
 
@@ -155,9 +165,25 @@ mod tests {
         // SYNC_PROTOCOL §2 lists exactly these kinds.
         let names: Vec<String> = ErrorKind::ALL
             .iter()
-            .map(|kind| serde_json::to_value(kind).unwrap().as_str().unwrap().to_owned())
+            .map(|kind| {
+                serde_json::to_value(kind)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
             .collect();
-        assert_eq!(names, ["auth", "conflict", "full_sync_required", "quota", "invalid", "server"]);
+        assert_eq!(
+            names,
+            [
+                "auth",
+                "conflict",
+                "full_sync_required",
+                "quota",
+                "invalid",
+                "server"
+            ]
+        );
         for kind in ErrorKind::ALL {
             assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
         }
@@ -175,14 +201,21 @@ mod tests {
 
     #[test]
     fn unknown_kind_is_rejected() {
-        let parsed = serde_json::from_str::<ErrorResponse>(r#"{"error":{"kind":"nope","message":""}}"#);
+        let parsed =
+            serde_json::from_str::<ErrorResponse>(r#"{"error":{"kind":"nope","message":""}}"#);
         assert!(parsed.is_err());
     }
 
     #[test]
     fn display_is_log_friendly() {
         let err = ApiError::full_sync_required(FullSyncReason::SchemaChanged, "scm differs");
-        assert_eq!(err.to_string(), "full_sync_required (schema_changed): scm differs");
-        assert_eq!(ApiError::new(ErrorKind::Quota, "over").to_string(), "quota: over");
+        assert_eq!(
+            err.to_string(),
+            "full_sync_required (schema_changed): scm differs"
+        );
+        assert_eq!(
+            ApiError::new(ErrorKind::Quota, "over").to_string(),
+            "quota: over"
+        );
     }
 }

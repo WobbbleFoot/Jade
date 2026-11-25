@@ -89,7 +89,9 @@ pub struct RefreshRequest {
 
 impl fmt::Debug for RefreshRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RefreshRequest").field("refresh_token", &REDACTED).finish()
+        f.debug_struct("RefreshRequest")
+            .field("refresh_token", &REDACTED)
+            .finish()
     }
 }
 
@@ -101,7 +103,9 @@ pub struct LogoutRequest {
 
 impl fmt::Debug for LogoutRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LogoutRequest").field("refresh_token", &REDACTED).finish()
+        f.debug_struct("LogoutRequest")
+            .field("refresh_token", &REDACTED)
+            .finish()
     }
 }
 
@@ -160,7 +164,9 @@ pub struct DeleteAccountRequest {
 
 impl fmt::Debug for DeleteAccountRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DeleteAccountRequest").field("password", &REDACTED).finish()
+        f.debug_struct("DeleteAccountRequest")
+            .field("password", &REDACTED)
+            .finish()
     }
 }
 
@@ -176,9 +182,18 @@ mod tests {
         let printed = [
             format!(
                 "{:?}",
-                RegisterRequest { email: "a@b.c".into(), password: SECRET.into() }
+                RegisterRequest {
+                    email: "a@b.c".into(),
+                    password: SECRET.into()
+                }
             ),
-            format!("{:?}", LoginRequest { email: "a@b.c".into(), password: SECRET.into() }),
+            format!(
+                "{:?}",
+                LoginRequest {
+                    email: "a@b.c".into(),
+                    password: SECRET.into()
+                }
+            ),
             format!(
                 "{:?}",
                 TokenResponse {
@@ -188,13 +203,31 @@ mod tests {
                     refresh_expires_in: 2,
                 }
             ),
-            format!("{:?}", RefreshRequest { refresh_token: SECRET.into() }),
-            format!("{:?}", LogoutRequest { refresh_token: SECRET.into() }),
             format!(
                 "{:?}",
-                PasswordResetConfirm { token: SECRET.into(), new_password: SECRET.into() }
+                RefreshRequest {
+                    refresh_token: SECRET.into()
+                }
             ),
-            format!("{:?}", DeleteAccountRequest { password: SECRET.into() }),
+            format!(
+                "{:?}",
+                LogoutRequest {
+                    refresh_token: SECRET.into()
+                }
+            ),
+            format!(
+                "{:?}",
+                PasswordResetConfirm {
+                    token: SECRET.into(),
+                    new_password: SECRET.into()
+                }
+            ),
+            format!(
+                "{:?}",
+                DeleteAccountRequest {
+                    password: SECRET.into()
+                }
+            ),
         ];
         for line in printed {
             assert!(!line.contains(SECRET), "secret leaked: {line}");
