@@ -79,7 +79,7 @@ export function allTagNames(tree: readonly TagTreeNode[]): string[] {
 
 /**
  * Card ids to delete. With `keepNotes`, notes that would lose every card keep their first one
- * (Anki's "Keep notes with no valid cards").
+ * (the reference app's "Keep notes with no valid cards").
  */
 export function emptyCardsSelection(
   report: readonly EmptyCardsNote[],

@@ -73,7 +73,7 @@ describe("empty cards selection", () => {
     expect(emptyCardsSelection(report, false)).toEqual([10, 11, 20]);
   });
 
-  it("keeps one card of notes that would vanish (Anki's 'keep notes')", () => {
+  it("keeps one card of notes that would vanish ('keep notes' option)", () => {
     expect(emptyCardsSelection(report, true)).toEqual([10, 11]);
   });
 });
