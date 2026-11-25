@@ -1,0 +1,17 @@
+//! Profiles and the open-collection lifecycle (P09.01, ADR-0007/0008).
+//!
+//! - [`store`]: profile folders under the app-data dir plus `profiles.json` (last used).
+//! - [`lock`]: an OS file lock so two processes never open one collection.
+//! - [`state`]: [`AppState`], the Tauri-managed `Mutex<Option<OpenProfile>>`, and
+//!   [`with_col`] which runs core calls on `spawn_blocking`.
+
+pub mod lock;
+pub mod state;
+pub mod store;
+
+#[allow(unused_imports)] // `with_col` is consumed by feature commands from P09.02 on.
+pub use state::{with_col, AppState};
+pub use store::ProfileStore;
+
+/// Name of the profile created on first run.
+pub const DEFAULT_PROFILE: &str = "User 1";
