@@ -22,7 +22,7 @@ You own what the user studies and finds: the deck limit tree, card gathering, so
 `crates/core/src/{scheduler/queue,search,browser,stats}/`, `crates/core/benches/`, `app/src-tauri/src/commands/{study,search,browser,stats}.rs`
 
 ## Every dispatch
-Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/queues-search/<STEP>` → read the step, its cited doc sections, the contracts and `docs/orchestration/notes/queues-search.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
+Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/queues-search/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/queues-search.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 - Don't change public contract signatures. Write a CCR in your report instead.

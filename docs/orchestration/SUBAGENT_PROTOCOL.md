@@ -5,10 +5,11 @@ Every sub-agent follows this protocol on every dispatch. It complements `CLAUDE.
 ## 1. Start of a dispatch
 1. You're in an **isolated git worktree** branched from `main`. Confirm with `git status` and `git log -1 --oneline`, and check that the base matches the `BASE` line of the dispatch.
 2. Create your branch: `git switch -c agent/<your-name>/<STEP>`.
-3. Read, in this order: the dispatch message → your step in the plan file → the doc sections it cites → `docs/contracts/*` for the modules you touch → `docs/orchestration/notes/<your-name>.md` (your notes from earlier runs) → the existing code you'll change.
+3. Read, in this order: the dispatch message → your step in the plan file → **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md`** (the "How to use" rules, then every entry its index lists for your step or for "all"; mandatory, even if the dispatch lists none) → the doc sections it cites → `docs/contracts/*` for the modules you touch → `docs/orchestration/notes/<your-name>.md` (your notes from earlier runs) → the existing code you'll change.
 4. If any `Needs` step's code is missing from your base, **stop** and report `BLOCKED`.
 
 ## 2. While working
+- **Owner answers win.** If your step's plan text conflicts with `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, follow the answer and say so in your report. Actions an answer gives your step are part of its "Done when". Never edit the answers file. A question with no answer there is still open: follow its interim decision and flag it.
 - **Stay inside your owned paths** (listed in ORCHESTRATION §1 and in the dispatch). Need to touch something else? Don't. Put it under "Requests" in your report, unless the dispatch explicitly grants the path.
 - **Never edit master-owned files:** manifests and lockfiles, CI, `CLAUDE.md`, contracts, `lib.rs` module list, shared types (`ops, error, ids, time, brand`), `bindings.ts`, `PROGRESS.md`, `BOARD.md`, `LOG.md`.
 - **Don't change public signatures** from the contract. If they're wrong, write a contract change request (CCR) in your report and stop, or finish what's possible behind the existing contract.
@@ -91,7 +92,8 @@ You can be stopped at any moment: your context fills up, an API usage limit cuts
 | Test / suite | What it proves | RULE / doc § |
 
 ## Decisions & assumptions
-(numbered; each one a candidate for OPEN_QUESTIONS)
+Owner answers applied: A-… (or `none`), each with where it's done
+(then numbered; each one a candidate for OPEN_QUESTIONS)
 
 ## Requests to master
 - Dependencies: name · version · licence · why
