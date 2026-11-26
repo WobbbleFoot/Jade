@@ -301,9 +301,16 @@ impl Collection {
         field_name: &str,
         search: &str,
     ) -> Result<Vec<DuplicateGroup>> {
-        if !search.trim().is_empty() {
-            return Err(AppError::not_implemented("P06.02"));
-        }
+        // A search limits the candidates (FIX-P06.04); empty = the whole note type.
+        let allowed: Option<HashSet<NoteId>> = if search.trim().is_empty() {
+            None
+        } else {
+            Some(
+                self.search_notes(search, crate::search::SearchOrder::None)?
+                    .into_iter()
+                    .collect(),
+            )
+        };
         let notetype = self.require_notetype(notetype_id)?;
         let idx = notetype
             .fields
@@ -320,6 +327,12 @@ impl Collection {
         })?;
         for row in rows {
             let (id, flds) = row?;
+            if allowed
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&NoteId(id)))
+            {
+                continue;
+            }
             let Some(field) = flds.split(FIELD_SEPARATOR).nth(idx) else {
                 continue;
             };
