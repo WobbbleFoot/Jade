@@ -2,7 +2,22 @@
 import type { CardState, SchedulingStates } from "../../../ipc/bindings";
 import { fakeCard } from "../test-fixtures";
 import { fromProtoJson, toProtoJson } from "./proto-json";
+import { schedulingContext } from "./runner";
 import { validateStates } from "./validate";
+
+describe("SchedulingContext (ctx)", () => {
+  it("golden: SM-2 card omits the optional FSRS fields", () => {
+    expect(schedulingContext(fakeCard(7), "Spanish")).toEqual({ deckName: "Spanish", seed: 8 });
+  });
+
+  it("golden: FSRS card carries decay and desiredRetention", () => {
+    const q = fakeCard(7);
+    q.card.data = { s: 3.2, d: 5, decay: 0.1542, dr: 0.9 };
+    const ctx = schedulingContext(q, "Spanish");
+    expect(ctx).toEqual({ deckName: "Spanish", seed: 8, decay: 0.1542, desiredRetention: 0.9 });
+    expect(Object.keys(ctx)).toEqual(["deckName", "seed", "decay", "desiredRetention"]);
+  });
+});
 
 describe("proto JSON adapter", () => {
   it("golden: the JSON a script sees for a review card", () => {

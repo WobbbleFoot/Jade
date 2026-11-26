@@ -6,7 +6,7 @@
  * the script body receives `states` as the reference's protobuf-es JSON with default values
  * (`current/again/hard/good/easy`, e.g. `states.good.normal.review.scheduledDays`; adapter in
  * `proto-json.ts`), `customData` (one plain object per
- * button, each starting from the card's stored `cd`) and `ctx` (`{ deckName, seed }`). It edits
+ * button, each starting from the card's stored `cd`) and `ctx` (`{ deckName, seed, decay?, desiredRetention? }`). It edits
  * them in place. The chosen button's state and packed `customData` are then sent through the
  * normal `scheduler_answer_card`, which validates both.
  *
@@ -29,6 +29,24 @@ export interface SchedulingContext {
   deckName: string;
   /** Per-card seed, the same value the core uses for fuzz (card id + reps). */
   seed: number;
+  /** FSRS decay (proto `optional float`): present only for FSRS cards. */
+  decay?: number;
+  /** Desired retention (proto `optional float`): present only for FSRS cards. */
+  desiredRetention?: number;
+}
+
+/**
+ * The reference's `SchedulingContext`. FSRS fields come from the card's `cards.data` (`decay`,
+ * `dr`), which the core only writes while FSRS is on; unset → omitted, as in proto JSON.
+ */
+export function schedulingContext(queued: QueuedCard, deckName: string): SchedulingContext {
+  const { decay, dr } = queued.card.data;
+  return {
+    deckName,
+    seed: cardSeed(queued),
+    ...(typeof decay === "number" ? { decay } : {}),
+    ...(typeof dr === "number" ? { desiredRetention: dr } : {}),
+  };
 }
 
 export interface ScriptInput {
@@ -104,7 +122,7 @@ export class CustomScheduler {
     const input: ScriptInput = {
       states: toProtoJson(queued.states, queued.card.data.cd),
       customData: unpackCustomData(queued.card.data.cd),
-      ctx: { deckName, seed: cardSeed(queued) },
+      ctx: schedulingContext(queued, deckName),
     };
     let handle: unknown;
     const watchdog = new Promise<SandboxReply>((resolve) => {
