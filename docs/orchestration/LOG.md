@@ -624,3 +624,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T04:30Z | NOTE      | master         | gates  | G7 had 3 bugs, fixed on main: libtest rejected criterion flags (now --bench <name> per file), wrong save-baseline hint, a passing bench reported as SKIP.
 2026-11-28T04:30Z | REVIEW    | master         | P05.05 | APPROVE — Anki sum_counts_and_apply_limits_v3 port, 3/3 deck_counts parity, A-P05.05 estimate semantics, budget met
 2026-11-28T04:30Z | MERGE     | master         | P05.05 | main@4f5a7f3 (bindings regen + mock estimatedSecs + snapshot by master)
+2026-11-28T04:50Z | REPORT    | core-storage   | FIX-NT-LOOKUP | done; get_notetype_by_name exact (NFC only, no trim; unicase as before ~ Anki 'collate unicase', from recall); quick PASS (728). Queue after P02.10.
