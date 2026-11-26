@@ -519,3 +519,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.06b | done sha=3e885b7 quick PASS (vitest 502); field editor UI, axe 9/9; requests CodeMirror deps
 2026-11-27T03:00Z | DECISION  | master         | P11.06b | deps @codemirror/view, /state, /lang-html (MIT) approved, lazy-loaded; then P11.07 from P11.06b head agent_id=af56b3cd9bec5b57b
 2026-11-27T03:30Z | REPORT    | interop-parity | PARITY-LB | done sha=306b982; 13 LB scenarios from real anki (fuzz on for this kind only); finding: balancer only active after queues built → forwarded to scheduler P04.05 r1
+2026-11-27T04:00Z | REPORT    | queues-search  | WIRE-R-QS | follow-up 6de4e6f: FSRS filtered-deck orders via SQL fn; quick PASS (723)
+2026-11-27T04:00Z | REPORT    | queues-search  | P05.03 | done sha=2e752ff quick PASS (739); intersperser/mix/sort orders; all 16 queue_order parity scenarios reproduce Anki; merged P05.05 into branch (Cargo conflict resolved)
+2026-11-27T04:00Z | DISPATCH  | queues-search  | P05.04 | session engine from P05.03 head; expose LB hook agent_id=a44cbbcf55705ab86
+2026-11-27T04:00Z | NOTE      | master         | queue  | Stacked branches (merge in order): P05.02 → P05.05 → P06.05/P06.03 → (P04.02→P04.03→P04.04) → WIRE-R-QS → P05.03 → P05.04. Merge scheduler chain P04.02..P04.05 and queues chain together carefully.
