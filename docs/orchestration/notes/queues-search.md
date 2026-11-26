@@ -18,3 +18,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Ideas for later steps
 - P05.01: `scheduler/queue/limits.rs` — `LimitTreeMap` (pub(crate)), `LimitKind::{New,Review}`, `Collection::limit_tree(deck)`. Remove the `allow(dead_code)` on `mod limits` in queue/mod.rs once P05.02 consumes it.
 - Disk on /home was full during P05.01 (G1 couldn't build workspace); `cargo nextest run -p athena-core` worked.
+- P06.05: `stats/graphs.rs` (SQL aggregates; day = floor via positive shift), `stats/card.rs`. New collections default to FSRS on: set Fsrs false in SM-2 tests. Local forgetting curve duplicated in stats + gather until P04.04.
+- Gates: `--paths` takes a space-separated list (comma-separated silently skips G0/G1). G4 runs at merge level: `--level merge --only G4`.
