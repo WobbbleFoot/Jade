@@ -1,0 +1,190 @@
+//! Image Occlusion tests (P12.03a, ANALYSIS §19, §13).
+
+use super::format::float_to_display;
+use super::*;
+use crate::cloze::image::parse_image_cloze;
+use crate::template::RenderOptions;
+use crate::time::FixedClock;
+
+fn col() -> Collection {
+    Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap()
+}
+
+fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
+    ImageOcclusionNote {
+        image: "heart & lungs.png".into(),
+        occlusions: vec![
+            Occlusion {
+                ordinal: 1,
+                shapes: vec![
+                    OcclusionShape::Rect {
+                        left: 0.1,
+                        top: 0.25,
+                        width: 0.5,
+                        height: 0.125,
+                    },
+                    OcclusionShape::Ellipse {
+                        left: 0.2,
+                        top: 0.3,
+                        rx: 0.05,
+                        ry: 0.0625,
+                    },
+                ],
+            },
+            Occlusion {
+                ordinal: 2,
+                shapes: vec![
+                    OcclusionShape::Polygon {
+                        points: vec![(0.5, 0.5), (0.75, 0.5), (0.625, 0.25)],
+                    },
+                    OcclusionShape::Text {
+                        left: 0.4,
+                        top: 0.9,
+                        text: "a:b\\c".into(),
+                        scale: 1.0,
+                    },
+                ],
+            },
+        ],
+        header: "<b>Anatomy</b>".into(),
+        back_extra: "see p. 4".into(),
+        tags: vec!["anatomy".into()],
+        occlude_inactive,
+    }
+}
+
+#[test]
+fn numbers_match_anki_float_to_display() {
+    assert_eq!(float_to_display(0.0), ".0000");
+    assert_eq!(float_to_display(0.5), ".5");
+    assert_eq!(float_to_display(0.12345), ".1235");
+    assert_eq!(float_to_display(1.0), "1.");
+    assert_eq!(float_to_display(-0.5), "-0.5");
+    assert_eq!(float_to_display(f32::NAN), ".0000");
+}
+
+#[test]
+fn occlusion_text_golden() {
+    let text = occlusions_to_text(&sample(true).occlusions, true);
+    assert_eq!(
+        text,
+        "{{c1::image-occlusion:rect:left=.1:top=.25:width=.5:height=.125:oi=1}}<br>\
+         {{c1::image-occlusion:ellipse:left=.2:top=.3:rx=.05:ry=.0625:oi=1}}<br>\
+         {{c2::image-occlusion:polygon:left=.5:top=.25:points=.5,.5 .75,.5 .625,.25:oi=1}}<br>\
+         {{c2::image-occlusion:text:left=.4:top=.9:text=a\\:b\\\\c:scale=1.:oi=1}}"
+    );
+    let text = occlusions_to_text(&sample(false).occlusions, false);
+    assert!(!text.contains("oi="));
+}
+
+#[test]
+fn shapes_round_trip_through_text() {
+    for oi in [true, false] {
+        let note = sample(oi);
+        let text = occlusions_to_text(&note.occlusions, oi);
+        let parsed: Vec<Occlusion> = parse_image_occlusions(&text)
+            .into_iter()
+            .map(|(ordinal, shapes)| Occlusion {
+                ordinal,
+                shapes: shapes.iter().filter_map(shape_from_cloze).collect(),
+            })
+            .collect();
+        assert_eq!(parsed, note.occlusions);
+    }
+    let unknown = parse_image_cloze("star:left=.1").unwrap();
+    assert_eq!(shape_from_cloze(&unknown), None);
+}
+
+#[test]
+fn add_get_update_round_trip() {
+    let mut col = col();
+    let id = col
+        .add_image_occlusion_note(sample(true), crate::ids::DeckId(1))
+        .unwrap()
+        .output;
+    assert_eq!(col.card_ids_of_note(id).unwrap().len(), 2);
+    let loaded = col.get_image_occlusion_note(id).unwrap();
+    assert_eq!(loaded, sample(true));
+
+    let stored = col.get_note(id).unwrap().unwrap();
+    assert_eq!(stored.fields[1], r#"<img src="heart &amp; lungs.png">"#);
+
+    let mut edited = sample(false);
+    edited.occlusions.push(Occlusion {
+        ordinal: 3,
+        shapes: vec![OcclusionShape::Rect {
+            left: 0.0,
+            top: 0.0,
+            width: 0.1,
+            height: 0.1,
+        }],
+    });
+    edited.header = "New".into();
+    col.update_image_occlusion_note(id, edited.clone()).unwrap();
+    assert_eq!(col.get_image_occlusion_note(id).unwrap(), edited);
+    // Generation is additive: the new ordinal gets a card.
+    assert_eq!(col.card_ids_of_note(id).unwrap().len(), 3);
+}
+
+#[test]
+fn invalid_input_is_rejected() {
+    let mut col = col();
+    let mut no_image = sample(true);
+    no_image.image = " ".into();
+    assert!(
+        col.add_image_occlusion_note(no_image, crate::ids::DeckId(1))
+            .is_err()
+    );
+    let mut no_shapes = sample(true);
+    no_shapes.occlusions.clear();
+    assert!(
+        col.add_image_occlusion_note(no_shapes, crate::ids::DeckId(1))
+            .is_err()
+    );
+}
+
+#[test]
+fn non_io_notes_are_rejected() {
+    let mut col = col();
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let mut note = col.new_note(basic.id).unwrap();
+    note.fields = vec!["q".into(), "a".into()];
+    col.add_note(&mut note, crate::ids::DeckId(1)).unwrap();
+    assert!(col.get_image_occlusion_note(note.id).is_err());
+}
+
+#[test]
+fn stock_notetype_is_added_when_missing() {
+    let mut col = col();
+    col.remove_all_notetypes_for_test().unwrap();
+    let id = col
+        .add_image_occlusion_note(sample(true), crate::ids::DeckId(1))
+        .unwrap()
+        .output;
+    assert_eq!(col.get_image_occlusion_note(id).unwrap(), sample(true));
+}
+
+#[test]
+fn rendering_snapshot_has_frame_data_attributes() {
+    let mut col = col();
+    let id = col
+        .add_image_occlusion_note(sample(true), crate::ids::DeckId(1))
+        .unwrap()
+        .output;
+    let cards = col.card_ids_of_note(id).unwrap();
+    let card = col.render_card(cards[0], RenderOptions::default()).unwrap();
+    let q = &card.question_html;
+    assert!(q.contains(
+        r#"<div class="cloze" data-ordinal="1" data-shape="rect" data-left=".1" data-top=".25" data-width=".5" data-height=".125" data-occludeInactive="1" ></div>"#
+    ), "{q}");
+    assert!(q.contains(
+        r#"<div class="cloze-inactive" data-ordinal="2" data-shape="text" data-left=".4" data-top=".9" data-text="a&#x3A;b&#x5C;c" data-scale="1." data-occludeInactive="1" ></div>"#
+    ), "{q}");
+    assert!(q.contains(r#"<img src="heart &amp; lungs.png">"#));
+    let a = &card.answer_html;
+    assert!(
+        a.contains(r#"<div class="cloze-highlight" data-ordinal="1" data-shape="ellipse""#),
+        "{a}"
+    );
+    assert!(a.contains("see p. 4"));
+}

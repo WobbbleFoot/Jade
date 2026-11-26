@@ -16,7 +16,9 @@ const NOW: i64 = 1_700_000_000;
 
 fn col_with_clock() -> (Collection, FixedClock) {
     let clock = FixedClock::at_secs(NOW);
-    let col = Collection::new_in_memory(clock.clone()).unwrap();
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    // These tests start from an empty notetype table (stock types arrive with P02.06).
+    col.remove_all_notetypes_for_test().unwrap();
     (col, clock)
 }
 
