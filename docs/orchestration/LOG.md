@@ -751,3 +751,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T03:00Z | GATE      | master         | SCHED-STACK | merge: all PASS (rust 841, vitest 401, e2e 127; 7.7 min) after 2 integration rounds
 2026-11-29T03:00Z | REVIEW    | master         | SCHED-STACK | APPROVE per pre-review + FSRS2/FSRS3 reports. Master integration fixes: bindings regen (CCR-12 AnswerResult), mock answer-card returns {leeched:false}, public-api snapshot (additive + CCR-12), HOOK-FSRS test helper adds a graded review (no-history review cards are stateless per FSRS2 parity)
 2026-11-29T03:00Z | MERGE     | master         | SCHED-STACK | merged 26a9327: WIRE-R-QS, P05.03, P05.04, P04.05, PARITY-FSRS2, PARITY-FSRS3 (branches closed as merged)
+2026-11-29T03:40Z | GATE      | master         | TPL-STACK | merge: all PASS (rust 867) after 1 integration round; 34 s gate run
+2026-11-29T03:40Z | REVIEW    | master         | TPL-STACK | APPROVE per pre-review. Integration fixes: sqlwriter fixture kept both lines; browser table + stats fixtures drop stock notetypes (P02.06 stock Basic + P02.10 unique-name rule → "Basic+"). P12.04 latex process spawning → P15.03 security sign-off item.
+2026-11-29T03:40Z | MERGE     | master         | TPL-STACK | merged cc4da37: FIX-NT-LOOKUP, P02.10, P12.03a, P02.06, P12.04
