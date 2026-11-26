@@ -29,3 +29,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
 - P11.06a WIP lives on its own branch — paused.
+
+- P11.12: FSRS in `features/options/FsrsOptions.tsx` (+ `fsrsJob.ts` useJob: id, progress listener, cancel;
+  `fsrsLogic.ts`). Base UI Slider adds an empty `role=status` live region: query statuses by text.
+  Accessible name of a control inside `OptionRow` is the row label, not an aria-label on the control.
+  Type-heavy option tests need `{ timeout: 20_000 }` on the describe. `git`/`cd` combined in one
+  command is refused in the worktree: split commands. Edits by file hooks reformat long files.
