@@ -6,6 +6,8 @@
  * Click-through: "Browse cards due today/tomorrow" under Future Due opens the browser with a
  * `prop:due` search via `onBrowse` (default: dispatch `openBrowse`). Per-bar clicks need a
  * charts-kit hook (CCR in the P11.14 report).
+ *
+ * A-Q24: Statistics lives in the main window only (a screen, never a separate window).
  */
 import { Search } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
