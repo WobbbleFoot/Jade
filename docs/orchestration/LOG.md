@@ -741,3 +741,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T00:10Z | GATE      | master         | FIX-TTS | merge: all PASS (rust 793, vitest 401, e2e 127; 42 min — pre-policy full run)
 2026-11-29T00:10Z | REVIEW    | master         | FIX-TTS | APPROVE (template/av.rs + 60 lines tests; no shared files)
 2026-11-29T00:10Z | MERGE     | master         | FIX-TTS | merged --no-ff to main
+2026-11-29T00:40Z | REPORT    | scheduler      | PARITY-FSRS3 | done e9a299d; contains PARITY-FSRS2 + P04.05 (→ new tip of scheduler stack); 6 RULE fixes (evaluate cutoff, item time order, 8 epochs → params within 1e-3, lapse-suspend + review-order simulator mapping, easy days no-op in Anki); scheduler 233/233; merge gates fail only bindings_are_up_to_date (stale, master regen at merge). Requests: optional CCR evaluate ignore_before arg; add generator to just parity.
