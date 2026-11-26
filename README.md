@@ -2,6 +2,10 @@
 
 Athena is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export, a self-hostable sync server and a carefully designed UI. It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later. Internal codename: Project Hercules.
 
+## Building from source
+
+See **[docs/BUILDING.md](docs/BUILDING.md)**: prerequisites per OS, `tools/doctor.sh` / `just doctor`, unsigned release builds (no secrets needed), the CLI, the sync server (binary and container) and how to rebrand a fork.
+
 ## Development
 
 Requirements: Rust (pinned by `rust-toolchain.toml`), Node 24 (`.nvmrc`), pnpm (pinned by `app/package.json`'s `packageManager`, via Corepack), and the [Tauri Linux dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1) on Linux.
