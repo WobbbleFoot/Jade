@@ -31,5 +31,8 @@ export default defineConfig(() => ({
     host: host ?? false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
+    // Dev only: the sandboxed card frame (ADR-0006) has origin "null"; let it load its own
+    // scripts from the dev server. Production serves the frame through the app protocol (P09.04).
+    cors: { origin: [/^https?:\/\/localhost(:\d+)?$/, "null"] },
   },
 }));
