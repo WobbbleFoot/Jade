@@ -7,6 +7,7 @@
 //! - All "now" values come from `timing_today()` (the injected clock).
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use rusqlite::types::Value;
 
@@ -138,6 +139,34 @@ impl Agg {
 struct SecsPerCard {
     learn: f64,
     review: f64,
+}
+
+/// Identity of one cached aggregate set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CacheKey {
+    path: String,
+    modified: i64,
+    max_revlog: i64,
+    days_elapsed: u32,
+    fsrs: bool,
+    hour: i64,
+}
+
+/// The last aggregate set computed for the whole collection (one entry: the dashboard).
+static CACHE: Mutex<Option<(CacheKey, HashMap<DeckId, Agg>)>> = Mutex::new(None);
+
+fn cache_get(key: &CacheKey) -> Option<HashMap<DeckId, Agg>> {
+    let guard = CACHE.lock().ok()?;
+    match guard.as_ref() {
+        Some((k, own)) if k == key => Some(own.clone()),
+        _ => None,
+    }
+}
+
+fn cache_put(key: CacheKey, own: &HashMap<DeckId, Agg>) {
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((key, own.clone()));
+    }
 }
 
 /// A deck with its rolled-up sums, in tree order.
@@ -293,16 +322,52 @@ impl Collection {
                 base.insert(deck.id, target);
             }
         }
-        let mut own = self.home_aggregates(timing, scope)?;
-        self.add_targets(&base, scope, &mut own)?;
-        if fsrs {
-            self.add_retrievability(scope, &mut own)?;
-        }
+        let key = if scope.is_none() {
+            self.cache_key(timing, fsrs)?
+        } else {
+            None
+        };
+        let cached = key.as_ref().and_then(cache_get);
+        let own = match cached {
+            Some(own) => own,
+            None => {
+                let mut own = self.home_aggregates(timing, scope)?;
+                self.add_targets(&base, scope, &mut own)?;
+                if fsrs {
+                    self.add_retrievability(scope, &mut own)?;
+                }
+                if let Some(key) = key {
+                    cache_put(key, &own);
+                }
+                own
+            }
+        };
         let mut out = Vec::new();
         for top in &tree.children {
             roll(top, None, "", &base, &own, &mut out);
         }
         Ok(out)
+    }
+
+    /// The aggregate cache key (D16, in the style of A-P05.05): collection file, `col.mod`,
+    /// newest revlog id, study day, FSRS flag and the hour (retrievability moves with time).
+    /// `None` for in-memory collections, which have no stable identity.
+    fn cache_key(&self, timing: &SchedTimingToday, fsrs: bool) -> Result<Option<CacheKey>> {
+        let db = self.storage.db();
+        let path = match db.path() {
+            Some(p) if !p.is_empty() => p.to_owned(),
+            _ => return Ok(None),
+        };
+        let max_revlog: i64 =
+            db.query_row("SELECT COALESCE(MAX(id), 0) FROM revlog", [], |r| r.get(0))?;
+        Ok(Some(CacheKey {
+            path,
+            modified: self.modified()?.0,
+            max_revlog,
+            days_elapsed: timing.days_elapsed,
+            fsrs,
+            hour: timing.now.0.div_euclid(3600),
+        }))
     }
 
     /// Card counts, due buckets, and revlog days per home deck.
@@ -340,9 +405,8 @@ impl Collection {
         let mut rows = stmt.query(rusqlite::params![param])?;
         while let Some(row) = rows.next()? {
             let agg = out.entry(DeckId(row.get(0)?)).or_default();
-            let n = |i: usize| -> rusqlite::Result<u32> {
-                Ok(to_u32(row.get::<_, f64>(i)? as i64))
-            };
+            let n =
+                |i: usize| -> rusqlite::Result<u32> { Ok(to_u32(row.get::<_, f64>(i)? as i64)) };
             agg.cards = to_u32(row.get(1)?);
             agg.learned = n(2)?;
             agg.mature = n(3)?;
@@ -357,44 +421,50 @@ impl Collection {
         }
         drop(rows);
 
-        // Revlog by (home deck, study day) over the two windows.
-        let day = revlog_day_sql(nda);
-        let since_ms = (nda - i64::try_from(WINDOW).unwrap_or(60) * DAY_SECS) * 1000;
-        let days_sql = format!(
-            "SELECT {HOME_DECK}, {day}, COUNT(*), COALESCE(SUM(r.time), 0), \
-               TOTAL(r.type = 1), TOTAL(r.type = 1 AND r.ease > 1) \
-             FROM revlog r JOIN cards c ON c.id = r.cid \
-             WHERE {ANSWERS} AND r.id >= ?2 AND {scope_sql} GROUP BY 1, 2"
-        );
-        let mut stmt = self.storage.db().prepare_cached(&days_sql)?;
-        let mut rows = stmt.query(rusqlite::params![param, since_ms])?;
+        // Card -> home deck, then one streaming scan of the revlog in primary-key order. A join
+        // per revlog row costs random card lookups (seconds at 500k rows); a hash lookup does not.
+        let home_sql = format!("SELECT c.id, {HOME_DECK} FROM cards c WHERE {scope_sql}");
+        let mut stmt = self.storage.db().prepare_cached(&home_sql)?;
+        let mut rows = stmt.query(rusqlite::params![param])?;
+        let mut home: HashMap<i64, i64> = HashMap::new();
         while let Some(row) = rows.next()? {
-            let d: i64 = row.get(1)?;
-            let slot = d + i64::try_from(WINDOW).unwrap_or(60) - 1;
-            let Ok(slot) = usize::try_from(slot) else {
-                continue;
-            };
-            let agg = out.entry(DeckId(row.get(0)?)).or_default();
-            if let Some(cell) = agg.days.get_mut(slot) {
-                cell.answers = to_u32(row.get(2)?);
-                cell.time_ms = u64::try_from(row.get::<_, i64>(3)?.max(0)).unwrap_or(0);
-                cell.reviews = to_u32(row.get::<_, f64>(4)? as i64);
-                cell.passes = to_u32(row.get::<_, f64>(5)? as i64);
-            }
+            home.insert(row.get(0)?, row.get(1)?);
         }
         drop(rows);
-
-        // All-time time engaged per home deck.
-        let total_sql = format!(
-            "SELECT {HOME_DECK}, COALESCE(SUM(r.time), 0) \
-             FROM revlog r JOIN cards c ON c.id = r.cid \
-             WHERE {ANSWERS} AND {scope_sql} GROUP BY 1"
-        );
-        let mut stmt = self.storage.db().prepare_cached(&total_sql)?;
-        let mut rows = stmt.query(rusqlite::params![param])?;
+        let window = i64::try_from(WINDOW).unwrap_or(60);
+        let since_ms = (nda - window * DAY_SECS) * 1000;
+        let revlog_sql =
+            format!("SELECT r.cid, r.id, r.ease, r.type, r.time FROM revlog r WHERE {ANSWERS}");
+        let mut stmt = self.storage.db().prepare_cached(&revlog_sql)?;
+        let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let agg = out.entry(DeckId(row.get(0)?)).or_default();
-            agg.time_total_ms = u64::try_from(row.get::<_, i64>(1)?.max(0)).unwrap_or(0);
+            let Some(deck) = home.get(&row.get::<_, i64>(0)?) else {
+                continue;
+            };
+            let id: i64 = row.get(1)?;
+            let ease: i64 = row.get(2)?;
+            let kind: i64 = row.get(3)?;
+            let time_ms = u64::try_from(row.get::<_, i64>(4)?.max(0)).unwrap_or(0);
+            let agg = out.entry(DeckId(*deck)).or_default();
+            agg.time_total_ms = agg.time_total_ms.saturating_add(time_ms);
+            if id < since_ms {
+                continue;
+            }
+            // Study day relative to today: 0 = today (`revlog_day_sql`, in Rust).
+            let day = (id / 1000 - nda).div_euclid(DAY_SECS) + 1;
+            let Ok(slot) = usize::try_from(day + window - 1) else {
+                continue;
+            };
+            if let Some(cell) = agg.days.get_mut(slot) {
+                cell.answers = cell.answers.saturating_add(1);
+                cell.time_ms = cell.time_ms.saturating_add(time_ms);
+                if kind == 1 {
+                    cell.reviews = cell.reviews.saturating_add(1);
+                    if ease > 1 {
+                        cell.passes = cell.passes.saturating_add(1);
+                    }
+                }
+            }
         }
         Ok(out)
     }
@@ -511,17 +581,17 @@ impl Collection {
         subtree: &[DeckId],
         len: usize,
     ) -> Result<Option<f32>> {
-        let since_ms =
-            (timing.next_day_at.0 - i64::try_from(len).unwrap_or(7) * DAY_SECS) * 1000;
+        let since_ms = (timing.next_day_at.0 - i64::try_from(len).unwrap_or(7) * DAY_SECS) * 1000;
         let param = scope_param(Some(subtree))?;
         let from = format!(
             "FROM revlog r JOIN cards c ON c.id = r.cid WHERE {ANSWERS} AND r.id >= ?2 AND {}",
             in_scope()
         );
-        let count: i64 = self.storage.db().prepare_cached(&format!("SELECT COUNT(*) {from}"))?.query_row(
-            rusqlite::params![param, since_ms],
-            |row| row.get(0),
-        )?;
+        let count: i64 = self
+            .storage
+            .db()
+            .prepare_cached(&format!("SELECT COUNT(*) {from}"))?
+            .query_row(rusqlite::params![param, since_ms], |row| row.get(0))?;
         if count == 0 {
             return Ok(None);
         }
@@ -651,9 +721,7 @@ fn node_of(
         ratio(a.mature, a.learned)
     };
     let est_minutes_today = secs.map(|s| {
-        f32_of(
-            (f64::from(a.due_learn) * s.learn + f64::from(a.due_review) * s.review) / 60.0,
-        )
+        f32_of((f64::from(a.due_learn) * s.learn + f64::from(a.due_review) * s.review) / 60.0)
     });
     InsightsNode {
         deck_id: r.deck_id,
@@ -674,7 +742,11 @@ fn node_of(
         mastery,
         due_today: a.due_learn.saturating_add(a.due_review),
         overdue: a.overdue,
-        forecast_7: a.forecast.iter().take(7).fold(0u32, |x, y| x.saturating_add(*y)),
+        forecast_7: a
+            .forecast
+            .iter()
+            .take(7)
+            .fold(0u32, |x, y| x.saturating_add(*y)),
         est_minutes_today,
         avg_secs: (cur.answers > 0)
             .then(|| f32_of(cur.time_ms as f64 / f64::from(cur.answers) / 1000.0)),

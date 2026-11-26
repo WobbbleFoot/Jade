@@ -50,6 +50,7 @@ impl Fx {
     }
 
     /// Inserts a card; `odid` models a card borrowed by a filtered deck.
+    #[allow(clippy::too_many_arguments)]
     fn raw_card(
         &mut self,
         did: DeckId,
@@ -205,7 +206,12 @@ fn filtered_deck_cards_count_under_their_home_deck_and_the_filtered_deck_is_abse
 fn depth_eight_parent_equals_the_direct_union() {
     let mut f = Fx::new();
     let names: Vec<String> = (0..8)
-        .map(|i| (0..=i).map(|j| format!("L{j}")).collect::<Vec<_>>().join("::"))
+        .map(|i| {
+            (0..=i)
+                .map(|j| format!("L{j}"))
+                .collect::<Vec<_>>()
+                .join("::")
+        })
         .collect();
     let mut total_time = 0;
     let mut total_cards = 0;
@@ -282,10 +288,16 @@ fn window_boundaries_week_and_month() {
         f.ans(c, day, 50, 3, 1, 1000);
     }
     let w = f.node(d, Week);
-    assert_eq!((w.retention.reviews_current, w.retention.reviews_previous), (1, 2));
+    assert_eq!(
+        (w.retention.reviews_current, w.retention.reviews_previous),
+        (1, 2)
+    );
     assert_eq!((w.active_days, w.active_days_previous), (1, 2));
     let m = f.node(d, Month);
-    assert_eq!((m.retention.reviews_current, m.retention.reviews_previous), (5, 2));
+    assert_eq!(
+        (m.retention.reviews_current, m.retention.reviews_previous),
+        (5, 2)
+    );
     assert_eq!(m.time_total_ms, 8000); // all time includes day -60
 }
 
@@ -451,9 +463,15 @@ fn streak_across_a_gap_and_with_no_answers_today() {
     }
     let di = f.col.deck_insights(d, Week, true).unwrap();
     assert_eq!((di.streak_days, di.longest_streak_days), (Some(3), Some(4)));
-    assert_eq!(f.col.deck_insights(d, Week, false).unwrap().streak_days, None);
+    assert_eq!(
+        f.col.deck_insights(d, Week, false).unwrap().streak_days,
+        None
+    );
     f.ans(c, 0, 10, 3, 1, 1000);
-    assert_eq!(f.col.deck_insights(d, Week, true).unwrap().streak_days, Some(4));
+    assert_eq!(
+        f.col.deck_insights(d, Week, true).unwrap().streak_days,
+        Some(4)
+    );
 }
 
 #[test]
@@ -586,8 +604,17 @@ fn property_parent_equals_the_direct_union_of_its_subtree() {
                     |r| r.get(0),
                 )
                 .unwrap();
-            assert_eq!(i64::from(node.card_count), cards, "seed {seed} {}", node.full_name);
-            assert_eq!(node.time_total_ms as i64, time, "seed {seed} {}", node.full_name);
+            assert_eq!(
+                i64::from(node.card_count),
+                cards,
+                "seed {seed} {}",
+                node.full_name
+            );
+            assert_eq!(
+                node.time_total_ms as i64, time,
+                "seed {seed} {}",
+                node.full_name
+            );
             assert_eq!(
                 i64::from(node.retention.reviews_current),
                 reviews,
@@ -611,6 +638,50 @@ fn golden_node_json() {
 }
 
 const GOLDEN: &str = r#"{"deckId":1710084600000,"name":"Golden","fullName":"Golden","parentId":null,"depth":0,"cardCount":2,"retention":{"current":0.5,"previous":null,"deltaPp":null,"target":0.9,"targetIsMixed":false,"reviewsCurrent":2,"reviewsPrevious":0},"mastery":0.5,"dueToday":1,"overdue":1,"forecast7":0,"estMinutesToday":0.05,"avgSecs":3.0,"timeTodayMs":4000,"timeTotalMs":6000,"activeDays":2,"activeDaysPrevious":0}"#;
+
+#[test]
+fn file_collection_cache_hits_and_is_invalidated_by_new_answers() {
+    // D16: aggregates are cached per (file, col.mod, newest revlog id, day, FSRS, hour).
+    let dir = std::env::temp_dir().join(format!("athena-insights-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("collection.db");
+    let _ = std::fs::remove_file(&path);
+    let mut col = Collection::open(&path, std::sync::Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    let deck = col.add_deck("Cached").unwrap().output;
+    let timing = col.timing_today().unwrap();
+    let today_start = timing.next_day_at.0 - DAY;
+    col.storage
+        .db()
+        .execute(
+            "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+             reps, lapses, left, odue, odid, flags, data) \
+             VALUES (5, 1, ?1, 0, 0, 0, 2, 2, 100000, 30, 2500, 1, 0, 0, 0, 0, 0, '')",
+            [deck.0],
+        )
+        .unwrap();
+    let rev = |col: &Collection, id: i64| {
+        col.storage
+            .db()
+            .execute(
+                "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+                 VALUES (?1, 5, 0, 3, 1, 1, 2500, 1000, 1)",
+                [id],
+            )
+            .unwrap();
+    };
+    rev(&col, (today_start + 10) * 1000);
+    let first = col.insights_tree(Week).unwrap();
+    assert_eq!(col.insights_tree(Week).unwrap(), first); // served from the cache
+    assert_eq!(first.nodes[0].time_total_ms, 1000);
+    rev(&col, (today_start + 20) * 1000);
+    assert_eq!(
+        col.insights_tree(Week).unwrap().nodes[0].time_total_ms,
+        2000
+    );
+    col.close(false).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// Release-only budget (D16): 200k cards / 500k revlog rows, tree < 150 ms.
 #[test]
@@ -649,8 +720,15 @@ fn insights_tree_budget() {
                 2 => (2, f.today + (i % 30), 10, String::new()),
                 _ => (1, NOW - 60, 0, String::new()),
             };
-            ins.execute(rusqlite::params![2_000_000_000 + i, deck, ty, due, ivl, data])
-                .unwrap();
+            ins.execute(rusqlite::params![
+                2_000_000_000 + i,
+                deck,
+                ty,
+                due,
+                ivl,
+                data
+            ])
+            .unwrap();
         }
         let mut rv = db
             .prepare(
@@ -666,6 +744,9 @@ fn insights_tree_budget() {
         }
     }
     db.execute_batch("COMMIT").unwrap();
+    if let Ok(dump) = std::env::var("INSIGHTS_DUMP") {
+        db.execute("VACUUM INTO ?1", [dump]).unwrap();
+    }
     for period in [Week, Month] {
         let start = std::time::Instant::now();
         let tree = f.col.insights_tree(period).unwrap();

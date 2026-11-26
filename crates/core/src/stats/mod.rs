@@ -16,9 +16,9 @@ mod card;
 mod graphs;
 pub use insights::*;
 mod insights;
-mod insights_tree;
 #[cfg(test)]
 mod insights_tests;
+mod insights_tree;
 #[cfg(test)]
 mod tests;
 
