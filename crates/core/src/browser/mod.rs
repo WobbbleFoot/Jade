@@ -9,6 +9,8 @@ use crate::error::Result;
 use crate::ids::{CardId, DeckId, NoteId};
 use crate::ops::OpOutput;
 
+mod table;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +110,10 @@ pub struct FindReplaceRequest {
 impl Collection {
     /// Available columns.
     pub fn browser_columns(&self) -> Vec<BrowserColumnInfo> {
-        Vec::new() // STUB(P06.03)
+        table::ALL_COLUMNS
+            .iter()
+            .map(|&c| table::column_info(c))
+            .collect()
     }
 
     /// Ids matching `search`, sorted in SQL by `column`.
@@ -119,7 +124,7 @@ impl Collection {
         column: BrowserColumn,
         reverse: bool,
     ) -> Result<Vec<i64>> {
-        crate::stub!("P06.03", search, mode, column, reverse)
+        self.browser_search_inner(search, mode, column, reverse)
     }
 
     /// Rows for a visible slice of ids (virtualised table).
@@ -129,7 +134,7 @@ impl Collection {
         mode: BrowserMode,
         columns: &[BrowserColumn],
     ) -> Result<Vec<BrowserRow>> {
-        crate::stub!("P06.03", ids, mode, columns)
+        self.browser_rows_inner(ids, mode, columns)
     }
 
     /// Moves cards to a deck (filtered-deck rules apply).

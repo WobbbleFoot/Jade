@@ -1,0 +1,967 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "search",
+ "scenarios": [
+  {
+   "input": {
+    "notes": [
+     {
+      "deck": "Lang::DE",
+      "fields": [
+       "dog",
+       "Hund"
+      ],
+      "notetype": "Basic",
+      "tags": [
+       "animal",
+       "lang::de"
+      ]
+     },
+     {
+      "deck": "Lang::DE",
+      "fields": [
+       "cat",
+       "Katze"
+      ],
+      "notetype": "Basic",
+      "tags": [
+       "animal"
+      ]
+     },
+     {
+      "deck": "Misc",
+      "fields": [
+       "Dogma",
+       "belief"
+      ],
+      "notetype": "Basic",
+      "tags": [
+       "philosophy"
+      ]
+     },
+     {
+      "deck": "Lang::DE",
+      "fields": [
+       "über",
+       "over"
+      ],
+      "notetype": "Basic (and reversed card)",
+      "tags": [
+       "prep"
+      ]
+     },
+     {
+      "deck": "Geo",
+      "fields": [
+       "{{c1::Berlin}} is in {{c2::Germany}}",
+       "geo"
+      ],
+      "notetype": "Cloze",
+      "tags": [
+       "place"
+      ]
+     },
+     {
+      "deck": "Misc",
+      "fields": [
+       "<b>bold</b> text",
+       "html_field"
+      ],
+      "notetype": "Basic",
+      "tags": []
+     },
+     {
+      "deck": "Lang::FR",
+      "fields": [
+       "café",
+       "coffee shop"
+      ],
+      "notetype": "Basic",
+      "tags": [
+       "lang::fr",
+       "food"
+      ]
+     },
+     {
+      "deck": "Misc",
+      "fields": [
+       "a_b*c",
+       "special"
+      ],
+      "notetype": "Basic",
+      "tags": [
+       "Odd-Tag"
+      ]
+     }
+    ],
+    "setup": "guid0001 review ivl10 due tomorrow; guid0002 review ivl3 due today then answered hard; guid0003 learning due in 60s; guid0006 suspended; guid0007 buried; guid0004 ord1 flag 1"
+   },
+   "name": "corpus",
+   "output": null
+  },
+  {
+   "input": {
+    "query": ""
+   },
+   "name": "<empty>",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "dog"
+   },
+   "name": "dog",
+   "output": {
+    "cards": [
+     100100,
+     100300
+    ],
+    "notes": [
+     1001,
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "dog*"
+   },
+   "name": "dog*",
+   "output": {
+    "cards": [
+     100100,
+     100300
+    ],
+    "notes": [
+     1001,
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "*og*"
+   },
+   "name": "*og*",
+   "output": {
+    "cards": [
+     100100,
+     100300
+    ],
+    "notes": [
+     1001,
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "Dog"
+   },
+   "name": "Dog",
+   "output": {
+    "cards": [
+     100100,
+     100300
+    ],
+    "notes": [
+     1001,
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "front:dog"
+   },
+   "name": "front:dog",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "back:K*"
+   },
+   "name": "back:K*",
+   "output": {
+    "cards": [
+     100200
+    ],
+    "notes": [
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "\"is in\""
+   },
+   "name": "\"is in\"",
+   "output": {
+    "cards": [
+     100500,
+     100501
+    ],
+    "notes": [
+     1005
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "-animal"
+   },
+   "name": "-animal",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "tag:animal"
+   },
+   "name": "tag:animal",
+   "output": {
+    "cards": [
+     100100,
+     100200
+    ],
+    "notes": [
+     1001,
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "tag:lang"
+   },
+   "name": "tag:lang",
+   "output": {
+    "cards": [
+     100100,
+     100700
+    ],
+    "notes": [
+     1001,
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "tag:lang::*"
+   },
+   "name": "tag:lang::*",
+   "output": {
+    "cards": [
+     100100,
+     100700
+    ],
+    "notes": [
+     1001,
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "tag:odd*"
+   },
+   "name": "tag:odd*",
+   "output": {
+    "cards": [
+     100800
+    ],
+    "notes": [
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "tag:none"
+   },
+   "name": "tag:none",
+   "output": {
+    "cards": [
+     100600
+    ],
+    "notes": [
+     1006
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "deck:Lang"
+   },
+   "name": "deck:Lang",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100400,
+     100401,
+     100700
+    ],
+    "notes": [
+     1001,
+     1002,
+     1004,
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "deck:Lang::DE"
+   },
+   "name": "deck:Lang::DE",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100400,
+     100401
+    ],
+    "notes": [
+     1001,
+     1002,
+     1004
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "-deck:Lang*"
+   },
+   "name": "-deck:Lang*",
+   "output": {
+    "cards": [
+     100300,
+     100500,
+     100501,
+     100600,
+     100800
+    ],
+    "notes": [
+     1003,
+     1005,
+     1006,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "deck:Geo or tag:food"
+   },
+   "name": "deck:Geo or tag:food",
+   "output": {
+    "cards": [
+     100500,
+     100501,
+     100700
+    ],
+    "notes": [
+     1005,
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "(dog or cat) tag:animal"
+   },
+   "name": "(dog or cat) tag:animal",
+   "output": {
+    "cards": [
+     100100,
+     100200
+    ],
+    "notes": [
+     1001,
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "note:Cloze"
+   },
+   "name": "note:Cloze",
+   "output": {
+    "cards": [
+     100500,
+     100501
+    ],
+    "notes": [
+     1005
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "note:Basic*"
+   },
+   "name": "note:Basic*",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "card:1"
+   },
+   "name": "card:1",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100500,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "card:2"
+   },
+   "name": "card:2",
+   "output": {
+    "cards": [
+     100401,
+     100501
+    ],
+    "notes": [
+     1004,
+     1005
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "card:Card 2"
+   },
+   "name": "card:Card 2",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "is:new"
+   },
+   "name": "is:new",
+   "output": {
+    "cards": [
+     100400,
+     100401,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "is:review"
+   },
+   "name": "is:review",
+   "output": {
+    "cards": [
+     100100,
+     100200
+    ],
+    "notes": [
+     1001,
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "is:due"
+   },
+   "name": "is:due",
+   "output": {
+    "cards": [
+     100300
+    ],
+    "notes": [
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "is:learn"
+   },
+   "name": "is:learn",
+   "output": {
+    "cards": [
+     100300
+    ],
+    "notes": [
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "is:suspended"
+   },
+   "name": "is:suspended",
+   "output": {
+    "cards": [
+     100600
+    ],
+    "notes": [
+     1006
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "is:buried"
+   },
+   "name": "is:buried",
+   "output": {
+    "cards": [
+     100700
+    ],
+    "notes": [
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "flag:1"
+   },
+   "name": "flag:1",
+   "output": {
+    "cards": [
+     100401
+    ],
+    "notes": [
+     1004
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "flag:0"
+   },
+   "name": "flag:0",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ivl>=5"
+   },
+   "name": "prop:ivl>=5",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "prop:due=1"
+   },
+   "name": "prop:due=1",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "prop:reps>2"
+   },
+   "name": "prop:reps>2",
+   "output": {
+    "cards": [
+     100100,
+     100200
+    ],
+    "notes": [
+     1001,
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ease>2.4"
+   },
+   "name": "prop:ease>2.4",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "re:^d"
+   },
+   "name": "re:^d",
+   "output": {
+    "cards": [
+     100100,
+     100300
+    ],
+    "notes": [
+     1001,
+     1003
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "re:(?i)DOG"
+   },
+   "name": "re:(?i)DOG",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "nc:cafe"
+   },
+   "name": "nc:cafe",
+   "output": {
+    "cards": [
+     100700
+    ],
+    "notes": [
+     1007
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "cafe"
+   },
+   "name": "cafe",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "w:dog"
+   },
+   "name": "w:dog",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "back:"
+   },
+   "name": "back:",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "front:_*"
+   },
+   "name": "front:_*",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "a_b\\*c"
+   },
+   "name": "a_b\\*c",
+   "output": {
+    "cards": [
+     100800
+    ],
+    "notes": [
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "bold"
+   },
+   "name": "bold",
+   "output": {
+    "cards": [
+     100600
+    ],
+    "notes": [
+     1006
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "\"front:<b>*\""
+   },
+   "name": "\"front:<b>*\"",
+   "output": {
+    "cards": [
+     100600
+    ],
+    "notes": [
+     1006
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "nid:1001"
+   },
+   "name": "nid:1001",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "cid:100100"
+   },
+   "name": "cid:100100",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "added:1"
+   },
+   "name": "added:1",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "rated:1"
+   },
+   "name": "rated:1",
+   "output": {
+    "cards": [
+     100200
+    ],
+    "notes": [
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "rated:1:3"
+   },
+   "name": "rated:1:3",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "introduced:1"
+   },
+   "name": "introduced:1",
+   "output": {
+    "cards": [
+     100200
+    ],
+    "notes": [
+     1002
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "dupe:<Basic notetype id>,dog"
+   },
+   "name": "dupe:{mid},dog",
+   "output": {
+    "cards": [
+     100100
+    ],
+    "notes": [
+     1001
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,199 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "cardgen",
+ "scenarios": [
+  {
+   "input": {
+    "fields": [
+     "a",
+     ""
+    ],
+    "notetype": "Basic"
+   },
+   "name": "add/1/Basic",
+   "output": {
+    "cards": [
+     {
+      "due": 1,
+      "ord": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "a",
+     ""
+    ],
+    "notetype": "Basic (and reversed card)"
+   },
+   "name": "add/2/Basic (and reversed card)",
+   "output": {
+    "cards": [
+     {
+      "due": 2,
+      "ord": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "a",
+     "b"
+    ],
+    "notetype": "Basic (and reversed card)"
+   },
+   "name": "add/3/Basic (and reversed card)",
+   "output": {
+    "cards": [
+     {
+      "due": 3,
+      "ord": 0
+     },
+     {
+      "due": 3,
+      "ord": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "a",
+     "b",
+     ""
+    ],
+    "notetype": "Basic (optional reversed card)"
+   },
+   "name": "add/4/Basic (optional reversed card)",
+   "output": {
+    "cards": [
+     {
+      "due": 4,
+      "ord": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "a",
+     "b",
+     "y"
+    ],
+    "notetype": "Basic (optional reversed card)"
+   },
+   "name": "add/5/Basic (optional reversed card)",
+   "output": {
+    "cards": [
+     {
+      "due": 5,
+      "ord": 0
+     },
+     {
+      "due": 5,
+      "ord": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "{{c1::x}} {{c3::y}}",
+     ""
+    ],
+    "notetype": "Cloze"
+   },
+   "name": "add/6/Cloze",
+   "output": {
+    "cards": [
+     {
+      "due": 6,
+      "ord": 0
+     },
+     {
+      "due": 6,
+      "ord": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "{{c2::x}} {{c2::y}}",
+     ""
+    ],
+    "notetype": "Cloze"
+   },
+   "name": "add/7/Cloze",
+   "output": {
+    "cards": [
+     {
+      "due": 7,
+      "ord": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "fields": [
+     "{{c0::zero}} {{c500::big}}",
+     ""
+    ],
+    "notetype": "Cloze"
+   },
+   "name": "add/8/Cloze",
+   "output": {
+    "cards": [
+     {
+      "due": 8,
+      "ord": 499
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "guid": "guid0004",
+    "set": {
+     "Add Reverse": "y"
+    }
+   },
+   "name": "edit/fill_add_reverse",
+   "output": {
+    "cards": [
+     {
+      "due": 4,
+      "ord": 0,
+      "type": 0
+     },
+     {
+      "due": 4,
+      "ord": 1,
+      "type": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "newCollection": true,
+    "notesAdded": 8
+   },
+   "name": "nextPos",
+   "output": {
+    "after": 9,
+    "before": 1
+   }
+  }
+ ]
+}

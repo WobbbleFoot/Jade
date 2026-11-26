@@ -46,17 +46,27 @@ pub struct CardAnswer {
     pub custom_data: Option<String>,
 }
 
+/// What the reviewer needs to know after an answer (CCR-12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerResult {
+    /// This answer made the card a leech (ANALYSIS §6.4): the note was tagged `leech` and, with
+    /// the Suspend action, the card suspended. Drives the reviewer's leech toast.
+    pub leeched: bool,
+}
+
 impl Collection {
     /// Writes the card, appends revlog, updates deck counters, handles leeches and sibling
     /// burying; one undoable "Answer Card" op.
-    pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<()>> {
+    pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>> {
         self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))
     }
 }
 
 impl Collection {
     /// Anki's `answer_card_inner`.
-    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<()> {
+    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<AnswerResult> {
         let original = self
             .get_card(answer.card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {} not found", answer.card_id)))?;
@@ -127,7 +137,10 @@ impl Collection {
         )?;
         let buried = self.bury_siblings(&original, config)?;
         self.update_card(&card)?;
-        if answer.new_state.leeched() {
+        // Anki keeps the session load balancer current after each answer (P04.05).
+        self.update_load_balancer_after_answer(&card)?;
+        let leeched = answer.new_state.leeched();
+        if leeched {
             self.add_leech_tag(card.note_id)?;
         }
         // The session engine updates its queue in place after an answer; only cards leaving
@@ -138,7 +151,7 @@ impl Collection {
                 ..OpChanges::none()
             });
         }
-        Ok(())
+        Ok(AnswerResult { leeched })
     }
 
     /// Buries (queue −2) the note's other new / review / interday-learning cards as the
@@ -403,9 +416,16 @@ impl CardStateUpdater {
     }
 
     fn set_memory_state(&mut self, memory_state: Option<FsrsMemoryState>) {
-        self.card.data.fsrs_stability = memory_state.map(|m| m.stability);
-        self.card.data.fsrs_difficulty = memory_state.map(|m| m.difficulty);
+        // Anki stores `s` to 4 and `d` to 3 decimal places (parity fixture P05.06a).
+        self.card.data.fsrs_stability = memory_state.map(|m| round_to_places(m.stability, 4));
+        self.card.data.fsrs_difficulty = memory_state.map(|m| round_to_places(m.difficulty, 3));
     }
+}
+
+/// `value` rounded to `places` decimal places (Anki `round_to_places`).
+pub(crate) fn round_to_places(value: f32, places: i32) -> f32 {
+    let factor = 10f32.powi(places);
+    (value * factor).round() / factor
 }
 
 /// Anki `remove_from_filtered_deck_before_reschedule`: home deck back, original due dropped

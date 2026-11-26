@@ -9,7 +9,6 @@ use super::{
 };
 use crate::cards::FsrsMemoryState;
 use crate::revlog::RevlogReviewKind;
-use crate::scheduler::fuzz::with_review_fuzz;
 
 /// ANALYSIS §6.1 constants.
 #[allow(dead_code)] // Consumed by P03.06 (graduation, `ReviewState` defaults).
@@ -59,7 +58,7 @@ impl ReviewState {
             return again.interval;
         }
         let (minimum, maximum) = ctx.min_and_max_review_intervals(ctx.minimum_lapse_interval);
-        let interval = with_review_fuzz(
+        let interval = ctx.review_fuzz(
             ctx.fuzz_factor,
             (self.scheduled_days as f32).max(1.0) * ctx.lapse_multiplier,
             minimum,
@@ -239,7 +238,7 @@ fn constrain_passing_interval(
     };
     let (minimum, maximum) = ctx.min_and_max_review_intervals(minimum);
     let fuzz_factor = if fuzz { ctx.fuzz_factor } else { None };
-    with_review_fuzz(fuzz_factor, interval, minimum, maximum)
+    ctx.review_fuzz(fuzz_factor, interval, minimum, maximum)
 }
 
 #[cfg(test)]

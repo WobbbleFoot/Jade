@@ -155,7 +155,15 @@ fn full_walk_new_learning_review_relearning_review() {
         outcomes(&s),
         [
             relearn(1, 600, review(1, 0, 2.3, 1)),
-            relearn(1, 900, review(1, 0, 2.3, 1)),
+            // Hard keeps the current step's elapsed 600 s, as Anki 26.09.4 does (P05.06a
+            // next_states fixture `sm2_default/relearning`).
+            {
+                let mut hard = relearn(1, 900, review(1, 0, 2.3, 1));
+                if let CardState::Normal(NormalState::Relearning(r)) = &mut hard {
+                    r.learning.elapsed_secs = 600;
+                }
+                hard
+            },
             review_card_state(review(1, 0, 2.3, 1)),
             review_card_state(review(2, 0, 2.3, 1)),
         ]
@@ -401,9 +409,11 @@ fn rescheduling_wraps_normal_outcomes_and_reviews_early() {
         outcomes(&s),
         [
             rescheduling(relearn(1, 600, review(1, 0, 2.3, 1))),
-            rescheduling(review_card_state(review(6, 0, 2.35, 0))),
-            rescheduling(review_card_state(review(10, 0, 2.5, 0))),
-            rescheduling(review_card_state(review(12, 0, 2.65, 0))),
+            // Review outcomes take the card home: plain normal states, as Anki 26.09.4
+            // (PARITY-LB `filtered_resched`; this test wrapped them before P04.05 r3).
+            review_card_state(review(6, 0, 2.35, 0)),
+            review_card_state(review(10, 0, 2.5, 0)),
+            review_card_state(review(12, 0, 2.65, 0)),
         ]
     );
 
@@ -414,10 +424,8 @@ fn rescheduling_wraps_normal_outcomes_and_reviews_early() {
     let s = new.next_states(&ctx);
     assert_eq!(s.current, new);
     assert_eq!(s.good, rescheduling(learn(1, 600)));
-    assert_eq!(
-        s.easy,
-        rescheduling(review_card_state(review(4, 0, 2.5, 0)))
-    );
+    // Easy graduates to Review: unwrapped, as Anki (changed in P04.05 r3, see above).
+    assert_eq!(s.easy, review_card_state(review(4, 0, 2.5, 0)));
     assert_eq!(
         s.good.interval_kind(),
         interval_kind::IntervalKind::InSecs(600)
