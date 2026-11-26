@@ -80,6 +80,6 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
       "deleteNote",
     ],
   },
-  { menu: "window", items: ["openMain", "openBrowse", "openNoteTypes", "openStats"] },
+  { menu: "window", items: ["openMain", "openBrowse", "openNoteTypes"] },
   { menu: "help", items: ["openHelp", "showShortcuts", "showOnboarding", "-", "about"] },
 ];

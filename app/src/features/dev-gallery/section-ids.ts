@@ -39,6 +39,7 @@ export const SECTION_IDS = [
   "heatmap",
   "retention-table",
   "frame",
+  "about",
   "frame-preview",
   "motion-lab",
   "maintenance",

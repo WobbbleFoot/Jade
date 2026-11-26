@@ -55,4 +55,17 @@ export const STRINGS = {
   window: {
     placeholder: "This window is coming soon.",
   },
+  about: {
+    version: (version: string) => `Version ${version}`,
+    license: "Licence",
+    source: "Source code",
+    sourceLink: "View the source code",
+    credits: "Credits",
+    notices: "Third-party notices",
+    noticesHint: "Scroll to read the full list.",
+    noticesEmpty: "There are no third-party notices.",
+    loading: "Loading information about the app…",
+    error: "The information about this app couldn't be loaded.",
+    retry: "Try again",
+  },
 } as const;
