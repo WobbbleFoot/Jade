@@ -35,5 +35,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Plugins (P14.01a)
 - Plugin Rust lives in `protocols/plugin*.rs` (lib.rs is master-owned). `athena-plugin://localhost/<id>/<path>`; frame doc generated at `/<id>/__frame.html`; SDK at `/__sdk.js` (`plugin_sdk.js`, include_str!).
 - TS in `app/src/plugins/`: `capabilities.ts` is the permission table (test-locked to the Rust `Permission` enum); `PluginSession` is the DOM-free broker; `PluginFrame` is the iframe wrapper.
-- P14.01b TODO: zip install (needs `zip` dep in athena-app), enable state, prompt, settings tab, hook wiring, real handlers.
+- P14.01b done: `protocols/plugin_store.rs` (install/uninstall/state, pure), `plugin_commands.rs` (adapters, NOT registered until master adds them to `commands::all()` + bindings; TS `features/plugins/api.ts` calls them by name until then). zip 9.x: `ZipFile::name()` returns `Result`, use `by_index_raw` for metadata, `add_symlink` to build test zips.
+- Approval state is per profile (`<profile dir>/plugins.json`, via `AppState::current_dir`); files are global. A plugin runs only if enabled + approvals cover every declared permission + install stamp (`.install`) matches.
+- TS: `plugins/handlers.ts` (real MethodHandlers over `commands`), `plugins/host.ts` (registry + hook functions for UI owners), `features/plugins/` (PluginsSettings tab, PermissionPrompt, PluginRuntime). `PluginRuntime` must be mounted once in the main window (requested).
+- Lint traps (react-hooks plugin): no setState call directly in effect bodies (use `.then` callbacks), no ref reads/writes or state mutation during render.
+- Big-noise zip tests: build with Stored (Deflate of 22 MiB in debug takes a minute on a loaded box).
 - `pnpm install --offline --frozen-lockfile` in app/ works in a fresh worktree. tsconfig has noPropertyAccessFromIndexSignature: use typed raw interfaces. Heredocs in bash trip the worktree sandbox check; use Write.

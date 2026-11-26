@@ -216,11 +216,17 @@ fn read_stamp(dir: &Path) -> Option<String> {
         .filter(|s| !s.is_empty() && s.len() < 80)
 }
 
+/// A random install id. `RandomState` is seeded from the OS per instance, so no clock (ADR-0004)
+/// and no extra dependency are needed; it only has to differ between installs.
 fn new_stamp() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("{nanos:x}-{:x}", std::process::id())
+    use std::hash::{BuildHasher, Hasher};
+    let mut parts = [0u64; 2];
+    for part in &mut parts {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u32(std::process::id());
+        *part = h.finish();
+    }
+    format!("{:016x}{:016x}", parts[0], parts[1])
 }
 
 /// The plugin folder if `id` is valid and it is a real directory (not a symlink).
@@ -371,7 +377,7 @@ pub fn list(root: &Path, state_path: &Path) -> Vec<PluginInfo> {
         .flatten()
         .filter_map(|e| info_for(root, &state, e.file_name().to_str()?))
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|p| p.name.to_lowercase());
     out
 }
 

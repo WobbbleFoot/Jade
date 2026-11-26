@@ -46,11 +46,14 @@ pub fn split_path(url_path: &str) -> Option<(String, String)> {
     safe_rel_path(rel).map(|r| (id.to_owned(), r.to_owned()))
 }
 
+/// Reads one validated relative path of a plugin; `None` if missing or not allowed.
+pub type ReadFile = Box<dyn FnOnce(&str) -> Option<Vec<u8>>>;
+
 /// What the lookup callback provides for a plugin.
 pub struct PluginFiles {
     pub manifest: Manifest,
     /// Returns file bytes for a validated relative path.
-    pub read: Box<dyn FnOnce(&str) -> Option<Vec<u8>>>,
+    pub read: ReadFile,
 }
 
 pub fn serve(
