@@ -8,7 +8,7 @@ See **[docs/BUILDING.md](docs/BUILDING.md)**: prerequisites per OS, `tools/docto
 
 ## Development
 
-Requirements: Rust (pinned by `rust-toolchain.toml`), Node 24 (`.nvmrc`), pnpm (pinned by `app/package.json`'s `packageManager`, via Corepack), and the [Tauri Linux dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1) on Linux.
+Requirements: Rust (pinned by `rust-toolchain.toml`), Node 24 (`.nvmrc`), pnpm (pinned by `app/package.json`'s `packageManager`; run `corepack enable` once), and the [Tauri Linux dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1) on Linux.
 
 ```sh
 pnpm -C app install          # install frontend dependencies

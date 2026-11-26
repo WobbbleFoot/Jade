@@ -24,7 +24,8 @@ fi
 pnpm -C app tauri "${args[@]}" "$@"
 
 echo
-echo "[release] installers are in: target/release/bundle/"
-find target/release/bundle -maxdepth 2 -type f \
+bundle_dir="${CARGO_TARGET_DIR:-target}/release/bundle"
+echo "[release] installers are in: $bundle_dir/"
+find "$bundle_dir" -maxdepth 2 -type f \
   \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' \) \
   -print 2>/dev/null || true

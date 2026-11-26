@@ -47,7 +47,7 @@ sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu
   libappindicator-gtk3 librsvg xdotool patchelf
 ```
 
-`patchelf` is only needed for AppImage bundles, and `rpm-build` (or `rpm-tools` on Arch) only for `.rpm` bundles. The AppImage bundler downloads `linuxdeploy` from its public GitHub releases on first use. If the window is blank on NVIDIA drivers, run with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+`patchelf` is only needed for AppImage bundles, and `rpm-build` (or `rpm-tools` on Arch) only for `.rpm` bundles. If the window is blank on NVIDIA drivers, run with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 ### macOS
 
@@ -93,7 +93,17 @@ tools/build-release.sh                       # or: just release
 tools/build-release.sh --bundles deb,appimage  # extra args go to `tauri build`
 ```
 
-Plain `pnpm -C app tauri build` also works and is unsigned too. The wrapper adds the optional features below when their variables are set.
+Plain `pnpm -C app tauri build` also works and is unsigned too.
+
+**Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `ATHENA_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk.
+
+**Network.** `pnpm install` and the first `cargo` build download dependencies from the npm registry and crates.io. On Linux, **AppImage** bundling also downloads `linuxdeploy`, its AppImage plugin and `AppRun` from their public GitHub releases at build time. Tauri does not let you pin those tool versions, and it reuses the copies cached under `~/.cache/tauri/` on later builds. For an offline or reproducible build, skip the AppImage:
+
+```sh
+tools/build-release.sh --bundles deb,rpm
+```
+
+Once the dependencies are fetched (`pnpm -C app install --frozen-lockfile` and `cargo fetch --locked`), `.deb` and `.rpm` builds need no network. The wrapper adds the optional features below when their variables are set.
 
 Installers land in `target/release/bundle/`:
 

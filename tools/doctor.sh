@@ -72,6 +72,19 @@ elif have corepack; then bad "pnpm $PNPM_VERSION" "corepack enable && corepack p
 else bad "pnpm $PNPM_VERSION" "npm install -g corepack && corepack enable"; fi
 
 echo
+echo "Disk space"
+min_gb="${ATHENA_MIN_FREE_GB:-15}"
+free_kb="$(df -Pk "$root" 2>/dev/null | awk 'NR==2 {print $4}')"
+if [ -z "$free_kb" ]; then
+  opt "free disk space (could not read df)" "make sure at least ${min_gb} GB are free"
+elif [ "$free_kb" -lt $((min_gb * 1024 * 1024)) ]; then
+  bad "at least ${min_gb} GB free next to the checkout (have $((free_kb / 1024 / 1024)) GB)" \
+    "free space, or point CARGO_TARGET_DIR at a bigger disk; a build uses ~10 GB of target/"
+else
+  ok "$((free_kb / 1024 / 1024)) GB free (need ${min_gb} GB)"
+fi
+
+echo
 echo "Platform libraries"
 case "$os" in
   Linux)
