@@ -1,0 +1,347 @@
+/**
+ * Card Info (P11.18, DESIGN_SYSTEM §5.11): one card's facts, its FSRS memory state (or SM-2
+ * ease), an interval-over-time chart (with its table fallback) and the review history, plus
+ * quick actions. Used by the Card Info window and as a popover body; it fills its container.
+ *
+ * Every figure comes from `stats_card`; `format.ts` only changes units.
+ */
+import { Pencil, Search } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { LineChart } from "../../design/charts";
+import { Button, EmptyState, Skeleton, useDelayedFlag } from "../../design/primitives";
+import {
+  type AppError,
+  type CardId,
+  type CardStats,
+  commands,
+  type NoteId,
+} from "../../ipc/bindings";
+import {
+  formatDate,
+  formatDateTime,
+  formatDifficulty,
+  formatDuration,
+  formatEase,
+  formatPercent,
+  formatRevlogEase,
+  formatRevlogInterval,
+  formatSpan,
+  intervalInDays,
+} from "./format";
+import { STRINGS } from "./strings";
+
+export type CardInfoApi = Pick<typeof commands, "statsCard">;
+export const defaultApi: CardInfoApi = commands;
+
+export interface CardInfoProps {
+  /** The card to show; `null` shows the "no card" state. */
+  cardId: CardId | null;
+  api?: CardInfoApi | undefined;
+  /** Browse this card. Default: dispatch `openBrowse`. */
+  onBrowse?: ((cardId: CardId) => void) | undefined;
+  /** Edit its note. Default: dispatch `editNote`. */
+  onEdit?: ((noteId: NoteId) => void) | undefined;
+  locale?: string | undefined;
+}
+
+type Load =
+  | { state: "idle" }
+  | { state: "loading" }
+  | { state: "error"; error: AppError }
+  | { state: "ok"; stats: CardStats };
+
+export const ROOT = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
+export const SECTION = "rounded-xl bg-content p-4 shadow-raised";
+const DAY = 86_400;
+
+function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-footnote text-label-2">{term}</dt>
+      <dd className="truncate text-body text-label tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }: CardInfoProps) {
+  const bus = useCommandBus();
+  const [load, setLoad] = useState<Load>({ state: "idle" });
+  const [attempt, setAttempt] = useState(0);
+
+  const fetchStats = useCallback(
+    async (id: CardId): Promise<Load> => {
+      try {
+        const r = await api.statsCard(id);
+        return r.status === "ok"
+          ? { state: "ok", stats: r.data }
+          : { state: "error", error: r.error };
+      } catch (e) {
+        return { state: "error", error: { kind: "Internal", message: String(e) } };
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (cardId === null) return;
+    let live = true;
+    void fetchStats(cardId).then((next) => {
+      if (live) setLoad(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [cardId, fetchStats, attempt]);
+
+  // A new card id shows the loading state until its stats arrive (stale data never shows).
+  const [shownId, setShownId] = useState(cardId);
+  if (shownId !== cardId) {
+    setShownId(cardId);
+    setLoad(cardId === null ? { state: "idle" } : { state: "loading" });
+  }
+  const current: Load =
+    cardId === null ? { state: "idle" } : load.state === "idle" ? { state: "loading" } : load;
+  const showSkeleton = useDelayedFlag(current.state === "loading");
+
+  let body: React.ReactNode;
+  if (current.state === "idle") {
+    body = <EmptyState title={STRINGS.none.title} description={STRINGS.none.body} />;
+  } else if (current.state === "loading") {
+    body = showSkeleton ? (
+      <div aria-busy="true" aria-label={STRINGS.loading} className="flex flex-col gap-4">
+        <Skeleton className="h-32 rounded-xl" />
+        <Skeleton className="h-48 rounded-xl" />
+      </div>
+    ) : null;
+  } else if (current.state === "error") {
+    body = (
+      <EmptyState
+        title={STRINGS.error.title}
+        description={
+          current.error.kind === "NotFound" ? STRINGS.error.notFound : STRINGS.error.body
+        }
+        action={
+          current.error.kind === "NotFound" ? undefined : (
+            <Button
+              onClick={() => {
+                setLoad({ state: "loading" });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {STRINGS.error.retry}
+            </Button>
+          )
+        }
+      />
+    );
+  } else {
+    body = (
+      <Details
+        stats={current.stats}
+        locale={locale}
+        onBrowse={() => {
+          if (onBrowse) onBrowse(current.stats.cardId);
+          else bus.dispatch("openBrowse", "program");
+        }}
+        onEdit={() => {
+          if (onEdit) onEdit(current.stats.noteId);
+          else bus.dispatch("editNote", "program");
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className={ROOT}>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 py-6">{body}</div>
+    </div>
+  );
+}
+
+function Details({
+  stats,
+  locale,
+  onBrowse,
+  onEdit,
+}: {
+  stats: CardStats;
+  locale: string | undefined;
+  onBrowse: () => void;
+  onEdit: () => void;
+}) {
+  const fsrs = stats.memoryState !== null;
+  const isNew = stats.reviews === 0 && stats.duePosition !== null;
+  const date = (secs: number | null) =>
+    secs === null ? STRINGS.facts.never : formatDate(secs, locale);
+  const oldestFirst = [...stats.revlog].reverse();
+  const chartData = oldestFirst.map((r) => ({
+    key: String(r.id),
+    label: formatDate(Math.floor(r.id / 1000), locale),
+    values: [intervalInDays(r.interval)],
+  }));
+
+  return (
+    <>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-title-2 text-label">{STRINGS.title}</h1>
+          <p className="truncate text-body text-label-2">
+            {stats.template} · {stats.notetype} · {stats.deck}
+          </p>
+        </div>
+        <div role="group" aria-label={STRINGS.actions.label} className="flex gap-2">
+          <Button icon={<Search />} onClick={onBrowse}>
+            {STRINGS.actions.browse}
+          </Button>
+          <Button icon={<Pencil />} onClick={onEdit}>
+            {STRINGS.actions.edit}
+          </Button>
+        </div>
+      </header>
+
+      <section aria-label={STRINGS.facts.label} className={SECTION}>
+        <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
+          <Fact term={STRINGS.facts.added}>{date(stats.added)}</Fact>
+          <Fact term={STRINGS.facts.firstReview}>{date(stats.firstReview)}</Fact>
+          <Fact term={STRINGS.facts.latestReview}>{date(stats.latestReview)}</Fact>
+          {isNew ? (
+            <Fact term={STRINGS.facts.position}>
+              {STRINGS.facts.positionValue(stats.duePosition ?? 0)}
+            </Fact>
+          ) : (
+            <Fact term={STRINGS.facts.due}>{date(stats.dueDate)}</Fact>
+          )}
+          <Fact term={STRINGS.facts.interval}>
+            {isNew ? STRINGS.facts.newCard : formatSpan(stats.intervalDays * DAY)}
+          </Fact>
+          {!fsrs && stats.ease > 0 && (
+            <Fact term={STRINGS.facts.ease}>{formatEase(stats.ease, locale)}</Fact>
+          )}
+          <Fact term={STRINGS.facts.reviews}>{stats.reviews}</Fact>
+          <Fact term={STRINGS.facts.lapses}>{stats.lapses}</Fact>
+          <Fact term={STRINGS.facts.averageTime}>{formatDuration(stats.averageMillis)}</Fact>
+          <Fact term={STRINGS.facts.totalTime}>{formatDuration(stats.totalMillis)}</Fact>
+          <Fact term={STRINGS.facts.notetype}>{stats.notetype}</Fact>
+          <Fact term={STRINGS.facts.template}>{stats.template}</Fact>
+          <Fact term={STRINGS.facts.deck}>{stats.deck}</Fact>
+          <Fact term={STRINGS.facts.cardId}>
+            <span className="font-mono select-text">{stats.cardId}</span>
+          </Fact>
+          <Fact term={STRINGS.facts.noteId}>
+            <span className="font-mono select-text">{stats.noteId}</span>
+          </Fact>
+        </dl>
+      </section>
+
+      {stats.memoryState && (
+        <section aria-labelledby="card-info-memory" className={SECTION}>
+          <h2 id="card-info-memory" className="mb-3 text-headline text-label">
+            {STRINGS.memory.label}
+          </h2>
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
+            {stats.memoryState.difficulty !== null && (
+              <Fact term={STRINGS.memory.difficulty}>
+                {formatDifficulty(stats.memoryState.difficulty, locale)}
+              </Fact>
+            )}
+            {stats.memoryState.stability !== null && (
+              <Fact term={STRINGS.memory.stability}>
+                {formatSpan(stats.memoryState.stability * DAY)}
+              </Fact>
+            )}
+            {stats.retrievability !== null && (
+              <Fact term={STRINGS.memory.retrievability}>
+                {formatPercent(stats.retrievability, locale)}
+              </Fact>
+            )}
+            {stats.desiredRetention !== null && (
+              <Fact term={STRINGS.memory.desiredRetention}>
+                {formatPercent(stats.desiredRetention, locale)}
+              </Fact>
+            )}
+          </dl>
+        </section>
+      )}
+
+      <section className={SECTION}>
+        {chartData.length > 0 ? (
+          <LineChart
+            title={STRINGS.chart.title}
+            xLabel={STRINGS.chart.xLabel}
+            data={chartData}
+            formatValue={(days) => formatSpan(days * DAY)}
+            headingLevel={2}
+            area
+          />
+        ) : (
+          <EmptyState
+            size="inline"
+            headingLevel={2}
+            title={STRINGS.chart.title}
+            description={STRINGS.chart.empty}
+          />
+        )}
+      </section>
+
+      <section aria-labelledby="card-info-revlog" className={SECTION}>
+        <h2 id="card-info-revlog" className="mb-3 text-headline text-label">
+          {STRINGS.revlog.label}
+        </h2>
+        {stats.revlog.length === 0 ? (
+          <p className="text-body text-label-2">{STRINGS.revlog.empty}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table
+              aria-labelledby="card-info-revlog"
+              className="w-full text-start text-body text-label tabular-nums"
+            >
+              <thead className="text-footnote text-label-2">
+                <tr className="border-b border-separator">
+                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                    {STRINGS.revlog.date}
+                  </th>
+                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                    {STRINGS.revlog.type}
+                  </th>
+                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                    {STRINGS.revlog.rating}
+                  </th>
+                  <th scope="col" className="py-1.5 pe-3 text-end font-medium">
+                    {STRINGS.revlog.interval}
+                  </th>
+                  <th scope="col" className="py-1.5 pe-3 text-end font-medium">
+                    {fsrs ? STRINGS.revlog.difficulty : STRINGS.revlog.ease}
+                  </th>
+                  <th scope="col" className="py-1.5 text-end font-medium">
+                    {STRINGS.revlog.time}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.revlog.map((r) => (
+                  <tr key={r.id} className="border-b border-separator last:border-b-0">
+                    <td className="py-1.5 pe-3 whitespace-nowrap">
+                      {formatDateTime(Math.floor(r.id / 1000), locale)}
+                    </td>
+                    <td className="py-1.5 pe-3">{STRINGS.revlog.kinds[r.reviewKind]}</td>
+                    <td
+                      className={
+                        r.buttonChosen === 1 ? "py-1.5 pe-3 text-danger-text" : "py-1.5 pe-3"
+                      }
+                    >
+                      {STRINGS.revlog.buttons[r.buttonChosen] ?? STRINGS.revlog.buttons[0]}
+                    </td>
+                    <td className="py-1.5 pe-3 text-end">{formatRevlogInterval(r.interval)}</td>
+                    <td className="py-1.5 pe-3 text-end">{formatRevlogEase(r, fsrs, locale)}</td>
+                    <td className="py-1.5 text-end">{formatDuration(r.takenMillis)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
