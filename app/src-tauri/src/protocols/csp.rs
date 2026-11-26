@@ -95,9 +95,118 @@ pub fn app_csp() -> String {
     .join("; ")
 }
 
+/// Dev-only CSP (`devCsp`): the production policy plus exactly what Vite needs (inline React
+/// Fast Refresh preamble, HMR websocket and dev-server fetches on the fixed dev port). Never
+/// shipped: release builds use `app_csp()`.
+pub fn dev_app_csp() -> String {
+    app_csp()
+        .replace(
+            "script-src 'self'",
+            "script-src 'self' 'unsafe-inline' http://localhost:1420",
+        )
+        .replace(
+            "connect-src ipc: http://ipc.localhost",
+            "connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 ws://localhost:1421",
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_csp_is_strict_and_has_no_remote_origins() {
+        let csp = app_csp();
+        assert_eq!(directive(&csp, "default-src"), "default-src 'self'");
+        assert_eq!(directive(&csp, "script-src"), "script-src 'self'");
+        assert_eq!(
+            directive(&csp, "connect-src"),
+            "connect-src ipc: http://ipc.localhost"
+        );
+        for d in csp.split(';').map(str::trim) {
+            for tok in d.split_whitespace().skip(1) {
+                assert!(
+                    !tok.starts_with("https:") && !tok.starts_with("ws") && tok != "*",
+                    "remote source {tok} in {d}"
+                );
+                if let Some(rest) = tok.strip_prefix("http://") {
+                    assert!(
+                        rest.ends_with(".localhost"),
+                        "non-custom http source {tok} in {d}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dev_csp_only_relaxes_scripts_and_connect_for_the_dev_server() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["security"]["devCsp"], dev_app_csp());
+        let (prod, dev) = (app_csp(), dev_app_csp());
+        for name in [
+            "default-src",
+            "style-src",
+            "img-src",
+            "media-src",
+            "font-src",
+            "frame-src",
+            "object-src",
+            "base-uri",
+            "form-action",
+        ] {
+            assert_eq!(directive(&prod, name), directive(&dev, name), "{name}");
+        }
+        assert!(!dev.contains("unsafe-eval") && !dev.contains("https:"));
+    }
+
+    /// The main window must not make outbound requests: no network APIs or remote URLs in the
+    /// shipped frontend source (tests and the dev gallery excluded), on top of the CSP's
+    /// `connect-src` allowing only IPC.
+    #[test]
+    fn frontend_source_makes_no_outbound_requests() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if matches!(
+                    p.extension().and_then(|x| x.to_str()),
+                    Some("ts" | "tsx" | "css" | "html")
+                ) {
+                    out.push(p);
+                }
+            }
+        }
+        let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        walk(&app.join("src"), &mut files);
+        files.push(app.join("index.html"));
+        let banned = [
+            "fetch(",
+            "new WebSocket",
+            "XMLHttpRequest",
+            "sendBeacon",
+            "new EventSource",
+            "https://",
+            "@import url(",
+        ];
+        let mut bad = Vec::new();
+        for f in files {
+            let name = f.to_string_lossy().replace('\\', "/");
+            if name.contains(".test.") || name.contains("dev-gallery") || name.contains("/test/") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&f).unwrap_or_default();
+            for b in banned {
+                if text.contains(b) {
+                    bad.push(format!("{name}: {b}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "outbound-request patterns: {bad:#?}");
+    }
 
     fn directive<'a>(csp: &'a str, name: &str) -> &'a str {
         csp.split(';')
