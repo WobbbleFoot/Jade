@@ -51,8 +51,8 @@ Client and server collections each have: `usn` (server's counter), `scm` (schema
    - `GET /v1/sync/chunk?session_id&seq` → `{ revlog[], cards[], notes[], done }` (server rows with `usn > last_sync_usn`).
    - `POST /v1/sync/chunk { seq, revlog[], cards[], notes[], done }`.
    - Cards/notes: newer `mtime` wins. Revlog: insert-or-ignore by id (append-only).
-5. `POST /v1/sync/sanity { counts }` — client sends totals (cards, notes, revlog, graves, decks, deck configs, notetypes, tags, plus per-queue card counts). Mismatch → server marks `full_sync_required(sanity_failed)` and aborts.
-6. `POST /v1/sync/finish` → server sets `usn = server_usn + 1`, returns `{ new_usn, mod }`. Client stamps all its `usn=-1` rows with the sync's usn, sets `last_sync_usn = new_usn`, commits.
+5. `POST /v1/sync/sanity { counts }` — client sends totals (cards, notes, revlog, graves, decks, deck configs, notetypes, tags, plus per-queue card counts). Mismatch → server marks `full_sync_required(sanity_failed)` and aborts. The `graves` count is always 0 on both sides: the server keeps graves for other clients while a client deletes its own once delivered, so the totals could never match.
+6. `POST /v1/sync/finish` → returns `{ new_usn, mod }`. **Usn numbering:** a session's usn is `S = max(server col.usn, 1)`; rows changed in the session carry `S` on both sides; at finish the server sets its `col.usn = S + 1` and returns `new_usn = S`; the client stamps all its `usn=-1` rows with `S`, sets `last_sync_usn = S`, commits. `S` is never 0 so that `last_sync_usn = 0` always means "never synced", and `new_usn` is `S` rather than `S + 1` because the server sends rows with `usn > last_sync_usn`, so returning `S + 1` would hide rows a later session stamps `S + 1`.
 
 Any failure before `finish` → client rolls back its local transaction; the server discards the session. A client that fails on its side sends `POST /v1/sync/abort { session_id }` so the server can release the session (and the per-user lock) immediately instead of waiting for its TTL.
 
