@@ -4,6 +4,7 @@
 //! `Intersperser`, gatherers) are the owner's to design.
 
 // Consumed by sorting/mixing and the session (P05.03/P05.04); unused outside tests until then.
+mod counts;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod gather;
 pub(crate) mod limits;
@@ -123,11 +124,11 @@ impl Collection {
 
     /// Every deck with counts, honouring the limit tree (one pass; < 100 ms for 500 decks).
     pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts> {
-        crate::stub!("P05.05")
+        self.deck_tree_with_counts_inner()
     }
 
     /// Congrats-screen info for the current deck.
     pub fn congrats_info(&mut self) -> Result<CongratsInfo> {
-        crate::stub!("P05.05")
+        self.congrats_info_inner()
     }
 }
