@@ -20,6 +20,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - eslint `no-confusing-void-expression`: no `onX={() => setY(...)}` shorthand returning void; use braces.
 - Compound git commands are refused in the worktree; run `git` as plain separate commands.
 
+- FormRow (Base UI Field) relabels SegmentedControl radios with the row label: use `GroupRow`
+  from `features/settings/panels.tsx` for radio-group controls.
+- Settings (P11.15): UI-only prefs in config JSON key `athenaUiPrefs` (`features/settings/model.ts`);
+  `useSettings` does optimistic save + rollback. Custom themes via `themes.ts` adapter (P14.03).
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
