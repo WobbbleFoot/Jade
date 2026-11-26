@@ -92,7 +92,7 @@ export function stickyMemory(v: Value | null): Record<string, StickyMemory> {
       sticky.every((b) => typeof b === "boolean") &&
       values.every((s) => typeof s === "string")
     ) {
-      out[k] = { sticky: sticky as boolean[], values: values as string[] };
+      out[k] = { sticky, values };
     }
   }
   return out;
@@ -172,12 +172,18 @@ export function useAddNote(api: AddApi) {
 
   const saveSticky = (notetypeId: NotetypeId, memory: StickyMemory) => {
     // Only pinned values are stored; the rest of the note is never written to config.
-    memory = { ...memory, values: memory.values.map((v, i) => (memory.sticky[i] ? v : "")) };
-    stickyMem.current = { ...stickyMem.current, [String(notetypeId)]: memory };
-    const all = {
+    const kept: StickyMemory = {
+      sticky: memory.sticky,
+      values: memory.values.map((v, i) => (memory.sticky[i] ? v : "")),
+    };
+    stickyMem.current = { ...stickyMem.current, [String(notetypeId)]: kept };
+    const all: Record<string, Value> = {};
+    for (const [k, m] of Object.entries({
       ...(base.state === "ok" ? base.data.sticky : {}),
       ...stickyMem.current,
-    };
+    })) {
+      all[k] = { sticky: m.sticky, values: m.values };
+    }
     void api.configSetJson(STICKY_KEY, all);
   };
 

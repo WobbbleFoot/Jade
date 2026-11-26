@@ -367,7 +367,7 @@ export function Browser({
           {currentWindowKind() !== "browse" && (
             <>
               <MenuSeparator />
-              <MenuItem onClick={onOpenNewWindow}>{STRINGS.view.openNewWindow}</MenuItem>
+              <MenuItem onSelect={onOpenNewWindow}>{STRINGS.view.openNewWindow}</MenuItem>
             </>
           )}
         </Menu>
