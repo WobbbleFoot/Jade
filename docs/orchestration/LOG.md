@@ -715,3 +715,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T19:10Z | REPORT    | ui-authoring   | P11.08 | partial sha=ea5c24c quick PASS (vitest 608): EditNoteSheet (save/undo/conflict/discard), A-Q25 sticky persistence across restarts (pin toggle already in P11.07). Not done: browser inspector autosave (needs P11.09 → fold into WIRE-P11.09). Reviewer call site → WIRE-EDIT. Master at merge: register EDIT_NOTE_SECTIONS.
 2026-11-28T19:10Z | DISPATCH  | ui-study       | WIRE-EDIT | reviewer edit-sheet wiring + non-resetting refresh, base P11.08 (fresh Sonnet)
 2026-11-28T19:10Z | DISPATCH  | ui-authoring   | P12.06 | audio recording, base P11.08 (+P11.06b if missing) (fresh Sonnet)
+2026-11-28T19:40Z | REPORT    | ui-study       | WIRE-EDIT | done sha=1d4bd2c quick PASS (vitest 609); StudyScreen wires edit sheet; session.refreshCurrent keeps phase/timer; test on answer side + undo. ui-study idle.
