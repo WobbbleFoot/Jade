@@ -288,10 +288,13 @@ fn recompute_memory_states_for_preset() {
     assert_eq!(stored(&col, new.id).data.memory_state(), None);
 
     col.set_bool(BoolKey::Fsrs, false).unwrap();
+    // set_bool(Fsrs, false) now clears the states itself (HOOK-FSRS), so the explicit
+    // recompute below has nothing left to write.
+    assert_eq!(stored(&col, review.id).data.memory_state(), None);
     let out = col
         .recompute_memory_states(FsrsScope::Search(String::new()), &JobContext::none())
         .unwrap();
-    assert_eq!(out.output, 1);
+    assert_eq!(out.output, 0);
     assert_eq!(stored(&col, review.id).data.memory_state(), None);
 }
 
