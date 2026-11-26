@@ -4,7 +4,7 @@
 //! the fuzz range, a weighted pick (seeded like fuzz) favouring days with fewer due cards of
 //! the same preset, shorter intervals, days away from siblings, and the preset's Easy Days.
 //!
-//! Behind config `loadBalancerEnabled` (default off, for parity with the P05.06a fixtures).
+//! Behind config `loadBalancerEnabled` (default on, A-Q14: Anki 26.09.4 reads a missing key as true).
 //! PARITY-LB fixtures are the final judge.
 
 use std::collections::{BTreeSet, HashMap};
