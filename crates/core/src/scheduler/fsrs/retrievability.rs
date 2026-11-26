@@ -75,8 +75,6 @@ pub(crate) fn data_retrievability(
 /// Registers `extract_fsrs_retrievability(data, due, ivl, days_elapsed, next_day_at, now)` →
 /// REAL or NULL, used by `prop:r` and the retrievability review orders. For storage to call
 /// when it opens a connection.
-// Unused until storage registers it on open (P04.04 request to core-storage).
-#[allow(dead_code)]
 pub(crate) fn register_sql_functions(db: &Connection) -> Result<()> {
     db.create_scalar_function(
         "extract_fsrs_retrievability",
