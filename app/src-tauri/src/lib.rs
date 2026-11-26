@@ -75,6 +75,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // Registers `athena://` with the OS (P09.06). Opened links arrive as argv (Linux,
+        // Windows; forwarded by single-instance) or `RunEvent::Opened` (macOS), both handled in
+        // `shell::open`, so no `on_open_url` handler (it would deliver each link twice).
+        .plugin(tauri_plugin_deep_link::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -89,6 +93,15 @@ pub fn run() {
             app.manage(state);
             // Packages/links given on the first launch wait until the UI asks for them (P09.06).
             app.manage(shell::open::PendingLinks::default());
+            // Installers register the scheme from tauri.conf.json; this also covers dev runs and
+            // the AppImage on Linux/Windows.
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(err) = app.deep_link().register_all() {
+                    eprintln!("could not register the athena:// scheme: {err}");
+                }
+            }
             shell::open::deliver(
                 app.handle(),
                 shell::open::links_from_args(std::env::args().skip(1)),

@@ -34,8 +34,28 @@ pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<Strin
 /// Closes the current collection (with backup) and opens this profile. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_open(state: State<'_, AppState>, name: String) -> Result<(), AppError> {
-    state.run_blocking(move |s| s.open(&name)).await
+pub async fn profiles_open(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<(), AppError> {
+    let switched = state.run_blocking(move |s| open_and_report(s, &name)).await?;
+    if let Some(profile) = switched {
+        // Every window drops its cached queries (CCR-15).
+        use tauri_specta::Event;
+        if let Err(err) = (crate::events::ProfileSwitchedEvent { profile }).emit(&app) {
+            eprintln!("profile_switched emit failed: {err}");
+        }
+    }
+    Ok(())
+}
+
+/// Opens `name`; returns it if this actually changed the open profile (re-opening the current
+/// one is a no-op and must not wipe every window's cache).
+fn open_and_report(state: &AppState, name: &str) -> Result<Option<String>, AppError> {
+    let before = state.current()?;
+    state.open(name)?;
+    Ok((before.as_deref() != Some(name)).then(|| name.to_owned()))
 }
 
 /// Creates an empty profile. (core step P09.01)
@@ -63,4 +83,30 @@ pub async fn profiles_rename(
 #[specta::specta]
 pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError> {
     state.run_blocking(move |s| s.remove(&name)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::{ProfileStore, store::tests::TempDir};
+    use athena_core::time::{FixedClock, TimestampMillis};
+    use std::sync::Arc;
+
+    #[test]
+    fn switch_is_reported_only_when_the_profile_changes() {
+        let dir = TempDir::new("profiles-switch");
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
+        );
+        let first = st.open_on_launch().unwrap();
+        st.create("Second").unwrap();
+        assert_eq!(open_and_report(&st, &first).unwrap(), None, "already open");
+        assert_eq!(
+            open_and_report(&st, "Second").unwrap().as_deref(),
+            Some("Second")
+        );
+        assert!(open_and_report(&st, "Missing").is_err());
+        assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    }
 }

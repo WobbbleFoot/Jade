@@ -22,6 +22,8 @@ athena-core = { workspace = true, features = ["specta"] }
 tauri-plugin-opener = "2.7"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-fs = "2.7"
+# Registers the `athena://` scheme with the OS and delivers opened URLs (P09.06).
+tauri-plugin-deep-link = "=2.6.3"
 specta.workspace = true
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }

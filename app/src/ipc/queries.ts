@@ -247,6 +247,11 @@ export function useMutationOp<V, T>(
   });
 }
 
+/** Drops every cached query (all windows on `profile_switched`). */
+export function applyProfileSwitch(client: QueryClient): void {
+  client.clear();
+}
+
 /** Queries made stale by a new study day (P09.07): counts, queues, due columns, stats. */
 export const DAY_ROLLOVER_PREFIXES: readonly QueryKeyPrefix[] = [
   ["study"],
@@ -272,7 +277,7 @@ export function useOpenProfile(): UseMutationResult<null, CommandError, string> 
   return useMutation<null, CommandError, string>({
     mutationFn: (name) => call("profilesOpen", name),
     onSuccess: () => {
-      client.clear();
+      applyProfileSwitch(client);
     },
   });
 }
@@ -296,6 +301,10 @@ export function useOpChangesListener(client: QueryClient): void {
       // P09.07: a new study day makes counts, queues and due dates stale.
       events.dayRolledOver(win).listen(() => {
         void applyDayRollover(client);
+      }),
+      // CCR-15: another profile is open; nothing cached belongs to it.
+      events.profileSwitched(win).listen(() => {
+        applyProfileSwitch(client);
       }),
     ];
     return () => {

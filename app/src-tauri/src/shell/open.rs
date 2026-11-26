@@ -213,6 +213,26 @@ mod tests {
     }
 
     #[test]
+    fn os_registers_exactly_our_scheme() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(
+            conf["plugins"]["deep-link"]["desktop"]["schemes"],
+            serde_json::json!([SCHEME])
+        );
+        let assoc = conf["bundle"]["fileAssociations"].as_array().unwrap();
+        let exts: Vec<&str> = assoc
+            .iter()
+            .flat_map(|a| a["ext"].as_array().unwrap())
+            .map(|e| e.as_str().unwrap())
+            .collect();
+        assert_eq!(exts, IMPORT_EXTENSIONS);
+        for a in assoc {
+            assert!(!a["name"].as_str().unwrap().to_lowercase().contains("anki"));
+        }
+    }
+
+    #[test]
     fn links_queue_until_the_ui_takes_them() {
         let pending = PendingLinks::default();
         assert!(pending.offer(vec!["athena://study/A".into()]).is_empty());

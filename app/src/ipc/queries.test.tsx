@@ -1,5 +1,6 @@
-import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { toast } from "../design/primitives/Toast";
 import { commands } from "./bindings";
@@ -123,6 +124,27 @@ describe("useMutationOp", () => {
     expect(result.current.error).toBeInstanceOf(CommandError);
     expect(result.current.error?.appError.kind).toBe("InvalidInput");
     expect(toast.getVisible()).toHaveLength(0);
+  });
+});
+
+describe("profile_switched event (CCR-15)", () => {
+  it("clears the cache of a window that did not switch", async () => {
+    mockWindows("browse");
+    mockIPC(() => null, { shouldMockEvents: true });
+    const client = createQueryClient();
+    client.setQueryData(["study", "counts", 1], { stale: true });
+    const clear = vi.spyOn(client, "clear");
+    render(
+      <IpcQueryProvider client={client}>
+        <span />
+      </IpcQueryProvider>,
+    );
+    // Let the provider's listeners subscribe.
+    await waitFor(async () => {
+      await emit("profile_switched", { profile: "User 2" });
+      expect(clear).toHaveBeenCalled();
+    });
+    expect(client.getQueryData(["study", "counts", 1])).toBeUndefined();
   });
 });
 
