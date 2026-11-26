@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{CardId, DeckId, NoteId};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpOutput};
+
+mod bulk;
+#[cfg(test)]
+mod bulk_tests;
 
 mod table;
 
@@ -139,12 +143,12 @@ impl Collection {
 
     /// Moves cards to a deck (filtered-deck rules apply).
     pub fn set_deck(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", card_ids, deck_id)
+        self.transact(Op::SetDeck, |col| col.set_deck_inner(card_ids, deck_id))
     }
 
     /// Adds space-separated tags to notes.
     pub fn add_tags_to_notes(&mut self, note_ids: &[NoteId], tags: &str) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, tags)
+        self.transact(Op::AddTags, |col| col.add_tags_inner(note_ids, tags))
     }
 
     /// Removes space-separated tags from notes.
@@ -153,12 +157,14 @@ impl Collection {
         note_ids: &[NoteId],
         tags: &str,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, tags)
+        self.transact(Op::RemoveTagsFromNotes, |col| {
+            col.remove_tags_inner_notes(note_ids, tags)
+        })
     }
 
     /// Removes all tags from notes.
     pub fn clear_note_tags(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids)
+        self.transact(Op::ClearTags, |col| col.clear_tags_inner(note_ids))
     }
 
     /// Find & replace in tags (literal or regex).
@@ -170,16 +176,20 @@ impl Collection {
         regex: bool,
         match_case: bool,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, search, replacement, regex, match_case)
+        self.transact(Op::ReplaceTags, |col| {
+            col.find_and_replace_tag_inner(note_ids, search, replacement, regex, match_case)
+        })
     }
 
     /// Toggles the `marked` tag (marks all if any is unmarked).
     pub fn toggle_mark_notes(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids)
+        self.transact(Op::ToggleMark, |col| col.toggle_mark_inner(note_ids))
     }
 
     /// Find & replace in fields.
     pub fn find_and_replace(&mut self, request: FindReplaceRequest) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", request)
+        self.transact(Op::FindAndReplace, |col| {
+            col.find_and_replace_inner(&request)
+        })
     }
 }

@@ -24,3 +24,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P06.05: `stats/graphs.rs` (SQL aggregates; day = floor via positive shift), `stats/card.rs`. New collections default to FSRS on: set Fsrs false in SM-2 tests. Local forgetting curve duplicated in stats + gather until P04.04.
 - Gates: `--paths` takes a space-separated list (comma-separated silently skips G0/G1). G4 runs at merge level: `--level merge --only G4`.
 - P06.03: `browser/table.rs` (columns, rows), sort fixes in sqlwriter (sfld NOCASE like Anki; deck/notetype via inlined CASE rank). Rust collation callbacks are very slow for 200k-row sorts. Budget tests assert time only in release; the machine is often at load 30+, so ask master to measure idle.
+- P06.04: bulk ops in `browser/bulk.rs` (inner fns), tests `browser/bulk_tests.rs`. Nested `col.update_note()` inside `transact` is fine (transact_nested: no extra undo entry). Tag registry canonicalises case to first spelling seen. `find_duplicates` search still stubbed in notes/mod.rs (not ours).
+- Write multi-line files with the Write tool; heredoc+redirect bash is rejected by the worktree guard.
