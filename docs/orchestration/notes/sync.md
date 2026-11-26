@@ -21,3 +21,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P13.03: call Store::purge_expired periodically; user dir = AppState::user_dir(id).
 - P13.08: TRUST_PROXY / X-Forwarded-For for per-IP limits behind Caddy.
 - P13.03: session store keyed by session_id with TTL; abort releases per-user mutex.
+- P13.02b: account DB is `db::{AccountStore trait, Store enum (Sqlite|Postgres)}`; add methods to the trait + both backends + conformance macro list in db/mod.rs. Postgres never run locally (no postgres here); tests need DATABASE_URL=postgres://.
+- Handoff rule (SUBAGENT_PROTOCOL §2a): write docs/orchestration/handoffs/<STEP>.md + wip commit every ~40 tool calls / before gates; delete it in the final commit.
