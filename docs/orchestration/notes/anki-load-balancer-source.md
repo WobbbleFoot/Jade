@@ -24,3 +24,9 @@ Source: ankitects/anki `rslib/src/scheduler/states/load_balancer.rs` (main branc
   → includes suspended & buried cards and even new cards whose `due` (a position) falls in [today, today+99).
   Grouped by current `did` → did_to_dcid map; filtered-deck cards are dropped unless the map contains the filtered deck id.
   Range: lower inclusive, upper exclusive (99 days). Returns (cid, nid, did) per day.
+
+## Custom scheduling JS contract (ts/reviewer/answering.ts, read 2026-11-27)
+- `type StateMutatorFn = (states: JsonValue, customData: CustomDataStates, ctx: SchedulingContext) => Promise<void>`
+- states = `SchedulingStates.toJson({ emitDefaultValues: true })` (protobuf-es JSON: plain objects, camelCase, defaults present); converted back with `fromJson` after the script mutates it.
+- customData = {again,hard,good,easy} each JSON.parse(current.customData) (fallback {}), packed back via JSON.stringify.
+- ctx = SchedulingContext (deckName, seed). Script mutates in place; nothing returned.
