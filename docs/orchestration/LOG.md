@@ -738,3 +738,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T23:30Z | DECISION  | master         | P18.01 | accept PARTIAL; queue P18.01b (core-storage: per-deck/day revlog rollup table maintained in transact, migration + data-safety test; queues-search consumes) — only after idle measurement at CP-05 confirms the miss. Global cache must move to CollectionState (no process globals) before merge.
 2026-11-28T23:50Z | DECISION  | human→master   | disk   | cleanup threshold for idle worktree target/ raised 85% → 95% (ORCHESTRATION §12)
 2026-11-28T23:50Z | REPORT    | core-storage   | HOOK-FSRS | r1 green: core 671/671, quick PASS (797); 2nd test scoped to cid:f.a, values unchanged. Queue: merge HOOK-FSRS-r1 after FIX-TTS.
+2026-11-29T00:10Z | GATE      | master         | FIX-TTS | merge: all PASS (rust 793, vitest 401, e2e 127; 42 min — pre-policy full run)
+2026-11-29T00:10Z | REVIEW    | master         | FIX-TTS | APPROVE (template/av.rs + 60 lines tests; no shared files)
+2026-11-29T00:10Z | MERGE     | master         | FIX-TTS | merged --no-ff to main
