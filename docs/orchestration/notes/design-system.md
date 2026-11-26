@@ -103,3 +103,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## FRAME-WIRE-1
 - Screens load via import.meta.glob + lazy in app-frame/screens.tsx (missing file => placeholder). Frame tests pass screens={} so feature IPC never runs in them.
 - About is not a screen (A-Q8); openStats routes in-frame (A-Q24); palette "Open Browse in New Window" dispatches openBrowse.
+
+## FRAME-WIRE-2
+- About = `app-frame/AboutWindow.tsx` (`AboutView` pure + `embedded` for the gallery; `AboutWindow` loads). Strings in `STRINGS.about`.
+- Playwright: visual specs need `PW_VISUAL=1` (grepInvert otherwise); `-g about` plus `--grep @visual` together match nothing.
+- `pgrep -f <name>` in a wait loop matches the loop's own shell and never ends. Use `ps -eo args | grep "[n]ame"`.
+- Windows menu completeness test excludes openStats (A-Q24).
