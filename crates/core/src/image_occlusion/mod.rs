@@ -27,21 +27,42 @@ pub enum OcclusionShape {
         top: f32,
         width: f32,
         height: f32,
+        /// Rotation as Anki writes it (`angle=` property, 1/10000 turn); absent = none.
+        #[serde(default)]
+        angle: Option<String>,
+        /// CSS fill override (`fill=`); absent = default.
+        #[serde(default)]
+        fill: Option<String>,
     },
     Ellipse {
         left: f32,
         top: f32,
         rx: f32,
         ry: f32,
+        #[serde(default)]
+        angle: Option<String>,
+        #[serde(default)]
+        fill: Option<String>,
     },
     Polygon {
         points: Vec<(f32, f32)>,
+        #[serde(default)]
+        angle: Option<String>,
+        #[serde(default)]
+        fill: Option<String>,
     },
     Text {
         left: f32,
         top: f32,
         text: String,
         scale: f32,
+        #[serde(default)]
+        angle: Option<String>,
+        /// Font size (`fs=`), normalised to the image height.
+        #[serde(default)]
+        fs: Option<f32>,
+        #[serde(default)]
+        fill: Option<String>,
     },
 }
 

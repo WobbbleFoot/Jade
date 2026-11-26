@@ -1341,18 +1341,30 @@ export type OcclusionShape = ({ rect: {
 	top: number | null,
 	width: number | null,
 	height: number | null,
+	/**  Rotation as Anki writes it (`angle=` property, 1/10000 turn); absent = none. */
+	angle?: string | null,
+	/**  CSS fill override (`fill=`); absent = default. */
+	fill?: string | null,
 } }) & { ellipse?: never; polygon?: never; text?: never } | ({ ellipse: {
 	left: number | null,
 	top: number | null,
 	rx: number | null,
 	ry: number | null,
+	angle?: string | null,
+	fill?: string | null,
 } }) & { polygon?: never; rect?: never; text?: never } | ({ polygon: {
 	points: ([number | null, number | null])[],
+	angle?: string | null,
+	fill?: string | null,
 } }) & { ellipse?: never; rect?: never; text?: never } | ({ text: {
 	left: number | null,
 	top: number | null,
 	text: string,
 	scale: number | null,
+	angle?: string | null,
+	/**  Font size (`fs=`), normalised to the image height. */
+	fs?: number | null,
+	fill?: string | null,
 } }) & { ellipse?: never; polygon?: never; rect?: never };
 
 /**  A user-level operation. Its label is shown in Undo/Redo menus and toasts ("Undo Answer Card"). */

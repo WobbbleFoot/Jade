@@ -1,0 +1,21 @@
+Excerpts from the Anki 26.09.4 editor bundle
+(/usr/lib/python3.14/site-packages/_aqt/data/web/sveltekit/_app/immutable/chunks/CK3JEYuV.mjs),
+the compiled form of ts/routes/image-occlusion. `ue` = floatToDisplay, `kr` = shape -> cloze text.
+
+function ue(m){return Number.isNaN(m)||m==0?".0000":m.toFixed(4).replace(/^0+|0+$/g,"")}
+
+function kr(m,o,_){let T="";function k(q,u){u=u.replace(/\\/g,"\\\\").replace(/:/g,"\\:"),T+=`:${q}=${u}`}
+ let W; if(Array.isArray(m))return m.map(q=>kr(q,o,_)).join("");
+ ... rect|ellipse|polygon|text ...
+ for(const[q,u]of Object.entries(m.toDataForCloze()))k(q,u);
+ return _&&k("oi","1"),T=`{{c${o}::image-occlusion:${W}${T}}}<br>`,T}
+   -> every shape is TERMINATED by "<br>" (not separated).
+
+Base toDataForCloze: {left, top, [angle]}; rect +width,height,[fill]; ellipse +rx,ry,[fill];
+polygon +points "x,y x,y"; text +text,scale,[fs],[fill]. Polygon left/top are the fabric
+object's left/top (its bounding box).
+
+floatToDisplay outputs from node (same function), used as Rust goldens:
+0->".0000" -0->".0000" -0.25->"-0.25" 0.0123->".0123" -0.0123->"-0.0123" 10->"10." 100->"100."
+0.00001->"." -0.00001->"-0." 0.99999->"1." -1.5->"-1.5" 12.3456789->"12.3457" 0.1->".1"
+0.3333333->".3333"
