@@ -46,10 +46,10 @@ struct Capped {
 
 /// Average answer seconds per queue kind, from recent history.
 #[derive(Debug, Clone, Copy, Default)]
-struct SecsPerCard {
-    new: f64,
-    learn: f64,
-    review: f64,
+pub(crate) struct SecsPerCard {
+    pub(crate) new: f64,
+    pub(crate) learn: f64,
+    pub(crate) review: f64,
 }
 
 impl SecsPerCard {
@@ -232,7 +232,7 @@ impl Collection {
     /// relearn average, reviews the review average; a kind without history uses the overall
     /// average; `None` with no answers at all in the window. One indexed range aggregate over
     /// the revlog primary key, run once per deck-list build (not per deck).
-    fn secs_per_card(&self) -> Result<Option<SecsPerCard>> {
+    pub(crate) fn secs_per_card(&self) -> Result<Option<SecsPerCard>> {
         let timing = self.timing_today()?;
         let since_ms = (timing.next_day_at.0 - ESTIMATE_HISTORY_DAYS * 86_400) * 1000;
         let mut stmt = self.storage.db().prepare_cached(
