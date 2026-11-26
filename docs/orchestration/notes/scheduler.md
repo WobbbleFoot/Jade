@@ -97,3 +97,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Retrievability / reschedule / simulator (P04.04)
 - `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
 - `fsrs/reschedule.rs`: `card_desired_retention`, reschedule (kind 5, Op::RescheduleCards), `simulate_workload` (seed 42, crate default costs).
+
+## Load balancer (P04.05)
+- `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (rebuilt per get_scheduling_states; off by default; none in filtered decks). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz. FORMULAS FROM MEMORY: verify vs Anki / LB fixtures.
