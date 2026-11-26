@@ -188,6 +188,12 @@ describe("KpiCard", () => {
 
 const COLUMNS = 10;
 
+function nth<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no item at ${String(index)}`);
+  return item;
+}
+
 function tileAt(i: number): TileData {
   const state = i % 3 === 0 ? "right" : i % 3 === 1 ? "wrong" : "unseen";
   return {
@@ -281,7 +287,7 @@ describe("TileGrid", () => {
     });
     await user.keyboard("{ArrowRight}{ArrowRight}{Enter}");
     await user.keyboard(" ");
-    await user.click(within(grid).getAllByRole("gridcell")[5]!);
+    await user.click(nth(within(grid).getAllByRole("gridcell"), 5));
     expect(opened).toEqual([2, 2, 5]);
   });
 
