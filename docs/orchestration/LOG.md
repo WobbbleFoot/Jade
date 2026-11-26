@@ -628,3 +628,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T05:20Z | GATE      | master         | P06.05 | merge: PASS G0 G1 G2 G3 G4 G5 G7 G8 · SKIP G6 (397s)
 2026-11-28T05:20Z | REVIEW    | master         | P06.05 | APPROVE — all GraphsData series + card_stats as grouped SQL over search-limited cards, Clock-based day math, manual/rescheduled excluded; local forgetting curve replaced later by WIRE-R-QS
 2026-11-28T05:20Z | MERGE     | master         | P06.05 | main@4a3a3fd
+2026-11-28T05:50Z | GATE      | master         | P06.03 | merge: PASS G0 G1 G2 G3 G4 G5 G7 G8 · SKIP G6 (359s)
+2026-11-28T05:50Z | REVIEW    | master         | P06.03 | APPROVE — 21 columns, SQL sort (NOCASE like Anki), page-only row building; untranslated markers superseded by P06.07 (A-P06.03); 200k first-page budget → verify in P15.01 (RISK kept)
+2026-11-28T05:50Z | MERGE     | master         | P06.03 | main@f7df445
