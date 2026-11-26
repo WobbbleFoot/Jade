@@ -142,7 +142,12 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     renderThemed(<Harness fields={FIELDS} initial={["<i>a</i>", ""]} onValues={onValues} />);
     await userEvent.click(screen.getByRole("button", { name: "Edit HTML of Front" }));
     // CodeMirror is lazy-loaded on first use.
-    const html = await screen.findByRole("textbox", { name: "Front HTML" });
+    const html = await screen.findByRole(
+      "textbox",
+      { name: "Front HTML" },
+      // First use loads the CodeMirror chunk, which is slow under the parallel gate run.
+      { timeout: 10_000 },
+    );
     expect(html.textContent).toBe("<i>a</i>");
     const view = EditorView.findFromDOM(html);
     if (!view) throw new Error("no CodeMirror view");
