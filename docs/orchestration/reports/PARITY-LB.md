@@ -31,3 +31,7 @@
 - tools/parity/generate.py (load_balancer kind + child runner), tools/parity/README.md
 - crates/testkit/fixtures/parity/load_balancer.json
 - crates/testkit/tests/parity/main.rs
+
+## Gates (I read both logs in full)
+- Quick (target/lb-gates.log): G0 PASS, G1 PASS (723 tests), G8 PASS.
+- `G2 PASS — parity: 3 kinds replayed, 8 pending (6s)` (target/lb-gates-g2.log)
