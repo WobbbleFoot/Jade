@@ -277,7 +277,8 @@ fn fsrs_histograms_replace_ease() {
         "UPDATE cards SET data = ?1 WHERE id = ?2",
         rusqlite::params![format!(r#"{{"s":10.0,"d":5.5,"lrt":{lrt}}}"#), f.a.0],
     );
-    let g = f.col.graphs("deck:Default", 0).unwrap();
+    // HOOK-FSRS: enabling FSRS recomputes all cards with revlog; scope to f.a so the stored-state histogram stays deterministic
+    let g = f.col.graphs(&format!("cid:{}", f.a.0), 0).unwrap();
     assert!(g.fsrs && g.eases.is_empty());
     assert_eq!(g.difficulty, [bucket(50.0, 1)]);
     assert_eq!(g.stability, [bucket(10.0, 1)]);
