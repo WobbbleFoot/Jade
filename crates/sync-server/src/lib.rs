@@ -9,6 +9,7 @@ pub mod app;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod full;
 pub mod limiter;
 pub mod metrics;
 pub mod password;

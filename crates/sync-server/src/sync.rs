@@ -62,7 +62,13 @@ struct Handle {
 #[derive(Default)]
 pub struct Sessions {
     by_user: Mutex<HashMap<i64, Handle>>,
+    /// Per-user collection file lock: held by a session thread for its whole life, by meta while
+    /// it reads, and by full sync / account deletion ([`Sessions::exclusive`]).
+    files: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
 }
+
+/// Exclusive access to a user's collection files.
+pub type FileGuard = tokio::sync::OwnedMutexGuard<()>;
 
 impl std::fmt::Debug for Sessions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -113,12 +119,32 @@ impl Sessions {
         }
     }
 
-    /// Whether `user` has a session (its thread removes the handle when it ends).
-    fn busy(&self, user: i64) -> bool {
-        self.by_user
-            .lock()
-            .map_or(true, |map| map.contains_key(&user))
+    fn file_lock(&self, user: i64) -> Arc<tokio::sync::Mutex<()>> {
+        match self.files.lock() {
+            Ok(mut map) => map.entry(user).or_default().clone(),
+            // A poisoned map still hands out a lock; it just isn't shared.
+            Err(_) => Arc::default(),
+        }
     }
+
+    /// The file lock if nobody holds it, else 409.
+    fn try_files(&self, user: i64) -> Result<FileGuard> {
+        self.file_lock(user)
+            .try_lock_owned()
+            .map_err(|_| conflict("a sync is already running for this account"))
+    }
+
+    /// Aborts `user`'s running session (rolling it back) and waits until its thread has closed
+    /// the collection; new sessions are refused while the guard lives. For full sync and
+    /// account deletion.
+    pub async fn exclusive(&self, user: i64) -> FileGuard {
+        if let Ok(mut map) = self.by_user.lock() {
+            // Dropping the sender makes the session thread roll back and exit.
+            map.remove(&user);
+        }
+        self.file_lock(user).lock_owned().await
+    }
+
 
     async fn call<T: Send + 'static>(
         &self,
@@ -162,15 +188,16 @@ pub async fn meta(
     body: Bytes,
 ) -> Result<Wire<MetaResponse>> {
     let req: MetaRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
-    if state.sessions.busy(user) {
-        return Err(conflict("a sync is already running for this account"));
-    }
+    let guard = state.sessions.try_files(user)?;
     let path = collection_path(&state, user);
     let marker = state.user_dir(user).join(SANITY_FAILED_MARKER);
-    let meta =
-        tokio::task::spawn_blocking(move || open_collection(&path).and_then(|col| col.sync_meta()))
-            .await?
-            .map_err(from_core)?;
+    let meta = tokio::task::spawn_blocking(move || {
+        let meta = open_collection(&path).and_then(|col| col.sync_meta());
+        drop(guard);
+        meta
+    })
+    .await?
+    .map_err(from_core)?;
     let decision = if marker.exists() {
         SyncDecision::FullSyncRequired {
             reason: FullSyncReason::SanityFailed,
@@ -220,6 +247,7 @@ pub async fn start(
             "first sync must be a full sync",
         ));
     }
+    let files = state.sessions.try_files(user)?;
     let session_id = password::new_token();
     let (tx, rx) = mpsc::channel::<Cmd>();
     {
@@ -254,6 +282,8 @@ pub async fn start(
             run_session(&path, &marker, last, idle, rx, ready_tx, || {
                 sessions.remove(user, &sid);
             });
+            // The collection is closed by now; full sync may touch the files.
+            drop(files);
         });
     if let Err(err) = spawned {
         state.sessions.remove(user, &session_id);

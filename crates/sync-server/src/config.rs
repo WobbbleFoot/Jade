@@ -15,6 +15,9 @@ pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 /// Default limit for JSON request bodies on the account endpoints (decompressed): 64 KiB.
 pub const DEFAULT_MAX_AUTH_BODY_BYTES: usize = 64 * 1024;
 
+/// Default for `MAX_COLLECTION_BYTES`: 2 GiB.
+pub const DEFAULT_MAX_COLLECTION_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 /// Runtime configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -32,6 +35,8 @@ pub struct Config {
     pub max_auth_body_bytes: usize,
     /// `MAX_SYNC_BODY_BYTES`: decompressed limit for sync bodies (default 64 MiB).
     pub max_sync_body_bytes: usize,
+    /// `MAX_COLLECTION_BYTES`: largest accepted (decompressed) full upload, default 2 GiB.
+    pub max_collection_bytes: u64,
     /// `SYNC_IDLE_TIMEOUT_SECS`: a session idle this long is rolled back (default 300).
     pub sync_idle_timeout: Duration,
     /// `AUTH_RATE_PER_MINUTE`: auth requests per client IP per minute (default 30).
@@ -93,6 +98,7 @@ impl Config {
                 DEFAULT_MAX_AUTH_BODY_BYTES,
             )?,
             max_sync_body_bytes: parse_num(&get, "MAX_SYNC_BODY_BYTES", DEFAULT_MAX_JSON_BYTES)?,
+            max_collection_bytes: parse_num(&get, "MAX_COLLECTION_BYTES", DEFAULT_MAX_COLLECTION_BYTES)?,
             sync_idle_timeout: Duration::from_secs(parse_num(
                 &get,
                 "SYNC_IDLE_TIMEOUT_SECS",
@@ -114,6 +120,7 @@ impl Config {
             quota_bytes: None,
             max_auth_body_bytes: DEFAULT_MAX_AUTH_BODY_BYTES,
             max_sync_body_bytes: DEFAULT_MAX_JSON_BYTES,
+            max_collection_bytes: DEFAULT_MAX_COLLECTION_BYTES,
             sync_idle_timeout: crate::sync::SESSION_IDLE_TIMEOUT,
             auth_rate_per_minute: 1000,
             lockout_threshold: 5,

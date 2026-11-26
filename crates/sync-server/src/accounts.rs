@@ -255,6 +255,8 @@ pub async fn delete_account(
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
     let ip = client_ip(&request_parts);
     authenticate(&state, ip, user.email, req.password).await?;
+    // A running sync is rolled back and its collection closed before the files go.
+    let _files = state.sessions.exclusive(user_id).await;
     let dir = state.user_dir(user_id);
     tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),

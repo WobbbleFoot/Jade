@@ -23,7 +23,7 @@ use crate::limiter::{IP_LOCKOUT_FACTOR, Lockout, RateLimiter};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
-use crate::{accounts, sync};
+use crate::{accounts, full, sync};
 
 /// Shared state of every handler.
 #[derive(Debug)]
@@ -108,8 +108,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::SYNC_SANITY, post(sync::sanity))
         .route(ep::SYNC_FINISH, post(sync::finish))
         .route(ep::SYNC_ABORT, post(sync::abort))
+        .route(ep::SYNC_DOWNLOAD, get(full::download))
         // Chunks are far bigger than account requests.
         .layer(DefaultBodyLimit::max(state.config.max_sync_body_bytes));
+    // Uploads are streamed and capped by `max_collection_bytes` after decompression; the
+    // compressed body gets the same cap.
+    let upload_route = Router::new()
+        .route(ep::SYNC_UPLOAD, post(full::upload))
+        .layer(DefaultBodyLimit::max(
+            usize::try_from(state.config.max_collection_bytes).unwrap_or(usize::MAX),
+        ));
     let v1 = Router::new()
         .merge(auth_routes)
         .route(
@@ -118,6 +126,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route(ep::ACCOUNT_EXPORT, get(accounts::export))
         .merge(sync_routes)
+        .merge(upload_route)
         .route_layer(middleware::from_fn(require_version));
     Router::new()
         .merge(v1)
