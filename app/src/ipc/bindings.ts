@@ -1706,7 +1706,9 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
  *  Every app window (DESIGN_SYSTEM §4). Each kind is a singleton with open-or-focus semantics and
  *  restores its own size and position (window-state plugin, keyed by the window label).
  */
-export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats";
+export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats" | 
+/**  The About window: version, licence, source offer, credits, notices (P16.01). */
+"about";
 
 export type WorkloadPoint = {
 	desiredRetention: number | null,

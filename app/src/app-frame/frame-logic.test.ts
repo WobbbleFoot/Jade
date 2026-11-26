@@ -204,6 +204,7 @@ describe("Windows ••• menu (DESIGN_SYSTEM §6)", () => {
       expect(table.menus).toHaveProperty(section.menu);
       walk(section.items);
     }
-    expect([...seen].sort()).toEqual([...MENU_ACTIONS].sort());
+    // A-Q24: Stats lives in the main window, so the Window menu has no openStats entry.
+    expect([...seen].sort()).toEqual(MENU_ACTIONS.filter((a) => a !== "openStats").sort());
   });
 });
