@@ -548,3 +548,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T08:30Z | REPORT    | sync           | P13.04 | done sha=ac00df4; full upload/download w/ integrity check, restamp, scm bump, atomic swap+prev.db, session abort lock; G1 playwright load timeouts, G5 additive
 2026-11-27T08:30Z | DECISION  | master         | P13.04 | manifest (zstd, http-body-util→deps) approved; CCR-16 sync_integrity_ok approved
 2026-11-27T08:30Z | DISPATCH  | sync           | P13.05 | from P13.04 head agent_id=ae42f0f9724616956
+2026-11-27T09:00Z | GATE      | master         | P05.06b | merge: PASS G0 G1 G2 G3 G4 G5 G8 · SKIP G6 G7 — G2 PASS "3 kinds replayed, 7 pending" (first real G2)
+2026-11-27T09:00Z | REVIEW    | master         | P05.06b | APPROVE — testkit replay through public API, path-level diffs, sanity test of the differ, gate never skips silently; granted manifest/justfile/g02 edits reviewed
+2026-11-27T09:00Z | MERGE     | master         | P05.06b | main@9492cb8 — G2 PARITY GATE NOW ACTIVE on every merge
