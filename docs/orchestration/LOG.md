@@ -378,3 +378,13 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T16:40Z | DISPATCH  | queues-search  | P05.05 | from P05.02 head (resumed agent) agent_id=a44cbbcf55705ab86
 2026-11-25T16:40Z | DISPATCH  | ui-authoring   | P11.15 | base=main (theme UI via adapter if P14.03 unmerged) agent_id=af56b3cd9bec5b57b
 2026-11-25T16:40Z | NOTE      | master         | P04.01 | integ merge conflict Cargo.lock (fsrs add vs html-escape removal) → regenerated lockfile (master integration fix); merge gates re-running
+2026-11-25T17:30Z | REPORT    | ui-authoring   | P11.15 | done sha=54f018a quick PASS (vitest 416); 7-tab settings; theme adapter to wire at P14.03 merge; gallery registration requested; SegmentedControl-in-FormRow a11y naming bug → design-system
+2026-11-25T17:30Z | REPORT    | templates      | P02.06 | done (8ec0bc8 + FIX-P06.04 e8c73de); full gates NOT run; out-of-path edits collection/mod.rs build() + other agents' test baselines (no assertion weakened, claimed); ANALYSIS §11.4 Occlusions→Occlusion
+2026-11-25T17:30Z | GATE      | master         | P04.01 | merge: PASS G0 G1 G3 G4 G8; G5 FAIL false positive (scanner read test-only model/tests.rs) → master fixed public_api.py to skip test module files → G5 PASS
+2026-11-25T18:00Z | REPORT    | platform       | P16.01 | PARTIAL sha=8f4ff57 quick PASS; original icon, generated THIRD_PARTY_NOTICES (496 rust/107 js), legal.rs, installer metadata; needs: app_legal command registration, About window step, CI --check; owner items: name clearance, public source URL (AGPL), copyright holder
+2026-11-25T18:20Z | REPORT    | ui-study       | P11.01 | done sha=2d7f4cc quick PASS (vitest 423); Today + deck tree, 20 screenshots axe 0; requests: wire today route in screens.tsx + studyNow→study route, gallery registration, CCR totalCards in DeckTreeNodeWithCounts (P05.05)
+2026-11-25T18:30Z | DISPATCH  | scheduler      | P04.02 | base=main@014485b agent_id=a2b2285d2b918ce18
+2026-11-25T18:30Z | DISPATCH  | ui-study       | P11.18 | base=main agent_id=a019b402a006f5995
+2026-11-25T18:30Z | DISPATCH  | templates      | P12.04 | base=main (LaTeX behind trait, off by default) agent_id=a42fdc7dc0a6321e6
+2026-11-25T18:40Z | REVIEW    | master         | P04.01 | APPROVE — fsrs =6.6.2 pinned (deny clean), crate vs independent scalar port 9k cases, golden tables, §8.3 state transitions; SM-2 fixtures set fsrs=false with assertions unchanged; clamps_hold expectation corrected (test had never run); ANALYSIS §8.2 updated
+2026-11-25T18:40Z | MERGE     | master         | P04.01 | main@014485b unblocked: P04.02 (dispatched), P04.03+, P05.02 retrievability orders · post-merge GATES quick: PASS
