@@ -68,8 +68,12 @@ fn restored_backup_equals_the_original() {
         .clock(clock.clone())
         .build()
         .unwrap();
-    col.import_apkg(&fixture(), ImportAnkiPackageOptions::default(), &JobContext::none())
-        .unwrap();
+    col.import_apkg(
+        &fixture(),
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
 
     // A non-default value in every config key that exists, plus keys features add later.
     let keys: Vec<String> = col
@@ -125,8 +129,17 @@ fn restored_backup_equals_the_original() {
     col.export_colpkg(&pkg, true, false, &JobContext::none())
         .unwrap();
     let target = dir.file("restored.anki2");
-    import_colpkg(&pkg, &target, &dir.file("restored.media"), &JobContext::none()).unwrap();
-    let back = CollectionBuilder::new(&target).clock(clock).build().unwrap();
+    import_colpkg(
+        &pkg,
+        &target,
+        &dir.file("restored.media"),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let back = CollectionBuilder::new(&target)
+        .clock(clock)
+        .build()
+        .unwrap();
     let after = dump(&back);
 
     assert_eq!(

@@ -22,9 +22,9 @@ use rusqlite::{Connection, params};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
+use super::foreign::CollectionExtras;
 use super::package::proto::{MediaEntries, MediaEntry, PackageMetadata, package_metadata};
 use super::package::tempfile::TempFile;
-use super::foreign::CollectionExtras;
 use super::{ExportAnkiPackageOptions, ExportScope};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
