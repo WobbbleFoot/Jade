@@ -48,10 +48,10 @@ export const TILE_BASE =
 export const TILE_INTERACTIVE =
   "cursor-default transition-transform spring-snappy motion-safe:hover:scale-110";
 
-const FILL_BASE = "absolute inset-0 -z-10 rounded-xs border border-transparent";
+const FILL_BASE = "absolute inset-0 -z-10 rounded-xs border";
 export const TILE_FILL: Readonly<Record<TileState, string>> = {
-  right: "bg-insights-right-bg",
-  wrong: "bg-insights-wrong-bg",
+  right: "border-transparent bg-insights-right-bg",
+  wrong: "border-transparent bg-insights-wrong-bg",
   unseen: "bg-insights-unseen-bg border-insights-unseen-border",
 };
 export const TILE_GLYPH: Readonly<Record<"right" | "wrong", string>> = {

@@ -33,6 +33,8 @@ describe("InsightsTile", () => {
       "bg-insights-unseen-bg",
       "border-insights-unseen-border",
     );
+    // Only the unseen tile has a visible border; a transparent border class would fight it.
+    expect(unseen.querySelector("[data-part=fill]")).not.toHaveClass("border-transparent");
   });
 
   it("right and wrong use different glyph shapes (the cue that survives colour blindness)", () => {
