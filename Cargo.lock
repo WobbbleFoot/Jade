@@ -278,6 +278,11 @@ dependencies = [
 [[package]]
 name = "athena-testkit"
 version = "0.1.0"
+dependencies = [
+ "athena-core",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "atk"
