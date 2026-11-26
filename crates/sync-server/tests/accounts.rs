@@ -606,3 +606,46 @@ async fn serves_on_loopback() {
     stop_tx.send(()).unwrap();
     server.await.unwrap().unwrap();
 }
+
+fn login_with_xff(xff: &str) -> Request<Body> {
+    let mut req = post(
+        ep::AUTH_LOGIN,
+        &serde_json::json!({"email": "a@b.c", "password": PASSWORD}),
+        None,
+    );
+    req.headers_mut()
+        .insert("x-forwarded-for", xff.parse().unwrap());
+    req
+}
+
+#[tokio::test]
+async fn spoofed_forwarded_for_cannot_dodge_the_ip_limit() {
+    // Default config: TRUST_PROXY off, so rotating X-Forwarded-For changes nothing.
+    let h = harness_with(|c| c.auth_rate_per_minute = 2);
+    for i in 0..4 {
+        let r = h.send(login_with_xff(&format!("1.2.3.{i}"))).await;
+        let want = if i < 2 {
+            StatusCode::UNAUTHORIZED
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(r.status, want, "attempt {i}");
+    }
+}
+
+#[tokio::test]
+async fn trusted_proxy_gives_each_client_its_own_budget() {
+    let h = harness_with(|c| {
+        c.auth_rate_per_minute = 2;
+        c.trust_proxy = true;
+        c.trusted_proxies = vec![athena_sync_server::config::Cidr::parse("10.0.0.0/8").unwrap()];
+    });
+    for _ in 0..2 {
+        let r = h.send(login_with_xff("1.1.1.1")).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    let r = h.send(login_with_xff("1.1.1.1")).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    let r = h.send(login_with_xff("2.2.2.2")).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}

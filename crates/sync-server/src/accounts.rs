@@ -163,7 +163,7 @@ pub async fn login(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Wire<TokenResponse>> {
-    let ip = client_ip(&request_parts);
+    let ip = client_ip(&state.config, &request_parts, &headers);
     let req: LoginRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     // A malformed email can't belong to an account; treat it like a wrong password.
     let email = normalize_email(&req.email).unwrap_or_else(|| req.email.trim().to_lowercase());
@@ -255,7 +255,7 @@ pub async fn delete_account(
     let user = blocking(move || store.user_by_id(user_id))
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
-    let ip = client_ip(&request_parts);
+    let ip = client_ip(&state.config, &request_parts, &headers);
     authenticate(&state, ip, user.email, req.password).await?;
     // A running sync is rolled back and its collection closed before the files go.
     let _files = state.sessions.exclusive(user_id).await;
