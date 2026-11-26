@@ -31,3 +31,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Must write config `schedVer=2` (+sched2021 etc.) or Anki treats the package as v1 and resets filtered learning cards.
 - Anki cross-check: `tools/parity/check_export.py` (see the P08.04 report for the commands).
 - `other` protobuf bytes are not round-tripped (decision in the report).
+
+## P08.05 (colpkg, backups)
+- `export_colpkg` = gather_export + full-collection extras + `write_package`; restore = `import_export/colpkg.rs` (temp collection beside target, rename over).
+- Backups: `backup/mod.rs`, UTC file names, thinning 12/10/9 with today kept; `maybe_backup_with(limits)`.
+- Pending: Tauri colpkg/backup commands + pre-import backup call (need P09.02 helper), close(downgrade) body in collection/ (not my path).
+- Gates: never wrap run.sh in `timeout 600` — the quick level takes ~400–500 s and got killed once (exit 124).

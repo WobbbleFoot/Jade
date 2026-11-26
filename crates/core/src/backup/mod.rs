@@ -84,8 +84,7 @@ impl Collection {
         }
         let path = backup_folder.join(backup_file_name(stamp));
         self.export_colpkg(&path, false, false, &JobContext::none())?;
-        let mut all = list_backups(backup_folder)?;
-        all.sort_by(|a, b| b.created.cmp(&a.created));
+        let all = list_backups(backup_folder)?;
         for doomed in backups_to_delete(&all, now, limits) {
             // Best effort: an undeletable old backup must not fail the new one.
             let _ = std::fs::remove_file(&doomed.path);
@@ -117,7 +116,7 @@ pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>> {
             size_bytes: meta.len(),
         });
     }
-    out.sort_by(|a, b| b.created.cmp(&a.created));
+    out.sort_by_key(|b| std::cmp::Reverse(b.created));
     Ok(out)
 }
 
