@@ -90,6 +90,7 @@ pub fn run() {
                 eprintln!("could not open the last profile: {}", err.message);
             }
             app.manage(state);
+            app.manage(profile::JobRegistry::new());
             Ok(())
         })
         .build(tauri::generate_context!())
