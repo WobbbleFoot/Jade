@@ -13,3 +13,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Ideas for later steps
 - P13.03: session store keyed by session_id with TTL; abort releases per-user mutex.
+- P07.03 media.db: core `media_sync::{MediaDb, MediaEntry}` (pub(crate)) with dirty_entries / mark_clean / last_media_usn / set_last_media_usn for P13.06; remove the dead_code allow on `impl MediaDb` once used. Table has extra `size` column.
