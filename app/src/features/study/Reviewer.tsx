@@ -37,6 +37,16 @@ import type {
 } from "../../ipc/bindings";
 import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
 import { CardTimer, ReviewerMenu, useReviewerActions, useReviewerTts } from "./ReviewerActions";
+import { type AutoAdvanceConfig, TWO_BUTTON_RATINGS, twoButtonRating } from "./modes";
+import {
+  edgeBarClass,
+  TimeLimitSheet,
+  useAutoAdvance,
+  useFullScreen,
+  useLeechNotice,
+  useTimeLimit,
+} from "./ReviewerModes";
+import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
@@ -132,6 +142,8 @@ export interface AnswerBarProps {
   collapseSecs?: number;
   onReveal: () => void;
   onAnswer: (rating: Rating) => void;
+  /** Two-button mode (P11.05b): Again and Good only. */
+  twoButton?: boolean;
 }
 
 export function AnswerBar({
@@ -140,15 +152,17 @@ export function AnswerBar({
   collapseSecs = DEFAULT_COLLAPSE_SECS,
   onReveal,
   onAnswer,
+  twoButton = false,
 }: AnswerBarProps) {
   if (phase === "answer" && intervals) {
     return (
       <div
         role="group"
         aria-label={STUDY_STRINGS.answerBar}
-        className="grid w-full grid-cols-4 gap-2"
+        className={cx("grid w-full gap-2", twoButton ? "grid-cols-2" : "grid-cols-4")}
       >
-        {RATINGS.map((rating, i) => {
+        {(twoButton ? TWO_BUTTON_RATINGS : RATINGS).map((rating) => {
+          const i = RATINGS.indexOf(rating);
           const label = formatAnswerInterval(intervals[i] ?? 0, collapseSecs);
           const name = STUDY_STRINGS.ratings[rating];
           return (
@@ -296,11 +310,11 @@ function CardStage({
 // ───────────────────────────────── Reviewer ─────────────────────────────────
 
 /** Applies a key to the session; true when it was a reviewer key. */
-function handleStudyKey(session: StudySession, key: StudyKey): boolean {
+function handleStudyKey(session: StudySession, key: StudyKey, twoButton = false): boolean {
   const action = studyKeyAction(key, session.getSnapshot().phase);
   if (!action) return false;
   if (action.type === "reveal") session.reveal();
-  else session.answer(action.rating);
+  else session.answer(twoButton ? twoButtonRating(action.rating) : action.rating);
   return true;
 }
 
@@ -321,6 +335,14 @@ export interface ReviewerProps {
   onDeckOptions?: () => void;
   /** Show the time spent on the current card (deck option "show answer timer"). */
   showTimer?: boolean;
+  /** P11.05b: the deck preset's auto-advance settings (off when seconds are null/0). */
+  autoAdvance?: AutoAdvanceConfig;
+  /** Two-button mode: Again and Good only. */
+  twoButton?: boolean;
+  /** Session time limit in minutes (preferences `timeLimitMins`, 0 = off). */
+  timeLimitMins?: number;
+  /** Wall clock in ms (tests). */
+  now?: () => number;
 }
 
 export function Reviewer({
@@ -333,6 +355,10 @@ export function Reviewer({
   onCardInfo,
   onDeckOptions,
   showTimer = false,
+  autoAdvance,
+  twoButton = false,
+  timeLimitMins = 0,
+  now = Date.now,
 }: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const appearance = useOptionalAppearance();
@@ -343,6 +369,19 @@ export function Reviewer({
   const platform: CardPlatform = appearance?.resolved.platform ?? "linux";
   const fontScale = appearance?.resolved.textScale ?? 1;
   const frameRef = useRef<CardFrameHandle>(null);
+  const root = useRef<HTMLElement>(null);
+  const bus = useCommandBus();
+  useLeechNotice(session);
+  useAutoAdvance(session, snap, autoAdvance, true, {
+    answer: (r) => {
+      session.answer(twoButton ? twoButtonRating(r) : r);
+    },
+    bury: () => {
+      bus.dispatch("buryCard", "program");
+    },
+  });
+  const limit = useTimeLimit(snap, timeLimitMins, now);
+  const fullScreen = useFullScreen(root, platform === "mac");
   const tts = useReviewerTts();
   const runActionKey = useReviewerActions({
     session,
@@ -362,13 +401,15 @@ export function Reviewer({
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
-      if (handleStudyKey(session, e) || runKey.current(e, platform, true)) e.preventDefault();
+      if (limit.open) return;
+      if (handleStudyKey(session, e, twoButton) || runKey.current(e, platform, true))
+        e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [session, platform]);
+  }, [session, platform, twoButton, limit.open]);
 
   // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
   const scrolledFor = useRef(-1);
@@ -407,10 +448,18 @@ export function Reviewer({
 
   return (
     <section
+      ref={root}
       aria-label={STUDY_STRINGS.region}
+      data-fullscreen={fullScreen.full || undefined}
+      onPointerMove={fullScreen.onPointerMove}
       className="flex h-full min-h-0 w-full flex-col bg-window"
     >
-      <header className="flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5">
+      <header
+        className={cx(
+          "flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5",
+          edgeBarClass(fullScreen.full, fullScreen.edge === "top"),
+        )}
+      >
         <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
         <div className="flex items-center gap-3">
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
@@ -481,7 +530,8 @@ export function Reviewer({
                 frameRef={frameRef}
                 tts={tts}
                 onKey={(k) => {
-                  if (!handleStudyKey(session, k)) runActionKey(k, platform);
+                  if (limit.open) return;
+                  if (!handleStudyKey(session, k, twoButton)) runActionKey(k, platform);
                 }}
               />
               {snap.phase === "loading" && (
@@ -491,7 +541,12 @@ export function Reviewer({
               )}
             </div>
           </div>
-          <footer className="shrink-0 border-t border-separator bg-material-bar px-6 py-3 material">
+          <footer
+            className={cx(
+              "shrink-0 border-t border-separator bg-material-bar px-6 py-3 material",
+              edgeBarClass(fullScreen.full, fullScreen.edge === "bottom"),
+            )}
+          >
             <div className="mx-auto w-full max-w-180">
               <AnswerBar
                 phase={snap.phase}
@@ -503,11 +558,19 @@ export function Reviewer({
                 onAnswer={(rating) => {
                   session.answer(rating);
                 }}
+                twoButton={twoButton}
               />
             </div>
           </footer>
         </>
       )}
+      <TimeLimitSheet
+        open={limit.open}
+        studied={limit.studied}
+        minutes={limit.minutes}
+        onContinue={limit.resume}
+        onEnd={onExit}
+      />
     </section>
   );
 }

@@ -106,7 +106,7 @@ export class StudySession {
   private readonly now: () => number;
   private readonly fetchLimit: number;
   private readonly onAnswer: StudySessionOptions["onAnswer"];
-  private readonly onLeech: StudySessionOptions["onLeech"];
+  private onLeech: StudySessionOptions["onLeech"];
   /** Serialises answer_card + queue refresh. */
   private chain: Promise<void> = Promise.resolve();
   private pendingAnswers = 0;
@@ -212,6 +212,11 @@ export class StudySession {
         }
       }
     });
+  }
+
+  /** Replaces the leech listener (the reviewer shows a toast). */
+  setLeechHandler(handler: StudySessionOptions["onLeech"]): void {
+    this.onLeech = handler;
   }
 
   /** Window visibility: hidden time doesn't count towards the answer time. */

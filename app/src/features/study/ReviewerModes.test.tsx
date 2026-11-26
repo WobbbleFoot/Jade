@@ -1,0 +1,134 @@
+// Reviewer modes (P11.05b): auto-advance, two-button, time limit, full screen, leech notice.
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { toast, ToastViewport } from "../../design/primitives";
+import { renderThemed } from "../../design/testing";
+import { createCommandBus } from "../../platform";
+import type { AutoAdvanceConfig } from "./modes";
+import { Reviewer } from "./Reviewer";
+import { StudySession } from "./session";
+import { fakeApi } from "./test-fixtures";
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  });
+}
+
+async function mount(props: Partial<Parameters<typeof Reviewer>[0]> = {}, count = 4) {
+  const f = fakeApi(count);
+  const session = new StudySession(f.api);
+  const bus = createCommandBus();
+  const utils = renderThemed(
+    <CommandBusContext.Provider value={bus}>
+      <Reviewer session={session} deckName="Spanish" {...props} />
+      <ToastViewport label="Notifications" closeLabel="Close" />
+    </CommandBusContext.Provider>,
+  );
+  await act(() => session.start());
+  await flush();
+  return { ...f, session, bus, ...utils };
+}
+
+const key = (k: string, init: KeyboardEventInit = {}) => {
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...init }));
+  });
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => {
+    toast.dismiss();
+  });
+});
+
+describe("Reviewer modes", () => {
+  it("auto-advance reveals after the question time and answers after the answer time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const auto: AutoAdvanceConfig = {
+      secondsToShowQuestion: 5,
+      secondsToShowAnswer: 3,
+      questionAction: "showAnswer",
+      answerAction: "answerHard",
+    };
+    const t = await mount({ autoAdvance: auto });
+    expect(screen.queryByRole("group", { name: "Answer" })).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    await flush();
+    expect(t.answers[0]?.rating).toBe("hard");
+  });
+
+  it("auto-advance is off without preset seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await mount({
+      autoAdvance: {
+        secondsToShowQuestion: null,
+        secondsToShowAnswer: null,
+        questionAction: "showAnswer",
+        answerAction: "answerGood",
+      },
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByRole("group", { name: "Answer" })).not.toBeInTheDocument();
+  });
+
+  it("two-button mode shows Again and Good; 4 answers Good", async () => {
+    const t = await mount({ twoButton: true });
+    key(" ");
+    const bar = screen.getByRole("group", { name: "Answer" });
+    expect(within(bar).getAllByRole("button")).toHaveLength(2);
+    expect(within(bar).getByRole("button", { name: /^Again/ })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: /^Good/ })).toBeInTheDocument();
+    key("4");
+    await flush();
+    expect(t.answers[0]?.rating).toBe("good");
+  });
+
+  it("shows the time limit sheet when the next card appears after the limit", async () => {
+    let now = 0;
+    const onExit = vi.fn();
+    const t = await mount({ timeLimitMins: 1, now: () => now, onExit });
+    now = 61_000;
+    key(" ");
+    key("3");
+    await flush();
+    expect(await screen.findByText("Time's up")).toBeInTheDocument();
+    expect(screen.getByText(/You studied 1 card in 1 minute/)).toBeInTheDocument();
+    // Reviewer keys are paused while the sheet is open.
+    key(" ");
+    expect(t.answers).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "End Session" }));
+    expect(onExit).toHaveBeenCalled();
+  });
+
+  it("shows the leech notice when the backend reports leeched (CCR-12)", async () => {
+    const t = await mount();
+    t.leeches.add(1);
+    key(" ");
+    key("1");
+    await flush();
+    await act(() => t.session.idle());
+    expect((await screen.findAllByText(/This card is a leech/)).length).toBeGreaterThan(0);
+  });
+
+  it("full screen toggles with F11 (⌃⌘F on macOS) on the reviewer", async () => {
+    const request = vi.fn(() => Promise.resolve());
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+      configurable: true,
+      value: request,
+    });
+    await mount();
+    key("F11");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Study" }));
+  });
+});
