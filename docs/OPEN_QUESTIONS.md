@@ -41,3 +41,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **P11.01 (master, 2026-11-25) — owner:** "Study All" on Today: study the whole collection (Anki has no such mode) or the current deck? Interim: dispatches studyNow on current deck.
 
 - **P11.04 (master, 2026-11-25):** Card JavaScript can send schema-checked `key` messages, so a card's script could answer it. That's the same trust level as Anki's pycmd bridge, and it gives no IPC or DOM access. Accepted under ADR-0006; reconsider if shared decks become a threat model.
+
+- **P05.05 (master, 2026-11-25) — owner:** The deck list's "about N min" estimate uses our own formula (Anki has none): the per-kind average answer time over the last 30 days × due counts, rounded up.
