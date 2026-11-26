@@ -24,6 +24,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   getClientRects stubs (see editor-ui.test.tsx). PM adds `img.ProseMirror-separator` (alt="").
   Empty-field placeholder = `data-empty` attr toggled on transactions.
 
+- P11.07: Add window in features/add; type into TipTap fields in tests via `(box as any).editor`
+  (jsdom can't drive contenteditable). Card frame can't load in the dev gallery (CORS, origin null)
+  until P09.04. Under gate load, first `findBy` after lazy chunks/initial loads needs ~10 s.
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
