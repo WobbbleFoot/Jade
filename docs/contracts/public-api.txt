@@ -611,6 +611,11 @@ crates/core/src/undo/mod.rs: pub fn mark_changes(&mut self, changes: &OpChanges)
 app/src-tauri/src/commands/app.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")] pub struct AppInfo { pub name: String, pub version: String, pub core_version: String, pub platform: String, }
 app/src-tauri/src/commands/app.rs: pub fn current_app_info() -> AppInfo
 app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn app_info() -> AppInfo
+app/src-tauri/src/commands/app.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")] pub struct CreditInfo { pub name: String, pub detail: String, pub license: String, pub url: String, }
+app/src-tauri/src/commands/app.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")] pub struct LegalInfo { pub license_spdx: String, pub source_offer: String, pub source_url: String, pub copyright: String, pub compatibility_note: String, pub credits: Vec<CreditInfo>, pub third_party_notices: String, }
+app/src-tauri/src/commands/app.rs: pub fn current_legal_info() -> LegalInfo
+app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn app_legal() -> LegalInfo
+app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn app_take_deep_links( pending: tauri::State<'_, crate::shell::open::PendingLinks>, ) -> Vec<String>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_columns() -> Result<Vec<athena_core::browser::BrowserColumnInfo>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_search( text: String, mode: athena_core::browser::BrowserMode, column: athena_core::browser::BrowserColumn, reverse: bool, ) -> Result<Vec<i64>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_rows( ids: Vec<i64>, mode: athena_core::browser::BrowserMode, columns: Vec<athena_core::browser::BrowserColumn>, ) -> Result<Vec<athena_core::browser::BrowserRow>, AppError>
@@ -655,7 +660,7 @@ app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub as
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv_metadata( path: String, delimiter: Option<athena_core::import_export::CsvDelimiter>, notetype_id: Option<athena_core::ids::NotetypeId>, ) -> Result<athena_core::import_export::CsvMetadata, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv( path: String, metadata: athena_core::import_export::CsvMetadata, job_id: u32, ) -> Result<athena_core::ops::OpOutput<athena_core::import_export::ImportLog>, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_colpkg(path: String, job_id: u32) -> Result<u32, AppError>
-app/src-tauri/src/commands/jobs.rs: #[tauri::command] #[specta::specta] pub async fn jobs_cancel(job_id: u32) -> Result<(), AppError>
+app/src-tauri/src/commands/jobs.rs: #[tauri::command] #[specta::specta] pub async fn jobs_cancel(jobs: State<'_, JobRegistry>, job_id: u32) -> Result<(), AppError>
 app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_check_database( job_id: u32, ) -> Result<athena_core::ops::OpOutput<athena_core::dbcheck::CheckDatabaseOutput>, AppError>
 app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_empty_cards_report() -> Result<Vec<athena_core::dbcheck::EmptyCardsNote>, AppError>
 app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_remove_empty_cards( card_ids: Vec<athena_core::ids::CardId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
@@ -711,7 +716,7 @@ app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<String>, AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(state: State<'_, AppState>, name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open( app: tauri::AppHandle, state: State<'_, AppState>, name: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(state: State<'_, AppState>, name: String) -> Result<(), AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename( state: State<'_, AppState>, old_name: String, new_name: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError>
@@ -767,8 +772,8 @@ app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub asyn
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_remove(tags: Vec<String>) -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_clear_unused() -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_set_collapsed( tag: String, collapsed: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
-app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum WindowKind { Main, Add, Browse, NoteTypes, Settings, CardInfo, DeckOptions, Stats, }
-app/src-tauri/src/commands/windows.rs: pub const ALL: [WindowKind; 8] = [
+app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum WindowKind { Main, Add, Browse, NoteTypes, Settings, CardInfo, DeckOptions, Stats, About, }
+app/src-tauri/src/commands/windows.rs: pub const ALL: [WindowKind; 9] = [
 app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open(app: tauri::AppHandle, window: WindowKind) -> Result<(), AppError>
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "progress")] pub struct ProgressEvent { pub job_id: u32, pub progress: athena_core::progress::Progress, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "op_changes")] pub struct OpChangesEvent { pub changes: athena_core::OpChanges, pub op: athena_core::Op, pub origin_window: String, }
@@ -778,4 +783,5 @@ app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "media_changed")] pub struct MediaChangedEvent { pub changed: u32, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "menu_action")] pub struct MenuActionEvent { pub action: MenuAction, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum MenuAction { About, OpenSettings, OpenAdd, NewDeck, NewFilteredDeck, Import, Export, Sync, SwitchProfile, CreateBackup, CheckDatabase, CheckMedia, EmptyCards, Undo, Redo, Find, ToggleSidebar, ZoomIn, ZoomOut, ZoomReset, GoBack, GoForward, GoToday, GoDecks, CommandPalette, StudyNow, CustomStudy, ShowAnswer, AnswerAgain, AnswerHard, AnswerGood, AnswerEasy, EditNote, FlagRed, FlagOrange, FlagGreen, FlagBlue, FlagPink, FlagTurquoise, FlagPurple, ToggleMark, BuryCard, BuryNote, SuspendCard, SuspendNote, OpenCardInfo, ReplayAudio, RecordVoice, OpenDeckOptions, DeleteNote, OpenMain, OpenBrowse, OpenNoteTypes, OpenStats, OpenHelp, ShowShortcuts, ShowOnboarding, }
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "profile_switched")] pub struct ProfileSwitchedEvent { pub profile: String, }
 app/src-tauri/src/events.rs: pub fn all() -> tauri_specta::Events
