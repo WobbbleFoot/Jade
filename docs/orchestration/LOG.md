@@ -581,3 +581,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T16:00Z | GATE      | master         | P05.02 | merge: PASS G0 G2 G3 G4 G5 G8; G1 playwright failed during /tmp-full window, rerun G1 PASS (rust 742 vitest 401 e2e 127)
 2026-11-27T16:00Z | REVIEW    | master         | P05.02 | APPROVE — Anki gather port, sibling burying, 13 review orders w/ fnvhash tie-break, checked vs queue_order fixtures
 2026-11-27T16:00Z | MERGE     | master         | P05.02 | main@2441059 unblocks P05.05/P06.05/P05.03 chain
+2026-11-27T16:40Z | GATE      | master         | P05.05 | first run: all FAIL in 11s = unresolved Cargo.toml/lock conflict (criterion vs fsrs/sync deps); master resolved (union + regen lock); rerunning. Process fix: master integration step must check `git diff --name-only --diff-filter=U` is empty before running gates.
