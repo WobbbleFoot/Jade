@@ -91,6 +91,14 @@ pub fn app_legal() -> LegalInfo {
     current_legal_info()
 }
 
+/// Deep links that arrived before the UI was listening (first-launch file arguments), and
+/// marks the UI ready so later links arrive as `deep_link` events (P09.06). Call once on start.
+#[tauri::command]
+#[specta::specta]
+pub fn app_take_deep_links(pending: tauri::State<'_, crate::shell::open::PendingLinks>) -> Vec<String> {
+    pending.take()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

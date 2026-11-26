@@ -38,6 +38,22 @@
       "../../LICENSE": "legal/LICENSE",
       "../../packaging/legal/THIRD_PARTY_NOTICES.md": "legal/THIRD_PARTY_NOTICES.md"
     },
+    "fileAssociations": [
+      {
+        "ext": ["apkg"],
+        "name": "Flashcard Deck Package",
+        "description": "Flashcard deck package",
+        "mimeType": "application/x-apkg",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["colpkg"],
+        "name": "Flashcard Collection Package",
+        "description": "Flashcard collection package",
+        "mimeType": "application/x-colpkg",
+        "role": "Viewer"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",

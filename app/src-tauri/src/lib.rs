@@ -48,14 +48,11 @@ pub fn run() {
     #[cfg(desktop)]
     {
         app = app
-            // A second launch focuses the first window and forwards its file arguments
-            // (`open_files`, untyped until P09.06 routes them to the Import sheet).
+            // A second launch focuses the first window and forwards its packages and links
+            // as `deep_link` events (P09.06).
             .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                 let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
-                let files: Vec<String> = argv.into_iter().skip(1).collect();
-                if !files.is_empty() {
-                    let _ = app.emit("open_files", files);
-                }
+                shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
             }))
             // Size/position per window label (P09.05). VISIBLE is not restored so a window can
             // never come back hidden.
@@ -90,12 +87,39 @@ pub fn run() {
                 eprintln!("could not open the last profile: {}", err.message);
             }
             app.manage(state);
+            // Packages/links given on the first launch wait until the UI asks for them (P09.06).
+            app.manage(shell::open::PendingLinks::default());
+            shell::open::deliver(
+                app.handle(),
+                shell::open::links_from_args(std::env::args().skip(1)),
+            );
             app.manage(profile::JobRegistry::new());
             Ok(())
+        })
+        // Drag & drop of packages onto any window → Import (P09.06).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                shell::open::deliver(
+                    window.app_handle(),
+                    shell::open::links_from_drop(paths.iter().map(|p| p.as_path())),
+                );
+            }
         })
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(|handle, event| {
+                // macOS hands opened files and URLs to the running app (P09.06).
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                if let tauri::RunEvent::Opened { urls } = &event {
+                    let links = urls
+                        .iter()
+                        .filter_map(|url| match url.to_file_path() {
+                            Ok(path) => shell::open::links_from_drop([path.as_path()]).pop(),
+                            Err(()) => shell::open::accept_external(url.as_str()),
+                        })
+                        .collect();
+                    shell::open::deliver(handle, links);
+                }
                 if let tauri::RunEvent::Exit = event {
                     // Quit: checkpoint, back up and release the lock (ADR-0008).
                     if let Some(state) = handle.try_state::<profile::AppState>()

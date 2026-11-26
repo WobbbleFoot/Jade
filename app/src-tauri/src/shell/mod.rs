@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod legal;
 pub mod menu;
+pub mod open;
 pub mod windows;
 
 /// The two shortcut/menu flavours of DESIGN_SYSTEM §6: macOS (⌘, full App menu) and everything
