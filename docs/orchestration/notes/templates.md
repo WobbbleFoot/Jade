@@ -45,3 +45,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 - Card rendering (P02.09): `template/card.rs` (render pipeline + type boxes), `template/av.rs` (extract/strip AV → `[anki:play:q|a:N]`, the frame's marker), `template/typeanswer.rs` (Python difflib SequenceMatcher port incl. autojunk; tokens in opcode order, Good holds expected text). Tests in `template/card_tests.rs`. Answer type box = `<code id="typeans" data-expected=… [data-nc] [data-ci]>`; CCR pending to put expected/options on `RenderedCard`. Disk was full during P02.09: build with `CARGO_TARGET_DIR=<scratchpad>/tgt CARGO_INCREMENTAL=0`.
 - P02.09 follow-ups: "front of card is empty" message not emitted; tts `cloze_blank=` and `[...]` speech handling not ported; render_card/preview IPC commands still stubs (await P09.02 collection helper).
+
+## P02.10
+- Notetype save normaliser is storage/notetype.rs `normalize_notetype_for_save` (Anki order, ANALYSIS 11.6). Note type/template names are NOT trimmed (parity); `get_notetype_by_name` still trims lookups.
+- Gate runs ~8 min; run in background and Read the log.
