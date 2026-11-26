@@ -11,4 +11,4 @@
 ## Gates
 - G2 (`--level merge --only G2`): `G2 PASS — parity: 6 kinds replayed, 4 pending (11s)`; `packages REPLAYED 5/5`. Evidence: `assets/PARITY-PKG/g2.log`, summary files alongside.
 - `cargo nextest run -p athena-core import_export backup`: 110 passed. `-p athena-testkit`: all parity tests pass.
-- Quick gate: see `assets/PARITY-PKG/gates-quick.log`.
+- Quick gate (`assets/PARITY-PKG/gates-quick.log`): G0 PASS (fmt, clippy); G1 FAIL only on `athena-app tests::bindings_are_up_to_date` (`app/src/ipc/bindings.ts` stale). Not my change: bindings.ts is master-owned and I touched no contract or command. Full workspace run with `--no-fail-fast` (`assets/PARITY-PKG/nextest-workspace.log`): 846 run, 845 passed, that 1 failed. CCR candidate for master: regenerate bindings (`just bindings`).
