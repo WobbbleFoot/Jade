@@ -31,8 +31,14 @@ export const defaultApi: SyncApi = {
   syncFull: commands.syncFull,
   syncMedia: commands.syncMedia,
   jobsCancel: commands.jobsCancel,
-  listenProgress: (cb) => events.progress.listen((e) => { cb(e.payload.jobId, e.payload.progress); }),
-  listenState: (cb) => events.syncState.listen((e) => { cb(e.payload.status); }),
+  listenProgress: (cb) =>
+    events.progress.listen((e) => {
+      cb(e.payload.jobId, e.payload.progress);
+    }),
+  listenState: (cb) =>
+    events.syncState.listen((e) => {
+      cb(e.payload.status);
+    }),
 };
 
 let nextJob = 1;
