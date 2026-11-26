@@ -105,10 +105,22 @@ describe("Reviewer", () => {
         );
       });
     };
-    key(" ");
-    key("3");
-    await flush();
-    expect(t.answers[0]?.rating).toBe("good");
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      key(" ");
+      // A-P11.04: a frame grade right after the reveal is ignored (card JS could forge it).
+      key("3");
+      await flush();
+      expect(t.answers).toHaveLength(0);
+      clock += 250;
+      key("3");
+      key("3");
+      await flush();
+      expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("does not steal keys typed into a text field", async () => {

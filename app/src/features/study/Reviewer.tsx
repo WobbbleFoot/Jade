@@ -310,11 +310,21 @@ function CardStage({
 // ───────────────────────────────── Reviewer ─────────────────────────────────
 
 /** Applies a key to the session; true when it was a reviewer key. */
-function handleStudyKey(session: StudySession, key: StudyKey, twoButton = false): boolean {
+function handleStudyKey(
+  session: StudySession,
+  key: StudyKey,
+  twoButton = false,
+  fromFrame = false,
+): boolean {
   const action = studyKeyAction(key, session.getSnapshot().phase);
   if (!action) return false;
   if (action.type === "reveal") session.reveal();
-  else session.answer(twoButton ? twoButtonRating(action.rating) : action.rating);
+  else {
+    const rating = twoButton ? twoButtonRating(action.rating) : action.rating;
+    // A-P11.04: card JavaScript can forge frame keys; the session rate-limits those grades.
+    if (fromFrame) session.answerFromFrame(rating);
+    else session.answer(rating);
+  }
   return true;
 }
 
@@ -531,7 +541,7 @@ export function Reviewer({
                 tts={tts}
                 onKey={(k) => {
                   if (limit.open) return;
-                  if (!handleStudyKey(session, k, twoButton)) runActionKey(k, platform);
+                  if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform);
                 }}
               />
               {snap.phase === "loading" && (

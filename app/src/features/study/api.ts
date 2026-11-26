@@ -23,4 +23,5 @@ export const ipcStudyApi: StudyApi = {
         : false;
     return { leeched };
   },
+  customScript: () => unwrap(commands.schedulerCustomScriptGet()),
 };

@@ -26,6 +26,7 @@ import type {
   RenderedCard,
 } from "../../ipc/bindings";
 import { AnswerTimer } from "./answer-timer";
+import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
 
 /** What the session needs from the backend (`commands.*` in the app, fakes in tests). */
@@ -34,6 +35,8 @@ export interface StudyApi {
   render(cardId: CardId): Promise<RenderedCard>;
   /** `leeched` (CCR-12) says the answer turned the card into a leech. */
   answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
+  /** P14.02b: the custom scheduling script (config `cardStateCustomizer`), "" when unset. */
+  customScript?(): Promise<string>;
 }
 
 export interface AnswerResult {
@@ -76,7 +79,15 @@ export interface StudySessionOptions {
   onAnswer?: (cardId: CardId, rating: Rating) => void;
   /** The backend reported the answered card became a leech (P11.05b). */
   onLeech?: (cardId: CardId) => void;
+  /**
+   * P14.02b: runs the custom scheduling script for a card while it is prepared. Resolves to
+   * `null` to keep the core's states. Never awaited by `answer`: a late result is ignored.
+   */
+  customizer?: (queued: QueuedCard) => Promise<CustomizedStates | null>;
 }
+
+/** A-P11.04: grading keys from the card frame need the answer shown this long. */
+export const FRAME_GRADE_DELAY_MS = 250;
 
 const EMPTY_COUNTS: QueueCounts = { new: 0, learning: 0, review: 0 };
 
@@ -112,6 +123,11 @@ export class StudySession {
   private pendingAnswers = 0;
   /** Invalidates async work from an earlier start(). */
   private generation = 0;
+  private readonly customizer: StudySessionOptions["customizer"];
+  /** Customised states by card id, with the original states they were computed from. */
+  private readonly custom = new Map<CardId, { original: string; result: CustomizedStates }>();
+  /** When the answer side of the current card was shown (A-P11.04). */
+  private revealedAt: number | null = null;
 
   constructor(
     private readonly api: StudyApi,
@@ -121,6 +137,7 @@ export class StudySession {
     this.fetchLimit = options.fetchLimit ?? 3;
     this.onAnswer = options.onAnswer ?? markAnswer;
     this.onLeech = options.onLeech;
+    this.customizer = options.customizer;
   }
 
   // ───────────────────────────── store interface ─────────────────────────────
@@ -164,21 +181,39 @@ export class StudySession {
   }
 
   reveal(): void {
-    if (this.snapshot.phase === "question") this.set({ phase: "answer" });
+    if (this.snapshot.phase === "question") {
+      this.revealedAt = this.now();
+      this.set({ phase: "answer" });
+    }
+  }
+
+  /**
+   * A grade sent by a key pressed inside the card frame (A-P11.04): card JavaScript can fake
+   * those, so it only counts once the answer has been visible for 250 ms. At most one grade per
+   * card shown: the first accepted grade ends the answer phase and clears `revealedAt`.
+   */
+  answerFromFrame(rating: Rating): boolean {
+    if (this.snapshot.phase !== "answer" || this.revealedAt === null) return false;
+    if (this.now() - this.revealedAt < FRAME_GRADE_DELAY_MS) return false;
+    this.answer(rating);
+    return true;
   }
 
   answer(rating: Rating): void {
     const { phase, current } = this.snapshot;
     if (phase !== "answer" || !current) return;
     const { queued } = current;
+    this.revealedAt = null;
+    const { newState, customData } = chosenAnswer(queued.states, this.customFor(queued), rating);
+    this.custom.delete(queued.card.id);
     const answer: CardAnswer = {
       cardId: queued.card.id,
       currentState: queued.states.current,
-      newState: queued.states[rating],
+      newState,
       rating,
       answeredAt: this.now(),
       millisecondsTaken: Math.round(this.timer.elapsed(this.now())),
-      customData: null,
+      customData,
     };
     this.onAnswer?.(queued.card.id, rating);
     const history = [...this.snapshot.history, queued];
@@ -236,7 +271,30 @@ export class StudySession {
   }
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
+    this.runCustomizer(queued);
     return { queued, rendered: await this.api.render(queued.card.id) };
+  }
+
+  /** Starts the script for `queued` in the background (P14.02b). */
+  private runCustomizer(queued: QueuedCard): void {
+    if (!this.customizer) return;
+    const original = JSON.stringify(queued.states);
+    if (this.custom.get(queued.card.id)?.original === original) return;
+    this.customizer(queued).then(
+      (result) => {
+        if (result) this.custom.set(queued.card.id, { original, result });
+        else this.custom.delete(queued.card.id);
+      },
+      () => {
+        // The runner already falls back on every failure.
+      },
+    );
+  }
+
+  /** The script's result for `queued`, if it finished and the states haven't changed since. */
+  private customFor(queued: QueuedCard): CustomizedStates | null {
+    const entry = this.custom.get(queued.card.id);
+    return entry && entry.original === JSON.stringify(queued.states) ? entry.result : null;
   }
 
   /** Swaps `card` into the next slot and makes it active (the old one becomes outgoing). */
@@ -247,6 +305,7 @@ export class StudySession {
     // The slot after the new active one is the old outgoing card: free it for the prefetch.
     slots[rotate(active, 1)] = null;
     this.timer.start(this.now());
+    this.revealedAt = null;
     this.set({
       ...extra,
       phase: "question",
