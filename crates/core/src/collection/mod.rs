@@ -8,6 +8,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod estimate_cache;
+
+#[allow(unused_imports)] // consumed by P15.01
+pub(crate) use estimate_cache::AnswerTimeAggregate;
+
 use crate::error::{AppError, Result};
 use crate::ids::IdGenerator;
 use crate::ops::{Op, OpChanges, OpOutput};
@@ -128,6 +133,8 @@ pub(crate) struct CollectionState {
     pub(crate) fuzz: FuzzMode,
     /// Cached study queues (P05.04); invalidated by `OpChanges::study_queues`.
     pub(crate) card_queues: Option<crate::scheduler::queue::CardQueues>,
+    /// Deck-list estimate aggregate (STORAGE-PERF); dropped on any `revlog` write/undo/redo.
+    pub(crate) answer_time_aggregate: Option<AnswerTimeAggregate>,
 }
 
 impl Collection {

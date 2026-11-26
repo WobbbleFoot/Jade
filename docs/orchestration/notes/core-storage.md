@@ -108,3 +108,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Check Database (P12.07a): `dbcheck/check.rs` (phase order documented in module doc; report keys in `check::keys`); empty cards in `dbcheck/empty.rs`; tests `dbcheck/tests.rs` + data_safety. `dbcheck.*` i18n keys still need strings.
 - CLI (P01.11): `crates/cli/src/main.rs` hand-parses args (no clap); read-only inspection lives in `storage/inspect.rs`
   (`Collection::inspect_info/inspect_dump/inspect_query`; read-only via `Statement::readonly()`, multi-statement refused by rusqlite).
+- STORAGE-PERF: migration 0002 `ix_notes_sfld (sfld COLLATE unicase)`; `APP_SCHEMA_VERSION`=2. Tests that fake a broken
+  "next" migration must use version = latest+1. Estimate cache slot in `collection/estimate_cache.rs`, invalidated in
+  `undo/mod.rs` (`run_recorded` + `replay`) when rows touch revlog. Bench: `storage/perf_bench.rs` (ignored). No pragma change
+  (inconclusive at load ~37; re-measure when quiet). Export downgrade (P08.04) must drop the index.

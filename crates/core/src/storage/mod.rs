@@ -54,7 +54,7 @@ pub const SCHEMA_VERSION: u8 = 18;
 pub const SCHEMA_MIN_READ: u8 = 11;
 
 /// Our own migration version, stored in `app_meta` (ADR-0002 (b)).
-pub const APP_SCHEMA_VERSION: u32 = 1;
+pub const APP_SCHEMA_VERSION: u32 = 2;
 
 /// The open database connection plus helpers (prepared statements are cached by rusqlite).
 /// All data writes go through the row helpers in `rows.rs` (undo recording, P01.10).
@@ -85,3 +85,5 @@ mod data_safety;
 mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;
+#[cfg(test)]
+mod perf_bench;

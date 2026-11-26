@@ -313,14 +313,15 @@ fn reopening_a_file_repeatedly_is_idempotent() {
 fn pending_migrations_apply_in_order_on_open() {
     const EXTRA: &[Migration] = &[
         MIGRATIONS[0],
+        MIGRATIONS[1],
         Migration {
-            version: 2,
-            name: "0002_test_a",
+            version: 3,
+            name: "0003_test_a",
             sql: "CREATE TABLE test_a (x integer)",
         },
         Migration {
-            version: 3,
-            name: "0003_test_b",
+            version: 4,
+            name: "0004_test_b",
             sql: "INSERT INTO test_a VALUES (3)",
         },
     ];
@@ -329,10 +330,10 @@ fn pending_migrations_apply_in_order_on_open() {
     storage.upgrade_or_create(&clock).unwrap();
     clock.advance_secs(5);
     assert!(!storage.upgrade_or_create_with(EXTRA, &clock).unwrap());
-    assert_eq!(storage.app_schema_version().unwrap(), 3);
+    assert_eq!(storage.app_schema_version().unwrap(), 4);
     assert_eq!(int(&storage, "SELECT x FROM test_a"), 3);
     assert_eq!(
-        storage.get_meta("migration:0002_test_a").unwrap(),
+        storage.get_meta("migration:0003_test_a").unwrap(),
         Some(((NOW + 5) * 1000).to_string())
     );
     // Running again applies nothing (the INSERT would otherwise duplicate).
@@ -345,9 +346,10 @@ fn pending_migrations_apply_in_order_on_open() {
 fn failing_migration_rolls_back_everything() {
     const BROKEN: &[Migration] = &[
         MIGRATIONS[0],
+        MIGRATIONS[1],
         Migration {
-            version: 2,
-            name: "0002_broken",
+            version: 3,
+            name: "0003_broken",
             sql: "CREATE TABLE half_done (x integer); THIS IS NOT SQL;",
         },
     ];
@@ -357,7 +359,7 @@ fn failing_migration_rolls_back_everything() {
     let before = schema_snapshot(&storage);
     let err = storage.upgrade_or_create_with(BROKEN, &clock).unwrap_err();
     assert_eq!(err.kind, AppErrorKind::Db);
-    assert_eq!(storage.app_schema_version().unwrap(), 1);
+    assert_eq!(storage.app_schema_version().unwrap(), 2);
     assert_eq!(schema_snapshot(&storage), before);
     assert!(storage.db().is_autocommit(), "transaction left open");
 }
@@ -1035,4 +1037,62 @@ fn check_database_repairs_survive_reopening_a_file() {
         1
     );
     col.close(false).unwrap();
+}
+
+// STORAGE-PERF: 0002 adds the sort-field index to an existing v1 collection without touching
+// data, is a no-op on re-run, and the browser's sort-field order actually uses it.
+#[test]
+fn sfld_index_migration_upgrades_v1_data_and_is_used_by_the_sort() {
+    let clock = FixedClock::at_secs(NOW);
+    let storage = SqliteStorage::open_in_memory().unwrap();
+    storage
+        .in_trx(|s| s.run_migrations(&MIGRATIONS[..1], clock.now_millis()))
+        .unwrap();
+    assert_eq!(storage.app_schema_version().unwrap(), 1);
+    assert_eq!(
+        int(
+            &storage,
+            "SELECT count(*) FROM sqlite_master WHERE name = 'ix_notes_sfld'"
+        ),
+        0
+    );
+    for (i, f) in ["b", "A", "c", "10", "9"].iter().enumerate() {
+        storage
+            .db()
+            .execute(
+                "INSERT INTO notes VALUES (?1, ?2, 1, 0, 0, '', ?3, ?3, 0, 0, '')",
+                rusqlite::params![i as i64 + 1, format!("g{i}"), f],
+            )
+            .unwrap();
+    }
+    let order = |s: &SqliteStorage| -> Vec<i64> {
+        let mut st = s
+            .db()
+            .prepare("SELECT id FROM notes ORDER BY sfld COLLATE unicase, id")
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let before = order(&storage);
+    let run = |s: &SqliteStorage| {
+        s.in_trx(|s| s.run_migrations(MIGRATIONS, clock.now_millis()))
+            .unwrap()
+    };
+    assert_eq!(run(&storage), 1);
+    assert_eq!(storage.app_schema_version().unwrap(), 2);
+    assert_eq!(order(&storage), before, "data and order unchanged");
+    assert_eq!(int(&storage, "SELECT count(*) FROM notes"), 5);
+    assert_eq!(run(&storage), 0);
+    let plan: String = storage
+        .db()
+        .query_row(
+            "EXPLAIN QUERY PLAN SELECT id FROM notes ORDER BY sfld COLLATE unicase",
+            [],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("ix_notes_sfld"), "plan: {plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "plan: {plan}");
 }
