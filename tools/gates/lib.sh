@@ -17,7 +17,8 @@ step_merged() { grep -qE "^\| \[x\] \| $1 \|" "$PROGRESS"; }
 paths_match() {
   [ -z "$PATHS" ] && return 0
   local p re
-  for p in $PATHS; do for re in "$@"; do [[ "$p" =~ $re ]] && return 0; done; done
+  # Normalise: a bare directory (crates/core) must match patterns written as crates/core/.
+  for p in $PATHS; do p="${p%/}/"; [ -f "${p%/}" ] && p="${p%/}"; for re in "$@"; do [[ "$p" =~ $re ]] && return 0; done; done
   return 1
 }
 
