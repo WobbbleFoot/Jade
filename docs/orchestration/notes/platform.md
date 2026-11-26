@@ -46,3 +46,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Opens / deep links (P09.06)
 - `shell/open.rs`: all OS opens/drops/links → validated `deep_link` to main; internal `athena://import?file=`, external only `athena://study/<deck>`. Queue drained by `app_take_deep_links`. TS: `platform/deeplinks.ts` (installDeepLinks).
 - OS registration of athena:// waits on tauri-plugin-deep-link (requested).
+## Periodic (P09.07)
+- `profile/periodic.rs`: Periodic::tick (rollover via core timing, maybe_backup every 5 min; NotImplemented ignored), thread spawned in lib.rs. Hook background-sync idle there (P13.x).
+- TS: queries.ts listens to dayRolledOver (applyDayRollover) and exports useOpenProfile (clears cache).

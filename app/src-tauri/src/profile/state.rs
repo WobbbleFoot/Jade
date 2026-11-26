@@ -74,6 +74,20 @@ impl AppState {
         f(&mut open.col)
     }
 
+    /// Like [`Self::with_col_blocking`], also passing the open profile's name and backup folder
+    /// (periodic tasks, P09.07).
+    pub fn with_profile_blocking<T>(
+        &self,
+        f: impl FnOnce(&str, &std::path::Path, &mut Collection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let mut slot = self.slot()?;
+        let open = slot
+            .as_mut()
+            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
+        let backups = self.0.store.backup_dir(&open.name)?;
+        f(&open.name, &backups, &mut open.col)
+    }
+
     /// Profiles, last used first.
     pub fn list(&self) -> Result<Vec<ProfileInfo>, AppError> {
         self.0.store.list()

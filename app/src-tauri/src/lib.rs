@@ -94,6 +94,8 @@ pub fn run() {
                 shell::open::links_from_args(std::env::args().skip(1)),
             );
             app.manage(profile::JobRegistry::new());
+            // Day rollover + automatic backups (P09.07).
+            profile::periodic::spawn(app.handle().clone());
             Ok(())
         })
         // Drag & drop of packages onto any window → Import (P09.06).

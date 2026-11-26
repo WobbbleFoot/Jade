@@ -247,7 +247,37 @@ export function useMutationOp<V, T>(
   });
 }
 
-/** Refreshes this window when another window commits an op. */
+/** Queries made stale by a new study day (P09.07): counts, queues, due columns, stats. */
+export const DAY_ROLLOVER_PREFIXES: readonly QueryKeyPrefix[] = [
+  ["study"],
+  ["scheduler"],
+  ["decks"],
+  ["stats"],
+  ["browser", "rows"],
+];
+
+/** Invalidates everything that depends on "today". */
+export async function applyDayRollover(client: QueryClient): Promise<void> {
+  await Promise.all(
+    DAY_ROLLOVER_PREFIXES.map((prefix) => client.invalidateQueries({ queryKey: [...prefix] })),
+  );
+}
+
+/**
+ * Switches profile. Every cached query belongs to the old collection, so on success the whole
+ * cache is cleared (not just invalidated: stale data must never show for the new profile).
+ */
+export function useOpenProfile(): UseMutationResult<null, CommandError, string> {
+  const client = useQueryClient();
+  return useMutation<null, CommandError, string>({
+    mutationFn: (name) => call("profilesOpen", name),
+    onSuccess: () => {
+      client.clear();
+    },
+  });
+}
+
+/** Refreshes this window when another window commits an op or the study day rolls over. */
 export function useOpChangesListener(client: QueryClient): void {
   useEffect(() => {
     let current: string;
@@ -256,15 +286,24 @@ export function useOpChangesListener(client: QueryClient): void {
     } catch {
       return; // not running inside Tauri (tests, plain browser)
     }
-    const pending = events.opChanges(getCurrentWebviewWindow()).listen((event) => {
-      if (shouldApplyBroadcast(event.payload.originWindow, current)) {
-        void applyChanges(client, event.payload.changes);
-      }
-    });
+    const win = getCurrentWebviewWindow();
+    const pending = [
+      events.opChanges(win).listen((event) => {
+        if (shouldApplyBroadcast(event.payload.originWindow, current)) {
+          void applyChanges(client, event.payload.changes);
+        }
+      }),
+      // P09.07: a new study day makes counts, queues and due dates stale.
+      events.dayRolledOver(win).listen(() => {
+        void applyDayRollover(client);
+      }),
+    ];
     return () => {
-      void pending.then((unlisten) => {
-        unlisten();
-      });
+      for (const p of pending) {
+        void p.then((unlisten) => {
+          unlisten();
+        });
+      }
     };
   }, [client]);
 }

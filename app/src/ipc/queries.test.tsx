@@ -125,3 +125,30 @@ describe("useMutationOp", () => {
     expect(toast.getVisible()).toHaveLength(0);
   });
 });
+
+describe("day rollover and profile switch (P09.07)", () => {
+  it("rollover invalidates study counts and queues", async () => {
+    const { client } = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await queries.applyDayRollover(client);
+    const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(keys).toContain(JSON.stringify(["study"]));
+    expect(keys).toContain(JSON.stringify(["scheduler"]));
+  });
+
+  it("switching profile clears every cached query", async () => {
+    const { client, wrapper } = setup();
+    const { result } = renderHook(
+      () => ({ tree: useStudyDeckTree(), open: queries.useOpenProfile() }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.tree.isSuccess).toBe(true);
+    });
+    const clear = vi.spyOn(client, "clear");
+    await act(async () => {
+      await result.current.open.mutateAsync("User 2");
+    });
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+});
