@@ -108,6 +108,13 @@ fn build_collection(
     // Rows outside the model, written raw after the transaction so nothing (e.g. `col.mod`
     // bumping) overwrites them.
     restore_extras(&col, &set.extras)?;
+    // Add-on data (A-P08.04): our own backups carry it in the config rows restored above;
+    // packages from Anki carry it on the objects.
+    for (&(kind, id), blob) in &set.others.blobs {
+        if col.other_blob(kind, id)?.is_none() {
+            col.transact_no_undo(|col| col.set_other_blob(kind, id, Some(blob)))?;
+        }
+    }
     col.close(false)
 }
 

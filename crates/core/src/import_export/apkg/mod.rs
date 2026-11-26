@@ -8,12 +8,14 @@
 #[cfg(test)]
 mod answers_tests;
 #[cfg(test)]
+mod other_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use super::foreign::ImportSet;
+use super::foreign::{ImportSet, OtherKind};
 use super::package::PackageReader;
 use super::{
         ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition,
@@ -233,27 +235,34 @@ impl<'a> Merger<'a> {
         let used: HashSet<NotetypeId> = self.set.notes.iter().map(|n| n.notetype_id).collect();
         for foreign in self.set.notetypes.iter().filter(|nt| used.contains(&nt.id)) {
             let existing = col.get_notetype(foreign.id)?;
-            let target = match existing {
+            let (target, written) = match existing {
                 Some(ours) if schema_of(&ours) == schema_of(foreign) => {
-                    if is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime) {
+                    let update =
+                        is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime);
+                    if update {
                         let mut updated = foreign.clone();
                         updated.name.clone_from(&ours.name);
                         col.update_notetype_inner(&updated)?;
                     }
-                    ours.id
+                    (ours.id, update)
                 }
                 Some(_) => {
                     let mut copy = foreign.clone();
                     copy.id = NotetypeId(0);
                     col.add_notetype_inner(&mut copy)?;
-                    copy.id
+                    (copy.id, true)
                 }
                 None => {
                     let mut copy = foreign.clone();
                     col.add_notetype_inner(&mut copy)?;
-                    copy.id
+                    (copy.id, true)
                 }
             };
+            if written {
+                // A-P08.04: the package's add-on data replaces ours with the note type.
+                let blob = self.set.others.get(OtherKind::Notetype, foreign.id.0);
+                col.set_other_blob(OtherKind::Notetype, target.0, blob)?;
+            }
             self.notetypes.insert(foreign.id, target);
         }
         Ok(())
@@ -268,12 +277,16 @@ impl<'a> Merger<'a> {
                         let mut updated = foreign.clone();
                         updated.usn = Usn::PENDING;
                         col.storage.put_deck_config(&updated)?;
+                        let blob = self.set.others.get(OtherKind::Preset, foreign.id.0);
+                        col.set_other_blob(OtherKind::Preset, foreign.id.0, blob)?;
                     }
                 }
                 None => {
                     let mut added = foreign.clone();
                     added.usn = Usn::PENDING;
                     col.storage.put_deck_config(&added)?;
+                    let blob = self.set.others.get(OtherKind::Preset, foreign.id.0);
+                    col.set_other_blob(OtherKind::Preset, foreign.id.0, blob)?;
                 }
             }
             self.presets.insert(foreign.id, foreign.id);
@@ -303,6 +316,8 @@ impl<'a> Merger<'a> {
                 continue;
             }
             let id = self.add_deck(col, foreign, &human, want_filtered)?;
+            let blob = self.set.others.get(OtherKind::Deck, foreign.id.0);
+            col.set_other_blob(OtherKind::Deck, id.0, blob)?;
             self.decks.insert(foreign.id, id);
         }
         Ok(())

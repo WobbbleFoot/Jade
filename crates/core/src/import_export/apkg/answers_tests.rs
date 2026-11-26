@@ -14,7 +14,7 @@ fn patched(dir: &TestDir, name: &str, sql: &str) -> PathBuf {
     patched_with(dir, name, |db| db.execute_batch(sql).unwrap())
 }
 
-fn patched_with(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
+pub(super) fn patched_with(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
     let mut edit = Some(edit);
     let mut zip = zip::ZipArchive::new(std::fs::File::open(fixture("latest.apkg")).unwrap())
         .unwrap();
@@ -51,7 +51,7 @@ fn patched_with(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlite::Connecti
     out
 }
 
-fn try_import(col: &mut Collection, path: &std::path::Path) -> Result<ImportLog> {
+pub(super) fn try_import(col: &mut Collection, path: &std::path::Path) -> Result<ImportLog> {
     col.import_apkg(path, ImportAnkiPackageOptions::default(), &JobContext::none())
         .map(|out| out.output)
 }
