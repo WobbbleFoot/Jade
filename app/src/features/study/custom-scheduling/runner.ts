@@ -36,8 +36,7 @@ export interface ScriptInput {
 }
 
 export type SandboxReply =
-  | { ok: true; states: unknown; customData: unknown }
-  | { ok: false; error: string };
+  { ok: true; states: unknown; customData: unknown } | { ok: false; error: string };
 
 /** Something that runs a script in isolation (the iframe + worker in the app, fakes in tests). */
 export interface ScriptSandbox {
@@ -122,7 +121,9 @@ export class CustomScheduler {
     }
     const cardId = String(queued.card.id);
     if (!reply.ok) {
-      this.warn(`Custom scheduling script failed for card ${cardId} (${reply.error}); using the original states.`);
+      this.warn(
+        `Custom scheduling script failed for card ${cardId} (${reply.error}); using the original states.`,
+      );
       return null;
     }
     const states = validateStates(reply.states, queued.states);
@@ -159,7 +160,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
   const pending = new Map<number, Pending>();
 
   const onMessage = (event: MessageEvent) => {
-    if (!frame || event.source !== frame.contentWindow) return;
+    if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
     const data: unknown = event.data;
     if (typeof data !== "object" || data === null) return;
     const msg = data as Partial<Record<"type" | "id" | "reply", unknown>>;
@@ -167,9 +168,13 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     const resolve = pending.get(msg.id);
     if (!resolve) return;
     pending.delete(msg.id);
-    const reply = msg.reply as Partial<Record<"ok" | "states" | "customData" | "error", unknown>> | null;
-    if (reply?.ok === true) resolve({ ok: true, states: reply.states, customData: reply.customData });
-    else resolve({ ok: false, error: typeof reply?.error === "string" ? reply.error : "bad reply" });
+    const reply = msg.reply as Partial<
+      Record<"ok" | "states" | "customData" | "error", unknown>
+    > | null;
+    if (reply?.ok === true)
+      resolve({ ok: true, states: reply.states, customData: reply.customData });
+    else
+      resolve({ ok: false, error: typeof reply?.error === "string" ? reply.error : "bad reply" });
   };
 
   const ensure = (): { frame: HTMLIFrameElement; ready: Promise<void> } => {
@@ -211,7 +216,10 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
-        f.contentWindow?.postMessage({ type: "athena-sched-run", id, script, input, timeoutMs }, "*");
+        f.contentWindow?.postMessage(
+          { type: "athena-sched-run", id, script, input, timeoutMs },
+          "*",
+        );
       });
     },
     reset() {

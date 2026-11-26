@@ -9,11 +9,66 @@ const RUNNER = "/src/features/study/custom-scheduling/runner.ts";
 
 const INPUT = {
   states: {
-    current: { normal: { review: { scheduledDays: 3, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null } } },
-    again: { normal: { review: { scheduledDays: 0, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null } } },
-    hard: { normal: { review: { scheduledDays: 4, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null } } },
-    good: { normal: { review: { scheduledDays: 8, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null } } },
-    easy: { normal: { review: { scheduledDays: 12, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null } } },
+    current: {
+      normal: {
+        review: {
+          scheduledDays: 3,
+          elapsedDays: 0,
+          easeFactor: 2.5,
+          lapses: 0,
+          leeched: false,
+          memoryState: null,
+        },
+      },
+    },
+    again: {
+      normal: {
+        review: {
+          scheduledDays: 0,
+          elapsedDays: 0,
+          easeFactor: 2.5,
+          lapses: 0,
+          leeched: false,
+          memoryState: null,
+        },
+      },
+    },
+    hard: {
+      normal: {
+        review: {
+          scheduledDays: 4,
+          elapsedDays: 0,
+          easeFactor: 2.5,
+          lapses: 0,
+          leeched: false,
+          memoryState: null,
+        },
+      },
+    },
+    good: {
+      normal: {
+        review: {
+          scheduledDays: 8,
+          elapsedDays: 0,
+          easeFactor: 2.5,
+          lapses: 0,
+          leeched: false,
+          memoryState: null,
+        },
+      },
+    },
+    easy: {
+      normal: {
+        review: {
+          scheduledDays: 12,
+          elapsedDays: 0,
+          easeFactor: 2.5,
+          lapses: 0,
+          leeched: false,
+          memoryState: null,
+        },
+      },
+    },
   },
   customData: { again: {}, hard: {}, good: {}, easy: {} },
   ctx: { deckName: "Default", seed: 2 },
@@ -21,7 +76,15 @@ const INPUT = {
 
 /** Runs `script` in a fresh sandbox; returns the raw reply plus the elapsed time. */
 async function run(page: import("@playwright/test").Page, script: string, timeoutMs = 100) {
-  return page.evaluate<{ reply: { ok: boolean; error?: string; customData?: { good?: Record<string, string> }; states?: unknown }; ms: number }>(
+  return page.evaluate<{
+    reply: {
+      ok: boolean;
+      error?: string;
+      customData?: { good?: Record<string, string> };
+      states?: unknown;
+    };
+    ms: number;
+  }>(
     `(async () => {
       const m = await import(${JSON.stringify(RUNNER)});
       const sb = m.createIframeSandbox();
@@ -83,7 +146,9 @@ test("an endless script is terminated at the time limit @security", async ({ pag
   expect(next.reply).toMatchObject({ ok: true });
 });
 
-test("a script that escapes its function body and hangs at start-up is terminated too @security", async ({ page }) => {
+test("a script that escapes its function body and hangs at start-up is terminated too @security", async ({
+  page,
+}) => {
   const { reply, ms } = await run(page, "}; while (true) {} {");
   expect(reply).toEqual({ ok: false, error: "timeout" });
   expect(ms).toBeLessThan(2500);

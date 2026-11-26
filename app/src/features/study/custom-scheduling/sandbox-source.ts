@@ -11,7 +11,7 @@
  *
  * The user script is the body of `async (states, customData, ctx) => { … }`, exactly like the
  * reference reviewer, which wraps the `cardStateCustomizer` config string as
- * `anki.mutateNextCardStates(key, async (states, customData, ctx) => { <script> })`
+ * `<bridge>.mutateNextCardStates(key, async (states, customData, ctx) => { <script> })`
  * (qt/aqt/reviewer.py `_run_state_mutation_hook`; ts/reviewer/answering.ts
  * `mutateNextCardStates`). The script mutates `states` and `customData` in place; its return
  * value is ignored.

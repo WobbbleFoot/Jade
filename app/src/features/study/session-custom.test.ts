@@ -12,7 +12,10 @@ async function settle() {
 function setup(customizer?: (q: QueuedCard) => Promise<CustomizedStates | null>) {
   let now = 1_000_000;
   const f = fakeApi(3);
-  const session = new StudySession(f.api, { now: () => now, ...(customizer ? { customizer } : {}) });
+  const session = new StudySession(f.api, {
+    now: () => now,
+    ...(customizer ? { customizer } : {}),
+  });
   return {
     ...f,
     session,

@@ -25,7 +25,32 @@ export type CustomDataStates = Record<Rating, Record<string, unknown>>;
 /** Serialised custom data per button, ready for `CardAnswer.customData`. */
 export type PackedCustomData = Record<Rating, string>;
 
-type Obj = Partial<Record<string, unknown>>;
+/** Field names we read from untrusted objects (declared, so dot access type-checks). */
+type Known =
+  | "stability"
+  | "difficulty"
+  | "remainingSteps"
+  | "scheduledSecs"
+  | "elapsedSecs"
+  | "memoryState"
+  | "scheduledDays"
+  | "elapsedDays"
+  | "easeFactor"
+  | "lapses"
+  | "leeched"
+  | "new"
+  | "position"
+  | "learning"
+  | "review"
+  | "relearning"
+  | "normal"
+  | "filtered"
+  | "preview"
+  | "finished"
+  | "rescheduling"
+  | "originalState"
+  | "current";
+type Obj = Partial<Record<Known, unknown>> & Partial<Record<string, unknown>>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -42,7 +67,9 @@ const oneOf = (o: Obj, keys: readonly string[]): string | null => {
 function memory(v: unknown): v is FsrsMemoryState | null {
   if (v === null) return true;
   if (!isObj(v) || !exactKeys(v, ["stability", "difficulty"])) return false;
-  return (v.stability === null || isNum(v.stability)) && (v.difficulty === null || isNum(v.difficulty));
+  return (
+    (v.stability === null || isNum(v.stability)) && (v.difficulty === null || isNum(v.difficulty))
+  );
 }
 
 function learn(v: unknown): v is LearnState {
@@ -59,7 +86,14 @@ function learn(v: unknown): v is LearnState {
 function review(v: unknown): v is ReviewState {
   return (
     isObj(v) &&
-    exactKeys(v, ["scheduledDays", "elapsedDays", "easeFactor", "lapses", "leeched", "memoryState"]) &&
+    exactKeys(v, [
+      "scheduledDays",
+      "elapsedDays",
+      "easeFactor",
+      "lapses",
+      "leeched",
+      "memoryState",
+    ]) &&
     isNonNegInt(v.scheduledDays) &&
     isNonNegInt(v.elapsedDays) &&
     (v.easeFactor === null || isNum(v.easeFactor)) &&

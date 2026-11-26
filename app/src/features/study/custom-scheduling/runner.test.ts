@@ -34,7 +34,7 @@ async function runInFakeWorker(script: string, input: unknown): Promise<SandboxR
         onMessage = fn;
       },
     };
-    scope.self = scope;
+    scope["self"] = scope;
     runInNewContext(workerSource(script, HIDDEN_GLOBALS), scope);
     const deliver = onMessage as ((e: { data: unknown }) => void) | null;
     deliver?.({ data: input });
@@ -88,7 +88,7 @@ describe("worker source (P14.02b)", () => {
     expect(r.states.good).toEqual({
       normal: { review: expect.objectContaining({ scheduledDays: 11 }) as unknown },
     });
-    expect(r.customData.good).toEqual({ d: 7 });
+    expect(r.customData["good"]).toEqual({ d: 7 });
   });
 
   it("the sandbox document is opaque-origin ready and blocks connections", () => {
@@ -113,14 +113,22 @@ describe("CustomScheduler", () => {
     });
     expect(chosen.customData).toBe('{"n":1}');
     // Other buttons keep the core's state; an empty object packs to "".
-    expect(chosenAnswer(q.states, out, "easy")).toEqual({ newState: q.states.easy, customData: "" });
+    expect(chosenAnswer(q.states, out, "easy")).toEqual({
+      newState: q.states.easy,
+      customData: "",
+    });
   });
 
   it("starts each button's customData from the card's stored cd", async () => {
     const q = fakeCard(5);
     q.card.data.cd = '{"c":2}';
     const out = await new CustomScheduler(`customData.again.c += 1;`, vmSandbox()).customize(q, "");
-    expect(out?.customData).toEqual({ again: '{"c":3}', hard: '{"c":2}', good: '{"c":2}', easy: '{"c":2}' });
+    expect(out?.customData).toEqual({
+      again: '{"c":3}',
+      hard: '{"c":2}',
+      good: '{"c":2}',
+      easy: '{"c":2}',
+    });
   });
 
   it.each([
@@ -137,7 +145,10 @@ describe("CustomScheduler", () => {
     const out = await new CustomScheduler(script, vmSandbox(), { warn }).customize(q, "");
     expect(out).toBeNull();
     expect(warn).toHaveBeenCalledOnce();
-    expect(chosenAnswer(q.states, out, "good")).toEqual({ newState: q.states.good, customData: null });
+    expect(chosenAnswer(q.states, out, "good")).toEqual({
+      newState: q.states.good,
+      customData: null,
+    });
   });
 
   it("times out: the watchdog tears the sandbox down and falls back", async () => {
@@ -151,7 +162,10 @@ describe("CustomScheduler", () => {
           this.resets += 1;
         },
       };
-      const pending = new CustomScheduler("while (true) {}", hung, { warn }).customize(fakeCard(1), "");
+      const pending = new CustomScheduler("while (true) {}", hung, { warn }).customize(
+        fakeCard(1),
+        "",
+      );
       await vi.advanceTimersByTimeAsync(1700);
       expect(await pending).toBeNull();
       expect(hung.resets).toBe(1);
@@ -164,14 +178,19 @@ describe("CustomScheduler", () => {
   it("passes the time limit to the sandbox and treats a frame timeout as a fallback", async () => {
     const run = vi.fn<ScriptSandbox["run"]>(() => Promise.resolve({ ok: false, error: "timeout" }));
     const warn = vi.fn();
-    const out = await new CustomScheduler("x", { run, reset: vi.fn() }, { warn }).customize(fakeCard(1), "");
+    const out = await new CustomScheduler("x", { run, reset: vi.fn() }, { warn }).customize(
+      fakeCard(1),
+      "",
+    );
     expect(out).toBeNull();
     expect(run.mock.calls[0]?.[2]).toBe(100);
   });
 
   it("does nothing for an empty script", async () => {
     const run = vi.fn<ScriptSandbox["run"]>();
-    expect(await new CustomScheduler("  ", { run, reset: vi.fn() }).customize(fakeCard(1), "")).toBeNull();
+    expect(
+      await new CustomScheduler("  ", { run, reset: vi.fn() }).customize(fakeCard(1), ""),
+    ).toBeNull();
     expect(run).not.toHaveBeenCalled();
   });
 });
@@ -189,7 +208,11 @@ describe("scriptCustomizer", () => {
 
   it("dispose resets the sandbox", async () => {
     const sb = vmSandbox();
-    const c = scriptCustomizer(() => Promise.resolve("customData.good.k = 1"), "D", () => sb);
+    const c = scriptCustomizer(
+      () => Promise.resolve("customData.good.k = 1"),
+      "D",
+      () => sb,
+    );
     expect(await c.customize(fakeCard(1))).not.toBeNull();
     c.dispose();
     expect(sb.resets).toBe(1);
