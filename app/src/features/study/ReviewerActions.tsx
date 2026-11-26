@@ -5,7 +5,7 @@
  * the same handlers.
  */
 import { Flag as FlagIcon, MoreHorizontal } from "lucide-react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import type { CardFrameHandle } from "../../card-frame/CardFrame";
 import { toBcp47, createWebSpeechTts, type TtsEngine } from "../../card-frame/tts";
@@ -175,7 +175,8 @@ function Item({
   );
 }
 
-export function ReviewerMenu({
+/** Memoised: answering a card must not re-render the closed menu (perf budget §5.3). */
+export const ReviewerMenu = memo(function ReviewerMenu({
   platform,
   hasCard,
   flags,
@@ -251,7 +252,7 @@ export function ReviewerMenu({
       </Item>
     </Menu>
   );
-}
+});
 
 // ───────────────────────────────── Timer ─────────────────────────────────
 

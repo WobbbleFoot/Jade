@@ -116,7 +116,10 @@ async function ok<T>(r: Promise<Res<T>>): Promise<T> {
 
 /** Undo toast wording for an op ("Undid Bury"). */
 function opLabel(op: Op): string {
-  return STUDY_STRINGS.ops[op as keyof typeof STUDY_STRINGS.ops] ?? STUDY_STRINGS.ops.default;
+  const labels: Readonly<Partial<Record<string, string>>> = STUDY_STRINGS.ops;
+  return typeof op === "string"
+    ? (labels[op] ?? STUDY_STRINGS.ops.default)
+    : STUDY_STRINGS.ops.default;
 }
 
 /** Runs a card/note action. Throws on backend errors (the caller shows an error toast). */
