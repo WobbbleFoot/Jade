@@ -82,7 +82,7 @@ pub enum BoolKey {
     NewCardsIgnoreReviewLimit,
     /// `applyAllParentLimits`. Default false.
     ApplyAllParentLimits,
-    /// `loadBalancerEnabled` (P04.05). Default false (parity).
+    /// `loadBalancerEnabled` (P04.05). Default true (A-Q14: Anki 26.09.4 reads a missing key as true).
     LoadBalancerEnabled,
     /// `fsrsShortTermWithStepsEnabled`. Default false.
     FsrsShortTermWithStepsEnabled,
@@ -419,10 +419,10 @@ impl BoolKey {
             | Self::Sched2021
             | Self::AddToCurrentDeck
             | Self::FsrsHealthCheck
-            | Self::InterruptAudioWhenAnswering => true,
+            | Self::InterruptAudioWhenAnswering
+            | Self::LoadBalancerEnabled => true,
             Self::NewCardsIgnoreReviewLimit
             | Self::ApplyAllParentLimits
-            | Self::LoadBalancerEnabled
             | Self::FsrsShortTermWithStepsEnabled
             | Self::BrowserNotesMode
             | Self::HideAudioPlayButtons

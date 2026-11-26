@@ -109,7 +109,7 @@ fn answer_for(col: &mut Collection, card_id: CardId, rating: Rating) -> CardAnsw
     }
 }
 
-fn answer(col: &mut Collection, card_id: CardId, rating: Rating) -> OpOutput<()> {
+fn answer(col: &mut Collection, card_id: CardId, rating: Rating) -> OpOutput<AnswerResult> {
     let answer = answer_for(col, card_id, rating);
     col.answer_card(&answer).unwrap()
 }
@@ -394,6 +394,7 @@ fn leech_is_tagged_and_suspended() {
         .unwrap();
 
     let out = answer(&mut col, rev.id, Rating::Again);
+    assert_eq!(out.output, AnswerResult { leeched: true });
     assert!(out.changes.study_queues);
     assert!(out.changes.notes);
     let card = card(&col, rev.id);
@@ -418,6 +419,7 @@ fn leech_tag_only_keeps_the_card_studyable() {
     col.transact(Op::SetDueDate, |col| col.update_card(&rev))
         .unwrap();
     let out = answer(&mut col, rev.id, Rating::Again);
+    assert!(out.output.leeched);
     assert!(!out.changes.study_queues);
     assert_eq!(card(&col, rev.id).queue, CardQueue::Learn);
     assert!(
@@ -427,6 +429,46 @@ fn leech_tag_only_keeps_the_card_studyable() {
             .tags
             .contains(&"leech".to_owned())
     );
+}
+
+/// ANALYSIS §6.4 (CCR-12): `answer_card` reports `leeched` exactly when the new lapse count
+/// meets the threshold or a halfway repeat after it (threshold 8 → lapses 8, 12, 16), never
+/// for passing answers, and never with threshold 0.
+#[test]
+fn answer_result_reports_leeches_at_threshold_and_halfway_repeats() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let day = today(&col);
+    let (_, cards) = add_note(&mut col, &[(CardType::Review, CardQueue::Review, day)]);
+    let id = cards[0].id;
+    let mut leeched_at = Vec::new();
+    for lapses_before in 5..17 {
+        let mut rev = card(&col, id);
+        (rev.ctype, rev.queue, rev.due, rev.interval) =
+            (CardType::Review, CardQueue::Review, day, 10);
+        rev.lapses = lapses_before;
+        col.transact(Op::SetDueDate, |col| col.update_card(&rev))
+            .unwrap();
+        if answer(&mut col, id, Rating::Again).output.leeched {
+            leeched_at.push(lapses_before + 1);
+        }
+    }
+    assert_eq!(leeched_at, vec![8, 12, 16]);
+
+    // A passing answer at the threshold is no leech.
+    let mut rev = card(&col, id);
+    (rev.ctype, rev.queue, rev.due, rev.lapses) = (CardType::Review, CardQueue::Review, day, 8);
+    col.transact(Op::SetDueDate, |col| col.update_card(&rev))
+        .unwrap();
+    assert!(!answer(&mut col, id, Rating::Good).output.leeched);
+
+    // Threshold 0 disables leeches.
+    set_preset(&mut col, |c| c.leech_threshold = 0);
+    let mut rev = card(&col, id);
+    (rev.ctype, rev.queue, rev.due, rev.lapses) = (CardType::Review, CardQueue::Review, day, 7);
+    col.transact(Op::SetDueDate, |col| col.update_card(&rev))
+        .unwrap();
+    assert!(!answer(&mut col, id, Rating::Again).output.leeched);
 }
 
 /// ANALYSIS §10: siblings that are new / review / interday learning are buried (queue −2)

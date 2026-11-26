@@ -321,7 +321,8 @@ crates/core/src/revlog/mod.rs: pub fn last_interval_secs(&self) -> i64
 crates/core/src/revlog/mod.rs: pub fn add_revlog_entry(&mut self, entry: &mut RevlogEntry) -> Result<RevlogId>
 crates/core/src/revlog/mod.rs: pub fn get_revlog_for_card(&self, card_id: CardId) -> Result<Vec<RevlogEntry>>
 crates/core/src/scheduler/answering.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardAnswer { pub card_id: CardId, pub current_state: CardState, pub new_state: CardState, pub rating: Rating, pub answered_at: TimestampMillis, pub milliseconds_taken: u32, pub custom_data: Option<String>, }
-crates/core/src/scheduler/answering.rs: pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<()>>
+crates/core/src/scheduler/answering.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct AnswerResult { pub leeched: bool, }
+crates/core/src/scheduler/answering.rs: pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>>
 crates/core/src/scheduler/custom.rs: pub fn custom_scheduling_script(&self) -> Result<String>
 crates/core/src/scheduler/custom.rs: pub fn set_custom_scheduling_script(&mut self, script: &str) -> Result<OpOutput<()>>
 crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FilteredDeckForUpdate { pub id: DeckId, pub name: String, pub config: FilteredDeck, }
@@ -596,16 +597,16 @@ app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_remove( id: athena_core::ids::NotetypeId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_change( request: athena_core::notetype::ChangeNotetypeRequest, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list() -> Result<Vec<ProfileInfo>, AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current() -> Result<Option<String>, AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename(old_name: String, new_name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<String>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(state: State<'_, AppState>, name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(state: State<'_, AppState>, name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename( state: State<'_, AppState>, old_name: String, new_name: String, ) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( card_id: athena_core::ids::CardId, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( note: athena_core::notes::Note, template_idx: u16, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: athena_core::template::TypeAnswerOptions, ) -> Result<Vec<athena_core::template::DiffToken>, AppError>
-app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<athena_core::scheduler::answering::AnswerResult>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( card_id: athena_core::ids::CardId, ) -> Result<athena_core::scheduler::states::SchedulingStates, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_or_suspend( card_ids: Vec<athena_core::ids::CardId>, mode: athena_core::scheduler::manual::BuryOrSuspendMode, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_notes( note_ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>

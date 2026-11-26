@@ -3,9 +3,11 @@
 //! Owner: queues-search (P05.01–P05.05). Contract: master. Internal types (`LimitTreeMap`,
 //! `Intersperser`, gatherers) are the owner's to design.
 
-// Consumed by gathering (P05.02) and deck counts (P05.05); unused outside tests until then.
-#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod builder;
+mod counts;
+pub(crate) mod gather;
 pub(crate) mod limits;
+mod session;
 
 use serde::{Deserialize, Serialize};
 
@@ -58,9 +60,22 @@ pub struct QueuedCards {
 }
 
 /// The built queues for the current deck and day (P05.03). Cached on the collection.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CardQueues {
-    _private: (),
+    /// Interday learning, reviews and new cards, mixed (ANALYSIS §9.4).
+    pub(crate) main: std::collections::VecDeque<builder::MainQueueEntry>,
+    /// Intraday learning sorted by `(reps == 0, due)`; shown when due or within learn-ahead.
+    pub(crate) intraday_learning: std::collections::VecDeque<builder::LearningQueueEntry>,
+    pub(crate) counts: QueueCounts,
+    pub(crate) learn_ahead_secs: i64,
+    /// The study day the queues were built for (rebuild when it changes).
+    pub(crate) current_day: u32,
+    pub(crate) build_time: TimestampSecs,
+    pub(crate) selected_deck: DeckId,
+    /// Preset/config modification stamp when built; a change rebuilds (session.rs).
+    pub(crate) settings_stamp: (i64, i64),
+    /// Scheduler-owned per-session data (e.g. the load balancer, P04.05).
+    pub(crate) scheduler_slot: session::SchedulerSlot,
 }
 
 /// A deck-list row with counts (P05.05).
@@ -107,12 +122,12 @@ impl Collection {
         fetch_limit: u32,
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
-        crate::stub!("P05.04", fetch_limit, intraday_learning_only)
+        self.get_queued_cards_inner(fetch_limit, intraday_learning_only)
     }
 
     /// Current counts without fetching cards.
     pub fn queue_counts(&mut self) -> Result<QueueCounts> {
-        crate::stub!("P05.04")
+        self.queue_counts_inner()
     }
 
     /// Drops the cached queues (day rollover, settings change, undo, sync).
@@ -122,11 +137,11 @@ impl Collection {
 
     /// Every deck with counts, honouring the limit tree (one pass; < 100 ms for 500 decks).
     pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts> {
-        crate::stub!("P05.05")
+        self.deck_tree_with_counts_inner()
     }
 
     /// Congrats-screen info for the current deck.
     pub fn congrats_info(&mut self) -> Result<CongratsInfo> {
-        crate::stub!("P05.05")
+        self.congrats_info_inner()
     }
 }

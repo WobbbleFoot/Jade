@@ -12,4 +12,4 @@ tools/parity/generate_fsrs_history.py <out_dir> [memory|reschedule|workload|trai
 | `fsrs_workload.json` | `simulate_fsrs_workload` for several request settings |
 
 Revlog rows are written relative to the next rollover (`daysAgo`/`offSecs`), so the Rust replay rebuilds them
-from its own clock. The scheduler copies the files into `crates/core/src/scheduler/fsrs/testdata/`.
+from its own clock. The scheduler copies the files into `crates/testkit/fixtures/parity/`.
