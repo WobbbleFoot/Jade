@@ -711,3 +711,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T18:50Z | GATE      | master         | P06.04 | merge: PASS G0 G1 (rust 791, vitest 401, e2e 127 — incl. gallery a11y, so PARITY-FSRS2's axe-light fails don't reproduce on current main) G2 G3 G4 G5 G8; G7 FAIL deck_tree +490% at load ~24 — P06.04 doesn't touch deck tree → load false positive. NOTE: `--only G7` with same paths SKIPs (path filter disagrees with full run) → fix G7 path logic.
 2026-11-28T18:50Z | REVIEW    | master         | P06.04 | APPROVE (pre-review: each op one transact/undo entry, tests cover undo + filtered move; 640 lines, ~half tests)
 2026-11-28T18:50Z | MERGE     | master         | P06.04 | merged --no-ff to main (notes conflict: kept both sides)
+2026-11-28T19:10Z | GATE      | master         | HOOK-FSRS | integrated in .claude/integ (notes conflict auto-joined); merge gates running
+2026-11-28T19:10Z | REPORT    | ui-authoring   | P11.08 | partial sha=ea5c24c quick PASS (vitest 608): EditNoteSheet (save/undo/conflict/discard), A-Q25 sticky persistence across restarts (pin toggle already in P11.07). Not done: browser inspector autosave (needs P11.09 → fold into WIRE-P11.09). Reviewer call site → WIRE-EDIT. Master at merge: register EDIT_NOTE_SECTIONS.
+2026-11-28T19:10Z | DISPATCH  | ui-study       | WIRE-EDIT | reviewer edit-sheet wiring + non-resetting refresh, base P11.08 (fresh Sonnet)
+2026-11-28T19:10Z | DISPATCH  | ui-authoring   | P12.06 | audio recording, base P11.08 (+P11.06b if missing) (fresh Sonnet)
