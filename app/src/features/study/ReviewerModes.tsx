@@ -74,13 +74,15 @@ export function useTimeLimit(snap: StudySnapshot, limitMins: number, now: () => 
   const [open, setOpen] = useState(false);
   const [studied, setStudied] = useState(0);
   const { shownSeq, history } = snap;
-  useEffect(() => {
-    if (open || !timeLimitReached(periodStart, now(), limitMins)) return;
-    setStudied(history.length);
-    setOpen(true);
-    // Checked when a new card shows (never interrupts a card mid-answer).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownSeq]);
+  // Checked when a new card shows (never interrupts a card mid-answer).
+  const [seenSeq, setSeenSeq] = useState(shownSeq);
+  if (seenSeq !== shownSeq) {
+    setSeenSeq(shownSeq);
+    if (!open && timeLimitReached(periodStart, now(), limitMins)) {
+      setStudied(history.length);
+      setOpen(true);
+    }
+  }
   return {
     open,
     studied,
