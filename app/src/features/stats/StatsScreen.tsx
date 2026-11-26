@@ -1,0 +1,423 @@
+/**
+ * Statistics (P11.14, DESIGN_SYSTEM §5.8, ANALYSIS §22): scope picker + period control and a grid
+ * of chart cards over `stats_graphs`. Every aggregate comes from the backend; the charts kit
+ * (P10.06) supplies tooltips, keyboard crosshair and table fallbacks.
+ *
+ * Click-through: "Browse cards due today/tomorrow" under Future Due opens the browser with a
+ * `prop:due` search via `onBrowse` (default: dispatch `openBrowse`). Per-bar clicks need a
+ * charts-kit hook (CCR in the P11.14 report).
+ */
+import { Search } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCommandBus } from "../../app-frame/useActionHandlers";
+import {
+  BarChart,
+  BUTTON_COLORS,
+  buttonData,
+  cardCountSlices,
+  dayCountData,
+  DonutChart,
+  HeatmapCalendar,
+  Histogram,
+  histogramData,
+  hourData,
+  REVIEW_COLORS,
+  REVIEW_KINDS,
+  RetentionTable,
+  reviewData,
+  type SeriesDef,
+} from "../../design/charts";
+import {
+  Button,
+  EmptyState,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  useDelayedFlag,
+} from "../../design/primitives";
+import { type AppError, commands, type GraphsData, type HistogramBucket } from "../../ipc/bindings";
+import {
+  binDays,
+  dayLabel,
+  dueSearch,
+  futureSpan,
+  isEmpty,
+  pastSpan,
+  RANGE_DAYS,
+  scopeSearch,
+  spanLabel,
+  type StatsRange,
+  type StatsScope,
+  todaySummary,
+} from "./model";
+import { STRINGS } from "./strings";
+
+export type StatsApi = Pick<typeof commands, "statsGraphs">;
+export const defaultApi: StatsApi = commands;
+
+export interface StatsScreenProps {
+  api?: StatsApi | undefined;
+  /** Open the browser on a search. Default: dispatch `openBrowse`. */
+  onBrowse?: ((search: string) => void) | undefined;
+  defaultScope?: StatsScope | undefined;
+  defaultRange?: StatsRange | undefined;
+  /** "Today" for the calendar (tests, gallery). */
+  now?: (() => Date) | undefined;
+  locale?: string | undefined;
+}
+
+type Load =
+  { state: "loading" } | { state: "error"; error: AppError } | { state: "ok"; data: GraphsData };
+
+export const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
+export const CARD = "flex min-w-0 flex-col gap-3 rounded-xl bg-content p-4 shadow-raised";
+/** Two columns from ~46rem; charts measure their own width. */
+export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4";
+
+const REVIEW_SERIES: SeriesDef[] = REVIEW_KINDS.map((k) => ({
+  key: k,
+  label: STRINGS.reviewKinds[k],
+  color: REVIEW_COLORS[k],
+}));
+const HOUR_SERIES: SeriesDef[] = [
+  { key: "correct", label: STRINGS.hours.correct, color: "chart-good" },
+  { key: "incorrect", label: STRINGS.hours.incorrect, color: "chart-again" },
+];
+const BUTTON_SERIES: SeriesDef[] = (["again", "hard", "good", "easy"] as const).map((k, i) => ({
+  key: k,
+  label: STRINGS.buttons[k],
+  color: BUTTON_COLORS[i] ?? "chart-good",
+}));
+
+function Card({ children, wide }: { children: ReactNode; wide?: boolean }) {
+  return <section className={wide ? `${CARD} col-span-full` : CARD}>{children}</section>;
+}
+
+const percentLabel = (start: number | null, i: number, buckets: readonly HistogramBucket[]) =>
+  start === null ? `≥${String(buckets[i - 1]?.start ?? 0)}%` : `${String(start)}%`;
+const daysLabel = (start: number | null, i: number, buckets: readonly HistogramBucket[]) =>
+  start === null ? `≥${spanLabel(buckets[i - 1]?.start ?? 0)}` : spanLabel(start);
+
+export function StatsScreen({
+  api = defaultApi,
+  onBrowse,
+  defaultScope = "collection",
+  defaultRange = "month",
+  now = () => new Date(),
+  locale,
+}: StatsScreenProps) {
+  const bus = useCommandBus();
+  const [scope, setScope] = useState<StatsScope>(defaultScope);
+  const [range, setRange] = useState<StatsRange>(defaultRange);
+  const [metric, setMetric] = useState<"count" | "time">("count");
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  const fetchData = useCallback(
+    async (s: StatsScope, r: StatsRange): Promise<Load> => {
+      try {
+        const res = await api.statsGraphs(scopeSearch(s), RANGE_DAYS[r]);
+        return res.status === "ok"
+          ? { state: "ok", data: res.data }
+          : { state: "error", error: res.error };
+      } catch (e) {
+        return { state: "error", error: { kind: "Internal", message: String(e) } };
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void fetchData(scope, range).then((next) => {
+      if (live) setLoad(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [fetchData, scope, range, attempt]);
+
+  const browse = (search: string) => {
+    if (onBrowse) onBrowse(search);
+    else bus.dispatch("openBrowse", "program");
+  };
+  const showSkeleton = useDelayedFlag(load.state === "loading");
+  const number = new Intl.NumberFormat(locale);
+  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+
+  let body: ReactNode;
+  if (load.state === "loading") {
+    body = showSkeleton ? (
+      <div aria-busy="true" aria-label={STRINGS.loading} className={GRID}>
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-56 rounded-xl" />
+        ))}
+      </div>
+    ) : null;
+  } else if (load.state === "error") {
+    body = (
+      <EmptyState
+        title={STRINGS.error.title}
+        description={STRINGS.error.body}
+        action={
+          <Button
+            onClick={() => {
+              setLoad({ state: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {STRINGS.error.retry}
+          </Button>
+        }
+      />
+    );
+  } else if (isEmpty(load.data)) {
+    body = <EmptyState title={STRINGS.empty.title} description={STRINGS.empty.body} />;
+  } else {
+    const g = load.data;
+    const past = pastSpan(range, [...g.reviews, ...g.added]);
+    const future = futureSpan(range, g.futureDue);
+    const today = todaySummary(g.today);
+    const pct = (v: number | null) => (v === null ? "—" : percent.format(v));
+    body = (
+      <div className={GRID}>
+        <Card>
+          <h2 className="text-headline text-label">{STRINGS.today.title}</h2>
+          {today.studied === 0 ? (
+            <p className="text-body text-label-2">{STRINGS.today.none}</p>
+          ) : (
+            <>
+              <p className="text-body text-label">
+                {STRINGS.today.studied(today.studied, today.minutes, (x) => number.format(x))}
+              </p>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-body tabular-nums">
+                {(
+                  [
+                    [STRINGS.today.again, number.format(today.again)],
+                    [STRINGS.today.correct, pct(today.correct)],
+                    [STRINGS.today.matureCorrect, pct(today.matureCorrect)],
+                    [STRINGS.today.learn, number.format(g.today.learnCount)],
+                    [STRINGS.today.review, number.format(g.today.reviewCount)],
+                    [STRINGS.today.relearn, number.format(g.today.relearnCount)],
+                    [STRINGS.today.filtered, number.format(g.today.earlyReviewCount)],
+                  ] as const
+                ).map(([term, value]) => (
+                  <div key={term} className="flex justify-between gap-2">
+                    <dt className="text-label-2">{term}</dt>
+                    <dd className="text-label">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </Card>
+
+        <Card>
+          <BarChart
+            title={STRINGS.futureDue.title}
+            xLabel={STRINGS.futureDue.xLabel}
+            data={binDays(dayCountData(g.futureDue, 0, future - 1, dayLabel))}
+            series={[{ key: "due", label: STRINGS.futureDue.cards, color: "chart-young" }]}
+            headingLevel={2}
+          />
+          {g.futureDueHasBacklog && (
+            <p className="text-footnote text-label-2">{STRINGS.futureDue.backlog}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              icon={<Search />}
+              onClick={() => {
+                browse(dueSearch(0, scope));
+              }}
+            >
+              {STRINGS.futureDue.browseToday}
+            </Button>
+            <Button
+              size="sm"
+              icon={<Search />}
+              onClick={() => {
+                browse(dueSearch(1, scope));
+              }}
+            >
+              {STRINGS.futureDue.browseTomorrow}
+            </Button>
+          </div>
+        </Card>
+
+        <Card wide>
+          <HeatmapCalendar
+            title={STRINGS.calendar.title}
+            unit={STRINGS.calendar.unit}
+            days={g.reviews.map((r) => ({
+              day: r.day,
+              count: r.learn + r.relearn + r.young + r.mature + r.filtered,
+            }))}
+            today={now()}
+            weeks={range === "month" ? 5 : 53}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card wide>
+          <div className="flex justify-end">
+            <SegmentedControl
+              size="sm"
+              aria-label={STRINGS.reviews.metric}
+              value={metric}
+              onValueChange={setMetric}
+              options={[
+                { value: "count", label: STRINGS.reviews.count },
+                { value: "time", label: STRINGS.reviews.time },
+              ]}
+              className="ms-auto"
+            />
+          </div>
+          <BarChart
+            title={STRINGS.reviews.title}
+            xLabel={STRINGS.reviews.xLabel}
+            data={binDays(reviewData(g.reviews, 1 - past, 0, dayLabel, metric))}
+            series={REVIEW_SERIES}
+            formatValue={metric === "time" ? STRINGS.reviews.minutes : undefined}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card>
+          <DonutChart
+            title={STRINGS.cardCounts.title}
+            centreLabel={STRINGS.cardCounts.centre}
+            slices={cardCountSlices(g.cardCounts, (k) => STRINGS.cardCounts.kinds[k])}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card>
+          <Histogram
+            title={STRINGS.intervals.title}
+            xLabel={STRINGS.intervals.xLabel}
+            data={histogramData(g.intervals, (s, i) => daysLabel(s, i, g.intervals))}
+            headingLevel={2}
+          />
+        </Card>
+
+        {g.fsrs ? (
+          <>
+            <Card>
+              <Histogram
+                title={STRINGS.difficulty.title}
+                xLabel={STRINGS.difficulty.xLabel}
+                data={histogramData(g.difficulty, (s, i) => percentLabel(s, i, g.difficulty))}
+                headingLevel={2}
+              />
+            </Card>
+            <Card>
+              <Histogram
+                title={STRINGS.stability.title}
+                xLabel={STRINGS.stability.xLabel}
+                data={histogramData(g.stability, (s, i) => daysLabel(s, i, g.stability))}
+                headingLevel={2}
+              />
+            </Card>
+            <Card>
+              <Histogram
+                title={STRINGS.retrievability.title}
+                xLabel={STRINGS.retrievability.xLabel}
+                data={histogramData(g.retrievability, (s, i) =>
+                  percentLabel(s, i, g.retrievability),
+                )}
+                headingLevel={2}
+              />
+            </Card>
+          </>
+        ) : (
+          <Card>
+            <Histogram
+              title={STRINGS.ease.title}
+              xLabel={STRINGS.ease.xLabel}
+              data={histogramData(g.eases, (s, i) => percentLabel(s, i, g.eases))}
+              headingLevel={2}
+            />
+          </Card>
+        )}
+
+        <Card>
+          <BarChart
+            title={STRINGS.hours.title}
+            xLabel={STRINGS.hours.xLabel}
+            data={hourData(g.hours, (h) => String(h))}
+            series={HOUR_SERIES}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card>
+          <BarChart
+            title={STRINGS.buttons.title}
+            xLabel={STRINGS.buttons.xLabel}
+            data={buttonData(g.buttons, (k) => STRINGS.buttons.kinds[k])}
+            series={BUTTON_SERIES}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card>
+          <BarChart
+            title={STRINGS.added.title}
+            xLabel={STRINGS.added.xLabel}
+            data={binDays(dayCountData(g.added, 1 - past, 0, dayLabel))}
+            series={[{ key: "added", label: STRINGS.added.series, color: "chart-new" }]}
+            headingLevel={2}
+          />
+        </Card>
+
+        <Card wide>
+          <RetentionTable
+            title={STRINGS.retention.title}
+            table={g.trueRetention}
+            labels={STRINGS.retention}
+            headingLevel={2}
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className={SCREEN}>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-large-title text-label">{STRINGS.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label={STRINGS.scope.label}
+              value={scope}
+              onValueChange={(v) => {
+                setLoad({ state: "loading" });
+                setScope(v);
+              }}
+              options={[
+                { value: "collection", label: STRINGS.scope.collection },
+                { value: "deck", label: STRINGS.scope.deck },
+              ]}
+            />
+            <SegmentedControl
+              aria-label={STRINGS.range.label}
+              value={range}
+              onValueChange={(v) => {
+                setLoad({ state: "loading" });
+                setRange(v);
+              }}
+              options={[
+                { value: "month", label: STRINGS.range.month },
+                { value: "year", label: STRINGS.range.year },
+                { value: "all", label: STRINGS.range.all },
+              ]}
+            />
+          </div>
+        </header>
+        {body}
+      </div>
+    </div>
+  );
+}
