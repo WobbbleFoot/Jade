@@ -24,17 +24,17 @@ use crate::error::{AppError, Result};
 use crate::scheduler::timing::SchedTimingToday;
 use crate::search::SearchOrder;
 
-const DAY_SECS: i64 = 86_400;
+pub(crate) const DAY_SECS: i64 = 86_400;
 /// Shifts timestamps positive before integer division, so SQLite's truncation is a floor.
-const DAY_SHIFT: i64 = 1_000_000;
+pub(crate) const DAY_SHIFT: i64 = 1_000_000;
 /// Mature = interval ≥ 21 days.
-const MATURE_DAYS: i64 = 21;
+pub(crate) const MATURE_DAYS: i64 = 21;
 /// Answer rows (not manual / rescheduled).
-const ANSWERS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4";
+pub(crate) const ANSWERS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4";
 /// FSRS-5 default decay when a card stores none.
 const DEFAULT_DECAY: f32 = 0.5;
 
-fn to_u32(value: i64) -> u32 {
+pub(crate) fn to_u32(value: i64) -> u32 {
     u32::try_from(value.max(0)).unwrap_or(u32::MAX)
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn card_retrievability(
 }
 
 /// SQL for the relative study day of a revlog row (`r.id` in ms).
-fn revlog_day_sql(next_day_at: i64) -> String {
+pub(crate) fn revlog_day_sql(next_day_at: i64) -> String {
     format!(
         "((r.id / 1000 - {next_day_at} + {shift}) / {DAY_SECS} - {days} + 1)",
         shift = DAY_SHIFT * DAY_SECS,

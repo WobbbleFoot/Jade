@@ -14,6 +14,11 @@ use crate::time::TimestampSecs;
 
 mod card;
 mod graphs;
+pub use insights::*;
+mod insights;
+mod insights_tree;
+#[cfg(test)]
+mod insights_tests;
 #[cfg(test)]
 mod tests;
 
