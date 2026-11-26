@@ -4,6 +4,7 @@
 //! `Intersperser`, gatherers) are the owner's to design.
 
 // Consumed by sorting/mixing and the session (P05.03/P05.04); unused outside tests until then.
+mod counts;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod gather;
 pub(crate) mod limits;
@@ -77,8 +78,12 @@ pub struct DeckTreeNodeWithCounts {
     pub new_count: u32,
     pub learn_count: u32,
     pub review_count: u32,
-    /// Estimated minutes to finish today's cards (recent average answer times).
-    pub estimated_minutes: u32,
+    /// Estimated seconds to finish today's cards, from the average answer times of the last
+    /// 30 days. `None` when there is no answer history or nothing is due (the UI shows
+    /// nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+    pub estimated_secs: Option<u32>,
+    /// Every card in the deck and its subtree, in any queue (suspended and buried included).
+    pub total_cards: u32,
     pub children: Vec<DeckTreeNodeWithCounts>,
 }
 
@@ -123,11 +128,12 @@ impl Collection {
 
     /// Every deck with counts, honouring the limit tree (one pass; < 100 ms for 500 decks).
     pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts> {
-        crate::stub!("P05.05")
+        self.deck_tree_with_counts_inner()
     }
 
-    /// Congrats-screen info for the current deck.
-    pub fn congrats_info(&mut self) -> Result<CongratsInfo> {
-        crate::stub!("P05.05")
+    /// Congrats-screen info for `deck_id`, or the current deck for `None`. Never changes the
+    /// current deck.
+    pub fn congrats_info(&mut self, deck_id: Option<DeckId>) -> Result<CongratsInfo> {
+        self.congrats_info_inner(deck_id)
     }
 }

@@ -215,19 +215,16 @@ impl LimitTreeMap {
     }
 
     /// The selected deck.
-    #[cfg_attr(not(test), allow(dead_code))] // deck counts (P05.05)
     pub(crate) fn root(&self) -> DeckId {
         self.root
     }
 
     /// True when `deck` is in the tree.
-    #[cfg_attr(not(test), allow(dead_code))] // deck counts (P05.05)
     pub(crate) fn contains(&self, deck: DeckId) -> bool {
         self.nodes.contains_key(&deck)
     }
 
     /// The deck's own remaining limits (not capped by its ancestors).
-    #[cfg_attr(not(test), allow(dead_code))] // deck counts (P05.05)
     pub(crate) fn own_limits(&self, deck: DeckId) -> Option<RemainingLimits> {
         self.nodes.get(&deck).map(|n| n.limits)
     }

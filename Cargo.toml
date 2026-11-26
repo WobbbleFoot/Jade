@@ -47,6 +47,8 @@ sha1 = "0.10"
 rand = "=0.9.4"
 # Exact pin: Anki 26.09.4 uses fsrs 6.6.2 (BSD-3); FSRS-6 memory states/intervals (ANALYSIS §8).
 fsrs = "=6.6.2"
+# Dev-only: benchmarks for the ARCHITECTURE §7 performance budgets (no plots/rayon).
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [profile.release]
 codegen-units = 1
