@@ -54,6 +54,7 @@ fn tag_from(caps: &Captures<'_>) -> AvTag {
     let lang = first.strip_prefix("lang=").unwrap_or(first);
     let mut voices = Vec::new();
     let mut speed = 1.0_f32;
+    let mut blank = DEFAULT_CLOZE_BLANK;
     for arg in parts {
         if let Some(list) = arg.strip_prefix("voices=") {
             voices = list
@@ -63,15 +64,24 @@ fn tag_from(caps: &Captures<'_>) -> AvTag {
                 .collect();
         } else if let Some(value) = arg.strip_prefix("speed=") {
             speed = value.parse().unwrap_or(1.0);
+        } else if let Some(value) = arg.strip_prefix("cloze_blank=") {
+            blank = value;
         }
     }
     AvTag::Tts {
-        text: tts_text(text),
+        text: tts_text(text).replace(CLOZE_BLANK, blank),
         lang: tts_text(lang),
         voices,
         speed,
     }
 }
+
+/// The question-side cloze blank (`[...]`, no hint). A hint (`[hint]`) is spoken as is.
+const CLOZE_BLANK: &str = "[...]";
+
+/// What the blank is spoken as unless the tag sets `cloze_blank=` (Anki's English
+/// `card-templates-blank`; the core has no locale, see the FIX-TTS report).
+const DEFAULT_CLOZE_BLANK: &str = "blank";
 
 /// Anki's `strip_html_for_tts`: line breaks → space, then strip tags and decode entities.
 fn tts_text(html: &str) -> String {
