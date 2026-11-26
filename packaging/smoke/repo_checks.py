@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Packaging inputs that every OS's installer relies on (P16.02). Runs anywhere, no build needed.
+
+  python3 packaging/smoke/repo_checks.py
+
+Checks: the icon set is complete and is ours (not Tauri's template icon); file associations
+and the deep-link scheme are configured; the legal files that get bundled exist and are
+non-trivial; no "Anki" in any OS-visible identity string.
+"""
+
+import hashlib
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+TAURI = ROOT / "app" / "src-tauri"
+
+# sha256 of Tauri's template icons (as created by `tauri init`, P00.01). Ours must differ.
+TEMPLATE_ICONS = {
+    "icon.png": "b5d93c8ec365c08b11bd006e46a46e227c681d30bb295af3d017573bfc752a83",
+    "icon.ico": "e38ca88e1d5490f3dcbc3c3fa525f7fcb7b80fff3cb2f3a4eb1b2d018c0915c1",
+    "icon.icns": "3dc10493b7de48a61de58f768f8a5708d3a44a068c148cedf0502b9b9b71ba5d",
+}
+
+errors: list[str] = []
+
+
+def check(ok: bool, msg: str) -> None:
+    print(("  ok    " if ok else "  FAIL  ") + msg)
+    if not ok:
+        errors.append(msg)
+
+
+def main() -> int:
+    conf = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
+    bundle = conf["bundle"]
+
+    print("icons")
+    for rel in bundle["icon"]:
+        check((TAURI / rel).is_file(), f"bundle icon {rel} exists")
+    for name, template in TEMPLATE_ICONS.items():
+        path = TAURI / "icons" / name
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+        check(bool(digest) and digest != template, f"{name} is the Athena icon, not Tauri's template")
+    check((ROOT / "packaging" / "icon" / "athena-icon.svg").is_file(), "icon master SVG exists")
+
+    print("file associations and scheme")
+    exts = sorted(e for a in bundle.get("fileAssociations", []) for e in a["ext"])
+    check(exts == ["apkg", "colpkg"], f"associations are .apkg and .colpkg (got {exts})")
+    for a in bundle.get("fileAssociations", []):
+        check(bool(a.get("mimeType")), f"{a['ext']} has a MIME type (Linux .desktop MimeType)")
+    schemes = conf.get("plugins", {}).get("deep-link", {}).get("desktop", {}).get("schemes", [])
+    check(schemes == ["athena"], f"deep-link scheme is athena (got {schemes})")
+
+    print("legal files")
+    resources = bundle.get("resources", {})
+    targets = set(resources.values()) if isinstance(resources, dict) else set()
+    for target in ("legal/LICENSE", "legal/THIRD_PARTY_NOTICES.md"):
+        check(target in targets, f"{target} is bundled")
+    for src in resources if isinstance(resources, dict) else []:
+        path = (TAURI / src).resolve()
+        check(path.is_file() and path.stat().st_size > 1000, f"{src} exists and is non-trivial")
+    lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    check("GNU AFFERO GENERAL PUBLIC LICENSE" in lic, "LICENSE is the AGPL")
+    check(bundle.get("license") == "AGPL-3.0-or-later", "bundle licence is AGPL-3.0-or-later")
+
+    print("identity")
+    visible = [conf["productName"], conf["identifier"], bundle.get("publisher", ""), bundle.get("shortDescription", "")]
+    visible += [a["name"] for a in bundle.get("fileAssociations", [])]
+    check(all("anki" not in v.lower() for v in visible), "no 'Anki' in OS-visible names")
+
+    if errors:
+        print(f"\nrepo_checks: {len(errors)} failure(s)")
+        return 1
+    print("\nrepo_checks: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -25,3 +25,46 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
 - Windows ••• menu needs the layout in TS: export `menu::layout` as JSON or move the layout into actions.json.
 - Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).
+
+## Identity & legal (P16.01)
+- Icon master `packaging/icon/athena-icon.svg` → `packaging/icon/render.sh` (rsvg-convert + `pnpm -C app exec tauri icon`). Needs `pnpm -C app install --frozen-lockfile` first.
+- Notices: `packaging/legal/generate_notices.py` (cargo metadata + pnpm licenses) → `THIRD_PARTY_NOTICES.md`; `--check` for staleness. Regenerate after any dep change.
+- `shell/legal.rs` = About content (licence, SOURCE_URL, credits, compat note); has a dead_code allow until `app_legal` command is registered (requested).
+- Owner pending: trademark check for "Athena", public source URL, copyright holder.
+- Gates: `--paths` takes ONE quoted space-separated string.
+
+## Command layer (P09.02)
+- Pattern: reads `with_col(&state, |col| …)`; mutations `profile::mutate(&window, &state, |col| …)` (emits op_changes, skips empty). Doc in `profile/ops.rs`.
+- Query keys `[namespace, endpoint, ...args]`; `app/src/ipc/invalidation.ts` maps OpChanges → prefixes. queries.ts/useMutationOp wait on @tanstack/react-query (requested).
+- New command ⇒ also add a handler in `app/src/ipc/mock/base.ts` or tsc fails. Run prettier on new TS.
+- P09.02b: hooks in `app/src/ipc/queries.ts` (READ_QUERIES table + named `use*` hooks, `useMutationOp`, `IpcQueryProvider` in main.tsx). New read command ⇒ add to READ_QUERIES + named hook (test enforces). ESLint is strict: no `!`, braces on void arrows. TODO P09.07: invalidate ["study"] on day rollover; clear client on profile switch.
+
+## Jobs (P09.03)
+- `profile/jobs.rs`: JobRegistry (managed), with_col_job / mutate_job / run_job; caller-chosen job_id; progress throttled 100 ms (final always). Owners wire job commands.
+- Disk can fill up (ENOSPC): build with CARGO_INCREMENTAL=0; only ever clean your own target/.
+
+## Opens / deep links (P09.06)
+- `shell/open.rs`: all OS opens/drops/links → validated `deep_link` to main; internal `athena://import?file=`, external only `athena://study/<deck>`. Queue drained by `app_take_deep_links`. TS: `platform/deeplinks.ts` (installDeepLinks).
+- OS registration of athena:// waits on tauri-plugin-deep-link (requested).
+## Periodic (P09.07)
+- `profile/periodic.rs`: Periodic::tick (rollover via core timing, maybe_backup every 5 min; NotImplemented ignored), thread spawned in lib.rs. Hook background-sync idle there (P13.x).
+- TS: queries.ts listens to dayRolledOver (applyDayRollover) and exports useOpenProfile (clears cache).
+- P09.06 r1: deep-link plugin only registers the scheme (no on_open_url: argv/Opened already handled). ProfileSwitchedEvent emitted by profiles_open on real change; provider clears cache.
+- Tauri event mocks in Vitest: mockWindows + mockIPC(..., {shouldMockEvents:true}); unmount before clearMocks or unlisten throws.
+- AppFrame navigation test is flaky under load (3 timeouts so far): rerun once, report it.
+## Fork-ready build (P16.08)
+- Secret-dependent release features live ONLY in tools/release-config.mjs (overlay via tools/build-release.sh). P16.03/P16.04: add vars there, keep tauri.conf secret-free; extend release-config.test.mjs (`node --test`).
+- Doctor: tools/doctor.sh / doctor.ps1 (`just doctor`); keep version pins in sync with docs/BUILDING.md.
+- Sync server image: packaging/sync-server/Dockerfile (context = repo root).
+- Bash commands mentioning `.github` paths get blocked by the worktree guard: keep them out of gate --paths.
+
+## Packaging (P16.02)
+- Smoke tests: packaging/smoke/{repo_checks.py,linux.sh,macos.sh,windows.ps1}; fork-build runs them. linux.sh verified on real deb/rpm.
+- export_bindings needs `--features dev-tools` (kept out of installers).
+- Local bundling: /tmp tmpfs is near quota → TMPDIR=$PWD/target/tmp. Release build ~15–25 min.
+- Every report needs "Owner answers applied: A-…" (docs/ANSWERS_FOR_OPEN_QUESTIONS.md, ranks above the plan).
+## PLATFORM-WIRE-1
+- WindowKind::About added (9 kinds). Adding a WindowKind needs: commands/windows.rs ALL, shell/windows.rs label/spec, actions.json `windows`, secondary.json, bindings regen, TS LABELS.
+- Menu-driven window opens go through the focused window's TS bus (WINDOW_ACTIONS), not Rust, whenever a window is focused.
+- Main capability uses explicit dialog/opener permissions; never `*:default`.
+- `profile/state.rs` + `periodic.rs` NotImplemented backup arms: remove once core P08.05 lands.

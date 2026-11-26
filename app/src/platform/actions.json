@@ -18,7 +18,8 @@
     "settings": "Settings",
     "cardInfo": "Card Info",
     "deckOptions": "Deck Options",
-    "stats": "Statistics"
+    "stats": "Statistics",
+    "about": "About {app}"
   },
   "shell": {
     "quit": "Quit {app}",

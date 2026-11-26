@@ -13,6 +13,7 @@ const LABELS: Readonly<Record<WindowKind, string>> = {
   cardInfo: "card-info",
   deckOptions: "deck-options",
   stats: "stats",
+  about: "about",
 };
 
 /** The window label (matches `shell::windows::label` in Rust). */

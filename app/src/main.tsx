@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
+import { IpcQueryProvider } from "./ipc/queries";
 import { installCommandBus } from "./platform";
 
 async function start() {
@@ -17,9 +18,11 @@ async function start() {
   }
   createRoot(rootElement).render(
     <StrictMode>
-      <ThemeProvider>
-        <App />
-      </ThemeProvider>
+      <IpcQueryProvider>
+        <ThemeProvider>
+          <App />
+        </ThemeProvider>
+      </IpcQueryProvider>
     </StrictMode>,
   );
 }

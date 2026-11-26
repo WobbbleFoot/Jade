@@ -319,6 +319,25 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
   return {
     appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+    // Deep links (platform, P09.06): the browser mock never has queued file opens.
+    appTakeDeepLinks: () => [],
+    appLegal: () => ({
+      licenseSpdx: "AGPL-3.0-or-later",
+      sourceOffer:
+        "Athena is free software under the GNU Affero General Public License v3.0 or later.",
+      sourceUrl: "https://example.invalid/source",
+      copyright: "Copyright © 2026 The Athena contributors",
+      compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",
+      credits: [
+        {
+          name: "FSRS",
+          detail: "Scheduling algorithm",
+          license: "MIT",
+          url: "https://github.com/open-spaced-repetition",
+        },
+      ],
+      thirdPartyNotices: "# Third-party notices",
+    }),
 
     // Profiles & jobs (platform)
     profilesList: () => [{ name: "User 1", lastOpened: NOW_SECS }],

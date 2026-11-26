@@ -169,6 +169,7 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
         Sep,
         A(GoToday),
         A(GoDecks),
+        A(OpenStats),
         Sep,
         A(CommandPalette),
     ];
@@ -208,7 +209,7 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
     if mac {
         window.extend([R(Role::Minimize), R(Role::Zoom), Sep]);
     }
-    window.extend([A(OpenMain), A(OpenBrowse), A(OpenNoteTypes), A(OpenStats)]);
+    window.extend([A(OpenMain), A(OpenBrowse), A(OpenNoteTypes)]);
     if mac {
         window.extend([Sep, R(Role::BringAllToFront)]);
     }
@@ -430,6 +431,29 @@ mod tests {
                     }
                 );
             }
+        }
+    }
+
+    /// A-Q24: the Window menu lists detached windows only; Statistics is a main-window screen.
+    #[test]
+    fn window_menu_does_not_list_stats() {
+        for os in [Os::Mac, Os::Other] {
+            let layout = layout(os);
+            let (_, window) = layout
+                .iter()
+                .find(|(s, _)| *s == MenuSection::Window)
+                .unwrap();
+            let mut placed = Vec::new();
+            actions_in(window, &mut placed);
+            assert!(!placed.contains(&MenuAction::OpenStats), "{os:?}");
+            assert!(placed.contains(&MenuAction::OpenBrowse), "{os:?}");
+            assert_eq!(
+                route("openStats", None, true),
+                Route::Emit {
+                    window: "main".into(),
+                    action: MenuAction::OpenStats
+                }
+            );
         }
     }
 

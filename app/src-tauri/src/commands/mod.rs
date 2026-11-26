@@ -27,6 +27,8 @@ pub mod windows;
 pub fn all() -> tauri_specta::Commands<tauri::Wry> {
     tauri_specta::collect_commands![
         app::app_info,
+        app::app_take_deep_links,
+        app::app_legal,
         profiles::profiles_list,
         profiles::profiles_current,
         profiles::profiles_open,

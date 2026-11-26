@@ -12,6 +12,13 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  Returns static information about the running app. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**
+	 *  Deep links that arrived before the UI was listening (first-launch file arguments), and
+	 *  marks the UI ready so later links arrive as `deep_link` events (P09.06). Call once on start.
+	 */
+	appTakeDeepLinks: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("app_take_deep_links", undefined, options),
+	/**  Licence and credits for the About window. */
+	appLegal: (options?: InvokeOptions) => __TAURI_INVOKE<LegalInfo>("app_legal", undefined, options),
 	/**  All profiles, last used first. (core step P09.01) */
 	profilesList: (options?: InvokeOptions) => typedError<ProfileInfo[], AppError>(__TAURI_INVOKE("profiles_list", undefined, options)),
 	/**  Name of the open profile. (core step P09.01) */
@@ -24,7 +31,11 @@ export const commands = {
 	profilesRename: (oldName: string, newName: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_rename", { oldName, newName }, options)),
 	/**  Deletes a profile and its data (UI confirms first). (core step P09.01) */
 	profilesRemove: (name: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_remove", { name }, options)),
-	/**  Requests cooperative cancellation of a running job. (core step P09.03) */
+	/**
+	 *  Requests cooperative cancellation of a running job. (core step P09.03)
+	 *  Unknown or already finished ids are a no-op; the job's own command then fails with
+	 *  `Interrupted` (or completes, if it was already past its last cancellation check).
+	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
 	/**  Undoes the last op; result carries changes and the op label. (core step P01.10) */
 	collectionUndo: (options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", undefined, options)),
@@ -289,6 +300,7 @@ export const events = {
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
+	profileSwitched: makeEvent<ProfileSwitchedEvent, ProfileSwitchedEvent>("profile_switched"),
 	progress: makeEvent<ProgressEvent, ProgressEvent>("progress"),
 	syncState: makeEvent<SyncStateEvent, SyncStateEvent>("sync_state"),
 };
@@ -711,6 +723,14 @@ export type CongratsInfo = {
 };
 
 export type CramKind = "new" | "due" | "review" | "all";
+
+/**  A credited upstream work (About window). */
+export type CreditInfo = {
+	name: string,
+	detail: string,
+	license: string,
+	url: string,
+};
 
 /**  CSV/TSV delimiter. */
 export type CsvDelimiter = "tab" | "comma" | "semicolon" | "pipe" | "colon" | "space";
@@ -1178,6 +1198,22 @@ export type LearnState = {
 
 export type LeechAction = "suspend" | "tagOnly";
 
+/**  Licence, source offer, credits and third-party notices for the About window (P16.01). */
+export type LegalInfo = {
+	/**  SPDX id of the app's licence. */
+	licenseSpdx: string,
+	/**  AGPL source-offer sentence. */
+	sourceOffer: string,
+	/**  Where the Corresponding Source lives. */
+	sourceUrl: string,
+	copyright: string,
+	/**  Factual "imports Anki files / not affiliated" statement. */
+	compatibilityNote: string,
+	credits: CreditInfo[],
+	/**  Generated third-party notices (Markdown). */
+	thirdPartyNotices: string,
+};
+
 /**  One note in the import log, with a short first-field preview. */
 export type LogNote = {
 	id: NoteId,
@@ -1481,6 +1517,12 @@ export type ProfileInfo = {
 	name: string,
 	/**  Last opened, seconds since the epoch. */
 	lastOpened: number | null,
+};
+
+/**  Another profile was opened (CCR-15): every window must drop its cached data. */
+export type ProfileSwitchedEvent = {
+	/**  Name of the profile now open. */
+	profile: string,
 };
 
 /**  One progress update. `label` is an i18n key (e.g. `progress.importingNotes`). */
@@ -1806,7 +1848,9 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
  *  Every app window (DESIGN_SYSTEM §4). Each kind is a singleton with open-or-focus semantics and
  *  restores its own size and position (window-state plugin, keyed by the window label).
  */
-export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats";
+export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats" | 
+/**  The About window: version, licence, source offer, credits, notices (P16.01). */
+"about";
 
 export type WorkloadPoint = {
 	desiredRetention: number | null,
@@ -1858,6 +1902,8 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     appInfo: () => AppInfo | Promise<AppInfo>,
+    appTakeDeepLinks: () => string[] | Promise<string[]>,
+    appLegal: () => LegalInfo | Promise<LegalInfo>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
     profilesOpen: (args: { name: string }) => null | Promise<null>,
@@ -2019,6 +2065,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "app_info": return mockCommandHandler(mockHandlers.appInfo, "app_info", args);
+            case "app_take_deep_links": return mockCommandHandler(mockHandlers.appTakeDeepLinks, "app_take_deep_links", args);
+            case "app_legal": return mockCommandHandler(mockHandlers.appLegal, "app_legal", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);
             case "profiles_open": return mockCommandHandler(mockHandlers.profilesOpen, "profiles_open", args);
