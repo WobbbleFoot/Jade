@@ -39,3 +39,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **P16.01 (master, 2026-11-25) — owner decisions needed before any release:** (1) "Athena" has had no trademark/domain/app-store check and clashes are likely; (2) AGPL source-offer URL is `https://github.com/WobbbleFoot/project-hercules`, which is private, so shipped builds need a reachable public URL (set in `legal::SOURCE_URL`); (3) copyright holder/publisher is "The Athena contributors" until confirmed; (4) the JS dependency licensed BlueOak-1.0.0 (permissive, AGPL-compatible) should be added to the JS licence allowlist.
 
 - **P11.01 (master, 2026-11-25) — owner:** "Study All" on Today: study the whole collection (Anki has no such mode) or the current deck? Interim: dispatches studyNow on current deck.
+
+- **P11.04 (master, 2026-11-25):** Card JavaScript can send schema-checked `key` messages, so a card's script could answer it. That's the same trust level as Anki's pycmd bridge, and it gives no IPC or DOM access. Accepted under ADR-0006; reconsider if shared decks become a threat model.
