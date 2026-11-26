@@ -9,7 +9,8 @@
     "settings",
     "card-info",
     "deck-options",
-    "stats"
+    "stats",
+    "about"
   ],
   "permissions": [
     "core:default",

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Linux packaging smoke test (P16.02). Inspects built .deb/.rpm/.AppImage without installing:
+# .desktop entry (file associations + athena:// scheme), icons and bundled legal files.
+#
+#   packaging/smoke/linux.sh [bundle dir, default ${CARGO_TARGET_DIR:-target}/release/bundle]
+#
+# Uses dpkg-deb or ar+tar for .deb, rpm2cpio+cpio or bsdtar for .rpm, and the AppImage's own
+# --appimage-extract. Every artifact type that exists is checked; at least one must exist.
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+bundle="${1:-${CARGO_TARGET_DIR:-$root/target}/release/bundle}"
+fails=0
+checked=0
+# Extract next to the bundle, not in /tmp (often a small tmpfs; a full extract is ~100 MB).
+if [ ! -d "$bundle" ]; then echo "linux smoke: bundle dir $bundle does not exist (build first)"; exit 1; fi
+work="$(mktemp -d "$(dirname "$bundle")/smoke.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+pass() { printf '  ok    %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+
+# Checks an extracted file tree.
+check_tree() {
+  local label="$1" tree="$2"
+  echo "$label"
+  local desktop
+  desktop="$(find "$tree" -path '*/applications/*.desktop' -print -quit)"
+  if [ -z "$desktop" ]; then
+    desktop="$(find "$tree" -maxdepth 1 -name '*.desktop' -print -quit)" # AppImage root
+  fi
+  if [ -z "$desktop" ]; then fail "$label: no .desktop entry"; return; fi
+  local mime
+  mime="$(grep -m1 '^MimeType=' "$desktop" || true)"
+  for type in application/x-apkg application/x-colpkg x-scheme-handler/athena; do
+    if [[ "$mime" == *"$type"* ]]; then pass "MimeType has $type"; else fail "$label: MimeType lacks $type ($mime)"; fi
+  done
+  if grep -qi '^Name=.*anki' "$desktop"; then fail "$label: 'Anki' in Name="; else pass "Name= has no 'Anki'"; fi
+  local icon
+  icon="$(sed -n 's/^Icon=//p' "$desktop" | head -1)"
+  if [ -n "$icon" ] && find "$tree" \( -path "*/icons/hicolor/*/apps/$icon.png" -o -name "$icon.png" \) | grep -q .; then
+    pass "icon '$icon' is shipped"
+  else
+    fail "$label: icon '$icon' not found"
+  fi
+  local sizes
+  sizes="$(find "$tree" -path '*/icons/hicolor/*/apps/*.png' | wc -l)"
+  if [ "$label" = AppImage ] || [ "$sizes" -ge 3 ]; then pass "hicolor icon sizes: $sizes"; else fail "$label: only $sizes hicolor icon sizes"; fi
+  local extra
+  extra="$(find "$tree" -path '*/usr/bin/*' -type f ! -name 'athena-app' -printf '%f ' 2>/dev/null)"
+  if [ -z "$extra" ]; then pass "only the app binary in /usr/bin"; else fail "$label: developer binaries shipped: $extra"; fi
+  for f in LICENSE THIRD_PARTY_NOTICES.md; do
+    local found
+    found="$(find "$tree" -path "*/legal/$f" -print -quit)"
+    if [ -n "$found" ] && [ "$(wc -c < "$found")" -gt 1000 ]; then pass "legal/$f bundled"; else fail "$label: legal/$f missing"; fi
+  done
+  if find "$tree" -path '*/legal/LICENSE' -exec grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" {} \; -print | grep -q .; then
+    pass "bundled LICENSE is the AGPL"
+  else
+    fail "$label: bundled LICENSE is not the AGPL"
+  fi
+  checked=$((checked + 1))
+}
+
+for deb in "$bundle"/deb/*.deb; do
+  [ -e "$deb" ] || continue
+  t="$work/deb"; mkdir -p "$t"
+  if command -v dpkg-deb >/dev/null; then dpkg-deb -x "$deb" "$t" || fail "could not extract $deb"
+  else (cd "$t" && ar x "$deb" && tar xf data.tar.*) || fail "could not extract $deb"; fi
+  check_tree "deb ($(basename "$deb"))" "$t"
+done
+
+for rpm in "$bundle"/rpm/*.rpm; do
+  [ -e "$rpm" ] || continue
+  t="$work/rpm"; mkdir -p "$t"
+  if command -v rpm2cpio >/dev/null; then (cd "$t" && rpm2cpio "$rpm" | cpio -idm --quiet) || fail "could not extract $rpm"
+  else bsdtar -xf "$rpm" -C "$t" || fail "could not extract $rpm"; fi
+  check_tree "rpm ($(basename "$rpm"))" "$t"
+done
+
+for app in "$bundle"/appimage/*.AppImage; do
+  [ -e "$app" ] || continue
+  t="$work/appimage"; mkdir -p "$t"
+  cp "$app" "$t/app.AppImage" && chmod +x "$t/app.AppImage"
+  (cd "$t" && ./app.AppImage --appimage-extract >/dev/null 2>&1)
+  check_tree AppImage "$t/squashfs-root"
+done
+
+echo
+if [ "$checked" -eq 0 ]; then echo "linux smoke: no .deb/.rpm/.AppImage found in $bundle"; exit 1; fi
+if [ "$fails" -gt 0 ]; then echo "linux smoke: $fails failure(s) in $checked artifact(s)"; exit 1; fi
+echo "linux smoke: ok ($checked artifact(s))"

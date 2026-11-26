@@ -74,6 +74,20 @@ impl AppState {
         f(&mut open.col)
     }
 
+    /// Like [`Self::with_col_blocking`], also passing the open profile's name and backup folder
+    /// (periodic tasks, P09.07).
+    pub fn with_profile_blocking<T>(
+        &self,
+        f: impl FnOnce(&str, &std::path::Path, &mut Collection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let mut slot = self.slot()?;
+        let open = slot
+            .as_mut()
+            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
+        let backups = self.0.store.backup_dir(&open.name)?;
+        f(&open.name, &backups, &mut open.col)
+    }
+
     /// Profiles, last used first.
     pub fn list(&self) -> Result<Vec<ProfileInfo>, AppError> {
         self.0.store.list()
@@ -137,7 +151,8 @@ impl AppState {
         let backups = self.0.store.backup_dir(&open.name)?;
         std::fs::create_dir_all(&backups)?;
         match open.col.maybe_backup(&backups, false) {
-            // Backups land in P08.05; until then closing must still work.
+            // TODO(P08.05): core `maybe_backup` is still a stub on this base. Once the real backup
+            // is merged, delete the NotImplemented arm below (and in periodic.rs).
             Ok(_) => {}
             Err(err) if err.kind == AppErrorKind::NotImplemented => {}
             Err(err) => return Err(err),
