@@ -78,6 +78,7 @@ export function SegmentedControl<V extends string = string>({
   ...aria
 }: SegmentedControlProps<V>) {
   const layoutId = useId();
+  const segmentIdBase = useId();
   const reduced = useReducedMotion();
   const first = options[0]?.value;
   const [current, setCurrent] = useControllableState<V | undefined>(
@@ -89,6 +90,11 @@ export function SegmentedControl<V extends string = string>({
   return (
     <BaseRadioGroup<V>
       {...aria}
+      // Inside a FormRow/FormField, Base UI labels the group with the field label. An explicit
+      // aria-label must win, so drop the inherited labelledby then (FIX-DS-1).
+      {...(aria["aria-label"] !== undefined && aria["aria-labelledby"] === undefined
+        ? { "aria-labelledby": undefined }
+        : {})}
       value={current}
       onValueChange={(next) => {
         setCurrent(next);
@@ -103,12 +109,15 @@ export function SegmentedControl<V extends string = string>({
     >
       {options.map((option) => {
         const selected = option.value === current;
+        // Each segment names itself through its own text. Without this, a surrounding Base UI
+        // Field labels every radio with the row label (FIX-DS-1).
+        const nameId = `${segmentIdBase}-${option.value}`;
         return (
           <BaseRadio.Root
             key={option.value}
             value={option.value}
             disabled={option.disabled}
-            aria-label={option["aria-label"]}
+            aria-labelledby={nameId}
             className={cx(SEGMENT, SEGMENT_SIZES[size])}
           >
             {reduced ? (
@@ -140,7 +149,16 @@ export function SegmentedControl<V extends string = string>({
               )
             )}
             {option.icon}
-            {option.label !== undefined && <span>{option.label}</span>}
+            {option["aria-label"] !== undefined ? (
+              <>
+                {option.label !== undefined && <span aria-hidden="true">{option.label}</span>}
+                <span id={nameId} className="sr-only">
+                  {option["aria-label"]}
+                </span>
+              </>
+            ) : (
+              option.label !== undefined && <span id={nameId}>{option.label}</span>
+            )}
           </BaseRadio.Root>
         );
       })}

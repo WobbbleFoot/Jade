@@ -99,3 +99,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
 - P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
 - Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.
+
+## FIX-DS-1
+- Base UI Field labels *every* control inside it (each Radio.Root too) via aria-labelledby; children that must keep their own name set aria-labelledby to their own text span. Explicit aria-label loses to inherited labelledby unless you pass `aria-labelledby: undefined`.
+- Playwright on a loaded box: use `--workers=1`. Verify regenerated PNGs by eye (a stale light baseline once passed).
