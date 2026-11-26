@@ -254,8 +254,8 @@ export const commands = {
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
 	/**  Exports a .colpkg. (core step P08.05) */
 	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
-	/**  Exports notes as TSV. (core step P08.06) */
-	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options }, _options)),
+	/**  Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06) */
+	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
 	exportBackupNow: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("export_backup_now", undefined, options)),
 	/**  Backups of the open profile. (core step P08.05) */
@@ -711,6 +711,13 @@ export type CsvDelimiter = "tab" | "comma" | "semicolon" | "pipe" | "colon" | "s
 
 export type CsvDupeResolution = "update" | "preserve" | "duplicate";
 
+/**  Which existing notes a CSV row can match as a duplicate (`#match scope:`, CCR-6). */
+export type CsvMatchScope = 
+/**  Notes of the same note type (Anki's default). */
+"notetype" | 
+/**  Notes of the same note type with a card in the row's deck. */
+"notetypeAndDeck";
+
 /**  Parsed header + preview of a CSV file, with editable mapping (P08.06). */
 export type CsvMetadata = {
 	delimiter: CsvDelimiter,
@@ -728,6 +735,13 @@ export type CsvMetadata = {
 	fieldColumns: (number | null)[],
 	globalTags: string[],
 	dupeResolution: CsvDupeResolution,
+	/**  Duplicate matching scope (`#match scope:`). */
+	matchScope: CsvMatchScope,
+	/**
+	 *  Deck to create for rows without a deck column when `deck_id` is `None` (a `#deck:` name
+	 *  that doesn't exist yet).
+	 */
+	deckName: string | null,
 };
 
 export type CustomStudyCram = {
@@ -1113,6 +1127,19 @@ export type ImportLog = {
 	missingNotetype: LogNote[],
 	emptyFirstField: LogNote[],
 	foundNotes: number,
+	/**
+	 *  Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
+	 *  negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+	 *  field counts fixed.
+	 */
+	fixedValues: number,
+	/**  Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17). */
+	droppedOther: number,
+	/**
+	 *  The backup taken before this import (CCR-17). Core can't take it (no backup folder in
+	 *  the import API); the app layer runs `maybe_backup(.., true)` first and fills this in.
+	 */
+	backupPath: string | null,
 };
 
 export type LatexOutput = {
@@ -1909,7 +1936,7 @@ export type MockCommandHandlers = {
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
     exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => null | Promise<null>,
-    exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions }) => number | Promise<number>,
+    exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
     exportBackupNow: () => string | null | Promise<string | null>,
     exportListBackups: () => BackupInfo[] | Promise<BackupInfo[]>,
     syncLogin: (args: { endpoint: string; username: string; password: string }) => null | Promise<null>,
