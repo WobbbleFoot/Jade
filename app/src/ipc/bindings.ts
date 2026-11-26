@@ -207,7 +207,7 @@ export const commands = {
 	/**  Deck list with counts. (core step P05.05) */
 	studyDeckTree: (options?: InvokeOptions) => typedError<DeckTreeNodeWithCounts, AppError>(__TAURI_INVOKE("study_deck_tree", undefined, options)),
 	/**  Congrats screen info. (core step P05.05) */
-	studyCongratsInfo: (options?: InvokeOptions) => typedError<CongratsInfo, AppError>(__TAURI_INVOKE("study_congrats_info", undefined, options)),
+	studyCongratsInfo: (deckId: DeckId | null, options?: InvokeOptions) => typedError<CongratsInfo, AppError>(__TAURI_INVOKE("study_congrats_info", { deckId }, options)),
 	/**  Normalises a search (errors carry position). (core step P06.01) */
 	searchNormalize: (text: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("search_normalize", { text }, options)),
 	/**  Builds search text from structured terms. (core step P06.01) */
@@ -912,6 +912,8 @@ export type DeckTreeNodeWithCounts = {
 	 *  nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
 	 */
 	estimatedSecs: number | null,
+	/**  Every card in the deck and its subtree, in any queue (suspended and buried included). */
+	totalCards: number,
 	children: DeckTreeNodeWithCounts[],
 };
 
@@ -1883,7 +1885,7 @@ export type MockCommandHandlers = {
     studyQueuedCards: (args: { fetchLimit: number; intradayLearningOnly: boolean }) => QueuedCards | Promise<QueuedCards>,
     studyCounts: () => QueueCounts | Promise<QueueCounts>,
     studyDeckTree: () => DeckTreeNodeWithCounts | Promise<DeckTreeNodeWithCounts>,
-    studyCongratsInfo: () => CongratsInfo | Promise<CongratsInfo>,
+    studyCongratsInfo: (args: { deckId: DeckId | null }) => CongratsInfo | Promise<CongratsInfo>,
     searchNormalize: (args: { text: string }) => string | Promise<string>,
     searchBuild: (args: { terms: SearchTerm[]; joiner: SearchJoiner }) => string | Promise<string>,
     searchCards: (args: { text: string; order: SearchOrder }) => CardId[] | Promise<CardId[]>,
