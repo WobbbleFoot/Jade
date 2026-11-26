@@ -9,6 +9,7 @@ pub mod filtered;
 pub mod fsrs;
 pub mod fuzz;
 pub mod manual;
+pub mod preview;
 pub mod queue;
 pub mod states;
 pub mod timing;

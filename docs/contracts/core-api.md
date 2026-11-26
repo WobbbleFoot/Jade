@@ -52,6 +52,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 | `scheduler` | scheduler |  |
 | `scheduler/queue` | queues-search | `QueueEntryKind`, `QueueCounts`, `QueuedCard`, `QueuedCards`, `CardQueues`, `DeckTreeNodeWithCounts`, `CongratsInfo`, `get_queued_cards()` P05.04, `queue_counts()` P05.04, `clear_study_queues()`, `deck_tree_with_counts()` P05.05, `congrats_info()` P05.05 |
 | `scheduler/states` | scheduler | `NewState`, `LearnState`, `ReviewState`, `RelearnState`, `NormalState`, `PreviewState`, `ReschedulingFilterState`, `FilteredState`, `CardState`, `SchedulingStates`, `Rating`, `get_scheduling_states()` P03.06, `answer_button_intervals_secs()` P03.06 |
+| `scheduler/preview` | scheduler | `TimeUnit`, `IntervalLabel`, `StepsPreview`, `scheduler_today()`, `steps_preview()` CCR-8/9 |
 | `scheduler/timing` | scheduler | `SchedTimingToday`, `timing_today()` P03.01, `timing_for_timestamp()` P03.01 |
 | `search` | queues-search | `SearchOrder`, `StateSearch`, `SearchTerm`, `SearchJoiner`, `normalize_search()` P06.01, `build_search()` P06.01, `search_cards()` P06.02, `search_notes()` P06.02 |
 | `stats` | queues-search | `TodayStats`, `DayCount`, `ReviewDay`, `CardCounts`, `HistogramBucket`, `HourStat`, `ButtonCounts`, `RetentionCell`, `TrueRetentionRow`, `TrueRetentionTable`, `GraphsData`, `CardStats`, `graphs()` P06.05, `card_stats()` P06.05 |

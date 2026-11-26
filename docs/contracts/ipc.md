@@ -180,6 +180,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
 | `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
 | `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
+| `scheduler_today` | — | `u32` | CCR-8 | Today's day number. |
+| `scheduler_steps_preview` | config: DeckConfigInner | `StepsPreview` | CCR-9 | A new card's answer-button labels under a preset. |
 
 ### `study_*` — `commands/study.rs` — owner: queues-search
 

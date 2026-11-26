@@ -84,3 +84,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Crate facts: S_MIN 0.001; interval NOT clamped (max_ivl caps it); `FSRS::new` clips params; last S/D clamped before step.
 - ctx: `fsrs_item/fsrs_memory/fsrs_short_term`; `CardSchedulingInputs.fsrs: Option<FsrsCardInputs>`. Config `fsrs` defaults ON (Q10) → SM-2 collection fixtures set `BoolKey::Fsrs=false` (answering, filtered, states tests).
 - Gates: `--paths` is one space-separated quoted string.
+
+## Deck-options queries (CCR-8/9)
+- `scheduler/preview.rs`: `scheduler_today`, `steps_preview` (SM-2 state machine, fuzz off), `interval_label` = Anki answer_button_time_collapsible (structured; UI does i18n). Command stubs in commands/scheduler.rs need registering in commands/mod.rs (master).
