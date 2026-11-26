@@ -31,3 +31,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Disk: build with TMPDIR=target/tmp CARGO_INCREMENTAL=0 when /home or /tmp is full.
 - P13.07: UI maps progress labels in `sync_client::session::progress_labels`; FullSyncRequired outcome drives the choose-side dialog.
 - P13.06b: `HttpTransport` https = ureq (rustls+ring+webpki), verification always on; test roots only via `#[cfg(test)] with_test_roots`. TLS fixtures in `sync_client/testdata/*.der` (openssl-generated, 100-year, test only; CA key discarded). Handshake failures surface as ureq `Rustls`/`Tls` or io `InvalidData`. Direct col write now `SqliteStorage::set_sync_client_state` (storage/col.rs). Full download backup uses `maybe_backup(force)`; P08.05 merged into this branch.
+
+- P13.08: kit in deploy/, docs/self-hosting.md. client_ip(config, ext, headers) is the only way to get a client IP (TRUST_PROXY off by default). Cannot run docker here (no daemon): kit tests are static + script round trips. Heredocs in Bash are refused in this sandbox; use Write.
