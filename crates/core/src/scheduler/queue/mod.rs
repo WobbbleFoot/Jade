@@ -3,8 +3,9 @@
 //! Owner: queues-search (P05.01–P05.05). Contract: master. Internal types (`LimitTreeMap`,
 //! `Intersperser`, gatherers) are the owner's to design.
 
-// Consumed by gathering (P05.02) and deck counts (P05.05); unused outside tests until then.
+// Consumed by sorting/mixing and the session (P05.03/P05.04); unused outside tests until then.
 #[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod gather;
 pub(crate) mod limits;
 
 use serde::{Deserialize, Serialize};

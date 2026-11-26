@@ -1,0 +1,3183 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "answer_sequences",
+ "scenarios": [
+  {
+   "input": {
+    "cardId": 100100,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "sm2/graduate_good",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 1,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 3,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 8,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 8,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 4,
+       "type": 2
+      },
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 3,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 3,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100200,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 4,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "sm2/easy_from_new",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 4,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100200,
+       "ivl": 4,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 10,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100200,
+       "ivl": 10,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 4,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "lastIvl": 4,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100300,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "sm2/lapse_and_relearn",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 1,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 3,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 3
+      },
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 5,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 3,
+       "lapses": 1,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 6,
+       "type": 2
+      },
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 3,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 1,
+      "factor": 2300,
+      "ivl": -600,
+      "lastIvl": 3,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 3,
+      "lastIvl": 1,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100400,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 60,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     }
+    ]
+   },
+   "name": "sm2/hard_hard_hard",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 330,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 2,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 330,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 2,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 2,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 60,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 3,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 1
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 5,
+       "type": 1
+      },
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 2,
+      "factor": 0,
+      "ivl": -330,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 0,
+      "ivl": -330,
+      "lastIvl": -60,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -60,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -600,
+      "type": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100500,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 30,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 90,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     }
+    ]
+   },
+   "name": "sm2/late_review",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 4,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 4,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 43,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 43,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 30,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 293,
+       "factor": 2650,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 293,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 90,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 43,
+      "lastIvl": 4,
+      "type": 1
+     },
+     {
+      "ease": 4,
+      "factor": 2650,
+      "ivl": 293,
+      "lastIvl": 43,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100600,
+    "fsrs": false,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "sm2/leech",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 4,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 4,
+       "lapses": 0,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 2,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2100,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 2,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2100,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 2,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 5,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1900,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 3,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 6,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1900,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 3,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1700,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 4,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 8,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1700,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 4,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 5,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 10,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 5,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 11,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 6,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 12,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 6,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 13,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 7,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 14,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 7,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 15,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 8,
+       "left": 1,
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 16,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 8,
+       "left": 0,
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 17,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 1,
+      "factor": 2300,
+      "ivl": -600,
+      "lastIvl": 4,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 2100,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 2100,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1900,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1900,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1700,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1700,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1500,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1300,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1300,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1300,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1300,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1300,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1300,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100100,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "fsrs/graduate_good",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "memory": {
+        "difficulty": 2.118,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 2,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 2,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 2.111,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 3,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 2.104,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100100,
+       "ivl": 3,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 2.097,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 4,
+       "type": 2
+      },
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 3,
+      "factor": 224,
+      "ivl": -600,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 223,
+      "ivl": 2,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 223,
+      "ivl": 3,
+      "lastIvl": 2,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 222,
+      "ivl": 3,
+      "lastIvl": 3,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100200,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 4,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "fsrs/easy_from_new",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 8,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100200,
+       "ivl": 8,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 9,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100200,
+       "ivl": 9,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 4,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 100,
+      "ivl": 8,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 100,
+      "ivl": 9,
+      "lastIvl": 8,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100300,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "fsrs/lapse_and_relearn",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "memory": {
+        "difficulty": 2.118,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 2,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 2,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 2.111,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 3,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 2.104,
+        "stability": 2.3065
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 1,
+       "memory": {
+        "difficulty": 7.39,
+        "stability": 0.7751
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 3
+      },
+      "elapsedDays": 3,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 1,
+       "lapses": 1,
+       "left": 0,
+       "memory": {
+        "difficulty": 7.378,
+        "stability": 0.8282
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 5,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 2,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100300,
+       "ivl": 2,
+       "lapses": 1,
+       "left": 0,
+       "memory": {
+        "difficulty": 7.366,
+        "stability": 0.8811
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 6,
+       "type": 2
+      },
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 3,
+      "factor": 224,
+      "ivl": -600,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 223,
+      "ivl": 2,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 223,
+      "ivl": 3,
+      "lastIvl": 2,
+      "type": 1
+     },
+     {
+      "ease": 1,
+      "factor": 810,
+      "ivl": -600,
+      "lastIvl": 3,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 809,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 3,
+      "factor": 807,
+      "ivl": 2,
+      "lastIvl": 1,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100400,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 60,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     }
+    ]
+   },
+   "name": "fsrs/hard_hard_hard",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 330,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 2,
+       "memory": {
+        "difficulty": 5.112,
+        "stability": 1.2931
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 330,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 2,
+       "memory": {
+        "difficulty": 6.74,
+        "stability": 1.2931
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 2,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 60,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "memory": {
+        "difficulty": 6.728,
+        "stability": 1.3359
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 3,
+       "type": 1
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "memory": {
+        "difficulty": 7.813,
+        "stability": 1.3359
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 1
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 0,
+       "flags": 0,
+       "id": 100400,
+       "ivl": 0,
+       "lapses": 0,
+       "left": 1,
+       "memory": {
+        "difficulty": 8.533,
+        "stability": 1.3359
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 5,
+       "type": 1
+      },
+      "elapsedDays": 2,
+      "elapsedSecs": 0,
+      "rating": "hard"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 2,
+      "factor": 557,
+      "ivl": -330,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 738,
+      "ivl": -330,
+      "lastIvl": -60,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 736,
+      "ivl": -600,
+      "lastIvl": -60,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 857,
+      "ivl": -600,
+      "lastIvl": -600,
+      "type": 0
+     },
+     {
+      "ease": 2,
+      "factor": 937,
+      "ivl": -600,
+      "lastIvl": -600,
+      "type": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100500,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 30,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 90,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     }
+    ]
+   },
+   "name": "fsrs/late_review",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 8,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 8,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 9,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 9,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "elapsedDays": 30,
+      "elapsedSecs": 0,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 13,
+       "factor": 2650,
+       "flags": 0,
+       "id": 100500,
+       "ivl": 13,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 13.0461
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 90,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 100,
+      "ivl": 8,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 3,
+      "factor": 100,
+      "ivl": 9,
+      "lastIvl": 8,
+      "type": 1
+     },
+     {
+      "ease": 4,
+      "factor": 100,
+      "ivl": 13,
+      "lastIvl": 9,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cardId": 100600,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "steps": [
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     }
+    ]
+   },
+   "name": "fsrs/leech",
+   "output": {
+    "after": [
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 8,
+       "factor": 2500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 8,
+       "lapses": 0,
+       "left": 0,
+       "memory": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 1,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 0,
+      "rating": "easy"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 3,
+       "lapses": 1,
+       "left": 1,
+       "memory": {
+        "difficulty": 7.027,
+        "stability": 2.5625
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 2,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 3,
+       "factor": 2300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 3,
+       "lapses": 1,
+       "left": 0,
+       "memory": {
+        "difficulty": 7.015,
+        "stability": 2.5625
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 2100,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 2,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.004,
+        "stability": 0.8552
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 4,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 2100,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 2,
+       "left": 0,
+       "memory": {
+        "difficulty": 8.99,
+        "stability": 0.9079
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 5,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1900,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 3,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.653,
+        "stability": 0.3244
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 6,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1900,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 3,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.639,
+        "stability": 0.3671
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1700,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 4,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.867,
+        "stability": 0.1392
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 8,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1700,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 4,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.852,
+        "stability": 0.1665
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 5,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.937,
+        "stability": 0.0665
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 10,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1500,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 5,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.922,
+        "stability": 0.0835
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 11,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 6,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.96,
+        "stability": 0.0349
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 12,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 6,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.945,
+        "stability": 0.0457
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 13,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 7,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.967,
+        "stability": 0.0199
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 14,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 7,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.952,
+        "stability": 0.0271
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 15,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueSecsFromNow": 600,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 8,
+       "left": 1,
+       "memory": {
+        "difficulty": 9.969,
+        "stability": 0.0122
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 1,
+       "reps": 16,
+       "type": 3
+      },
+      "elapsedDays": 1,
+      "elapsedSecs": 0,
+      "rating": "again"
+     },
+     {
+      "card": {
+       "deck": "Default",
+       "dueDaysFromToday": 1,
+       "factor": 1300,
+       "flags": 0,
+       "id": 100600,
+       "ivl": 1,
+       "lapses": 8,
+       "left": 0,
+       "memory": {
+        "difficulty": 9.954,
+        "stability": 0.0171
+       },
+       "odeck": null,
+       "ord": 0,
+       "queue": 2,
+       "reps": 17,
+       "type": 2
+      },
+      "elapsedDays": 0,
+      "elapsedSecs": 600,
+      "rating": "good"
+     }
+    ],
+    "revlog": [
+     {
+      "ease": 4,
+      "factor": 100,
+      "ivl": 8,
+      "lastIvl": 0,
+      "type": 0
+     },
+     {
+      "ease": 1,
+      "factor": 770,
+      "ivl": -600,
+      "lastIvl": 8,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 768,
+      "ivl": 3,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 989,
+      "ivl": -600,
+      "lastIvl": 3,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 988,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1061,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1060,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1085,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1084,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1093,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1091,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1096,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1094,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1096,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1095,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     },
+     {
+      "ease": 1,
+      "factor": 1097,
+      "ivl": -600,
+      "lastIvl": 1,
+      "type": 1
+     },
+     {
+      "ease": 3,
+      "factor": 1095,
+      "ivl": 1,
+      "lastIvl": -600,
+      "type": 2
+     }
+    ]
+   }
+  }
+ ]
+}

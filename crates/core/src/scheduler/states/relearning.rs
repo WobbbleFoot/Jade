@@ -75,7 +75,7 @@ impl RelearnState {
             Some(hard_delay) => relearn_card_state(RelearnState {
                 learning: LearnState {
                     scheduled_secs: hard_delay,
-                    elapsed_secs: 0,
+                    // Anki keeps the current `elapsed_secs` here (`..self.learning`); fixture P05.06a.
                     memory_state,
                     ..self.learning
                 },
@@ -117,8 +117,14 @@ impl RelearnState {
         remaining_steps: u32,
     ) -> CardState {
         let memory_state = ctx.fsrs_memory(rating);
+        // Leaving keeps the stored review state, `elapsed_days` included (Anki
+        // `self.review.into()`; parity fixture P05.06a).
+        let kept = ReviewState {
+            memory_state,
+            ..self.review
+        };
         let Some(item) = ctx.fsrs_item(rating) else {
-            return review_card_state(self.review_restarted(memory_state));
+            return review_card_state(kept);
         };
         if ctx.fsrs_short_term(item.interval, ctx.relearn_steps) {
             return relearn_card_state(RelearnState {
@@ -138,7 +144,7 @@ impl RelearnState {
         let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
         review_card_state(ReviewState {
             scheduled_days: with_review_fuzz(ctx.fuzz_factor, item.interval, minimum, maximum),
-            ..self.review_restarted(memory_state)
+            ..kept
         })
     }
 
