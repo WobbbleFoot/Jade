@@ -125,8 +125,7 @@ function WorkloadChart({
   }, [api, presetId, paramsKey]);
 
   const w = S.workload;
-  const format = (n: number) =>
-    metric === "minutes" ? w.minutesValue(n) : w.reviewsValue(n);
+  const format = (n: number) => (metric === "minutes" ? w.minutesValue(n) : w.reviewsValue(n));
   const here = points.state === "ok" ? nearestPoint(points.data, retention) : null;
   return (
     <div className="flex flex-col gap-2 px-3 py-2">
@@ -145,9 +144,7 @@ function WorkloadChart({
         />
       </div>
       {points.state === "loading" && (
-        <p className="py-6 text-center text-callout text-label-2">
-          {w.loading}
-        </p>
+        <p className="py-6 text-center text-callout text-label-2">{w.loading}</p>
       )}
       {points.state === "error" && (
         <p role="alert" className="py-6 text-center text-callout text-label-2">
@@ -195,7 +192,11 @@ function ParamsText({
 }) {
   const [draft, setDraft] = useState(() => formatParams(params));
   const parsed = parseParams(draft);
-  const error = parsed.ok ? null : parsed.reason === "count" ? S.params.badCount : S.params.badNumber;
+  const error = parsed.ok
+    ? null
+    : parsed.reason === "count"
+      ? S.params.badCount
+      : S.params.badNumber;
   return (
     <OptionRow
       text={{ label: S.params.label, note: S.params.note, info: S.params.info }}
@@ -225,7 +226,13 @@ interface Optimised {
   after: FsrsEvaluation | null;
 }
 
-function ResultTable({ before, after }: { before: FsrsEvaluation | null; after?: FsrsEvaluation | null | undefined }) {
+function ResultTable({
+  before,
+  after,
+}: {
+  before: FsrsEvaluation | null;
+  after?: FsrsEvaluation | null | undefined;
+}) {
   const r = S.result;
   const rows: [string, number | null | undefined, number | null | undefined][] = [
     [r.logLoss, before?.logLoss, after?.logLoss],
@@ -254,9 +261,13 @@ function ResultTable({ before, after }: { before: FsrsEvaluation | null; after?:
             <th scope="row" className="py-1 text-start font-normal text-label">
               {name}
             </th>
-            <td className="py-1 text-end">{a === undefined || a === null ? r.unavailable : S.num(a)}</td>
+            <td className="py-1 text-end">
+              {a === undefined || a === null ? r.unavailable : S.num(a)}
+            </td>
             {after !== undefined && (
-              <td className="py-1 text-end">{b === undefined || b === null ? r.unavailable : S.num(b)}</td>
+              <td className="py-1 text-end">
+                {b === undefined || b === null ? r.unavailable : S.num(b)}
+              </td>
             )}
           </tr>
         ))}
@@ -385,7 +396,9 @@ export function FsrsOptions({
         text={S.deckRetention}
         checked={normal?.desiredRetention != null}
         onChange={(on) => {
-          c.editDeck({ desiredRetention: on ? (inner.desiredRetention ?? DEFAULT_RETENTION) : null });
+          c.editDeck({
+            desiredRetention: on ? (inner.desiredRetention ?? DEFAULT_RETENTION) : null,
+          });
         }}
       />
       {normal?.desiredRetention != null && (
@@ -427,9 +440,7 @@ export function FsrsOptions({
           }}
         />
       </OptionRow>
-      <OptionRow
-        text={{ label: S.search.label, note: S.search.note, info: S.search.info }}
-      >
+      <OptionRow text={{ label: S.search.label, note: S.search.note, info: S.search.info }}>
         <TextField
           aria-label={S.search.label}
           value={inner.paramSearch}

@@ -8,8 +8,7 @@ import type { WorkloadPoint } from "../../ipc/bindings";
 export const PARAM_COUNTS: readonly number[] = [0, 17, 19, 21];
 
 export type ParamsParse =
-  | { ok: true; params: number[] }
-  | { ok: false; reason: "count" | "number" };
+  { ok: true; params: number[] } | { ok: false; reason: "count" | "number" };
 
 /** Parses comma- or space-separated parameters ("0.4, 0.9, …"); empty means defaults. */
 export function parseParams(text: string): ParamsParse {

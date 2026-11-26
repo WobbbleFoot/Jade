@@ -18,7 +18,8 @@ export const FSRS_STRINGS = {
   ),
   offNote: "FSRS is off. This preset uses the classic ease-based scheduler.",
   recomputing: "Updating card memory…",
-  recomputeFailed: "Card memory couldn’t be updated. FSRS is on, but older cards may lack estimates.",
+  recomputeFailed:
+    "Card memory couldn’t be updated. FSRS is on, but older cards may lack estimates.",
   toggleFailed: "That setting couldn’t be changed.",
   retention: {
     label: "Desired retention",
@@ -35,7 +36,11 @@ export const FSRS_STRINGS = {
   workload: {
     title: "Workload and retention",
     metricLabel: "Show",
-    metrics: { reviews: "Reviews per day", minutes: "Minutes per day", memorised: "Cards memorised" },
+    metrics: {
+      reviews: "Reviews per day",
+      minutes: "Minutes per day",
+      memorised: "Cards memorised",
+    },
     xLabel: "Desired retention",
     loading: "Simulating your workload…",
     failed: "The workload preview isn’t available right now.",
@@ -75,7 +80,9 @@ export const FSRS_STRINGS = {
   failed: "That didn’t finish. Your options are unchanged.",
   progress: (label: string | null, current: number, total: number | null) => {
     const text = (label !== null ? PROGRESS[label] : undefined) ?? "Working…";
-    return total === null ? text : `${text} ${current.toLocaleString("en")} of ${total.toLocaleString("en")}`;
+    return total === null
+      ? text
+      : `${text} ${current.toLocaleString("en")} of ${total.toLocaleString("en")}`;
   },
   result: {
     title: "Optimisation result",
@@ -86,7 +93,8 @@ export const FSRS_STRINGS = {
     optimised: "Optimised",
     logLoss: "Log loss",
     rmse: "RMSE",
-    lowerBetter: "Lower is better. Log loss and RMSE measure how far the predictions are from what you remembered.",
+    lowerBetter:
+      "Lower is better. Log loss and RMSE measure how far the predictions are from what you remembered.",
     items: (n: number) => `Trained on ${n.toLocaleString("en")} reviews.`,
     apply: "Use These Parameters",
     discard: "Discard",

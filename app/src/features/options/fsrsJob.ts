@@ -26,7 +26,7 @@ export function useJob(api: Pick<OptionsApi, "jobsCancel">) {
 
   /** Returns the data, or `null` when cancelled or failed (the state says which). */
   const run = useCallback(
-    async <T,>(fn: (jobId: number) => Promise<Result<T>>): Promise<T | null> => {
+    async <T>(fn: (jobId: number) => Promise<Result<T>>): Promise<T | null> => {
       const id = newJobId();
       current.current = id;
       setJob({ state: "running", progress: null, cancelling: false });

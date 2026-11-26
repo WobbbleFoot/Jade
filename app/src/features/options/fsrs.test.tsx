@@ -2,7 +2,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
-import { commands, type AppError, type DeckConfigInner } from "../../ipc/bindings";
+import { commands, type AppError } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { OptionsApi } from "./api";
 import { DeckOptions } from "./DeckOptions";
@@ -56,7 +56,12 @@ describe("fsrs logic", () => {
     ];
     expect(nearestPoint(pts, 0.88)?.reviewsPerDay).toBe(20);
     expect(nearestPoint([], 0.9)).toBeNull();
-    expect(metricValue(pts[1] ?? pts[0]!, "minutes")).toBe(4);
+    expect(
+      metricValue(
+        { desiredRetention: 0.9, reviewsPerDay: 20, minutesPerDay: 4, memorized: 7 },
+        "minutes",
+      ),
+    ).toBe(4);
   });
 });
 
@@ -74,7 +79,11 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     expect(
-      await screen.findByText("The workload preview isn’t available right now.", {}, { timeout: 5000 }),
+      await screen.findByText(
+        "The workload preview isn’t available right now.",
+        {},
+        { timeout: 5000 },
+      ),
     ).toBeVisible();
   });
 
@@ -86,7 +95,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     const set = vi.fn(() => Promise.resolve({ status: "ok" as const, data: {} as never }));
     const api = withApi({
       schedulerFsrsRecompute: recompute as never,
-      configSetBool: set as never,
+      configSetBool: set,
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     const sw = await screen.findByRole("switch", { name: "Use FSRS" });
@@ -140,7 +149,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       jobsCancel: cancel,
       schedulerFsrsComputeParams: () =>
         new Promise((resolve) => {
-          release = resolve as never;
+          release = resolve;
         }),
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
@@ -173,7 +182,10 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   it("flags an invalid ignore-before date and blocks optimising", async () => {
     const user = userEvent.setup();
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
-    await user.type(await screen.findByRole("textbox", { name: "Ignore reviews before" }), "2023-02-30");
+    await user.type(
+      await screen.findByRole("textbox", { name: "Ignore reviews before" }),
+      "2023-02-30",
+    );
     expect(await screen.findByText("Enter a date as YYYY-MM-DD.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Optimise" })).toBeDisabled();
   });
@@ -188,7 +200,10 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     );
     const api = withApi({ schedulerFsrsComputeParams: compute });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    await user.type(await screen.findByRole("textbox", { name: "Optimisation search" }), "deck:Med");
+    await user.type(
+      await screen.findByRole("textbox", { name: "Optimisation search" }),
+      "deck:Med",
+    );
     await user.click(screen.getByRole("button", { name: "Optimise" }));
     await waitFor(() => {
       expect(compute).toHaveBeenCalled();
@@ -230,6 +245,3 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(reschedule).not.toHaveBeenCalled();
   });
 });
-
-// Keeps the type import used for the draft shape the tests rely on.
-export type _Inner = DeckConfigInner;
