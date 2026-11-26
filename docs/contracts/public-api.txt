@@ -464,6 +464,7 @@ crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq
 crates/core/src/template/mod.rs: pub fn compare_typed_answer( expected: &str, provided: &str, options: TypeAnswerOptions, ) -> Vec<DiffToken>
 crates/core/src/template/mod.rs: pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_note_preview( &mut self, note: &Note, template_idx: u16, options: RenderOptions, ) -> Result<RenderedCard>
+crates/core/src/template/mod.rs: pub fn render_notetype_preview( &mut self, notetype: &crate::notetype::Notetype, note: &Note, template_idx: usize, options: RenderOptions, ) -> Result<RenderedCard>
 crates/core/src/text/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] pub enum MediaRefKind { Html, Sound, }
 crates/core/src/text/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)] pub struct MediaRef { pub fname: String, pub kind: MediaRefKind, }
 crates/core/src/text/mod.rs: pub fn strip_html(html: &str) -> Cow<'_, str>
@@ -610,6 +611,7 @@ app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub 
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( card_id: athena_core::ids::CardId, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( note: athena_core::notes::Note, template_idx: u16, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_render_preview( notetype: athena_core::notetype::Notetype, note: athena_core::notes::Note, template_idx: u32, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: athena_core::template::TypeAnswerOptions, ) -> Result<Vec<athena_core::template::DiffToken>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( card_id: athena_core::ids::CardId, ) -> Result<athena_core::scheduler::states::SchedulingStates, AppError>

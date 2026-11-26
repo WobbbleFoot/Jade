@@ -25,6 +25,18 @@ pub async fn render_note_preview(
     athena_core::stub!("P02.09", note, template_idx, options)
 }
 
+/// Renders a card from an unsaved note type (note type manager preview). (CCR-20)
+#[tauri::command]
+#[specta::specta]
+pub async fn notetypes_render_preview(
+    notetype: athena_core::notetype::Notetype,
+    note: athena_core::notes::Note,
+    template_idx: u32,
+    options: athena_core::template::RenderOptions,
+) -> Result<athena_core::template::RenderedCard, AppError> {
+    athena_core::stub!("CCR-20", notetype, note, template_idx, options)
+}
+
 /// Type-in answer diff. (core step P02.09)
 #[tauri::command]
 #[specta::specta]

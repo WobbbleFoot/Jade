@@ -97,6 +97,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         notetypes::notetypes_change,
         render::render_card,
         render::render_note_preview,
+        render::notetypes_render_preview,
         render::render_compare_answer,
         scheduler::scheduler_answer_card,
         scheduler::scheduler_states,
