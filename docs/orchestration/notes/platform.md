@@ -25,3 +25,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
 - Windows ••• menu needs the layout in TS: export `menu::layout` as JSON or move the layout into actions.json.
 - Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).
+
+## Fork-ready build (P16.08)
+- Secret-dependent release features live ONLY in tools/release-config.mjs (overlay via tools/build-release.sh). P16.03/P16.04: add vars there, keep tauri.conf secret-free; extend release-config.test.mjs (`node --test`).
+- Doctor: tools/doctor.sh / doctor.ps1 (`just doctor`); keep version pins in sync with docs/BUILDING.md.
+- Sync server image: packaging/sync-server/Dockerfile (context = repo root).
+- Bash commands mentioning `.github` paths get blocked by the worktree guard: keep them out of gate --paths.
