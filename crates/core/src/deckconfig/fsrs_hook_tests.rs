@@ -54,6 +54,20 @@ fn add_review_card(col: &mut Collection, deck: DeckId) -> CardId {
         col.add_card(&mut card)
     })
     .unwrap();
+    // One graded review, so FSRS has history to derive a state from: PARITY-FSRS2 (verified
+    // against Anki) leaves a review card with no graded revlog stateless.
+    col.storage.begin_trx().unwrap();
+    col.add_revlog_entry(&mut crate::revlog::RevlogEntry {
+        id: crate::ids::RevlogId((NOW - 10 * 86_400) * 1000 + card.id.0 % 1000),
+        card_id: card.id,
+        button_chosen: 3,
+        interval: 10,
+        ease_factor: 2500,
+        review_kind: crate::revlog::RevlogReviewKind::Review,
+        ..Default::default()
+    })
+    .unwrap();
+    col.storage.commit_trx().unwrap();
     card.id
 }
 
@@ -188,20 +202,6 @@ fn enabling_fsrs_overwrites_a_stale_stored_state() {
     card.data.fsrs_difficulty = Some(5.5);
     col.transact(Op::RescheduleCards, |col| col.update_card(&card))
         .unwrap();
-    // The recompute derives the new state from history: PARITY-FSRS2 (verified against Anki)
-    // leaves a review card with no graded revlog stateless, so give the card one review.
-    col.storage.begin_trx().unwrap();
-    col.add_revlog_entry(&mut crate::revlog::RevlogEntry {
-        id: crate::ids::RevlogId((NOW - 10 * 86_400) * 1000),
-        card_id: id,
-        button_chosen: 3,
-        interval: 10,
-        ease_factor: 2500,
-        review_kind: crate::revlog::RevlogReviewKind::Review,
-        ..Default::default()
-    })
-    .unwrap();
-    col.storage.commit_trx().unwrap();
     assert_eq!(stability(&col, id), Some(123.0));
 
     // Anki recomputes on enable: the stale stored state is replaced.
