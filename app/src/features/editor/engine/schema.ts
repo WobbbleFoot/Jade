@@ -157,7 +157,10 @@ export const FieldImage = Node.create<FieldImageOptions>({
     const src = getAttr(htmlAttrsOf(node), "src") ?? "";
     // Remote and data URLs pass through; bare names are media files.
     const shown = /^[a-z][a-z0-9+.-]*:/i.test(src) ? src : this.options.mediaUrl(src);
-    return ["img", { ...attrs, src: shown, draggable: "true" }];
+    // Images without alt text are announced by their filename in the editor only; the stored
+    // field HTML is unchanged (serialization reads `htmlAttrs`, not the rendered DOM).
+    const alt = attrs["alt"] ?? src.replace(/^.*\//, "");
+    return ["img", { ...attrs, alt, src: shown, draggable: "true" }];
   },
 });
 

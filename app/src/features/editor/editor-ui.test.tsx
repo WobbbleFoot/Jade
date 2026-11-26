@@ -150,6 +150,12 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     });
   });
 
+  it("marks empty fields so the description shows as a placeholder", () => {
+    renderThemed(<Harness fields={FIELDS} initial={["filled", ""]} />);
+    expect(textbox("Front")).not.toHaveAttribute("data-empty");
+    expect(textbox("Back")).toHaveAttribute("data-empty");
+  });
+
   it("plain-text fields use a plain editor; RTL fields set dir", () => {
     renderThemed(
       <Harness

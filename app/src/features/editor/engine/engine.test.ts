@@ -87,6 +87,15 @@ describe("HTML round-trip", () => {
     );
   });
 
+  it("gives images without alt text their filename in the editor only", () => {
+    const editor = make('<img src="media/dog.jpg"><img src="b.png" alt="a bee">');
+    // ProseMirror adds decorative separator images (alt="") after trailing inline atoms.
+    const imgs = editor.view.dom.querySelectorAll("img:not(.ProseMirror-separator)");
+    expect(imgs[0]?.getAttribute("alt")).toBe("dog.jpg");
+    expect(imgs[1]?.getAttribute("alt")).toBe("a bee");
+    expect(getFieldHtml(editor)).toBe('<img src="media/dog.jpg"><img src="b.png" alt="a bee">');
+  });
+
   it("setFieldHtml replaces content", () => {
     const editor = make("a");
     setFieldHtml(editor, "<b>b</b>");

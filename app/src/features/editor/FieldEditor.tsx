@@ -467,6 +467,13 @@ export function FieldEditor({
       latest.current.onActivate?.();
     };
     ed.on("focus", onFocus);
+    // Drives the visible placeholder (`data-empty` + `aria-placeholder`).
+    const markEmpty = () => {
+      ed.view.dom.toggleAttribute("data-empty", ed.isEmpty);
+    };
+    markEmpty();
+    ed.on("update", markEmpty);
+    ed.on("transaction", markEmpty);
     setEditor(ed);
     if (focusOnMount) ed.commands.focus("end");
     return () => {
@@ -598,6 +605,10 @@ export function FieldEditor({
               }}
               className={cx(
                 "field-editor rounded-md bg-content text-body text-label ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.ProseMirror]:min-h-9 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none",
+                // The field description as a visible placeholder while the field is empty.
+                "[&_.ProseMirror[data-empty]]:before:pointer-events-none [&_.ProseMirror[data-empty]]:before:float-start [&_.ProseMirror[data-empty]]:before:h-0 [&_.ProseMirror[data-empty]]:before:text-label-3 [&_.ProseMirror[data-empty]]:before:content-[attr(aria-placeholder)]",
+                // Sound, MathJax and unmodelled HTML are atoms: show them as quiet chips.
+                "[&_[data-athena-sound]]:rounded-xs [&_[data-athena-sound]]:bg-fill-3 [&_[data-athena-sound]]:px-1 [&_[data-athena-mathjax]]:rounded-xs [&_[data-athena-mathjax]]:bg-fill-3 [&_[data-athena-mathjax]]:px-1 [&_[data-athena-mathjax]]:font-mono [&_[data-athena-raw]]:rounded-xs [&_[data-athena-raw]]:bg-fill-3 [&_[data-athena-raw]]:px-1",
                 source && "hidden",
               )}
               style={font ? { fontFamily: font } : undefined}
