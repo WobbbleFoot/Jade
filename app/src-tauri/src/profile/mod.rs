@@ -9,6 +9,7 @@
 pub mod jobs;
 pub mod lock;
 pub mod ops;
+pub mod periodic;
 pub mod state;
 pub mod store;
 

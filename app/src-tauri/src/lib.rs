@@ -91,6 +91,8 @@ pub fn run() {
             }
             app.manage(state);
             app.manage(profile::JobRegistry::new());
+            // Day rollover + automatic backups (P09.07).
+            profile::periodic::spawn(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
