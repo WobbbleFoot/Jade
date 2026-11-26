@@ -243,10 +243,7 @@ fn without_scheduling_cards_are_new() {
     );
     assert!(all.iter().all(|c| c.original_deck_id.0 == 0));
     // Anki: both cards of a note share the note's 1-based position.
-    assert_eq!(
-        card(&col, "guid0002", 0).due,
-        card(&col, "guid0002", 1).due
-    );
+    assert_eq!(card(&col, "guid0002", 0).due, card(&col, "guid0002", 1).due);
     // The filtered deck becomes a normal deck that keeps its cards.
     let cram = col.get_deck_by_name("Cram").unwrap().unwrap();
     assert!(!cram.is_filtered());

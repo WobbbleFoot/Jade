@@ -15,7 +15,8 @@ use crate::time::FixedClock;
 const FIXTURE_CRT: i64 = 1_795_597_200;
 
 fn fixture() -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages/latest.apkg")
 }
 
 fn new_col(dir: &TestDir, name: &str) -> Collection {

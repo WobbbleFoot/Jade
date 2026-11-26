@@ -1,0 +1,1 @@
+cardgen PENDING P02.06 (10 scenarios): scenarios add notes of stock note types; `add_stock_notetypes` is a stub

@@ -8,7 +8,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test package writer lives in `package/test_writer.rs` (cfg(test)); move to testkit when P08.04 needs a real writer.
 
 - Foreign collection reader: `import_export/foreign/` → `ImportSet::read_package(&mut reader)` (foreign ids, foreign crt). Enum int mappers shared in `foreign/mod.rs` (schema-11 ints == proto numbers, except legacy `new.order`).
-- Real Anki is installed system-wide: `python3 -I` can import `anki` (26.09.4). Dump descriptors for field numbers instead of guessing (P08.02 used `target/p0802/dump.py`, recreate if needed). Fixtures: `python3 -I tools/parity/import_fixtures.py crates/testkit/fixtures/apkg` (regenerate all 3 files together).
+- Real Anki is installed system-wide: `python3 -I` can import `anki` (26.09.4). Dump descriptors for field numbers instead of guessing (P08.02 used `target/p0802/dump.py`, recreate if needed). Fixtures: now `tools/parity/generate.py` + `crates/testkit/fixtures/parity/packages/` (import_fixtures.py retired in PARITY-PKG).
 - Gates: write the log to `target/`, read the WHOLE file; never pipe through tail (P08.01 miss).
 
 ## Gotchas
@@ -62,3 +62,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - To enable a kind: replace its `support::pending(..)` with a replay fn ending in `report.finish(kind)`.
 - Pending: renders/cardgen/search (P02.06 stock note types), queue_order (P05.04), deck_counts (P05.05), filtered (P12.01), packages (after P08.03 + import_fixtures retirement).
 - G2 path gotcha: pass file paths (crates/testkit/...), not bare `crates/testkit`.
+
+## PARITY-PKG
+- `packages` is REPLAYED (`crates/testkit/tests/parity/packages.rs`). Core P08 tests use guid0001-0004 and `packages.json`; source crt 1_795_597_200, source today = day 0.
+- `generate.py <out> packages-noscheduling` patches `outputNoScheduling` from real Anki without regenerating package files (regenerating changes crt/mtimes and every test constant).
+- Never use `git` inside a compound shell command in a worktree agent: the sandbox refuses; run it alone.

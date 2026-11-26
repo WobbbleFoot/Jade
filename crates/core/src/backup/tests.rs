@@ -110,7 +110,8 @@ fn col_at(dir: &TestDir, clock: Arc<FixedClock>) -> Collection {
 }
 
 fn fixture() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages/latest.apkg")
 }
 
 #[test]

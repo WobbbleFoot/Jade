@@ -16,7 +16,8 @@ use crate::time::FixedClock;
 const NOW: i64 = 1_795_694_400;
 
 fn fixture() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages/latest.apkg")
 }
 
 /// Every table, every row and column as SQLite values, rows in a stable order.

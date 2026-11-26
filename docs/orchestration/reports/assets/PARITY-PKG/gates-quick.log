@@ -1,0 +1,42 @@
+---- g0-fmt failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-affff1cca745ef775/target/gates/g0-fmt.log) ----
+(B[m[31m-        card(&col, "guid0002", 1).due
+(B[m[31m-    );
+(B[m[32m+    assert_eq!(card(&col, "guid0002", 0).due, card(&col, "guid0002", 1).due);
+(B[m     // The filtered deck becomes a normal deck that keeps its cards.
+     let cram = col.get_deck_by_name("Cram").unwrap().unwrap();
+     assert!(!cram.is_filtered());
+Diff in /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-affff1cca745ef775/crates/core/src/import_export/export/tests.rs:15:
+ const FIXTURE_CRT: i64 = 1_795_597_200;
+ 
+ fn fixture() -> PathBuf {
+[31m-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
+(B[m[32m+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+(B[m[32m+        .join("../testkit/fixtures/parity/packages/latest.apkg")
+(B[m }
+ 
+ fn new_col(dir: &TestDir, name: &str) -> Collection {
+Diff in /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-affff1cca745ef775/crates/testkit/tests/parity/packages.rs:66:
+     // The builder aligns crt to its own day start (a few hours off the source's); the import
+     // rebases whole days, so a difference under one day is the same crt for dues.
+     let crt = col.creation_stamp().unwrap().0;
+[31m-    assert!((crt - SOURCE_CRT).abs() < 86_400, "crt {crt} vs source {SOURCE_CRT}");
+(B[m[32m+    assert!(
+(B[m[32m+        (crt - SOURCE_CRT).abs() < 86_400,
+(B[m[32m+        "crt {crt} vs source {SOURCE_CRT}"
+(B[m[32m+    );
+(B[m     col
+ }
+ 
+Diff in /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-affff1cca745ef775/crates/testkit/tests/parity/packages.rs:216:
+     let target = dir.file("restored.anki2");
+     let media = dir.file("restored.media");
+     import_colpkg(&package_path(file), &target, &media, &JobContext::none()).unwrap();
+[31m-    let mut col = CollectionBuilder::new(&target).clock(clock()).build().unwrap();
+(B[m[32m+    let mut col = CollectionBuilder::new(&target)
+(B[m[32m+        .clock(clock())
+(B[m[32m+        .build()
+(B[m[32m+        .unwrap();
+(B[m     assert_eq!(col.creation_stamp().unwrap().0, SOURCE_CRT);
+     snapshot(&mut col, &media)
+ }
+G0 FAIL — cargo fmt --check (12s)

@@ -66,7 +66,10 @@ fn fresh(dir: &Scratch) -> Collection {
     // The builder aligns crt to its own day start (a few hours off the source's); the import
     // rebases whole days, so a difference under one day is the same crt for dues.
     let crt = col.creation_stamp().unwrap().0;
-    assert!((crt - SOURCE_CRT).abs() < 86_400, "crt {crt} vs source {SOURCE_CRT}");
+    assert!(
+        (crt - SOURCE_CRT).abs() < 86_400,
+        "crt {crt} vs source {SOURCE_CRT}"
+    );
     col
 }
 
@@ -216,7 +219,10 @@ fn restore_colpkg(file: &str) -> Value {
     let target = dir.file("restored.anki2");
     let media = dir.file("restored.media");
     import_colpkg(&package_path(file), &target, &media, &JobContext::none()).unwrap();
-    let mut col = CollectionBuilder::new(&target).clock(clock()).build().unwrap();
+    let mut col = CollectionBuilder::new(&target)
+        .clock(clock())
+        .build()
+        .unwrap();
     assert_eq!(col.creation_stamp().unwrap().0, SOURCE_CRT);
     snapshot(&mut col, &media)
 }
