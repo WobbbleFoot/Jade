@@ -1,0 +1,4 @@
+G0 PASS — rust (137s)
+G1 FAIL — new #[ignore] tests (1 > baseline 0) — needs a master-approved reason (29s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (4s)
+GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (170s)

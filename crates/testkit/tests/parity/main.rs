@@ -8,6 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod manual;
+mod packages;
+mod queues;
 mod scheduler;
 mod support;
 
@@ -46,20 +48,12 @@ fn diff_reports_mismatches() {
 
 #[test]
 fn queue_order() {
-    support::pending(
-        "queue_order",
-        "P05.04",
-        "queue building (`get_queued_cards`) is still a stub on main",
-    );
+    queues::queue_order();
 }
 
 #[test]
 fn deck_counts() {
-    support::pending(
-        "deck_counts",
-        "P05.05",
-        "deck tree with due counts is still a stub on main",
-    );
+    queues::deck_counts();
 }
 
 #[test]
@@ -105,9 +99,5 @@ fn load_balancer() {
 
 #[test]
 fn packages() {
-    support::pending(
-        "packages",
-        "P08.03",
-        "comparing a package with its source collection needs the apkg import (in review)",
-    );
+    packages::packages();
 }

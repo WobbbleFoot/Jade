@@ -1,0 +1,1 @@
+renders PENDING P02.06 (13 scenarios): scenarios name stock note types (Basic, Cloze, reversed); `add_stock_notetypes` is a stub

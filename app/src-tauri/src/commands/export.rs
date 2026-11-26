@@ -27,14 +27,15 @@ pub async fn export_colpkg(
     athena_core::stub!("P08.05", out_path, include_media, legacy, job_id)
 }
 
-/// Exports notes as TSV. (core step P08.06)
+/// Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06)
 #[tauri::command]
 #[specta::specta]
 pub async fn export_note_csv(
     out_path: String,
     options: athena_core::import_export::ExportNoteCsvOptions,
+    job_id: Option<u32>,
 ) -> Result<u32, AppError> {
-    athena_core::stub!("P08.06", out_path, options)
+    athena_core::stub!("P08.06", out_path, options, job_id)
 }
 
 /// Forces a backup; returns its path. (core step P08.05)
