@@ -6,6 +6,8 @@ pub mod card;
 pub mod csp;
 pub mod http_util;
 pub mod media;
+pub mod plugin;
+pub mod plugin_manifest;
 
 use tauri::{Manager, Runtime};
 
@@ -35,6 +37,16 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
                         mime: asset.mime_type().to_owned(),
                         bytes: asset.bytes().to_vec(),
                     })
+                });
+                responder.respond(res);
+            });
+        })
+        .register_asynchronous_uri_scheme_protocol(csp::PLUGIN_SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let res = plugin::serve(&request, |id| {
+                    let root = app.path().app_data_dir().ok()?.join("plugins");
+                    plugin::open_from_disk(&root, id)
                 });
                 responder.respond(res);
             });

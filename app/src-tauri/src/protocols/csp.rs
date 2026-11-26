@@ -8,6 +8,8 @@
 pub const MEDIA_SCHEME: &str = "athena-media";
 /// The sandboxed card-frame bundle.
 pub const CARD_SCHEME: &str = "athena-card";
+/// Installed plugins' files and their generated sandbox frame (P14.01).
+pub const PLUGIN_SCHEME: &str = "athena-plugin";
 
 /// Whether this build's webview uses the `http://<scheme>.localhost` form.
 pub const fn uses_http_localhost_form() -> bool {
@@ -47,6 +49,27 @@ pub fn card_frame_csp() -> String {
     .join("; ")
 }
 
+/// CSP of a plugin's `__frame.html` (P14.01, docs/PLUGINS.md). No network, no IPC, no eval, no
+/// nested frames; scripts only from the plugin scheme; plus a `sandbox` directive so the
+/// document is sandboxed even if it were navigated to directly.
+pub fn plugin_frame_csp() -> String {
+    let plugin = sources(PLUGIN_SCHEME);
+    [
+        "default-src 'none'".to_owned(),
+        format!("script-src {plugin}"),
+        format!("style-src 'unsafe-inline' {plugin}"),
+        format!("img-src {plugin} data: blob:"),
+        format!("font-src {plugin} data:"),
+        "connect-src 'none'".to_owned(),
+        "frame-src 'none'".to_owned(),
+        "object-src 'none'".to_owned(),
+        "form-action 'none'".to_owned(),
+        "base-uri 'none'".to_owned(),
+        "sandbox allow-scripts".to_owned(),
+    ]
+    .join("; ")
+}
+
 /// CSP sent with media files: never executable as a document, even if navigated to directly.
 pub const MEDIA_RESPONSE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
@@ -55,6 +78,7 @@ pub const MEDIA_RESPONSE_CSP: &str = "default-src 'none'; style-src 'unsafe-inli
 pub fn app_csp() -> String {
     let media = sources(MEDIA_SCHEME);
     let card = sources(CARD_SCHEME);
+    let plugin = sources(PLUGIN_SCHEME);
     [
         "default-src 'self'".to_owned(),
         "script-src 'self'".to_owned(),
@@ -63,7 +87,7 @@ pub fn app_csp() -> String {
         format!("media-src 'self' blob: {media}"),
         "font-src 'self' data:".to_owned(),
         "connect-src ipc: http://ipc.localhost".to_owned(),
-        format!("frame-src {card}"),
+        format!("frame-src {card} {plugin}"),
         "object-src 'none'".to_owned(),
         "base-uri 'none'".to_owned(),
         "form-action 'none'".to_owned(),
@@ -105,12 +129,37 @@ mod tests {
     }
 
     #[test]
+    fn plugin_csp_blocks_network_ipc_eval_and_nesting() {
+        let csp = plugin_frame_csp();
+        assert_eq!(directive(&csp, "default-src"), "default-src 'none'");
+        assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
+        assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
+        assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
+        let script = directive(&csp, "script-src");
+        assert!(
+            script.contains("athena-plugin:") && script.contains("http://athena-plugin.localhost")
+        );
+        assert!(!script.contains("unsafe") && !script.contains("'self'"));
+        for forbidden in [
+            "ipc:",
+            "http://ipc.localhost",
+            "athena-media",
+            "athena-card",
+            "https:",
+            "*",
+        ] {
+            assert!(!csp.contains(forbidden), "{forbidden}");
+        }
+        assert!(!csp.contains("allow-same-origin"));
+    }
+
+    #[test]
     fn app_csp_has_no_eval_and_frames_only_cards() {
         let csp = app_csp();
         assert!(!csp.contains("unsafe-eval"));
         assert_eq!(
             directive(&csp, "frame-src"),
-            "frame-src athena-card: http://athena-card.localhost"
+            "frame-src athena-card: http://athena-card.localhost athena-plugin: http://athena-plugin.localhost"
         );
         assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
     }

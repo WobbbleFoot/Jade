@@ -3,6 +3,7 @@
 
 export const MEDIA_SCHEME = "athena-media";
 export const CARD_SCHEME = "athena-card";
+export const PLUGIN_SCHEME = "athena-plugin";
 
 /** Dev-server fallbacks (Vite serves the frame; media is mocked). */
 export const DEV_CARD_FRAME_URL = "/src/card-frame/frame.html";
@@ -40,6 +41,11 @@ export function cardFrameUrl(env: ProtocolEnv = currentEnv()): string {
   return env.tauri && env.production
     ? `${schemeBase(CARD_SCHEME, env.userAgent)}frame.html`
     : DEV_CARD_FRAME_URL;
+}
+
+/** Where a plugin's sandbox frame document lives (P14.01). `id` must be a valid plugin id. */
+export function pluginFrameUrl(id: string, env: ProtocolEnv = currentEnv()): string {
+  return `${schemeBase(PLUGIN_SCHEME, env.userAgent)}${encodeURIComponent(id)}/__frame.html`;
 }
 
 /** Prefix for media file URLs (filenames must be passed through `encodeURIComponent`). */
