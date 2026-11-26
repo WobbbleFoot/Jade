@@ -26,7 +26,7 @@ afterEach(() => {
 
 function renderWindow(over: Record<string, () => unknown> = {}) {
   const { handlers } = buildMockHandlers();
-  mockCommands({ ...handlers, ...over } as typeof handlers);
+  mockCommands({ ...handlers, ...over });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderThemed(
     <IpcQueryProvider client={client}>
@@ -61,7 +61,9 @@ describe("About window (A-Q8, A-P16.01)", () => {
     expect(await screen.findByText(/couldn.t be loaded/)).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.getByText("AGPL-3.0-or-later")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByText("AGPL-3.0-or-later")).toBeInTheDocument();
+    });
   });
 
   it("puts long notices in a focusable, labelled, scrollable region", () => {
@@ -69,7 +71,7 @@ describe("About window (A-Q8, A-P16.01)", () => {
     const region = screen.getByRole("region", { name: "Third-party notices" });
     expect(region).toHaveAttribute("tabindex", "0");
     expect(region).toHaveClass("overflow-auto");
-    expect(region.textContent?.length).toBeGreaterThan(10000);
+    expect(region.textContent.length).toBeGreaterThan(10000);
   });
 
   it("handles empty notices and no credits", () => {
