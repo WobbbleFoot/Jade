@@ -19,6 +19,16 @@ export const STRINGS = {
     year: "1 Year",
     all: "All",
   },
+  axis: {
+    today: "Today",
+    /** Day offset labels: "+3d" / "−12d". */
+    dayAhead: (n: number) => `+${String(n)}d`,
+    dayAgo: (n: number) => `−${String(n)}d`,
+    /** Compact histogram spans: "5d", "3mo", "2y". */
+    days: (n: number) => `${String(n)}d`,
+    months: (n: number) => `${String(n)}mo`,
+    years: (n: number) => `${String(n)}y`,
+  },
   loading: "Loading statistics…",
   error: {
     title: "Couldn’t load statistics",

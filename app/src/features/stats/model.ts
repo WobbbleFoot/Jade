@@ -3,6 +3,7 @@
  * (GraphsData); these only pick ranges, build short axis labels and searches.
  */
 import type { GraphsData, TodayStats } from "../../ipc/bindings";
+import { STRINGS } from "./strings";
 
 export type StatsRange = "month" | "year" | "all";
 export type StatsScope = "collection" | "deck";
@@ -34,15 +35,15 @@ export function futureSpan(range: StatsRange, days: readonly { day: number }[]):
 
 /** Short day labels so axes never collide: "Today", "+3d", "−12d". */
 export function dayLabel(day: number): string {
-  if (day === 0) return "Today";
-  return day > 0 ? `+${String(day)}d` : `−${String(-day)}d`;
+  if (day === 0) return STRINGS.axis.today;
+  return day > 0 ? STRINGS.axis.dayAhead(day) : STRINGS.axis.dayAgo(-day);
 }
 
 /** Compact span for histogram buckets: "5d", "3mo", "2y". */
 export function spanLabel(days: number): string {
-  if (days < 30) return `${String(Math.round(days))}d`;
-  if (days < 365) return `${String(Math.round(days / 30))}mo`;
-  return `${String(Math.round((days / 365) * 10) / 10)}y`;
+  if (days < 30) return STRINGS.axis.days(Math.round(days));
+  if (days < 365) return STRINGS.axis.months(Math.round(days / 30));
+  return STRINGS.axis.years(Math.round((days / 365) * 10) / 10);
 }
 
 /** At most this many bars per day-based chart; longer spans are grouped into bins. */
