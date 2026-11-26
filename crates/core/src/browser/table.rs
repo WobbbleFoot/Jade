@@ -100,7 +100,6 @@ fn value(value: CellValue) -> BrowserCell {
     }
 }
 
-<<<<<<< HEAD
 fn number(n: impl TryInto<u32>) -> BrowserCell {
     value(CellValue::Number(n.try_into().unwrap_or(u32::MAX)))
 }
@@ -120,24 +119,6 @@ fn round_u32(x: f32) -> u32 {
 
 fn difficulty_percent(d: f32) -> u32 {
     round_u32((d - 1.0) / 9.0 * 100.0)
-}
-
-/// FSRS forgetting curve (P04.04 will provide `current_retrievability`).
-fn forgetting_curve(elapsed_days: f32, stability: f32, decay: f32) -> f32 {
-    let decay = decay.max(0.01);
-    let factor = 0.9f32.powf(-1.0 / decay) - 1.0;
-    (1.0 + factor * elapsed_days.max(0.0) / stability.max(0.01)).powf(-decay)
-=======
-/// Compact span for days: `12d`, `1.5mo`, `2.3y`.
-fn span(days: f32) -> String {
-    if days < 30.0 {
-        format!("{}d", days.round())
-    } else if days < 365.0 {
-        format!("{:.1}mo", days / 30.0)
-    } else {
-        format!("{:.1}y", days / 365.0)
-    }
->>>>>>> agent/queues-search/WIRE-R-QS
 }
 
 /// Everything a page of rows needs, loaded once.

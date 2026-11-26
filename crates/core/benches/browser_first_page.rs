@@ -1,0 +1,101 @@
+//! Browser first-page budget (ARCHITECTURE §7, P06.03/P15.01): 200k cards, search sorted by sort
+//! field plus the first 50 rows < 150 ms. Run with `cargo bench -p athena-core --bench
+//! browser_first_page`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use athena_core::browser::{BrowserColumn, BrowserMode};
+use athena_core::collection::Collection;
+use athena_core::notetype::{CardTemplate, NoteField, Notetype};
+use athena_core::time::FixedClock;
+use criterion::{Criterion, criterion_group, criterion_main};
+
+const NOW: i64 = 1_710_084_600;
+const N: i64 = 200_000;
+
+fn browser_first_page(c: &mut Criterion) {
+    let path = std::env::temp_dir().join(format!("athena-bench-browser-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let mut template = CardTemplate {
+        name: "Card 1".into(),
+        ..CardTemplate::default()
+    };
+    template.config.q_format = "{{Front}}".into();
+    template.config.a_format = "{{FrontSide}}<hr id=answer>{{Back}}".into();
+    let nt = Notetype {
+        name: "Basic".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![template],
+        ..Notetype::default()
+    };
+    let ntid = col.add_notetype(nt).unwrap().output;
+    col.close(false).unwrap();
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    {
+        let mut note = db
+            .prepare(
+                "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+                 VALUES (?1, ?1, ?2, 0, 0, '', ?3, ?4, 0, 0, '')",
+            )
+            .unwrap();
+        let mut card = db
+            .prepare(
+                "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+                 reps, lapses, left, odue, odid, flags, data) \
+                 VALUES (?1, ?1, 1, 0, 0, 0, 0, 0, ?1, 0, 0, 0, 0, 0, 0, 0, 0, '')",
+            )
+            .unwrap();
+        for i in 1..=N {
+            let front = format!("word{}", (i * 7919) % N);
+            note.execute(rusqlite::params![
+                i,
+                ntid.0,
+                format!("{front}\x1fback"),
+                front
+            ])
+            .unwrap();
+            card.execute([i]).unwrap();
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+    drop(db);
+
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let columns = [
+        BrowserColumn::SortField,
+        BrowserColumn::Question,
+        BrowserColumn::Due,
+        BrowserColumn::Deck,
+    ];
+    c.bench_function(
+        "browser first page: 200k cards sorted by sort field + 50 rows",
+        |b| {
+            b.iter(|| {
+                let ids = col
+                    .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
+                    .unwrap();
+                col.browser_rows(&ids[..50], BrowserMode::Cards, &columns)
+                    .unwrap()
+            });
+        },
+    );
+    col.close(false).unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
+criterion_group! {
+    name = benches;
+    config = Criterion::default().sample_size(10);
+    targets = browser_first_page
+}
+criterion_main!(benches);
