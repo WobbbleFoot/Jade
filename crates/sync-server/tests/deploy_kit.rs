@@ -1,0 +1,248 @@
+//! Checks on the self-hosting kit in `deploy/` (P13.08). Docker itself is never run here.
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use athena_sync_server::clock::ManualClock;
+use athena_sync_server::{AppState, Config, serve};
+
+fn deploy() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy")
+}
+
+fn read(name: &str) -> String {
+    std::fs::read_to_string(deploy().join(name)).unwrap()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("deploy-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn dockerfile_is_multistage_nonroot_with_healthcheck() {
+    let d = read("Dockerfile");
+    assert!(d.matches("\nFROM ").count() + usize::from(d.starts_with("FROM ")) >= 2);
+    assert!(d.contains("USER nonroot"));
+    assert!(d.contains("HEALTHCHECK"));
+    assert!(d.contains("--healthcheck"));
+    assert!(d.contains("--locked"));
+}
+
+#[test]
+fn compose_never_publishes_the_server_and_scopes_proxy_trust() {
+    let c = read("docker-compose.yml");
+    // Only caddy has `ports:`; the server uses `expose:`.
+    assert_eq!(c.matches("ports:").count(), 1);
+    assert!(c.contains("expose:"));
+    assert!(c.contains("TRUST_PROXY: \"true\""));
+    assert!(c.contains("TRUSTED_PROXIES:"));
+    assert!(c.contains("service_healthy"));
+    assert!(c.contains("SYNC_DOMAIN:?"), "domain must be required");
+    assert!(c.contains("no-new-privileges"));
+    assert!(c.contains("backup"));
+    // No telemetry / analytics services.
+    for bad in ["analytics", "sentry", "telemetry"] {
+        assert!(!c.to_lowercase().contains(bad));
+    }
+}
+
+#[test]
+fn caddy_hides_metrics_and_proxies_to_the_server() {
+    let c = read("Caddyfile");
+    assert!(c.contains("{$SYNC_DOMAIN}"));
+    assert!(c.contains("reverse_proxy server:8080"));
+    assert!(c.contains("/metrics"));
+}
+
+#[test]
+fn env_example_only_names_variables_the_server_or_compose_reads() {
+    let known = [
+        "SYNC_DOMAIN",
+        "ACME_EMAIL",
+        "ALLOW_REGISTRATION",
+        "QUOTA_BYTES",
+        "MAX_COLLECTION_BYTES",
+        "AUTH_RATE_PER_MINUTE",
+        "LOCKOUT_THRESHOLD",
+        "RUST_LOG",
+        "TRUSTED_PROXIES",
+        "BACKUP_DIR",
+        "BACKUP_KEEP",
+    ];
+    let env = read(".env.example");
+    for line in env
+        .lines()
+        .filter(|l| !l.starts_with('#') && l.contains('='))
+    {
+        let key = line.split('=').next().unwrap();
+        assert!(known.contains(&key), "unknown variable {key}");
+        assert!(
+            !line.contains(" #"),
+            "inline comments leak into values: {line}"
+        );
+    }
+    // The example must itself be a valid server configuration.
+    let vars: std::collections::HashMap<String, String> = env
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    let mut with_trust = vars.clone();
+    with_trust.insert("TRUST_PROXY".into(), "true".into());
+    Config::from_lookup(|k| with_trust.get(k).cloned()).unwrap();
+}
+
+#[test]
+fn shell_scripts_parse_and_are_executable() {
+    use std::os::unix::fs::PermissionsExt;
+    for name in ["backup.sh", "restore.sh"] {
+        let path = deploy().join("scripts").join(name);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert!(mode & 0o111 != 0, "{name} not executable");
+        let status = Command::new("sh").arg("-n").arg(&path).status().unwrap();
+        assert!(status.success(), "{name} has a syntax error");
+    }
+}
+
+fn have_sqlite3() -> bool {
+    Command::new("sqlite3").arg("-version").output().is_ok()
+}
+
+#[test]
+fn backup_then_restore_round_trips_wal_databases_and_media() {
+    if !have_sqlite3() {
+        eprintln!("sqlite3 CLI missing: backup round trip not run here");
+        return;
+    }
+    let root = scratch("backup");
+    let data = root.join("data");
+    let out = root.join("out");
+    std::fs::create_dir_all(data.join("users/1")).unwrap();
+    std::fs::create_dir_all(data.join("media/ab")).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(data.join("media/ab/blob"), b"media bytes").unwrap();
+    for rel in ["accounts.db", "users/1/collection.db"] {
+        let db = rusqlite::Connection::open(data.join(rel)).unwrap();
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        db.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES ('hello');")
+            .unwrap();
+        // Keep the connection open so the data lives in the -wal file, not the main file.
+        std::mem::forget(db);
+    }
+    let run = |script: &str, args: &[&str], env: &[(&str, &Path)]| {
+        let mut cmd = Command::new("sh");
+        cmd.arg(deploy().join("scripts").join(script)).args(args);
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        assert!(
+            o.status.success(),
+            "{script}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    };
+    run(
+        "backup.sh",
+        &[],
+        &[("DATA_DIR", &data), ("BACKUP_OUT", &out)],
+    );
+    let archive = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with(".tar.gz"))
+        .unwrap();
+
+    let restored = root.join("restored");
+    std::fs::create_dir_all(&restored).unwrap();
+    run(
+        "restore.sh",
+        &[archive.to_str().unwrap()],
+        &[("DATA_DIR", &restored)],
+    );
+    for rel in ["accounts.db", "users/1/collection.db"] {
+        let db = rusqlite::Connection::open(restored.join(rel)).unwrap();
+        let x: String = db.query_row("SELECT x FROM t", [], |r| r.get(0)).unwrap();
+        assert_eq!(x, "hello", "{rel}");
+    }
+    assert_eq!(
+        std::fs::read(restored.join("media/ab/blob")).unwrap(),
+        b"media bytes"
+    );
+    // Restoring over existing data is refused.
+    let o = Command::new("sh")
+        .arg(deploy().join("scripts/restore.sh"))
+        .arg(&archive)
+        .env("DATA_DIR", &restored)
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+}
+
+#[test]
+fn backup_keeps_only_the_newest_archives() {
+    if !have_sqlite3() {
+        return;
+    }
+    let root = scratch("retention");
+    let data = root.join("data");
+    let out = root.join("out");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    for i in 0..3 {
+        std::fs::write(out.join(format!("athena-2020010{i}T000000Z.tar.gz")), b"x").unwrap();
+    }
+    let o = Command::new("sh")
+        .arg(deploy().join("scripts/backup.sh"))
+        .env("DATA_DIR", &data)
+        .env("BACKUP_OUT", &out)
+        .env("BACKUP_KEEP", "2")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn healthcheck_flag_reports_server_state() {
+    let dir = scratch("health");
+    let state = AppState::new(
+        Config::for_tests(dir.join("data")),
+        Arc::new(ManualClock::new(1_700_000_000)),
+    )
+    .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(serve(state, listener, async {
+        let _ = stopped.await;
+    }));
+    let check = |port: u16| {
+        Command::new(env!("CARGO_BIN_EXE_athena-sync-server"))
+            .arg("--healthcheck")
+            .env("BIND_ADDR", format!("0.0.0.0:{port}"))
+            .status()
+            .unwrap()
+            .success()
+    };
+    let port = addr.port();
+    assert!(
+        tokio::task::spawn_blocking(move || check(port))
+            .await
+            .unwrap()
+    );
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+    // Nothing listens any more: unhealthy.
+    assert!(
+        !tokio::task::spawn_blocking(move || check(port))
+            .await
+            .unwrap()
+    );
+}

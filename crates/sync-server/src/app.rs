@@ -170,11 +170,38 @@ pub async fn serve(
     .await
 }
 
-/// The peer address, or 0.0.0.0 for in-process requests without connection info.
-pub fn client_ip(parts_ext: &axum::http::Extensions) -> IpAddr {
-    parts_ext
+/// The client address used for per-IP limits. This is the TCP peer, or (0.0.0.0 for in-process
+/// requests without connection info). With `TRUST_PROXY` on and the peer inside
+/// `TRUSTED_PROXIES`, `X-Forwarded-For` is walked right to left past trusted proxies and the
+/// first untrusted hop is the client. From any other peer the header is ignored.
+pub fn client_ip(
+    config: &Config,
+    ext: &axum::http::Extensions,
+    headers: &axum::http::HeaderMap,
+) -> IpAddr {
+    let peer = ext
         .get::<ConnectInfo<SocketAddr>>()
-        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip())
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
+    let trusted = |ip: IpAddr| config.trusted_proxies.iter().any(|c| c.contains(ip));
+    if !config.trust_proxy || !trusted(peer) {
+        return peer;
+    }
+    let mut hop = peer;
+    for value in headers.get_all("x-forwarded-for").iter().rev() {
+        let Ok(text) = value.to_str() else {
+            return hop;
+        };
+        for part in text.rsplit(',') {
+            let Ok(ip) = part.trim().parse::<IpAddr>() else {
+                return hop;
+            };
+            hop = ip;
+            if !trusted(ip) {
+                return ip;
+            }
+        }
+    }
+    hop
 }
 
 /// `426` unless the request names our protocol version (SYNC_PROTOCOL §2).
@@ -193,7 +220,7 @@ async fn require_version(request: Request, next: Next) -> Response {
 
 /// Per-IP request budget for the auth endpoints.
 async fn rate_limit(State(state): State<Arc<AppState>>, request: Request, next: Next) -> Response {
-    let ip = client_ip(request.extensions());
+    let ip = client_ip(&state.config, request.extensions(), request.headers());
     if let Err(retry) = state.auth_rate.check(ip, state.now()) {
         Metrics::inc(&state.metrics.rate_limited);
         return ServerError::rate_limited(retry).into_response();
@@ -260,5 +287,80 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             tokio::task::spawn_blocking(move || store.user_for_access_token(&hash, now)).await??;
         user.map(AuthUser)
             .ok_or_else(|| ServerError::auth("invalid or expired token"))
+    }
+}
+
+#[cfg(test)]
+mod client_ip_tests {
+    use axum::http::{Extensions, HeaderMap, HeaderValue};
+
+    use super::*;
+    use crate::config::Cidr;
+
+    fn ext(peer: &str) -> Extensions {
+        let mut e = Extensions::new();
+        e.insert(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 1)));
+        e
+    }
+
+    fn xff(v: &[&str]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for x in v {
+            h.append("x-forwarded-for", HeaderValue::from_str(x).unwrap());
+        }
+        h
+    }
+
+    fn cfg(trust: bool) -> Config {
+        let mut c = Config::for_tests(std::path::PathBuf::new());
+        c.trust_proxy = trust;
+        c.trusted_proxies = vec![Cidr::parse("172.16.0.0/12").unwrap()];
+        c
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn header_ignored_when_trust_proxy_is_off() {
+        let got = client_ip(&cfg(false), &ext("172.18.0.2"), &xff(&["1.2.3.4"]));
+        assert_eq!(got, ip("172.18.0.2"));
+    }
+
+    #[test]
+    fn header_ignored_from_untrusted_peer() {
+        let got = client_ip(&cfg(true), &ext("203.0.113.9"), &xff(&["1.2.3.4"]));
+        assert_eq!(got, ip("203.0.113.9"));
+    }
+
+    #[test]
+    fn header_honoured_from_trusted_peer() {
+        let got = client_ip(&cfg(true), &ext("172.18.0.2"), &xff(&["198.51.100.7"]));
+        assert_eq!(got, ip("198.51.100.7"));
+    }
+
+    #[test]
+    fn spoofed_leftmost_entries_are_skipped() {
+        let got = client_ip(
+            &cfg(true),
+            &ext("172.18.0.2"),
+            &xff(&["9.9.9.9, 198.51.100.7"]),
+        );
+        assert_eq!(got, ip("198.51.100.7"));
+        let got = client_ip(
+            &cfg(true),
+            &ext("172.18.0.2"),
+            &xff(&["9.9.9.9", "198.51.100.7, 172.20.0.5"]),
+        );
+        assert_eq!(got, ip("198.51.100.7"));
+    }
+
+    #[test]
+    fn garbage_header_falls_back_to_the_proxy() {
+        let got = client_ip(&cfg(true), &ext("172.18.0.2"), &xff(&["nonsense"]));
+        assert_eq!(got, ip("172.18.0.2"));
+        let got = client_ip(&cfg(true), &ext("172.18.0.2"), &HeaderMap::new());
+        assert_eq!(got, ip("172.18.0.2"));
     }
 }

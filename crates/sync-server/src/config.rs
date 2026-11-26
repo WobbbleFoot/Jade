@@ -1,6 +1,6 @@
 //! Server configuration, read from environment variables only (SYNC_PROTOCOL §1).
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -46,6 +46,50 @@ pub struct Config {
     /// Argon2id cost. Production is the OWASP-recommended m=19 MiB, t=2, p=1; tests use a
     /// cheap cost.
     pub hash_cost: HashCost,
+    /// `TRUST_PROXY` (default off). When on, `X-Forwarded-For` is honoured, but only when the
+    /// TCP peer is inside `trusted_proxies`; otherwise any client could spoof its IP.
+    pub trust_proxy: bool,
+    /// `TRUSTED_PROXIES`: comma-separated CIDRs (or bare IPs). Required when `TRUST_PROXY` is on.
+    pub trusted_proxies: Vec<Cidr>,
+}
+
+/// An IP network such as `172.16.0.0/12`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cidr {
+    net: IpAddr,
+    prefix: u8,
+}
+
+impl Cidr {
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (addr, prefix) = match text.split_once('/') {
+            Some((a, p)) => (a, Some(p.parse::<u8>().ok()?)),
+            None => (text, None),
+        };
+        let net: IpAddr = addr.parse().ok()?;
+        let max = if net.is_ipv4() { 32 } else { 128 };
+        let prefix = prefix.unwrap_or(max);
+        (prefix <= max).then_some(Self { net, prefix })
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        fn bits(ip: IpAddr) -> u128 {
+            match ip {
+                IpAddr::V4(v) => u128::from(u32::from(v)) << 96,
+                IpAddr::V6(v) => u128::from(v),
+            }
+        }
+        if self.net.is_ipv4() != ip.is_ipv4() {
+            return false;
+        }
+        // IPv4 addresses sit in the top 32 bits, so the prefix applies unchanged to both.
+        let mask = match self.prefix {
+            0 => 0,
+            p => !0u128 << (128 - u32::from(p)),
+        };
+        bits(self.net) & mask == bits(ip) & mask
+    }
 }
 
 /// Which account database to use.
@@ -86,7 +130,26 @@ impl Config {
             0 => None,
             n => Some(n),
         };
+        let trust_proxy = parse_bool(&get, "TRUST_PROXY", false)?;
+        let mut trusted_proxies = Vec::new();
+        for part in get("TRUSTED_PROXIES").unwrap_or_default().split(',') {
+            if part.trim().is_empty() {
+                continue;
+            }
+            trusted_proxies.push(Cidr::parse(part).ok_or_else(|| ConfigError {
+                var: "TRUSTED_PROXIES",
+                reason: "expected comma-separated CIDRs".into(),
+            })?);
+        }
+        if trust_proxy && trusted_proxies.is_empty() {
+            return Err(ConfigError {
+                var: "TRUSTED_PROXIES",
+                reason: "required when TRUST_PROXY is on".into(),
+            });
+        }
         Ok(Self {
+            trust_proxy,
+            trusted_proxies,
             bind_addr,
             database,
             data_dir,
@@ -129,6 +192,8 @@ impl Config {
             auth_rate_per_minute: 1000,
             lockout_threshold: 5,
             hash_cost: HashCost::Test,
+            trust_proxy: false,
+            trusted_proxies: Vec::new(),
         }
     }
 }
@@ -239,6 +304,55 @@ mod tests {
                 .database,
             DatabaseUrl::SqliteMemory
         );
+    }
+
+    #[test]
+    fn proxy_trust_is_off_by_default_and_needs_cidrs() {
+        let c = cfg(&[]).unwrap();
+        assert!(!c.trust_proxy && c.trusted_proxies.is_empty());
+        assert_eq!(
+            cfg(&[("TRUST_PROXY", "true")]).unwrap_err().var,
+            "TRUSTED_PROXIES"
+        );
+        assert_eq!(
+            cfg(&[("TRUSTED_PROXIES", "garbage")]).unwrap_err().var,
+            "TRUSTED_PROXIES"
+        );
+        let c = cfg(&[
+            ("TRUST_PROXY", "1"),
+            ("TRUSTED_PROXIES", "172.16.0.0/12, ::1"),
+        ])
+        .unwrap();
+        assert_eq!(c.trusted_proxies.len(), 2);
+    }
+
+    #[test]
+    fn cidr_matching() {
+        let n = Cidr::parse("172.16.0.0/12").unwrap();
+        assert!(n.contains("172.31.255.1".parse().unwrap()));
+        assert!(!n.contains("172.32.0.1".parse().unwrap()));
+        assert!(!n.contains("::1".parse().unwrap()));
+        assert!(
+            Cidr::parse("10.0.0.1")
+                .unwrap()
+                .contains("10.0.0.1".parse().unwrap())
+        );
+        assert!(
+            !Cidr::parse("10.0.0.1")
+                .unwrap()
+                .contains("10.0.0.2".parse().unwrap())
+        );
+        assert!(
+            Cidr::parse("0.0.0.0/0")
+                .unwrap()
+                .contains("8.8.8.8".parse().unwrap())
+        );
+        assert!(
+            Cidr::parse("::1/128")
+                .unwrap()
+                .contains("::1".parse().unwrap())
+        );
+        assert!(Cidr::parse("10.0.0.0/33").is_none());
     }
 
     #[test]
