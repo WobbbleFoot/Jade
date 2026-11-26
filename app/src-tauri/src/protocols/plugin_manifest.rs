@@ -15,7 +15,9 @@ pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub const RESERVED_PREFIX: &str = "__";
 
 /// A capability a plugin must declare and the user must approve. Anything not listed is denied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 pub enum Permission {
     #[serde(rename = "search:read")]
     SearchRead,

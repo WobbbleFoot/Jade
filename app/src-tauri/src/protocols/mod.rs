@@ -7,7 +7,9 @@ pub mod csp;
 pub mod http_util;
 pub mod media;
 pub mod plugin;
+pub mod plugin_commands;
 pub mod plugin_manifest;
+pub mod plugin_store;
 
 use tauri::{Manager, Runtime};
 

@@ -84,6 +84,14 @@ impl AppState {
         Ok(self.slot()?.as_ref().map(|p| p.name.clone()))
     }
 
+    /// Folder of the open profile (per-profile settings such as plugin approvals live here).
+    pub fn current_dir(&self) -> Result<std::path::PathBuf, AppError> {
+        let name = self
+            .current()?
+            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no profile is open"))?;
+        self.0.store.dir(&name)
+    }
+
     /// Launch: creates [`DEFAULT_PROFILE`] on first run, then opens the last used profile.
     pub fn open_on_launch(&self) -> Result<String, AppError> {
         let name = match self.0.store.last_used()? {
