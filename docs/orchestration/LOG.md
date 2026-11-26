@@ -460,3 +460,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T17:40Z | REPORT    | scheduler      | P04.03 | done sha=d90aa5d quick PASS (655); optimizer compute/evaluate w/ progress+cancel; first step to follow §2a handoff rule
 2026-11-26T17:40Z | DISPATCH  | core-storage   | HOOK-FSRS | recompute hooks in config set_bool(Fsrs) + deckconfig update (owner core-storage), from P04.02 head agent_id=a27776f54f4b3577e
 2026-11-26T17:40Z | DISPATCH  | scheduler      | P04.04 | from P04.03 head agent_id=a2b2285d2b918ce18
+2026-11-26T18:30Z | REPORT    | interop-parity | P08.05 | done sha=569d1d1 quick PASS (689); colpkg export/restore (atomic rename), backups w/ Anki thinning; P09.01 close-backup now real; commands await P09.02
+2026-11-26T18:30Z | REVIEW    | master         | P08.05 | CHANGES_REQUESTED r1 (pre-gate) — data safety: colpkg must round-trip ALL collection config + tag state (restore currently resets rollover hour etc.); add full-table round-trip test
