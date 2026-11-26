@@ -27,18 +27,11 @@ pub(crate) struct Migration {
 }
 
 /// All migrations, in order. The last one's version equals `APP_SCHEMA_VERSION`.
-pub(crate) const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "0001_initial",
-        sql: include_str!("migrations/0001_initial.sql"),
-    },
-    Migration {
-        version: 2,
-        name: "0002_notes_sfld_index",
-        sql: include_str!("migrations/0002_notes_sfld_index.sql"),
-    },
-];
+pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "0001_initial",
+    sql: include_str!("migrations/0001_initial.sql"),
+}];
 
 /// `app_meta` key holding the applied migration version.
 pub(crate) const VERSION_KEY: &str = "schemaVersion";
