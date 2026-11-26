@@ -448,3 +448,11 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T14:32Z | DISPATCH  | interop-parity | P08.05 | from P08.04 head agent_id=a441daac4b2445d7d
 2026-11-26T15:10Z | GATE      | master         | main   | FULL unfiltered merge gates: PASS G0 G1 G3 G4 G5 G6 G7 G8 · SKIP G2 (753s) → --paths bug hid no failures. RISK closed.
 2026-11-26T15:10Z | NOTE      | master         | —      | Usage limit hit ~14:40Z (DS-2, P11.09, P06.03, P08.05, P11.04r2/P11.05, P09.02b stopped). Human upgraded plan; resuming all.
+2026-11-26T15:15Z | DISPATCH  | sync           | P13.02b | from P13.02 head; Postgres store + SYNC_PROTOCOL §1 edit granted agent_id=ae42f0f9724616956
+2026-11-26T15:15Z | DISPATCH  | scheduler      | P04.03 | from P04.02 head agent_id=a2b2285d2b918ce18
+2026-11-26T15:30Z | GATE      | master         | P13.02 | merge: all FAIL in 0s — unresolved Cargo.toml/Cargo.lock conflict in integ (fsrs vs sync deps). Master resolved (keep both, regen lock); re-running.
+2026-11-26T15:30Z | REPORT    | platform       | P09.02b | done sha=80c1d39 quick PASS (vitest 415); @tanstack/react-query 5.107.1 pinned; 50 read hooks, useMutationOp, IpcQueryProvider in main.tsx; day-rollover + profile-switch invalidation → P09.07
+2026-11-26T15:32Z | DISPATCH  | platform       | P09.04 | base=main, security-critical (ADR-0006) agent_id=a6875ab6aa22a8d3d
+2026-11-26T16:00Z | REPORT    | ui-authoring   | P11.09 | PARTIAL sha=d169007 quick PASS; Browser built, axe 0; perf unproven (dev server, shared CPU: 5 fps at 200k) → RISK: browser scroll perf vs §5.5 60fps; verify on production build at P15.01 / G7
+2026-11-26T16:00Z | DISPATCH  | ui-authoring   | P11.10 | bulk actions UI, from P11.09 head agent_id=af56b3cd9bec5b57b
+2026-11-26T16:30Z | DECISION  | human→master   | P16.08 | Owner: the app must build for anyone who forks the repo. New step P16.08 "Fork-ready build from source" (platform, needs P16.01) added to plan + PROGRESS; P16.07 now needs P16.08. Master running a fresh-clone production build now (.claude/forktest, log .claude/forktest.log) to find real gaps.
