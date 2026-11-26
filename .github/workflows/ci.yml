@@ -194,6 +194,24 @@ jobs:
       - name: Unsigned release build
         run: tools/build-release.sh
 
+      - name: Packaging inputs (icons, associations, scheme, legal)
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          "$PY" packaging/smoke/repo_checks.py
+
+      - name: Packaging smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: packaging/smoke/linux.sh
+
+      - name: Packaging smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: packaging/smoke/macos.sh
+
+      - name: Packaging smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/smoke/windows.ps1
+
       - name: Sync server binary
         run: cargo build --locked --release -p athena-sync-server
 

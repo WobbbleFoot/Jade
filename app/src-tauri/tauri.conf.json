@@ -59,6 +59,16 @@
         "role": "Viewer"
       }
     ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": { "section": "education" },
+      "rpm": { "release": "1" }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",
