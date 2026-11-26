@@ -12,6 +12,11 @@ use crate::ids::{CardId, NoteId};
 use crate::revlog::RevlogEntry;
 use crate::time::TimestampSecs;
 
+mod card;
+mod graphs;
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -191,11 +196,11 @@ pub struct CardStats {
 impl Collection {
     /// Statistics for cards matching `search` over the last `days` (0 = all time).
     pub fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData> {
-        crate::stub!("P06.05", search, days)
+        self.graphs_inner(search, days)
     }
 
     /// One card's info and history.
     pub fn card_stats(&mut self, card_id: CardId) -> Result<CardStats> {
-        crate::stub!("P06.05", card_id)
+        self.card_stats_inner(card_id)
     }
 }
