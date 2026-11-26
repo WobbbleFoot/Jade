@@ -26,7 +26,11 @@ export const commands = {
 	profilesRename: (oldName: string, newName: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_rename", { oldName, newName }, options)),
 	/**  Deletes a profile and its data (UI confirms first). (core step P09.01) */
 	profilesRemove: (name: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_remove", { name }, options)),
-	/**  Requests cooperative cancellation of a running job. (core step P09.03) */
+	/**
+	 *  Requests cooperative cancellation of a running job. (core step P09.03)
+	 *  Unknown or already finished ids are a no-op; the job's own command then fails with
+	 *  `Interrupted` (or completes, if it was already past its last cancellation check).
+	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
 	/**  Undoes the last op; result carries changes and the op label. (core step P01.10) */
 	collectionUndo: (options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", undefined, options)),
