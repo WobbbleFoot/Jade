@@ -497,3 +497,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T23:00Z | DISPATCH  | interop-parity | P05.06b | parity replay → activates G2; from P05.06a head agent_id=a441daac4b2445d7d
 2026-11-26T23:20Z | REPORT    | interop-parity | P05.06b | BLOCKED (master-owned: testkit manifest, justfile parity, g02-parity.sh); README fuzz claim fixed
 2026-11-26T23:20Z | DECISION  | master         | P05.06b | Granted interop-parity those 3 paths on its branch; P05.06a moved to front of merge queue (after current P01.11 gates).
+2026-11-26T23:40Z | REPORT    | core-storage   | HOOK-FSRS | r1 d2d058d: granted test edit, 656/656
+2026-11-26T23:40Z | REPORT    | core-storage   | WIRE-R-CS | done sha=09414b6; register_sql_functions on every connection open; 665/665
+2026-11-27T00:00Z | REPORT    | scheduler      | CCR-12 | done sha=3211760; answer_card → OpOutput<AnswerResult{leeched}>; only bindings test red (master regen at merge); mock answerCard should return {leeched:false} → ui-study P11.05b
+2026-11-27T00:02Z | DISPATCH  | scheduler      | P04.05 | from CCR-12 head agent_id=a2b2285d2b918ce18
