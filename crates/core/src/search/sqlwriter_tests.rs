@@ -106,6 +106,8 @@ fn revlog(col: &mut Collection, id_ms: i64, cid: i64, ease: u8, kind: RevlogRevi
 
 fn fixture() -> Fx {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+    col.remove_all_notetypes_for_test().unwrap();
     let timing = col.timing_today().unwrap();
     let today = i32::try_from(timing.days_elapsed).unwrap();
     let next_day = timing.next_day_at.0;

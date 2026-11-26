@@ -96,8 +96,8 @@ impl CollectionBuilder {
         } else {
             SqliteStorage::open_file(&self.paths.collection)?
         };
-        storage.upgrade_or_create(self.clock.as_ref())?;
-        Ok(Collection {
+        let created = storage.upgrade_or_create(self.clock.as_ref())?;
+        let mut col = Collection {
             storage,
             paths: self.paths,
             clock: self.clock,
@@ -105,7 +105,19 @@ impl CollectionBuilder {
                 fuzz: self.fuzz,
                 ..CollectionState::default()
             },
-        })
+        };
+        if created {
+            // P02.06: stock note types (ANALYSIS §11.4), in one transaction.
+            col.storage.begin_trx()?;
+            match col.add_stock_notetypes() {
+                Ok(()) => col.storage.commit_trx()?,
+                Err(err) => {
+                    col.storage.rollback_trx()?;
+                    return Err(err);
+                }
+            }
+        }
+        Ok(col)
     }
 }
 
