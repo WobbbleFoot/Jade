@@ -16,3 +16,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Quick gates take more than 2 minutes, so run them in the background.
 
 ## Ideas for later steps
+- P06.04: bulk ops in `browser/bulk.rs` (inner fns), tests `browser/bulk_tests.rs`. Nested `col.update_note()` inside `transact` is fine (transact_nested: no extra undo entry). Tag registry canonicalises case to first spelling seen. `find_duplicates` search still stubbed in notes/mod.rs (not ours).
+- Write multi-line files with the Write tool; heredoc+redirect bash is rejected by the worktree guard.
