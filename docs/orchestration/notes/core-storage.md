@@ -106,3 +106,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
 - Check Database (P12.07a): `dbcheck/check.rs` (phase order documented in module doc; report keys in `check::keys`); empty cards in `dbcheck/empty.rs`; tests `dbcheck/tests.rs` + data_safety. `dbcheck.*` i18n keys still need strings.
+- CLI (P01.11): `crates/cli/src/main.rs` hand-parses args (no clap); read-only inspection lives in `storage/inspect.rs`
+  (`Collection::inspect_info/inspect_dump/inspect_query`; read-only via `Statement::readonly()`, multi-statement refused by rusqlite).

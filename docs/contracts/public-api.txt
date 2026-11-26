@@ -421,6 +421,12 @@ crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deser
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardStats { pub card_id: CardId, pub note_id: NoteId, pub deck: String, pub notetype: String, pub template: String, pub added: TimestampSecs, pub first_review: Option<TimestampSecs>, pub latest_review: Option<TimestampSecs>, pub due_date: Option<TimestampSecs>, pub due_position: Option<u32>, pub interval_days: u32, pub ease: u32, pub reviews: u32, pub lapses: u32, pub average_millis: u32, pub total_millis: u32, pub memory_state: Option<FsrsMemoryState>, pub retrievability: Option<f32>, pub desired_retention: Option<f32>, pub custom_data: String, pub revlog: Vec<RevlogEntry>, }
 crates/core/src/stats/mod.rs: pub fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData>
 crates/core/src/stats/mod.rs: pub fn card_stats(&mut self, card_id: CardId) -> Result<CardStats>
+crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct CollectionInfo { pub schema_version: u8, pub app_schema_version: u32, pub crt: TimestampSecs, pub table_counts: Vec<(String, i64)>, }
+crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct QueryResult { pub columns: Vec<String>, pub rows: Vec<Vec<String>>, }
+crates/core/src/storage/inspect.rs: pub fn inspect_info(&self) -> Result<CollectionInfo>
+crates/core/src/storage/inspect.rs: pub fn inspect_dump(&self, table: &str, limit: Option<usize>) -> Result<QueryResult>
+crates/core/src/storage/inspect.rs: pub fn inspect_query(&self, sql: &str, limit: Option<usize>) -> Result<QueryResult>
+crates/core/src/storage/mod.rs: pub use inspect::{CollectionInfo, QueryResult};
 crates/core/src/storage/mod.rs: pub const SCHEMA_VERSION: u8 = 18;
 crates/core/src/storage/mod.rs: pub const SCHEMA_MIN_READ: u8 = 11;
 crates/core/src/storage/mod.rs: pub const APP_SCHEMA_VERSION: u32 = 1;
