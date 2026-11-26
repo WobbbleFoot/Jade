@@ -6,6 +6,7 @@
 //! - `strip_combining(text)`: removes Unicode combining marks (`nc:` searches).
 //! - `field_at_index(flds, ord)`: the `ord`-th `\x1f`-separated field ('' when out of range).
 //! - `strip_clozes(text)`: cloze markup replaced by its text (`sc:` searches).
+//! - `fnvhash(int, …)`: FNV-1a over the integer arguments (study-queue random orders).
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -36,7 +37,27 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
             .unwrap_or_default()
             .to_string())
     })?;
+    db.create_scalar_function("fnvhash", -1, flags, |ctx| {
+        let mut args = Vec::with_capacity(ctx.len());
+        for idx in 0..ctx.len() {
+            args.push(ctx.get::<i64>(idx)?);
+        }
+        Ok(fnvhash(&args))
+    })?;
     Ok(())
+}
+
+/// FNV-1a (64-bit) over the little-endian bytes of each argument, as a signed integer
+/// (Anki's `fnvhash` SQL function: deterministic "random" orders in the study queue).
+pub(crate) fn fnvhash(args: &[i64]) -> i64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for arg in args {
+        for byte in arg.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    i64::from_ne_bytes(hash.to_ne_bytes())
 }
 
 /// A text argument (`NULL` → `None`; numbers are converted to text).
