@@ -89,13 +89,104 @@ impl Collection {
         job: &JobContext,
     ) -> Result<u32> {
         let set = self.gather_export(options, job)?;
+        self.write_package(out_path, &set, options.legacy, job)?;
+        Ok(u32::try_from(set.notes.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The whole collection as a `.colpkg` (same layout as an `.apkg`; ANALYSIS §20.1): every
+    /// note type, deck and preset, scheduling and revlog, and with `include_media` every file
+    /// in the media folder.
+    pub(crate) fn export_colpkg_file(
+        &mut self,
+        out_path: &Path,
+        include_media: bool,
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
+        let options = ExportAnkiPackageOptions {
+            scope: ExportScope::WholeCollection,
+            with_scheduling: true,
+            with_deck_configs: true,
+            with_media: false,
+            legacy,
+        };
+        let mut set = self.gather_export(&options, job)?;
+        set.notetypes = self
+            .get_notetype_names()?
+            .into_iter()
+            .map(|n| self.get_notetype(n.id))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        set.presets = self
+            .get_deck_configs()?
+            .into_iter()
+            .map(|p| p.config)
+            .collect();
+        set.revlog = self.all_revlog()?;
+        if include_media {
+            set.media = self.all_media_names()?;
+        }
+        self.write_package(out_path, &set, legacy, job)
+    }
+
+    fn all_revlog(&self) -> Result<Vec<RevlogEntry>> {
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT DISTINCT cid FROM revlog ORDER BY cid")?;
+        let cards: Vec<i64> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for cid in cards {
+            out.extend(self.get_revlog_for_card(CardId(cid))?);
+        }
+        out.sort_by_key(|e| e.id);
+        Ok(out)
+    }
+
+    /// Every valid media filename in the media folder (none for media-less collections).
+    fn all_media_names(&self) -> Result<Vec<String>> {
+        let Ok(folder) = self.media_folder() else {
+            return Ok(Vec::new());
+        };
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            if let Some(name) = entry.file_name().to_str()
+                && self.media_file_path(name).is_ok()
+            {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn write_package(
+        &self,
+        out_path: &Path,
+        set: &ExportSet,
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
         job.check_cancelled()?;
         let dir = out_path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let (collection_file, _) = TempFile::create_in(dir, ".export-col")?;
-        write_collection(collection_file.path(), &set, options.legacy)?;
+        write_collection(collection_file.path(), set, legacy)?;
         let collection = std::fs::read(collection_file.path())?;
         let (dummy_file, _) = TempFile::create_in(dir, ".export-dummy")?;
         write_dummy(dummy_file.path(), set.crt)?;
@@ -106,7 +197,7 @@ impl Collection {
         let mut zip = ZipWriter::new(file);
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-        let version = if options.legacy {
+        let version = if legacy {
             package_metadata::Version::Legacy2
         } else {
             package_metadata::Version::Latest
@@ -116,7 +207,7 @@ impl Collection {
         }
         .encode_to_vec();
         zip_entry(&mut zip, "meta", &meta, stored)?;
-        if options.legacy {
+        if legacy {
             zip_entry(&mut zip, "collection.anki21", &collection, deflated)?;
         } else {
             zip_entry(
@@ -127,10 +218,10 @@ impl Collection {
             )?;
         }
         zip_entry(&mut zip, "collection.anki2", &dummy, deflated)?;
-        self.write_media(&mut zip, &set.media, options.legacy, job)?;
+        self.write_media(&mut zip, &set.media, legacy, job)?;
         zip.finish().map_err(zip_err)?;
         std::fs::rename(zip_file.path(), out_path)?;
-        Ok(u32::try_from(set.notes.len()).unwrap_or(u32::MAX))
+        Ok(())
     }
 
     fn write_media(
