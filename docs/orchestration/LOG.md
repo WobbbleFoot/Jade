@@ -687,3 +687,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T14:30Z | REPORT    | sync           | P13.05b | done sha=4b4e7df quick PASS (800); S3Store (hand-rolled SigV4 on sha2) behind MediaStore, MEDIA_STORE=fs|s3, optional minio compose profile; real MinIO run not done (no docker). Fixed P13.08 defect: deploy/.env.example was gitignored.
 2026-11-28T14:30Z | DECISION  | master         | P13.05b | .gitignore `!deploy/.env.example` added on main. ureq =3.4.2 for sync-server (already in tree, MIT/Apache, rustls) approved, to apply at merge so https S3 endpoints work.
 2026-11-28T14:35Z | DISPATCH  | sync           | P13.07 | sync UI, base agent/sync/P13.06b; grant app/src/features/sync/ (fresh Sonnet)
+2026-11-28T15:30Z | GATE      | master         | WIRE-R-CS | merge level: PASS G0 G2 G3 G4 G5 G8, SKIP G6 G7, G1 FAIL = 1 playwright app-info timeout at load 40 (unrelated: Rust-only diff); re-ran spec alone → 2/2 pass
+2026-11-28T15:30Z | REVIEW    | master         | WIRE-R-CS | APPROVE (4 files, +49: retrievability via shared fn in storage sqlite fn)
+2026-11-28T15:30Z | MERGE     | master         | WIRE-R-CS | merged --no-ff to main; quick gates on main running (bagi4nj4t)
+2026-11-28T15:30Z | REPORT    | design-system  | P18.04 | done sha=1115f4c quick PASS (vitest 500); 10 insights tokens ×4 schemes with OKLCH/contrast/CVD tests; KpiCard/Sparkline/DeltaBadge/InsightsTile/TileGrid; gallery + 9 visual baselines (cross-path e2e/__screenshots__ accepted); suggest dark-hc in e2e THEMES
