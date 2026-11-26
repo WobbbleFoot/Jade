@@ -747,3 +747,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T01:20Z | MERGE     | master         | HOOK-FSRS | merged HOOK-FSRS-r1 --no-ff to main
 2026-11-29T01:20Z | DECISION  | human→master   | merge  | pause ALL new dispatches until merge queue is cleared; gate the UI chain as one stack; collapse every stack to its top branch wherever possible
 2026-11-29T01:50Z | DECISION  | human→master   | merge  | keep merging; resume build dispatches only after the merge queue is cleared, and notify (ping) the owner when build tasks start again
+2026-11-29T02:40Z | DECISION  | human→master   | gates  | G1 nextest runs with --no-fail-fast so one run reports every failing test
