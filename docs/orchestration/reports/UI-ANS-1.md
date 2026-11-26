@@ -19,3 +19,8 @@
 ## Follow-ups
 - Register BROWSER_SECTIONS / ADD_SECTIONS in the gallery registry (master).
 - Strings for cells are English-only until P15.05; keys are in `browser/strings.ts` `cells`.
+
+## Round 1 (review)
+- axe (PW_VISUAL=1, workers=1) on Browser cells, View menu, Add pinned field (before and after pinning), light/dark/light-hc: 9/9, 0 violations. Log: assets/UI-ANS-1/axe.log.
+- Added test: default "Open in New Window" dispatches openBrowse via commandBus.
+- View-menu screenshots retaken after the open animation settles (first set was mid-fade); all themes checked, nothing to fix.

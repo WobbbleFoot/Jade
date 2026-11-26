@@ -6,6 +6,7 @@ import { type CellValue, commands } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
+import { commandBus } from "../../platform";
 import { formatCell, formatCellValue } from "./cells";
 
 afterEach(() => {
@@ -97,5 +98,17 @@ describe("Browser cells and Open in New Window", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(onOpenNewWindow).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("the default Open in New Window item dispatches openBrowse through the command bus", async () => {
+    const seen = vi.fn();
+    const off = commandBus.register("openBrowse", seen);
+    renderThemed(<Browser />);
+    await userEvent.click(await screen.findByRole("button", { name: "View" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Open in New Window" }));
+    await waitFor(() => {
+      expect(seen).toHaveBeenCalledTimes(1);
+    });
+    off();
   });
 });
