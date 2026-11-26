@@ -17,7 +17,7 @@ pub const DEFAULT_MAX_AUTH_BODY_BYTES: usize = 64 * 1024;
 pub struct Config {
     /// `BIND_ADDR`, default [`DEFAULT_BIND_ADDR`].
     pub bind_addr: SocketAddr,
-    /// `DATABASE_URL`, `sqlite:<path>` or `sqlite::memory:`.
+    /// `DATABASE_URL`: `sqlite:<path>`, `sqlite::memory:` or `postgres://…`.
     pub database: DatabaseUrl,
     /// `DATA_DIR`: holds `users/<user_id>/` (collections, later media). Default `./data`.
     pub data_dir: PathBuf,
@@ -37,10 +37,22 @@ pub struct Config {
 }
 
 /// Which account database to use.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum DatabaseUrl {
     SqliteFile(PathBuf),
     SqliteMemory,
+    /// A `postgres://` / `postgresql://` URL. May contain a password: `Debug` redacts it.
+    Postgres(String),
+}
+
+impl std::fmt::Debug for DatabaseUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SqliteFile(path) => f.debug_tuple("SqliteFile").field(path).finish(),
+            Self::SqliteMemory => f.write_str("SqliteMemory"),
+            Self::Postgres(_) => f.write_str("Postgres(<redacted>)"),
+        }
+    }
 }
 
 /// A configuration value that couldn't be parsed. Names the variable, never echoes the value.
@@ -113,14 +125,12 @@ fn parse_database_url(url: &str) -> Result<DatabaseUrl, ConfigError> {
         reason: reason.into(),
     };
     if url.starts_with("postgres://") || url.starts_with("postgresql://") {
-        return Err(err(
-            "Postgres support lands in a follow-up step; use sqlite:<path>",
-        ));
+        return Ok(DatabaseUrl::Postgres(url.to_owned()));
     }
     let rest = url
         .strip_prefix("sqlite://")
         .or_else(|| url.strip_prefix("sqlite:"))
-        .ok_or_else(|| err("expected sqlite:<path>"))?;
+        .ok_or_else(|| err("expected sqlite:<path> or postgres://…"))?;
     if rest == ":memory:" {
         return Ok(DatabaseUrl::SqliteMemory);
     }
@@ -216,6 +226,20 @@ mod tests {
     }
 
     #[test]
+    fn postgres_urls_are_accepted_and_redacted_in_debug() {
+        let url = "postgres://athena:s3cret@db:5432/athena";
+        let c = cfg(&[("DATABASE_URL", url)]).unwrap();
+        assert_eq!(c.database, DatabaseUrl::Postgres(url.into()));
+        assert!(!format!("{c:?}").contains("s3cret"));
+        assert!(matches!(
+            cfg(&[("DATABASE_URL", "postgresql://h/d")])
+                .unwrap()
+                .database,
+            DatabaseUrl::Postgres(_)
+        ));
+    }
+
+    #[test]
     fn bad_values_name_the_variable() {
         assert_eq!(cfg(&[("BIND_ADDR", "nope")]).unwrap_err().var, "BIND_ADDR");
         assert_eq!(
@@ -228,10 +252,6 @@ mod tests {
         );
         assert_eq!(
             cfg(&[("DATABASE_URL", "mysql://x")]).unwrap_err().var,
-            "DATABASE_URL"
-        );
-        assert_eq!(
-            cfg(&[("DATABASE_URL", "postgres://x")]).unwrap_err().var,
             "DATABASE_URL"
         );
     }

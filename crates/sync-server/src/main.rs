@@ -21,7 +21,7 @@ async fn main() -> ExitCode {
         }
     };
     let bind_addr = config.bind_addr;
-    let state = match AppState::with_system_clock(config) {
+    let state = match AppState::with_system_clock(config).await {
         Ok(state) => state,
         Err(err) => {
             tracing::error!(%err, "startup failed");

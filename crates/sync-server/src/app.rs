@@ -19,7 +19,7 @@ use axum::routing::{get, post};
 use crate::accounts;
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
-use crate::db::{DbError, Store};
+use crate::db::{AccountStore, DbError, Store};
 use crate::limiter::{IP_LOCKOUT_FACTOR, Lockout, RateLimiter};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
@@ -29,7 +29,7 @@ use crate::wire::ServerError;
 #[derive(Debug)]
 pub struct AppState {
     pub config: Config,
-    pub store: Arc<Store>,
+    pub store: Store,
     pub clock: Arc<dyn Clock>,
     pub metrics: Metrics,
     pub auth_rate: RateLimiter,
@@ -49,8 +49,8 @@ pub enum StartError {
 }
 
 impl AppState {
-    pub fn new(config: Config, clock: Arc<dyn Clock>) -> Result<Arc<Self>, StartError> {
-        let store = Arc::new(Store::open(&config.database)?);
+    pub async fn new(config: Config, clock: Arc<dyn Clock>) -> Result<Arc<Self>, StartError> {
+        let store = Store::open(&config.database).await?;
         let dummy_hash = password::dummy_hash(config.hash_cost)?;
         Ok(Arc::new(Self {
             auth_rate: RateLimiter::new(config.auth_rate_per_minute),
@@ -65,8 +65,8 @@ impl AppState {
     }
 
     /// State with the real clock.
-    pub fn with_system_clock(config: Config) -> Result<Arc<Self>, StartError> {
-        Self::new(config, Arc::new(SystemClock))
+    pub async fn with_system_clock(config: Config) -> Result<Arc<Self>, StartError> {
+        Self::new(config, Arc::new(SystemClock)).await
     }
 
     pub fn now(&self) -> i64 {
@@ -178,12 +178,7 @@ async fn access_log(State(state): State<Arc<AppState>>, request: Request, next: 
 }
 
 async fn metrics(State(state): State<Arc<AppState>>) -> Response {
-    let store = state.store.clone();
-    let users = tokio::task::spawn_blocking(move || store.user_count())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or(-1);
+    let users = state.store.user_count().await.unwrap_or(-1);
     (
         [(CONTENT_TYPE, "text/plain; version=0.0.4")],
         state.metrics.render(users),
@@ -212,10 +207,10 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             .filter(|t| !t.is_empty())
             .ok_or_else(|| ServerError::auth("missing bearer token"))?;
         let hash = password::token_hash(token);
-        let store = state.store.clone();
-        let now = state.now();
-        let user =
-            tokio::task::spawn_blocking(move || store.user_for_access_token(&hash, now)).await??;
+        let user = state
+            .store
+            .user_for_access_token(&hash, state.now())
+            .await?;
         user.map(AuthUser)
             .ok_or_else(|| ServerError::auth("invalid or expired token"))
     }

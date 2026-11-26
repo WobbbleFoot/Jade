@@ -13,7 +13,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 
 use crate::app::{AppState, AuthUser, client_ip};
-use crate::db::TokenHashes;
+use crate::db::{AccountStore, TokenHashes};
 use crate::metrics::Metrics;
 use crate::password;
 use crate::wire::{ServerError, Wire, decode_body};
@@ -53,12 +53,6 @@ fn check_password_shape(password: &str) -> Result<()> {
     Ok(())
 }
 
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> std::result::Result<T, crate::db::DbError> + Send + 'static,
-) -> Result<T> {
-    Ok(tokio::task::spawn_blocking(f).await??)
-}
-
 /// A fresh token pair: the response for the client and the hashes to store.
 fn new_pair(state: &AppState) -> (TokenResponse, TokenHashes) {
     let now = state.now();
@@ -82,9 +76,10 @@ fn new_pair(state: &AppState) -> (TokenResponse, TokenHashes) {
 async fn start_session(state: &Arc<AppState>, user_id: i64) -> Result<TokenResponse> {
     let (response, hashes) = new_pair(state);
     let session_id = password::new_token();
-    let store = state.store.clone();
-    let now = state.now();
-    blocking(move || store.create_session(user_id, &session_id, &hashes, now)).await?;
+    state
+        .store
+        .create_session(user_id, &session_id, &hashes, state.now())
+        .await?;
     Ok(response)
 }
 
@@ -106,9 +101,9 @@ pub async fn register(
     let hash = tokio::task::spawn_blocking(move || password::hash_password(&password, cost))
         .await?
         .map_err(ServerError::internal)?;
-    let store = state.store.clone();
-    let now = state.now();
-    let user_id = blocking(move || store.create_user(&email, &hash, now))
+    let user_id = state
+        .store
+        .create_user(&email, &hash, state.now())
         .await?
         .ok_or_else(|| ServerError::new(ErrorKind::Conflict, "email already registered"))?;
     Metrics::inc(&state.metrics.registrations);
@@ -132,9 +127,7 @@ async fn authenticate(
             Metrics::inc(&state.metrics.rate_limited);
             ServerError::rate_limited(retry)
         })?;
-    let store = state.store.clone();
-    let lookup = email.clone();
-    let user = blocking(move || store.user_by_email(&lookup)).await?;
+    let user = state.store.user_by_email(&email).await?;
     let (user_id, phc) = match user {
         Some(u) => (Some(u.id), u.password_hash),
         None => (None, state.dummy_hash.clone()),
@@ -185,9 +178,9 @@ pub async fn refresh(
     let req: RefreshRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     let old = password::token_hash(&req.refresh_token);
     let (response, hashes) = new_pair(&state);
-    let store = state.store.clone();
-    let now = state.now();
-    blocking(move || store.rotate_refresh(&old, &hashes, now))
+    state
+        .store
+        .rotate_refresh(&old, &hashes, state.now())
         .await?
         .ok_or_else(|| ServerError::auth("invalid or expired refresh token"))?;
     Ok(Wire(response))
@@ -201,8 +194,7 @@ pub async fn logout(
 ) -> Result<Wire<Empty>> {
     let req: LogoutRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     let hash = password::token_hash(&req.refresh_token);
-    let store = state.store.clone();
-    blocking(move || store.delete_session_by_refresh(&hash)).await?;
+    state.store.delete_session_by_refresh(&hash).await?;
     Ok(Wire(Empty {}))
 }
 
@@ -221,8 +213,9 @@ pub async fn account_info(
     State(state): State<Arc<AppState>>,
     AuthUser(user_id): AuthUser,
 ) -> Result<Wire<AccountInfo>> {
-    let store = state.store.clone();
-    let user = blocking(move || store.user_by_id(user_id))
+    let user = state
+        .store
+        .user_by_id(user_id)
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
     let collection = state.user_dir(user_id).join(COLLECTION_FILE);
@@ -249,8 +242,9 @@ pub async fn delete_account(
     body: Bytes,
 ) -> Result<Wire<Empty>> {
     let req: DeleteAccountRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
-    let store = state.store.clone();
-    let user = blocking(move || store.user_by_id(user_id))
+    let user = state
+        .store
+        .user_by_id(user_id)
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
     let ip = client_ip(&request_parts);
@@ -262,8 +256,7 @@ pub async fn delete_account(
     })
     .await?
     .map_err(ServerError::internal)?;
-    let store = state.store.clone();
-    blocking(move || store.delete_user(user_id)).await?;
+    state.store.delete_user(user_id).await?;
     tracing::info!(user_id, "account deleted");
     Ok(Wire(Empty {}))
 }

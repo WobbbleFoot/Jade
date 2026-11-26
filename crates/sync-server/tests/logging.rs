@@ -74,7 +74,9 @@ async fn logs_are_json_and_never_contain_secrets() {
 
     let data_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sync-logging");
     let _ = std::fs::remove_dir_all(&data_dir);
-    let state = AppState::with_system_clock(Config::for_tests(data_dir)).unwrap();
+    let state = AppState::with_system_clock(Config::for_tests(data_dir))
+        .await
+        .unwrap();
     let app = router(state);
 
     let (status, body) = send(

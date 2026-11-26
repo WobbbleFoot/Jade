@@ -7,7 +7,7 @@
 ## 1. Server architecture
 
 - **Binary:** `crates/sync-server` (axum, tokio). Stateless HTTP layer.
-- **Accounts & sessions:** `sqlx` with **Postgres** (production) or **SQLite** (single-user self-host), selected by `DATABASE_URL`.
+- **Accounts & sessions:** **Postgres** through `sqlx` (production) or **SQLite** through `rusqlite` (single-user self-host), selected by `DATABASE_URL` (`postgres://…` or `sqlite:<path>`). Both implement one `AccountStore` trait and pass the same conformance tests. SQLite deliberately doesn't use `sqlx`: its SQLite driver would link a second `libsqlite3-sys` next to the one `athena-core` uses through `rusqlite`, which Cargo forbids.
 - **Collections:** one SQLite collection file per user on a data volume (`/data/users/<user_id>/collection.db`), opened through **`athena-core`** storage code — the server applies changes with the same code the client uses, which removes a whole class of divergence bugs. Per-user async mutex: one sync at a time per user.
 - **Media:** content-addressed blobs (`sha1`) on disk or any S3-compatible store (`MEDIA_STORE=fs|s3`), plus a per-user `media` table (`fname`, `sha1 | NULL when deleted`, `usn`).
 - **Deploy:** Dockerfile + `docker-compose.yml` (server, Postgres, optional MinIO, Caddy for automatic TLS). Health `GET /healthz`, Prometheus `/metrics`, structured JSON logs. Config via env vars only.

@@ -1,60 +1,32 @@
-//! Account database: users, login sessions and token hashes (SYNC_PROTOCOL §1, §3).
+//! SQLite account store through `rusqlite` (the same SQLite the collection code links).
 //!
-//! SQLite through `rusqlite` (the same SQLite the collection code links). Calls are blocking;
-//! handlers run them on `spawn_blocking`.
+//! The inherent methods are blocking; the [`AccountStore`] impl runs them on `spawn_blocking`.
 
 use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::config::DatabaseUrl;
+use std::path::Path;
+use std::sync::Arc;
+
+use super::{AccountStore, DbError, TokenHashes, UserRow};
 
 /// Migrations in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_accounts.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../../migrations/sqlite/0001_accounts.sql")];
 
-/// Database failure. The message never contains passwords or tokens.
-#[derive(Debug, thiserror::Error)]
-pub enum DbError {
-    #[error("database error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
-    #[error("database lock poisoned")]
-    Poisoned,
-    #[error("database schema is newer than this server (version {0})")]
-    TooNew(usize),
-    #[error("could not create database directory: {0}")]
-    Io(#[from] std::io::Error),
-}
-
-/// A stored user.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserRow {
-    pub id: i64,
-    pub email: String,
-    pub password_hash: String,
-    pub created_at: i64,
-}
-
-/// A freshly issued token pair, as hashes with expiry times.
-#[derive(Debug, Clone)]
-pub struct TokenHashes {
-    pub access_hash: String,
-    pub access_expires_at: i64,
-    pub refresh_hash: String,
-    pub refresh_expires_at: i64,
-}
-
-/// The account store.
+/// The SQLite account store (blocking).
 #[derive(Debug)]
-pub struct Store {
+pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-impl Store {
+impl SqliteStore {
     /// Opens (creating if needed) and migrates the database.
-    pub fn open(url: &DatabaseUrl) -> Result<Self, DbError> {
-        let conn = match url {
-            DatabaseUrl::SqliteMemory => Connection::open_in_memory()?,
-            DatabaseUrl::SqliteFile(path) => {
+    /// `None` = in memory.
+    pub fn open(path: Option<&Path>) -> Result<Self, DbError> {
+        let conn = match path {
+            None => Connection::open_in_memory()?,
+            Some(path) => {
                 if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -266,18 +238,103 @@ fn migrate(conn: &Connection) -> Result<(), DbError> {
     Ok(())
 }
 
+/// [`SqliteStore`] behind the async [`AccountStore`] interface.
+#[derive(Debug, Clone)]
+pub struct SqliteBackend(Arc<SqliteStore>);
+
+impl SqliteBackend {
+    pub fn open(path: Option<&Path>) -> Result<Self, DbError> {
+        Ok(Self(Arc::new(SqliteStore::open(path)?)))
+    }
+
+    async fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&SqliteStore) -> Result<T, DbError> + Send + 'static,
+    ) -> Result<T, DbError> {
+        let store = self.0.clone();
+        tokio::task::spawn_blocking(move || f(&store))
+            .await
+            .map_err(|_| DbError::Task)?
+    }
+}
+
+impl AccountStore for SqliteBackend {
+    async fn schema_version(&self) -> Result<usize, DbError> {
+        self.run(SqliteStore::schema_version).await
+    }
+
+    async fn create_user(
+        &self,
+        email: &str,
+        password_hash: &str,
+        now: i64,
+    ) -> Result<Option<i64>, DbError> {
+        let (email, hash) = (email.to_owned(), password_hash.to_owned());
+        self.run(move |s| s.create_user(&email, &hash, now)).await
+    }
+
+    async fn user_by_email(&self, email: &str) -> Result<Option<UserRow>, DbError> {
+        let email = email.to_owned();
+        self.run(move |s| s.user_by_email(&email)).await
+    }
+
+    async fn user_by_id(&self, id: i64) -> Result<Option<UserRow>, DbError> {
+        self.run(move |s| s.user_by_id(id)).await
+    }
+
+    async fn create_session(
+        &self,
+        user_id: i64,
+        session_id: &str,
+        tokens: &TokenHashes,
+        now: i64,
+    ) -> Result<(), DbError> {
+        let (session_id, tokens) = (session_id.to_owned(), tokens.clone());
+        self.run(move |s| s.create_session(user_id, &session_id, &tokens, now))
+            .await
+    }
+
+    async fn user_for_access_token(&self, hash: &str, now: i64) -> Result<Option<i64>, DbError> {
+        let hash = hash.to_owned();
+        self.run(move |s| s.user_for_access_token(&hash, now)).await
+    }
+
+    async fn rotate_refresh(
+        &self,
+        old_refresh_hash: &str,
+        tokens: &TokenHashes,
+        now: i64,
+    ) -> Result<Option<i64>, DbError> {
+        let (old, tokens) = (old_refresh_hash.to_owned(), tokens.clone());
+        self.run(move |s| s.rotate_refresh(&old, &tokens, now))
+            .await
+    }
+
+    async fn delete_session_by_refresh(&self, refresh_hash: &str) -> Result<bool, DbError> {
+        let hash = refresh_hash.to_owned();
+        self.run(move |s| s.delete_session_by_refresh(&hash)).await
+    }
+
+    async fn delete_user(&self, user_id: i64) -> Result<(), DbError> {
+        self.run(move |s| s.delete_user(user_id)).await
+    }
+
+    async fn purge_expired(&self, now: i64) -> Result<(), DbError> {
+        self.run(move |s| s.purge_expired(now)).await
+    }
+
+    async fn token_count(&self) -> Result<i64, DbError> {
+        self.run(SqliteStore::token_count).await
+    }
+
+    async fn user_count(&self) -> Result<i64, DbError> {
+        self.run(SqliteStore::user_count).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn pair(tag: &str, exp: i64) -> TokenHashes {
-        TokenHashes {
-            access_hash: format!("a-{tag}"),
-            access_expires_at: exp,
-            refresh_hash: format!("r-{tag}"),
-            refresh_expires_at: exp * 10,
-        }
-    }
 
     #[test]
     fn migrations_are_idempotent_on_a_file() {
@@ -286,75 +343,13 @@ mod tests {
             .join("../../target/test-scratch")
             .join(format!("sync-server-db-{}", std::process::id()));
         let path = dir.join("nested/accounts.db");
-        let url = DatabaseUrl::SqliteFile(path.clone());
         {
-            let store = Store::open(&url).unwrap();
+            let store = SqliteStore::open(Some(&path)).unwrap();
             assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len());
             store.create_user("a@b.c", "h", 1).unwrap().unwrap();
         }
-        let store = Store::open(&url).unwrap();
+        let store = SqliteStore::open(Some(&path)).unwrap();
         assert_eq!(store.user_count().unwrap(), 1);
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn emails_are_unique_case_insensitively() {
-        let s = Store::open(&DatabaseUrl::SqliteMemory).unwrap();
-        assert!(s.create_user("a@b.c", "h", 1).unwrap().is_some());
-        assert!(s.create_user("A@B.C", "h", 1).unwrap().is_none());
-        assert_eq!(s.user_by_email("A@b.C").unwrap().unwrap().email, "a@b.c");
-    }
-
-    #[test]
-    fn tokens_expire_rotate_and_revoke() {
-        let s = Store::open(&DatabaseUrl::SqliteMemory).unwrap();
-        let uid = s.create_user("a@b.c", "h", 1).unwrap().unwrap();
-        s.create_session(uid, "s1", &pair("1", 100), 1).unwrap();
-        assert_eq!(s.user_for_access_token("a-1", 99).unwrap(), Some(uid));
-        assert_eq!(s.user_for_access_token("a-1", 100).unwrap(), None);
-        // A refresh token isn't an access token.
-        assert_eq!(s.user_for_access_token("r-1", 1).unwrap(), None);
-
-        assert_eq!(
-            s.rotate_refresh("r-1", &pair("2", 200), 50).unwrap(),
-            Some(uid)
-        );
-        assert_eq!(
-            s.user_for_access_token("a-1", 50).unwrap(),
-            None,
-            "old access revoked"
-        );
-        assert_eq!(
-            s.rotate_refresh("r-1", &pair("3", 200), 50).unwrap(),
-            None,
-            "no reuse"
-        );
-        assert_eq!(s.user_for_access_token("a-2", 50).unwrap(), Some(uid));
-
-        assert!(s.delete_session_by_refresh("r-2").unwrap());
-        assert_eq!(s.user_for_access_token("a-2", 50).unwrap(), None);
-        assert_eq!(s.token_count().unwrap(), 0);
-    }
-
-    #[test]
-    fn deleting_a_user_cascades() {
-        let s = Store::open(&DatabaseUrl::SqliteMemory).unwrap();
-        let uid = s.create_user("a@b.c", "h", 1).unwrap().unwrap();
-        s.create_session(uid, "s1", &pair("1", 100), 1).unwrap();
-        s.delete_user(uid).unwrap();
-        assert_eq!(s.token_count().unwrap(), 0);
-        assert!(s.user_by_id(uid).unwrap().is_none());
-    }
-
-    #[test]
-    fn purge_drops_expired_tokens_and_empty_sessions() {
-        let s = Store::open(&DatabaseUrl::SqliteMemory).unwrap();
-        let uid = s.create_user("a@b.c", "h", 1).unwrap().unwrap();
-        s.create_session(uid, "s1", &pair("1", 100), 1).unwrap();
-        s.purge_expired(500).unwrap();
-        assert_eq!(s.token_count().unwrap(), 1, "refresh lives to 1000");
-        s.purge_expired(1000).unwrap();
-        assert_eq!(s.token_count().unwrap(), 0);
-        assert!(!s.delete_session_by_refresh("r-1").unwrap());
     }
 }

@@ -46,12 +46,12 @@ fn scratch_dir() -> PathBuf {
     dir
 }
 
-fn harness_with(tweak: impl FnOnce(&mut Config)) -> Harness {
+async fn harness_with(tweak: impl FnOnce(&mut Config)) -> Harness {
     let data_dir = scratch_dir();
     let mut config = Config::for_tests(data_dir.clone());
     tweak(&mut config);
     let clock = Arc::new(ManualClock::new(T0));
-    let state = AppState::new(config, clock.clone()).unwrap();
+    let state = AppState::new(config, clock.clone()).await.unwrap();
     Harness {
         app: router(state),
         clock,
@@ -59,8 +59,8 @@ fn harness_with(tweak: impl FnOnce(&mut Config)) -> Harness {
     }
 }
 
-fn harness() -> Harness {
-    harness_with(|_| {})
+async fn harness() -> Harness {
+    harness_with(|_| {}).await
 }
 
 struct Reply {
@@ -167,7 +167,7 @@ fn post(path: &str, body: &Value, bearer: Option<&str>) -> Request<Body> {
 
 #[tokio::test]
 async fn healthz_and_metrics_need_no_version_or_auth() {
-    let h = harness();
+    let h = harness().await;
     let r = h
         .send(Request::get(ep::HEALTHZ).body(Body::empty()).unwrap())
         .await;
@@ -184,7 +184,7 @@ async fn healthz_and_metrics_need_no_version_or_auth() {
 
 #[tokio::test]
 async fn protocol_routes_require_the_version_header() {
-    let h = harness();
+    let h = harness().await;
     for version in [None, Some("0"), Some("2"), Some("x")] {
         let mut b = Request::post(ep::AUTH_LOGIN).header("content-type", "application/json");
         if let Some(v) = version {
@@ -198,7 +198,7 @@ async fn protocol_routes_require_the_version_header() {
 
 #[tokio::test]
 async fn unknown_routes_are_json_404() {
-    let h = harness();
+    let h = harness().await;
     let r = h
         .send(request("GET", "/v1/nope", Body::empty(), None))
         .await;
@@ -208,7 +208,7 @@ async fn unknown_routes_are_json_404() {
 
 #[tokio::test]
 async fn register_validates_and_signs_in() {
-    let h = harness();
+    let h = harness().await;
     let tokens = h.register("  Ann@Example.com ").await;
     assert_eq!(tokens.access_token.len(), 64);
     assert_eq!(tokens.access_expires_in, 3600);
@@ -257,7 +257,7 @@ async fn register_validates_and_signs_in() {
 
 #[tokio::test]
 async fn registration_can_be_disabled() {
-    let h = harness_with(|c| c.allow_registration = false);
+    let h = harness_with(|c| c.allow_registration = false).await;
     let r = h
         .post(
             ep::AUTH_REGISTER,
@@ -272,7 +272,7 @@ async fn registration_can_be_disabled() {
 
 #[tokio::test]
 async fn login_checks_the_password() {
-    let h = harness();
+    let h = harness().await;
     h.register("a@b.c").await;
     let wrong = h.login("a@b.c", "wrong password!").await;
     assert_eq!(
@@ -288,7 +288,7 @@ async fn login_checks_the_password() {
 
 #[tokio::test]
 async fn brute_force_locks_the_account_with_backoff() {
-    let h = harness();
+    let h = harness().await;
     h.register("a@b.c").await;
     for _ in 0..5 {
         assert_eq!(
@@ -332,7 +332,7 @@ async fn brute_force_locks_the_account_with_backoff() {
 
 #[tokio::test]
 async fn brute_force_across_accounts_locks_the_ip() {
-    let h = harness();
+    let h = harness().await;
     h.register("victim@b.c").await;
     for i in 0..20 {
         let r = h.login(&format!("user{i}@b.c"), "guess guess guess").await;
@@ -350,7 +350,7 @@ async fn brute_force_across_accounts_locks_the_ip() {
 
 #[tokio::test]
 async fn auth_endpoints_are_rate_limited_per_ip() {
-    let h = harness_with(|c| c.auth_rate_per_minute = 3);
+    let h = harness_with(|c| c.auth_rate_per_minute = 3).await;
     for _ in 0..3 {
         assert_eq!(
             h.login("a@b.c", PASSWORD).await.status,
@@ -373,7 +373,7 @@ async fn auth_endpoints_are_rate_limited_per_ip() {
 
 #[tokio::test]
 async fn refresh_rotates_and_logout_revokes() {
-    let h = harness();
+    let h = harness().await;
     let first = h.register("a@b.c").await;
     let second = h
         .post(
@@ -429,7 +429,7 @@ async fn refresh_rotates_and_logout_revokes() {
 
 #[tokio::test]
 async fn tokens_expire() {
-    let h = harness();
+    let h = harness().await;
     let t = h.register("a@b.c").await;
     h.clock.advance(3599);
     assert_eq!(h.account(&t.access_token).await.status, StatusCode::OK);
@@ -451,7 +451,7 @@ async fn tokens_expire() {
 
 #[tokio::test]
 async fn bad_bearer_tokens_are_rejected() {
-    let h = harness();
+    let h = harness().await;
     let t = h.register("a@b.c").await;
     for auth in [
         String::new(),
@@ -477,7 +477,7 @@ async fn bad_bearer_tokens_are_rejected() {
 
 #[tokio::test]
 async fn delete_account_needs_the_password_and_removes_everything() {
-    let h = harness();
+    let h = harness().await;
     let t = h.register("a@b.c").await;
     let user_dir = h.data_dir.join("users/1");
     std::fs::create_dir_all(&user_dir).unwrap();
@@ -517,7 +517,7 @@ async fn delete_account_needs_the_password_and_removes_everything() {
 
 #[tokio::test]
 async fn export_without_a_collection_is_404_and_reset_is_off() {
-    let h = harness();
+    let h = harness().await;
     let t = h.register("a@b.c").await;
     let r = h
         .send(request(
@@ -543,7 +543,7 @@ async fn export_without_a_collection_is_404_and_reset_is_off() {
 
 #[tokio::test]
 async fn bodies_are_size_limited_and_zstd_is_accepted() {
-    let h = harness();
+    let h = harness().await;
     let huge = json!({"email": "a@b.c", "password": "x".repeat(100 * 1024)});
     let r = h.post(ep::AUTH_REGISTER, huge).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
@@ -585,7 +585,9 @@ async fn bodies_are_size_limited_and_zstd_is_accepted() {
 #[tokio::test]
 async fn serves_on_loopback() {
     let data_dir = scratch_dir();
-    let state = AppState::with_system_clock(Config::for_tests(data_dir)).unwrap();
+    let state = AppState::with_system_clock(Config::for_tests(data_dir))
+        .await
+        .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     assert!(addr.ip().is_loopback());
