@@ -38,3 +38,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Query keys `[namespace, endpoint, ...args]`; `app/src/ipc/invalidation.ts` maps OpChanges → prefixes. queries.ts/useMutationOp wait on @tanstack/react-query (requested).
 - New command ⇒ also add a handler in `app/src/ipc/mock/base.ts` or tsc fails. Run prettier on new TS.
 - P09.02b: hooks in `app/src/ipc/queries.ts` (READ_QUERIES table + named `use*` hooks, `useMutationOp`, `IpcQueryProvider` in main.tsx). New read command ⇒ add to READ_QUERIES + named hook (test enforces). ESLint is strict: no `!`, braces on void arrows. TODO P09.07: invalidate ["study"] on day rollover; clear client on profile switch.
+
+## Jobs (P09.03)
+- `profile/jobs.rs`: JobRegistry (managed), with_col_job / mutate_job / run_job; caller-chosen job_id; progress throttled 100 ms (final always). Owners wire job commands.
+- Disk can fill up (ENOSPC): build with CARGO_INCREMENTAL=0; only ever clean your own target/.
