@@ -29,3 +29,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
 - P11.06a WIP lives on its own branch — paused.
+
+## P12.09 (profiles and backups)
+- Screenshots: no registry commit is allowed, so temporarily add `...X_SECTIONS` to `dev-gallery/registry.ts`,
+  run `VITE_IPC=mock pnpm exec vite --port N` in the background (first load takes ~60s for dep optimisation),
+  script `@playwright/test` (chromium is in ~/.cache/ms-playwright), then `git checkout` the registry.
+- Run commands as simple, separate Bash calls: `cd … && a; b` chains with `&` or `pkill` get refused in the worktree.
+- `eslint --fix` turns `x as T` into `x!`, which the config then forbids; write a throwing helper instead.
+- opener plugin exports function is `revealItemInDir`. `profiles/api.ts` has the injectable `Reveal`.
