@@ -4,7 +4,7 @@
 use prost::Message;
 
 use super::answers_tests::{patched_with, try_import};
-use super::tests::col_in;
+use super::tests::{col_in, col_without_stock};
 use super::*;
 use crate::import_export::foreign::proto::{DeckCommonProto, DeckConfigProto, NotetypeConfigProto};
 use crate::import_export::foreign::{MAX_OTHER_BYTES, OtherKind};
@@ -107,7 +107,7 @@ fn export(col: &mut Collection, dir: &TestDir, legacy: bool) -> std::path::PathB
 fn other_blobs_survive_import_and_export_unchanged() {
     let dir = TestDir::new();
     let pkg = with_others(&dir, "others", PRESET_OTHER.to_vec());
-    let mut col = col_in(&dir, 0);
+    let mut col = col_without_stock(&dir, 0);
     let log = try_import(&mut col, &pkg).unwrap();
     assert_eq!(log.dropped_other, 0);
 
@@ -147,7 +147,7 @@ fn other_blobs_survive_import_and_export_unchanged() {
 
     // Re-importing our own export keeps them (idempotent, nothing dropped).
     let dir2 = TestDir::new();
-    let mut col2 = col_in(&dir2, 0);
+    let mut col2 = col_without_stock(&dir2, 0);
     try_import(&mut col2, &export(&mut col, &dir, false)).unwrap();
     let set = read(&export(&mut col2, &dir2, false));
     assert_eq!(
@@ -164,7 +164,7 @@ fn other_blobs_over_64_kib_are_dropped_and_reported() {
     big.extend(br#""}"#);
     assert!(big.len() > MAX_OTHER_BYTES);
     let pkg = with_others(&dir, "big", big);
-    let mut col = col_in(&dir, 0);
+    let mut col = col_without_stock(&dir, 0);
     let log = try_import(&mut col, &pkg).unwrap();
     assert_eq!(log.dropped_other, 1);
     let set = read(&export(&mut col, &dir, false));

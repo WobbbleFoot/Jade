@@ -25,6 +25,16 @@ pub(super) fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
     col_at(dir, shift_days, FIXTURE_CRT + 6 * 3600)
 }
 
+/// [`col_in`] without the stock note types, as the parity fixtures' import expectations were
+/// recorded (`generate.py`): otherwise Anki renames the package's "Basic" to "Basic+".
+pub(super) fn col_without_stock(dir: &TestDir, shift_days: i64) -> Collection {
+    let mut col = col_in(dir, shift_days);
+    for nt in col.get_notetype_names().unwrap() {
+        col.remove_notetype(nt.id).unwrap();
+    }
+    col
+}
+
 /// Like [`col_in`] with the clock at `now` (the fixtures' notes were modified at crt + ~15 h).
 fn col_at(dir: &TestDir, shift_days: i64, now: i64) -> Collection {
     let col = CollectionBuilder::new(dir.file("col.anki2"))
@@ -131,6 +141,7 @@ fn legacy_package_imports_the_same_notes() {
 fn importing_twice_is_idempotent() {
     let dir = TestDir::new();
     let mut col = col_in(&dir, 0);
+    let stock = count(&col, "notetypes");
     import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
     let log = import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
     // Anki: new 0, updated 0, duplicate 5.
@@ -141,8 +152,35 @@ fn importing_twice_is_idempotent() {
     assert_eq!(count(&col, "notes"), 5);
     assert_eq!(count(&col, "cards"), 7);
     assert_eq!(count(&col, "revlog"), 5);
-    assert_eq!(count(&col, "notetypes"), 4);
+    // Real Anki 26.09.4 (checked): a fresh collection's stock types have other ids, so the
+    // package's four note types are copied once ("Basic+", ...) and the second import reuses them.
+    assert_eq!(count(&col, "notetypes"), stock + 4);
     assert_eq!(count(&col, "decks"), 4);
+}
+
+#[test]
+fn package_note_types_next_to_stock_ones_are_copied_with_a_plus() {
+    // Real Anki 26.09.4: stock Basic/Cloze in the target have other ids than the package's,
+    // so the package's are added as "Basic+", "Basic (and reversed card)+", "Cloze+" and the
+    // stock ones stay untouched. Notes use the copies.
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    let names: Vec<String> = col
+        .get_notetype_names()
+        .unwrap()
+        .into_iter()
+        .map(|n| n.name)
+        .collect();
+    for want in [
+        "Basic",
+        "Basic+",
+        "Basic (and reversed card)+",
+        "Cloze+",
+        "Custom Vocab",
+    ] {
+        assert!(names.iter().any(|n| n == want), "missing {want}: {names:?}");
+    }
 }
 
 #[test]

@@ -63,6 +63,12 @@ fn fresh(dir: &Scratch) -> Collection {
         .clock(clock())
         .build()
         .unwrap();
+    // The expectations were recorded against an Anki target without stock note types (see
+    // `generate.py`); with them Anki, and we, rename the package's "Basic" to "Basic+".
+    let mut col = col;
+    for nt in col.get_notetype_names().unwrap() {
+        col.remove_notetype(nt.id).unwrap();
+    }
     // The builder aligns crt to its own day start (a few hours off the source's); the import
     // rebases whole days, so a difference under one day is the same crt for dues.
     let crt = col.creation_stamp().unwrap().0;
