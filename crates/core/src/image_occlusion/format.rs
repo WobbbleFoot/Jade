@@ -2,8 +2,9 @@
 //! ts/routes/image-occlusion (`exportShapesToClozeDeletions`, `floatToDisplay`); the reader is
 //! `cloze::image::parse_image_cloze`.
 //!
-//! Each shape becomes `{{cN::image-occlusion:<shape>:<name>=<value>…[:oi=1]}}`, and shapes are
-//! joined with `<br>`. Numbers are written with 4 decimals and leading/trailing zeros trimmed
+//! Each shape becomes `{{cN::image-occlusion:<shape>:<name>=<value>…[:oi=1]}}<br>`: the `<br>` is a
+//! terminator after every shape, including the last (verified against the 26.09.4 editor bundle,
+//! PARITY-IO). Numbers are written with 4 decimals and leading/trailing zeros trimmed
 //! (`0.5` → `.5`, `0` → `.0000`). Property order:
 //! rect `left top width height`; ellipse `left top rx ry`; polygon `left top points`
 //! (`x,y x,y …`, left/top = bounding-box corner); text `left top text scale`.
@@ -99,13 +100,13 @@ pub(crate) fn occlusions_to_text(occlusions: &[Occlusion], occlude_inactive: boo
     for occlusion in occlusions {
         for shape in &occlusion.shapes {
             parts.push(format!(
-                "{{{{c{}::image-occlusion:{}{oi}}}}}",
+                "{{{{c{}::image-occlusion:{}{oi}}}}}<br>",
                 occlusion.ordinal,
                 shape_text(shape)
             ));
         }
     }
-    parts.join("<br>")
+    parts.concat()
 }
 
 fn number(shape: &ImageClozeShape, name: &str) -> f32 {

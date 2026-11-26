@@ -71,7 +71,7 @@ fn occlusion_text_golden() {
         "{{c1::image-occlusion:rect:left=.1:top=.25:width=.5:height=.125:oi=1}}<br>\
          {{c1::image-occlusion:ellipse:left=.2:top=.3:rx=.05:ry=.0625:oi=1}}<br>\
          {{c2::image-occlusion:polygon:left=.5:top=.25:points=.5,.5 .75,.5 .625,.25:oi=1}}<br>\
-         {{c2::image-occlusion:text:left=.4:top=.9:text=a\\:b\\\\c:scale=1.:oi=1}}"
+         {{c2::image-occlusion:text:left=.4:top=.9:text=a\\:b\\\\c:scale=1.:oi=1}}<br>"
     );
     let text = occlusions_to_text(&sample(false).occlusions, false);
     assert!(!text.contains("oi="));
@@ -187,4 +187,52 @@ fn rendering_snapshot_has_frame_data_attributes() {
         "{a}"
     );
     assert!(a.contains("see p. 4"));
+}
+
+/// Goldens produced by running the 26.09.4 editor bundle's own `ue` (floatToDisplay) in node;
+/// evidence in docs/orchestration/reports/assets/PARITY-IO/.
+#[test]
+fn float_to_display_matches_anki_bundle_goldens() {
+    let cases: [(f32, &str); 14] = [
+        (0.0, ".0000"),
+        (-0.0, ".0000"),
+        (-0.25, "-0.25"),
+        (0.0123, ".0123"),
+        (-0.0123, "-0.0123"),
+        (10.0, "10."),
+        (100.0, "100."),
+        (0.00001, "."),
+        (-0.00001, "-0."),
+        (0.99999, "1."),
+        (-1.5, "-1.5"),
+        (12.345679, "12.3457"),
+        (0.1, ".1"),
+        (0.3333333, ".3333"),
+    ];
+    for (n, want) in cases {
+        assert_eq!(float_to_display(n), want, "{n}");
+    }
+}
+
+#[test]
+fn negative_and_fractional_shapes_golden() {
+    let occ = vec![Occlusion {
+        ordinal: 3,
+        shapes: vec![
+            OcclusionShape::Rect {
+                left: -0.25,
+                top: 0.0123,
+                width: 1.5,
+                height: 0.3333333,
+            },
+            OcclusionShape::Polygon {
+                points: vec![(-0.5, 0.2), (0.4, -0.1), (0.1, 0.9)],
+            },
+        ],
+    }];
+    assert_eq!(
+        occlusions_to_text(&occ, false),
+        "{{c3::image-occlusion:rect:left=-0.25:top=.0123:width=1.5:height=.3333}}<br>\
+         {{c3::image-occlusion:polygon:left=-0.5:top=-0.1:points=-0.5,.2 .4,-0.1 .1,.9}}<br>"
+    );
 }
