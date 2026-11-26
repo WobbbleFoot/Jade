@@ -696,9 +696,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         };
       }),
     schedulerCustomScriptGet: () =>
-      (store.config.get("customScheduling") as string | undefined) ?? "",
+      (store.config.get("cardStateCustomizer") as string | undefined) ?? "",
     schedulerCustomScriptSet: ({ script }) => {
-      store.config.set("customScheduling", script);
+      store.config.set("cardStateCustomizer", script);
       return op(store, "updateConfig", null, "config");
     },
 

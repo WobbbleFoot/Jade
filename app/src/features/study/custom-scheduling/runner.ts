@@ -3,8 +3,9 @@
  * and returns the adjusted states, or `null` to keep the core's original states.
  *
  * Contract (as in the reference reviewer, ts/reviewer/answering.ts `mutateNextCardStates`):
- * the script body receives `states` (`SchedulingStates`: `current/again/hard/good/easy`, each
- * `{ normal: { review: { scheduledDays, … } } }` and so on), `customData` (one plain object per
+ * the script body receives `states` as the reference's protobuf-es JSON with default values
+ * (`current/again/hard/good/easy`, e.g. `states.good.normal.review.scheduledDays`; adapter in
+ * `proto-json.ts`), `customData` (one plain object per
  * button, each starting from the card's stored `cd`) and `ctx` (`{ deckName, seed }`). It edits
  * them in place. The chosen button's state and packed `customData` are then sent through the
  * normal `scheduler_answer_card`, which validates both.
@@ -14,6 +15,7 @@
  * uses the original states.
  */
 import type { QueuedCard, Rating, SchedulingStates } from "../../../ipc/bindings";
+import { fromProtoJson, toProtoJson } from "./proto-json";
 import { sandboxDocument, WORKER_BOOT_TIMEOUT_MS } from "./sandbox-source";
 import {
   type CustomDataStates,
@@ -30,7 +32,8 @@ export interface SchedulingContext {
 }
 
 export interface ScriptInput {
-  states: SchedulingStates;
+  /** Proto JSON (`toProtoJson`), exactly what the reference hands its scripts. */
+  states: Record<string, unknown>;
   customData: CustomDataStates;
   ctx: SchedulingContext;
 }
@@ -99,7 +102,7 @@ export class CustomScheduler {
   async customize(queued: QueuedCard, deckName: string): Promise<CustomizedStates | null> {
     if (this.script.trim() === "") return null;
     const input: ScriptInput = {
-      states: structuredClone(queued.states),
+      states: toProtoJson(queued.states, queued.card.data.cd),
       customData: unpackCustomData(queued.card.data.cd),
       ctx: { deckName, seed: cardSeed(queued) },
     };
@@ -126,7 +129,7 @@ export class CustomScheduler {
       );
       return null;
     }
-    const states = validateStates(reply.states, queued.states);
+    const states = validateStates(fromProtoJson(reply.states, queued.states), queued.states);
     const customData = packCustomData(reply.customData);
     if (!states || !customData) {
       this.warn(

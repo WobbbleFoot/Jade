@@ -10,6 +10,7 @@ import {
   type ScriptInput,
   type ScriptSandbox,
 } from "./runner";
+import { toProtoJson } from "./proto-json";
 import { HIDDEN_GLOBALS, sandboxDocument, SANDBOX_CSP, workerSource } from "./sandbox-source";
 
 /**
@@ -42,7 +43,7 @@ async function runInFakeWorker(script: string, input: unknown): Promise<SandboxR
 }
 
 const input = (q: QueuedCard): ScriptInput => ({
-  states: structuredClone(q.states),
+  states: toProtoJson(q.states, null),
   customData: { again: {}, hard: {}, good: {}, easy: {} },
   ctx: { deckName: "Spanish", seed: q.card.id + q.card.reps },
 });
