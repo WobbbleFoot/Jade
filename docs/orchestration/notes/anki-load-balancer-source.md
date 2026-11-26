@@ -1,0 +1,18 @@
+# Anki load balancer — source facts (read by master 2026-11-27)
+Source: ankitects/anki `rslib/src/scheduler/states/load_balancer.rs` (main branch, AGPL). Read for parity of P04.05. Verify version tag against 26.09.4 when fixtures (PARITY-LB) arrive.
+
+- MAX_LOAD_BALANCE_INTERVAL = 90; LOAD_BALANCE_DAYS = (90 * 1.1) as usize = 99.
+- Weight for a candidate day with 0 reviews = 1.0 (modifiers ignored).
+- Otherwise weight = (1/count)^2.15 * (1/target_interval)^3 * sibling_modifier * easy_days_modifier
+  (target_interval = day offset). NOTE: the doc comment in Anki says ^2 and ^1 — the CODE uses 2.15 and 3.
+- Sibling modifier by distance from any sibling's due day, steps [-5..=5] →
+  [1.0, 0.8, 0.6, 0.4, 0.2, 0.000001, 0.2, 0.4, 0.6, 0.8, 1.0]; siblings searched across all presets by note id.
+- Easy days: percent 1.0 → Normal(1.0), 0.0 → Minimum(0.0001), anything else → Reduced.
+  Reduced resolves per day: other_total = total_reviews - this_day_reviews; other_pct = total_percents - 0.5;
+  if (this_day_reviews / 0.5) > other_total / other_pct → Minimum(0.0001) else Normal(1.0).
+  total_percents = sum of raw class load_modifier (Reduced contributes 0.5). Empty list → all Normal; len != 7 → error.
+- Choice: StdRng::seed_from_u64(fuzz_seed) + rand WeightedIndex over weights; returns the target interval.
+- None (→ caller falls back to plain fuzz) when interval > 90 or minimum > 90, preset missing, easy-days missing,
+  fuzz_seed None, or WeightedIndex fails.
+- Cards: storage.get_all_cards_due_in_range(today, today+99) grouped by deck-config; add_card only if interval < 99.
+  Queue / filtered / suspended / buried rules live in that SQL (not in this file) — check storage source.

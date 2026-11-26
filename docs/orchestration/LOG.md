@@ -510,3 +510,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T01:50Z | GATE      | master         | P01.11 | merge: PASS G0 G1 G3 G4 G8 · G5 PASS after CCR-5 snapshot regen (additions only)
 2026-11-27T01:50Z | REVIEW    | master         | P01.11 | APPROVE — CLI is a thin adapter; inspect_query refuses non-read-only statements via SQLite readonly check; table names allow-listed (Table::ALL)
 2026-11-27T01:50Z | MERGE     | master         | P01.11 | main@005f514
+2026-11-27T02:30Z | REPORT    | scheduler      | P04.05 | PARTIAL sha=dc83957; ported from memory; only bindings test red
+2026-11-27T02:30Z | REVIEW    | master         | P04.05 | CHANGES_REQUESTED r1 — master read Anki load_balancer.rs: weight exponents 2.15 / interval^3 (not 2 / 1), graded sibling modifier ±5 days, Easy Days Reduced→Normal/Minimum resolution differ from port. Facts in notes/anki-load-balancer-source.md. PARITY-LB fixtures dispatched to interop-parity.
+2026-11-27T02:30Z | REPORT    | interop-parity | P05.06b | done sha=3dcacc8; G2 PASS — 3 kinds replayed (45+12+20 all exact), 7 pending w/ step; gate never skips silently. lib.sh core_changed dir-match gotcha → master fix
+2026-11-27T02:30Z | DISPATCH  | interop-parity | PARITY-LB | load balancer fixtures from real anki agent_id=a441daac4b2445d7d
