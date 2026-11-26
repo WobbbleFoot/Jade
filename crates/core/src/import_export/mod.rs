@@ -13,6 +13,7 @@ use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
 mod package;
+mod text;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -206,33 +207,37 @@ impl Collection {
         crate::stub!("P08.05", out_path, include_media, legacy, job)
     }
 
-    /// Reads a CSV's header and preview and proposes a mapping.
+    /// Reads a CSV's header and preview and proposes a mapping (ANALYSIS §20.2).
+    ///
+    /// `delimiter`/`notetype_id` override the header and auto-detection. Column numbers are
+    /// 1-based. Reads only; nothing is created.
     pub fn get_csv_metadata(
         &mut self,
         path: &Path,
         delimiter: Option<CsvDelimiter>,
         notetype_id: Option<NotetypeId>,
     ) -> Result<CsvMetadata> {
-        crate::stub!("P08.06", path, delimiter, notetype_id)
+        self.csv_metadata(path, delimiter, notetype_id)
     }
 
-    /// Imports a CSV with the given mapping.
+    /// Imports a CSV with the given mapping as one undoable op. Duplicates match existing
+    /// notes by GUID (guid column) or first field within the note type.
     pub fn import_csv(
         &mut self,
         path: &Path,
         metadata: CsvMetadata,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.06", path, metadata, job)
+        self.import_csv_file(path, metadata, job)
     }
 
-    /// Exports notes as TSV.
+    /// Exports notes as TSV with Anki's header lines; returns notes written.
     pub fn export_note_csv(
         &mut self,
         out_path: &Path,
         options: ExportNoteCsvOptions,
     ) -> Result<u32> {
-        crate::stub!("P08.06", out_path, options)
+        self.export_notes_csv(out_path, &options)
     }
 }
 

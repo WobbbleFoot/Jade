@@ -1,0 +1,704 @@
+//! CSV/TSV import and export (ANALYSIS §20.2, P08.06).
+//!
+//! Ported from Anki 26.09.4's text importer; expected outputs were checked with the official
+//! `anki` Python package. Column numbers in [`CsvMetadata`] are 1-based, like Anki's header
+//! directives (`#tags column:3`).
+
+mod parse;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::{
+    CsvDelimiter, CsvDupeResolution, CsvMetadata, ExportNoteCsvOptions, ExportScope, ImportLog,
+    LogNote,
+};
+use crate::collection::Collection;
+use crate::error::{AppError, Result};
+use crate::ids::{DeckId, NoteId, NotetypeId};
+use crate::notes::{FIELD_SEPARATOR, Note};
+use crate::notetype::Notetype;
+use crate::ops::{Op, OpOutput};
+use crate::progress::JobContext;
+use parse::{Header, MatchScope};
+
+/// Rows shown in the import preview.
+const PREVIEW_ROWS: usize = 5;
+/// Characters of the first field kept in an import-log preview.
+const LOG_PREVIEW_CHARS: usize = 80;
+
+static HTML_TAG: LazyLock<Regex> =
+    LazyLock::new(|| crate::text::regex(r"(?is)<!--.*?-->|</?[a-z][^>]*>"));
+static MEDIA_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    crate::text::regex(r"(?i)<(?:img|audio|video|object)\b[^>]*>|\[sound:[^\]]*\]")
+});
+
+fn read_text(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path)?;
+    String::from_utf8(bytes).map_err(|_| {
+        AppError::import_failed("the file is not UTF-8 text")
+            .with_details(serde_json::json!({ "reason": "notUtf8" }))
+    })
+}
+
+/// Header + body records with the delimiter resolved.
+struct ParsedFile {
+    header: Header,
+    delimiter: CsvDelimiter,
+    records: Vec<Vec<String>>,
+}
+
+fn parse_file(path: &Path, delimiter: Option<CsvDelimiter>) -> Result<ParsedFile> {
+    let text = read_text(path)?;
+    let (header, body) = parse::split_header(&text);
+    let delimiter = delimiter.or(header.separator).unwrap_or_else(|| {
+        let first = body
+            .lines()
+            .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .unwrap_or("");
+        parse::detect_delimiter(first)
+    });
+    let records = parse::parse_records(body, delimiter);
+    Ok(ParsedFile {
+        header,
+        delimiter,
+        records,
+    })
+}
+
+/// Anki `htmlescape::encode_minimal` + newline → `<br>` for plain-text imports.
+fn escape_plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(c),
+        }
+    }
+    out.replace("\r\n", "<br>").replace('\n', "<br>")
+}
+
+/// Anki `html_to_text_line(html, preserve_media_filenames = false)`.
+fn html_to_plain_line(html: &str) -> String {
+    let without_media = MEDIA_TAG.replace_all(html, "");
+    crate::text::html_to_text_line(&without_media).into_owned()
+}
+
+fn preview_of(first_field: &str) -> String {
+    crate::text::html_to_text_line(first_field)
+        .chars()
+        .take(LOG_PREVIEW_CHARS)
+        .collect()
+}
+
+fn log_note(id: NoteId, fields: &[String]) -> LogNote {
+    LogNote {
+        id,
+        preview: preview_of(fields.first().map_or("", String::as_str)),
+    }
+}
+
+/// 1-based column → 0-based index.
+fn column_index(column: Option<u32>) -> Option<usize> {
+    column
+        .and_then(|c| usize::try_from(c).ok())
+        .and_then(|c| c.checked_sub(1))
+}
+
+fn cell(record: &[String], column: Option<u32>) -> Option<&str> {
+    column_index(column)
+        .and_then(|i| record.get(i))
+        .map(String::as_str)
+}
+
+/// Columns that hold note fields: everything but the notetype/deck/tags/guid columns.
+fn data_columns(meta: &CsvMetadata, column_count: usize) -> Vec<u32> {
+    let special: HashSet<u32> = [
+        meta.notetype_column,
+        meta.deck_column,
+        meta.tags_column,
+        meta.guid_column,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (1..=u32::try_from(column_count).unwrap_or(u32::MAX))
+        .filter(|c| !special.contains(c))
+        .collect()
+}
+
+/// Default field mapping: by label when any label names a field (case-insensitive), else
+/// the data columns in order.
+fn default_field_columns(
+    notetype: &Notetype,
+    meta: &CsvMetadata,
+    column_count: usize,
+) -> Vec<Option<u32>> {
+    let data = data_columns(meta, column_count);
+    let by_label = |name: &str| {
+        data.iter().copied().find(|&c| {
+            column_index(Some(c))
+                .and_then(|i| meta.column_labels.get(i))
+                .is_some_and(|label| unicase::eq(label.trim(), name))
+        })
+    };
+    if notetype.fields.iter().any(|f| by_label(&f.name).is_some()) {
+        notetype.fields.iter().map(|f| by_label(&f.name)).collect()
+    } else {
+        (0..notetype.fields.len())
+            .map(|i| data.get(i).copied())
+            .collect()
+    }
+}
+
+impl Collection {
+    fn notetype_by_name_or_id(&self, value: &str) -> Result<Option<Notetype>> {
+        if let Some(nt) = self.get_notetype_by_name(value)? {
+            return Ok(Some(nt));
+        }
+        match value.parse::<i64>() {
+            Ok(id) => self.get_notetype(NotetypeId(id)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn deck_id_by_name_or_id(&self, value: &str) -> Result<Option<DeckId>> {
+        if let Some(deck) = self.get_deck_by_name(value)? {
+            return Ok(Some(deck.id));
+        }
+        match value.parse::<i64>() {
+            Ok(id) => Ok(self.get_deck(DeckId(id))?.map(|d| d.id)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn default_notetype_id(&self) -> Result<Option<NotetypeId>> {
+        if let Some(id) = self.current_notetype_id()?
+            && self.get_notetype(id)?.is_some()
+        {
+            return Ok(Some(id));
+        }
+        Ok(self.get_notetype_names()?.first().map(|n| n.id))
+    }
+
+    pub(super) fn csv_metadata(
+        &self,
+        path: &Path,
+        delimiter: Option<CsvDelimiter>,
+        notetype_id: Option<NotetypeId>,
+    ) -> Result<CsvMetadata> {
+        let ParsedFile {
+            header,
+            delimiter,
+            records,
+        } = parse_file(path, delimiter)?;
+        let mut column_labels = header.column_labels(delimiter);
+        let column_count = records
+            .iter()
+            .map(Vec::len)
+            .max()
+            .unwrap_or(0)
+            .max(column_labels.len());
+        column_labels.resize(column_count, String::new());
+        // Rows padded to the column count, like Anki's preview.
+        let preview: Vec<Vec<String>> = records
+            .iter()
+            .take(PREVIEW_ROWS)
+            .map(|row| {
+                let mut row = row.clone();
+                row.resize(column_count.max(row.len()), String::new());
+                row
+            })
+            .collect();
+        let is_html = header.html.unwrap_or_else(|| {
+            records
+                .iter()
+                .flatten()
+                .any(|field| HTML_TAG.is_match(field))
+        });
+        let notetype_id = match notetype_id {
+            Some(id) => Some(id),
+            None if header.notetype_column.is_some() => None,
+            None => match header.notetype.as_deref() {
+                Some(value) => match self.notetype_by_name_or_id(value)? {
+                    Some(nt) => Some(nt.id),
+                    None => self.default_notetype_id()?,
+                },
+                None => self.default_notetype_id()?,
+            },
+        };
+        let deck_id = match (&header.deck, header.deck_column) {
+            (Some(value), _) => self.deck_id_by_name_or_id(value)?,
+            (None, Some(_)) => None,
+            (None, None) => Some(self.current_deck_id()?),
+        };
+        let mut meta = CsvMetadata {
+            delimiter,
+            is_html,
+            column_labels,
+            preview,
+            notetype_id,
+            notetype_column: header.notetype_column,
+            deck_id,
+            deck_column: header.deck_column,
+            tags_column: header.tags_column,
+            guid_column: header.guid_column,
+            field_columns: Vec::new(),
+            global_tags: header.tags.clone(),
+            dupe_resolution: header.dupe_resolution.unwrap_or(CsvDupeResolution::Update),
+        };
+        if let Some(id) = notetype_id {
+            let notetype = self.require_csv_notetype(id)?;
+            meta.field_columns = default_field_columns(&notetype, &meta, column_count);
+        }
+        Ok(meta)
+    }
+
+    fn require_csv_notetype(&self, id: NotetypeId) -> Result<Notetype> {
+        self.get_notetype(id)?
+            .ok_or_else(|| AppError::not_found(format!("note type {id} not found")))
+    }
+
+    pub(super) fn import_csv_file(
+        &mut self,
+        path: &Path,
+        meta: CsvMetadata,
+        job: &JobContext,
+    ) -> Result<OpOutput<ImportLog>> {
+        let ParsedFile {
+            header, records, ..
+        } = parse_file(path, Some(meta.delimiter))?;
+        if let Some(id) = meta.notetype_id {
+            self.require_csv_notetype(id)?;
+        } else if meta.notetype_column.is_none() {
+            return Err(AppError::invalid_input("choose a note type for the import"));
+        }
+        self.transact(Op::Import, |col| {
+            let mut importer = CsvImporter {
+                meta: &meta,
+                header: &header,
+                added: HashSet::new(),
+                notetypes: HashMap::new(),
+                decks: HashMap::new(),
+                log: ImportLog::default(),
+            };
+            let total = u32::try_from(records.len()).unwrap_or(u32::MAX);
+            for (i, record) in records.iter().enumerate() {
+                job.check_cancelled()?;
+                job.report(
+                    "importing.notes",
+                    u32::try_from(i).unwrap_or(u32::MAX),
+                    Some(total),
+                );
+                importer.import_record(col, record)?;
+            }
+            importer.log.found_notes = total;
+            Ok(importer.log)
+        })
+    }
+
+    pub(super) fn export_notes_csv(
+        &mut self,
+        out_path: &Path,
+        options: &ExportNoteCsvOptions,
+    ) -> Result<u32> {
+        let note_ids = self.note_ids_in_scope(&options.scope)?;
+        let mut notes = Vec::with_capacity(note_ids.len());
+        let mut notetypes: HashMap<NotetypeId, Notetype> = HashMap::new();
+        for id in note_ids {
+            let Some(note) = self.get_note(id)? else {
+                continue;
+            };
+            if !notetypes.contains_key(&note.notetype_id) {
+                let nt = self.require_csv_notetype(note.notetype_id)?;
+                notetypes.insert(nt.id, nt);
+            }
+            notes.push(note);
+        }
+        let max_fields = notes.iter().map(|n| n.fields.len()).max().unwrap_or(0);
+
+        let mut out = String::new();
+        out.push_str("#separator:tab\n");
+        out.push_str(&format!("#html:{}\n", options.with_html));
+        let mut column = 0usize;
+        for (enabled, name) in [
+            (options.with_guid, "guid"),
+            (options.with_notetype, "notetype"),
+            (options.with_deck, "deck"),
+        ] {
+            if enabled {
+                column += 1;
+                out.push_str(&format!("#{name} column:{column}\n"));
+            }
+        }
+        if options.with_tags {
+            out.push_str(&format!("#tags column:{}\n", column + max_fields + 1));
+        }
+        for note in &notes {
+            let mut row = Vec::new();
+            if options.with_guid {
+                row.push(note.guid.clone());
+            }
+            if options.with_notetype {
+                row.push(
+                    notetypes
+                        .get(&note.notetype_id)
+                        .map(|nt| nt.name.clone())
+                        .unwrap_or_default(),
+                );
+            }
+            if options.with_deck {
+                row.push(self.deck_name_of_note(note.id)?);
+            }
+            for i in 0..max_fields {
+                let field = note.fields.get(i).map_or("", String::as_str);
+                row.push(if options.with_html {
+                    field.to_owned()
+                } else {
+                    html_to_plain_line(field)
+                });
+            }
+            if options.with_tags {
+                row.push(note.tags.join(" "));
+            }
+            parse::write_record(&mut out, &row, CsvDelimiter::Tab);
+        }
+        std::fs::write(out_path, out)?;
+        Ok(u32::try_from(notes.len()).unwrap_or(u32::MAX))
+    }
+
+    fn note_ids_in_scope(&self, scope: &ExportScope) -> Result<Vec<NoteId>> {
+        let db = self.storage.db();
+        let ids: Vec<i64> = match scope {
+            ExportScope::WholeCollection => {
+                let mut stmt = db.prepare("SELECT id FROM notes ORDER BY id")?;
+                stmt.query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            }
+            ExportScope::Deck(deck_id) => {
+                let deck = self
+                    .get_deck(*deck_id)?
+                    .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?;
+                let prefix = format!("{}::", deck.name);
+                let deck_ids: HashSet<i64> = self
+                    .get_all_decks()?
+                    .into_iter()
+                    .filter(|d| d.id == deck.id || d.name.starts_with(&prefix))
+                    .map(|d| d.id.0)
+                    .collect();
+                let mut stmt = db.prepare("SELECT DISTINCT nid, did, odid FROM cards")?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })?;
+                let mut nids = Vec::new();
+                for row in rows {
+                    let (nid, did, odid) = row?;
+                    let home = if odid != 0 { odid } else { did };
+                    if deck_ids.contains(&home) {
+                        nids.push(nid);
+                    }
+                }
+                nids.sort_unstable();
+                nids.dedup();
+                nids
+            }
+            ExportScope::Notes(ids) => ids.iter().map(|id| id.0).collect(),
+        };
+        Ok(ids.into_iter().map(NoteId).collect())
+    }
+
+    /// Home deck of the note's first card (lowest ordinal).
+    fn deck_name_of_note(&self, id: NoteId) -> Result<String> {
+        let did: Option<i64> = rusqlite::OptionalExtension::optional(self.storage.db().query_row(
+            "SELECT CASE WHEN odid != 0 THEN odid ELSE did END FROM cards WHERE nid = ?1 \
+             ORDER BY ord LIMIT 1",
+            [id.0],
+            |row| row.get(0),
+        ))?;
+        Ok(match did {
+            Some(did) => self
+                .get_deck(DeckId(did))?
+                .map(|d| d.name)
+                .unwrap_or_default(),
+            None => String::new(),
+        })
+    }
+
+    /// Existing notes of `notetype_id` whose stripped first field equals `stripped`.
+    fn first_field_matches(
+        &self,
+        notetype_id: NotetypeId,
+        stripped: &str,
+        deck: Option<DeckId>,
+    ) -> Result<Vec<NoteId>> {
+        let csum = crate::text::checksum_of_stripped(stripped);
+        let db = self.storage.db();
+        let mut stmt =
+            db.prepare("SELECT id, flds FROM notes WHERE csum = ?1 AND mid = ?2 ORDER BY id")?;
+        let rows = stmt.query_map(rusqlite::params![i64::from(csum), notetype_id.0], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, flds) = row?;
+            let first = flds.split(FIELD_SEPARATOR).next().unwrap_or("");
+            if crate::text::strip_html_preserving_media_filenames(first) != stripped {
+                continue;
+            }
+            if let Some(did) = deck {
+                let in_deck: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM cards WHERE nid = ?1 AND (did = ?2 OR odid = ?2))",
+                    rusqlite::params![id, did.0],
+                    |row| row.get(0),
+                )?;
+                if !in_deck {
+                    continue;
+                }
+            }
+            out.push(NoteId(id));
+        }
+        Ok(out)
+    }
+
+    fn note_id_by_guid(&self, guid: &str) -> Result<Option<NoteId>> {
+        Ok(
+            rusqlite::OptionalExtension::optional(self.storage.db().query_row(
+                "SELECT id FROM notes WHERE guid = ?1",
+                [guid],
+                |row| row.get::<_, i64>(0),
+            ))?
+            .map(NoteId),
+        )
+    }
+}
+
+struct CsvImporter<'a> {
+    meta: &'a CsvMetadata,
+    header: &'a Header,
+    /// Notes added by this import; duplicates only match notes that existed before.
+    added: HashSet<NoteId>,
+    notetypes: HashMap<String, Option<Notetype>>,
+    decks: HashMap<String, DeckId>,
+    log: ImportLog,
+}
+
+impl CsvImporter<'_> {
+    fn notetype_for(&mut self, col: &Collection, record: &[String]) -> Result<Option<Notetype>> {
+        if let Some(value) = cell(record, self.meta.notetype_column) {
+            let value = value.trim().to_owned();
+            if let Some(cached) = self.notetypes.get(&value) {
+                return Ok(cached.clone());
+            }
+            let found = col.notetype_by_name_or_id(&value)?;
+            self.notetypes.insert(value, found.clone());
+            return Ok(found);
+        }
+        match self.meta.notetype_id {
+            Some(id) => col.get_notetype(id),
+            None => Ok(None),
+        }
+    }
+
+    fn deck_for(&mut self, col: &mut Collection, record: &[String]) -> Result<DeckId> {
+        let name = match cell(record, self.meta.deck_column).map(str::trim) {
+            Some(value) if !value.is_empty() => value.to_owned(),
+            _ => match (self.meta.deck_id, &self.header.deck) {
+                (Some(id), _) => return Ok(id),
+                (None, Some(name)) if !name.is_empty() => name.clone(),
+                _ => return col.current_deck_id(),
+            },
+        };
+        if let Some(&id) = self.decks.get(&name) {
+            return Ok(id);
+        }
+        let id = match col.deck_id_by_name_or_id(&name)? {
+            Some(id) => id,
+            None => col.get_or_create_normal_deck(&name)?,
+        };
+        self.decks.insert(name, id);
+        Ok(id)
+    }
+
+    fn fields_for(&self, notetype: &Notetype, record: &[String]) -> Vec<String> {
+        let mapping: Vec<Option<u32>> = if self.meta.notetype_column.is_some()
+            || self.meta.field_columns.is_empty()
+            || Some(notetype.id) != self.meta.notetype_id
+        {
+            let data = data_columns(self.meta, record.len());
+            (0..notetype.fields.len())
+                .map(|i| data.get(i).copied())
+                .collect()
+        } else {
+            self.meta.field_columns.clone()
+        };
+        let mut fields: Vec<String> = mapping
+            .iter()
+            .map(|&column| {
+                let raw = cell(record, column).unwrap_or("");
+                if self.meta.is_html {
+                    raw.to_owned()
+                } else {
+                    escape_plain(raw)
+                }
+            })
+            .collect();
+        fields.resize(notetype.fields.len(), String::new());
+        fields
+    }
+
+    fn tags_for(&self, record: &[String]) -> Vec<String> {
+        let mut tags = self.meta.global_tags.clone();
+        if let Some(value) = cell(record, self.meta.tags_column) {
+            tags.extend(value.split_whitespace().map(str::to_owned));
+        }
+        tags
+    }
+
+    fn import_record(&mut self, col: &mut Collection, record: &[String]) -> Result<()> {
+        let Some(notetype) = self.notetype_for(col, record)? else {
+            let fields: Vec<String> = data_columns(self.meta, record.len())
+                .into_iter()
+                .filter_map(|c| cell(record, Some(c)).map(str::to_owned))
+                .collect();
+            self.log.missing_notetype.push(log_note(NoteId(0), &fields));
+            return Ok(());
+        };
+        let fields = self.fields_for(&notetype, record);
+        let first =
+            crate::text::normalize_field(fields.first().map_or("", String::as_str)).into_owned();
+        let stripped = crate::text::strip_html_preserving_media_filenames(&first).into_owned();
+        if stripped.trim().is_empty() {
+            self.log
+                .empty_first_field
+                .push(log_note(NoteId(0), &fields));
+            return Ok(());
+        }
+        let deck_id = self.deck_for(col, record)?;
+        let tags = self.tags_for(record);
+        let guid = cell(record, self.meta.guid_column)
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .map(str::to_owned);
+
+        if let Some(guid) = &guid
+            && let Some(existing_id) = col.note_id_by_guid(guid)?
+        {
+            let existing = col
+                .get_note(existing_id)?
+                .ok_or_else(|| AppError::not_found(format!("note {existing_id} not found")))?;
+            if existing.notetype_id != notetype.id {
+                self.log.conflicting.push(log_note(existing.id, &fields));
+            } else if self.meta.dupe_resolution == CsvDupeResolution::Update {
+                let changed = self.update(col, existing.clone(), fields.clone(), tags)?;
+                let target = if changed {
+                    &mut self.log.updated
+                } else {
+                    &mut self.log.duplicate
+                };
+                target.push(log_note(existing.id, &fields));
+            } else {
+                self.log
+                    .duplicate
+                    .push(log_note(existing.id, &existing.fields));
+            }
+            return Ok(());
+        }
+
+        let scope_deck =
+            (self.header.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
+        let matched = col
+            .first_field_matches(notetype.id, &stripped, scope_deck)?
+            .into_iter()
+            .find(|id| !self.added.contains(id));
+        if let Some(existing_id) = matched {
+            let existing = col
+                .get_note(existing_id)?
+                .ok_or_else(|| AppError::not_found(format!("note {existing_id} not found")))?;
+            match self.meta.dupe_resolution {
+                CsvDupeResolution::Update => {
+                    let logged = log_note(existing.id, &existing.fields);
+                    if self.update(col, existing, fields, tags)? {
+                        self.log.first_field_match.push(logged);
+                    } else {
+                        self.log.duplicate.push(logged);
+                    }
+                }
+                CsvDupeResolution::Preserve => {
+                    self.log
+                        .first_field_match
+                        .push(log_note(existing.id, &existing.fields));
+                }
+                CsvDupeResolution::Duplicate => {
+                    let id = self.add(col, &notetype, fields.clone(), tags, guid, deck_id)?;
+                    self.log.first_field_match.push(log_note(id, &fields));
+                }
+            }
+            return Ok(());
+        }
+        let id = self.add(col, &notetype, fields.clone(), tags, guid, deck_id)?;
+        self.log.new.push(log_note(id, &fields));
+        Ok(())
+    }
+
+    fn add(
+        &mut self,
+        col: &mut Collection,
+        notetype: &Notetype,
+        fields: Vec<String>,
+        tags: Vec<String>,
+        guid: Option<String>,
+        deck_id: DeckId,
+    ) -> Result<NoteId> {
+        let mut note = Note {
+            guid: guid.unwrap_or_else(crate::notes::new_guid),
+            notetype_id: notetype.id,
+            fields,
+            tags,
+            ..Note::default()
+        };
+        // Nested op: joins the import's transaction and undo entry.
+        let id = col.add_note(&mut note, deck_id)?.output;
+        self.added.insert(id);
+        Ok(id)
+    }
+
+    /// Replaces the fields; tags become the row's tags when the file has a tags column, else
+    /// the existing tags plus the global ones. Returns whether anything changed.
+    fn update(
+        &mut self,
+        col: &mut Collection,
+        mut note: Note,
+        fields: Vec<String>,
+        tags: Vec<String>,
+    ) -> Result<bool> {
+        note.fields = fields;
+        if self.meta.tags_column.is_some() {
+            note.tags = tags;
+        } else {
+            for tag in tags {
+                if !note
+                    .tags
+                    .iter()
+                    .any(|t| unicase::eq(t.as_str(), tag.as_str()))
+                {
+                    note.tags.push(tag);
+                }
+            }
+        }
+        Ok(!col.update_note(&mut note)?.changes.is_empty())
+    }
+}
