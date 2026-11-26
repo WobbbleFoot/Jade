@@ -164,7 +164,9 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
     newCount: sum("newCount"),
     learnCount: sum("learnCount"),
     reviewCount: sum("reviewCount"),
-    estimatedSecs: children.some((c) => c.estimatedSecs !== null) ? children.reduce((n, c) => n + (c.estimatedSecs ?? 0), 0) : null,
+    estimatedSecs: children.some((c) => c.estimatedSecs !== null)
+      ? children.reduce((n, c) => n + (c.estimatedSecs ?? 0), 0)
+      : null,
     children,
   };
 }
