@@ -202,3 +202,49 @@ describe("CardTimer", () => {
     expect(screen.getByRole("timer")).toHaveTextContent("0:00");
   });
 });
+
+describe("Record own voice (WIRE-VOICE)", () => {
+  it("recordVoice opens the compare dialog; Play Card Audio replays; nothing stored", async () => {
+    class FakeRecorder {
+      static isTypeSupported = () => true;
+      state = "inactive";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([new Uint8Array([1])]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FakeRecorder);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: () =>
+          Promise.resolve({ getTracks: () => [{ stop: vi.fn() }] } as unknown as MediaStream),
+      },
+    });
+    URL.createObjectURL = vi.fn(() => "blob:rec");
+    URL.revokeObjectURL = vi.fn();
+    const t = await mount();
+    // Prefetched cards mount extra frames; spy on all, the active one is the one that replays.
+    const post = vi.fn();
+    for (const f of document.querySelectorAll("iframe")) {
+      if (f.contentWindow) f.contentWindow.postMessage = post;
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => {
+      t.bus.dispatch("recordVoice", "keyboard");
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.queryByText(/not yet/i)).toBeNull();
+    await t.user.click(await within(dialog).findByRole("button", { name: "Stop" }));
+    await t.user.click(await within(dialog).findByRole("button", { name: "Play Card Audio" }));
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "audio:replay" }), "*");
+    expect(t.calls).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+});

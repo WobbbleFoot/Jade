@@ -454,6 +454,7 @@ export function Reviewer({
       onPointerMove={fullScreen.onPointerMove}
       className="flex h-full min-h-0 w-full flex-col bg-window"
     >
+      {runActionKey.voiceDialog}
       <header
         className={cx(
           "flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5",

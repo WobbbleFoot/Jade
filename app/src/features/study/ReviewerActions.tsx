@@ -23,6 +23,7 @@ import {
   runCardAction,
   runUndo,
 } from "./actions";
+import { useRecordOwnVoice } from "../editor/recording/useRecordOwnVoice";
 import type { StudySession } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -49,6 +50,7 @@ const CARD_ACTIONS: readonly MenuAction[] = [
 export function useReviewerActions(o: ReviewerActionOptions) {
   const bus = useCommandBus();
   const busy = useRef(false);
+  const voice = useRecordOwnVoice({ onPlayCard: () => o.frame.current?.replayAudio() });
 
   const current = () => {
     const { phase, current: c } = o.session.getSnapshot();
@@ -116,7 +118,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       o.frame.current?.replayAudio();
     },
     recordVoice: () => {
-      toast.show({ title: STUDY_STRINGS.actions.notYet(STUDY_STRINGS.menu.record) });
+      voice.start();
     },
     editNote: () => {
       const card = current();
@@ -138,10 +140,11 @@ export function useReviewerActions(o: ReviewerActionOptions) {
   useActionHandlers(handlers);
 
   /** Keys from the card frame (or window aliases): true when one ran an action. */
-  return (key: ActionKey, platform: Platform, aliasesOnly = false): boolean => {
+  const run = (key: ActionKey, platform: Platform, aliasesOnly = false): boolean => {
     const action = reviewerActionForKey(key, platform, aliasesOnly);
     return action ? bus.dispatch(action, "keyboard") : false;
   };
+  return Object.assign(run, { voiceDialog: voice.dialog });
 }
 
 // ───────────────────────────────── ••• menu ─────────────────────────────────
