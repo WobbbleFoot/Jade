@@ -19,8 +19,18 @@ export default defineConfig({
   },
   // P10.07 visual tests: one Linux baseline per image (no platform suffix), stable rendering.
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}{ext}",
+  // DS-2: `threshold` is the per-pixel colour distance (YIQ, 0–1) under which two pixels count as
+  // equal. Playwright's default of 0.2 hid low-contrast light-theme UI: removing a whole row of
+  // segmented controls counted 358 px, under the 2048 px budget. At 0.02, every non-overlay
+  // baseline still matched with 0 px, open overlays (backdrop blur) differed by up to 1455 px,
+  // and the same removal counted 82960 px.
   expect: {
-    toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.002 },
+    toHaveScreenshot: {
+      animations: "disabled",
+      caret: "hide",
+      threshold: 0.02,
+      maxDiffPixelRatio: 0.002,
+    },
   },
   projects: [
     {

@@ -34,6 +34,8 @@ import {
 
 /** Minimum CSS px between x labels before some are skipped. */
 const X_LABEL_GAP = 48;
+/** Gap between the baseline and the top of the x labels (clears the y axis "0", P11.14). */
+const X_LABEL_PAD = 10;
 /** Gap between a y tick label and the plot. */
 const TICK_PAD = 6;
 /** Padding between bars (fraction of the step). */
@@ -62,6 +64,8 @@ export interface CartesianChartProps {
   showLegend?: boolean | undefined;
   showTable?: boolean | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
+  /** Bar or point click, or Enter/Space at the keyboard cursor, with the datum index (CCR-10). */
+  onActivate?: ((index: number) => void) | undefined;
   className?: string | undefined;
 }
 
@@ -106,6 +110,7 @@ function CartesianChart({
   showLegend,
   showTable,
   headingLevel,
+  onActivate,
   className,
 }: CartesianChartProps & { kind: Kind }) {
   const messages = chartMessages(messagesProp);
@@ -146,6 +151,7 @@ function CartesianChart({
       showTable={showTable}
       className={className}
       legend={(showLegend ?? multi) ? series : undefined}
+      onActivate={onActivate}
       indexAt={(px, _py, width) => indexAtX(xBand(data, width, padding), px)}
       tooltipFor={(i, width) => {
         const d = data[i];
@@ -233,7 +239,7 @@ function CartesianChart({
                   <text
                     key={d.key}
                     x={bandCentre(x, d.key)}
-                    y={height - MARGINS.bottom + TICK_PAD}
+                    y={height - MARGINS.bottom + X_LABEL_PAD}
                     dy="0.71em"
                     textAnchor="middle"
                     className="fill-chart-label"

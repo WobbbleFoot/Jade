@@ -11,6 +11,7 @@ import {
   RetentionTable,
   type SeriesDef,
 } from "../../design/charts";
+import { useState } from "react";
 import { Column, type GallerySection, Variant } from "./layout";
 
 /** Deterministic pseudo-random values (screenshots must be stable). */
@@ -55,6 +56,28 @@ const HEAT_DAYS = Array.from({ length: 365 }, (_, i) => ({
   count: i % 11 === 0 ? 0 : Math.round(noise(i, 3) * 120),
 }));
 
+/** onActivate (CCR-10): click a bar, or Enter/Space at the keyboard cursor. */
+function ActivatableBars() {
+  const [picked, setPicked] = useState<string | null>(null);
+  const data = REVIEWS.slice(0, 7);
+  return (
+    <Column wide>
+      <BarChart
+        title="Click a day"
+        data={data}
+        series={REVIEW_SERIES}
+        xLabel="Day"
+        onActivate={(i) => {
+          setPicked(data[i]?.label ?? null);
+        }}
+      />
+      <p className="text-footnote text-label-2" aria-live="polite">
+        {picked === null ? "Nothing activated yet." : `Activated: ${picked}`}
+      </p>
+    </Column>
+  );
+}
+
 const cell = (passed: number, failed: number) => ({ passed, failed });
 
 export const CHART_SECTIONS: GallerySection[] = [
@@ -77,6 +100,9 @@ export const CHART_SECTIONS: GallerySection[] = [
           <Column wide>
             <BarChart title="Added cards" data={[]} />
           </Column>
+        </Variant>
+        <Variant label="onActivate: click or Enter/Space">
+          <ActivatableBars />
         </Variant>
         <Variant label="legend alone">
           <Legend

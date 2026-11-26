@@ -37,3 +37,18 @@ test.describe("reduced motion", { tag: "@visual" }, () => {
     expect(await ball.boundingBox()).toEqual(before);
   });
 });
+
+test.describe("the screenshot gate itself", { tag: "@visual" }, () => {
+  // DS-2: a stale light baseline once passed although a whole block was missing. Low-contrast
+  // light UI fell under Playwright's default per-pixel threshold (0.2): removing the row below
+  // counted only 358 px against a 2048 px budget. Removing it must fail the comparison. If this
+  // test "unexpectedly passes", the gate is blind again.
+  test("fails when a light-theme row disappears", async ({ page }) => {
+    test.fail();
+    await openSection(page, "segmented", { theme: "light" });
+    await page.evaluate(
+      "[...document.querySelectorAll('[role=group]')].filter((g) => g.textContent.includes('disabled, full width') && !g.textContent.includes('md, sm')).forEach((g) => g.remove())",
+    );
+    await expect(page).toHaveScreenshot("segmented-light.png", { fullPage: true, timeout: 3000 });
+  });
+});
