@@ -515,3 +515,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T02:30Z | REPORT    | interop-parity | P05.06b | done sha=3dcacc8; G2 PASS — 3 kinds replayed (45+12+20 all exact), 7 pending w/ step; gate never skips silently. lib.sh core_changed dir-match gotcha → master fix
 2026-11-27T02:30Z | DISPATCH  | interop-parity | PARITY-LB | load balancer fixtures from real anki agent_id=a441daac4b2445d7d
 2026-11-27T02:40Z | NOTE      | master         | gates  | lib.sh paths_match: bare directories (crates/testkit) now match dir patterns (was: G2 skipped as 'no core paths changed'); tested dir/file/negative.
+2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.10 | r1 21d20e2: inspector fills when cells arrive (red→green test); quick PASS
+2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.06b | done sha=3e885b7 quick PASS (vitest 502); field editor UI, axe 9/9; requests CodeMirror deps
+2026-11-27T03:00Z | DECISION  | master         | P11.06b | deps @codemirror/view, /state, /lang-html (MIT) approved, lazy-loaded; then P11.07 from P11.06b head agent_id=af56b3cd9bec5b57b
