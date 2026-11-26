@@ -501,3 +501,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T23:40Z | REPORT    | core-storage   | WIRE-R-CS | done sha=09414b6; register_sql_functions on every connection open; 665/665
 2026-11-27T00:00Z | REPORT    | scheduler      | CCR-12 | done sha=3211760; answer_card → OpOutput<AnswerResult{leeched}>; only bindings test red (master regen at merge); mock answerCard should return {leeched:false} → ui-study P11.05b
 2026-11-27T00:02Z | DISPATCH  | scheduler      | P04.05 | from CCR-12 head agent_id=a2b2285d2b918ce18
+2026-11-27T00:20Z | REPORT    | queues-search  | WIRE-R-QS | done sha=7a517b3 quick PASS (722); 3 curve copies → shared fn, prop:r implemented w/ bound+CAST params; filtered FSRS orders still SM-2 fallback
+2026-11-27T00:20Z | DISPATCH  | queues-search  | WIRE-R-QS+P05.03 | filtered FSRS orders, then P05.03 from WIRE-R-QS head agent_id=a44cbbcf55705ab86
+2026-11-27T00:40Z | REPORT    | ui-study       | FIX-CARDFRAME-PROTO | done sha=3919b16 (read from branch; agent's second hand-back undelivered) quick PASS; protocol URLs + encoded media names; merge after P09.04. P11.05b at be83cc3 (report pending)
