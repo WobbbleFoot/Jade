@@ -7,7 +7,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Three CardFrame slots rotate (active/next/outgoing); iframes stay mounted (BLANK_CARD when empty) so prefetch never reboots a frame.
 - Card frame protocol v1 now has frame→host `key` (forwarded keys outside text fields) → `CardFrame onKey`.
 - Perf measure name: `athena:study:answer-to-next` (markAnswer in session default onAnswer, markNextShown in Reviewer layout effect).
-- P11.05a: actions are bus `MenuAction`s in reviewer scope (`ReviewerActions.tsx` useReviewerActions); frame keys map via `reviewerActionForKey` (catalogue + Z/F5). After an action: `session.idle()` → command → `session.start()` + toast with Undo. P11.05b (modes, leech CCR) pending.
+- P11.05a: actions are bus `MenuAction`s in reviewer scope (`ReviewerActions.tsx` useReviewerActions); frame keys map via `reviewerActionForKey` (catalogue + Z/F5). After an action: `session.idle()` → command → `session.start()` + toast with Undo. P11.05b done: `modes.ts` + `ReviewerModes.tsx` (auto-advance, two-button, time limit sheet, full screen edge reveal, leech via `StudyApi.answer` → `{ leeched }`).
 - React Compiler memoises components: tests that rely on re-render with the same props need state changes (fake timers).
 - Handoff rule (§2a): `docs/orchestration/handoffs/<STEP>.md` every ~40 calls; delete in final commit.
 
