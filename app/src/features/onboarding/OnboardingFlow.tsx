@@ -5,7 +5,7 @@
  * entry point uses. The sample decks are created by core through `notes_add`.
  */
 import { BookOpen, FileUp, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button, Dialog, Spinner, toast } from "../../design/primitives";
 import { defaultApi, ONBOARDING_DONE_KEY, type OnboardingApi } from "./api";
@@ -108,6 +108,22 @@ export function OnboardingFlow({
     </>
   );
 
+  const choices = useRef<(HTMLButtonElement | null)[]>([]);
+  const [active, setActive] = useState(0);
+  /** Roving focus over the three choices: Up/Down/Home/End move, Tab leaves the group. */
+  const onChoiceKey = (e: React.KeyboardEvent) => {
+    const count = 3;
+    let next: number | null = null;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (active + 1) % count;
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = (active + count - 1) % count;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = count - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setActive(next);
+    choices.current[next]?.focus();
+  };
+
   return (
     <Dialog
       open={open}
@@ -122,13 +138,28 @@ export function OnboardingFlow({
     >
       <p className="text-footnote text-label-2">{STRINGS.progress(step + 1, LAST + 1)}</p>
       {onChoose && (
-        <div className="flex flex-col gap-2" aria-busy={busy}>
+        <div
+          role="group"
+          aria-label={STRINGS.choose.title}
+          className="flex flex-col gap-2"
+          aria-busy={busy}
+        >
           <span role="status" className="sr-only">
             {busy ? STRINGS.creating : ""}
           </span>
           <button
             type="button"
             className={CHOICE}
+            ref={(el) => {
+              choices.current[0] = el;
+            }}
+            onKeyDown={onChoiceKey}
+            tabIndex={active === 0 ? 0 : -1}
+            onFocus={() => {
+              setActive(0);
+            }}
+            aria-label={STRINGS.choose.import}
+            aria-describedby="onboarding-choice-import-hint"
             disabled={busy}
             onClick={() => {
               void finish("import").then(() => {
@@ -139,12 +170,24 @@ export function OnboardingFlow({
             <FileUp aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             <span className="flex flex-col">
               <span className="text-headline text-label">{STRINGS.choose.import}</span>
-              <span className="text-subheadline text-label-2">{STRINGS.choose.importHint}</span>
+              <span id="onboarding-choice-import-hint" className="text-subheadline text-label-2">
+                {STRINGS.choose.importHint}
+              </span>
             </span>
           </button>
           <button
             type="button"
             className={CHOICE}
+            ref={(el) => {
+              choices.current[1] = el;
+            }}
+            onKeyDown={onChoiceKey}
+            tabIndex={active === 1 ? 0 : -1}
+            onFocus={() => {
+              setActive(1);
+            }}
+            aria-label={STRINGS.choose.sample}
+            aria-describedby="onboarding-choice-sample-hint"
             disabled={busy}
             onClick={() => {
               void trySample();
@@ -157,12 +200,24 @@ export function OnboardingFlow({
             )}
             <span className="flex flex-col">
               <span className="text-headline text-label">{STRINGS.choose.sample}</span>
-              <span className="text-subheadline text-label-2">{STRINGS.choose.sampleHint}</span>
+              <span id="onboarding-choice-sample-hint" className="text-subheadline text-label-2">
+                {STRINGS.choose.sampleHint}
+              </span>
             </span>
           </button>
           <button
             type="button"
             className={CHOICE}
+            ref={(el) => {
+              choices.current[2] = el;
+            }}
+            onKeyDown={onChoiceKey}
+            tabIndex={active === 2 ? 0 : -1}
+            onFocus={() => {
+              setActive(2);
+            }}
+            aria-label={STRINGS.choose.empty}
+            aria-describedby="onboarding-choice-empty-hint"
             disabled={busy}
             onClick={() => {
               void finish("empty");
@@ -171,7 +226,9 @@ export function OnboardingFlow({
             <BookOpen aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             <span className="flex flex-col">
               <span className="text-headline text-label">{STRINGS.choose.empty}</span>
-              <span className="text-subheadline text-label-2">{STRINGS.choose.emptyHint}</span>
+              <span id="onboarding-choice-empty-hint" className="text-subheadline text-label-2">
+                {STRINGS.choose.emptyHint}
+              </span>
             </span>
           </button>
           {failed && (

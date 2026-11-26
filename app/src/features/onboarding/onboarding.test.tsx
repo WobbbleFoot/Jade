@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
@@ -77,9 +77,41 @@ describe("Onboarding", () => {
 
   it("stays hidden when already completed", async () => {
     store.config.set("onboardingDone", true);
-    setup();
-    await new Promise((r) => setTimeout(r, 50));
+    let read: Promise<unknown> | undefined;
+    setup({
+      ...commands,
+      configGetJson: (key, options) => {
+        read = commands.configGetJson(key, options);
+        return read as ReturnType<typeof commands.configGetJson>;
+      },
+    });
+    await waitFor(() => {
+      expect(read).toBeDefined();
+    });
+    await act(async () => {
+      await read;
+    });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("the three choices are a named group with roving focus", async () => {
+    const { user } = setup();
+    await toChoice(user);
+    const group = screen.getByRole("group", { name: "How would you like to start?" });
+    const buttons = ["Import a deck", "Try the sample deck", "Start empty"].map((name) =>
+      screen.getByRole("button", { name }),
+    );
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+    expect(buttons[0]).toHaveAccessibleDescription(/\.apkg/);
+    buttons[0]?.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(buttons[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(buttons[2]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(buttons[0]).toHaveFocus();
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
   });
 
   it("Import opens the import sheet through the bus", async () => {
