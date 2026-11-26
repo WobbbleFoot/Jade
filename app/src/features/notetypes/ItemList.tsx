@@ -38,9 +38,10 @@ export function ItemList(props: ItemListProps) {
       className="flex min-h-0 flex-col divide-y divide-separator overflow-y-auto rounded-md border border-separator bg-content"
     >
       {names.map((name, idx) => (
+        // Drag-and-drop is a pointer shortcut; the move buttons are the keyboard/AT path.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <li
           // Index keys: names are being edited, ordinals are null for new items.
-          // eslint-disable-next-line react/no-array-index-key
           key={idx}
           draggable={props.canReorder}
           onDragStart={(e) => {

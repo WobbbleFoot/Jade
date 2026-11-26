@@ -120,7 +120,7 @@ export function reorderFields(nt: Notetype, from: number, to: number): Notetype 
   );
   return {
     ...nt,
-    fields: order.map((i) => nt.fields[i] as NoteField),
+    fields: order.flatMap((i) => nt.fields[i] ?? []),
     config: { ...nt.config, sortFieldIdx: Math.max(0, order.indexOf(nt.config.sortFieldIdx)) },
   };
 }
@@ -139,7 +139,7 @@ export function fieldCompletions(
   names: readonly string[],
 ): { from: number; prefix: string; options: string[] } | null {
   const open = textBeforeCursor.lastIndexOf("{{");
-  if (open < 0 || textBeforeCursor.indexOf("}}", open) >= 0) return null;
+  if (open < 0 || textBeforeCursor.includes("}}", open)) return null;
   const inner = textBeforeCursor.slice(open + 2);
   const lead = /^[#^/]?(?:[\w-]+:)*/.exec(inner)?.[0] ?? "";
   const prefix = inner.slice(lead.length);

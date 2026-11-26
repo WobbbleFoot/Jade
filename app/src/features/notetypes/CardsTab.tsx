@@ -259,15 +259,15 @@ function Preview({
   const [card, setCard] = useState<RenderedCard | null | "error">(null);
 
   useEffect(() => {
-    let live = true;
+    const run = { live: true };
     void (async () => {
       const real = source === "real" ? await findRealNote(api, notetype) : null;
       const note = real ?? sampleNote(notetype);
       const r = await api.renderNotePreview(note, templateIdx, { browser: false, partial: false });
-      if (live) setCard(r.status === "ok" ? r.data : "error");
+      if (run.live) setCard(r.status === "ok" ? r.data : "error");
     })();
     return () => {
-      live = false;
+      run.live = false;
     };
   }, [api, notetype, templateIdx, source]);
 

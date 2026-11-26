@@ -25,7 +25,7 @@ import {
 } from "../../design/primitives";
 import type { Notetype, NotetypeId, NotetypeNameIdUse, StockNotetypeKind } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
-import { ErrorView, Loading } from "../maintenance/shared";
+import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
 import { CardsTab } from "./CardsTab";
 import { FieldsTab } from "./FieldsTab";
@@ -38,7 +38,7 @@ const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
 const STOCK_KINDS = Object.keys(STOCK_NAMES) as StockNotetypeKind[];
 
 type Pending =
-  | { kind: "add" }
+  | { kind: "add"; cloneFrom: NotetypeId | null }
   | { kind: "rename"; nt: NotetypeNameIdUse }
   | { kind: "delete"; nt: NotetypeNameIdUse }
   | null;
@@ -130,8 +130,7 @@ export function NotetypesManager({
                     </MenuItem>
                     <MenuItem
                       onSelect={() => {
-                        setPending({ kind: "add" });
-                        setChosen(nt.id);
+                        setPending({ kind: "add", cloneFrom: nt.id });
                       }}
                     >
                       {STRINGS.list.clone}
@@ -156,7 +155,7 @@ export function NotetypesManager({
           fullWidth
           disabled={list.state !== "ok"}
           onClick={() => {
-            setPending({ kind: "add" });
+            setPending({ kind: "add", cloneFrom: null });
           }}
         >
           {STRINGS.list.add}
@@ -176,7 +175,7 @@ export function NotetypesManager({
       {pending?.kind === "add" && (
         <AddDialog
           items={items}
-          cloneFrom={selected}
+          cloneFrom={pending.cloneFrom}
           onClose={() => {
             setPending(null);
           }}
@@ -254,8 +253,8 @@ function AddDialog({
   const [name, setName] = useState(labelFor(initial));
   const taken = items.some((n) => n.name.trim().toLowerCase() === name.trim().toLowerCase());
   const valid = name.trim() !== "" && !taken;
-  const options = [
-    ...STOCK_KINDS.map((k) => ({ value: k as string, label: STOCK_NAMES[k] })),
+  const options: { value: string; label: string }[] = [
+    ...STOCK_KINDS.map((k) => ({ value: k, label: STOCK_NAMES[k] })),
     ...items.map((n) => ({ value: `clone:${n.id}`, label: STRINGS.add.cloneOf(n.name) })),
   ];
   return (
@@ -365,18 +364,20 @@ function Editor({ api, saved, onSaved }: { api: NotetypesApi; saved: Notetype; o
   const [draft, setDraft] = useState(saved);
   const [confirm, setConfirm] = useState<{ removals: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
   const schema = isSchemaChange(saved, draft);
 
   const commit = async () => {
     setSaving(true);
+    setSaveError(null);
     const r = await api.notetypesUpdate(draft);
     setSaving(false);
     if (r.status === "ok") {
       toast.show({ title: STRINGS.detail.saved, kind: "success" });
       onSaved();
     } else {
-      toast.show({ title: STRINGS.common.saveFailed, description: r.error.message, kind: "error" });
+      setSaveError(r.error.message);
     }
   };
   const save = async () => {
@@ -393,6 +394,11 @@ function Editor({ api, saved, onSaved }: { api: NotetypesApi; saved: Notetype; o
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-5 pt-3">
         <h2 className="text-title-3 text-label">{saved.name}</h2>
         <div className="flex-1" />
+        {saveError !== null && (
+          <span role="alert" className="text-footnote text-danger-text" title={saveError}>
+            {STRINGS.common.saveFailed}
+          </span>
+        )}
         {dirty && (
           <span className="text-footnote text-label-2" role="status">
             {schema ? STRINGS.schema.badge : STRINGS.detail.unsaved}

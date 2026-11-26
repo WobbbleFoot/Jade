@@ -51,7 +51,7 @@ describe("isSchemaChange", () => {
   it("is false for renames and options", () => {
     const a = nt(["Front", "Back"]);
     const b = structuredClone(a);
-    b.fields[0]!.name = "Question";
+    b.fields = b.fields.map((f, i) => (i === 0 ? { ...f, name: "Question" } : f));
     b.config.css = ".card{}";
     expect(isSchemaChange(a, b)).toBe(false);
     expect(isDirty(a, b)).toBe(true);
