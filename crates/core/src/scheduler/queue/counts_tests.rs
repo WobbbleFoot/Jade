@@ -293,9 +293,10 @@ fn tree_shape_and_flags() {
 }
 
 #[test]
-fn estimated_minutes_use_recent_answer_times() {
+fn estimate_uses_recent_answer_times() {
     let mut f = Fixture::new(None, (20, 200));
-    assert_eq!(find(&f.tree(), f.c1).unwrap().estimated_minutes, 0);
+    // A-P05.05: no answers in the last 30 days → no estimate (not "0 min").
+    assert_eq!(find(&f.tree(), f.c1).unwrap().estimated_secs, None);
     // Recent history: reviews take 30 s, learning answers 10 s.
     let db = f.col.storage.db();
     for (i, (kind, ms)) in [(1, 30_000), (1, 30_000), (0, 10_000)].iter().enumerate() {
@@ -315,9 +316,38 @@ fn estimated_minutes_use_recent_answer_times() {
     .unwrap();
     let tree = f.tree();
     // C1: 3 new × 10 s + 3 reviews × 30 s = 120 s.
-    assert_eq!(find(&tree, f.c1).unwrap().estimated_minutes, 2);
-    // G: 7 new × 10 s + 1 learning × 10 s = 80 s → 2 min (rounded up).
-    assert_eq!(find(&tree, f.g).unwrap().estimated_minutes, 2);
+    assert_eq!(find(&tree, f.c1).unwrap().estimated_secs, Some(120));
+    // G: 7 new × 10 s + 1 learning × 10 s = 80 s.
+    assert_eq!(find(&tree, f.g).unwrap().estimated_secs, Some(80));
+    // Old history alone counts as no history.
+    f.col
+        .storage
+        .db()
+        .execute("DELETE FROM revlog WHERE id > ?1", [(NOW - 86_400) * 1000])
+        .unwrap();
+    assert_eq!(find(&f.tree(), f.c1).unwrap().estimated_secs, None);
+}
+
+#[test]
+fn estimate_below_a_minute_and_nothing_due() {
+    // A-P05.05: below a minute stays in seconds (the UI shows "< 1 min"); a deck with
+    // nothing due has no estimate.
+    let mut f = Fixture::new(None, (20, 200));
+    f.col
+        .storage
+        .db()
+        .execute(
+            "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+             VALUES (?1, 1, 0, 3, 1, 1, 2500, 2000, 1)",
+            [(NOW - 60) * 1000],
+        )
+        .unwrap();
+    let empty = f.col.add_deck("Empty").unwrap().output;
+    let tree = f.tree();
+    // C1: 6 cards × 2 s = 12 s.
+    assert_eq!(find(&tree, f.c1).unwrap().estimated_secs, Some(12));
+    assert!(find(&tree, f.c1).unwrap().estimated_secs.unwrap() < 60);
+    assert_eq!(find(&tree, empty).unwrap().estimated_secs, None);
 }
 
 #[test]

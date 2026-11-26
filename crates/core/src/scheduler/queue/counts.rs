@@ -19,7 +19,7 @@ use crate::decks::DeckTreeNode;
 use crate::error::Result;
 use crate::ids::{DeckConfigId, DeckId};
 
-/// Revlog history used for `estimated_minutes`.
+/// Revlog history used for `estimated_secs`.
 const ESTIMATE_HISTORY_DAYS: i64 = 30;
 
 /// One deck's raw (unlimited) due counts.
@@ -49,12 +49,16 @@ struct SecsPerCard {
 }
 
 impl SecsPerCard {
-    fn minutes(&self, new: u32, learn: u32, review: u32) -> u32 {
+    /// Seconds for these counts; `None` when nothing is due.
+    fn secs(&self, new: u32, learn: u32, review: u32) -> Option<u32> {
+        if new == 0 && learn == 0 && review == 0 {
+            return None;
+        }
         let secs = f64::from(new) * self.new
             + f64::from(learn) * self.learn
             + f64::from(review) * self.review;
         // Bounded: counts are u32 and the averages are finite seconds.
-        (secs / 60.0).ceil().clamp(0.0, f64::from(u32::MAX)) as u32
+        Some(secs.round().clamp(0.0, f64::from(u32::MAX)) as u32)
     }
 }
 
@@ -82,7 +86,8 @@ fn cap(sum: Capped, limits: RemainingLimits) -> Capped {
 struct Walk<'a> {
     raw: &'a HashMap<DeckId, RawCounts>,
     limits: &'a HashMap<DeckId, RemainingLimits>,
-    secs: SecsPerCard,
+    /// `None` without answers in the last 30 days.
+    secs: Option<SecsPerCard>,
 }
 
 impl Walk<'_> {
@@ -130,7 +135,9 @@ impl Walk<'_> {
             new_count: capped.new,
             learn_count: learn,
             review_count: capped.review,
-            estimated_minutes: self.secs.minutes(capped.new, learn, capped.review),
+            estimated_secs: self
+                .secs
+                .and_then(|s| s.secs(capped.new, learn, capped.review)),
             children,
         };
         (out, capped)
@@ -214,8 +221,9 @@ impl Collection {
     /// Average answer time per kind over the last 30 days (revlog `type`: 0 learn, 1 review,
     /// 2 relearn, 3 filtered). New cards use the learn average, learning cards the learn and
     /// relearn average, reviews the review average; a kind without history uses the overall
-    /// average (0 with no history at all).
-    fn secs_per_card(&self) -> Result<SecsPerCard> {
+    /// average; `None` with no answers at all in the window. One indexed range aggregate over
+    /// the revlog primary key, run once per deck-list build (not per deck).
+    fn secs_per_card(&self) -> Result<Option<SecsPerCard>> {
         let timing = self.timing_today()?;
         let since_ms = (timing.next_day_at.0 - ESTIMATE_HISTORY_DAYS * 86_400) * 1000;
         let mut stmt = self.storage.db().prepare_cached(
@@ -241,12 +249,14 @@ impl Collection {
                 .fold((0.0, 0.0), |(a, b), (ms, n)| (a + ms, b + n));
             (n > 0.0).then(|| ms / n / 1000.0)
         };
-        let overall = avg(&[0, 1, 2, 3]).unwrap_or(0.0);
-        Ok(SecsPerCard {
+        let Some(overall) = avg(&[0, 1, 2, 3]) else {
+            return Ok(None);
+        };
+        Ok(Some(SecsPerCard {
             new: avg(&[0]).unwrap_or(overall),
             learn: avg(&[0, 2]).unwrap_or(overall),
             review: avg(&[1]).unwrap_or(overall),
-        })
+        }))
     }
 
     /// Congrats-screen info for the current deck and its children.
