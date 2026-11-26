@@ -214,13 +214,6 @@ export const STRINGS = {
       retrievabilityDescending: "Descending retrievability",
     } as Record<string, string>,
   },
-  fsrs: {
-    retention: o(
-      "Desired retention",
-      "The chance you want of remembering a card when it's due.",
-      "Higher retention means more reviews. More FSRS settings, workload preview and optimisation are in FSRS Options.",
-    ),
-  },
   burying: {
     buryNew: o(
       "Bury new siblings",

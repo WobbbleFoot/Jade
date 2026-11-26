@@ -318,24 +318,6 @@ export function DisplayOrder({ inner, edit }: { inner: DeckConfigInner; edit: Ed
   );
 }
 
-export function Fsrs({ inner, edit }: { inner: DeckConfigInner; edit: Edit }) {
-  return (
-    <FormSection header={STRINGS.sections.fsrs}>
-      <NumberOption
-        text={STRINGS.fsrs.retention}
-        value={inner.desiredRetention ?? 0.9}
-        min={0.7}
-        max={0.99}
-        step={0.01}
-        decimals={2}
-        onChange={(desiredRetention) => {
-          edit({ desiredRetention });
-        }}
-      />
-    </FormSection>
-  );
-}
-
 export function Burying({ inner, edit }: { inner: DeckConfigInner; edit: Edit }) {
   const s = STRINGS.burying;
   return (

@@ -27,6 +27,7 @@ import {
   UNKNOWN_TODAY,
   useDeckOptions,
 } from "./api";
+import { FsrsOptions } from "./FsrsOptions";
 import { uniquePresetName } from "./logic";
 import {
   Advanced,
@@ -36,7 +37,6 @@ import {
   DailyLimits,
   DisplayOrder,
   EasyDays,
-  Fsrs,
   Lapses,
   NewCards,
   Timers,
@@ -348,7 +348,7 @@ export function DeckOptions({
           <NewCards inner={inner} edit={edit} />
           <Lapses inner={inner} edit={edit} />
           <DisplayOrder inner={inner} edit={edit} />
-          <Fsrs inner={inner} edit={edit} />
+          <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
           <Burying inner={inner} edit={edit} />
           <Audio inner={inner} edit={edit} />
           <Timers inner={inner} edit={edit} />

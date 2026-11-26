@@ -13,7 +13,7 @@ import {
   type DeckConfigWithUse,
   type DeckId,
 } from "../../ipc/bindings";
-import { type Result, useAsync } from "../maintenance/api";
+import { newJobId, type Result, useAsync } from "../maintenance/api";
 import { normalOf, sameInner, subdecksOf, withNormal } from "./logic";
 
 export type OptionsApi = Pick<
@@ -25,6 +25,14 @@ export type OptionsApi = Pick<
   | "decksConfigAdd"
   | "decksConfigUpdate"
   | "decksConfigRemove"
+  | "configGetBool"
+  | "configSetBool"
+  | "jobsCancel"
+  | "schedulerFsrsComputeParams"
+  | "schedulerFsrsEvaluate"
+  | "schedulerFsrsRecompute"
+  | "schedulerFsrsReschedule"
+  | "schedulerFsrsSimulate"
 >;
 
 export const defaultApi: OptionsApi = commands;
@@ -63,7 +71,7 @@ async function load(api: OptionsApi, deckId: DeckId, today: TodaySource): Promis
   };
 }
 
-export type Busy = null | "saving" | "adding" | "removing";
+export type Busy = null | "saving" | "adding" | "removing" | "rescheduling";
 
 export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySource) {
   const [state, reload] = useAsync(() => load(api, deckId, today), true);
@@ -72,6 +80,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [deckDraft, setDeckDraft] = useState<Deck | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<AppError | null>(null);
+  /** After Save, re-derive due dates of the preset's cards when FSRS inputs changed. */
+  const [rescheduleOnSave, setRescheduleOnSave] = useState(false);
 
   const loaded = state.state === "ok" ? state.data : null;
   const deck = deckDraft ?? loaded?.deck ?? null;
@@ -154,7 +164,22 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       return null;
     });
     if (ok) {
+      const fsrsChanged = dirtyPresets.some((d) => {
+        const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
+        return (
+          old !== undefined &&
+          (old.desiredRetention !== d.inner.desiredRetention ||
+            JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
+        );
+      });
       reset();
+      if (rescheduleOnSave && fsrsChanged) {
+        // Already saved; a failed reschedule is reported but keeps the saved options.
+        await run("rescheduling", async () => {
+          const r = await api.schedulerFsrsReschedule(selectedId, newJobId());
+          return r.status === "error" ? r.error : null;
+        });
+      }
       await reload();
     }
     return ok;
@@ -214,6 +239,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     preset,
     useCount: server?.useCount ?? 0,
     dirty,
+    rescheduleOnSave,
+    setRescheduleOnSave,
     busy,
     error,
     editInner,

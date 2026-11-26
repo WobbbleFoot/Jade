@@ -37,6 +37,18 @@ const worstCase: OptionsApi = {
   },
 };
 
+/** The workload preview is unavailable and optimising finds too little data. */
+const fsrsDegraded: OptionsApi = {
+  ...commands,
+  schedulerFsrsSimulate: () =>
+    Promise.resolve({ status: "error", error: { kind: "Internal", message: "gallery" } }),
+  schedulerFsrsComputeParams: () =>
+    Promise.resolve({
+      status: "ok",
+      data: { params: [], fsrsItems: 12, notEnoughData: true },
+    }),
+};
+
 const today = () => Promise.resolve(400);
 
 const frame = (node: ReactNode) => (
@@ -59,6 +71,9 @@ export const OPTIONS_SECTIONS: GallerySection[] = [
   ),
   section("deck-options-worst", "Deck options — worst case", () =>
     frame(<DeckOptions deckId={1} api={worstCase} today={today} />),
+  ),
+  section("deck-options-fsrs-degraded", "Deck options — FSRS preview unavailable", () =>
+    frame(<DeckOptions deckId={1} api={fsrsDegraded} today={today} />),
   ),
   section("deck-options-loading", "Deck options — loading", () =>
     frame(<DeckOptions deckId={1} api={never} />),

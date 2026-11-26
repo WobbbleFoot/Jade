@@ -122,7 +122,10 @@ describe("Deck options", { timeout: 20_000 }, () => {
     expect(
       screen.getByText("A learning step is longer than the graduating interval."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    // The FSRS slider adds its own (empty) live region, so pick the status that carries the text.
+    expect(
+      screen.getAllByRole("status").filter((el) => el.textContent === "Unsaved changes"),
+    ).toHaveLength(1);
     await userEvent.keyboard("{Control>}s{/Control}");
     await waitFor(() => {
       expect(update).toHaveBeenCalledWith(
@@ -142,7 +145,10 @@ describe("Deck options", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("switch", { name: /Bury new siblings/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
-    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    // The FSRS slider adds its own (empty) live region, so pick the status that carries the text.
+    expect(
+      screen.getAllByRole("status").filter((el) => el.textContent === "Unsaved changes"),
+    ).toHaveLength(1);
   });
 
   it("this-deck and today-only limit overrides", async () => {
