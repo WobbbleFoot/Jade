@@ -971,5 +971,15 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     syncCollection: () => "success",
     syncFull: () => null,
     syncMedia: () => null,
+    // CCR-27. Signed out by default: sync is optional and needs no account (A-P16.01).
+    syncRegister: () => null,
+    syncWhoami: () => null,
+    syncFullSyncSummary: () => ({
+      local: { notes: store.notes.length, cards: store.cards.length, revlog: 0 },
+      server: { notes: 0, cards: 0, revlog: 0 },
+      localLastSync: null,
+      localModified: Date.now(),
+      serverModified: 0,
+    }),
   };
 }
