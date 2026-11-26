@@ -1,9 +1,10 @@
 //! The network side of sync, behind [`SyncTransport`] so the engine can be driven by any HTTP
 //! stack (the app shell, tests, a fault-injecting wrapper).
 //!
-//! [`HttpTransport`] is a small blocking HTTP/1.1 client on `std::net` (one request per
-//! connection). It speaks plain `http://` only; `https://` needs a TLS dependency, requested in
-//! the P13.06 report. It never logs: requests carry bearer tokens and card content.
+//! [`HttpTransport`] speaks `http://` through a small blocking HTTP/1.1 client on `std::net`
+//! (LAN / behind a proxy) and `https://` through `ureq` with rustls and the webpki root store.
+//! TLS certificate verification is always on; there is no way to turn it off. It never logs:
+//! requests carry bearer tokens and card content.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -52,23 +53,23 @@ pub trait SyncTransport: Send + Sync {
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Blocking HTTP/1.1 over `std::net`, `http://` endpoints only.
+/// Blocking HTTP client: `http://` over `std::net`, `https://` over rustls (verified).
 #[derive(Debug, Clone)]
 pub struct HttpTransport {
     host: String,
     port: u16,
     prefix: String,
+    /// `Some` for `https://`: the TLS agent and the base URL (`https://host[:port]/prefix`).
+    tls: Option<(ureq::Agent, String)>,
 }
 
 impl HttpTransport {
     /// `endpoint` like `http://host:port` or `http://host/prefix`.
     pub fn new(endpoint: &str) -> Result<Self> {
-        let rest = if let Some(rest) = endpoint.strip_prefix("http://") {
-            rest
-        } else if endpoint.starts_with("https://") {
-            return Err(AppError::invalid_input(
-                "https sync endpoints are not supported yet",
-            ));
+        let (rest, https) = if let Some(rest) = endpoint.strip_prefix("http://") {
+            (rest, false)
+        } else if let Some(rest) = endpoint.strip_prefix("https://") {
+            (rest, true)
         } else {
             return Err(AppError::invalid_input("sync endpoint must be an http URL"));
         };
@@ -82,25 +83,119 @@ impl HttpTransport {
                 port.parse()
                     .map_err(|_| AppError::invalid_input("bad port in sync endpoint"))?,
             ),
-            None => (authority, 80),
+            None => (authority, if https { 443 } else { 80 }),
         };
         if host.is_empty() {
             return Err(AppError::invalid_input("sync endpoint has no host"));
         }
+        let tls = if https {
+            Some((
+                tls_agent(ureq::tls::RootCerts::WebPki),
+                format!("https://{authority}{prefix}"),
+            ))
+        } else {
+            None
+        };
         Ok(Self {
             host: host.to_owned(),
             port,
             prefix: prefix.to_owned(),
+            tls,
         })
+    }
+
+    /// Tests only: trust `roots` (DER certificates) instead of the webpki store. Not available
+    /// outside tests, so production code cannot weaken verification.
+    #[cfg(test)]
+    fn with_test_roots(mut self, roots: &[&[u8]]) -> Self {
+        if let Some((agent, _)) = &mut self.tls {
+            let certs: Vec<_> = roots
+                .iter()
+                .map(|der| ureq::tls::Certificate::from_der(der).to_owned())
+                .collect();
+            *agent = tls_agent(ureq::tls::RootCerts::new_with_certs(&certs));
+        }
+        self
     }
 }
 
+/// An agent that verifies server certificates against `roots`. Redirects are off so a bearer
+/// token is never replayed to another host.
+fn tls_agent(roots: ureq::tls::RootCerts) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build())
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(IO_TIMEOUT))
+        .build()
+        .into()
+}
+
+fn tls_err(err: &ureq::Error) -> AppError {
+    // Never include the URL or request details (tokens); the error kind is enough.
+    match err {
+        // A failed handshake surfaces as `Rustls`, or as an `InvalidData` io error wrapping it.
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => tls_failed(),
+        ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData => tls_failed(),
+        ureq::Error::Io(e) => net_err_kind(e.kind()),
+        _ => AppError::io("sync connection failed"),
+    }
+}
+
+fn tls_failed() -> AppError {
+    AppError::io("secure connection to the sync server failed (certificate not trusted?)")
+}
+
+fn send_tls(agent: &ureq::Agent, base: &str, request: SyncRequest) -> Result<SyncResponse> {
+    let mut builder = ureq::http::Request::builder()
+        .method(request.method)
+        .uri(format!("{base}{}", request.path))
+        .header(VERSION_HEADER, PROTOCOL_VERSION.to_string());
+    if let Some(ctype) = request.content_type {
+        builder = builder.header("Content-Type", ctype);
+    }
+    if let Some(encoding) = request.content_encoding {
+        builder = builder.header("Content-Encoding", encoding);
+    }
+    if let Some(token) = &request.bearer {
+        builder = builder.header("Authorization", format!("Bearer {token}"));
+    }
+    let http_request = builder
+        .body(request.body)
+        .map_err(|_| AppError::invalid_input("bad sync request"))?;
+    let response = agent.run(http_request).map_err(|e| tls_err(&e))?;
+    let status = response.status().as_u16();
+    let content_encoding = response
+        .headers()
+        .get("content-encoding")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let body = response
+        .into_body()
+        .into_with_config()
+        .limit(MAX_RESPONSE_BYTES as u64)
+        .read_to_vec()
+        .map_err(|e| tls_err(&e))?;
+    Ok(SyncResponse {
+        status,
+        content_encoding,
+        body,
+    })
+}
+
 fn net_err(err: std::io::Error) -> AppError {
-    AppError::io(format!("sync connection failed: {}", err.kind()))
+    net_err_kind(err.kind())
+}
+
+fn net_err_kind(kind: std::io::ErrorKind) -> AppError {
+    AppError::io(format!("sync connection failed: {kind}"))
 }
 
 impl SyncTransport for HttpTransport {
     fn send(&self, request: SyncRequest) -> Result<SyncResponse> {
+        if let Some((agent, base)) = &self.tls {
+            return send_tls(agent, base, request);
+        }
         let mut stream = TcpStream::connect((self.host.as_str(), self.port)).map_err(net_err)?;
         stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(net_err)?;
         stream
@@ -223,7 +318,8 @@ mod tests {
             (t.host.as_str(), t.port, t.prefix.as_str()),
             ("sync.example", 80, "/athena")
         );
-        assert!(HttpTransport::new("https://x").is_err());
+        assert!(HttpTransport::new("https://x").is_ok());
+        assert_eq!(HttpTransport::new("https://x").unwrap().port, 443);
         assert!(HttpTransport::new("ftp://x").is_err());
         assert!(HttpTransport::new("http://:9").is_err());
     }
@@ -253,5 +349,103 @@ mod tests {
             bearer: Some("secret-token".into()),
         };
         assert!(!format!("{req:?}").contains("secret-token"));
+    }
+
+    // ---- https: a local rustls server; verification must reject untrusted certs -------------
+
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    const CA: &[u8] = include_bytes!("testdata/ca.der");
+    const LEAF: &[u8] = include_bytes!("testdata/leaf.der");
+    const LEAF_KEY: &[u8] = include_bytes!("testdata/leaf.key.der");
+    const SELF: &[u8] = include_bytes!("testdata/self.der");
+    const SELF_KEY: &[u8] = include_bytes!("testdata/self.key.der");
+
+    /// Serves one `200 ok` reply per connection with the given cert. Returns the endpoint.
+    fn tls_server(cert: &'static [u8], key: &'static [u8], connections: usize) -> String {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(cert)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+            )
+            .unwrap();
+        let config = Arc::new(config);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..connections {
+                let Ok((mut tcp, _)) = listener.accept() else {
+                    return;
+                };
+                let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+                let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                let mut buf = [0u8; 4096];
+                // A failed handshake (untrusted client) just errors here; ignore it.
+                if tls.read(&mut buf).is_ok() {
+                    let _ = tls.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    );
+                    let _ = tls.flush();
+                    conn.send_close_notify();
+                    let _ = conn.complete_io(&mut tcp);
+                }
+            }
+        });
+        format!("https://localhost:{port}")
+    }
+
+    fn get() -> SyncRequest {
+        SyncRequest {
+            method: "GET",
+            path: "/v1/ping".into(),
+            body: vec![],
+            content_type: None,
+            content_encoding: None,
+            bearer: Some("secret-token".into()),
+        }
+    }
+
+    // SYNC_PROTOCOL §7: certificate verification is always on.
+    #[test]
+    fn https_rejects_a_self_signed_certificate() {
+        let endpoint = tls_server(SELF, SELF_KEY, 2);
+        // Default roots (webpki): the self-signed cert is not trusted.
+        let err = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(get())
+            .unwrap_err();
+        assert!(!err.message.contains("secret-token"), "{err:?}");
+        // Even when another CA is trusted, the self-signed leaf still fails.
+        let err = HttpTransport::new(&endpoint)
+            .unwrap()
+            .with_test_roots(&[CA])
+            .send(get())
+            .unwrap_err();
+        assert!(err.message.contains("secure connection"), "{err:?}");
+    }
+
+    #[test]
+    fn https_accepts_a_certificate_from_a_trusted_test_ca() {
+        let endpoint = tls_server(LEAF, LEAF_KEY, 1);
+        let transport = HttpTransport::new(&endpoint)
+            .unwrap()
+            .with_test_roots(&[CA]);
+        let response = transport.send(get()).unwrap();
+        assert_eq!(
+            (response.status, response.body.as_slice()),
+            (200, &b"ok"[..])
+        );
+    }
+
+    #[test]
+    fn https_rejects_the_test_ca_leaf_without_the_test_root() {
+        let endpoint = tls_server(LEAF, LEAF_KEY, 1);
+        assert!(HttpTransport::new(&endpoint).unwrap().send(get()).is_err());
     }
 }

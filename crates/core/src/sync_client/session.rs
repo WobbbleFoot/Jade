@@ -458,26 +458,13 @@ impl Collection {
     }
 
     /// Backup before a full download replaces the collection (§4.3). Uses the backup API
-    /// (P08.05); until that lands, a plain copy of the checkpointed file.
+    /// (P08.05, a forced `maybe_backup`).
     fn backup_before_download(&mut self, path: &Path) -> Result<()> {
         let folder = path
             .parent()
             .map_or_else(|| PathBuf::from("backups"), |dir| dir.join("backups"));
         std::fs::create_dir_all(&folder)?;
-        match self.maybe_backup(&folder, true) {
-            Ok(_) => Ok(()),
-            Err(err) if err.kind == AppErrorKind::NotImplemented => {
-                self.storage
-                    .db()
-                    .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
-                        row.get::<_, i64>(0)
-                    })?;
-                let name = format!("before-full-download-{}.db", self.now_millis().0);
-                std::fs::copy(path, folder.join(name))?;
-                Ok(())
-            }
-            Err(err) => Err(err),
-        }
+        self.maybe_backup(&folder, true).map(|_| ())
     }
 
     /// Closes the open collection, moves `tmp` over `path` and reopens it.

@@ -60,6 +60,9 @@ Any failure before `finish` → client rolls back its local transaction; the ser
 - **Upload:** `POST /v1/sync/upload` streaming a zstd-compressed collection file. The server runs `PRAGMA integrity_check` and a schema/version check before atomically replacing the user's collection.
 - **Download:** `GET /v1/sync/download` streams the server collection; the client verifies it, backs up the local one, then swaps.
 - After a full sync both sides set fresh `usn`/`scm`.
+- **Client state after a download:** the client sets `last_sync_usn = server col.usn − 1` (never below 0). The server's `col.usn` is the *next* usn to hand out (§4.2), so the last usn the downloaded data already contains is one less; storing `server col.usn` itself would make the next `meta` look like a server reset. After an upload the client adopts the `server_usn` returned by the upload response.
+- **`col.mod` copy:** after any sync the client also copies the server's `col.mod` (and, after a full sync, `col.scm`), so the next `meta` can answer `no_changes`. A normal transaction would reset `col.mod` to now, so this is a single storage-level write of the sync bookkeeping columns (`usn`, `mod`, `scm`, `ls`) and nothing else (OPEN_QUESTIONS "P13.06 exception").
+- **Transport:** `https://` endpoints verify the server certificate (webpki roots); verification cannot be disabled. `http://` is allowed for LAN use or behind a TLS-terminating proxy.
 
 ## 5. Media sync
 

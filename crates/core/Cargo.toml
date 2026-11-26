@@ -30,6 +30,13 @@ prost.workspace = true
 sha1.workspace = true
 rand.workspace = true
 fsrs.workspace = true
+# https sync endpoints (P13.06b): rustls + webpki roots, no OpenSSL/native-tls; certificate
+# verification is always on. Pinned exactly.
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+# TLS test server for the https transport tests only (already in the tree via ureq).
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 
 [lints]
 workspace = true

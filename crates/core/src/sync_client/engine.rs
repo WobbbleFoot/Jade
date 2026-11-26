@@ -543,9 +543,8 @@ impl Collection {
     /// Client bookkeeping after a sync: `col.usn = last_sync_usn`, `col.mod` (the server's, so
     /// the next meta can answer `no_changes`), optionally `col.scm`, and `col.ls = now`.
     ///
-    /// Deliberately not an op: every recorded transaction ends by setting `col.mod = now`,
-    /// which would undo the point of copying the server's `mod`. This is one atomic UPDATE of
-    /// the `col` row's sync bookkeeping (no user data, nothing to undo), like Anki's client.
+    /// Deliberately not an op: see `SqliteStorage::set_sync_client_state` (OPEN_QUESTIONS
+    /// "P13.06 exception").
     pub(crate) fn sync_set_client_state(
         &mut self,
         last_sync_usn: i32,
@@ -553,11 +552,8 @@ impl Collection {
         schema_modified: Option<i64>,
     ) -> Result<()> {
         let now = self.clock().now_millis().0;
-        self.storage.db().execute(
-            "UPDATE col SET usn = ?1, mod = ?2, scm = coalesce(?3, scm), ls = ?4 WHERE id = 1",
-            rusqlite::params![last_sync_usn, modified, schema_modified, now],
-        )?;
-        Ok(())
+        self.storage
+            .set_sync_client_state(last_sync_usn, modified, schema_modified, now)
     }
 
     /// `PRAGMA integrity_check` on this collection's connection (which has the collations the
