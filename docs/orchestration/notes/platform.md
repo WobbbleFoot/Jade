@@ -25,3 +25,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
 - Windows ••• menu needs the layout in TS: export `menu::layout` as JSON or move the layout into actions.json.
 - Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).
+
+## Protocols (P09.04)
+- `app/src-tauri/src/protocols/`: csp.rs = single source of URL forms + CSPs (app CSP test-locked to tauri.conf). media.rs/card.rs pure `serve(req, lookup)` → unit-testable without a runtime.
+- TS URLs: `app/src/platform/protocols.ts` (cardFrameUrl, mediaBase). CardFrame.tsx (ui-study) must adopt them (requested).
+- AppFrame navigation test can time out under gate load (flaky); rerun.
+- Handoff rule (§2a): write docs/orchestration/handoffs/<STEP>.md + wip commit before slow gates; delete it in the final commit.
