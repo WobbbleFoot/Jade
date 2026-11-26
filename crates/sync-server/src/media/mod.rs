@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 use athena_sync_types::codec::CONTENT_TYPE_ZIP;
 use athena_sync_types::{
     ErrorKind, MAX_MEDIA_FILES_PER_ZIP, MAX_MEDIA_ZIP_BYTES, MEDIA_MANIFEST_NAME,
-    MediaBeginResponse, MediaChange, MediaChangesQuery, MediaChangesResponse,
-    MediaDownloadRequest, MediaManifest, MediaManifestEntry, MediaSanityRequest,
-    MediaSanityResponse, MediaUploadResponse, is_safe_media_filename, is_valid_sha1_hex,
+    MediaBeginResponse, MediaChange, MediaChangesQuery, MediaChangesResponse, MediaDownloadRequest,
+    MediaManifest, MediaManifestEntry, MediaSanityRequest, MediaSanityResponse,
+    MediaUploadResponse, is_safe_media_filename, is_valid_sha1_hex,
 };
 use axum::body::Bytes;
 use axum::extract::{Query, State};
@@ -78,9 +78,8 @@ impl Media {
 }
 
 fn open_db(user_dir: &Path) -> rusqlite::Result<Connection> {
-    std::fs::create_dir_all(user_dir).map_err(|e| {
-        rusqlite::Error::ToSqlConversionFailure(Box::new(e))
-    })?;
+    std::fs::create_dir_all(user_dir)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     let conn = Connection::open(user_dir.join(MEDIA_DB_FILE))?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.execute_batch(
@@ -108,7 +107,10 @@ fn live_stats(conn: &Connection) -> rusqlite::Result<(u64, u64)> {
         |r| {
             let n: i64 = r.get(0)?;
             let bytes: i64 = r.get(1)?;
-            Ok((u64::try_from(n).unwrap_or(0), u64::try_from(bytes).unwrap_or(0)))
+            Ok((
+                u64::try_from(n).unwrap_or(0),
+                u64::try_from(bytes).unwrap_or(0),
+            ))
         },
     )
 }
@@ -142,7 +144,9 @@ pub fn release_user(media: &Media, user: i64, user_dir: &Path) -> Result<()> {
         return Ok(());
     }
     let lock = media.lock(user);
-    let _guard = lock.lock().map_err(|_| ServerError::internal("media lock"))?;
+    let _guard = lock
+        .lock()
+        .map_err(|_| ServerError::internal("media lock"))?;
     let conn = open_db(user_dir)?;
     let mut stmt = conn.prepare("SELECT sha1 FROM media WHERE sha1 IS NOT NULL")?;
     let hashes = stmt
@@ -163,7 +167,9 @@ async fn with_user_db<T: Send + 'static>(
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
         let lock = state.media.lock(user);
-        let _guard = lock.lock().map_err(|_| ServerError::internal("media lock"))?;
+        let _guard = lock
+            .lock()
+            .map_err(|_| ServerError::internal("media lock"))?;
         let mut conn = open_db(&state.user_dir(user))?;
         f(&mut conn, &state.media)
     })
@@ -216,8 +222,7 @@ pub async fn download(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response> {
-    let req: MediaDownloadRequest =
-        decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
+    let req: MediaDownloadRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     if req.fnames.len() > MAX_MEDIA_FILES_PER_ZIP {
         return Err(ServerError::invalid("too many files in one request"));
     }
@@ -251,7 +256,9 @@ pub async fn download(
                     tracing::error!(sha1 = %h, "media blob missing from the store");
                     return Err(ServerError::internal("media blob missing"));
                 }
-                (None, _) => manifest.entries.push(MediaManifestEntry { fname, sha1: None }),
+                (None, _) => manifest
+                    .entries
+                    .push(MediaManifestEntry { fname, sha1: None }),
             }
         }
         writer
@@ -335,7 +342,10 @@ fn read_upload(body: &[u8]) -> Result<Vec<Incoming>> {
 }
 
 fn hex_sha1(data: &[u8]) -> String {
-    Sha1::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Sha1::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `POST /v1/media/upload` (zip with manifest): applies additions, changes and deletions with
@@ -347,8 +357,8 @@ pub async fn upload(
 ) -> Result<Wire<MediaUploadResponse>> {
     let incoming = read_upload(&body)?;
     let quota = state.config.quota_bytes;
-    let collection_bytes = std::fs::metadata(state.user_dir(user).join(COLLECTION_FILE))
-        .map_or(0, |m| m.len());
+    let collection_bytes =
+        std::fs::metadata(state.user_dir(user).join(COLLECTION_FILE)).map_or(0, |m| m.len());
     let response = with_user_db(&state, user, move |conn, media| {
         // Quota: the account's total after this batch.
         if let Some(quota) = quota {
@@ -384,7 +394,12 @@ pub async fn upload(
             };
             tx.execute(
                 "INSERT OR REPLACE INTO media (fname, sha1, size, usn) VALUES (?1, ?2, ?3, ?4)",
-                params![item.fname, sha1, i64::try_from(size).unwrap_or(i64::MAX), usn],
+                params![
+                    item.fname,
+                    sha1,
+                    i64::try_from(size).unwrap_or(i64::MAX),
+                    usn
+                ],
             )?;
         }
         tx.execute("UPDATE meta SET usn = ?1 WHERE id = 1", [usn])?;
@@ -408,8 +423,7 @@ pub async fn sanity(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Wire<MediaSanityResponse>> {
-    let req: MediaSanityRequest =
-        decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
+    let req: MediaSanityRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     let (count, _) = with_user_db(&state, user, |c, _| Ok(live_stats(c)?)).await?;
     Ok(Wire(if count == req.file_count {
         MediaSanityResponse::Ok

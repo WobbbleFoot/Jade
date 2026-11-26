@@ -70,7 +70,9 @@ impl FsStore {
     pub fn ref_count(&self, sha1: &str) -> Result<i64, StoreError> {
         let refs = self.refs.lock().map_err(|_| StoreError::Poisoned)?;
         Ok(refs
-            .query_row("SELECT count FROM refs WHERE sha1 = ?1", [sha1], |r| r.get(0))
+            .query_row("SELECT count FROM refs WHERE sha1 = ?1", [sha1], |r| {
+                r.get(0)
+            })
             .optional()?
             .unwrap_or(0))
     }
@@ -119,7 +121,9 @@ impl MediaStore for FsStore {
         let refs = self.refs.lock().map_err(|_| StoreError::Poisoned)?;
         refs.execute("UPDATE refs SET count = count - 1 WHERE sha1 = ?1", [sha1])?;
         let left: Option<i64> = refs
-            .query_row("SELECT count FROM refs WHERE sha1 = ?1", [sha1], |r| r.get(0))
+            .query_row("SELECT count FROM refs WHERE sha1 = ?1", [sha1], |r| {
+                r.get(0)
+            })
             .optional()?;
         if left.is_none_or(|n| n <= 0) {
             refs.execute("DELETE FROM refs WHERE sha1 = ?1", [sha1])?;
