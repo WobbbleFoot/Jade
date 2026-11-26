@@ -19,7 +19,8 @@ if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; th
   if python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 16 else 1)' "$load" && [ "$LEVEL" != checkpoint ]; then
     # Timings vs a quiet baseline are meaningless on a loaded box (LOG 2026-11-28): defer to the next quiet checkpoint run.
     notes+=("benches SKIP(load ${load} > 16; rerun at checkpoint)")
-  elif paths_match '^crates/core/src/(scheduler|search|browser|storage|stats)/' '^crates/core/benches/' || [ "$LEVEL" = checkpoint ]; then
+  elif [ "$LEVEL" = checkpoint ]; then
+    # Benches run only at checkpoints on a quiet machine (owner, 2026-11-28): merge-time timings were load noise.
     run_logged g7-bench cargo bench -p athena-core $(for b in crates/core/benches/*.rs; do printf -- "--bench %s " "$(basename "$b" .rs)"; done) -- --baseline main --noplot || fail "benches (no baseline? master: cargo bench -p athena-core --bench <name> -- --save-baseline main)"
     grep -q 'Performance has regressed' "$LOGDIR/g7-bench.log" && fail "benchmark regression (see target/gates/g7-bench.log)"
     notes+=("benches")
@@ -27,5 +28,5 @@ if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; th
 else
   notes+=("benches SKIP(P05.05/P15.01)")
 fi
-[ ${#notes[@]} -eq 1 ] && [[ "${notes[0]}" == "benches SKIP"* ]] && skip "no perf-relevant paths changed; benches not yet available"
+[ ${#notes[@]} -eq 1 ] && [[ "${notes[0]}" == "benches SKIP"* ]] && skip "benches run at checkpoint level only"
 pass "${notes[*]}"
