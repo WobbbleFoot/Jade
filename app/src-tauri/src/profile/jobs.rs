@@ -282,7 +282,9 @@ mod tests {
         .unwrap();
         assert_eq!(out, 42);
         let seen: Vec<u32> = rx.try_iter().map(|p| p.current).collect();
-        assert_eq!(seen, vec![0, 3]);
+        // First and final updates always arrive (the middle one depends on timing).
+        assert_eq!(seen.first(), Some(&0));
+        assert_eq!(seen.last(), Some(&3));
         assert!(!jobs.is_running(1));
     }
 
@@ -291,16 +293,25 @@ mod tests {
         let dir = TempDir::new("jobs-cancel");
         let st = open_state(&dir);
         let jobs = JobRegistry::new();
-        block(with_col_job_test(&st, |col| col.add_deck("Keep").map(|_| ()))).unwrap();
+        block(with_col_job_test(&st, |col| {
+            col.add_deck("Keep").map(|_| ())
+        }))
+        .unwrap();
         let before = block(with_col_job_test(&st, |col| Ok(col.undo_status()))).unwrap();
         let decks_before = block(with_col_job_test(&st, |col| col.get_all_decks())).unwrap();
 
         let jobs2 = jobs.clone();
-        let err = block(run_job(&st, &jobs, 9, |_| {}, move |col, job| {
-            // The UI's Cancel arrives while the job runs.
-            assert!(jobs2.cancel(9).unwrap());
-            col.check_database(job)
-        }))
+        let err = block(run_job(
+            &st,
+            &jobs,
+            9,
+            |_| {},
+            move |col, job| {
+                // The UI's Cancel arrives while the job runs.
+                assert!(jobs2.cancel(9).unwrap());
+                col.check_database(job)
+            },
+        ))
         .unwrap_err();
         assert_eq!(err.kind, AppErrorKind::Interrupted);
         assert!(!jobs.is_running(9));
@@ -312,13 +323,34 @@ mod tests {
     }
 
     #[test]
+    fn throttle_drops_bursts_but_keeps_the_final_update() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&sent);
+        let f = throttled(Duration::from_secs(3600), move |p: &Progress| {
+            sink.lock().unwrap().push(p.current)
+        });
+        for current in 0..=10 {
+            f(&Progress {
+                label: "progress.test".into(),
+                current,
+                total: Some(10),
+            });
+        }
+        assert_eq!(*sent.lock().unwrap(), vec![0, 10]);
+    }
+
+    #[test]
     fn failed_job_unregisters() {
         let dir = TempDir::new("jobs-fail");
         let st = open_state(&dir);
         let jobs = JobRegistry::new();
-        let err = block(run_job(&st, &jobs, 2, |_| {}, |_col, _job| -> Result<(), _> {
-            Err(AppError::invalid_input("boom"))
-        }))
+        let err = block(run_job(
+            &st,
+            &jobs,
+            2,
+            |_| {},
+            |_col, _job| -> Result<(), _> { Err(AppError::invalid_input("boom")) },
+        ))
         .unwrap_err();
         assert_eq!(err.kind, AppErrorKind::InvalidInput);
         assert!(!jobs.is_running(2));
