@@ -90,7 +90,7 @@ export function demoStudyApi(count = 12, opts: { long?: boolean; fail?: boolean 
       const i = queue.findIndex((c) => c.card.id === a.cardId);
       const [card] = i >= 0 ? queue.splice(i, 1) : [];
       if (card && a.rating === "again") queue.push({ ...card, kind: "learning" });
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     },
   };
 }

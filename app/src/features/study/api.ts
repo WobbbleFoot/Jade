@@ -14,6 +14,13 @@ export const ipcStudyApi: StudyApi = {
   queuedCards: (limit) => unwrap(commands.studyQueuedCards(limit, false)),
   render: (cardId) => unwrap(commands.renderCard(cardId, { browser: false, partial: false })),
   answer: async (answer) => {
-    await unwrap(commands.schedulerAnswerCard(answer));
+    const out = await unwrap(commands.schedulerAnswerCard(answer));
+    // CCR-12: `output.leeched` once the scheduler reports it; `null` output until then.
+    const output: unknown = out.output;
+    const leeched =
+      typeof output === "object" && output !== null && "leeched" in output
+        ? output.leeched === true
+        : false;
+    return { leeched };
   },
 };

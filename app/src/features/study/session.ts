@@ -32,7 +32,12 @@ import { markAnswer } from "./perf";
 export interface StudyApi {
   queuedCards(limit: number): Promise<QueuedCards>;
   render(cardId: CardId): Promise<RenderedCard>;
-  answer(answer: CardAnswer): Promise<void>;
+  /** `leeched` (CCR-12) says the answer turned the card into a leech. */
+  answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
+}
+
+export interface AnswerResult {
+  leeched: boolean;
 }
 
 export interface PreparedCard {
@@ -69,6 +74,8 @@ export interface StudySessionOptions {
   fetchLimit?: number;
   /** Called synchronously when an answer is accepted (performance marks). */
   onAnswer?: (cardId: CardId, rating: Rating) => void;
+  /** The backend reported the answered card became a leech (P11.05b). */
+  onLeech?: (cardId: CardId) => void;
 }
 
 const EMPTY_COUNTS: QueueCounts = { new: 0, learning: 0, review: 0 };
@@ -99,6 +106,7 @@ export class StudySession {
   private readonly now: () => number;
   private readonly fetchLimit: number;
   private readonly onAnswer: StudySessionOptions["onAnswer"];
+  private readonly onLeech: StudySessionOptions["onLeech"];
   /** Serialises answer_card + queue refresh. */
   private chain: Promise<void> = Promise.resolve();
   private pendingAnswers = 0;
@@ -112,6 +120,7 @@ export class StudySession {
     this.now = options.now ?? (() => Date.now());
     this.fetchLimit = options.fetchLimit ?? 3;
     this.onAnswer = options.onAnswer ?? markAnswer;
+    this.onLeech = options.onLeech;
   }
 
   // ───────────────────────────── store interface ─────────────────────────────
@@ -188,7 +197,8 @@ export class StudySession {
     this.chain = this.chain.then(async () => {
       if (gen !== this.generation) return;
       try {
-        await this.api.answer(answer);
+        const result = await this.api.answer(answer);
+        if (result?.leeched) this.onLeech?.(answer.cardId);
         this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
         if (this.pendingAnswers > 0 || gen !== this.generation) return;

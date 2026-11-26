@@ -88,6 +88,8 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
     learning: queue.filter((c) => c.kind === "learning").length,
     review: queue.filter((c) => c.kind === "review").length,
   });
+  /** Card ids whose next answer reports `leeched` (CCR-12). */
+  const leeches = new Set<number>();
   const api: StudyApi & { fail: { answer: boolean; queue: boolean } } = {
     fail: { answer: false, queue: false },
     queuedCards(limit: number): Promise<QueuedCards> {
@@ -106,8 +108,8 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       const i = queue.findIndex((c) => c.card.id === answer.cardId);
       const [card] = i >= 0 ? queue.splice(i, 1) : [];
       if (card && answer.rating === "again") queue.push({ ...card, kind: "learning" });
-      return Promise.resolve();
+      return Promise.resolve({ leeched: leeches.has(answer.cardId) });
     },
   };
-  return { api, queue, answers, calls };
+  return { api, queue, answers, calls, leeches };
 }
