@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { EditorView } from "@codemirror/view";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import type { MediaApi } from "./engine";
@@ -140,9 +141,14 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     const onValues = vi.fn();
     renderThemed(<Harness fields={FIELDS} initial={["<i>a</i>", ""]} onValues={onValues} />);
     await userEvent.click(screen.getByRole("button", { name: "Edit HTML of Front" }));
-    const html = screen.getByRole("textbox", { name: "Front HTML" });
-    expect(html).toHaveValue("<i>a</i>");
-    fireEvent.change(html, { target: { value: "<u>b</u>" } });
+    // CodeMirror is lazy-loaded on first use.
+    const html = await screen.findByRole("textbox", { name: "Front HTML" });
+    expect(html.textContent).toBe("<i>a</i>");
+    const view = EditorView.findFromDOM(html);
+    if (!view) throw new Error("no CodeMirror view");
+    act(() => {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "<u>b</u>" } });
+    });
     expect(onValues).toHaveBeenLastCalledWith(["<u>b</u>", ""]);
     fireEvent.keyDown(html, { key: "X", ctrlKey: true, shiftKey: true });
     await waitFor(() => {

@@ -24,7 +24,16 @@ import {
   Underline,
   Brackets,
 } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type DragEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   cx,
@@ -42,6 +51,9 @@ import {
   setFieldHtml,
 } from "./engine";
 import { STRINGS } from "./strings";
+
+/** CodeMirror is loaded on first use of the HTML view (keeps it out of the main bundle). */
+const HtmlSourceEditor = lazy(() => import("./HtmlSourceEditor"));
 
 export interface FieldEditorProps {
   name: string;
@@ -614,15 +626,17 @@ export function FieldEditor({
               style={font ? { fontFamily: font } : undefined}
             />
             {source && (
-              <textarea
-                aria-label={s.htmlEditor(name)}
-                value={html}
-                spellCheck={false}
-                onChange={(e) => {
-                  onChange(e.target.value);
-                }}
-                className="min-h-24 w-full resize-y rounded-md bg-content px-3 py-2 font-mono text-callout text-label ring-1 ring-separator focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-              />
+              <Suspense
+                fallback={<p className="px-3 py-2 text-footnote text-label-2">{s.htmlLoading}</p>}
+              >
+                <HtmlSourceEditor
+                  value={html}
+                  label={s.htmlEditor(name)}
+                  onChange={(v) => {
+                    onChange(v);
+                  }}
+                />
+              </Suspense>
             )}
           </>
         )}

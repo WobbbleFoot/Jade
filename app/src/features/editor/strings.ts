@@ -11,6 +11,7 @@ export const STRINGS = {
     expand: (name: string) => `Expand ${name}`,
     html: (name: string) => `Edit HTML of ${name}`,
     htmlEditor: (name: string) => `${name} HTML`,
+    htmlLoading: "Loading HTML editor…",
     collapsed: "Collapsed",
     dropHint: "Drop images or audio here",
     mediaFailed: "That file couldn’t be added. Images and audio files are supported.",
