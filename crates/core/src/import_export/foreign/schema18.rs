@@ -10,7 +10,7 @@ use super::proto::{
     DayLimitProto, DeckCommonProto, DeckConfigProto, DeckKindContainerProto, DeckKindProto,
     FieldConfigProto, NotetypeConfigProto, TemplateConfigProto,
 };
-use super::{ImportSet, corrupt, sql};
+use super::{ImportSet, OtherBlobs, OtherKind, corrupt, sql};
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{
     DayLimit, Deck, DeckCommon, DeckKind, FilteredDeck, FilteredSearchTerm, NativeDeckName,
@@ -25,10 +25,12 @@ use crate::notetype::{
 use crate::time::TimestampSecs;
 
 pub(super) fn read(db: &Connection) -> Result<ImportSet> {
+    let mut others = OtherBlobs::default();
     Ok(ImportSet {
-        notetypes: read_notetypes(db)?,
-        decks: read_decks(db)?,
-        presets: read_presets(db)?,
+        notetypes: read_notetypes(db, &mut others)?,
+        decks: read_decks(db, &mut others)?,
+        presets: read_presets(db, &mut others)?,
+        others,
         ..ImportSet::default()
     })
 }
@@ -37,7 +39,7 @@ fn decode<M: Message + Default>(blob: &[u8], what: &str, id: i64) -> Result<M> {
     M::decode(blob).map_err(|err| corrupt(format!("{what} {id}: {err}")))
 }
 
-fn read_notetypes(db: &Connection) -> Result<Vec<Notetype>> {
+fn read_notetypes(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Notetype>> {
     let mut fields: BTreeMap<i64, Vec<NoteField>> = BTreeMap::new();
     {
         let mut stmt = db
@@ -103,7 +105,8 @@ fn read_notetypes(db: &Connection) -> Result<Vec<Notetype>> {
     while let Some(r) = rows.next().map_err(sql)? {
         let id: i64 = r.get(0).map_err(sql)?;
         let blob: Vec<u8> = r.get(4).map_err(sql)?;
-        let c: NotetypeConfigProto = decode(&blob, "notetype", id)?;
+        let mut c: NotetypeConfigProto = decode(&blob, "notetype", id)?;
+        others.keep(OtherKind::Notetype, id, std::mem::take(&mut c.other));
         out.push(Notetype {
             id: NotetypeId(id),
             name: r.get(1).map_err(sql)?,
@@ -137,7 +140,7 @@ fn day_limit(limit: Option<DayLimitProto>) -> Option<DayLimit> {
     })
 }
 
-fn read_decks(db: &Connection) -> Result<Vec<Deck>> {
+fn read_decks(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Deck>> {
     let mut stmt = db
         .prepare("SELECT id, name, mtime_secs, usn, common, kind FROM decks ORDER BY id")
         .map_err(sql)?;
@@ -148,7 +151,8 @@ fn read_decks(db: &Connection) -> Result<Vec<Deck>> {
         let name: String = r.get(1).map_err(sql)?;
         let common_blob: Vec<u8> = r.get(4).map_err(sql)?;
         let kind_blob: Vec<u8> = r.get(5).map_err(sql)?;
-        let common: DeckCommonProto = decode(&common_blob, "deck", id)?;
+        let mut common: DeckCommonProto = decode(&common_blob, "deck", id)?;
+        others.keep(OtherKind::Deck, id, std::mem::take(&mut common.other));
         let kind: DeckKindContainerProto = decode(&kind_blob, "deck", id)?;
         let kind = match kind.kind {
             Some(DeckKindProto::Normal(n)) => DeckKind::Normal(NormalDeck {
@@ -200,7 +204,7 @@ fn read_decks(db: &Connection) -> Result<Vec<Deck>> {
     Ok(out)
 }
 
-fn read_presets(db: &Connection) -> Result<Vec<DeckConfig>> {
+fn read_presets(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<DeckConfig>> {
     let mut stmt = db
         .prepare("SELECT id, name, mtime_secs, usn, config FROM deck_config ORDER BY id")
         .map_err(sql)?;
@@ -209,7 +213,8 @@ fn read_presets(db: &Connection) -> Result<Vec<DeckConfig>> {
     while let Some(r) = rows.next().map_err(sql)? {
         let id: i64 = r.get(0).map_err(sql)?;
         let blob: Vec<u8> = r.get(4).map_err(sql)?;
-        let c: DeckConfigProto = decode(&blob, "deck preset", id)?;
+        let mut c: DeckConfigProto = decode(&blob, "deck preset", id)?;
+        others.keep(OtherKind::Preset, id, std::mem::take(&mut c.other));
         out.push(DeckConfig {
             id: DeckConfigId(id),
             name: r.get(1).map_err(sql)?,

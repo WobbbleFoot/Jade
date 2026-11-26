@@ -22,7 +22,7 @@ use rusqlite::{Connection, params};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use super::foreign::CollectionExtras;
+use super::foreign::{CollectionExtras, OtherBlobs, OtherKind};
 use super::package::proto::{MediaEntries, MediaEntry, PackageMetadata, package_metadata};
 use super::package::tempfile::TempFile;
 use super::{ExportAnkiPackageOptions, ExportScope};
@@ -68,8 +68,11 @@ CREATE INDEX ix_notes_csum ON notes (csum);
 ";
 
 /// What goes into the package, already in export form.
+#[derive(Clone)]
 struct ExportSet {
     crt: i64,
+    /// Stored add-on data (`other`) of the exported note types, decks and presets.
+    others: OtherBlobs,
     /// Full-collection data (`.colpkg` only; `None` for `.apkg`, like Anki).
     extras: Option<CollectionExtras>,
     /// Collection config written with the package (Anki treats a collection without
@@ -135,6 +138,23 @@ impl Collection {
         self.write_package(out_path, &set, legacy, job)
     }
 
+    /// The stored `other` blobs of every exported note type, deck and preset.
+    fn collect_others(&self, set: &ExportSet) -> Result<OtherBlobs> {
+        let mut others = OtherBlobs::default();
+        let ids = set
+            .notetypes
+            .iter()
+            .map(|n| (OtherKind::Notetype, n.id.0))
+            .chain(set.decks.iter().map(|d| (OtherKind::Deck, d.id.0)))
+            .chain(set.presets.iter().map(|p| (OtherKind::Preset, p.id.0)));
+        for (kind, id) in ids {
+            if let Some(blob) = self.other_blob(kind, id)? {
+                others.keep(kind, id, blob);
+            }
+        }
+        Ok(others)
+    }
+
     fn all_revlog(&self) -> Result<Vec<RevlogEntry>> {
         let mut stmt = self
             .storage
@@ -190,6 +210,14 @@ impl Collection {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let (collection_file, _) = TempFile::create_in(dir, ".export-col")?;
+        let mut with_others;
+        let set = if set.others.blobs.is_empty() {
+            with_others = set.clone();
+            with_others.others = self.collect_others(set)?;
+            &with_others
+        } else {
+            set
+        };
         write_collection(collection_file.path(), set, legacy)?;
         let collection = std::fs::read(collection_file.path())?;
         let (dummy_file, _) = TempFile::create_in(dir, ".export-dummy")?;
@@ -308,6 +336,7 @@ impl Collection {
             return Ok(ExportSet {
                 crt: self.creation_stamp()?.0,
                 extras: None,
+                others: OtherBlobs::default(),
                 config: self.export_config()?,
                 notetypes,
                 decks,
@@ -334,6 +363,7 @@ impl Collection {
         Ok(ExportSet {
             crt: self.creation_stamp()?.0,
             extras: None,
+                others: OtherBlobs::default(),
             config: self.export_config()?,
             notetypes,
             decks,
@@ -596,6 +626,8 @@ fn write_dummy(path: &Path, crt: i64) -> Result<()> {
 }
 
 fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
+    // Add-on data written back unchanged (A-P08.04).
+    let other = |kind: OtherKind, id: i64| set.others.get(kind, id);
     let mut db = open_new_db(path)?;
     let tx = db.transaction().map_err(sqlite_err)?;
     // `.colpkg` keeps sync state (usn) and the `col` counters; `.apkg` zeroes them like Anki.
@@ -614,17 +646,17 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
         let models: serde_json::Map<String, serde_json::Value> = set
             .notetypes
             .iter()
-            .map(|nt| (nt.id.0.to_string(), encode::notetype_json(nt)))
+            .map(|nt| (nt.id.0.to_string(), encode::notetype_json(nt, other(OtherKind::Notetype, nt.id.0))))
             .collect();
         let decks: serde_json::Map<String, serde_json::Value> = set
             .decks
             .iter()
-            .map(|d| (d.id.0.to_string(), encode::deck_json(d)))
+            .map(|d| (d.id.0.to_string(), encode::deck_json(d, other(OtherKind::Deck, d.id.0))))
             .collect();
         let dconf: serde_json::Map<String, serde_json::Value> = set
             .presets
             .iter()
-            .map(|p| (p.id.0.to_string(), encode::preset_json(p)))
+            .map(|p| (p.id.0.to_string(), encode::preset_json(p, other(OtherKind::Preset, p.id.0))))
             .collect();
         let conf: serde_json::Map<String, serde_json::Value> = match extras {
             Some(e) => e
@@ -725,7 +757,7 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                     nt.name,
                     nt.mtime.0,
                     usn(nt.usn.0),
-                    encode::notetype_config(nt)
+                    encode::notetype_config(nt, other(OtherKind::Notetype, nt.id.0))
                 ],
             )
             .map_err(sqlite_err)?;
@@ -759,7 +791,7 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                     deck.id.0,
                     native.0,
                     deck.mtime.0,
-                    encode::deck_common(deck),
+                    encode::deck_common(deck, other(OtherKind::Deck, deck.id.0)),
                     encode::deck_kind(deck),
                     usn(deck.usn.0)
                 ],
@@ -773,7 +805,7 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                     preset.id.0,
                     preset.name,
                     preset.mtime.0,
-                    encode::preset_config(preset),
+                    encode::preset_config(preset, other(OtherKind::Preset, preset.id.0)),
                     usn(preset.usn.0)
                 ],
             )

@@ -39,7 +39,7 @@ fn kind_number(nt: &Notetype) -> i32 {
 
 // --- schema 18 ---
 
-pub(super) fn notetype_config(nt: &Notetype) -> Vec<u8> {
+pub(super) fn notetype_config(nt: &Notetype, other: Option<&[u8]>) -> Vec<u8> {
     NotetypeConfigProto {
         kind: kind_number(nt),
         sort_field_idx: nt.config.sort_field_idx,
@@ -50,6 +50,7 @@ pub(super) fn notetype_config(nt: &Notetype) -> Vec<u8> {
         latex_svg: nt.config.latex_svg,
         original_stock_kind: stock_number(nt),
         original_id: nt.config.original_id.map(|id| id.0),
+        other: other.unwrap_or_default().to_vec(),
     }
     .encode_to_vec()
 }
@@ -94,7 +95,7 @@ fn day_limit(limit: Option<DayLimit>) -> Option<DayLimitProto> {
     })
 }
 
-pub(super) fn deck_common(deck: &Deck) -> Vec<u8> {
+pub(super) fn deck_common(deck: &Deck, other: Option<&[u8]>) -> Vec<u8> {
     let c = &deck.common;
     DeckCommonProto {
         study_collapsed: c.study_collapsed,
@@ -104,6 +105,7 @@ pub(super) fn deck_common(deck: &Deck) -> Vec<u8> {
         review_studied: c.review_studied,
         learning_studied: c.learning_studied,
         milliseconds_studied: c.milliseconds_studied,
+        other: other.unwrap_or_default().to_vec(),
     }
     .encode_to_vec()
 }
@@ -143,7 +145,7 @@ pub(super) fn deck_kind(deck: &Deck) -> Vec<u8> {
     DeckKindContainerProto { kind: Some(kind) }.encode_to_vec()
 }
 
-pub(super) fn preset_config(preset: &DeckConfig) -> Vec<u8> {
+pub(super) fn preset_config(preset: &DeckConfig, other: Option<&[u8]>) -> Vec<u8> {
     let c = &preset.inner;
     DeckConfigProto {
         learn_steps: c.learn_steps.clone(),
@@ -189,13 +191,28 @@ pub(super) fn preset_config(preset: &DeckConfig) -> Vec<u8> {
         wait_for_audio: c.wait_for_audio,
         param_search: c.param_search.clone(),
         ignore_revlogs_before_date: c.ignore_revlogs_before_date.clone(),
+        other: other.unwrap_or_default().to_vec(),
     }
     .encode_to_vec()
 }
 
 // --- schema 11 (key names: ANALYSIS §20.1) ---
 
-pub(super) fn notetype_json(nt: &Notetype) -> Value {
+/// Schema 11 keeps add-on data as extra top-level keys: merge the `other` JSON object back in
+/// (keys our encoder writes win). A blob that isn't a JSON object can't be expressed in
+/// schema 11 and is left out.
+fn merge_other(mut object: Value, other: Option<&[u8]>) -> Value {
+    if let (Some(map), Some(bytes)) = (object.as_object_mut(), other)
+        && let Ok(Value::Object(extra)) = serde_json::from_slice::<Value>(bytes)
+    {
+        for (k, v) in extra {
+            map.entry(k).or_insert(v);
+        }
+    }
+    object
+}
+
+pub(super) fn notetype_json(nt: &Notetype, other: Option<&[u8]>) -> Value {
     let flds: Vec<Value> = nt
         .fields
         .iter()
@@ -225,17 +242,17 @@ pub(super) fn notetype_json(nt: &Notetype) -> Value {
             })
         })
         .collect();
-    json!({
+    merge_other(json!({
         "id": nt.id.0, "name": nt.name, "type": kind_number(nt), "mod": nt.mtime.0,
         "usn": 0, "sortf": nt.config.sort_field_idx, "did": Value::Null, "tmpls": tmpls,
         "flds": flds, "css": nt.config.css, "latexPre": nt.config.latex_pre,
         "latexPost": nt.config.latex_post, "latexsvg": nt.config.latex_svg, "req": [],
         "tags": [], "vers": [], "originalStockKind": stock_number(nt),
         "originalId": nt.config.original_id.map(|id| id.0),
-    })
+    }), other)
 }
 
-pub(super) fn deck_json(deck: &Deck) -> Value {
+pub(super) fn deck_json(deck: &Deck, other: Option<&[u8]>) -> Value {
     let c = &deck.common;
     let mut o = json!({
         "id": deck.id.0, "name": deck.name, "mod": deck.mtime.0, "usn": 0,
@@ -267,14 +284,14 @@ pub(super) fn deck_json(deck: &Deck) -> Value {
     if let (Some(o), Value::Object(extra)) = (o.as_object_mut(), extra) {
         o.extend(extra);
     }
-    o
+    merge_other(o, other)
 }
 
-pub(super) fn preset_json(preset: &DeckConfig) -> Value {
+pub(super) fn preset_json(preset: &DeckConfig, other: Option<&[u8]>) -> Value {
     let c = &preset.inner;
     // Legacy `new.order`: 0 = random, 1 = due (reverse of the proto enum).
     let legacy_order = 1 - number_of(&c.new_card_insert_order, insert_order).clamp(0, 1);
-    json!({
+    merge_other(json!({
         "id": preset.id.0, "name": preset.name, "mod": preset.mtime.0, "usn": 0, "dyn": false,
         "maxTaken": c.cap_answer_time_to_secs, "autoplay": !c.disable_autoplay,
         "timer": i32::from(c.show_timer), "replayq": !c.skip_question_when_replaying_answer,
@@ -312,5 +329,5 @@ pub(super) fn preset_json(preset: &DeckConfig) -> Value {
         "fsrsParams6": c.fsrs_params_6, "sm2Retention": c.historical_retention,
         "ignoreRevlogsBeforeDate": c.ignore_revlogs_before_date,
         "weightSearch": c.param_search, "easyDaysPercentages": c.easy_days_percentages,
-    })
+    }), other)
 }

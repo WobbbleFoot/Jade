@@ -320,7 +320,7 @@ fn preset_blob_decodes_to_the_same_options() {
             ..DeckConfigInner::default()
         },
     };
-    let blob = encode::preset_config(&preset);
+    let blob = encode::preset_config(&preset, None);
     let back = super::super::foreign::schema18_preset_inner(
         DeckConfigProto::decode(blob.as_slice()).unwrap(),
     );

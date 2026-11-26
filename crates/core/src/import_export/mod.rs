@@ -17,6 +17,7 @@ mod colpkg;
 mod export;
 mod foreign;
 pub(crate) mod package;
+mod other_store;
 mod text;
 
 /// `.apkg` package versions (ANALYSIS §20.1).

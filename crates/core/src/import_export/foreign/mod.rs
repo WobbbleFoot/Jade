@@ -66,6 +66,8 @@ pub(crate) struct ImportSet {
     pub media: Vec<PackageMediaEntry>,
     /// Rows outside our model; only `.colpkg` restore uses them.
     pub extras: CollectionExtras,
+    /// Add-on data (`other`) per note type, deck and preset, opaque (A-P08.04).
+    pub others: OtherBlobs,
     /// Values the reader fixed, by kind (A-P08.02).
     pub fixes: std::collections::BTreeMap<crate::import_export::ImportFixKind, u32>,
 }
@@ -127,7 +129,69 @@ impl ImportSet {
         set.extras = extras::read(&db, ver)?;
         validate::check_ranges(&set)?;
         validate::count_fixes(&db, ver, &mut set)?;
+        let dropped = set.others.dropped;
+        set.add_fix(crate::import_export::ImportFixKind::AddonDataDropped, dropped);
         Ok(set)
+    }
+}
+
+/// Which object an `other` blob belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum OtherKind {
+    Notetype,
+    Deck,
+    Preset,
+}
+
+/// Largest `other` blob kept per object (A-P08.04): bigger ones are dropped and reported.
+pub(crate) const MAX_OTHER_BYTES: usize = 64 * 1024;
+
+/// Add-on data (`other`, tag 255 / unknown legacy keys) by object kind and foreign id. Never
+/// interpreted: stored and written back byte for byte.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct OtherBlobs {
+    pub blobs: std::collections::BTreeMap<(OtherKind, i64), Vec<u8>>,
+    /// Blobs dropped for being over [`MAX_OTHER_BYTES`].
+    pub dropped: u32,
+}
+
+impl OtherBlobs {
+    /// Keeps a non-empty blob, or drops (and counts) one over the cap.
+    pub(crate) fn keep(&mut self, kind: OtherKind, id: i64, blob: Vec<u8>) {
+        if blob.is_empty() {
+            return;
+        }
+        if blob.len() > MAX_OTHER_BYTES {
+            self.dropped = self.dropped.saturating_add(1);
+            return;
+        }
+        self.blobs.insert((kind, id), blob);
+    }
+
+    /// Schema 11: the keys of `o` our model doesn't read, as a JSON object (Anki's form).
+    pub(crate) fn keep_unknown_keys(
+        &mut self,
+        kind: OtherKind,
+        o: &serde_json::Map<String, serde_json::Value>,
+        known: &[&str],
+    ) {
+        let extra: serde_json::Map<String, serde_json::Value> = o
+            .iter()
+            .filter(|(k, _)| !known.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let Some(id) = o.get("id").and_then(serde_json::Value::as_i64) else {
+            return;
+        };
+        if !extra.is_empty()
+            && let Ok(bytes) = serde_json::to_vec(&serde_json::Value::Object(extra))
+        {
+            self.keep(kind, id, bytes);
+        }
+    }
+
+    pub(crate) fn get(&self, kind: OtherKind, id: i64) -> Option<&[u8]> {
+        self.blobs.get(&(kind, id)).map(Vec::as_slice)
     }
 }
 

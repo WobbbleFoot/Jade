@@ -31,6 +31,9 @@ pub(crate) struct NotetypeConfigProto {
     pub original_stock_kind: i32,
     #[prost(int64, optional, tag = "10")]
     pub original_id: Option<i64>,
+    /// Unknown legacy keys as JSON bytes (add-on data); kept opaque (A-P08.04).
+    #[prost(bytes = "vec", tag = "255")]
+    pub other: Vec<u8>,
 }
 
 /// `anki.notetypes.Notetype.Field.Config` (`fields.config`).
@@ -98,6 +101,9 @@ pub(crate) struct DeckCommonProto {
     pub learning_studied: i32,
     #[prost(int32, tag = "7")]
     pub milliseconds_studied: i32,
+    /// Unknown legacy keys as JSON bytes (add-on data); kept opaque (A-P08.04).
+    #[prost(bytes = "vec", tag = "255")]
+    pub other: Vec<u8>,
 }
 
 /// `anki.decks.Deck.KindContainer` (`decks.kind`).
@@ -272,4 +278,7 @@ pub(crate) struct DeckConfigProto {
     pub param_search: String,
     #[prost(string, tag = "46")]
     pub ignore_revlogs_before_date: String,
+    /// Unknown legacy keys as JSON bytes (add-on data); kept opaque (A-P08.04).
+    #[prost(bytes = "vec", tag = "255")]
+    pub other: Vec<u8>,
 }
