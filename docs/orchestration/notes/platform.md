@@ -21,3 +21,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
 - Windows ••• menu needs the layout in TS: export `menu::layout` as JSON or move the layout into actions.json.
 - Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).
+
+## Identity & legal (P16.01)
+- Icon master `packaging/icon/athena-icon.svg` → `packaging/icon/render.sh` (rsvg-convert + `pnpm -C app exec tauri icon`). Needs `pnpm -C app install --frozen-lockfile` first.
+- Notices: `packaging/legal/generate_notices.py` (cargo metadata + pnpm licenses) → `THIRD_PARTY_NOTICES.md`; `--check` for staleness. Regenerate after any dep change.
+- `shell/legal.rs` = About content (licence, SOURCE_URL, credits, compat note); has a dead_code allow until `app_legal` command is registered (requested).
+- Owner pending: trademark check for "Athena", public source URL, copyright holder.
+- Gates: `--paths` takes ONE quoted space-separated string.

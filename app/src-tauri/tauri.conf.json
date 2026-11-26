@@ -27,8 +27,20 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "The Athena contributors",
+    "copyright": "Copyright © 2026 The Athena contributors",
+    "license": "AGPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "category": "Education",
+    "shortDescription": "Spaced-repetition flashcards",
+    "longDescription": "Athena is a spaced-repetition flashcard app. Imports Anki .apkg files.",
+    "resources": {
+      "../../LICENSE": "legal/LICENSE",
+      "../../packaging/legal/THIRD_PARTY_NOTICES.md": "legal/THIRD_PARTY_NOTICES.md"
+    },
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
