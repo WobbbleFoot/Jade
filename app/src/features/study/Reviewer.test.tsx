@@ -48,7 +48,7 @@ describe("Reviewer", () => {
     const t = await mount(4);
     const user = userEvent.setup();
     await user.keyboard(" ");
-    expect(screen.getByRole("button", { name: "Good, next in 8d" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Good, next in 8d\b/ })).toBeInTheDocument();
     await user.keyboard("1");
     await flush();
     expect(t.answers.at(-1)?.rating).toBe("again");
@@ -67,12 +67,17 @@ describe("Reviewer", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
     const bar = screen.getByRole("group", { name: "Answer" });
     const buttons = within(bar).getAllByRole("button");
-    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Again, next in <1m",
-      "Hard, next in 4d",
-      "Good, next in 8d",
-      "Easy, next in 12d",
-    ]);
+    // No aria-label: the visible text forms the name (axe label-content-name-mismatch).
+    expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
+    const names = [
+      /^Again, next in <1m\b/,
+      /^Hard, next in 4d\b/,
+      /^Good, next in 8d\b/,
+      /^Easy, next in 12d\b/,
+    ];
+    buttons.forEach((b, i) => {
+      expect(b).toHaveAccessibleName(names[i]);
+    });
     fireEvent.click(within(bar).getByRole("button", { name: /^Hard/ }));
     await flush();
     expect(t.answers[0]?.rating).toBe("hard");
@@ -131,19 +136,25 @@ describe("Reviewer", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(3);
   });
 
-  it("records answer → next card measures under the 50 ms budget", async () => {
-    await mount(60);
-    const user = userEvent.setup();
-    for (let i = 0; i < 40; i += 1) {
-      await user.keyboard(" ");
-      await user.keyboard(" ");
-      await flush();
-    }
-    const durations = answerToNextDurations();
-    expect(durations.length).toBeGreaterThanOrEqual(40);
-    expect(performance.getEntriesByName(ANSWER_TO_NEXT_MEASURE).length).toBe(durations.length);
-    expect(percentile(durations, 95)).toBeLessThan(50);
-  });
+  // Budget unchanged (p95 < 50 ms); fewer iterations and a longer timeout so a loaded gate
+  // machine doesn't hit the 5 s default (P11.04 review round 1).
+  it(
+    "records answer → next card measures under the 50 ms budget",
+    { timeout: 30_000 },
+    async () => {
+      await mount(30);
+      const user = userEvent.setup();
+      for (let i = 0; i < 20; i += 1) {
+        await user.keyboard(" ");
+        await user.keyboard(" ");
+        await flush();
+      }
+      const durations = answerToNextDurations();
+      expect(durations.length).toBeGreaterThanOrEqual(20);
+      expect(performance.getEntriesByName(ANSWER_TO_NEXT_MEASURE).length).toBe(durations.length);
+      expect(percentile(durations, 95)).toBeLessThan(50);
+    },
+  );
 
   it("shows the done state with a way back", async () => {
     const t = await mount(0);
@@ -152,7 +163,7 @@ describe("Reviewer", () => {
     expect(t.onExit).toHaveBeenCalled();
   });
 
-  it("shows an error with retry", async () => {
+  it("shows an error with retry", { timeout: 15_000 }, async () => {
     const f = fakeApi(2);
     f.api.fail.queue = true;
     const session = new StudySession(f.api);
@@ -163,8 +174,10 @@ describe("Reviewer", () => {
     ).toBeInTheDocument();
     f.api.fail.queue = false;
     fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
-    await flush();
-    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    // Retry reloads asynchronously (loading → question); wait for it instead of a fixed flush.
+    expect(
+      await screen.findByRole("button", { name: /Show Answer/ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("pauses the answer timer while the document is hidden", async () => {

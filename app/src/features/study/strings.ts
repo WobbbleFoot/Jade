@@ -23,6 +23,8 @@ export const STUDY_STRINGS = {
     easy: "Easy",
   },
   /** Accessible name of an answer button: "Good, next in 1d". */
+  /** Spoken between the rating and its interval on answer buttons. */
+  nextIn: ", next in",
   ratingWithInterval: (rating: string, interval: string) => `${rating}, next in ${interval}`,
   loading: "Loading the next card…",
   done: {

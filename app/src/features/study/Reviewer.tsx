@@ -138,7 +138,6 @@ export function AnswerBar({
             <button
               key={rating}
               type="button"
-              aria-label={STUDY_STRINGS.ratingWithInterval(name, label)}
               onClick={() => {
                 onAnswer(rating);
               }}
@@ -149,13 +148,17 @@ export function AnswerBar({
                   : "bg-elevated text-label shadow-raised",
               )}
             >
-              <span className="text-footnote text-label-2 tabular-nums" aria-hidden="true">
-                {label}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-headline" aria-hidden="true">
-                <span className={cx("size-2 rounded-full", RATING_DOT[rating])} />
+              {/* DOM order = the accessible name ("Again, next in <1m 1"); the interval is
+                  drawn on top with `order-first` so the visible text stays in the name. */}
+              <span className="inline-flex items-center gap-1.5 text-headline">
+                <span
+                  aria-hidden="true"
+                  className={cx("size-2 rounded-full", RATING_DOT[rating])}
+                />
                 {name}
               </span>
+              <span className="sr-only">{STUDY_STRINGS.nextIn}</span>{" "}
+              <span className="order-first text-footnote text-label-2 tabular-nums">{label}</span>{" "}
               <Kbd keys={[String(i + 1)]} variant="subtle" className="text-footnote" />
             </button>
           );
