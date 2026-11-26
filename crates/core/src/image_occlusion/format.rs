@@ -37,60 +37,103 @@ fn escape_value(text: &str) -> String {
     text.replace('\\', "\\\\").replace(':', "\\:")
 }
 
+/// `:name=value` with the value escaped, as the editor's `k()` does.
+fn prop(out: &mut String, name: &str, value: &str) {
+    out.push(':');
+    out.push_str(name);
+    out.push('=');
+    out.push_str(&escape_value(value));
+}
+
+fn base(out: &mut String, left: f32, top: f32, angle: &Option<String>) {
+    prop(out, "left", &float_to_display(left));
+    prop(out, "top", &float_to_display(top));
+    if let Some(angle) = angle {
+        prop(out, "angle", angle);
+    }
+}
+
+fn fill_prop(out: &mut String, fill: &Option<String>) {
+    if let Some(fill) = fill {
+        prop(out, "fill", fill);
+    }
+}
+
+/// Properties in the editor's `toDataForCloze` order: left, top, [angle], shape-specific, [fill].
 fn shape_text(shape: &OcclusionShape) -> String {
     let f = float_to_display;
-    match shape {
+    let mut out = String::new();
+    let kind = match shape {
         OcclusionShape::Rect {
             left,
             top,
             width,
             height,
-        } => format!(
-            "rect:left={}:top={}:width={}:height={}",
-            f(*left),
-            f(*top),
-            f(*width),
-            f(*height)
-        ),
-        OcclusionShape::Ellipse { left, top, rx, ry } => format!(
-            "ellipse:left={}:top={}:rx={}:ry={}",
-            f(*left),
-            f(*top),
-            f(*rx),
-            f(*ry)
-        ),
-        OcclusionShape::Polygon { points } => {
-            let left = points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
-            let top = points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+            angle,
+            fill,
+        } => {
+            base(&mut out, *left, *top, angle);
+            prop(&mut out, "width", &f(*width));
+            prop(&mut out, "height", &f(*height));
+            fill_prop(&mut out, fill);
+            "rect"
+        }
+        OcclusionShape::Ellipse {
+            left,
+            top,
+            rx,
+            ry,
+            angle,
+            fill,
+        } => {
+            base(&mut out, *left, *top, angle);
+            prop(&mut out, "rx", &f(*rx));
+            prop(&mut out, "ry", &f(*ry));
+            fill_prop(&mut out, fill);
+            "ellipse"
+        }
+        OcclusionShape::Polygon {
+            points,
+            angle,
+            fill,
+        } => {
             let (left, top) = if points.is_empty() {
                 (0.0, 0.0)
             } else {
-                (left, top)
+                (
+                    points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min),
+                    points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
+                )
             };
+            base(&mut out, left, top, angle);
             let pts: Vec<String> = points
                 .iter()
                 .map(|(x, y)| format!("{},{}", f(*x), f(*y)))
                 .collect();
-            format!(
-                "polygon:left={}:top={}:points={}",
-                f(left),
-                f(top),
-                pts.join(" ")
-            )
+            prop(&mut out, "points", &pts.join(" "));
+            fill_prop(&mut out, fill);
+            "polygon"
         }
         OcclusionShape::Text {
             left,
             top,
             text,
             scale,
-        } => format!(
-            "text:left={}:top={}:text={}:scale={}",
-            f(*left),
-            f(*top),
-            escape_value(text),
-            f(*scale)
-        ),
-    }
+            angle,
+            fs,
+            fill,
+        } => {
+            base(&mut out, *left, *top, angle);
+            prop(&mut out, "text", text);
+            prop(&mut out, "scale", &f(*scale));
+            if let Some(fs) = fs {
+                prop(&mut out, "fs", &f(*fs));
+            }
+            fill_prop(&mut out, fill);
+            "text"
+        }
+    };
+    format!("{kind}{out}")
 }
 
 /// The Occlusion field text for `occlusions`.
@@ -129,18 +172,29 @@ fn string<'a>(shape: &'a ImageClozeShape, name: &str) -> &'a str {
 /// A parsed cloze shape as an editor shape; `None` for unknown shape kinds.
 pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape> {
     let n = |name| number(shape, name);
+    let opt = |name: &str| {
+        shape
+            .properties
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
     Some(match shape.shape.as_str() {
         "rect" => OcclusionShape::Rect {
             left: n("left"),
             top: n("top"),
             width: n("width"),
             height: n("height"),
+            angle: opt("angle"),
+            fill: opt("fill"),
         },
         "ellipse" => OcclusionShape::Ellipse {
             left: n("left"),
             top: n("top"),
             rx: n("rx"),
             ry: n("ry"),
+            angle: opt("angle"),
+            fill: opt("fill"),
         },
         "polygon" => OcclusionShape::Polygon {
             points: string(shape, "points")
@@ -150,12 +204,17 @@ pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape
                     Some((x.parse().ok()?, y.parse().ok()?))
                 })
                 .collect(),
+            angle: opt("angle"),
+            fill: opt("fill"),
         },
         "text" => OcclusionShape::Text {
             left: n("left"),
             top: n("top"),
             text: string(shape, "text").to_owned(),
             scale: n("scale"),
+            angle: opt("angle"),
+            fs: opt("fs").and_then(|v| v.parse().ok()),
+            fill: opt("fill"),
         },
         _ => return None,
     })
