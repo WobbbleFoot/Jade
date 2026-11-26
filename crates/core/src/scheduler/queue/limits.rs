@@ -15,6 +15,9 @@ use crate::decks::{DECK_NAME_SEPARATOR, Deck, DeckKind, NormalDeck};
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId};
 
+/// The virtual root of a collection-wide session (no deck has id 0).
+pub(crate) const COLLECTION_ROOT: DeckId = DeckId(0);
+
 /// Limit used for filtered decks and decks without a preset (Anki's default).
 const UNLIMITED: u32 = 9999;
 
@@ -214,6 +217,63 @@ impl LimitTreeMap {
         })
     }
 
+    /// The whole collection (A-P11.01): a virtual unlimited root (`COLLECTION_ROOT`) with every
+    /// top-level deck as a child keeping its own limits; nothing is added on top.
+    pub(crate) fn build_collection(
+        decks: &[Deck],
+        presets: &HashMap<DeckConfigId, DeckConfig>,
+        today: u32,
+        new_cards_ignore_review_limit: bool,
+    ) -> Self {
+        let by_name: HashMap<&str, &Deck> = decks.iter().map(|d| (d.name.as_str(), d)).collect();
+        let mut nodes = HashMap::new();
+        nodes.insert(
+            COLLECTION_ROOT,
+            Node {
+                parent: None,
+                limits: RemainingLimits {
+                    review: u32::MAX,
+                    new: u32::MAX,
+                    cap_new_to_review: false,
+                },
+            },
+        );
+        let mut sorted: Vec<&Deck> = decks.iter().collect();
+        // Parents before children.
+        sorted.sort_by_key(|d| d.name.matches(DECK_NAME_SEPARATOR).count());
+        for deck in sorted {
+            let config = match &deck.kind {
+                DeckKind::Normal(n) => presets
+                    .get(&n.config_id)
+                    .or_else(|| presets.get(&DeckConfigId::DEFAULT)),
+                DeckKind::Filtered(_) => None,
+            };
+            let parent = match deck.name.rsplit_once(DECK_NAME_SEPARATOR) {
+                Some((p, _)) => by_name
+                    .get(p)
+                    .map(|p| p.id)
+                    .filter(|id| nodes.contains_key(id)),
+                None => Some(COLLECTION_ROOT),
+            };
+            nodes.insert(
+                deck.id,
+                Node {
+                    parent,
+                    limits: RemainingLimits::new(
+                        deck,
+                        config,
+                        today,
+                        new_cards_ignore_review_limit,
+                    ),
+                },
+            );
+        }
+        Self {
+            root: COLLECTION_ROOT,
+            nodes,
+        }
+    }
+
     /// The selected deck.
     pub(crate) fn root(&self) -> DeckId {
         self.root
@@ -287,6 +347,24 @@ impl Collection {
             prefs.new_cards_ignore_review_limit,
             prefs.apply_all_parent_limits,
         )
+    }
+
+    /// The limit tree for a collection-wide session (A-P11.01).
+    pub(crate) fn collection_limit_tree(&self) -> Result<LimitTreeMap> {
+        let today = self.timing_today()?.days_elapsed;
+        let prefs = self.get_preferences()?;
+        let decks = self.get_all_decks()?;
+        let presets = self
+            .get_deck_configs()?
+            .into_iter()
+            .map(|c| (c.config.id, c.config))
+            .collect();
+        Ok(LimitTreeMap::build_collection(
+            &decks,
+            &presets,
+            today,
+            prefs.new_cards_ignore_review_limit,
+        ))
     }
 }
 

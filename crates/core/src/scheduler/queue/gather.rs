@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use rusqlite::types::Value;
 
-use super::limits::{LimitKind, LimitTreeMap};
+use super::limits::{COLLECTION_ROOT, LimitKind, LimitTreeMap};
 use crate::cards::FsrsMemoryState;
 use crate::cards::{CardData, CardQueue};
 use crate::collection::Collection;
@@ -337,7 +337,11 @@ impl Collection {
     pub(crate) fn gather_cards(&self, selected: DeckId) -> Result<GatheredCards> {
         let ctx = self.gather_context(selected)?;
         let mut g = Gatherer {
-            limits: self.limit_tree(selected)?,
+            limits: if selected == COLLECTION_ROOT {
+                self.collection_limit_tree()?
+            } else {
+                self.limit_tree(selected)?
+            },
             seen_notes: HashMap::new(),
             out_intraday: Vec::new(),
             out_day_learning: Vec::new(),
@@ -450,16 +454,29 @@ impl Collection {
                 DeckKind::Filtered(_) => None,
             }
         };
-        let selected_deck = decks
-            .iter()
-            .find(|d| d.id == selected)
-            .ok_or_else(|| AppError::not_found(format!("deck {selected} not found")))?;
-        let options = options_of(selected_deck).unwrap_or_default();
+        let options = if selected == COLLECTION_ROOT {
+            // Collection-wide: the default preset's order and mix options.
+            presets
+                .get(&DeckConfigId::DEFAULT)
+                .map(|c| c.inner.clone())
+                .unwrap_or_default()
+        } else {
+            let selected_deck = decks
+                .iter()
+                .find(|d| d.id == selected)
+                .ok_or_else(|| AppError::not_found(format!("deck {selected} not found")))?;
+            options_of(selected_deck).unwrap_or_default()
+        };
         let deck_options = decks
             .iter()
             .filter_map(|d| options_of(d).map(|o| (d.id, o)))
             .collect();
-        let active = self.deck_and_child_ids(selected)?;
+        let active = if selected == COLLECTION_ROOT {
+            // Every deck, in tree order (`get_all_decks` sorts by name).
+            decks.iter().map(|d| d.id).collect()
+        } else {
+            self.deck_and_child_ids(selected)?
+        };
         let active_json = serde_json::to_string(&active.iter().map(|d| d.0).collect::<Vec<_>>())
             .map_err(|err| AppError::internal(err.to_string()))?;
         Ok(Context {
