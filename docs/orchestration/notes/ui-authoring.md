@@ -42,3 +42,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   (`bus.dispatch("editNote","keyboard")`), not keydown. Sticky pins persist in config `athenaAddSticky`.
   Don't chain `cd && python - <<E` in one Bash call (worktree guard refuses); keep commands simple.
   Playwright on cold Vite needs `--workers=1 --timeout=120000`.
+
+- P12.06: recorder in `features/editor/recording/` (headless `recorder.ts` + `RecorderDialog` + `useRecordOwnVoice`).
+  Inject `RecorderEnv` for tests; button handlers on Cancel must release the mic directly (parents may keep `open`).
+  Tooling: never chain `cd && python - <<E`/`cd && cmd` with heredocs (guard refuses) — use Write tool for files.
+  Worktrees need `pnpm -C app install --offline --frozen-lockfile`; `/home` disk can hit 100% (ENOSPC) — clean `.tmp`, `test-results`.

@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { SearchField } from "../../design/primitives";
 import type { MediaApi } from "./engine";
+import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
 import { STRINGS } from "./strings";
 
@@ -32,6 +33,7 @@ export interface NoteEditorProps {
   onStickyChange?: ((index: number, sticky: boolean) => void) | undefined;
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
+  recorderEnv?: RecorderEnv | undefined;
   /** Field to focus on mount (e.g. the first non-sticky field after Add). */
   focusField?: number | undefined;
 }
@@ -66,6 +68,7 @@ export function NoteEditor({
   onStickyChange,
   mediaUrl,
   mediaApi,
+  recorderEnv,
   focusField,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
@@ -118,6 +121,7 @@ export function NoteEditor({
             otherFields={() => values.filter((_, j) => j !== i)}
             mediaUrl={mediaUrl}
             mediaApi={mediaApi}
+            recorderEnv={recorderEnv}
             focusOnMount={focusField === i}
             active={active === i}
             onActivate={() => {

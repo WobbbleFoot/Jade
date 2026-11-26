@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import type { MediaApi } from "./engine";
+import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
 import { type FieldSpec, NoteEditor, tagSuggestions } from "./NoteEditor";
 
@@ -29,12 +30,14 @@ function Harness({
   onValues,
   onTags,
   mediaApi,
+  recorderEnv,
 }: {
   fields: FieldSpec[];
   initial: string[];
   onValues?: (v: string[]) => void;
   onTags?: (t: string[]) => void;
   mediaApi?: MediaApi;
+  recorderEnv?: RecorderEnv;
 }) {
   const [values, setValues] = useState(initial);
   const [tags, setTags] = useState<string[]>(["existing"]);
@@ -58,6 +61,7 @@ function Harness({
         setSticky((s) => s.map((x, j) => (j === i ? v : x)));
       }}
       mediaApi={mediaApi}
+      recorderEnv={recorderEnv}
     />
   );
 }
@@ -225,6 +229,54 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     });
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(['<img src="stored-cat.png">', ""]);
+    });
+  });
+
+  it("records audio and inserts a [sound:] reference through media_add_file", async () => {
+    class Rec {
+      static isTypeSupported = () => true;
+      state = "inactive";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.ondataavailable?.({ data: new Blob([new Uint8Array([7])]) });
+        this.onstop?.();
+      }
+    }
+    URL.createObjectURL = vi.fn(() => "blob:r");
+    URL.revokeObjectURL = vi.fn();
+    const recorderEnv: RecorderEnv = {
+      getUserMedia: () => Promise.resolve({ getTracks: () => [] } as unknown as MediaStream),
+      MediaRecorder: Rec as unknown as RecorderEnv["MediaRecorder"],
+      now: () => 1_700_000_000_000,
+    };
+    const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) =>
+      Promise.resolve({ status: "ok", data: name }),
+    );
+    const onValues = vi.fn();
+    renderThemed(
+      <Harness
+        fields={FIELDS}
+        initial={["", ""]}
+        onValues={onValues}
+        mediaApi={{ mediaAddFile }}
+        recorderEnv={recorderEnv}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Record audio into Front" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Insert" }));
+    await waitFor(() => {
+      expect(mediaAddFile).toHaveBeenCalledWith(expect.stringMatching(/^rec-.*\.webm$/), [7]);
+    });
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith([
+        expect.stringMatching(/^\[sound:rec-.*\.webm\]$/),
+        "",
+      ]);
     });
   });
 

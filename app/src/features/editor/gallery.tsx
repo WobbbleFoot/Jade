@@ -7,6 +7,8 @@ import type { GallerySection } from "../dev-gallery/layout";
 import { commands } from "../../ipc/bindings";
 import { type EditNoteApi, EditNoteSheet } from "./EditNoteSheet";
 import { type FieldSpec, NoteEditor } from "./NoteEditor";
+import { RecorderDialog } from "./recording/RecorderDialog";
+import type { RecorderEnv } from "./recording/recorder";
 
 const BASIC: FieldSpec[] = [
   { name: "Front", description: "The question" },
@@ -121,4 +123,78 @@ export const EDIT_NOTE_SECTIONS: GallerySection[] = [
   isolated("edit-note-sheet", "Edit note sheet", editApi()),
   isolated("edit-note-sheet-loading", "Edit note sheet — loading", editApi({ notesGet: never })),
   isolated("edit-note-sheet-error", "Edit note sheet — error", editApi({ notesGet: fail })),
+];
+
+/** A microphone that needs no hardware: a steady tone for the level meter. */
+function demoEnv(failure?: string): RecorderEnv {
+  class Recorder {
+    static isTypeSupported = () => true;
+    state = "inactive";
+    ondataavailable: ((e: { data: Blob }) => void) | null = null;
+    onstop: (() => void) | null = null;
+    start() {
+      this.state = "recording";
+    }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob([new Uint8Array([0])]) });
+      this.onstop?.();
+    }
+  }
+  class Audio {
+    createAnalyser() {
+      return {
+        fftSize: 1024,
+        getByteTimeDomainData(a: Uint8Array) {
+          for (let i = 0; i < a.length; i++) a[i] = 128 + Math.round(Math.sin(i / 3) * 34);
+        },
+      };
+    }
+    createMediaStreamSource() {
+      return { connect: () => undefined };
+    }
+    close() {
+      return Promise.resolve();
+    }
+  }
+  return {
+    getUserMedia: failure
+      ? () => Promise.reject(Object.assign(new Error(failure), { name: failure }))
+      : () => Promise.resolve({ getTracks: () => [] } as unknown as MediaStream),
+    MediaRecorder: Recorder as unknown as RecorderEnv["MediaRecorder"],
+    AudioContext: Audio as unknown as RecorderEnv["AudioContext"],
+    now: () => Date.now(),
+  };
+}
+
+const recorder = (
+  id: string,
+  title: string,
+  env: RecorderEnv,
+  mode: "insert" | "compare" = "insert",
+): GallerySection => ({
+  id,
+  title,
+  group: "Overlays",
+  covers: [],
+  isolated: true,
+  render: () => (
+    <RecorderDialog
+      open
+      onOpenChange={() => undefined}
+      mode={mode}
+      env={env}
+      onInsert={() => Promise.resolve(true)}
+      onPlayCard={() => undefined}
+    />
+  ),
+});
+
+/** Audio recorder (P12.06). Register in `dev-gallery/registry.ts` (master-owned). Click Stop for the review state. */
+export const RECORDING_SECTIONS: GallerySection[] = [
+  recorder("recorder", "Audio recorder", demoEnv()),
+  recorder("recorder-voice", "Audio recorder — own voice", demoEnv(), "compare"),
+  recorder("recorder-denied", "Audio recorder — access denied", demoEnv("NotAllowedError")),
+  recorder("recorder-unavailable", "Audio recorder — no microphone", demoEnv("NotFoundError")),
+  recorder("recorder-error", "Audio recorder — failed", demoEnv("AbortError")),
 ];

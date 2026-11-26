@@ -23,6 +23,7 @@ import {
   Superscript,
   Underline,
   Brackets,
+  Mic,
 } from "lucide-react";
 import {
   type DragEvent,
@@ -50,6 +51,9 @@ import {
   type MediaApi,
   setFieldHtml,
 } from "./engine";
+import { RecorderDialog } from "./recording/RecorderDialog";
+import type { RecorderEnv } from "./recording/recorder";
+import { RECORDING_STRINGS } from "./recording/strings";
 import { STRINGS } from "./strings";
 
 /** CodeMirror is loaded on first use of the HTML view (keeps it out of the main bundle). */
@@ -74,6 +78,8 @@ export interface FieldEditorProps {
   otherFields?: () => readonly string[];
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
+  /** Test/gallery override of the microphone environment (P12.06). */
+  recorderEnv?: RecorderEnv | undefined;
   focusOnMount?: boolean | undefined;
   /**
    * Whether this field shows the format bar. The bar stays while its popovers and dialogs have
@@ -435,6 +441,7 @@ export function FieldEditor({
   otherFields,
   mediaUrl,
   mediaApi,
+  recorderEnv,
   focusOnMount,
   active,
   onActivate,
@@ -448,6 +455,7 @@ export function FieldEditor({
   const [linkOpen, setLinkOpen] = useState(false);
   const [math, setMath] = useState<boolean | null>(null);
   const [mediaError, setMediaError] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
   const latest = useRef({ onChange, otherFields, html, onActivate });
   useEffect(() => {
     latest.current = { onChange, otherFields, html, onActivate };
@@ -553,6 +561,17 @@ export function FieldEditor({
         </span>
         {!plainText && (
           <IconButton
+            label={RECORDING_STRINGS.record(name)}
+            size="sm"
+            onClick={() => {
+              setRecordOpen(true);
+            }}
+          >
+            <Mic aria-hidden />
+          </IconButton>
+        )}
+        {!plainText && (
+          <IconButton
             label={s.html(name)}
             size="sm"
             pressed={source}
@@ -642,6 +661,18 @@ export function FieldEditor({
         )}
       </div>
       {collapsed && <p className="ps-8 text-footnote text-label-2">{s.collapsed}</p>}
+      {!plainText && editor && (
+        <RecorderDialog
+          open={recordOpen}
+          onOpenChange={setRecordOpen}
+          env={recorderEnv}
+          onInsert={async (rec) => {
+            setMediaError(false);
+            const r = await insertMediaFile(editor, rec.filename, rec.bytes, mediaApi);
+            return r.status === "ok";
+          }}
+        />
+      )}
       {mediaError && (
         <p role="alert" className="text-footnote text-danger-text">
           {s.mediaFailed}
