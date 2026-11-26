@@ -425,7 +425,28 @@ pub(crate) fn contains_cloze(text: &str) -> bool {
         .any(|node| matches!(node, TextOrCloze::Cloze(c) if c.ordinals.iter().any(|&o| o != 0)))
 }
 
-/// Anki's `strip_clozes`: `{{c1::text::hint}}` → `text` (regex-based, not nesting-aware).
+/// Anki's `expand_clozes_to_reveal_latex`: every cloze's text revealed, followed by its hint
+/// (if any), so LaTeX inside answers and hints is found when generating images (P12.04).
+pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
+    fn walk(nodes: &[TextOrCloze<'_>], buf: &mut String) {
+        for node in nodes {
+            match node {
+                TextOrCloze::Text(text) => buf.push_str(text),
+                TextOrCloze::Cloze(cloze) => {
+                    walk(&cloze.nodes, buf);
+                    if let Some(hint) = cloze.hint {
+                        buf.push_str(hint);
+                    }
+                }
+            }
+        }
+    }
+    let mut buf = String::new();
+    walk(&parse_text_with_clozes(text), &mut buf);
+    buf
+}
+
+/// Anki's `strip_clozes`:`{{c1::text::hint}}` → `text` (regex-based, not nesting-aware).
 #[allow(dead_code)] // Consumed by search (`nc:`) and type-in.
 pub(crate) fn strip_clozes(text: &str) -> Cow<'_, str> {
     CLOZE.replace_all(text, "$1")
