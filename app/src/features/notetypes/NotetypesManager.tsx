@@ -23,7 +23,12 @@ import {
   TextField,
   toast,
 } from "../../design/primitives";
-import type { Notetype, NotetypeId, NotetypeNameIdUse, StockNotetypeKind } from "../../ipc/bindings";
+import type {
+  Notetype,
+  NotetypeId,
+  NotetypeNameIdUse,
+  StockNotetypeKind,
+} from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
@@ -67,7 +72,9 @@ export function NotetypesManager({
   ) => {
     const r = await p;
     toast.show(
-      r.status === "ok" ? { title: done, kind: "success" } : { title: STRINGS.common.errorTitle, kind: "error" },
+      r.status === "ok"
+        ? { title: done, kind: "success" }
+        : { title: STRINGS.common.errorTitle, kind: "error" },
     );
     refresh();
     return r;
@@ -83,10 +90,17 @@ export function NotetypesManager({
           {list.state === "loading" && <Loading label={STRINGS.list.loading} />}
           {list.state === "error" && <ErrorView error={list.error} onRetry={() => void reload()} />}
           {list.state === "ok" && items.length === 0 && (
-            <EmptyState size="inline" title={STRINGS.list.emptyTitle} description={STRINGS.list.emptyBody} />
+            <EmptyState
+              size="inline"
+              title={STRINGS.list.emptyTitle}
+              description={STRINGS.list.emptyBody}
+            />
           )}
           {items.length > 0 && (
-            <ul aria-label={STRINGS.list.label} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+            <ul
+              aria-label={STRINGS.list.label}
+              className="flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+            >
               {items.map((nt) => (
                 <li
                   key={nt.id}
@@ -167,10 +181,19 @@ export function NotetypesManager({
       <main className={PANEL}>
         {selected === null ? (
           list.state === "ok" && (
-            <EmptyState size="page" title={STRINGS.list.selectTitle} description={STRINGS.list.selectBody} />
+            <EmptyState
+              size="page"
+              title={STRINGS.list.selectTitle}
+              description={STRINGS.list.selectBody}
+            />
           )
         ) : (
-          <NotetypeDetail key={`${selected}-${version}`} api={api} id={selected} onSaved={refresh} />
+          <NotetypeDetail
+            key={`${selected}-${version}`}
+            api={api}
+            id={selected}
+            onSaved={refresh}
+          />
         )}
       </main>
 
@@ -184,7 +207,10 @@ export function NotetypesManager({
           onAdd={async (from, name) => {
             setPending(null);
             if (from.startsWith("clone:")) {
-              const r = await after(api.notetypesClone(Number(from.slice(6)), name), STRINGS.add.added);
+              const r = await after(
+                api.notetypesClone(Number(from.slice(6)), name),
+                STRINGS.add.added,
+              );
               if (r.status === "ok") setChosen(r.data.output as NotetypeId);
               return;
             }
@@ -227,7 +253,8 @@ export function NotetypesManager({
         cancelLabel={STRINGS.common.cancel}
         destructive
         onConfirm={() => {
-          if (pending?.kind === "delete") void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done);
+          if (pending?.kind === "delete")
+            void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done);
           setPending(null);
         }}
       />
@@ -339,7 +366,12 @@ function RenameDialog({
         </>
       }
     >
-      <TextField aria-label={STRINGS.rename.field} value={name} onValueChange={setName} invalid={!valid} />
+      <TextField
+        aria-label={STRINGS.rename.field}
+        value={name}
+        onValueChange={setName}
+        invalid={!valid}
+      />
       {!valid && <p className="pt-1 text-footnote text-danger-text">{STRINGS.rename.invalid}</p>}
     </Dialog>
   );
@@ -356,13 +388,23 @@ export function NotetypeDetail({
   onSaved: () => void;
 }) {
   const [loaded, reload] = useAsync(() => api.notetypesGet(id), true);
-  if (loaded.state === "loading" || loaded.state === "idle") return <Loading label={STRINGS.detail.loading} />;
-  if (loaded.state === "error") return <ErrorView error={loaded.error} onRetry={() => void reload()} />;
+  if (loaded.state === "loading" || loaded.state === "idle")
+    return <Loading label={STRINGS.detail.loading} />;
+  if (loaded.state === "error")
+    return <ErrorView error={loaded.error} onRetry={() => void reload()} />;
   if (!loaded.data) return null;
   return <Editor api={api} saved={loaded.data} onSaved={onSaved} />;
 }
 
-function Editor({ api, saved, onSaved }: { api: NotetypesApi; saved: Notetype; onSaved: () => void }) {
+function Editor({
+  api,
+  saved,
+  onSaved,
+}: {
+  api: NotetypesApi;
+  saved: Notetype;
+  onSaved: () => void;
+}) {
   const [draft, setDraft] = useState(saved);
   const [confirm, setConfirm] = useState<{ removals: number } | null>(null);
   const [saving, setSaving] = useState(false);

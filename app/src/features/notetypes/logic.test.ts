@@ -119,8 +119,15 @@ describe("fieldCompletions", () => {
 describe("lintTemplate", () => {
   const fields = ["Front", "Back"];
   it("accepts a valid template", () => {
-    expect(lintTemplate("{{Front}}{{#Back}}{{Back}}{{/Back}}", fields, { side: "front", cloze: false })).toEqual([]);
-    expect(lintTemplate("{{FrontSide}}<hr id=answer>{{tts en_US:Back}}", fields, { side: "back", cloze: false })).toEqual([]);
+    expect(
+      lintTemplate("{{Front}}{{#Back}}{{Back}}{{/Back}}", fields, { side: "front", cloze: false }),
+    ).toEqual([]);
+    expect(
+      lintTemplate("{{FrontSide}}<hr id=answer>{{tts en_US:Back}}", fields, {
+        side: "back",
+        cloze: false,
+      }),
+    ).toEqual([]);
   });
   it("reports unknown fields and section errors", () => {
     expect(lintTemplate("{{Frnt}}", fields, { side: "back", cloze: false })).toContainEqual({
@@ -135,11 +142,17 @@ describe("lintTemplate", () => {
       kind: "unexpectedClose",
       name: "Front",
     });
-    expect(lintTemplate("{{Front", fields, { side: "back", cloze: false })).toContainEqual({ kind: "unclosedTag" });
+    expect(lintTemplate("{{Front", fields, { side: "back", cloze: false })).toContainEqual({
+      kind: "unclosedTag",
+    });
   });
   it("requires a field on a normal front and cloze on a cloze front", () => {
-    expect(lintTemplate("hello", fields, { side: "front", cloze: false })).toContainEqual({ kind: "noFrontField" });
-    expect(lintTemplate("{{Front}}", fields, { side: "front", cloze: true })).toContainEqual({ kind: "noCloze" });
+    expect(lintTemplate("hello", fields, { side: "front", cloze: false })).toContainEqual({
+      kind: "noFrontField",
+    });
+    expect(lintTemplate("{{Front}}", fields, { side: "front", cloze: true })).toContainEqual({
+      kind: "noCloze",
+    });
     expect(lintTemplate("{{cloze:Front}}", fields, { side: "front", cloze: true })).toEqual([]);
   });
 });

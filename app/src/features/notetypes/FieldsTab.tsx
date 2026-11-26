@@ -24,7 +24,9 @@ export function FieldsTab({
     if (!field) return;
     onChange({
       ...draft,
-      fields: draft.fields.map((f, i) => (i === sel ? { ...f, config: { ...f.config, ...patch } } : f)),
+      fields: draft.fields.map((f, i) =>
+        i === sel ? { ...f, config: { ...f.config, ...patch } } : f,
+      ),
     });
   };
 
@@ -51,14 +53,18 @@ export function FieldsTab({
           }}
           canRemove={draft.fields.length > 1}
           canReorder
-          validate={(name, idx) => nameProblem(name, names.filter((_, i) => i !== idx), "field")}
+          validate={(name, idx) =>
+            nameProblem(
+              name,
+              names.filter((_, i) => i !== idx),
+              "field",
+            )
+          }
           renameLabel={S.rename}
           moveUpLabel={S.moveUp}
           moveDownLabel={S.moveDown}
           removeLabel={S.remove}
-          badge={(idx) =>
-            idx === draft.config.sortFieldIdx ? <Badge>{S.sortBadge}</Badge> : null
-          }
+          badge={(idx) => (idx === draft.config.sortFieldIdx ? <Badge>{S.sortBadge}</Badge> : null)}
         />
         {draft.fields.length <= 1 && <p className="text-footnote text-label-2">{S.lastField}</p>}
         <div>
@@ -120,10 +126,34 @@ export function FieldsTab({
                 if (on) onChange({ ...draft, config: { ...draft.config, sortFieldIdx: sel } });
               }}
             />
-            <Toggle label={S.sticky} checked={field.config.sticky} onCheckedChange={(sticky) => { setConfig({ sticky }); }} />
-            <Toggle label={S.rtl} checked={field.config.rtl} onCheckedChange={(rtl) => { setConfig({ rtl }); }} />
-            <Toggle label={S.plainText} checked={field.config.plainText} onCheckedChange={(plainText) => { setConfig({ plainText }); }} />
-            <Toggle label={S.collapsed} checked={field.config.collapsed} onCheckedChange={(collapsed) => { setConfig({ collapsed }); }} />
+            <Toggle
+              label={S.sticky}
+              checked={field.config.sticky}
+              onCheckedChange={(sticky) => {
+                setConfig({ sticky });
+              }}
+            />
+            <Toggle
+              label={S.rtl}
+              checked={field.config.rtl}
+              onCheckedChange={(rtl) => {
+                setConfig({ rtl });
+              }}
+            />
+            <Toggle
+              label={S.plainText}
+              checked={field.config.plainText}
+              onCheckedChange={(plainText) => {
+                setConfig({ plainText });
+              }}
+            />
+            <Toggle
+              label={S.collapsed}
+              checked={field.config.collapsed}
+              onCheckedChange={(collapsed) => {
+                setConfig({ collapsed });
+              }}
+            />
             <Toggle
               label={S.excludeFromSearch}
               checked={field.config.excludeFromSearch}

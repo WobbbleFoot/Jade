@@ -72,10 +72,7 @@ export function CardsTab({
       : part === "back"
         ? template.config.aFormat
         : draft.config.css;
-  const issues =
-    part === "styling"
-      ? []
-      : lintTemplate(source, fieldNames, { side: part, cloze });
+  const issues = part === "styling" ? [] : lintTemplate(source, fieldNames, { side: part, cloze });
   const partLabel = part === "front" ? S.front : part === "back" ? S.back : S.styling;
   const deckOptions = [
     { value: "none", label: S.deckOverrideNone },
@@ -108,7 +105,13 @@ export function CardsTab({
           }}
           canRemove={!cloze && draft.templates.length > 1}
           canReorder={!cloze}
-          validate={(name, idx) => nameProblem(name, names.filter((_, i) => i !== idx), "template")}
+          validate={(name, idx) =>
+            nameProblem(
+              name,
+              names.filter((_, i) => i !== idx),
+              "template",
+            )
+          }
           renameLabel={S.rename}
           moveUpLabel={S.moveUp}
           moveDownLabel={S.moveDown}
@@ -152,7 +155,9 @@ export function CardsTab({
           {(["front", "back", "styling"] as const).map((p) => (
             <TabPanel key={p} value={p} className="flex h-72 w-full flex-col gap-2">
               {p === part && (
-                <Suspense fallback={<p className="text-footnote text-label-2">{S.loadingEditor}</p>}>
+                <Suspense
+                  fallback={<p className="text-footnote text-label-2">{S.loadingEditor}</p>}
+                >
                   <TemplateCodeEditor
                     // Remount per template/part so undo history doesn't leak between them.
                     key={`${sel}-${p}`}
@@ -189,7 +194,11 @@ export function CardsTab({
           <FormField label={S.deckOverride}>
             <Select
               options={deckOptions}
-              value={template.config.targetDeckId === null ? "none" : String(template.config.targetDeckId)}
+              value={
+                template.config.targetDeckId === null
+                  ? "none"
+                  : String(template.config.targetDeckId)
+              }
               onValueChange={(v) => {
                 setConfig({ targetDeckId: v === "none" ? null : Number(v) });
               }}
@@ -225,7 +234,10 @@ export function CardsTab({
         api={api}
         notetype={saved}
         templateIdx={Math.min(sel, saved.templates.length - 1)}
-        stale={JSON.stringify(saved.templates) !== JSON.stringify(draft.templates) || saved.config.css !== draft.config.css}
+        stale={
+          JSON.stringify(saved.templates) !== JSON.stringify(draft.templates) ||
+          saved.config.css !== draft.config.css
+        }
       />
     </div>
   );

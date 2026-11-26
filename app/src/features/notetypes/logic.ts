@@ -34,7 +34,16 @@ export function isDirty(original: Notetype, edited: Notetype): boolean {
 }
 
 /** Names the user may not use for a field (they're template keywords). */
-const RESERVED = new Set(["FrontSide", "Tags", "Deck", "Subdeck", "Card", "CardFlag", "Type", "CardID"]);
+const RESERVED = new Set([
+  "FrontSide",
+  "Tags",
+  "Deck",
+  "Subdeck",
+  "Card",
+  "CardFlag",
+  "Type",
+  "CardID",
+]);
 /** Characters a field name can't contain (they break `{{…}}` parsing). */
 const FORBIDDEN = /[:{}"]/;
 
@@ -48,7 +57,13 @@ export function nameProblem(
 ): NameProblem {
   const trimmed = name.trim();
   if (!trimmed) return "empty";
-  if (kind === "field" && (FORBIDDEN.test(trimmed) || trimmed.startsWith("#") || trimmed.startsWith("/") || trimmed.startsWith("^")))
+  if (
+    kind === "field" &&
+    (FORBIDDEN.test(trimmed) ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("/") ||
+      trimmed.startsWith("^"))
+  )
     return "characters";
   if (kind === "field" && RESERVED.has(trimmed)) return "reserved";
   const lower = trimmed.toLowerCase();
@@ -128,7 +143,15 @@ export function reorderFields(nt: Notetype, from: number, to: number): Notetype 
 // ---- Template helpers ---------------------------------------------------------------------
 
 /** Built-in replacements usable in any template. */
-export const SPECIAL_FIELDS = ["FrontSide", "Tags", "Deck", "Subdeck", "Card", "CardFlag", "Type"] as const;
+export const SPECIAL_FIELDS = [
+  "FrontSide",
+  "Tags",
+  "Deck",
+  "Subdeck",
+  "Card",
+  "CardFlag",
+  "Type",
+] as const;
 
 /**
  * Field-name completion after an unclosed `{{` (also after a filter prefix or `#`/`^`/`/`).
@@ -216,9 +239,7 @@ export function sampleNote(nt: Notetype): Note {
     mtime: 0,
     usn: 0,
     tags: [],
-    fields: nt.fields.map((f, i) =>
-      cloze && i === 0 ? `{{c1::${f.name}}}` : `(${f.name})`,
-    ),
+    fields: nt.fields.map((f, i) => (cloze && i === 0 ? `{{c1::${f.name}}}` : `(${f.name})`)),
     sortField: null,
     checksum: null,
   };

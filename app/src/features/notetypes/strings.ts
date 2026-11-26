@@ -148,7 +148,7 @@ export const STRINGS = {
     empty: "Enter a name.",
     duplicate: "That name is already used.",
     reserved: "That name is reserved for templates.",
-    characters: "Names can’t contain : { } \" or start with # / ^.",
+    characters: 'Names can’t contain : { } " or start with # / ^.',
   } satisfies Record<Exclude<NameProblem, null>, string>,
 } as const;
 

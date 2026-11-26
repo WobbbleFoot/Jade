@@ -30,7 +30,9 @@ describe("note types list", () => {
   it("lists note types with note counts and selects the first", async () => {
     renderThemed(<NotetypesManager />);
     const ul = await list();
-    expect(within(ul).getByRole("button", { name: /^Basic \(and reversed card\)/ })).toBeInTheDocument();
+    expect(
+      within(ul).getByRole("button", { name: /^Basic \(and reversed card\)/ }),
+    ).toBeInTheDocument();
     expect(within(ul).getAllByText(/notes?$/).length).toBeGreaterThan(0);
     expect(await screen.findByRole("heading", { name: "Basic" })).toBeInTheDocument();
   });
@@ -128,7 +130,9 @@ describe("note type detail", () => {
   });
 
   it("warns how many cards a template deletion removes", async () => {
-    const api = withApi({ notetypesCardRemovals: () => Promise.resolve({ status: "ok", data: 12 }) });
+    const api = withApi({
+      notetypesCardRemovals: () => Promise.resolve({ status: "ok", data: 12 }),
+    });
     renderThemed(<NotetypesManager api={api} initialId={1_700_000_000_002} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete card type Card 2" }));
@@ -149,7 +153,9 @@ describe("note type detail", () => {
     renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Add Field" }));
     expect(screen.getByRole("textbox", { name: "Field name: Field" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("switch", { name: "Sort by this field in the Browser" }));
+    await userEvent.click(
+      screen.getByRole("switch", { name: "Sort by this field in the Browser" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -179,7 +185,9 @@ describe("note type detail", () => {
   it("keeps the cloze note type to one card type", async () => {
     renderThemed(<NotetypesManager initialId={1_700_000_000_003} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
-    expect(await screen.findByText("Cloze note types have a single card type.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Cloze note types have a single card type."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add Card Type" })).not.toBeInTheDocument();
   });
 
@@ -196,7 +204,9 @@ describe("note type detail", () => {
   });
 
   it("reports a failed save", async () => {
-    const api = withApi({ notetypesUpdate: () => Promise.resolve({ status: "error", error: ERR }) });
+    const api = withApi({
+      notetypesUpdate: () => Promise.resolve({ status: "error", error: ERR }),
+    });
     renderThemed(<NotetypesManager api={api} />);
     const field = await screen.findByRole("textbox", { name: "Field name: Front" });
     await userEvent.type(field, "2");
