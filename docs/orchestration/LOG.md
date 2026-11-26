@@ -748,3 +748,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T01:20Z | DECISION  | human→master   | merge  | pause ALL new dispatches until merge queue is cleared; gate the UI chain as one stack; collapse every stack to its top branch wherever possible
 2026-11-29T01:50Z | DECISION  | human→master   | merge  | keep merging; resume build dispatches only after the merge queue is cleared, and notify (ping) the owner when build tasks start again
 2026-11-29T02:40Z | DECISION  | human→master   | gates  | G1 nextest runs with --no-fail-fast so one run reports every failing test
+2026-11-29T03:00Z | GATE      | master         | SCHED-STACK | merge: all PASS (rust 841, vitest 401, e2e 127; 7.7 min) after 2 integration rounds
+2026-11-29T03:00Z | REVIEW    | master         | SCHED-STACK | APPROVE per pre-review + FSRS2/FSRS3 reports. Master integration fixes: bindings regen (CCR-12 AnswerResult), mock answer-card returns {leeched:false}, public-api snapshot (additive + CCR-12), HOOK-FSRS test helper adds a graded review (no-history review cards are stateless per FSRS2 parity)
+2026-11-29T03:00Z | MERGE     | master         | SCHED-STACK | merged 26a9327: WIRE-R-QS, P05.03, P05.04, P04.05, PARITY-FSRS2, PARITY-FSRS3 (branches closed as merged)
