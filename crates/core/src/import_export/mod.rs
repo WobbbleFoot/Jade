@@ -12,8 +12,13 @@ use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
+mod apkg;
+mod colpkg;
+mod export;
 mod foreign;
-mod package;
+mod other_store;
+pub(crate) mod package;
+mod text;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,6 +87,47 @@ pub struct ImportLog {
     pub missing_notetype: Vec<LogNote>,
     pub empty_first_field: Vec<LogNote>,
     pub found_notes: u32,
+    /// Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
+    /// negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+    /// field counts fixed.
+    pub fixed_values: u32,
+    /// Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17).
+    pub dropped_other: u32,
+    /// The backup taken before this import (CCR-17). Core can't take it (no backup folder in
+    /// the import API); the app layer runs `maybe_backup(.., true)` first and fills this in.
+    pub backup_path: Option<String>,
+}
+
+/// A kind of value the importer fixed or dropped (counted into [`ImportLog`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ImportFixKind {
+    /// A negative interval, ease, review/lapse count, step count or answer time set to 0.
+    NegativeValueClamped,
+    /// An Easy Days list without 7 entries reset to all 100%.
+    EasyDaysReset,
+    /// A deck name with empty `::` parts or extra spaces cleaned up (A-Q20).
+    DeckNameNormalized,
+    /// A note's field count adjusted to its note type.
+    NoteFieldCountFixed,
+    /// Add-on data (`other`) over the 64 KiB cap dropped (A-P08.04).
+    AddonDataDropped,
+}
+
+impl ImportLog {
+    /// Adds per-kind fix counts to `fixed_values` / `dropped_other`.
+    pub(crate) fn add_fixes<'a>(
+        &mut self,
+        fixes: impl IntoIterator<Item = (&'a ImportFixKind, &'a u32)>,
+    ) {
+        for (kind, &n) in fixes {
+            let total = if *kind == ImportFixKind::AddonDataDropped {
+                &mut self.dropped_other
+            } else {
+                &mut self.fixed_values
+            };
+            *total = total.saturating_add(n);
+        }
+    }
 }
 
 /// Export scope.
@@ -129,6 +175,18 @@ pub enum CsvDupeResolution {
     Duplicate,
 }
 
+/// Which existing notes a CSV row can match as a duplicate (`#match scope:`, CCR-6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum CsvMatchScope {
+    /// Notes of the same note type (Anki's default).
+    #[default]
+    Notetype,
+    /// Notes of the same note type with a card in the row's deck.
+    NotetypeAndDeck,
+}
+
 /// Parsed header + preview of a CSV file, with editable mapping (P08.06).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -149,6 +207,11 @@ pub struct CsvMetadata {
     pub field_columns: Vec<Option<u32>>,
     pub global_tags: Vec<String>,
     pub dupe_resolution: CsvDupeResolution,
+    /// Duplicate matching scope (`#match scope:`).
+    pub match_scope: CsvMatchScope,
+    /// Deck to create for rows without a deck column when `deck_id` is `None` (a `#deck:` name
+    /// that doesn't exist yet).
+    pub deck_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,7 +246,7 @@ impl Collection {
         options: ImportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.03", path, options, job)
+        self.import_apkg_file(path, options, job)
     }
 
     /// Exports an `.apkg`; returns notes exported.
@@ -193,7 +256,7 @@ impl Collection {
         options: ExportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<u32> {
-        crate::stub!("P08.04", out_path, options, job)
+        self.export_apkg_file(out_path, &options, job)
     }
 
     /// Exports the whole collection (+ media) as `.colpkg`.
@@ -204,36 +267,44 @@ impl Collection {
         legacy: bool,
         job: &JobContext,
     ) -> Result<()> {
-        crate::stub!("P08.05", out_path, include_media, legacy, job)
+        self.export_colpkg_file(out_path, include_media, legacy, job)
     }
 
-    /// Reads a CSV's header and preview and proposes a mapping.
+    /// Reads a CSV's header and preview and proposes a mapping (ANALYSIS §20.2).
+    ///
+    /// `delimiter`/`notetype_id` override the header and auto-detection. Column numbers are
+    /// 1-based. Reads only; nothing is created.
     pub fn get_csv_metadata(
         &mut self,
         path: &Path,
         delimiter: Option<CsvDelimiter>,
         notetype_id: Option<NotetypeId>,
     ) -> Result<CsvMetadata> {
-        crate::stub!("P08.06", path, delimiter, notetype_id)
+        self.csv_metadata(path, delimiter, notetype_id)
     }
 
-    /// Imports a CSV with the given mapping.
+    /// Imports a CSV with the given mapping as one undoable op. Duplicates match existing
+    /// notes by GUID (guid column) or first field within the note type.
     pub fn import_csv(
         &mut self,
         path: &Path,
         metadata: CsvMetadata,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.06", path, metadata, job)
+        self.import_csv_file(path, metadata, job)
     }
 
-    /// Exports notes as TSV.
+    /// Exports notes as TSV with Anki's header lines; returns notes written.
+    ///
+    /// Reports progress and honours cancellation through `job` (CCR-17); pass
+    /// [`JobContext::none`] when there is no job.
     pub fn export_note_csv(
         &mut self,
         out_path: &Path,
         options: ExportNoteCsvOptions,
+        job: &JobContext,
     ) -> Result<u32> {
-        crate::stub!("P08.06", out_path, options)
+        self.export_notes_csv(out_path, &options, job)
     }
 }
 
@@ -245,5 +316,5 @@ pub fn import_colpkg(
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    crate::stub!("P08.05", colpkg, col_path, media_folder, job)
+    colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
 }

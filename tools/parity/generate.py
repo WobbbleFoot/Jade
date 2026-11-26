@@ -26,7 +26,7 @@ else:
 from google.protobuf.json_format import MessageToDict  # noqa: E402
 
 from anki.buildinfo import version as anki_version  # noqa: E402
-from anki.collection import Collection, ExportAnkiPackageOptions  # noqa: E402
+from anki.collection import Collection, ExportAnkiPackageOptions, ImportAnkiPackageOptions, ImportAnkiPackageRequest  # noqa: E402
 from anki.decks import DeckId  # noqa: E402
 from anki.import_export_pb2 import ExportLimit  # noqa: E402
 from anki.scheduler.v3 import CardAnswer  # noqa: E402
@@ -858,6 +858,48 @@ def scenario_packages(tmp: str, out_dir: str) -> list:
     return [{"name": "fixture_collection", "input": {"files": files}, "output": expected}]
 
 
+def patch_noscheduling(tmp: str, out_dir: str) -> None:
+    """Adds `outputNoScheduling` to packages.json: what Anki 26.09.4 holds after importing the
+    committed `latest-noscheduling.apkg` (default options) into a fresh collection with the
+    source's crt. Reads the committed package files; does not regenerate them."""
+    import sqlite3
+    import zipfile
+
+    pkg_dir = os.path.join(out_dir, "packages")
+    with zipfile.ZipFile(os.path.join(pkg_dir, "legacy.apkg")) as z:
+        z.extract("collection.anki21", tmp)
+    crt = sqlite3.connect(os.path.join(tmp, "collection.anki21")).execute("select crt from col").fetchone()[0]
+    ctx = Ctx(tmp, "nosched_import")
+    ctx.col.db.execute("update col set crt = ?", crt)
+    ctx.col.close()
+    ctx.col = Collection(os.path.join(tmp, "nosched_import.anki2"))
+    ctx.col._set_load_balancer_enabled(False)
+    # Our fresh collections hold no stock note types (add_stock_notetypes is a stub); remove
+    # Anki's so the import doesn't rename the package's "Basic" to "Basic+".
+    for nt in list(ctx.col.models.all()):
+        if len(ctx.col.models.all()) > 1:
+            ctx.col.models.remove(nt["id"])
+    # The last note type can't be removed: rename it (unused note types aren't compared).
+    last = ctx.col.models.all()[0]
+    last["name"] = "Placeholder (unused)"
+    ctx.col.models.save(last)
+    ctx.col.import_anki_package(
+        ImportAnkiPackageRequest(
+            package_path=os.path.join(pkg_dir, "latest-noscheduling.apkg"),
+            options=ImportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True),
+        )
+    )
+    out = package_expected(ctx)
+    ctx.col.close()
+    path = os.path.join(out_dir, "packages.json")
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    doc["scenarios"][0]["outputNoScheduling"] = out
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        fh.write("\n")
+
+
 # ---------------------------------------------------------------------------------------------
 
 KINDS = [
@@ -1020,6 +1062,9 @@ def main() -> None:
             if not only or kind in only:
                 write(out_dir, kind, fn(tmp))
                 print(f"wrote {kind}.json")
+        if "packages-noscheduling" in only:
+            patch_noscheduling(tmp, out_dir)
+            print("patched packages.json (outputNoScheduling)")
         if not only or "packages" in only:
             write(out_dir, "packages", scenario_packages(tmp, out_dir))
             print("wrote packages.json")

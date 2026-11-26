@@ -8,7 +8,7 @@
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
-use super::{ImportSet, corrupt, sql};
+use super::{ImportSet, OtherBlobs, OtherKind, corrupt, sql};
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{
     DayLimit, Deck, DeckCommon, DeckKind, FilteredDeck, FilteredSearchTerm, NormalDeck,
@@ -27,21 +27,117 @@ pub(super) fn read(db: &Connection) -> Result<ImportSet> {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })
         .map_err(sql)?;
+    let mut others = OtherBlobs::default();
+    let mut keep = |kind: OtherKind, known: &[&str], o: Map<String, Value>| {
+        others.keep_unknown_keys(kind, &o, known);
+        o
+    };
     let mut set = ImportSet {
         notetypes: objects(&models, "models")?
-            .map(notetype)
+            .map(|o| notetype(keep(OtherKind::Notetype, NOTETYPE_KEYS, o)))
             .collect::<Result<_>>()?,
-        decks: objects(&decks, "decks")?.map(deck).collect::<Result<_>>()?,
+        decks: objects(&decks, "decks")?
+            .map(|o| deck(keep(OtherKind::Deck, DECK_KEYS, o)))
+            .collect::<Result<_>>()?,
         presets: objects(&dconf, "dconf")?
-            .map(|o| Ok(preset(o)))
+            .map(|o| Ok(preset(keep(OtherKind::Preset, PRESET_KEYS, o))))
             .collect::<Result<_>>()?,
         ..ImportSet::default()
     };
+    set.others = others;
     set.notetypes.sort_by_key(|n| n.id);
     set.decks.sort_by_key(|d| d.id);
     set.presets.sort_by_key(|p| p.id);
     Ok(set)
 }
+
+/// Keys our model reads (or Anki derives); every other key is add-on data kept in `other`
+/// (A-P08.04), as Anki's own schema 11 → 18 upgrade does.
+const NOTETYPE_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "type",
+    "mod",
+    "usn",
+    "sortf",
+    "did",
+    "tmpls",
+    "flds",
+    "css",
+    "latexPre",
+    "latexPost",
+    "latexsvg",
+    "req",
+    "originalStockKind",
+    "originalId",
+    "tags",
+    "vers",
+];
+const DECK_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "mod",
+    "usn",
+    "lrnToday",
+    "revToday",
+    "newToday",
+    "timeToday",
+    "collapsed",
+    "browserCollapsed",
+    "desc",
+    "dyn",
+    "conf",
+    "extendNew",
+    "extendRev",
+    "md",
+    "reviewLimit",
+    "newLimit",
+    "reviewLimitToday",
+    "newLimitToday",
+    "desiredRetention",
+    "terms",
+    "resched",
+    "delays",
+    "previewDelay",
+    "previewAgainSecs",
+    "previewHardSecs",
+    "previewGoodSecs",
+];
+const PRESET_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "mod",
+    "usn",
+    "dyn",
+    "maxTaken",
+    "autoplay",
+    "timer",
+    "replayq",
+    "new",
+    "rev",
+    "lapse",
+    "newPerDayMinimum",
+    "newGatherPriority",
+    "newSortOrder",
+    "reviewOrder",
+    "newMix",
+    "interdayLearningMix",
+    "stopTimerOnAnswer",
+    "secondsToShowQuestion",
+    "secondsToShowAnswer",
+    "questionAction",
+    "answerAction",
+    "waitForAudio",
+    "buryInterdayLearning",
+    "desiredRetention",
+    "fsrsWeights",
+    "fsrsParams5",
+    "fsrsParams6",
+    "sm2Retention",
+    "ignoreRevlogsBeforeDate",
+    "weightSearch",
+    "easyDaysPercentages",
+];
 
 /// The values of a JSON object column (`{"<id>": {...}, ...}`). Non-object values are skipped.
 fn objects(text: &str, column: &str) -> Result<impl Iterator<Item = Map<String, Value>>> {

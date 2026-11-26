@@ -898,6 +898,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           missingNotetype: [],
           emptyFirstField: [],
           foundNotes: 0,
+          fixedValues: 0,
+          droppedOther: 0,
+          backupPath: "/backups/backup-2026-11-18.colpkg",
         },
         "notes",
         "cards",
@@ -922,6 +925,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       fieldColumns: [0, 1],
       globalTags: [],
       dupeResolution: "update",
+      matchScope: "notetype",
+      deckName: null,
     }),
     importCsv: () =>
       op(
@@ -936,6 +941,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           missingNotetype: [],
           emptyFirstField: [],
           foundNotes: 2,
+          fixedValues: 0,
+          droppedOther: 0,
+          backupPath: "/backups/backup-2026-11-18.colpkg",
         },
         "notes",
         "cards",

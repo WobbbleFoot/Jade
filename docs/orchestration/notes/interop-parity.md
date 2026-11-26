@@ -8,7 +8,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test package writer lives in `package/test_writer.rs` (cfg(test)); move to testkit when P08.04 needs a real writer.
 
 - Foreign collection reader: `import_export/foreign/` → `ImportSet::read_package(&mut reader)` (foreign ids, foreign crt). Enum int mappers shared in `foreign/mod.rs` (schema-11 ints == proto numbers, except legacy `new.order`).
-- Real Anki is installed system-wide: `python3 -I` can import `anki` (26.09.4). Dump descriptors for field numbers instead of guessing (P08.02 used `target/p0802/dump.py`, recreate if needed). Fixtures: `python3 -I tools/parity/import_fixtures.py crates/testkit/fixtures/apkg` (regenerate all 3 files together).
+- Real Anki is installed system-wide: `python3 -I` can import `anki` (26.09.4). Dump descriptors for field numbers instead of guessing (P08.02 used `target/p0802/dump.py`, recreate if needed). Fixtures: now `tools/parity/generate.py` + `crates/testkit/fixtures/parity/packages/` (import_fixtures.py retired in PARITY-PKG).
 - Gates: write the log to `target/`, read the WHOLE file; never pipe through tail (P08.01 miss).
 
 ## Gotchas
@@ -20,6 +20,35 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Ideas for later steps
 - P08.02: add Notetype.Config / Field.Config / Template.Config / Deck.Common / KindContainer / DeckConfig.Config to proto.rs + reference proto, golden bytes from the P05.06a harness.
 - P05.06 fixtures should include real Anki-exported .apkg of all 3 versions to replace hand-crafted test packages.
+
+## P08.03 (apkg merge)
+- Code: `import_export/apkg/` (Merger: notetypes → presets → decks → notes → cards → revlog in one Import op; media copied before the transaction).
+- Anki 26.09.4 facts (probe: target/p0803/probe.py): new-card dues kept as-is with scheduling; without scheduling due = note's 1-based index, filtered deck → normal deck keeping cards; filtered review dues are rebased too.
+- Pending: backup before import (P08.05), merge_notetypes (needs P02.08), CCR-6 fields for P08.06 fix round.
+
+## P08.04 (apkg export)
+- Code: `import_export/export/` (`encode.rs` = model → proto blobs / schema-11 JSON via inverted P08.02 enum tables).
+- Must write config `schedVer=2` (+sched2021 etc.) or Anki treats the package as v1 and resets filtered learning cards.
+- Anki cross-check: `tools/parity/check_export.py` (see the P08.04 report for the commands).
+- `other` protobuf bytes are not round-tripped (decision in the report).
+
+## P08.05 (colpkg, backups)
+- `export_colpkg` = gather_export + full-collection extras + `write_package`; restore = `import_export/colpkg.rs` (temp collection beside target, rename over).
+- Backups: `backup/mod.rs`, UTC file names, thinning 12/10/9 with today kept; `maybe_backup_with(limits)`.
+- Pending: Tauri colpkg/backup commands + pre-import backup call (need P09.02 helper), close(downgrade) body in collection/ (not my path).
+- Gates: never wrap run.sh in `timeout 600` — the quick level takes ~400–500 s and got killed once (exit 124).
+## P08.06 (CSV/TSV)
+- Code: `import_export/text/` (`parse.rs` = header/records/writer, `mod.rs` = metadata/import/export). Hand-written CSV parser (no `csv` crate; manifest edit not allowed).
+- CsvMetadata column numbers are 1-based (Anki directives). `field_columns` is ignored when a notetype column is set (positional over non-special columns per row).
+- `#match scope` and header `#deck` name for a missing deck are not in CsvMetadata; import re-reads the header for them (CCR candidate: add `match_scope`, `deck_name`).
+- Anki log semantics (checked with anki 26.09.4): first-field Update changed → first_field_match, unchanged → duplicate; Preserve → first_field_match (existing id); Duplicate → added + first_field_match; GUID Update → updated/duplicate; GUID other notetype → conflicting. Rows only match notes that existed before the import.
+- Export quoting: fields containing delimiter, `"`, CR, LF or `#` are quoted.
+- Probe scripts for anki behaviour: run `python -I probe.py file.txt` with `from anki.collection import Collection` (system site-packages has anki 26.09.4).
+
+## FIX-IMPORT-ANS / P08.07
+- A-Q6 guard: `foreign/validate.rs` (`prescan` + `check_ranges`, `in_range` for other readers). CCR-17 error shape: reason `idOutOfRange`, object `<kind> <id>`.
+- `other` blobs: `foreign::OtherBlobs`; stored in config under `athena.interop.other.*` (`other_store.rs`); real-Anki check: tools/parity/check_other.py.
+- The disk and /tmp quota can fill up: build with TMPDIR=$PWD/target/tmp CARGO_INCREMENTAL=0.
 
 ## P05.06a (parity generator)
 - `tools/parity/generate.py <out> [kinds...]` writes `crates/testkit/fixtures/parity/*.json` + `packages/`. Fixed GUIDs, note ids 1001.., card ids nid*100+ord. Relative dues (`*DaysFromToday`, `*SecsFromNow`, `*Raw`).
@@ -34,5 +63,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Pending: renders/cardgen/search (P02.06 stock note types), queue_order (P05.04), deck_counts (P05.05), filtered (P12.01), packages (after P08.03 + import_fixtures retirement).
 - G2 path gotcha: pass file paths (crates/testkit/...), not bare `crates/testkit`.
 
+## PARITY-PKG
+- `packages` is REPLAYED (`crates/testkit/tests/parity/packages.rs`). Core P08 tests use guid0001-0004 and `packages.json`; source crt 1_795_597_200, source today = day 0.
+- `generate.py <out> packages-noscheduling` patches `outputNoScheduling` from real Anki without regenerating package files (regenerating changes crt/mtimes and every test constant).
+- Never use `git` inside a compound shell command in a worktree agent: the sandbox refuses; run it alone.
 ## PARITY-LB
 - `load_balancer` kind: fuzz-on child processes (`--lb-child`, `PARITY_FUZZ_ON=1`), one per TZ. The balancer only acts after `get_queued_cards`.

@@ -1,5 +1,6 @@
-//! P08.02 tests. The `.apkg` fixtures and `expected.json` are written by the official `anki`
-//! package (`tools/parity/import_fixtures.py`), so they are the referee for both readers.
+//! P08.02 tests. The `.apkg` fixtures and `packages.json` are written by the official `anki`
+//! package (`tools/parity/generate.py`, `crates/testkit/fixtures/parity`), so they are the
+//! referee for both readers.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,13 +19,28 @@ use crate::notetype::NotetypeKind;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../testkit/fixtures/apkg")
+        .join("../testkit/fixtures/parity/packages")
         .join(name)
 }
 
+/// The source collection's `col.crt`; its "today" is day 0 (so `dueDaysFromToday` = raw due).
+const FIXTURE_CRT: i64 = 1_795_597_200;
+
+/// The `packages.json` scenario output (what Anki reported for the source collection), with
+/// notes, cards, decks and presets sorted the way the checks below sort the reader's output.
 fn expected() -> Value {
-    let text = std::fs::read_to_string(fixture("expected.json")).unwrap();
-    serde_json::from_str(&text).unwrap()
+    let path = fixture("../packages.json");
+    let text = std::fs::read_to_string(path).unwrap();
+    let doc: Value = serde_json::from_str(&text).unwrap();
+    doc["scenarios"][0]["output"].clone()
+}
+
+/// A due column as the reader sees it (absolute, source crt): `<key>Raw` or `<key>DaysFromToday`.
+/// `None` when Anki's fixture leaves the column out (epoch-second dues are absolute in the file).
+fn expected_due(card: &Value, key: &str) -> Option<i64> {
+    card.get(format!("{key}Raw"))
+        .or_else(|| card.get(format!("{key}DaysFromToday")))
+        .map(|v| v.as_i64().unwrap())
 }
 
 fn read(name: &str) -> (PackageVersion, ImportSet) {
@@ -40,7 +56,7 @@ fn arr(v: &Value) -> &Vec<Value> {
 /// Checks an [`ImportSet`] against what Anki's own API reported for the source collection.
 fn check_against_anki(set: &ImportSet) {
     let exp = expected();
-    assert_eq!(set.crt.0, exp["crt"].as_i64().unwrap());
+    assert_eq!(set.crt.0, FIXTURE_CRT);
 
     // Note types.
     let mut notetypes: Vec<&Notetype> = set.notetypes.iter().collect();
@@ -93,6 +109,10 @@ fn check_against_anki(set: &ImportSet) {
         assert_eq!(json!(p.inner.learn_steps), e["learnSteps"]);
         assert_eq!(json!(p.inner.relearn_steps), e["relearnSteps"]);
         assert_eq!(p.inner.leech_threshold, e["leechThreshold"]);
+        assert_eq!(
+            (p.inner.initial_ease * 1000.0).round() as i64,
+            e["initialEase"].as_i64().unwrap()
+        );
         let action = if p.inner.leech_action == LeechAction::Suspend {
             0
         } else {
@@ -136,7 +156,10 @@ fn check_against_anki(set: &ImportSet) {
     // Notes.
     let exp_notes = arr(&exp["notes"]);
     assert_eq!(set.notes.len(), exp_notes.len());
-    for (n, e) in set.notes.iter().zip(exp_notes) {
+    let mut notes: Vec<&Note> = set.notes.iter().collect();
+    notes.sort_by_key(|n| n.id);
+    for (n, e) in notes.into_iter().zip(exp_notes) {
+        assert_eq!(n.id.0, e["id"].as_i64().unwrap());
         assert_eq!(n.guid, e["guid"]);
         assert_eq!(nt_name[&n.notetype_id], e["notetype"]);
         assert_eq!(json!(n.fields), e["fields"]);
@@ -154,7 +177,10 @@ fn check_against_anki(set: &ImportSet) {
     // Cards, every scheduling column.
     let exp_cards = arr(&exp["cards"]);
     assert_eq!(set.cards.len(), exp_cards.len());
-    for (c, e) in set.cards.iter().zip(exp_cards) {
+    let mut cards: Vec<&Card> = set.cards.iter().collect();
+    cards.sort_by_key(|c| c.id);
+    for (c, e) in cards.into_iter().zip(exp_cards) {
+        assert_eq!(c.id.0, e["id"].as_i64().unwrap());
         assert_eq!(guid[&c.note_id], e["guid"]);
         assert_eq!(c.template_idx, e["ord"]);
         assert_eq!(deck_name[&c.deck_id], e["deck"]);
@@ -162,20 +188,21 @@ fn check_against_anki(set: &ImportSet) {
         assert_eq!(json!(odeck), e["odeck"]);
         assert_eq!(c.ctype as u8, e["type"]);
         assert_eq!(c.queue as i8, e["queue"]);
-        assert_eq!(c.due, e["due"]);
+        assert_eq!(Some(i64::from(c.due)), expected_due(e, "due"));
         assert_eq!(c.interval, e["ivl"]);
         assert_eq!(c.ease_factor, e["factor"]);
         assert_eq!(c.reps, e["reps"]);
         assert_eq!(c.lapses, e["lapses"]);
         assert_eq!(c.remaining_steps, e["left"]);
-        assert_eq!(c.original_due, e["odue"]);
+        match expected_due(e, "odue") {
+            Some(odue) => assert_eq!(i64::from(c.original_due), odue),
+            // Epoch seconds, left out by the generator: absolute, or no original due.
+            None => assert!(c.original_due == 0 || c.original_due > 1_000_000_000),
+        }
         assert_eq!(c.flags, e["flags"]);
     }
 
-    assert_eq!(
-        set.revlog.len() as u64,
-        exp["revlogCount"].as_u64().unwrap()
-    );
+    assert_eq!(set.revlog.len(), arr(&exp["revlog"]).len());
     let media: Vec<&str> = set.media.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(json!(media), exp["media"]);
 }
@@ -275,7 +302,7 @@ fn fixture_details_survive_both_readers() {
         let DeckKind::Filtered(f) = &cram.kind else {
             panic!("Cram is filtered")
         };
-        assert_eq!(f.search_terms[0].order, FilteredSearchOrder::Random);
+        assert_eq!(f.search_terms[0].order, FilteredSearchOrder::Added);
         let suspended = set
             .cards
             .iter()
