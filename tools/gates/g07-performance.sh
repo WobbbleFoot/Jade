@@ -23,5 +23,5 @@ if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; th
 else
   notes+=("benches SKIP(P05.05/P15.01)")
 fi
-[ ${#notes[@]} -eq 1 ] && [[ "${notes[0]}" == benches* ]] && skip "no perf-relevant paths changed; benches not yet available"
+[ ${#notes[@]} -eq 1 ] && [[ "${notes[0]}" == "benches SKIP"* ]] && skip "no perf-relevant paths changed; benches not yet available"
 pass "${notes[*]}"
