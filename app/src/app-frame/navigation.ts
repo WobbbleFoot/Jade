@@ -8,9 +8,19 @@
  */
 
 /** Screens of the main window (modules in `screens.tsx`). About is a window, not a screen (A-Q8). */
-export type ScreenId = "today" | "decks" | "browse" | "stats" | "study";
+export type ScreenId =
+  "today" | "decks" | "browse" | "stats" | "study" | "deck" | "notetypes" | "settings";
 
-export const SCREENS: readonly ScreenId[] = ["today", "decks", "browse", "stats", "study"];
+export const SCREENS: readonly ScreenId[] = [
+  "today",
+  "decks",
+  "browse",
+  "stats",
+  "study",
+  "deck",
+  "notetypes",
+  "settings",
+];
 
 export interface Route {
   readonly screen: ScreenId;

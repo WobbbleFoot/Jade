@@ -5,7 +5,7 @@ import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
-import type { ScreenContext, ScreenRegistry } from "./screens";
+import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { RECENTS_KEY } from "./palette-model";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -24,13 +24,23 @@ let bus: CommandBus;
 let uninstall: () => void;
 
 /** Feature screens stay out of frame tests: an empty registry renders the placeholders. */
-function renderFrame(storage = memoryStorage(), screens: ScreenRegistry = {}) {
+function renderFrame(
+  storage = memoryStorage(),
+  screens: ScreenRegistry = {},
+  overlays: OverlayRegistry = {},
+) {
   bus = createCommandBus();
   // The browser mock has no native menu: the keyboard layer handles every shortcut (linux).
   uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
   const result = renderThemed(
     <CommandBusContext value={bus}>
-      <AppFrame platform="linux" tauri={false} storage={storage} screens={screens} />
+      <AppFrame
+        platform="linux"
+        tauri={false}
+        storage={storage}
+        screens={screens}
+        overlays={overlays}
+      />
     </CommandBusContext>,
     { platform: "linux" },
   );
@@ -311,5 +321,75 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
     const user = userEvent.setup();
     await user.click(option);
     expect(openBrowse).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
+  function Fake({ name }: { name: string }) {
+    return <p>{`fake ${name}`}</p>;
+  }
+  const opens: ((id: number) => void)[] = [];
+  const registry: ScreenRegistry = {
+    today: ({ onOpenDeck }: ScreenContext) => {
+      opens.push(onOpenDeck);
+      return <Fake name="today" />;
+    },
+    deck: ({ param, onExit }: ScreenContext) => (
+      <button type="button" onClick={onExit}>{`fake deck ${param ?? ""}`}</button>
+    ),
+    notetypes: () => <Fake name="notetypes" />,
+    settings: () => <Fake name="settings" />,
+  };
+  const overlays: OverlayRegistry = {
+    import: ({ open }) => (open ? <p>fake import sheet</p> : null),
+    export: ({ open }) => (open ? <p>fake export sheet</p> : null),
+    cardInfo: ({ open }) => (open ? <p>fake card info</p> : null),
+  };
+
+  it("opens a deck from Today and goes back", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      opens.at(-1)?.(42);
+    });
+    const deck = await screen.findByText("fake deck 42");
+    expect(title()).toHaveTextContent("Deck");
+    act(() => {
+      deck.click();
+    });
+    expect(await screen.findByText("fake today")).toBeInTheDocument();
+  });
+
+  it("routes note types and settings in the window", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("openNoteTypes", "menu");
+    });
+    expect(await screen.findByText("fake notetypes")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("openSettings", "menu");
+    });
+    expect(await screen.findByText("fake settings")).toBeInTheDocument();
+  });
+
+  it("opens import, export and card info as sheets", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("import", "menu");
+    });
+    expect(await screen.findByText("fake import sheet")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("export", "menu");
+    });
+    expect(await screen.findByText("fake export sheet")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("openCardInfo", "menu");
+    });
+    expect(await screen.findByText("fake card info")).toBeInTheDocument();
+  });
+
+  it("leaves the actions unhandled when the modules are missing", () => {
+    renderFrame(memoryStorage(), {});
+    expect(bus.dispatch("openSettings", "menu")).toBe(false);
+    expect(bus.dispatch("import", "menu")).toBe(false);
   });
 });

@@ -7,12 +7,26 @@
  *   study  → features/study/StudyScreen     (P11.04)
  *   stats  → features/stats/StatsScreen     (P11.14, main window only: A-Q24)
  *   browse → features/browser/Browser       (P11.09, also detachable: A-Q24)
+ *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
+ *   notetypes → features/notetypes/NotetypesManager (P11.13)
+ *   settings  → features/settings/SettingsWindow    (P11.15)
  *   decks  → placeholder
+ *
+ * Sheets over the current screen (`DEFAULT_OVERLAYS`): import and export (P11.16), card info (P11.18).
  *
  * About is not a screen (A-Q8): the `about` action opens the About window (P16.01).
  */
-import { CalendarCheck, ChartColumn, GraduationCap, Layers, Search } from "lucide-react";
+import {
+  CalendarCheck,
+  ChartColumn,
+  GraduationCap,
+  Layers,
+  Search,
+  Settings,
+  SquareStack,
+} from "lucide-react";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { Sheet } from "../design/primitives/Dialog";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { Spinner } from "../design/primitives/Spinner";
 import type { ScreenId } from "./navigation";
@@ -24,6 +38,9 @@ export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   browse: <Search aria-hidden="true" />,
   stats: <ChartColumn aria-hidden="true" />,
   study: <GraduationCap aria-hidden="true" />,
+  deck: <Layers aria-hidden="true" />,
+  notetypes: <SquareStack aria-hidden="true" />,
+  settings: <Settings aria-hidden="true" />,
 };
 
 /** What the frame hands each screen: its route parameter and the navigation it may need. */
@@ -34,6 +51,10 @@ export interface ScreenContext {
   onExit: () => void;
   /** Open Browse on a search, in this window. */
   onBrowse: (search: string) => void;
+  /** Open a deck's overview (`deck/<id>`). */
+  onOpenDeck: (deckId: number) => void;
+  /** Start studying (the current deck). */
+  onStudy: () => void;
 }
 
 /** A screen component as the frame mounts it. */
@@ -42,7 +63,10 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
-  today: Record<string, never>;
+  today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
+  notetypes: Record<string, never>;
+  settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void };
   stats: { onBrowse?: (search: string) => void };
   browse: { initialSearch?: string };
@@ -56,6 +80,12 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/study/StudyScreen.tsx",
   "../features/stats/StatsScreen.tsx",
   "../features/browser/Browser.tsx",
+  "../features/deck/DeckOverview.tsx",
+  "../features/notetypes/NotetypesManager.tsx",
+  "../features/settings/SettingsWindow.tsx",
+  "../features/import/ImportSheet.tsx",
+  "../features/import/ExportSheet.tsx",
+  "../features/card-info/CardInfo.tsx",
 ]);
 
 function feature<P>(path: string, exportName: string): ComponentType<P> | null {
@@ -73,15 +103,72 @@ const Study = feature<FeatureProps["study"]>("../features/study/StudyScreen.tsx"
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
+const Deck = feature<FeatureProps["deck"]>("../features/deck/DeckOverview.tsx", "DeckOverview");
+const Notetypes = feature<FeatureProps["notetypes"]>(
+  "../features/notetypes/NotetypesManager.tsx",
+  "NotetypesManager",
+);
+const Settings_ = feature<FeatureProps["settings"]>(
+  "../features/settings/SettingsWindow.tsx",
+  "SettingsWindow",
+);
+
 /** The screens found in the tree, adapted to `ScreenContext`. */
 export const DEFAULT_SCREENS: ScreenRegistry = {
-  ...(Today && { today: () => <Today /> }),
+  ...(Today && {
+    today: ({ onOpenDeck, onStudy }: ScreenContext) => (
+      <Today onOpenDeck={onOpenDeck} onStudy={onStudy} />
+    ),
+  }),
+  ...(Deck && {
+    deck: ({ param, onStudy, onExit }: ScreenContext) => (
+      <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} />
+    ),
+  }),
+  ...(Notetypes && { notetypes: () => <Notetypes /> }),
+  ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
     study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
   }),
   ...(Stats && { stats: ({ onBrowse }: ScreenContext) => <Stats onBrowse={onBrowse} /> }),
   ...(Browse && {
     browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
+  }),
+};
+
+/** A sheet the frame opens over the current screen. */
+export interface OverlayProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+export type OverlayId = "import" | "export" | "cardInfo";
+export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
+
+const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
+const ExportSheet = feature<OverlayProps>("../features/import/ExportSheet.tsx", "ExportSheet");
+const CardInfo = feature<{ cardId: number | null }>(
+  "../features/card-info/CardInfo.tsx",
+  "CardInfo",
+);
+
+/** The overlays found in the tree. Card Info shows the "no card" state until a card is selected. */
+export const DEFAULT_OVERLAYS: OverlayRegistry = {
+  ...(ImportSheet && { import: ImportSheet }),
+  ...(ExportSheet && { export: ExportSheet }),
+  ...(CardInfo && {
+    cardInfo: ({ open, onOpenChange }: OverlayProps) => (
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title={STRINGS.cardInfo.title}
+        size="lg"
+        dismissible
+      >
+        <Suspense fallback={<Loading />}>
+          <CardInfo cardId={null} />
+        </Suspense>
+      </Sheet>
+    ),
   }),
 };
 
