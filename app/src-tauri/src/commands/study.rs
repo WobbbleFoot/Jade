@@ -32,7 +32,8 @@ pub async fn study_deck_tree()
 /// Congrats screen info. (core step P05.05)
 #[tauri::command]
 #[specta::specta]
-pub async fn study_congrats_info() -> Result<athena_core::scheduler::queue::CongratsInfo, AppError>
-{
-    athena_core::stub!("P05.05")
+pub async fn study_congrats_info(
+    deck_id: Option<athena_core::ids::DeckId>,
+) -> Result<athena_core::scheduler::queue::CongratsInfo, AppError> {
+    athena_core::stub!("P05.05", deck_id)
 }

@@ -1,0 +1,27 @@
+ 13:45:32 up  1:26,  1 user,  load average: 36.57, 35.63, 30.78
+    Blocking waiting for file lock on package cache
+   Compiling athena-core v0.1.0 (/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-aa05d0a2a509a6baf/crates/core)
+    Finished `bench` profile [optimized] target(s) in 8m 23s
+     Running benches/browser_first_page.rs (target/release/build/athena-core/06e457e08b91cacd/out/browser_first_page-06e457e08b91cacd)
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 15.0s.
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Collecting 10 samples in estimated 15.032 s (10 iterations)
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Analyzing
+browser first page: 200k cards sorted by sort field + 50 rows
+                        time:   [551.42 ms 627.13 ms 716.63 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+
+     Running benches/session_answer.rs (target/release/build/athena-core/682768067fd2d746/out/session_answer-682768067fd2d746)
+Benchmarking answer review card (200k cards)
+Benchmarking answer review card (200k cards): Warming up for 1.0000 s
+Benchmarking answer review card (200k cards): Collecting 50 samples in estimated 5.3001 s (300 iterations)
+Benchmarking answer review card (200k cards): Analyzing
+answer review card (200k cards)
+                        time:   [11.582 ms 30.518 ms 56.154 ms]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+ 13:57:43 up  1:38,  1 user,  load average: 41.07, 38.24, 34.57

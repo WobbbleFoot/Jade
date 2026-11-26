@@ -7,6 +7,7 @@
  */
 import type {
   AppError,
+  CellValue,
   AppErrorKind,
   Card,
   Deck,
@@ -146,6 +147,7 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
       learnCount: 0,
       reviewCount,
       estimatedSecs: newCount + reviewCount > 0 ? newCount * 20 + reviewCount * 8 : null,
+      totalCards: cards.length + children.reduce((n, c) => n + c.totalCards, 0),
       children,
     };
   };
@@ -167,6 +169,7 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
     estimatedSecs: children.some((c) => c.estimatedSecs !== null)
       ? children.reduce((n, c) => n + (c.estimatedSecs ?? 0), 0)
       : null,
+    totalCards: children.reduce((n, c) => n + c.totalCards, 0),
     children,
   };
 }
@@ -801,28 +804,30 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
             : store.cards.find((c) => c.noteId === id);
         const note = findNote(card?.noteId ?? id);
         const deck = store.decks.find((d) => d.id === card?.deckId);
-        const cell = (column: (typeof columns)[number]) => {
+        const cell = (column: (typeof columns)[number]): CellValue => {
           switch (column) {
             case "sortField":
             case "question":
-              return note?.fields[0] ?? "";
+              return { kind: "text", value: note?.fields[0] ?? "" };
             case "answer":
-              return note?.fields[1] ?? "";
+              return { kind: "text", value: note?.fields[1] ?? "" };
             case "deck":
-              return deck?.name ?? "";
+              return { kind: "text", value: deck?.name ?? "" };
             case "interval":
-              return card && card.interval > 0 ? `${String(card.interval)} days` : "(new)";
+              return card && card.interval > 0
+                ? { kind: "interval", value: { days: card.interval } }
+                : { kind: "notStudied" };
             case "tags":
-              return note?.tags.join(" ") ?? "";
+              return { kind: "text", value: note?.tags.join(" ") ?? "" };
             case "reps":
-              return String(card?.reps ?? 0);
+              return { kind: "number", value: card?.reps ?? 0 };
             default:
-              return "";
+              return { kind: "empty" };
           }
         };
         return {
           id,
-          cells: columns.map((c) => ({ text: cell(c), isRtl: false })),
+          cells: columns.map((c) => ({ value: cell(c), isRtl: false })),
           state:
             card?.queue === "suspended"
               ? "suspended"

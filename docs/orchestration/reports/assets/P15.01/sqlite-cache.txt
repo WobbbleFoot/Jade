@@ -1,0 +1,14 @@
+-2000
+Run Time: real 0.000852 user 0.000846 sys 0.000000
+0
+Run Time: real 0.000010 user 0.000012 sys 0.000000
+200000
+Run Time: real 4.497042 user 0.510889 sys 0.020581
+Run Time: real 0.000029 user 0.000029 sys 0.000001
+200000
+Run Time: real 1.235967 user 0.529249 sys 0.030214
+Run Time: real 0.000023 user 0.000025 sys 0.000001
+200000
+Run Time: real 0.791434 user 0.576401 sys 0.014099
+200000
+Run Time: real 0.558953 user 0.549976 sys 0.000191

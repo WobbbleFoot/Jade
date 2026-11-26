@@ -22,7 +22,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 |---|---|---|
 | `backup` | interop-parity | `BackupInfo`, `maybe_backup()` P08.05, `list_backups()` P08.05 |
 | `brand` | master | `APP_NAME`, `APP_ID`, `PROJECT_NAME` |
-| `browser` | queues-search | `BrowserMode`, `BrowserColumn`, `BrowserColumnInfo`, `RowState`, `BrowserCell`, `BrowserRow`, `FindReplaceRequest`, `browser_columns()` P06.03, `browser_search()` P06.03, `browser_rows()` P06.03, `set_deck()` P06.04, `add_tags_to_notes()` P06.04, `remove_tags_from_notes()` P06.04, `clear_note_tags()` P06.04, `find_and_replace_tag()` P06.04, `toggle_mark_notes()` P06.04, `find_and_replace()` P06.04 |
+| `browser` | queues-search | `BrowserMode`, `BrowserColumn`, `BrowserColumnInfo`, `RowState`, `CellValue` (A-P06.03), `BrowserCell`, `BrowserRow`, `FindReplaceRequest`, `browser_columns()` P06.03, `browser_search()` P06.03, `browser_rows()` P06.03, `set_deck()` P06.04, `add_tags_to_notes()` P06.04, `remove_tags_from_notes()` P06.04, `clear_note_tags()` P06.04, `find_and_replace_tag()` P06.04, `toggle_mark_notes()` P06.04, `find_and_replace()` P06.04 |
 | `cardgen` | templates | `CardToGenerate`, `cards_required()` P02.05, `generate_cards_for_note()` P02.05 |
 | `cards` | core-storage | `CardType`, `CardQueue`, `Flag`, `FsrsMemoryState`, `CardData`, `from_json()` P01.07, `to_json()` P01.07, `memory_state()`, `Card`, `flag()`, `home_deck_id()`, `get_card()` P01.07, `get_cards_of_note()` P01.07, `add_card()` P01.07, `update_card()` P01.07, `remove_cards()` P01.09 |
 | `cloze` | templates | `cloze_ordinals()` P02.04, `render_cloze_question()` P02.04, `render_cloze_answer()` P02.04, `cloze_only()` P02.04 |
@@ -50,7 +50,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 | `scheduler/fuzz` | scheduler | `FuzzMode` |
 | `scheduler/manual` | scheduler | `BuryOrSuspendMode`, `UnburyDeckMode`, `ForgetOptions`, `RepositionOptions`, `bury_or_suspend_cards()` P03.08, `bury_notes()` P03.08, `unsuspend_cards()` P03.08, `unbury_deck()` P03.08, `unbury_if_day_rolled_over()` P03.08, `set_due_date()` P03.08, `forget_cards()` P03.08, `reposition_new_cards()` P03.08, `set_card_flag()` P03.08 |
 | `scheduler` | scheduler |  |
-| `scheduler/queue` | queues-search | `QueueEntryKind`, `QueueCounts`, `QueuedCard`, `QueuedCards`, `CardQueues`, `DeckTreeNodeWithCounts`, `CongratsInfo`, `get_queued_cards()` P05.04, `queue_counts()` P05.04, `clear_study_queues()`, `deck_tree_with_counts()` P05.05, `congrats_info()` P05.05 |
+| `scheduler/queue` | queues-search | `QueueEntryKind`, `QueueCounts`, `QueuedCard`, `QueuedCards`, `CardQueues`, `DeckTreeNodeWithCounts`, `CongratsInfo`, `get_queued_cards()` P05.04, `queue_counts()` P05.04, `clear_study_queues()`, `deck_tree_with_counts()` P05.05, `congrats_info(deck_id: Option<DeckId>)` P05.05 (CCR-22; `DeckTreeNodeWithCounts.total_cards` = subtree cards in any queue) |
 | `scheduler/states` | scheduler | `NewState`, `LearnState`, `ReviewState`, `RelearnState`, `NormalState`, `PreviewState`, `ReschedulingFilterState`, `FilteredState`, `CardState`, `SchedulingStates`, `Rating`, `get_scheduling_states()` P03.06, `answer_button_intervals_secs()` P03.06 |
 | `scheduler/timing` | scheduler | `SchedTimingToday`, `timing_today()` P03.01, `timing_for_timestamp()` P03.01 |
 | `search` | queues-search | `SearchOrder`, `StateSearch`, `SearchTerm`, `SearchJoiner`, `normalize_search()` P06.01, `build_search()` P06.01, `search_cards()` P06.02, `search_notes()` P06.02 |

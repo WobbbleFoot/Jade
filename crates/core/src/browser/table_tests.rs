@@ -115,12 +115,23 @@ impl Fixture {
             .collect()
     }
 
-    fn cells(&mut self, id: CardId, columns: &[BrowserColumn]) -> Vec<String> {
+    fn cells(&mut self, id: CardId, columns: &[BrowserColumn]) -> Vec<CellValue> {
         let rows = self
             .col
             .browser_rows(&[id.0], BrowserMode::Cards, columns)
             .unwrap();
-        rows[0].cells.iter().map(|c| c.text.clone()).collect()
+        rows[0].cells.iter().map(|c| c.value.clone()).collect()
+    }
+}
+
+fn t(text: &str) -> CellValue {
+    CellValue::Text(text.into())
+}
+
+fn text_of(value: &CellValue) -> &str {
+    match value {
+        CellValue::Text(text) => text,
+        other => panic!("not text: {other:?}"),
     }
 }
 
@@ -209,22 +220,53 @@ fn card_cells() {
         C::Flag,
     ];
     let a = f.cells(f.a, &cols);
-    assert_eq!(&a[..3], ["apple", "apple", "red fruit"]);
-    assert_eq!(a[3], "Default");
-    let due = f.col.timing_today().unwrap();
-    assert_eq!(a[4].len(), 10, "a local date: {}", a[4]);
-    let _ = due;
-    assert_eq!(&a[5..9], ["10d", "250%", "5", "1"]);
-    assert_eq!(&a[9..], ["Basic", "Card 1", "fruit", "1"]);
+    assert_eq!(
+        &a[..4],
+        [t("apple"), t("apple"), t("red fruit"), t("Default")]
+    );
+    match &a[4] {
+        CellValue::Due { date, hidden } => {
+            assert_eq!(date.len(), 10, "a local date: {date}");
+            assert!(!hidden);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        &a[5..9],
+        [
+            CellValue::Interval { days: 10 },
+            CellValue::Ease { percent: 250 },
+            CellValue::Number(5),
+            CellValue::Number(1)
+        ]
+    );
+    assert_eq!(
+        &a[9..],
+        [
+            t("Basic"),
+            t("Card 1"),
+            t("fruit"),
+            CellValue::Flag(crate::cards::Flag::Red)
+        ]
+    );
 
-    let b = f.cells(f.b, &[C::Due, C::Interval, C::Ease, C::Position]);
-    assert!(b[0].starts_with("New #"), "{}", b[0]);
-    assert_eq!(&b[1..3], ["(new)", "(new)"]);
-    assert!(!b[3].is_empty());
+    let b = f.cells(f.b, &[C::Due, C::Interval, C::Ease, C::Position, C::Flag]);
+    assert!(
+        matches!(b[0], CellValue::New { position } if position > 0),
+        "{:?}",
+        b[0]
+    );
+    assert_eq!(&b[1..3], [CellValue::NotStudied, CellValue::NotStudied]);
+    assert!(matches!(b[3], CellValue::Number(_)));
+    assert_eq!(b[4], CellValue::Empty);
 
-    // Suspended: date in parentheses.
+    // Suspended: the due date is marked hidden (Anki: in parentheses).
     let c = f.cells(f.c, &[C::Due]);
-    assert!(c[0].starts_with('(') && c[0].ends_with(')'), "{}", c[0]);
+    assert!(
+        matches!(c[0], CellValue::Due { hidden: true, .. }),
+        "{:?}",
+        c[0]
+    );
 
     // Learning and filtered markers.
     let today = f.today;
@@ -235,7 +277,7 @@ fn card_cells() {
     });
     assert_eq!(
         f.cells(f.b, &[C::Due, C::Interval]),
-        ["(learning)", "(learning)"]
+        [CellValue::Learning, CellValue::Learning]
     );
     let filtered = f.col.add_deck("Filt").unwrap().output;
     edit(&mut f.col, f.a, |card| {
@@ -245,7 +287,7 @@ fn card_cells() {
     });
     assert_eq!(
         f.cells(f.a, &[C::Due, C::Deck]),
-        ["(filtered)", "Filt (Default)"]
+        [CellValue::Filtered, t("Filt (Default)")]
     );
 }
 
@@ -288,8 +330,44 @@ fn row_states_rtl_and_truncation() {
         )
         .unwrap();
     assert!(rows[0].cells[0].is_rtl);
-    assert_eq!(rows[0].cells[1].text.chars().count(), MAX_CELL_CHARS + 1);
-    assert!(rows[0].cells[1].text.ends_with('…'));
+    let answer = text_of(&rows[0].cells[1].value);
+    assert_eq!(answer.chars().count(), MAX_CELL_CHARS + 1);
+    assert!(answer.ends_with('…'));
+}
+
+/// The wire format is `{ kind, value }` (A-P06.03).
+#[test]
+fn cells_serialise_as_kind_and_value() {
+    let json = |v: CellValue| {
+        serde_json::to_value(BrowserCell {
+            value: v,
+            is_rtl: false,
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        json(CellValue::New { position: 12 })["value"],
+        serde_json::json!({"kind": "new", "value": {"position": 12}})
+    );
+    assert_eq!(
+        json(CellValue::Interval { days: 3 })["value"],
+        serde_json::json!({"kind": "interval", "value": {"days": 3}})
+    );
+    assert_eq!(
+        json(CellValue::Text("x".into()))["value"],
+        serde_json::json!({"kind": "text", "value": "x"})
+    );
+    assert_eq!(
+        json(CellValue::Empty)["value"],
+        serde_json::json!({"kind": "empty"})
+    );
+    assert_eq!(
+        json(CellValue::Due {
+            date: "2024-03-10".into(),
+            hidden: true
+        })["value"],
+        serde_json::json!({"kind": "due", "value": {"date": "2024-03-10", "hidden": true}})
+    );
 }
 
 #[test]
@@ -303,7 +381,7 @@ fn browser_templates_are_used_for_the_question() {
     let rows = col
         .browser_rows(&[cid.0], BrowserMode::Cards, &[BrowserColumn::Question])
         .unwrap();
-    assert_eq!(rows[0].cells[0].text, "Q: front");
+    assert_eq!(rows[0].cells[0].value, t("Q: front"));
 }
 
 #[test]
@@ -328,9 +406,28 @@ fn notes_mode_aggregates() {
             &[C::SortField, C::CardCount, C::Interval, C::Reps, C::Ease],
         )
         .unwrap();
-    let text = |r: usize| -> Vec<String> { rows[r].cells.iter().map(|c| c.text.clone()).collect() };
-    assert_eq!(text(0), ["apple", "2", "15d", "8", "250%"]);
-    assert_eq!(text(1), ["banana", "1", "(new)", "0", "(new)"]);
+    let values =
+        |r: usize| -> Vec<CellValue> { rows[r].cells.iter().map(|c| c.value.clone()).collect() };
+    assert_eq!(
+        values(0),
+        [
+            t("apple"),
+            CellValue::Number(2),
+            CellValue::Interval { days: 15 },
+            CellValue::Number(8),
+            CellValue::Ease { percent: 250 }
+        ]
+    );
+    assert_eq!(
+        values(1),
+        [
+            t("banana"),
+            CellValue::Number(1),
+            CellValue::NotStudied,
+            CellValue::Number(0),
+            CellValue::NotStudied
+        ]
+    );
     assert_eq!(rows[1].state, RowState::Marked);
     assert_eq!(rows[2].state, RowState::Suspended);
     // Notes-mode search returns note ids, sorted by card count.
@@ -401,7 +498,7 @@ fn browser_first_page_budget() {
     let elapsed = start.elapsed();
     assert_eq!(ids.len(), usize::try_from(n).unwrap());
     assert_eq!(rows.len(), 50);
-    assert_eq!(rows[0].cells[0].text, "word0");
+    assert_eq!(rows[0].cells[0].value, t("word0"));
     eprintln!("browser first page: {elapsed:?}");
     if !cfg!(debug_assertions) {
         assert!(elapsed.as_millis() < 150, "first page took {elapsed:?}");

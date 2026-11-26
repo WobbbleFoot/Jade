@@ -14,7 +14,8 @@ use std::any::Any;
 use std::sync::Arc;
 
 use super::builder::LearningQueueEntry;
-use super::{CardQueues, QueueCounts, QueueEntryKind, QueuedCard, QueuedCards};
+use super::limits::COLLECTION_ROOT;
+use super::{CardQueues, QueueCounts, QueueEntryKind, QueuedCard, QueuedCards, StudyScope};
 use crate::cards::{Card, CardQueue};
 use crate::collection::Collection;
 use crate::error::Result;
@@ -131,8 +132,11 @@ impl Collection {
     }
 
     /// The queues for the current deck and day, rebuilt when missing or stale.
-    fn ensure_queues(&mut self) -> Result<()> {
-        let deck = self.current_deck_id()?;
+    fn ensure_queues(&mut self, scope: StudyScope) -> Result<()> {
+        let deck = match scope {
+            StudyScope::CurrentDeck => self.current_deck_id()?,
+            StudyScope::Collection => COLLECTION_ROOT,
+        };
         let day = self.timing_today()?.days_elapsed;
         let stamp = self.settings_stamp()?;
         let fresh = self.state.card_queues.as_ref().is_some_and(|q| {
@@ -227,10 +231,11 @@ impl Collection {
 
     pub(crate) fn get_queued_cards_inner(
         &mut self,
+        scope: StudyScope,
         fetch_limit: u32,
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
-        self.ensure_queues()?;
+        self.ensure_queues(scope)?;
         self.sync_answered_entries()?;
         let now = self.timing_today()?.now;
         let Some(queues) = self.state.card_queues.as_ref() else {
@@ -279,8 +284,8 @@ impl Collection {
         Ok(QueuedCards { cards, counts })
     }
 
-    pub(crate) fn queue_counts_inner(&mut self) -> Result<QueueCounts> {
-        self.ensure_queues()?;
+    pub(crate) fn queue_counts_inner(&mut self, scope: StudyScope) -> Result<QueueCounts> {
+        self.ensure_queues(scope)?;
         self.sync_answered_entries()?;
         Ok(self
             .state
