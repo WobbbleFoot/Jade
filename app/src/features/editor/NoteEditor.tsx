@@ -32,8 +32,8 @@ export interface NoteEditorProps {
   onStickyChange?: ((index: number, sticky: boolean) => void) | undefined;
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
-  /** Focus the first field on mount. */
-  focusFirst?: boolean | undefined;
+  /** Field to focus on mount (e.g. the first non-sticky field after Add). */
+  focusField?: number | undefined;
 }
 
 /** Tags matching what's typed, parents first, so `lang::` suggests its children. */
@@ -66,7 +66,7 @@ export function NoteEditor({
   onStickyChange,
   mediaUrl,
   mediaApi,
-  focusFirst,
+  focusField,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
@@ -118,7 +118,7 @@ export function NoteEditor({
             otherFields={() => values.filter((_, j) => j !== i)}
             mediaUrl={mediaUrl}
             mediaApi={mediaApi}
-            focusOnMount={focusFirst === true && i === 0}
+            focusOnMount={focusField === i}
             active={active === i}
             onActivate={() => {
               setActive(i);

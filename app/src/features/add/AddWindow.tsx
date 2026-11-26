@@ -1,0 +1,330 @@
+/**
+ * Add window (P11.07, DESIGN_SYSTEM §5.4): note type and deck pickers, the field editor with
+ * sticky fields and tags, inline warnings from core (duplicate with "Show Duplicates"), a
+ * preview panel (⌘P) rendering each card in the sandboxed card frame, Add (⌘↩) with an
+ * Undo / Edit toast, and a History menu of the last 30 notes added.
+ */
+import { type KeyboardEvent, useEffect, useState } from "react";
+import { CardFrame } from "../../card-frame/CardFrame";
+import {
+  Button,
+  Combobox,
+  EmptyState,
+  Menu,
+  MenuItem,
+  SegmentedControl,
+  toast,
+} from "../../design/primitives";
+import { useAppearance } from "../../design/theme";
+import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
+import { Loading } from "../maintenance/shared";
+import { useAsync } from "../maintenance/api";
+import { NoteEditor } from "../editor/NoteEditor";
+import { type AddApi, defaultApi, useAddNote } from "./api";
+import { STRINGS } from "./strings";
+
+const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
+  duplicate: "duplicate",
+  missingCloze: "missingCloze",
+  notetypeNotCloze: "notetypeNotCloze",
+  fieldNotCloze: "fieldNotCloze",
+};
+
+/** How many cards the preview shows: one per template, or one per cloze number. */
+export function previewOrdinals(notetype: Notetype, note: Note): number[] {
+  if (notetype.config.kind !== "cloze") return notetype.templates.map((_, i) => i);
+  const nums = new Set<number>();
+  for (const f of note.fields) for (const m of f.matchAll(/\{\{c(\d+)::/g)) nums.add(Number(m[1]));
+  return [...nums].sort((a, b) => a - b).map((n) => n - 1);
+}
+
+function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; note: Note }) {
+  const { resolved } = useAppearance();
+  const ords = previewOrdinals(notetype, note);
+  const [pick, setPick] = useState(0);
+  const ord = ords[Math.min(pick, ords.length - 1)] ?? 0;
+  const key = JSON.stringify([note.fields, ord]);
+  const [card] = useAsync(
+    () => api.renderNotePreview(note, ord, { browser: false, partial: false }),
+    true,
+  );
+  const nameFor = (o: number) =>
+    notetype.config.kind === "cloze"
+      ? `Cloze ${String(o + 1)}`
+      : (notetype.templates[o]?.name ?? "");
+
+  return (
+    <section aria-label={STRINGS.preview} className="flex min-h-0 w-full flex-1 flex-col gap-3 p-4">
+      <p className="text-callout text-label-2">
+        {ords.length === 0 ? STRINGS.previewNone : STRINGS.previewTitle(ords.length)}
+      </p>
+      {ords.length > 1 && (
+        <SegmentedControl
+          aria-label={STRINGS.previewCards}
+          size="sm"
+          options={ords.map((o, i) => ({ value: String(i), label: nameFor(o) }))}
+          value={String(Math.min(pick, ords.length - 1))}
+          onValueChange={(v) => {
+            setPick(Number(v));
+          }}
+        />
+      )}
+      {ords.length > 0 &&
+        (card.state === "error" ? (
+          <p role="alert" className="text-callout text-danger-text">
+            {STRINGS.previewFailed}
+          </p>
+        ) : card.state === "ok" ? (
+          <CardFrame
+            key={key}
+            card={card.data}
+            side="answer"
+            theme={resolved.scheme}
+            platform={resolved.platform}
+            autoplay={false}
+            title={STRINGS.previewFrame(nameFor(ord))}
+            className="min-h-64 w-full flex-1 rounded-md ring-1 ring-separator"
+          />
+        ) : (
+          <Loading label={STRINGS.loading} />
+        ))}
+    </section>
+  );
+}
+
+export interface AddWindowProps {
+  api?: AddApi;
+  /** Open a note in the editor (toast Edit, History). */
+  onEdit?: (noteId: NoteId) => void;
+  /** Open the Browser with a search (Show Duplicates). */
+  onShowDuplicates?: (search: string) => void;
+}
+
+export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWindowProps) {
+  const a = useAddNote(api);
+  const [preview, setPreview] = useState(false);
+  const [focusField, setFocusField] = useState<number | undefined>(0);
+  const [generation, setGeneration] = useState(0);
+
+  // Start the first note once note types and decks are known.
+  const base = a.base.state === "ok" ? a.base.data : null;
+  useEffect(() => {
+    if (!base) return;
+    const first = base.notetypes.find((n) => n.id === base.curNotetype) ?? base.notetypes[0];
+    if (first) void a.start(first.id);
+    // Only when the base data (re)loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+
+  const add = async () => {
+    const sticky = a.draft?.sticky ?? [];
+    const r = await a.add();
+    if (!r) return;
+    if (r.status === "error") {
+      toast.show({ title: STRINGS.addFailed, kind: "error" });
+      return;
+    }
+    const id = r.data;
+    toast.show({
+      title: STRINGS.added,
+      kind: "success",
+      action: onEdit
+        ? {
+            label: STRINGS.edit,
+            onAction: () => {
+              onEdit(id);
+            },
+          }
+        : {
+            label: STRINGS.undo,
+            onAction: () => {
+              void api.collectionUndo();
+            },
+          },
+    });
+    // Focus returns to the first non-sticky field (DESIGN_SYSTEM §5.4).
+    const next = sticky.findIndex((s) => !s);
+    setFocusField(next < 0 ? 0 : next);
+    setGeneration((g) => g + 1);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key === "Enter") {
+      e.preventDefault();
+      void add();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === "p") {
+      e.preventDefault();
+      setPreview((p) => !p);
+    }
+  };
+
+  if (a.base.state === "error" || a.draftError) {
+    return (
+      <div role="alert" className="flex h-full w-full flex-1 flex-col justify-center bg-window">
+        <EmptyState
+          title={STRINGS.loadFailed}
+          action={
+            <Button
+              onClick={() => {
+                void a.reloadBase();
+              }}
+            >
+              {STRINGS.retry}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+  if (!base || !a.draft) {
+    return (
+      <div className="flex h-full w-full flex-1 flex-col bg-window">
+        <Loading label={STRINGS.loading} />
+      </div>
+    );
+  }
+
+  const d = a.draft;
+  const warningKey = WARNING_KEYS[a.check];
+
+  return (
+    // ⌘↩ adds, ⌘P toggles the preview, anywhere in the window.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 bg-window" onKeyDown={onKeyDown}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-4 py-3">
+          <div className="flex min-w-48 flex-1 flex-col gap-1">
+            <span id="add-notetype" className="text-footnote text-label-2">
+              {STRINGS.notetype}
+            </span>
+            <Combobox
+              aria-labelledby="add-notetype"
+              triggerLabel={STRINGS.notetype}
+              emptyLabel={STRINGS.noMatch}
+              options={base.notetypes.map((n) => ({ value: String(n.id), label: n.name }))}
+              value={String(d.notetype.id)}
+              onValueChange={(v) => {
+                if (v !== null) void a.start(Number(v), d);
+              }}
+            />
+          </div>
+          <div className="flex min-w-48 flex-1 flex-col gap-1">
+            <span id="add-deck" className="text-footnote text-label-2">
+              {STRINGS.deck}
+            </span>
+            <Combobox
+              aria-labelledby="add-deck"
+              triggerLabel={STRINGS.deck}
+              emptyLabel={STRINGS.noMatch}
+              options={base.decks.map((x) => ({ value: String(x.id), label: x.name }))}
+              value={d.deckId === null ? null : String(d.deckId)}
+              onValueChange={(v) => {
+                if (v !== null) a.setDeck(Number(v));
+              }}
+            />
+          </div>
+          <div className="flex items-end gap-2 self-end">
+            <Menu
+              label={STRINGS.history}
+              align="end"
+              trigger={<Button variant="secondary">{STRINGS.history}</Button>}
+            >
+              {a.history.length === 0 ? (
+                <MenuItem disabled>{STRINGS.historyEmpty}</MenuItem>
+              ) : (
+                a.history.map((h) => (
+                  <MenuItem
+                    key={h.id}
+                    onSelect={() => {
+                      onEdit?.(h.id);
+                    }}
+                  >
+                    {h.label === "" ? `#${String(h.id)}` : h.label}
+                  </MenuItem>
+                ))
+              )}
+            </Menu>
+            <Button
+              variant="secondary"
+              aria-pressed={preview}
+              onClick={() => {
+                setPreview((p) => !p);
+              }}
+            >
+              {preview ? STRINGS.hidePreview : STRINGS.preview}
+            </Button>
+          </div>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
+            <NoteEditor
+              key={`${String(d.notetype.id)}-${String(generation)}`}
+              fields={d.notetype.fields.map((f) => ({
+                name: f.name,
+                description: f.config.description === "" ? undefined : f.config.description,
+                plainText: f.config.plainText,
+                rtl: f.config.rtl,
+                font: f.config.fontName === "" ? undefined : f.config.fontName,
+                collapsed: f.config.collapsed,
+              }))}
+              values={d.note.fields}
+              onValuesChange={a.setFields}
+              tags={d.note.tags}
+              onTagsChange={a.setTags}
+              allTags={base.tags}
+              sticky={d.sticky}
+              onStickyChange={a.setSticky}
+              mediaApi={api}
+              focusField={focusField}
+            />
+            {warningKey && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-fill-3 px-3 py-2 text-callout text-warning-text"
+              >
+                <span>{STRINGS.warnings[warningKey]}</span>
+                {a.check === "duplicate" && onShowDuplicates && (
+                  <Button
+                    variant="plain"
+                    size="sm"
+                    onClick={() => {
+                      onShowDuplicates(`dupe:${String(d.notetype.id)},${d.note.fields[0] ?? ""}`);
+                    }}
+                  >
+                    {STRINGS.warnings.showDuplicates}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3">
+          <Button
+            variant="primary"
+            loading={a.adding}
+            disabled={a.check === "empty" || d.deckId === null}
+            onClick={() => {
+              void add();
+            }}
+          >
+            {STRINGS.add}
+          </Button>
+        </div>
+      </div>
+      {preview && (
+        <aside
+          aria-label={STRINGS.preview}
+          className="flex min-h-0 w-[clamp(18rem,40%,32rem)] shrink-0 flex-col border-s border-separator bg-content"
+        >
+          <Preview
+            key={d.note.fields.join("\u001f")}
+            api={api}
+            notetype={d.notetype}
+            note={d.note}
+          />
+        </aside>
+      )}
+    </div>
+  );
+}
