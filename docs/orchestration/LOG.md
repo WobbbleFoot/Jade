@@ -472,3 +472,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T19:20Z | DECISION  | master         | P11.05 | Split accepted: P11.05 = actions (as delivered), P11.05b = modes (new PROGRESS row). CCR-12 approved → scheduler.
 2026-11-26T19:20Z | REPORT    | platform       | P09.04 | done sha=cae15a1 (+wip to squash) quick PASS; athena-media + athena-card protocols, 13 threats each tested, app CSP tightened; needs ui-study CardFrame.tsx edit to use cardFrameUrl()/mediaBase()
 2026-11-26T19:20Z | REPORT    | scheduler      | P04.04 | done sha=0ac5171 quick PASS (664); retrievability_at shared fn, SQL fn, reschedule (kind-5 revlog), simulator (crate default costs — risk); wiring requests → queues-search (sqlwriter prop:r + 2 curve call sites), core-storage (register_sql_functions)
+2026-11-26T19:25Z | DISPATCH  | ui-study       | FIX-CARDFRAME-PROTO | from P09.04 head, then P11.05b agent_id=a019b402a006f5995
+2026-11-26T19:25Z | DISPATCH  | scheduler      | CCR-12 | leech flag from answer_card agent_id=a2b2285d2b918ce18
+2026-11-26T19:25Z | DISPATCH  | platform       | P16.08 | fork-ready build; ci.yml granted for fork-build job agent_id=a6875ab6aa22a8d3d
+2026-11-26T19:25Z | NOTE      | master         | P04.04 | queued wiring: WIRE-R-QS (queues-search: sqlwriter prop:r, gather.rs + stats/graphs.rs → retrievability_at) after P06.03; WIRE-R-CS (core-storage: register_sql_functions on open) after HOOK-FSRS
