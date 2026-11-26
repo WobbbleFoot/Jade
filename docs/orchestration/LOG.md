@@ -765,3 +765,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-29T06:20Z | GATE      | master         | Q-STACK | merge: all PASS (rust 873, vitest 401, e2e 127) after 1 integration round
 2026-11-29T06:20Z | REVIEW    | master         | Q-STACK | APPROVE. Integration fixes: Cargo.toml kept sync deps, graphs.rs conflict, bindings regen, mock (totalCards, typed CellValue, congrats deckId), public-api snapshot (A-P06.03, A-P11.01, CCR-22). P18.01 excluded (changes requested).
 2026-11-29T06:20Z | MERGE     | master         | Q-STACK | merged bb1f8b6: P15.01 (core part), P06.07, CCR-22, P06.06
+2026-11-29T06:50Z | REPORT    | queues-search  | P18.01 | r1 053b8bc: cache moved to CollectionState (key-based invalidation incl. revlog count/max id, card count/max mod, targets, day, FSRS, hour), estimator dedup via pub(crate) secs_per_card; workspace 896/896. Folded into the IO+STORAGE-PERF integration run (workspace 960/960).
