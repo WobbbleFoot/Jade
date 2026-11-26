@@ -1,0 +1,323 @@
+/*
+ * Tailwind v4 theme mapped onto the design tokens (DESIGN_SYSTEM §2, ARCHITECTURE §2).
+ *
+ * `@theme inline` makes every utility reference the token variable directly, so utilities follow
+ * the theme classes on <html> at runtime. Tailwind's default palette, radii, shadows, fonts and
+ * font sizes are removed: only token-backed utilities exist, so raw colours cannot sneak in.
+ *
+ *   Colours     bg-window bg-content bg-elevated bg-grouped bg-grouped-row bg-sidebar
+ *               bg-fill-1..3 text-label text-label-2 text-label-3 text-label-disabled
+ *               border-separator bg-accent text-accent-fg text-accent-text text-danger-text …
+ *   Charts      fill-/stroke-/bg-chart-1..8, chart-new … chart-easy, chart-heat-0..4, chart-axis,
+ *               chart-grid, chart-label, chart-crosshair
+ *   Type        text-large-title text-title-1 text-title-2 text-title-3 text-headline text-body
+ *               text-callout text-subheadline text-footnote text-numeral-xl (size, leading,
+ *               weight and tracking in one class; scaled by the text-size preference)
+ *   Spacing     4-pt grid: p-0.5 = 2 px, p-1 = 4 px … p-16 = 64 px
+ *   Radius      rounded-xs rounded-sm rounded-md rounded-lg rounded-xl rounded-full
+ *   Elevation   shadow-raised shadow-popover shadow-sheet · bg-scrim (modal backdrop)
+ *   Materials   material (backdrop blur; pair with bg-material-popover / bg-material-bar)
+ *   Motion      spring-snappy spring-smooth spring-gentle crossfade (duration + easing; pair with
+ *               transition-transform / transition-opacity …), press (press feedback), ease-out
+ *   Variants    dark: contrast-more: motion-reduce: motion-safe: reduce-transparency:
+ *               platform-mac: platform-win: platform-linux:
+ */
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-inherit: inherit;
+
+  --color-window: var(--bg-window);
+  --color-content: var(--bg-content);
+  --color-elevated: var(--bg-elevated);
+  --color-grouped: var(--bg-grouped);
+  --color-grouped-row: var(--bg-grouped-row);
+  --color-sidebar: var(--bg-sidebar);
+  --color-material-bar: var(--material-bar-bg);
+  --color-material-popover: var(--material-popover-bg);
+  --color-fill-1: var(--fill-1);
+  --color-fill-2: var(--fill-2);
+  --color-fill-3: var(--fill-3);
+
+  --color-label: var(--label);
+  --color-label-2: var(--label-2);
+  --color-label-3: var(--label-3);
+  --color-label-disabled: var(--label-disabled);
+  --color-separator: var(--separator);
+  --color-separator-opaque: var(--separator-opaque);
+  --color-scrim: var(--scrim);
+  --color-control-border: var(--control-border);
+  --color-control-knob: var(--control-knob);
+
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
+  --color-focus-ring: var(--focus-ring);
+  --color-selection: var(--selection-bg);
+
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fg: var(--danger-fg);
+  --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+
+  --color-again: var(--again);
+  --color-hard: var(--hard);
+  --color-good: var(--good);
+  --color-easy: var(--easy);
+  --color-count-new: var(--count-new);
+  --color-count-learn: var(--count-learn);
+  --color-count-review: var(--count-review);
+
+  /* Charts: fill-chart-1, stroke-chart-axis, bg-chart-heat-2 … */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-new: var(--chart-new);
+  --color-chart-learn: var(--chart-learn);
+  --color-chart-relearn: var(--chart-relearn);
+  --color-chart-young: var(--chart-young);
+  --color-chart-mature: var(--chart-mature);
+  --color-chart-filtered: var(--chart-filtered);
+  --color-chart-suspended: var(--chart-suspended);
+  --color-chart-buried: var(--chart-buried);
+  --color-chart-again: var(--chart-again);
+  --color-chart-hard: var(--chart-hard);
+  --color-chart-good: var(--chart-good);
+  --color-chart-easy: var(--chart-easy);
+  --color-chart-heat-0: var(--chart-heat-0);
+  --color-chart-heat-1: var(--chart-heat-1);
+  --color-chart-heat-2: var(--chart-heat-2);
+  --color-chart-heat-3: var(--chart-heat-3);
+  --color-chart-heat-4: var(--chart-heat-4);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-label: var(--chart-label);
+  --color-chart-crosshair: var(--chart-crosshair);
+  --color-flag-1: var(--flag-1);
+  --color-flag-2: var(--flag-2);
+  --color-flag-3: var(--flag-3);
+  --color-flag-4: var(--flag-4);
+  --color-flag-5: var(--flag-5);
+  --color-flag-6: var(--flag-6);
+  --color-flag-7: var(--flag-7);
+
+  --font-*: initial;
+  --font-sans: var(--font-stack-sans);
+  --font-mono: var(--font-stack-mono);
+
+  --spacing: var(--space-unit);
+
+  --radius-*: initial;
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-full: var(--r-full);
+
+  --shadow-*: initial;
+  --shadow-raised: var(--shadow-1);
+  --shadow-popover: var(--shadow-2);
+  --shadow-sheet: var(--shadow-3);
+
+  --ease-*: initial;
+  --ease-out: var(--motion-ease-out);
+  --ease-spring-snappy: var(--spring-snappy-easing);
+  --ease-spring-smooth: var(--spring-smooth-easing);
+  --ease-spring-gentle: var(--spring-gentle-easing);
+  /* `transition`, `transition-transform` … default to the snappy spring. */
+  --default-transition-duration: var(--spring-snappy-duration);
+  --default-transition-timing-function: var(--spring-snappy-easing);
+
+  --text-*: initial;
+  --text-large-title: var(--type-large-title-size);
+  --text-large-title--line-height: var(--type-large-title-leading);
+  --text-large-title--font-weight: var(--type-large-title-weight);
+  --text-large-title--letter-spacing: var(--type-large-title-tracking);
+  --text-title-1: var(--type-title-1-size);
+  --text-title-1--line-height: var(--type-title-1-leading);
+  --text-title-1--font-weight: var(--type-title-1-weight);
+  --text-title-1--letter-spacing: var(--type-title-1-tracking);
+  --text-title-2: var(--type-title-2-size);
+  --text-title-2--line-height: var(--type-title-2-leading);
+  --text-title-2--font-weight: var(--type-title-2-weight);
+  --text-title-2--letter-spacing: var(--type-title-2-tracking);
+  --text-title-3: var(--type-title-3-size);
+  --text-title-3--line-height: var(--type-title-3-leading);
+  --text-title-3--font-weight: var(--type-title-3-weight);
+  --text-title-3--letter-spacing: var(--type-title-3-tracking);
+  --text-headline: var(--type-headline-size);
+  --text-headline--line-height: var(--type-headline-leading);
+  --text-headline--font-weight: var(--type-headline-weight);
+  --text-headline--letter-spacing: var(--type-headline-tracking);
+  --text-body: var(--type-body-size);
+  --text-body--line-height: var(--type-body-leading);
+  --text-body--font-weight: var(--type-body-weight);
+  --text-body--letter-spacing: var(--type-body-tracking);
+  --text-callout: var(--type-callout-size);
+  --text-callout--line-height: var(--type-callout-leading);
+  --text-callout--font-weight: var(--type-callout-weight);
+  --text-callout--letter-spacing: var(--type-callout-tracking);
+  --text-subheadline: var(--type-subheadline-size);
+  --text-subheadline--line-height: var(--type-subheadline-leading);
+  --text-subheadline--font-weight: var(--type-subheadline-weight);
+  --text-subheadline--letter-spacing: var(--type-subheadline-tracking);
+  --text-footnote: var(--type-footnote-size);
+  --text-footnote--line-height: var(--type-footnote-leading);
+  --text-footnote--font-weight: var(--type-footnote-weight);
+  --text-footnote--letter-spacing: var(--type-footnote-tracking);
+  --text-numeral-xl: var(--type-numeral-xl-size);
+  --text-numeral-xl--line-height: var(--type-numeral-xl-leading);
+  --text-numeral-xl--font-weight: var(--type-numeral-xl-weight);
+  --text-numeral-xl--letter-spacing: var(--type-numeral-xl-tracking);
+}
+
+/* State variants follow the classes ThemeProvider puts on <html> (not media queries), so the
+   in-app overrides win over the OS. */
+@custom-variant dark (&:where(.theme-dark, .theme-dark *));
+@custom-variant contrast-more (&:where(.contrast-more, .contrast-more *));
+@custom-variant motion-reduce (&:where(.reduce-motion, .reduce-motion *));
+@custom-variant motion-safe (&:where(:root:not(.reduce-motion), :root:not(.reduce-motion) *));
+@custom-variant reduce-transparency (&:where(.reduce-transparency, .reduce-transparency *));
+@custom-variant platform-mac (&:where(.platform-mac, .platform-mac *));
+@custom-variant platform-win (&:where(.platform-win, .platform-win *));
+@custom-variant platform-linux (&:where(.platform-linux, .platform-linux *));
+
+/* ───────────────────────────── Motion utilities (§2.5) ───────────────────────────── */
+/* Duration + easing of a spring. Set --tw-* too so they compose with transition-* in any order.
+   Under .reduce-motion the tokens become the 150 ms linear crossfade (tokens.css). */
+@utility spring-snappy {
+  --tw-ease: var(--spring-snappy-easing);
+  --tw-duration: var(--spring-snappy-duration);
+  transition-timing-function: var(--spring-snappy-easing);
+  transition-duration: var(--spring-snappy-duration);
+}
+@utility spring-smooth {
+  --tw-ease: var(--spring-smooth-easing);
+  --tw-duration: var(--spring-smooth-duration);
+  transition-timing-function: var(--spring-smooth-easing);
+  transition-duration: var(--spring-smooth-duration);
+}
+@utility spring-gentle {
+  --tw-ease: var(--spring-gentle-easing);
+  --tw-duration: var(--spring-gentle-duration);
+  transition-timing-function: var(--spring-gentle-easing);
+  transition-duration: var(--spring-gentle-duration);
+}
+@utility crossfade {
+  --tw-ease: linear;
+  --tw-duration: var(--motion-dur-crossfade);
+  transition-timing-function: linear;
+  transition-duration: var(--motion-dur-crossfade);
+}
+
+/* Press feedback: scale 0.97 + a --fill-2 wash within one frame on press, spring back on
+   release; a half-strength wash on hover. The wash sits behind the content (isolation +
+   z-index -1) so labels stay crisp. Reduce Motion keeps the wash and drops the scale. */
+@utility press {
+  position: relative;
+  isolation: isolate;
+  transition-property: scale;
+  transition-duration: var(--spring-snappy-duration);
+  transition-timing-function: var(--spring-snappy-easing);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-color: var(--fill-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-dur-micro) var(--motion-ease-out);
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled, [data-disabled], [aria-busy="true"])::after {
+      opacity: 0.5;
+    }
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"]) {
+    scale: 0.97;
+    transition-duration: 0s;
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"])::after {
+    opacity: 1;
+    transition-duration: 0s;
+  }
+  &:active:not(:disabled, [data-disabled], [aria-busy="true"]):where(.reduce-motion *) {
+    scale: none;
+  }
+}
+
+/* ───────────────────────────── Focus (§7) ───────────────────────────── */
+/* The §7 focus ring on a composite control (text field frame, slider thumb) whose focusable
+   element is inside it. The inner element hides its own ring with `outline-none`. */
+@utility focus-ring-within {
+  &:has(:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
+
+/* ───────────────────────────── Materials (§2.4) ───────────────────────────── */
+/* Blur behind translucent surfaces (pair with bg-material-popover / bg-material-bar). The blur
+   token becomes `none` under .reduce-transparency, where the backgrounds also turn opaque. */
+@utility material {
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+}
+
+/* ─────────────────────────── Indeterminate progress ─────────────────────────── */
+/* A segment sliding across the track (transform only). Under Reduce Motion components swap it
+   for `animate-pulse` (opacity only). */
+@theme {
+  --animate-progress-slide: progress-slide 1.4s ease-in-out infinite;
+
+  @keyframes progress-slide {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 250% 0;
+    }
+  }
+}
+
+/* ─────────────────────────────── Fade in ─────────────────────────────── */
+/* Opacity only, so it also runs under Reduce Motion (a crossfade). Empty states, late content. */
+@theme {
+  --animate-fade-in: fade-in var(--motion-dur-short) var(--motion-ease-out) both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* ─────────────────────────────── Chart marks ─────────────────────────────── */
+/* Bars grow from their baseline (transform only, spring). Charts apply it under `motion-safe:`
+   and use `animate-fade-in` under Reduce Motion. */
+@utility chart-grow {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: chart-grow var(--spring-smooth-duration) var(--spring-smooth-easing) both;
+}
+
+@keyframes chart-grow {
+  from {
+    scale: 1 0;
+  }
+}

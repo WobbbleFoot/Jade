@@ -27,3 +27,5 @@ tests/corpus/*.colpkg
 .DS_Store
 *.swp
 .idea/
+.claude/integ/
+.claude/gates-*.log

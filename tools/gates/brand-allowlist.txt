@@ -11,3 +11,6 @@ from Anki
 to Anki
 AnkiWeb
 not affiliated with Anki
+# Internal AV marker prefixes exchanged between renderer and card frame (never shown to users)
+anki:play
+anki:tts

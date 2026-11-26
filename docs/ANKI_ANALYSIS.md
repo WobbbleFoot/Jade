@@ -118,13 +118,21 @@ In schema 18 the `col` row still exists but `models/decks/dconf/tags/conf` are e
 | Column | Meaning |
 |---|---|
 | `id` | Creation time in **milliseconds** (unique). |
-| `guid` | Globally unique id used to match notes across collections on import. Anki generates a random `u64` encoded in a **base-91** alphabet: `a–z A–Z 0–9 !#$%&()*+,-./:;<=>?@[]^_\`{|}~` [notes/mod.rs]. |
+| `guid` | Globally unique id used to match notes across collections on import. Anki generates a random `u64` encoded in a **base-91** alphabet: `a–z A–Z 0–9 !#$%&()*+,-./:;<=>?@[]^_\`{|}~` [notes/mod.rs]: random u64 written most-significant digit first, no padding (1–10 chars). |
 | `mid` | Note type id. |
 | `flds` | Field values joined with the **unit separator `\x1f`**. |
 | `sfld` | Sort field value with HTML stripped. Declared `integer` *deliberately* so numeric values sort numerically. |
 | `csum` | First-field checksum for duplicate detection: SHA-1 of the first field (HTML stripped, media filenames preserved), first 4 bytes read as a big-endian u32. |
 | `tags` | Space-separated, **padded with a leading and trailing space**: `" tag1 tag2 "` (empty string when none). |
 | `flags`, `data` | Unused (0 / ""). |
+
+**RULE** [text.rs `strip_html_preserving_media_filenames`, notes/mod.rs]. The stripper used for `sfld` and `csum` must match Anki byte for byte:
+1. Every `<img|audio|video|object|source …>` tag with a `src=`/`data=` attribute (double-quoted, single-quoted or bare) becomes `" <filename> "` (one space on each side).
+2. Comments `<!--…-->`, `<style…>…</style>`, `<script…>…</script>` and then any `<…>` are removed **without** inserting spaces (`a<br>b` → `ab`). A `<` with no later `>` is not a tag.
+3. Entities are decoded **all-or-nothing** (Anki uses the `htmlescape` crate): every `&` must start a well-formed entity ending in `;` — a case-sensitive HTML 4 name (no `&apos;`), `&#123;` or `&#x7B;` (lowercase `x`). If any one is unknown or malformed (`AT&T`, `&amp` without `;`), the whole text is left undecoded. On success every U+00A0 becomes a plain space.
+4. `[sound:…]` tags are plain text and stay. No NFC and no trimming here: fields are normalised (control chars except `\n`/`\t` removed, then NFC when "normalise note text" is on) *before* stripping.
+
+Goldens: `csum("test") = 2840236005`, `csum("今日") = 1464653051`, `csum('<img src="a.jpg">') = sha1(" a.jpg ")[..4] = 1196959972`.
 
 ### 3.3 `cards`
 
@@ -226,6 +234,8 @@ From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/
 | `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
 | `new_per_day_minimum` | 0 | |
 
+Removing a preset (never id 1) moves its decks to preset 1 and bumps `col.scm` (full sync), as Anki's `remove_deck_config_inner` does — the UI warns first.
+
 Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this deck only), `review_limit_today` / `new_limit_today` (today only), and `desired_retention` (per-deck FSRS target).
 
 ### 3.7 Decks (schema 18 encoding)
@@ -250,6 +260,11 @@ next_day_at     = rollover_today + (rollover_passed ? 1 day : 0)
 days_elapsed    = (now.date - created.date) in days, minus 1 if !rollover_passed, min 0
 ```
 
+- `now.date` uses the **current** offset (`localOffset`, minutes west, the local offset at `now`); `created.date` uses `creationOffset`. Only the *calendar date* of creation matters, not its time: a collection created at 03:00 with rollover 04:00 is still on day 0 until 04:00 the **next** day (the creation-day "day −1" is clamped to 0).
+- `rollover_hour` comes from the `rollover` config key, default 4, clamped to 0–23. Offsets are clamped to ±23 h.
+- **Timezones and DST.** Anki applies the offset in effect at `now` as a *fixed* offset to the whole of today. So on a DST change day, a timing computed before the change has `next_day_at` one hour off the wall-clock rollover (late on spring-forward, early on fall-back) until it is recomputed; the day count never goes backwards. A DST change between creation and now does not shift the day count (each date uses its own offset). We mirror this exactly.
+- **Legacy collections** without a (valid) `creationOffset` use Anki's older cutoff: `crt_at_rollover` = rollover on `crt`'s date in the *current* offset; `days_elapsed = (now − crt_at_rollover) / 86 400` (truncating, min 0); `next_day_at` = today's rollover, +1 day if it is `< now` (strict: exactly at the rollover `next_day_at == now`). The V1 scheduler's timing (no rollover) is not supported.
+- `secs_until_rollover = max(0, next_day_at − now)`. A learning `due > 1 000 000 000` is a unix timestamp (intraday); otherwise a day number. For `rated:`/`added:`/stats, day *n* is `[next_day_at − (days_elapsed − n + 1) × 86 400, +86 400)` — whole-day steps back from `next_day_at`, ignoring DST.
 - `days_elapsed` is "today" for every review-due comparison: a review card is due when `due <= days_elapsed`.
 - Intraday learning cards are due when `due (unix secs) <= now + learn_ahead_secs` (§9.5).
 - **Converting a learning delay to days:** if a learning step's delay reaches past `next_day_at`, it becomes an interday step: `days = ((secs − secs_until_rollover) / 86 400) + 1`, card goes to queue 3 (DayLearn) with `due = days_elapsed + days`. [states/interval_kind.rs]
@@ -506,6 +521,8 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 ### 11.3 Note type config
 `kind (normal|cloze), sort_field_idx, css, latex_pre, latex_post, latex_svg, reqs` (legacy card requirements), `original_stock_kind, original_id`.
 
+**Saving a note type (P01.06, from Anki `prepare_for_update`).** Names trimmed + NFC; field names cleaned like Anki `fix_name`; duplicate field/template names get `+` (unicase); ≥1 field and ≥1 template; cloze keeps only its first template; sort field follows its field on reorder; ords renumbered 0..n; only changed templates get new mtime/usn.
+
 ### 11.4 Stock note types to ship
 Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.
 
@@ -513,6 +530,7 @@ Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse
 - **Normal note types:** a card exists for template *i* iff rendering its **front** template with the note's non-empty fields produces a non-empty question. `{{FrontSide}}` counts as empty on the front. Conditionals like `{{#Tags}}` are honoured. Generation is **additive**: editing a note can create new cards; it never deletes cards automatically (that is "Empty Cards", a separate cleanup tool).
 - **Cloze note types:** one card per distinct cloze number found in any field referenced by a `{{cloze:Field}}` in the front template; `ord = n − 1`.
 - New cards go to: template's deck override → else current deck (if `addToCur`) or the deck chosen in the Add screen; filtered decks are never targets (fall back to Default). `due` = next position from `nextPos` (or a random position if the preset's insert order is Random).
+- **Details (P02.05, port of Anki's `renders_with_fields` / cardgen.rs).** "Renders non-empty" means: some `{{Field}}` replacement of a *non-empty real field* is reached; literal text alone never makes a card, and a template that fails to parse makes none. Only real note fields are known, so `{{FrontSide}}`, special fields and the renderer's `c<ord>` pseudo-field are empty: `{{#Tags}}…{{/Tags}}` is false and `{{^Tags}}…{{/Tags}}` is evaluated, unless a real field named `Tags` exists. Negated conditionals are evaluated against the non-empty set. Cloze numbers are read only from fields used with the `cloze` filter on the first template; the cloze template's deck override applies to every cloze card. When a note already has cards, new siblings go to the deck all of them share (before the requested deck; the template override still wins) and reuse the first existing new card's position; otherwise one `nextPos` value is taken per note and all its new cards share it. Random insert order uses `random_position(pos)` = `StdRng::seed_from_u64(pos).random_range(1..max(pos, 1000))`. A note that would get no cards and has none gets card 0 (Anki's `ensure_not_empty`).
 
 ---
 
@@ -533,7 +551,13 @@ Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse
 
 Built-in filters: `text` (strip HTML), `hint` (click-to-reveal link), `type` (type-in-answer box: `{{type:Field}}`, `{{type:cloze:Text}}`, modifiers `nc` = ignore combining characters, `ci` = case-insensitive), `cloze`, `cloze-only`, `furigana`, `kana`, `kanji` (Japanese ruby: `漢字[かんじ]`), `tts` (`{{tts en_US voices=… speed=…:Field}}`). Unknown filters render the text unchanged (Anki forwards them to add-ons).
 
-Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
+Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash.
+
+**Renderer details (P02.03).** A field counts as empty when it contains only whitespace and bare `<br>`/`<div>` tags (`&nbsp;` and `<b></b>` are *not* empty). The first unknown filter stops the filter chain and leaves the text unchanged. `{{FrontSide}}` ignores filters. Type-in placeholders are written `[[type:cloze:nc:ci:Field]]` (fixed modifier order). Open: whether `{{#cN}}` without a `cN` field is true on cloze notes (verify in P02.04).
+
+Pseudo-field: rendering adds `c<ord>` = "1" for the card being rendered (all note types; a real field of that name wins), so `{{#c1}}` is true only on card 1 (P02.04, Anki notetype/render.rs).
+
+**Parser details (verified against rslib/src/template.rs, P02.02).** An unclosed `{{` or `<!--` is literal text. `{{#}}` is a field named `#`. Whitespace around `:` inside a handle is not trimmed (`{{ text : F }}` has key `" F"`). An empty key (`{{}}`, `{{  }}`) **parses**; the "empty field name" error is raised only when rendering. An empty key *with* a filter (`{{tts en_US:}}`) runs the filter on empty text. Filters apply right-to-left. The answer template conventionally contains `{{FrontSide}}<hr id=answer>{{Back}}`; the reviewer scrolls to `#answer` on reveal.
 
 ---
 
@@ -564,6 +588,8 @@ Errors (unclosed conditional, missing field) render an inline error message with
 
 - Files live in a flat folder `collection.media/` next to the collection; **filenames are unique keys**, referenced from field HTML (`<img src="x.jpg">`, `[sound:x.mp3]`, CSS `url()`, `<object>`/`<source>`).
 - Names are NFC-normalised, stripped of path separators/illegal characters and length-limited; on conflict with different content, `-<40-hex SHA-1 of the data>` is appended to the file stem.
+- Reference extraction [text.rs `extract_media_refs`]: Anki matches `<img|audio|video|object|source>` `src`/`data` attributes and `[sound:…]` tags, entity-decoding the names; Check Media skips `http(s)://` names. Anki does **not** look at CSS `url()` in fields (only `_`-prefixed `url()`/`@import` in templates/CSS). Athena also counts field `url()` references and skips `//…` and `data:` URLs, so a file used only from an inline style is not reported as unused.
+- Browser cells use `html_to_text_line(html, preserve_media_filenames = true)`: `<br>`, `<div>` and `\n` → space, `[[type:…]]` dropped, `[sound:x]` → `x`, then the stripper above, then trim.
 - Files whose names start with `_` are "deck assets" (fonts, scripts) referenced only from templates/CSS; *Check Media* never reports them as unused.
 - **Check Media**: scans all fields (and templates for `_` files) to report missing and unused files, and normalises bad names.
 - Anki tracks media changes in a separate small database for media sync.

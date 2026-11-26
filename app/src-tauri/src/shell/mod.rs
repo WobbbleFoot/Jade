@@ -1,0 +1,25 @@
+//! The native shell (P09.05): the action catalogue and shortcut table, the native menu bar and
+//! the window manager. DESIGN_SYSTEM §4 and §6.
+
+pub mod actions;
+pub mod menu;
+pub mod windows;
+
+/// The two shortcut/menu flavours of DESIGN_SYSTEM §6: macOS (⌘, full App menu) and everything
+/// else (Ctrl).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    Mac,
+    Other,
+}
+
+impl Os {
+    /// The flavour of the running binary.
+    pub const fn current() -> Os {
+        if cfg!(target_os = "macos") {
+            Os::Mac
+        } else {
+            Os::Other
+        }
+    }
+}

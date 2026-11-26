@@ -10,7 +10,12 @@ use athena_core::AppError;
 pub async fn import_inspect_package(
     path: String,
 ) -> Result<athena_core::import_export::PackageVersion, AppError> {
-    athena_core::stub!("P08.01", path)
+    // No collection needed; file I/O runs off the async runtime (ADR-0007).
+    tauri::async_runtime::spawn_blocking(move || {
+        athena_core::Collection::inspect_package(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|err| AppError::internal(format!("inspect task failed: {err}")))?
 }
 
 /// Imports an .apkg. (core step P08.03)

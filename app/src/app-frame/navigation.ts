@@ -1,0 +1,57 @@
+/**
+ * The main window's navigation stack (DESIGN_SYSTEM §4): a browser-style history with Back (⌘[)
+ * and Forward (⌘]). Pure functions; `NavigationProvider` holds the state.
+ *
+ *   navigate  pushes a route and drops the forward history (a no-op for the current route)
+ *   back      moves one step back, keeping the forward history
+ *   forward   moves one step forward
+ */
+
+/** Screens of the main window. Feature screens (ui-study, ui-authoring) plug in later. */
+export type ScreenId = "today" | "decks" | "browse" | "stats" | "about";
+
+export const SCREENS: readonly ScreenId[] = ["today", "decks", "browse", "stats", "about"];
+
+export interface Route {
+  readonly screen: ScreenId;
+  /** Optional screen parameter (a deck id, a search…). */
+  readonly param?: string | undefined;
+}
+
+export interface NavigationState {
+  readonly stack: readonly Route[];
+  readonly index: number;
+}
+
+/** Oldest entries are dropped beyond this many. */
+export const MAX_HISTORY = 50;
+
+export function initialNavigation(route: Route = { screen: "today" }): NavigationState {
+  return { stack: [route], index: 0 };
+}
+
+export function currentRoute(state: NavigationState): Route {
+  // The stack is never empty and index stays within it (every transition preserves that).
+  return state.stack[state.index] ?? { screen: "today" };
+}
+
+export function sameRoute(a: Route, b: Route): boolean {
+  return a.screen === b.screen && a.param === b.param;
+}
+
+export function navigate(state: NavigationState, route: Route): NavigationState {
+  if (sameRoute(currentRoute(state), route)) return state;
+  const stack = [...state.stack.slice(0, state.index + 1), route].slice(-MAX_HISTORY);
+  return { stack, index: stack.length - 1 };
+}
+
+export const canGoBack = (state: NavigationState) => state.index > 0;
+export const canGoForward = (state: NavigationState) => state.index < state.stack.length - 1;
+
+export function back(state: NavigationState): NavigationState {
+  return canGoBack(state) ? { ...state, index: state.index - 1 } : state;
+}
+
+export function forward(state: NavigationState): NavigationState {
+  return canGoForward(state) ? { ...state, index: state.index + 1 } : state;
+}

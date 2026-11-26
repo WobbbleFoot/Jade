@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 ALLOW="tools/gates/brand-allowlist.txt"
 targets=(app/index.html app/src-tauri/tauri.conf.json app/src-tauri/tauri.macos.conf.json app/src-tauri/capabilities app/src app/public website)
-hits=$(grep -rniE 'anki' "${targets[@]}" 2>/dev/null \
+hits=$(grep -rniE '\banki' "${targets[@]}" 2>/dev/null \
   --include='*.ts' --include='*.tsx' --include='*.json' --include='*.html' --include='*.css' --include='*.md' --include='*.svg' --include='*.ftl' \
   | grep -vE '^app/src/ipc/bindings\.ts:' | grep -vE '\.test\.tsx?:' || true)
 if [ -n "$hits" ]; then
@@ -21,6 +21,10 @@ sf=$(find . -path ./node_modules -prune -o -path ./target -prune -o -path ./app/
   \( -iname 'SF-Pro*' -o -iname 'SFPro*' -o -iname 'SF-Compact*' -o -iname 'SFCompact*' -o -iname 'SF-Mono*' -o -iname '*.sfsymbols*' -o -iname 'SFSymbols*' \) -print 2>/dev/null || true)
 [ -n "$sf" ] && fail "SF Pro / SF Symbols files present: $sf"
 run_logged g8-deny-licenses cargo deny check licenses || fail "Rust dependency licences (deny.toml)"
-pnpm -C app licenses list --json --prod >"$LOGDIR/js-licenses.json" 2>"$LOGDIR/g8-js-licenses.err" || fail "pnpm licenses list"
-python3 -I tools/gates/js_licenses.py "$LOGDIR/js-licenses.json" || fail "JS dependency licences"
-pass "brand clean · licences ok"
+if [ "$LEVEL" != quick ] || paths_match '^app/package\.json$' '^app/pnpm-lock\.yaml$'; then
+  [ -d app/node_modules ] || fail "app/node_modules missing — run \`pnpm -C app install --frozen-lockfile\` first (licences read as Unknown otherwise)"
+  pnpm -C app licenses list --json --prod >"$LOGDIR/js-licenses.json" 2>"$LOGDIR/g8-js-licenses.err" || fail "pnpm licenses list"
+  python3 -I tools/gates/js_licenses.py "$LOGDIR/js-licenses.json" || fail "JS dependency licences"
+  pass "brand clean · licences ok"
+fi
+pass "brand clean · Rust licences ok (JS licences checked when app manifests change)"

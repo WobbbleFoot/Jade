@@ -1,0 +1,497 @@
+/**
+ * Inputs and forms (DESIGN_SYSTEM §3, §7; plan P10.03): keyboard behaviour, labelling,
+ * aria-describedby for help and errors, IME composition in the search field, large lists.
+ */
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { renderThemed } from "../testing";
+import {
+  COMBOBOX_POPUP,
+  COMBOBOX_VIRTUALIZE_AT,
+  ColorPicker,
+  Combobox,
+  type ComboboxOption,
+  Form,
+  FormField,
+  FormRow,
+  FormSection,
+  SearchField,
+  Select,
+  Slider,
+  SLIDER_BUBBLE_HIDDEN,
+  Stepper,
+  TextArea,
+  TextField,
+  Toggle,
+} from ".";
+import * as primitives from ".";
+import { foldText, matchesQuery } from "./filter";
+
+function describedBy(element: HTMLElement): string {
+  const ids = (element.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+  return ids.map((id) => document.getElementById(id)?.textContent ?? `#${id}?`).join(" | ");
+}
+
+describe("FormField", () => {
+  it("labels the control and lists help + error in aria-describedby", () => {
+    renderThemed(
+      <FormField label="Deck name" description="Shown in the sidebar" error="Name is taken">
+        <TextField defaultValue="Spanish" />
+      </FormField>,
+    );
+    const input = screen.getByRole("textbox", { name: "Deck name" });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(describedBy(input)).toContain("Shown in the sidebar");
+    expect(describedBy(input)).toContain("Name is taken");
+  });
+
+  it("is valid without an error and drops it from aria-describedby", () => {
+    renderThemed(
+      <FormField label="Deck name" description="Help">
+        <TextField />
+      </FormField>,
+    );
+    const input = screen.getByRole("textbox", { name: "Deck name" });
+    expect(input).not.toHaveAttribute("aria-invalid", "true");
+    expect(describedBy(input)).toBe("Help");
+  });
+
+  it("validates inline on blur and announces the message through aria-describedby", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <FormField label="Steps" validate={(v) => (String(v).includes(",") ? "Use spaces" : null)}>
+        <TextField />
+      </FormField>,
+    );
+    const input = screen.getByRole("textbox", { name: "Steps" });
+    await user.type(input, "1m,10m");
+    expect(screen.queryByText("Use spaces")).toBeNull();
+    await user.tab();
+    await waitFor(() => {
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(describedBy(input)).toContain("Use spaces");
+    });
+
+    await user.clear(input);
+    await user.type(input, "1m 10m");
+    await user.tab();
+    await waitFor(() => {
+      expect(input).not.toHaveAttribute("aria-invalid", "true");
+    });
+  });
+});
+
+describe("TextField", () => {
+  it("clears with the clear button, keeps focus in the field, and the button isn't a tab stop", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <TextField
+        aria-label="Name"
+        defaultValue="abc"
+        clearLabel="Clear"
+        onValueChange={onChange}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    const clear = screen.getByRole("button", { name: "Clear" });
+    expect(clear).toHaveAttribute("tabindex", "-1");
+    await user.click(clear);
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(onChange).toHaveBeenLastCalledWith("");
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  });
+
+  it("is controlled and marks standalone invalid", async () => {
+    const user = userEvent.setup();
+    function Controlled() {
+      const [v, setV] = useState("");
+      return <TextField aria-label="Name" value={v} onValueChange={setV} invalid={v === "x"} />;
+    }
+    renderThemed(<Controlled />);
+    const input = screen.getByRole("textbox", { name: "Name" });
+    await user.type(input, "x");
+    expect(input).toHaveValue("x");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("TextArea is labelled by its FormField", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <FormField label="Comment">
+        <TextArea autoGrow />
+      </FormField>,
+    );
+    const area = screen.getByRole("textbox", { name: "Comment" });
+    expect(area.tagName).toBe("TEXTAREA");
+    await user.type(area, "one{Enter}two");
+    expect(area).toHaveValue("one\ntwo");
+  });
+});
+
+describe("Stepper", () => {
+  it("steps with arrows and buttons, clamps to min/max, and is labelled by its row", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <FormRow label="New cards/day">
+        <Stepper
+          defaultValue={9}
+          min={0}
+          max={10}
+          onValueChange={onChange}
+          decrementLabel="Decrease"
+          incrementLabel="Increase"
+        />
+      </FormRow>,
+    );
+    const input = screen.getByRole("textbox", { name: "New cards/day" });
+    await user.click(input);
+    await user.keyboard("{ArrowUp}");
+    expect(input).toHaveValue("10");
+    await user.keyboard("{ArrowUp}");
+    expect(input).toHaveValue("10");
+    const decrease = screen.getByRole("button", { name: "Decrease" });
+    expect(decrease).toHaveAttribute("tabindex", "-1");
+    await user.click(decrease);
+    expect(input).toHaveValue("9");
+    expect(onChange).toHaveBeenLastCalledWith(9);
+  });
+
+  it("does not look disabled at its min or max (only a disabled input greys the frame)", () => {
+    renderThemed(
+      <Stepper
+        aria-label="Interval"
+        defaultValue={0}
+        min={0}
+        decrementLabel="-"
+        incrementLabel="+"
+      />,
+    );
+    // At min the decrement <button> is disabled; a bare `has-disabled:` matched it and greyed the
+    // value to 1.9:1 contrast (axe, P10.07). The frame must key off the text control only.
+    expect(screen.getByRole("button", { name: "-" })).toBeDisabled();
+    expect(primitives.INPUT_FRAME).not.toMatch(/(^|\s)has-disabled:/);
+    expect(primitives.INPUT_FRAME).toContain(
+      "has-[:is(input,textarea):disabled]:text-label-disabled",
+    );
+  });
+});
+
+describe("Slider", () => {
+  it("moves with the keyboard and announces the formatted value", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <Slider
+        label="Volume"
+        defaultValue={50}
+        step={10}
+        ticks={[0, { value: 50, label: "50" }, 100]}
+        formatValue={(v) => `${String(v)} percent`}
+        onValueChange={onChange}
+      />,
+    );
+    const slider = screen.getByRole("slider", { name: "Volume" });
+    expect(slider).toHaveAttribute("aria-valuetext", "50 percent");
+    act(() => {
+      slider.focus();
+    });
+    await user.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith(60);
+    expect(slider).toHaveAttribute("aria-valuetext", "60 percent");
+    await user.keyboard("{End}");
+    expect(onChange).toHaveBeenLastCalledWith(100);
+    expect(document.querySelectorAll("[data-tick]")).toHaveLength(3);
+    expect(document.querySelector("[data-bubble]")).toHaveTextContent("100 percent");
+  });
+
+  it("drops the bubble's scale under Reduce Motion (opacity only)", () => {
+    expect(SLIDER_BUBBLE_HIDDEN).toContain("motion-safe:scale-90");
+    expect(SLIDER_BUBBLE_HIDDEN).not.toMatch(/(^|\s)scale-90/);
+  });
+});
+
+describe("Select", () => {
+  const options = [
+    { value: "system", label: "System" },
+    { value: "light", label: "Light" },
+    { value: "dark", label: "Dark", disabled: true },
+  ] as const;
+
+  it("is labelled by its field, shows the value, and picks with the keyboard", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <FormField label="Theme">
+        <Select options={options} defaultValue="system" onValueChange={onChange} />
+      </FormField>,
+    );
+    const trigger = screen.getByRole("combobox", { name: /Theme/ });
+    expect(trigger).toHaveTextContent("System");
+    act(() => {
+      trigger.focus();
+    });
+    await user.keyboard("{ArrowDown}");
+    const listbox = await screen.findByRole("listbox");
+    expect(within(listbox).getByRole("option", { name: "Dark" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(within(listbox).getByRole("option", { name: "Light" }));
+    expect(onChange).toHaveBeenCalledWith("light");
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Light");
+    });
+  });
+});
+
+const DECKS: ComboboxOption[] = [
+  { value: "1", label: "Español" },
+  { value: "2", label: "Spanish::Vocab", keywords: ["words"] },
+  { value: "3", label: "Japanese" },
+];
+
+describe("Combobox", () => {
+  it("filters accent-insensitively, picks with Enter, and shows the empty label", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <FormField label="Deck">
+        <Combobox
+          options={DECKS}
+          onValueChange={onChange}
+          emptyLabel="No decks"
+          triggerLabel="Show decks"
+        />
+      </FormField>,
+    );
+    const input = screen.getByRole("combobox", { name: "Deck" });
+    await user.type(input, "espa");
+    const listbox = await screen.findByRole("listbox");
+    expect(
+      within(listbox)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Español"]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith("1");
+    expect(input).toHaveValue("Español");
+
+    await user.clear(input);
+    await user.type(input, "words");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Spanish::Vocab"]);
+    await user.clear(input);
+    await user.type(input, "zzz");
+    expect(await screen.findByText("No decks")).toBeInTheDocument();
+  });
+
+  it(`windows lists longer than ${String(COMBOBOX_VIRTUALIZE_AT)} options`, async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 5000 }, (_, i) => ({
+      value: String(i),
+      label: `Deck ${String(i)}`,
+    }));
+    renderThemed(
+      <Combobox aria-label="Deck" options={many} emptyLabel="None" triggerLabel="Show decks" />,
+    );
+    await user.click(screen.getByRole("button", { name: "Show decks" }));
+    const listbox = await screen.findByRole("listbox");
+    const rendered = within(listbox).getAllByRole("option");
+    expect(rendered.length).toBeGreaterThan(0);
+    expect(rendered.length).toBeLessThan(100);
+    expect(rendered[0]).toHaveAttribute("aria-setsize", "5000");
+  });
+
+  it("pops in with scale only when motion is allowed", () => {
+    expect(COMBOBOX_POPUP).toContain("motion-reduce:scale-100");
+  });
+});
+
+describe("SearchField", () => {
+  function setup(props: Partial<Parameters<typeof SearchField>[0]> = {}) {
+    const onSearch = vi.fn();
+    renderThemed(
+      <SearchField
+        aria-label="Search"
+        clearLabel="Clear"
+        onSearch={onSearch}
+        searchDelayMs={0}
+        {...props}
+      />,
+    );
+    return { onSearch, input: screen.getByRole("combobox", { name: "Search" }) };
+  }
+
+  it("does not search mid IME composition, and searches the composed text once it ends", () => {
+    const { onSearch, input } = setup();
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "にほ" } });
+    fireEvent.change(input, { target: { value: "日本" } });
+    // Enter that confirms the IME candidate is not a search.
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input, { data: "日本" });
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenLastCalledWith("日本");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it("debounces typing and searches immediately on Enter", async () => {
+    const user = userEvent.setup();
+    const { onSearch, input } = setup({ searchDelayMs: 5000 });
+    await user.type(input, "is:due");
+    expect(onSearch).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(onSearch.mock.calls).toEqual([["is:due"]]);
+  });
+
+  it("Escape clears the text (after closing any list); the clear button searches ''", async () => {
+    const user = userEvent.setup();
+    const { onSearch, input } = setup({ defaultValue: "cat" });
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(input).toHaveValue("");
+    expect(onSearch).toHaveBeenLastCalledWith("");
+    await user.type(input, "dog");
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue("");
+  });
+
+  it("removes the last token with Backspace at the start and via the chip button", async () => {
+    const user = userEvent.setup();
+    const onTokenRemove = vi.fn();
+    const { input } = setup({
+      tokens: [
+        { id: "deck", label: "deck:Spanish", removeLabel: "Remove deck:Spanish" },
+        { id: "due", label: "is:due", removeLabel: "Remove is:due" },
+      ],
+      onTokenRemove,
+    });
+    expect(describedBy(input)).toContain("deck:Spanish");
+    await user.click(input);
+    await user.keyboard("{Backspace}");
+    expect(onTokenRemove).toHaveBeenLastCalledWith("due");
+    await user.click(screen.getByRole("button", { name: "Remove deck:Spanish" }));
+    expect(onTokenRemove).toHaveBeenLastCalledWith("deck");
+  });
+
+  it("offers recents when empty and suggestions when typing; picking one searches it", async () => {
+    const user = userEvent.setup();
+    const onSuggestionSelect = vi.fn();
+    function Harness() {
+      const [text, setText] = useState("");
+      return (
+        <SearchField
+          aria-label="Search"
+          clearLabel="Clear"
+          value={text}
+          onValueChange={setText}
+          onSearch={onSearch}
+          searchDelayMs={0}
+          recents={["tag:verbs"]}
+          recentsLabel="Recent searches"
+          suggestions={text ? [{ id: "d", value: `deck:${text}`, detail: "Deck" }] : []}
+          suggestionsLabel="Suggestions"
+          onSuggestionSelect={onSuggestionSelect}
+        />
+      );
+    }
+    const onSearch = vi.fn();
+    renderThemed(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Search" });
+    await user.click(input);
+    const recents = await screen.findByRole("listbox", { name: "Recent searches" });
+    expect(within(recents).getByRole("option")).toHaveTextContent("tag:verbs");
+
+    await user.type(input, "spa");
+    const suggestions = await screen.findByRole("listbox", { name: "Suggestions" });
+    expect(within(suggestions).getByRole("option")).toHaveTextContent("deck:spa");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(input).toHaveValue("deck:spa");
+    expect(onSearch).toHaveBeenLastCalledWith("deck:spa");
+    expect(onSuggestionSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "d" }));
+  });
+});
+
+describe("ColorPicker", () => {
+  it("is a named radio group of named swatches moved by arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <ColorPicker
+        aria-label="Accent colour"
+        colors={["blue", "purple", "graphite"]}
+        defaultValue="blue"
+        colorLabel={(c) => c.toUpperCase()}
+        onValueChange={onChange}
+      />,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Accent colour" });
+    const blue = within(group).getByRole("radio", { name: "BLUE" });
+    expect(blue).toHaveAttribute("aria-checked", "true");
+    expect(blue).toHaveAttribute("data-accent", "blue");
+    act(() => {
+      blue.focus();
+    });
+    await user.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith("purple");
+  });
+});
+
+describe("Grouped form", () => {
+  it("names sections by header, describes them by footer, labels row controls, submits values", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderThemed(
+      <Form aria-label="Settings" onSubmit={onSubmit}>
+        <FormSection header="Review" footer="Applies to all decks">
+          <FormRow label="Play sounds" name="sounds">
+            <Toggle />
+          </FormRow>
+          <FormRow label="Nickname" description="Shown when syncing" name="nick">
+            <TextField defaultValue="Ana" />
+          </FormRow>
+        </FormSection>
+        <button type="submit">Save</button>
+      </Form>,
+    );
+    const section = screen.getByRole("group", { name: "Review" });
+    expect(section).toHaveAccessibleDescription("Applies to all decks");
+    const toggle = within(section).getByRole("switch", { name: "Play sounds" });
+    await user.click(toggle);
+    const nick = within(section).getByRole("textbox", { name: "Nickname" });
+    expect(describedBy(nick)).toBe("Shown when syncing");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ nick: "Ana", sounds: true }));
+  });
+});
+
+describe("filter", () => {
+  it("folds case, accents and whitespace", () => {
+    expect(foldText("  Ésta  ES\tÑ ")).toBe("esta es n");
+  });
+  it("needs every query word somewhere in the haystacks", () => {
+    expect(matchesQuery("spa vo", "Spanish::Vocab")).toBe(true);
+    expect(matchesQuery("vo spa", "Spanish::Vocab")).toBe(true);
+    expect(matchesQuery("spa kanji", "Spanish::Vocab")).toBe(false);
+    expect(matchesQuery("words", "Spanish", "words")).toBe(true);
+    expect(matchesQuery("   ", "anything")).toBe(true);
+  });
+});
+
+describe("class contract", () => {
+  it("snapshots the exported input/form class constants (visual changes are reviewed diffs)", () => {
+    const names = Object.keys(primitives)
+      .filter((k) =>
+        /^(INPUT_|TEXT_AREA|STEPPER_|SLIDER_|SELECT_|COMBOBOX_|SEARCH_|COLOR_|FIELD_|FORM)/.test(k),
+      )
+      .sort();
+    const snapshot = Object.fromEntries(
+      names.map((k) => [k, primitives[k as keyof typeof primitives]]),
+    );
+    expect(snapshot).toMatchSnapshot();
+  });
+});

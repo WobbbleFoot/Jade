@@ -21,6 +21,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
 | `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
+| `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
 
 ## Commands
 
@@ -250,3 +251,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `sync_collection` | job_id: u32 | `SyncOutcome` | P13.06 | Incremental sync. |
 | `sync_full` | direction: FullSyncDirection, job_id: u32 | `()` | P13.06 | One-way full sync after user choice. |
 | `sync_media` | job_id: u32 | `()` | P13.06 | Media sync. |
+
+### `windows_*` — `commands/windows.rs` — owner: platform (CCR-1)
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `windows_open` | window: WindowKind | `()` | P09.05 | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). |

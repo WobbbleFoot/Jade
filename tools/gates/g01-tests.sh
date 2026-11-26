@@ -9,7 +9,7 @@ full=false; [ "$LEVEL" != quick ] && full=true
 
 if $full || rust_changed; then
   run_logged g1-nextest cargo nextest run --workspace --no-tests=pass || fail "cargo nextest"
-  rust=$(grep -oE '[0-9]+ tests? run' "$LOGDIR/g1-nextest.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+  rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
   echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
 fi
 if $full || app_changed; then
@@ -18,6 +18,8 @@ if $full || app_changed; then
   echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
 fi
 if $full; then
+  PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
+  export PW_PORT
   PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json || fail "playwright"
   e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
   echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")

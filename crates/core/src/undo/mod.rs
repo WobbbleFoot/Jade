@@ -1,10 +1,20 @@
 //! Transactions, undo/redo and change sets (ADR-0003, ANALYSIS §21).
 //!
+//! An op runs inside [`Collection::transact`]: one SQLite transaction, during which the row
+//! helpers (`storage/rows.rs`) record every real row change as `(table, before, after)`. On
+//! success the change set is derived from the touched tables (plus flags the op adds with
+//! [`Collection::mark_changes`]), `col.mod` is bumped when anything changed, and the recorded
+//! images become one undo entry. Undo replays the before images newest-first, redo the after
+//! images oldest-first, each in its own transaction, so rows come back byte-for-byte.
+//!
 //! Owner: core-storage (P01.10). Contract: master.
 
+use std::collections::VecDeque;
+
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ops::{Op, OpChanges, OpOutput, UndoStatus};
+use crate::storage::{RowChange, Table};
 
 /// Maximum undo steps kept.
 pub const UNDO_LIMIT: usize = 30;
@@ -12,7 +22,34 @@ pub const UNDO_LIMIT: usize = 30;
 /// The undo/redo stacks. Entries hold row-level before/after images recorded by storage helpers.
 #[derive(Debug, Default)]
 pub struct UndoManager {
-    _private: (),
+    /// Oldest first; `back()` is what Undo reverts.
+    undo: VecDeque<UndoEntry>,
+    /// `last()` is what Redo re-applies.
+    redo: Vec<UndoEntry>,
+    /// Extra flags of the running op; `Some` exactly while an op's transaction is open.
+    marks: Option<OpChanges>,
+}
+
+/// One undoable op: its label, what it changed and the recorded row images (in write order).
+#[derive(Debug)]
+struct UndoEntry {
+    op: Op,
+    changes: OpChanges,
+    rows: Vec<RowChange>,
+}
+
+impl UndoManager {
+    fn push_undo(&mut self, entry: UndoEntry) {
+        self.undo.push_back(entry);
+        while self.undo.len() > UNDO_LIMIT {
+            self.undo.pop_front();
+        }
+    }
+
+    fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
 }
 
 impl Collection {
@@ -24,8 +61,28 @@ impl Collection {
         op: Op,
         f: impl FnOnce(&mut Collection) -> Result<T>,
     ) -> Result<OpOutput<T>> {
-        let _ = f;
-        crate::stub!("P01.10", op)
+        if self.state.undo.marks.is_some() {
+            return self.transact_nested(op, f);
+        }
+        let (output, changes, rows) = self.run_recorded(&op, f)?;
+        if !op.is_undoable() {
+            self.clear_undo();
+        } else if !changes.is_empty() {
+            self.state.undo.redo.clear();
+            self.state.undo.push_undo(UndoEntry {
+                op: op.clone(),
+                changes: changes.clone(),
+                rows,
+            });
+        }
+        if changes.study_queues {
+            self.clear_study_queues();
+        }
+        Ok(OpOutput {
+            output,
+            changes,
+            op,
+        })
     }
 
     /// Like `transact` for internal writes that are not user-visible ops (e.g. counters during
@@ -34,31 +91,214 @@ impl Collection {
         &mut self,
         f: impl FnOnce(&mut Collection) -> Result<T>,
     ) -> Result<T> {
-        let _ = f;
-        crate::stub!("P01.10")
+        if self.state.undo.marks.is_some() {
+            // Inside an op: the writes simply become part of it.
+            return f(self);
+        }
+        self.run_recorded(&Op::SkipUndo, f)
+            .map(|(output, _, _)| output)
     }
 
     /// Reverts the last op. Returns the changes (for invalidation) and the reverted op.
     pub fn undo(&mut self) -> Result<OpOutput<()>> {
-        crate::stub!("P01.10")
+        let entry = self
+            .state
+            .undo
+            .undo
+            .pop_back()
+            .ok_or_else(|| AppError::invalid_input("nothing to undo"))?;
+        let changes = self.replay(&entry, true)?;
+        let op = entry.op.clone();
+        self.state.undo.redo.push(entry);
+        Ok(OpOutput {
+            output: (),
+            changes,
+            op,
+        })
     }
 
     /// Re-applies the last undone op.
     pub fn redo(&mut self) -> Result<OpOutput<()>> {
-        crate::stub!("P01.10")
+        let entry = self
+            .state
+            .undo
+            .redo
+            .pop()
+            .ok_or_else(|| AppError::invalid_input("nothing to redo"))?;
+        let changes = self.replay(&entry, false)?;
+        let op = entry.op.clone();
+        self.state.undo.push_undo(entry);
+        Ok(OpOutput {
+            output: (),
+            changes,
+            op,
+        })
     }
 
     /// What Undo/Redo would do now.
     pub fn undo_status(&self) -> UndoStatus {
-        UndoStatus::default() // STUB(P01.10)
+        UndoStatus {
+            undo: self.state.undo.undo.back().map(|e| e.op.clone()),
+            redo: self.state.undo.redo.last().map(|e| e.op.clone()),
+        }
     }
 
     /// Clears both stacks (non-undoable ops: full sync, `.colpkg` import).
-    pub fn clear_undo(&mut self) {} // STUB(P01.10)
+    pub fn clear_undo(&mut self) {
+        self.state.undo.clear();
+    }
 
     /// Changes accumulated by the current transaction so far (used by ops that need to report
     /// extra flags, e.g. `study_queues`).
     pub fn mark_changes(&mut self, changes: &OpChanges) {
-        let _ = changes; // STUB(P01.10)
+        if let Some(marks) = self.state.undo.marks.as_mut() {
+            *marks = marks.clone().merged(changes);
+        }
+    }
+
+    /// Runs `f` in one transaction with row recording on. On success returns its output, the
+    /// derived change set (`col.mod` bumped and `mtime` set when non-empty) and the recorded
+    /// rows; on any error rolls back and records nothing.
+    fn run_recorded<T>(
+        &mut self,
+        op: &Op,
+        f: impl FnOnce(&mut Collection) -> Result<T>,
+    ) -> Result<(T, OpChanges, Vec<RowChange>)> {
+        self.storage.begin_trx()?;
+        self.storage.start_recording();
+        self.state.undo.marks = Some(OpChanges::none());
+        let result = f(self).and_then(|output| {
+            let mut changes = self.pending_changes(op, 0);
+            if !changes.is_empty() {
+                self.storage.set_modified(self.now_millis())?;
+                changes.mtime = true;
+            }
+            Ok((output, changes))
+        });
+        let rows = self.storage.stop_recording();
+        self.state.undo.marks = None;
+        match result.and_then(|ok| self.storage.commit_trx().map(|()| ok)) {
+            Ok((output, changes)) => Ok((output, changes, rows)),
+            Err(err) => {
+                // The original error matters more than a failed rollback.
+                let _ = self.storage.rollback_trx();
+                Err(err)
+            }
+        }
+    }
+
+    /// An op started inside another op joins it: its rows land in the outer undo entry and the
+    /// outer transaction commits or rolls back everything. Reports what it changed itself.
+    fn transact_nested<T>(
+        &mut self,
+        op: Op,
+        f: impl FnOnce(&mut Collection) -> Result<T>,
+    ) -> Result<OpOutput<T>> {
+        let start = self.storage.recorded_len();
+        let output = f(self)?;
+        let mut changes = self.pending_changes(&op, start);
+        changes.mtime = !changes.is_empty();
+        Ok(OpOutput {
+            output,
+            changes,
+            op,
+        })
+    }
+
+    /// Flags derived from the rows recorded since `start`, plus the op's marked flags.
+    fn pending_changes(&self, op: &Op, start: usize) -> OpChanges {
+        let derived = self
+            .storage
+            .with_recorded_since(start, |rows| changes_from_rows(op, rows));
+        let marks = self.state.undo.marks.clone().unwrap_or_default();
+        derived.merged(&marks)
+    }
+
+    /// Applies an entry's before images (undo, newest first) or after images (redo, oldest
+    /// first) in one transaction, then bumps `col.mod`. Nothing is recorded. If replaying fails
+    /// the transaction rolls back and both stacks are cleared (the history no longer matches
+    /// the data).
+    fn replay(&mut self, entry: &UndoEntry, undo: bool) -> Result<OpChanges> {
+        self.storage.begin_trx()?;
+        let result = (|| {
+            if undo {
+                for change in entry.rows.iter().rev() {
+                    self.storage.restore_row(
+                        change.table,
+                        change.before.as_ref(),
+                        change.after.as_ref(),
+                    )?;
+                }
+            } else {
+                for change in &entry.rows {
+                    self.storage.restore_row(
+                        change.table,
+                        change.after.as_ref(),
+                        change.before.as_ref(),
+                    )?;
+                }
+            }
+            self.storage.set_modified(self.now_millis())?;
+            self.storage.commit_trx()
+        })();
+        if let Err(err) = result {
+            let _ = self.storage.rollback_trx();
+            self.clear_undo();
+            return Err(err);
+        }
+        // Undo restores card rows wholesale, so cached queues can never be patched in place
+        // (even for Answer Card, which updates them in place going forward).
+        let changes = OpChanges {
+            study_queues: entry.changes.study_queues || entry.changes.cards,
+            mtime: true,
+            ..entry.changes.clone()
+        };
+        if changes.study_queues {
+            self.clear_study_queues();
+        }
+        Ok(changes)
     }
 }
+
+/// The change set implied by recorded rows (ADR-0003). Ops add op-specific flags (e.g. a
+/// scheduling config key → `study_queues`) with `mark_changes`; flags are only ever added.
+///
+/// - cards → `cards`, `browser_table`, `study_queues` (except Answer Card, whose queue is
+///   updated in place by the scheduler, and Set Flag, which doesn't affect queues)
+/// - notes → `notes`, `browser_table`, `note_text`
+/// - note types / fields / templates → `notetypes`, `browser_table`, `note_text`
+/// - decks → `decks`; tags → `tags`; config → `config`; deck_config → `deck_config`
+/// - revlog / graves / col → only `mtime`
+fn changes_from_rows(op: &Op, rows: &[RowChange]) -> OpChanges {
+    let mut changes = OpChanges::none();
+    for row in rows {
+        match row.table {
+            Table::Cards => {
+                changes.cards = true;
+                changes.browser_table = true;
+                changes.study_queues |= !matches!(op, Op::AnswerCard | Op::SetFlag);
+            }
+            Table::Notes => {
+                changes.notes = true;
+                changes.browser_table = true;
+                changes.note_text = true;
+            }
+            Table::Notetypes | Table::Fields | Table::Templates => {
+                changes.notetypes = true;
+                changes.browser_table = true;
+                changes.note_text = true;
+            }
+            Table::Decks => changes.decks = true,
+            Table::Tags => changes.tags = true,
+            Table::Config => changes.config = true,
+            Table::DeckConfig => changes.deck_config = true,
+            Table::Revlog | Table::Graves | Table::Col => {}
+        }
+    }
+    changes.mtime = !rows.is_empty();
+    changes
+}
+
+// Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod tests;

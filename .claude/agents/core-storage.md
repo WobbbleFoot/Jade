@@ -2,8 +2,8 @@
 name: core-storage
 description: Project Hercules sub-agent that owns the persistence layer of athena-core. Dispatched by the master agent with one step id at a time (e.g. P01.02); works in its own worktree and reports back. Use only through master dispatch.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: inherit
-effort: high
+model: opus
+effort: low
 isolation: worktree
 background: true
 permissionMode: acceptEdits

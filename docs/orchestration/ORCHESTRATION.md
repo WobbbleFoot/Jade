@@ -146,7 +146,17 @@ One line per event, newest at the bottom, UTC timestamps:
 2026-11-19T14:53Z | MERGE     | master         | P03.05 | main@c0ffee1 unblocked: P03.06
 ```
 
-Event types: `DISPATCH, REPORT, PARTIAL, BLOCKED, GATE, REVIEW, CHANGES_REQUESTED, REJECT, RETRY, MERGE, CONFLICT, REVERT, FREEZE, UNFREEZE, CCR, DECISION, RISK, CHECKPOINT, ESCALATE, NOTE`.
+Event types: `DISPATCH, REPORT, PARTIAL, BLOCKED, GATE, REVIEW, CHANGES_REQUESTED, REJECT, RETRY, MERGE, CONFLICT, REVERT, FREEZE, UNFREEZE, CCR, DECISION, RISK, CHECKPOINT, ESCALATE, NOTE, HANDOFF`.
+
+**LOG.md is the source of truth for master recovery.** `BOARD.md` is a derived view: regenerate it from the log on every master resume and after every event. If BOARD.md and LOG.md disagree, the log wins.
+
+`HANDOFF` entries let a new master session (after context compaction or restart) resume without guessing. Write one before any long wait, before a checkpoint, and when context is heavy:
+
+```
+2026-11-20T02:10Z | HANDOFF   | master         | —      | active: templates P02.05 (agent aad8b14ac1cb28faa), scheduler P03.08 (ac2eb95d777b5d320); waiting on: P02.05 review; next: review P03.08 diff, merge P10.06, dispatch P04.01 when ready; open decisions: Q17 push rule
+```
+
+Rules: every dispatch logs the sub-agent's agent_id (needed for SendMessage resume). Decisions and review findings are logged as `DECISION` or `NOTE` in the turn they are made, never held only in memory. On resume, the master reads the last 50 log entries and the latest HANDOFF, checks `git worktree list` against active agents, and logs a `RISK` for any mismatch.
 
 ---
 

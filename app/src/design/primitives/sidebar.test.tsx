@@ -1,0 +1,277 @@
+/**
+ * Sidebar (P10.05): WAI-ARIA tree semantics, keyboard navigation, typeahead, inline rename,
+ * pointer drag & drop with drop validation, and the row context menu.
+ */
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Folder } from "lucide-react";
+import { useState } from "react";
+import { CountPill, MenuItem, Sidebar, type SidebarProps, type TreeNode } from ".";
+import { renderThemed } from "../testing";
+
+const NODES: TreeNode[] = [
+  { id: "today", label: "Today", icon: <Folder /> },
+  {
+    id: "decks",
+    label: "Decks",
+    section: true,
+    children: [
+      {
+        id: "lang",
+        label: "Languages",
+        icon: <Folder />,
+        badge: <CountPill kind="review" count={12} />,
+        renamable: true,
+        draggable: true,
+        droppable: true,
+        children: [
+          { id: "es", label: "Spanish", draggable: true, droppable: true, renamable: true },
+          { id: "ja", label: "Japanese", draggable: true, droppable: true },
+        ],
+      },
+      { id: "bio", label: "Biology", draggable: true, droppable: true },
+      { id: "chem", label: "Chemistry", disabled: true },
+    ],
+  },
+];
+
+function Example(props: Partial<SidebarProps>) {
+  const [selected, setSelected] = useState<string | null>("today");
+  return (
+    <Sidebar
+      label="Library"
+      nodes={NODES}
+      selectedId={selected}
+      onSelect={setSelected}
+      defaultExpanded={["decks"]}
+      {...props}
+    />
+  );
+}
+
+const item = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
+
+describe("Sidebar", () => {
+  it("exposes a tree with levels, positions, expansion and selection", () => {
+    renderThemed(<Example />);
+    expect(screen.getByRole("tree", { name: "Library" })).toBeInTheDocument();
+    const lang = item("Languages");
+    expect(lang).toHaveAttribute("aria-level", "2");
+    expect(lang).toHaveAttribute("aria-posinset", "1");
+    expect(lang).toHaveAttribute("aria-setsize", "3");
+    expect(lang).toHaveAttribute("aria-expanded", "false");
+    expect(item("Today")).toHaveAttribute("aria-selected", "true");
+    expect(item("Decks")).toHaveAttribute("aria-expanded", "true");
+    expect(item("Chemistry")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("treeitem", { name: "Spanish" })).toBeNull();
+    // One tab stop: the selected row.
+    expect(item("Today")).toHaveAttribute("tabindex", "0");
+    expect(item("Languages")).toHaveAttribute("tabindex", "-1");
+    // Badge content is part of the row.
+    expect(lang).toHaveTextContent("12");
+  });
+
+  it("navigates with arrows (selection follows focus), expands and collapses", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderThemed(<Example onSelect={onSelect} selectedId={undefined} defaultSelectedId="today" />);
+    await user.tab();
+    expect(item("Today")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(item("Decks")).toHaveFocus();
+    // Sections never become selected.
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}");
+    expect(item("Languages")).toHaveFocus();
+    expect(onSelect).toHaveBeenLastCalledWith("lang");
+    expect(item("Languages")).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowRight}");
+    expect(item("Languages")).toHaveAttribute("aria-expanded", "true");
+    expect(item("Spanish")).toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(item("Spanish")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(item("Languages")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(item("Languages")).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{ArrowLeft}");
+    expect(item("Decks")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(item("Decks")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("treeitem", { name: /^Languages/ })).toBeNull();
+    await user.keyboard("{Home}");
+    expect(item("Today")).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(item("Decks")).toHaveFocus();
+  });
+
+  it("jumps by typeahead and toggles via the chevron without selecting", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderThemed(<Example onSelect={onSelect} selectedId={undefined} />);
+    await user.tab();
+    await user.keyboard("bi");
+    expect(item("Biology")).toHaveFocus();
+    expect(onSelect).toHaveBeenLastCalledWith("bio");
+    onSelect.mockClear();
+
+    const chevron = item("Languages").querySelector("[data-chevron]");
+    expect(chevron).not.toBeNull();
+    if (!chevron) throw new Error("no chevron");
+    await user.click(chevron);
+    expect(item("Languages")).toHaveAttribute("aria-expanded", "true");
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.click(item("Spanish"));
+    expect(onSelect).toHaveBeenLastCalledWith("es");
+    // Disabled rows can't be selected.
+    await user.click(item("Chemistry"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("renames inline with F2: Enter commits trimmed text, Escape cancels", async () => {
+    const user = userEvent.setup();
+    const onRename = vi.fn();
+    renderThemed(<Example onRename={onRename} renameLabel="Deck name" />);
+    await user.click(item("Languages"));
+    await user.keyboard("{F2}");
+    const field = screen.getByRole("textbox", { name: "Deck name" });
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("Languages");
+    await user.clear(field);
+    await user.type(field, "  Langues  {Enter}");
+    expect(onRename).toHaveBeenCalledWith("lang", "Langues");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(item("Languages")).toHaveFocus();
+
+    await user.keyboard("{F2}");
+    await user.type(screen.getByRole("textbox", { name: "Deck name" }), "x{Escape}");
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(item("Languages")).toHaveFocus();
+
+    // Not renamable: F2 does nothing.
+    await user.click(item("Biology"));
+    await user.keyboard("{F2}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("supports a controlled rename started from a menu command", async () => {
+    const user = userEvent.setup();
+    const onRename = vi.fn();
+    function Controlled() {
+      const [renaming, setRenaming] = useState<string | null>(null);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setRenaming("lang");
+            }}
+          >
+            Rename
+          </button>
+          <Example renamingId={renaming} onRenamingIdChange={setRenaming} onRename={onRename} />
+        </>
+      );
+    }
+    renderThemed(<Controlled />);
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const field = screen.getByRole("textbox", { name: "Languages" });
+    await user.type(field, "!");
+    act(() => {
+      field.blur();
+    });
+    expect(onRename).toHaveBeenCalledWith("lang", "Languages!");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  describe("drag & drop", () => {
+    function setup(canDrop?: SidebarProps["canDrop"]) {
+      const onMove = vi.fn();
+      renderThemed(
+        <Example onMove={onMove} canDrop={canDrop} defaultExpanded={["decks", "lang"]} />,
+      );
+      // jsdom has no layout: every row is 0…28 px tall and elementFromPoint returns our target.
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+        top: 0,
+        height: 28,
+        left: 0,
+        width: 200,
+      } as DOMRect);
+      let target: Element | null = null;
+      document.elementFromPoint = () => target;
+      const dragTo = (from: string, to: string, y: number) => {
+        target = item(to);
+        fireEvent.pointerDown(item(from), { button: 0, clientX: 0, clientY: 14 });
+        fireEvent.pointerMove(window, { clientX: 0, clientY: 14 + 1 });
+        fireEvent.pointerMove(window, { clientX: 10, clientY: y });
+      };
+      return { onMove, dragTo };
+    }
+
+    it("shows a drop indicator and reports a valid reparent", () => {
+      const { onMove, dragTo } = setup();
+      dragTo("Biology", "Spanish", 14);
+      expect(item("Biology")).toHaveAttribute("data-dragging");
+      expect(item("Spanish")).toHaveAttribute("data-drop", "inside");
+      fireEvent.pointerMove(window, { clientX: 10, clientY: 2 });
+      expect(item("Spanish")).toHaveAttribute("data-drop", "before");
+      fireEvent.pointerMove(window, { clientX: 10, clientY: 26 });
+      expect(item("Spanish")).toHaveAttribute("data-drop", "after");
+      fireEvent.pointerUp(window);
+      expect(onMove).toHaveBeenCalledWith({ id: "bio", targetId: "es", position: "after" });
+      expect(item("Spanish")).not.toHaveAttribute("data-drop");
+    });
+
+    it("refuses drops into the dragged row's own subtree and honours canDrop", () => {
+      const { onMove, dragTo } = setup((move) => move.targetId !== "bio");
+      dragTo("Languages", "Spanish", 14);
+      expect(item("Spanish")).not.toHaveAttribute("data-drop");
+      fireEvent.pointerUp(window);
+      dragTo("Japanese", "Biology", 14);
+      expect(item("Biology")).not.toHaveAttribute("data-drop");
+      fireEvent.pointerUp(window);
+      expect(onMove).not.toHaveBeenCalled();
+    });
+
+    it("cancels with Escape and doesn't select on the drop click", async () => {
+      const onSelect = vi.fn();
+      const onMove = vi.fn();
+      renderThemed(<Example onMove={onMove} onSelect={onSelect} selectedId={undefined} />);
+      document.elementFromPoint = () => item("Today");
+      fireEvent.pointerDown(item("Biology"), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 20 });
+      await waitFor(() => {
+        expect(item("Biology")).toHaveAttribute("data-dragging");
+      });
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(item("Biology")).not.toHaveAttribute("data-dragging");
+      fireEvent.click(item("Biology"));
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(onMove).not.toHaveBeenCalled();
+    });
+  });
+
+  it("opens the context menu for the right-clicked row", async () => {
+    const user = userEvent.setup();
+    const onRename = vi.fn();
+    renderThemed(
+      <Example
+        contextMenu={(node) =>
+          node && (
+            <MenuItem
+              onSelect={() => {
+                onRename(node.id);
+              }}
+            >
+              {`Rename ${node.label}`}
+            </MenuItem>
+          )
+        }
+      />,
+    );
+    await user.pointer({ keys: "[MouseRight]", target: item("Biology") });
+    await user.click(await screen.findByRole("menuitem", { name: "Rename Biology" }));
+    expect(onRename).toHaveBeenCalledWith("bio");
+  });
+});

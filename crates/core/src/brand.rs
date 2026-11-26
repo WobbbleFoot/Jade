@@ -4,8 +4,8 @@
 /// User-visible product name.
 pub const APP_NAME: &str = "Athena";
 
-/// Reverse-DNS bundle identifier (pending trademark/domain check, OPEN_QUESTIONS Q5).
-pub const APP_ID: &str = "app.athena.desktop";
+/// Reverse-DNS bundle identifier (owner-controlled GitHub namespace, OPEN_QUESTIONS Q5).
+pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 
 /// Internal project codename. Never shown in the shipped UI.
 pub const PROJECT_NAME: &str = "Project Hercules";

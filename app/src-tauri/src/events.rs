@@ -58,6 +58,90 @@ pub struct MediaChangedEvent {
     pub changed: u32,
 }
 
+/// An app action chosen from the native menu bar (P09.05, CCR-1). Sent only to the window that
+/// should act on it (usually the focused one); the frontend command bus (`app/src/platform/`)
+/// dispatches it like a keyboard shortcut or palette choice.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "menu_action")]
+pub struct MenuActionEvent {
+    pub action: MenuAction,
+}
+
+/// Every app action reachable from a menu, the shortcut table or the command palette (P09.05).
+/// The serialised name is also the native menu item id and the i18n key suffix (`action.<name>`).
+/// Titles, shortcuts and menu placement live in `shell::actions` / `shell::menu`.
+/// OS roles (Quit, Close Window, Cut/Copy/Paste, Minimize, Hide, …) are not actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MenuAction {
+    // App
+    About,
+    OpenSettings,
+    // File
+    OpenAdd,
+    NewDeck,
+    NewFilteredDeck,
+    Import,
+    Export,
+    Sync,
+    SwitchProfile,
+    CreateBackup,
+    CheckDatabase,
+    CheckMedia,
+    EmptyCards,
+    // Edit
+    Undo,
+    Redo,
+    Find,
+    // View
+    ToggleSidebar,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    // Go
+    GoBack,
+    GoForward,
+    GoToday,
+    GoDecks,
+    CommandPalette,
+    // Study
+    StudyNow,
+    CustomStudy,
+    ShowAnswer,
+    AnswerAgain,
+    AnswerHard,
+    AnswerGood,
+    AnswerEasy,
+    EditNote,
+    FlagRed,
+    FlagOrange,
+    FlagGreen,
+    FlagBlue,
+    FlagPink,
+    FlagTurquoise,
+    FlagPurple,
+    ToggleMark,
+    BuryCard,
+    BuryNote,
+    SuspendCard,
+    SuspendNote,
+    OpenCardInfo,
+    ReplayAudio,
+    RecordVoice,
+    OpenDeckOptions,
+    DeleteNote,
+    // Window
+    OpenMain,
+    OpenBrowse,
+    OpenNoteTypes,
+    OpenStats,
+    // Help
+    OpenHelp,
+    ShowShortcuts,
+    ShowOnboarding,
+}
+
 /// Every event, for the tauri-specta builder.
 pub fn all() -> tauri_specta::Events {
     tauri_specta::collect_events![
@@ -66,6 +150,7 @@ pub fn all() -> tauri_specta::Events {
         DayRolledOverEvent,
         SyncStateEvent,
         DeepLinkEvent,
-        MediaChangedEvent
+        MediaChangedEvent,
+        MenuActionEvent
     ]
 }

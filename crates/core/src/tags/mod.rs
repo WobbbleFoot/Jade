@@ -5,9 +5,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::Usn;
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpChanges, OpOutput};
+
+mod registry;
+
+use registry::{PrefixRenames, normalize_tag_name, reparented_name, unicase_eq};
 
 /// Toggled by "Mark note".
 pub const MARKED_TAG: &str = "marked";
@@ -42,23 +46,32 @@ pub struct TagTreeNode {
 impl Collection {
     /// All registered tags.
     pub fn all_tags(&self) -> Result<Vec<Tag>> {
-        crate::stub!("P01.08")
+        self.storage.all_tags()
     }
 
     /// The tag hierarchy.
     pub fn tag_tree(&self) -> Result<Vec<TagTreeNode>> {
-        crate::stub!("P01.08")
+        Ok(registry::tags_to_tree(self.storage.all_tags()?))
     }
 
     /// Registers tags (case of existing tags wins); returns the canonical spellings.
     /// Called when notes are saved. Call inside `transact`.
     pub fn register_tags(&mut self, tags: &[String]) -> Result<Vec<String>> {
-        crate::stub!("P01.08", tags)
+        Ok(self.canonify_tags(tags)?.0)
     }
 
     /// Renames a tag and its children in the registry and in notes. Returns notes changed.
     pub fn rename_tag(&mut self, old: &str, new: &str) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.08", old, new)
+        let new = normalize_tag_name(new)
+            .ok_or_else(|| AppError::invalid_input("the new tag name is empty"))?;
+        let renames = match normalize_tag_name(old) {
+            Some(old) => PrefixRenames::new(vec![(old, new)]),
+            None => PrefixRenames::new(Vec::new()),
+        };
+        self.transact_reporting(Op::RenameTag, |col| {
+            let (notes, registry) = col.rename_tag_prefixes(&renames)?;
+            Ok((notes, tag_changes(notes, registry)))
+        })
     }
 
     /// Moves tags under `new_parent` (`None` = top level).
@@ -67,21 +80,60 @@ impl Collection {
         tags: &[String],
         new_parent: Option<String>,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.08", tags, new_parent)
+        let new_parent = new_parent.as_deref().and_then(normalize_tag_name);
+        let rules = tags
+            .iter()
+            .filter_map(|tag| normalize_tag_name(tag))
+            .filter_map(|old| {
+                let new = reparented_name(&old, new_parent.as_deref())?;
+                // Reparenting never changes case: same name ignoring case = nothing to do.
+                (!unicase_eq(&old, &new)).then_some((old, new))
+            })
+            .collect();
+        let renames = PrefixRenames::new(rules);
+        self.transact_reporting(Op::ReparentTags, |col| {
+            let (notes, registry) = col.rename_tag_prefixes(&renames)?;
+            Ok((notes, tag_changes(notes, registry)))
+        })
     }
 
     /// Removes tags (and children) from the registry and all notes.
     pub fn remove_tags(&mut self, tags: &[String]) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.08", tags)
+        self.transact_reporting(Op::RemoveTags, |col| {
+            let (notes, registry) = col.remove_tags_inner(tags)?;
+            Ok((notes, tag_changes(notes, registry)))
+        })
     }
 
     /// Drops registry entries no note uses.
     pub fn clear_unused_tags(&mut self) -> Result<OpOutput<u32>> {
-        crate::stub!("P01.08")
+        self.transact_reporting(Op::ClearUnusedTags, |col| {
+            let removed = col.clear_unused_tags_inner()?;
+            Ok((removed, tag_changes(0, removed > 0)))
+        })
     }
 
     /// Collapses/expands a tag in the sidebar.
     pub fn set_tag_collapsed(&mut self, tag: &str, collapsed: bool) -> Result<OpOutput<()>> {
-        crate::stub!("P01.08", tag, collapsed)
+        self.transact_reporting(Op::SetTagCollapsed, |col| {
+            let changed = col.set_tag_collapsed_inner(tag, collapsed)?;
+            Ok(((), tag_changes(0, changed)))
+        })
     }
 }
+
+/// Changes of a tag op: the registry, plus note rows when notes were rewritten (tags show in
+/// the browser and in rendered `{{Tags}}`). Tags never affect what is due.
+fn tag_changes(notes_changed: u32, registry_changed: bool) -> OpChanges {
+    let notes = notes_changed > 0;
+    OpChanges {
+        tags: registry_changed || notes,
+        notes,
+        browser_table: notes,
+        note_text: notes,
+        ..OpChanges::none()
+    }
+}
+
+#[cfg(test)]
+mod tests;

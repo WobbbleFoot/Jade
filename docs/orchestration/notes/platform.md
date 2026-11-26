@@ -3,7 +3,21 @@
 _Hand-off notes for this agent's future runs. Written by the agent at the end of each dispatch; read at the start of the next. Keep under ~150 lines._
 
 ## Conventions
+- `app/src-tauri/src/shell/` (private `mod shell;` in lib.rs): `actions.rs` (catalogue + shortcut grammar), `menu.rs` (layout data, build, `route`, `handle_menu_event`), `windows.rs` (labels, specs, `open_or_focus`, chrome). `commands/windows.rs` is the IPC adapter and owns `WindowKind`.
+- ONE action table: `app/src/platform/actions.json` (menus, windows, shell, actions). Rust `include_str!`s it; TS imports it with `satisfies Record<MenuAction, …>`. Adding a `MenuAction` variant = add a JSON entry + place it in `menu::layout` (tests enforce both).
+- Shortcut grammar `Mod+Ctrl+Alt+Shift+<Key>`; `Mod`=⌘/Ctrl, `Ctrl`=⌃ (mac only), `shortcutOther` = non-mac override. Only shortcuts with ⌘/Ctrl/⌥ become native accelerators; bare keys are handled by the bus (skipped in editable targets).
+- Window labels: main, add, browse, note-types, settings, card-info, deck-options, stats. Page = `index.html?window=<label>`. Capabilities: main → default.json, the rest → secondary.json (test-locked).
+- Frontend: `app/src/platform/` — `commandBus`, `installCommandBus()` (called in main.tsx), `openWindow`, `currentWindowKind`, `actionShortcutLabel` for tooltips/palette.
 
 ## Gotchas
+- Tauri events: a JS `listen()` with the default `Any` target receives events `emit_to`'d to OTHER windows. Always listen on `getCurrentWebviewWindow()` for per-window events (menu_action does).
+- macOS menu accelerators are global and win over webview keydown: window-local shortcuts must not reuse them.
+- GTK has no Quit/Close Window predefined items → `ShellItem` (`shell.quit`, `shell.closeWindow`) handled in Rust.
+- macOS `transparent` needs Tauri feature `macos-private-api` (requested in P09.05, not yet granted) — sidebar vibrancy is configured but invisible until then.
+- `git reset --soft main` while squashing: main may have moved — only commit your own paths, then `git checkout --` the rest.
+- First `cargo build -p athena-app` takes ~7 min; run long builds in the background.
 
 ## Ideas for later steps
+- P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
+- Windows ••• menu needs the layout in TS: export `menu::layout` as JSON or move the layout into actions.json.
+- Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).

@@ -1,37 +1,35 @@
 # Board
 
-_Maintained by the master after every event. Source of truth for "who is doing what right now"._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-25 (session resume)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | P01.02 | in progress | 2026-11-19T05:26Z | — |
-| templates | P02.01 | in progress | 2026-11-19T05:26Z | — |
-| scheduler | P03.01 | in progress | 2026-11-19T05:26Z | — |
-| queues-search | P06.01 | in progress | 2026-11-19T05:26Z | — |
-| interop-parity | P08.01 | in progress | 2026-11-19T05:26Z | — |
-| platform | P09.05 | in progress | 2026-11-19T05:26Z | — |
-| design-system | P10.01 | in progress | 2026-11-19T05:26Z | — |
-| ui-study | — | idle (waits P10.01 → P11.03) | — | — |
-| ui-authoring | P11.06a | in progress | 2026-11-19T05:26Z | — |
-| sync | P13.01 | in progress | 2026-11-19T05:26Z | — |
-
-## Ready (dispatch order: critical path → most "Unblocks" → lowest depth)
-- templates: P02.02 (27) · scheduler: P03.04 (23), P03.03 (22) · interop-parity: P05.06a (3) · platform: P16.01 (7) — queued behind each agent's active step
+| core-storage | — | idle | — | P12.07a merged ✔ |
+| templates | — | idle | — | P02.08 merged ✔ |
+| scheduler | P12.01 | re-dispatching (prior agent lost, no commits) | 2026-11-25 | P03.08 merged ✔ |
+| queues-search | — | idle | — | P06.02 merged ✔ |
+| interop-parity | P08.01 | paused (1 WIP commit on branch) | 2026-11-19T09:41Z | — |
+| platform | P09.01 | re-dispatching (uncommitted WIP in worktree) | 2026-11-25 | P09.05 merged ✔ |
+| design-system | — | idle | — | P10.07 merged ✔ |
+| ui-study | — | idle | — | P11.03 merged ✔ |
+| ui-authoring | P12.07b | re-dispatching (prior agent lost); P11.06a paused (1 WIP commit) | 2026-11-25 | — |
+| sync | P13.01 | paused (1 WIP commit on branch) | 2026-11-19T09:41Z | — |
 
 ## In progress
-P01.02 (critical path) · P10.01 · P03.01 · P02.01 · P09.05 · P13.01 · P08.01 · P06.01 · P11.06a
+P12.01 · P09.01 · P12.07b (critical path → P15.04)
+
+## Paused (WIP on branches)
+P08.01 · P13.01 · P11.06a
 
 ## In review
 —
 
-## Blocked
-—
-
 ## Merged (last 10)
-P00.06 · P00.08 · P00.07 · P01.01 · P00.05 · P00.04 · P00.03 · P00.02 · P00.01 (Wave 0, master)
+P06.02 · P12.07a · P11.03 · P06.01 · P07.02 · P02.08 · P10.07 · P02.07 · P07.01 · P10.06
 
 ## Main
-- Head: 2749bc1 (+ this board commit)
-- Status: green
-- Merges since last checkpoint: 0 (CP-00 at Wave 0 end)
+- Head: 4b9df50 (+ this board commit)
+- Status: green (last quick gates PASS)
+- Merged: 47 steps (per MERGE entries; CP-03 counted 49/134 incl. Wave 0)
+- Last checkpoint: CP-03

@@ -4,11 +4,34 @@ Decisions taken during the build that the owner should review. Agents propose en
 
 | ID | Question | Decision taken | Step | Status |
 |---|---|---|---|---|
-| Q1 | CI matrix has not run on GitHub yet: pushing needs the owner's go-ahead. | Validated locally with `just check`; CI goes green-on-3-OS when first pushed. | P00.03 | open: needs push |
+| Q1 | CI on GitHub. | Owner approved pushing main to the private origin (2026-11-19). | P00.03 | resolved |
 | Q2 | TypeScript 7 (native port) is `latest` on npm. | Stay on TS 6.0.x: typescript-eslint 8.73 supports `<6.1`. Revisit when it supports 7. | P00.02 | decided |
 | Q3 | `eslint-plugin-jsx-a11y` 6.10.2 declares peer ESLint ≤ 9; ESLint 9 is end-of-life. | Use ESLint 10 with a pnpm `peerDependencyRules` override; verified the a11y rules fire. | P00.02 | decided |
 | Q4 | App icons are Tauri's default placeholders. | Kept until P16.01 creates the original icon. | P00.01 | open |
-| Q5 | Bundle identifier. | `app.athena.desktop` (from the P16.01 example); confirm with the trademark/domain check. | P00.01 | open |
+| Q5 | Bundle identifier. | `io.github.wobbblefoot.athena` (owner-controlled namespace, no domain purchase, no collision). | P00.01 | decided (owner delegated) |
 | Q6 | i64 values (ids, mtime, usn) in IPC. | Exported as TS `number` via `dangerously_cast_bigints_to_number`: Anki ids are ms timestamps (~1.7e12) ≪ 2^53. Revisit if any field can exceed 2^53. | P00.05 | decided |
 | Q7 | Command error shape in TS. | tauri-specta `ErrorHandlingMode::Result`: `{status:"ok",data}` / `{status:"error",error:AppError}`. | P00.05 | decided |
 | Q8 | The P00.05 AppInfo page has hard-coded English strings ("Loading…", "Version"). | Temporary dev page; replaced by the app frame (P10.08) before i18n (P15.05). | P00.05 | decided |
+| Q9 | `crt` at creation. | Anki's 04:00 rule (`v1_creation_date`), not raw now — keeps day numbers identical to Anki collections. | P01.02 | decided |
+| Q10 | New collections: FSRS on by default. | `fsrs: true` in initial config (kit decision); imported presets keep their own settings. | P01.02 | decided |
+| Q11 | Two HTML strippers. | Public `strip_html` inserts spaces for `<br>`/blocks (spec); Anki-exact `strip_html_exact` (pub(crate)) is used for `sfld`/`csum`/empty checks — required for parity. | P02.01 | decided |
+| Q12 | CSS `url()` in field HTML counts as a media reference (Anki ignores it). | Kept: Check Media is more conservative (never reports a file used by inline style as unused). | P02.01 | review |
+| Q13 | `--label-2/3` alphas and accent fill darkened vs DESIGN_SYSTEM §2.1 to meet WCAG AA. | Accepted; DESIGN_SYSTEM §2.1 updated to match. | P10.01 | decided |
+| Q14 | `loadBalancerEnabled` default (Anki ≥ 24.11 may default it on). | Off, per P04.05 "default off for parity"; verify against Anki 26.09.4 source in P04.05. | P01.03 | review |
+| Q15 | Missing `nextPos`. | Anki reads missing as 0 but seeds new collections with 1; Athena default 1 matches new collections (P02.05, from memory; parity fixtures confirm). | P02.05 | resolved |
+| Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | decided |
+| Q17 | macOS private API for sidebar vibrancy. | Not used. Owner principle: smooth, fast, friendly UX with all of Anki's core functions; no strict Apple emulation. | P09.05 | decided (owner) |
+| Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | decided |
+| Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | decided |
+| Q20 | Deck-name/tree departures from Anki: empty `::` parts dropped (Anki: "blank"); unknown reparent target → NotFound (Anki: top level); A→AB drop allowed (Anki prefix bug); curDeck reset to 1 on removal. | Accepted (contract + safer behaviour). Import (P08.03) must normalise Anki names the same way. | P01.04 | review |
+| Q21 | `{{#cN}}` with no cN field. | Resolved from Anki notetype/render.rs: a pseudo-field `c<ord>`="1" exists for the card's ordinal (real field wins) → `{{#c1}}` true on card 1 only. | P02.04 | resolved |
+| Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | review |
+| Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | review |
+| Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | review |
+| Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | review |
+
+- **P08.01 (master, 2026-11-25):** Package protobufs are hand-written `prost::Message` derives; `crates/core/proto/anki_interop.proto` is documentation only (no prost-build/protoc). Schema-18 settings messages deferred to P08.02; test package writer lives in core until P08.04; media filename normalisation on import is P08.03's job.
+
+- **P12.01 (master, 2026-11-25):** Filtered/custom-study behaviours ported from memory, pending parity fixtures (P15.07): only positive dues replaced; empty build on save = error, plain rebuild returns 0; new filtered deck defaults; custom-study limit bumps reach ancestors+descendants (Python extendLimits); per-option search/order/resched; "Custom Study Session" untranslated core constant; defaults 10/50, available_* are raw totals.
+
+- **P13.02 (master, 2026-11-25) — owner please review:** Sync server account DB uses rusqlite, not sqlx as SYNC_PROTOCOL §1 said: sqlx-sqlite and rusqlite link incompatible libsqlite3-sys versions and Cargo forbids both. Postgres support moves to new step P13.02b (store trait; sqlx with postgres feature only, or tokio-postgres). Also: per-IP limits need TRUST_PROXY/X-Forwarded-For handling (P13.08) before any public deploy.
