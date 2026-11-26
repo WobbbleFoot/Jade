@@ -1,0 +1,48 @@
+// URLs of the custom protocols (P09.04, ADR-0006). Mirrors app/src-tauri/src/protocols/csp.rs:
+// WebView2 (Windows) and Android use `http://<scheme>.localhost/`, WebKit uses `<scheme>://localhost/`.
+
+export const MEDIA_SCHEME = "athena-media";
+export const CARD_SCHEME = "athena-card";
+
+/** Dev-server fallbacks (Vite serves the frame; media is mocked). */
+export const DEV_CARD_FRAME_URL = "/src/card-frame/frame.html";
+export const DEV_MEDIA_BASE = "/media/";
+
+export interface ProtocolEnv {
+  /** Running inside the Tauri webview. */
+  tauri: boolean;
+  /** A production build (embedded assets; the dev server is not running). */
+  production: boolean;
+  userAgent: string;
+}
+
+export function currentEnv(): ProtocolEnv {
+  return {
+    tauri: typeof window !== "undefined" && "__TAURI_INTERNALS__" in window,
+    production: import.meta.env.PROD,
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
+  };
+}
+
+export function usesHttpLocalhostForm(userAgent: string): boolean {
+  return /Windows|Android/i.test(userAgent);
+}
+
+/** Base URL (trailing slash) of `scheme` in the running webview. */
+export function schemeBase(scheme: string, userAgent: string): string {
+  return usesHttpLocalhostForm(userAgent)
+    ? `http://${scheme}.localhost/`
+    : `${scheme}://localhost/`;
+}
+
+/** Where the card frame document lives: the CSP-protected protocol in production builds. */
+export function cardFrameUrl(env: ProtocolEnv = currentEnv()): string {
+  return env.tauri && env.production
+    ? `${schemeBase(CARD_SCHEME, env.userAgent)}frame.html`
+    : DEV_CARD_FRAME_URL;
+}
+
+/** Prefix for media file URLs (filenames must be passed through `encodeURIComponent`). */
+export function mediaBase(env: ProtocolEnv = currentEnv()): string {
+  return env.tauri ? schemeBase(MEDIA_SCHEME, env.userAgent) : DEV_MEDIA_BASE;
+}
