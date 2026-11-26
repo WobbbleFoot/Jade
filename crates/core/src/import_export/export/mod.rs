@@ -363,7 +363,7 @@ impl Collection {
         Ok(ExportSet {
             crt: self.creation_stamp()?.0,
             extras: None,
-                others: OtherBlobs::default(),
+            others: OtherBlobs::default(),
             config: self.export_config()?,
             notetypes,
             decks,
@@ -646,17 +646,32 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
         let models: serde_json::Map<String, serde_json::Value> = set
             .notetypes
             .iter()
-            .map(|nt| (nt.id.0.to_string(), encode::notetype_json(nt, other(OtherKind::Notetype, nt.id.0))))
+            .map(|nt| {
+                (
+                    nt.id.0.to_string(),
+                    encode::notetype_json(nt, other(OtherKind::Notetype, nt.id.0)),
+                )
+            })
             .collect();
         let decks: serde_json::Map<String, serde_json::Value> = set
             .decks
             .iter()
-            .map(|d| (d.id.0.to_string(), encode::deck_json(d, other(OtherKind::Deck, d.id.0))))
+            .map(|d| {
+                (
+                    d.id.0.to_string(),
+                    encode::deck_json(d, other(OtherKind::Deck, d.id.0)),
+                )
+            })
             .collect();
         let dconf: serde_json::Map<String, serde_json::Value> = set
             .presets
             .iter()
-            .map(|p| (p.id.0.to_string(), encode::preset_json(p, other(OtherKind::Preset, p.id.0))))
+            .map(|p| {
+                (
+                    p.id.0.to_string(),
+                    encode::preset_json(p, other(OtherKind::Preset, p.id.0)),
+                )
+            })
             .collect();
         let conf: serde_json::Map<String, serde_json::Value> = match extras {
             Some(e) => e

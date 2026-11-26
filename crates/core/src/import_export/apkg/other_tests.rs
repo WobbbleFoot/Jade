@@ -20,9 +20,11 @@ const PRESET_OTHER: &[u8] = br#"{"myAddon":{"preset":42}}"#;
 fn with_others(dir: &TestDir, name: &str, preset_other: Vec<u8>) -> std::path::PathBuf {
     patched_with(dir, name, move |db| {
         let (id, blob): (i64, Vec<u8>) = db
-            .query_row("SELECT id, config FROM notetypes WHERE name = 'Basic'", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            .query_row(
+                "SELECT id, config FROM notetypes WHERE name = 'Basic'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         let mut c = NotetypeConfigProto::decode(blob.as_slice()).unwrap();
         c.other = NOTETYPE_OTHER.to_vec();
@@ -32,9 +34,11 @@ fn with_others(dir: &TestDir, name: &str, preset_other: Vec<u8>) -> std::path::P
         )
         .unwrap();
         let (id, blob): (i64, Vec<u8>) = db
-            .query_row("SELECT id, common FROM decks WHERE name = 'Lang'", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            .query_row(
+                "SELECT id, common FROM decks WHERE name = 'Lang'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         let mut c = DeckCommonProto::decode(blob.as_slice()).unwrap();
         c.other = DECK_OTHER.to_vec();
@@ -65,7 +69,11 @@ fn read(path: &std::path::Path) -> crate::import_export::foreign::ImportSet {
     crate::import_export::foreign::ImportSet::read_package(&mut reader).unwrap()
 }
 
-fn other_of(set: &crate::import_export::foreign::ImportSet, kind: OtherKind, name: &str) -> Option<Vec<u8>> {
+fn other_of(
+    set: &crate::import_export::foreign::ImportSet,
+    kind: OtherKind,
+    name: &str,
+) -> Option<Vec<u8>> {
     let id = match kind {
         OtherKind::Notetype => set.notetypes.iter().find(|n| n.name == name)?.id.0,
         OtherKind::Deck => set.decks.iter().find(|d| d.name == name)?.id.0,
@@ -75,7 +83,11 @@ fn other_of(set: &crate::import_export::foreign::ImportSet, kind: OtherKind, nam
 }
 
 fn export(col: &mut Collection, dir: &TestDir, legacy: bool) -> std::path::PathBuf {
-    let out = dir.file(if legacy { "out-legacy.apkg" } else { "out-latest.apkg" });
+    let out = dir.file(if legacy {
+        "out-legacy.apkg"
+    } else {
+        "out-latest.apkg"
+    });
     col.export_apkg(
         &out,
         ExportAnkiPackageOptions {
@@ -101,8 +113,14 @@ fn other_blobs_survive_import_and_export_unchanged() {
 
     // Latest: byte-identical tag 255 blobs.
     let set = read(&export(&mut col, &dir, false));
-    assert_eq!(other_of(&set, OtherKind::Notetype, "Basic").as_deref(), Some(NOTETYPE_OTHER));
-    assert_eq!(other_of(&set, OtherKind::Deck, "Lang").as_deref(), Some(DECK_OTHER));
+    assert_eq!(
+        other_of(&set, OtherKind::Notetype, "Basic").as_deref(),
+        Some(NOTETYPE_OTHER)
+    );
+    assert_eq!(
+        other_of(&set, OtherKind::Deck, "Lang").as_deref(),
+        Some(DECK_OTHER)
+    );
     assert_eq!(
         other_of(&set, OtherKind::Preset, "Fixture Preset").as_deref(),
         Some(PRESET_OTHER)
@@ -112,7 +130,8 @@ fn other_blobs_survive_import_and_export_unchanged() {
 
     // Legacy: the keys come back as top-level JSON keys (read back into `other`).
     let set = read(&export(&mut col, &dir, true));
-    let as_json = |b: Option<Vec<u8>>| serde_json::from_slice::<serde_json::Value>(&b.unwrap()).unwrap();
+    let as_json =
+        |b: Option<Vec<u8>>| serde_json::from_slice::<serde_json::Value>(&b.unwrap()).unwrap();
     assert_eq!(
         as_json(other_of(&set, OtherKind::Notetype, "Basic")),
         serde_json::from_slice::<serde_json::Value>(NOTETYPE_OTHER).unwrap()
@@ -131,7 +150,10 @@ fn other_blobs_survive_import_and_export_unchanged() {
     let mut col2 = col_in(&dir2, 0);
     try_import(&mut col2, &export(&mut col, &dir, false)).unwrap();
     let set = read(&export(&mut col2, &dir2, false));
-    assert_eq!(other_of(&set, OtherKind::Notetype, "Basic").as_deref(), Some(NOTETYPE_OTHER));
+    assert_eq!(
+        other_of(&set, OtherKind::Notetype, "Basic").as_deref(),
+        Some(NOTETYPE_OTHER)
+    );
 }
 
 #[test]
@@ -148,7 +170,10 @@ fn other_blobs_over_64_kib_are_dropped_and_reported() {
     let set = read(&export(&mut col, &dir, false));
     assert_eq!(other_of(&set, OtherKind::Preset, "Fixture Preset"), None);
     // The others under the cap are kept.
-    assert_eq!(other_of(&set, OtherKind::Notetype, "Basic").as_deref(), Some(NOTETYPE_OTHER));
+    assert_eq!(
+        other_of(&set, OtherKind::Notetype, "Basic").as_deref(),
+        Some(NOTETYPE_OTHER)
+    );
 }
 
 /// With `ATHENA_OTHER_DIR` set: imports `anki-addon-{latest,legacy}.apkg` (written by
@@ -167,8 +192,11 @@ fn other_blobs_for_the_anki_cross_check() {
         try_import(&mut col, &input).unwrap();
         for (legacy, format) in [(false, "latest"), (true, "legacy")] {
             let out = export(&mut col, &dir, legacy);
-            std::fs::copy(out, base.join(format!("athena-addon-{source}-to-{format}.apkg")))
-                .unwrap();
+            std::fs::copy(
+                out,
+                base.join(format!("athena-addon-{source}-to-{format}.apkg")),
+            )
+            .unwrap();
         }
     }
 }

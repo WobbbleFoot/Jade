@@ -589,12 +589,19 @@ fn export_reports_progress_and_can_be_cancelled() {
     token.cancel();
     let job = JobContext::new(token, |_| {});
     let f = file("");
-    assert!(col.export_note_csv(&f.0, options(true, false), &job).is_err());
+    assert!(
+        col.export_note_csv(&f.0, options(true, false), &job)
+            .is_err()
+    );
     let seen = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let counter = seen.clone();
     let job = JobContext::new(crate::progress::CancellationToken::new(), move |_| {
         counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     });
-    assert_eq!(col.export_note_csv(&f.0, options(true, false), &job).unwrap(), 1);
+    assert_eq!(
+        col.export_note_csv(&f.0, options(true, false), &job)
+            .unwrap(),
+        1
+    );
     assert!(seen.load(std::sync::atomic::Ordering::Relaxed) > 0);
 }

@@ -242,14 +242,17 @@ pub(super) fn notetype_json(nt: &Notetype, other: Option<&[u8]>) -> Value {
             })
         })
         .collect();
-    merge_other(json!({
-        "id": nt.id.0, "name": nt.name, "type": kind_number(nt), "mod": nt.mtime.0,
-        "usn": 0, "sortf": nt.config.sort_field_idx, "did": Value::Null, "tmpls": tmpls,
-        "flds": flds, "css": nt.config.css, "latexPre": nt.config.latex_pre,
-        "latexPost": nt.config.latex_post, "latexsvg": nt.config.latex_svg, "req": [],
-        "tags": [], "vers": [], "originalStockKind": stock_number(nt),
-        "originalId": nt.config.original_id.map(|id| id.0),
-    }), other)
+    merge_other(
+        json!({
+            "id": nt.id.0, "name": nt.name, "type": kind_number(nt), "mod": nt.mtime.0,
+            "usn": 0, "sortf": nt.config.sort_field_idx, "did": Value::Null, "tmpls": tmpls,
+            "flds": flds, "css": nt.config.css, "latexPre": nt.config.latex_pre,
+            "latexPost": nt.config.latex_post, "latexsvg": nt.config.latex_svg, "req": [],
+            "tags": [], "vers": [], "originalStockKind": stock_number(nt),
+            "originalId": nt.config.original_id.map(|id| id.0),
+        }),
+        other,
+    )
 }
 
 pub(super) fn deck_json(deck: &Deck, other: Option<&[u8]>) -> Value {
@@ -291,43 +294,46 @@ pub(super) fn preset_json(preset: &DeckConfig, other: Option<&[u8]>) -> Value {
     let c = &preset.inner;
     // Legacy `new.order`: 0 = random, 1 = due (reverse of the proto enum).
     let legacy_order = 1 - number_of(&c.new_card_insert_order, insert_order).clamp(0, 1);
-    merge_other(json!({
-        "id": preset.id.0, "name": preset.name, "mod": preset.mtime.0, "usn": 0, "dyn": false,
-        "maxTaken": c.cap_answer_time_to_secs, "autoplay": !c.disable_autoplay,
-        "timer": i32::from(c.show_timer), "replayq": !c.skip_question_when_replaying_answer,
-        "new": {
-            "bury": c.bury_new, "delays": c.learn_steps,
-            "initialFactor": (c.initial_ease * 1000.0).round() as i64,
-            "ints": [c.graduating_interval_good, c.graduating_interval_easy, 0],
-            "order": legacy_order, "perDay": c.new_per_day,
-        },
-        "rev": {
-            "bury": c.bury_reviews, "ease4": c.easy_multiplier, "ivlFct": c.interval_multiplier,
-            "maxIvl": c.maximum_review_interval, "perDay": c.reviews_per_day,
-            "hardFactor": c.hard_multiplier,
-        },
-        "lapse": {
-            "delays": c.relearn_steps, "leechAction": number_of(&c.leech_action, leech_action),
-            "leechFails": c.leech_threshold, "minInt": c.minimum_lapse_interval,
-            "mult": c.lapse_multiplier,
-        },
-        "newPerDayMinimum": c.new_per_day_minimum,
-        "newGatherPriority": number_of(&c.new_card_gather_priority, gather_priority),
-        "newSortOrder": number_of(&c.new_card_sort_order, sort_order),
-        "reviewOrder": number_of(&c.review_order, review_order),
-        "newMix": number_of(&c.new_mix, review_mix),
-        "interdayLearningMix": number_of(&c.interday_learning_mix, review_mix),
-        "stopTimerOnAnswer": c.stop_timer_on_answer,
-        "secondsToShowQuestion": c.seconds_to_show_question,
-        "secondsToShowAnswer": c.seconds_to_show_answer,
-        "questionAction": number_of(&c.question_action, question_action),
-        "answerAction": number_of(&c.answer_action, answer_action),
-        "waitForAudio": c.wait_for_audio,
-        "buryInterdayLearning": c.bury_interday_learning,
-        "desiredRetention": c.desired_retention,
-        "fsrsWeights": c.fsrs_params_4, "fsrsParams5": c.fsrs_params_5,
-        "fsrsParams6": c.fsrs_params_6, "sm2Retention": c.historical_retention,
-        "ignoreRevlogsBeforeDate": c.ignore_revlogs_before_date,
-        "weightSearch": c.param_search, "easyDaysPercentages": c.easy_days_percentages,
-    }), other)
+    merge_other(
+        json!({
+            "id": preset.id.0, "name": preset.name, "mod": preset.mtime.0, "usn": 0, "dyn": false,
+            "maxTaken": c.cap_answer_time_to_secs, "autoplay": !c.disable_autoplay,
+            "timer": i32::from(c.show_timer), "replayq": !c.skip_question_when_replaying_answer,
+            "new": {
+                "bury": c.bury_new, "delays": c.learn_steps,
+                "initialFactor": (c.initial_ease * 1000.0).round() as i64,
+                "ints": [c.graduating_interval_good, c.graduating_interval_easy, 0],
+                "order": legacy_order, "perDay": c.new_per_day,
+            },
+            "rev": {
+                "bury": c.bury_reviews, "ease4": c.easy_multiplier, "ivlFct": c.interval_multiplier,
+                "maxIvl": c.maximum_review_interval, "perDay": c.reviews_per_day,
+                "hardFactor": c.hard_multiplier,
+            },
+            "lapse": {
+                "delays": c.relearn_steps, "leechAction": number_of(&c.leech_action, leech_action),
+                "leechFails": c.leech_threshold, "minInt": c.minimum_lapse_interval,
+                "mult": c.lapse_multiplier,
+            },
+            "newPerDayMinimum": c.new_per_day_minimum,
+            "newGatherPriority": number_of(&c.new_card_gather_priority, gather_priority),
+            "newSortOrder": number_of(&c.new_card_sort_order, sort_order),
+            "reviewOrder": number_of(&c.review_order, review_order),
+            "newMix": number_of(&c.new_mix, review_mix),
+            "interdayLearningMix": number_of(&c.interday_learning_mix, review_mix),
+            "stopTimerOnAnswer": c.stop_timer_on_answer,
+            "secondsToShowQuestion": c.seconds_to_show_question,
+            "secondsToShowAnswer": c.seconds_to_show_answer,
+            "questionAction": number_of(&c.question_action, question_action),
+            "answerAction": number_of(&c.answer_action, answer_action),
+            "waitForAudio": c.wait_for_audio,
+            "buryInterdayLearning": c.bury_interday_learning,
+            "desiredRetention": c.desired_retention,
+            "fsrsWeights": c.fsrs_params_4, "fsrsParams5": c.fsrs_params_5,
+            "fsrsParams6": c.fsrs_params_6, "sm2Retention": c.historical_retention,
+            "ignoreRevlogsBeforeDate": c.ignore_revlogs_before_date,
+            "weightSearch": c.param_search, "easyDaysPercentages": c.easy_days_percentages,
+        }),
+        other,
+    )
 }

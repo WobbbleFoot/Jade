@@ -44,3 +44,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Anki log semantics (checked with anki 26.09.4): first-field Update changed → first_field_match, unchanged → duplicate; Preserve → first_field_match (existing id); Duplicate → added + first_field_match; GUID Update → updated/duplicate; GUID other notetype → conflicting. Rows only match notes that existed before the import.
 - Export quoting: fields containing delimiter, `"`, CR, LF or `#` are quoted.
 - Probe scripts for anki behaviour: run `python -I probe.py file.txt` with `from anki.collection import Collection` (system site-packages has anki 26.09.4).
+
+## FIX-IMPORT-ANS / P08.07
+- A-Q6 guard: `foreign/validate.rs` (`prescan` + `check_ranges`, `in_range` for other readers). CCR-17 error shape: reason `idOutOfRange`, object `<kind> <id>`.
+- `other` blobs: `foreign::OtherBlobs`; stored in config under `athena.interop.other.*` (`other_store.rs`); real-Anki check: tools/parity/check_other.py.
+- The disk and /tmp quota can fill up: build with TMPDIR=$PWD/target/tmp CARGO_INCREMENTAL=0.

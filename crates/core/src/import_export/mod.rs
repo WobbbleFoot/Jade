@@ -16,8 +16,8 @@ mod apkg;
 mod colpkg;
 mod export;
 mod foreign;
-pub(crate) mod package;
 mod other_store;
+pub(crate) mod package;
 mod text;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
@@ -115,7 +115,10 @@ pub(crate) enum ImportFixKind {
 
 impl ImportLog {
     /// Adds per-kind fix counts to `fixed_values` / `dropped_other`.
-    pub(crate) fn add_fixes<'a>(&mut self, fixes: impl IntoIterator<Item = (&'a ImportFixKind, &'a u32)>) {
+    pub(crate) fn add_fixes<'a>(
+        &mut self,
+        fixes: impl IntoIterator<Item = (&'a ImportFixKind, &'a u32)>,
+    ) {
         for (kind, &n) in fixes {
             let total = if *kind == ImportFixKind::AddonDataDropped {
                 &mut self.dropped_other

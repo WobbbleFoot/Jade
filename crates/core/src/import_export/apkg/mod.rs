@@ -17,9 +17,7 @@ use std::path::Path;
 
 use super::foreign::{ImportSet, OtherKind};
 use super::package::PackageReader;
-use super::{
-        ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition,
-    };
+use super::{ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
@@ -237,8 +235,7 @@ impl<'a> Merger<'a> {
             let existing = col.get_notetype(foreign.id)?;
             let (target, written) = match existing {
                 Some(ours) if schema_of(&ours) == schema_of(foreign) => {
-                    let update =
-                        is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime);
+                    let update = is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime);
                     if update {
                         let mut updated = foreign.clone();
                         updated.name.clone_from(&ours.name);

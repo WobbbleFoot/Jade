@@ -49,10 +49,11 @@ pub(super) fn prescan(db: &Connection, ver: i64) -> Result<()> {
                 "SELECT id, {column} FROM {table} \
                  WHERE {column} > {MAX_SAFE_INTEGER} OR {column} < -{MAX_SAFE_INTEGER} LIMIT 1"
             );
-            let hit: Option<(i64, i64)> = rusqlite::OptionalExtension::optional(
-                db.query_row(&sql_text, [], |r| Ok((r.get(0)?, r.get(1)?))),
-            )
-            .map_err(sql)?;
+            let hit: Option<(i64, i64)> =
+                rusqlite::OptionalExtension::optional(
+                    db.query_row(&sql_text, [], |r| Ok((r.get(0)?, r.get(1)?))),
+                )
+                .map_err(sql)?;
             if let Some((id, value)) = hit {
                 let field = match *column {
                     "mod" | "mtime_secs" => "mtime",

@@ -14,10 +14,14 @@ fn patched(dir: &TestDir, name: &str, sql: &str) -> PathBuf {
     patched_with(dir, name, |db| db.execute_batch(sql).unwrap())
 }
 
-pub(super) fn patched_with(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
+pub(super) fn patched_with(
+    dir: &TestDir,
+    name: &str,
+    edit: impl FnOnce(&rusqlite::Connection),
+) -> PathBuf {
     let mut edit = Some(edit);
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(fixture("latest.apkg")).unwrap())
-        .unwrap();
+    let mut zip =
+        zip::ZipArchive::new(std::fs::File::open(fixture("latest.apkg")).unwrap()).unwrap();
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();
@@ -52,10 +56,13 @@ pub(super) fn patched_with(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlit
 }
 
 pub(super) fn try_import(col: &mut Collection, path: &std::path::Path) -> Result<ImportLog> {
-    col.import_apkg(path, ImportAnkiPackageOptions::default(), &JobContext::none())
-        .map(|out| out.output)
+    col.import_apkg(
+        path,
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .map(|out| out.output)
 }
-
 
 #[test]
 fn a_q6_out_of_range_values_fail_with_the_object_named() {
@@ -131,7 +138,11 @@ fn a_q20_empty_deck_name_parts_are_dropped_and_reported() {
     );
     let mut col = col_in(&dir, 0);
     let log = try_import(&mut col, &pkg).unwrap();
-    assert!(col.get_deck_by_name("Lang::Japanese Vocab").unwrap().is_some());
+    assert!(
+        col.get_deck_by_name("Lang::Japanese Vocab")
+            .unwrap()
+            .is_some()
+    );
     let names: Vec<String> = col
         .get_all_decks()
         .unwrap()
@@ -158,10 +169,11 @@ fn a_p08_02_fixed_values_are_counted() {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .unwrap();
-        let mut c = <crate::import_export::foreign::proto::DeckConfigProto as prost::Message>::decode(
-            blob.as_slice(),
-        )
-        .unwrap();
+        let mut c =
+            <crate::import_export::foreign::proto::DeckConfigProto as prost::Message>::decode(
+                blob.as_slice(),
+            )
+            .unwrap();
         c.easy_days_percentages = vec![1.0, 0.5, 0.0];
         db.execute(
             "UPDATE deck_config SET config = ?1 WHERE id = ?2",

@@ -34,8 +34,8 @@ use crate::storage::{card_queue_from_i64, card_type_from_i64};
 use crate::time::TimestampSecs;
 
 mod extras;
-pub(crate) mod validate;
 pub(crate) mod proto;
+pub(crate) mod validate;
 pub(crate) use extras::CollectionExtras;
 
 /// Our own collection's extras (schema 18 layout), for `.colpkg` export.
@@ -80,7 +80,6 @@ impl ImportSet {
             *entry = entry.saturating_add(n);
         }
     }
-
 }
 
 impl ImportSet {
@@ -130,7 +129,10 @@ impl ImportSet {
         validate::check_ranges(&set)?;
         validate::count_fixes(&db, ver, &mut set)?;
         let dropped = set.others.dropped;
-        set.add_fix(crate::import_export::ImportFixKind::AddonDataDropped, dropped);
+        set.add_fix(
+            crate::import_export::ImportFixKind::AddonDataDropped,
+            dropped,
+        );
         Ok(set)
     }
 }

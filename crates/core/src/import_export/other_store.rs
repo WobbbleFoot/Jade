@@ -29,7 +29,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())
@@ -41,13 +41,19 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
 impl Collection {
     /// Stores (or with `None`/empty, removes) an object's `other` blob. Call inside `transact`.
     /// Blobs over the 64 KiB cap are never stored (the readers drop them first).
-    pub(crate) fn set_other_blob(&mut self, kind: OtherKind, id: i64, blob: Option<&[u8]>) -> Result<()> {
+    pub(crate) fn set_other_blob(
+        &mut self,
+        kind: OtherKind,
+        id: i64,
+        blob: Option<&[u8]>,
+    ) -> Result<()> {
         let key = key(kind, id);
         match blob {
             Some(bytes) if !bytes.is_empty() && bytes.len() <= MAX_OTHER_BYTES => {
                 let json = serde_json::to_string(&to_hex(bytes))?;
                 let mtime = self.now_secs();
-                self.storage.set_config_text(&key, &json, Usn::PENDING, mtime)
+                self.storage
+                    .set_config_text(&key, &json, Usn::PENDING, mtime)
             }
             _ => self.storage.remove_config_key(&key).map(|_| ()),
         }
