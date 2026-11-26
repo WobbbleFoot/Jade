@@ -119,7 +119,10 @@ export function useBulkOp(api: BulkApi, onDone: () => void) {
     return true;
   };
 
-  return { busy, error, run, clearError: () => setError(null) };
+  const clearError = () => {
+    setError(null);
+  };
+  return { busy, error, run, clearError };
 }
 
 export type BulkRunner = ReturnType<typeof useBulkOp>;

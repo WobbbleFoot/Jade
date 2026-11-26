@@ -85,9 +85,15 @@ export function useBulkActions({
   const loadNotetype = async () => {
     const ids = await notes();
     const first = ids.status === "ok" ? ids.data[0] : undefined;
-    if (first === undefined) return setNotetype(null);
+    if (first === undefined) {
+      setNotetype(null);
+      return;
+    }
     const note = await api.notesGet(first);
-    if (note.status !== "ok" || !note.data) return setNotetype(null);
+    if (note.status !== "ok" || !note.data) {
+      setNotetype(null);
+      return;
+    }
     const nt = await api.notetypesGet(note.data.notetypeId);
     setNotetype(nt.status === "ok" ? nt.data : null);
   };
@@ -128,17 +134,40 @@ export function useBulkActions({
   /** Menu items, shared by the toolbar Actions menu and the row context menu. */
   const items: ReactNode = (
     <>
-      <MenuItem disabled={none} shortcut="Mod+D" onSelect={() => open("deck")}>
+      <MenuItem
+        disabled={none}
+        shortcut="Mod+D"
+        onSelect={() => {
+          open("deck");
+        }}
+      >
         {ACTIONS.changeDeck}
       </MenuItem>
-      <MenuItem disabled={none} onSelect={() => open("notetype")}>
+      <MenuItem
+        disabled={none}
+        onSelect={() => {
+          open("notetype");
+        }}
+      >
         {ACTIONS.changeNotetype}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem disabled={none} shortcut="Mod+Shift+A" onSelect={() => open("addTags")}>
+      <MenuItem
+        disabled={none}
+        shortcut="Mod+Shift+A"
+        onSelect={() => {
+          open("addTags");
+        }}
+      >
         {ACTIONS.addTags}
       </MenuItem>
-      <MenuItem disabled={none} shortcut="Mod+Alt+Shift+A" onSelect={() => open("removeTags")}>
+      <MenuItem
+        disabled={none}
+        shortcut="Mod+Alt+Shift+A"
+        onSelect={() => {
+          open("removeTags");
+        }}
+      >
         {ACTIONS.removeTags}
       </MenuItem>
       <MenuItem disabled={none} onSelect={clearTags}>
@@ -149,12 +178,24 @@ export function useBulkActions({
       </MenuItem>
       <Submenu label={ACTIONS.flag} disabled={none}>
         {FLAGS.map((f, i) => (
-          <MenuItem key={f} shortcut={`Mod+${String(i + 1)}`} onSelect={() => setFlag(f)}>
+          <MenuItem
+            key={f}
+            shortcut={`Mod+${String(i + 1)}`}
+            onSelect={() => {
+              setFlag(f);
+            }}
+          >
             {FLAG_NAMES[f]}
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem onSelect={() => setFlag("none")}>{ACTIONS.flagNone}</MenuItem>
+        <MenuItem
+          onSelect={() => {
+            setFlag("none");
+          }}
+        >
+          {ACTIONS.flagNone}
+        </MenuItem>
       </Submenu>
       <MenuSeparator />
       <MenuItem disabled={none} shortcut="Mod+J" onSelect={toggleSuspend}>
@@ -163,22 +204,55 @@ export function useBulkActions({
       <MenuItem disabled={none} onSelect={bury}>
         {ACTIONS.bury}
       </MenuItem>
-      <MenuItem disabled={none} onSelect={() => open("forget")}>
+      <MenuItem
+        disabled={none}
+        onSelect={() => {
+          open("forget");
+        }}
+      >
         {ACTIONS.forget}
       </MenuItem>
-      <MenuItem disabled={none} shortcut="Mod+Shift+D" onSelect={() => open("due")}>
+      <MenuItem
+        disabled={none}
+        shortcut="Mod+Shift+D"
+        onSelect={() => {
+          open("due");
+        }}
+      >
         {ACTIONS.setDueDate}
       </MenuItem>
-      <MenuItem disabled={none} onSelect={() => open("reposition")}>
+      <MenuItem
+        disabled={none}
+        onSelect={() => {
+          open("reposition");
+        }}
+      >
         {ACTIONS.reposition}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem disabled={none} shortcut="Mod+Alt+F" onSelect={() => open("replace")}>
+      <MenuItem
+        disabled={none}
+        shortcut="Mod+Alt+F"
+        onSelect={() => {
+          open("replace");
+        }}
+      >
         {ACTIONS.findReplace}
       </MenuItem>
-      <MenuItem onSelect={() => open("duplicates")}>{ACTIONS.findDuplicates}</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          open("duplicates");
+        }}
+      >
+        {ACTIONS.findDuplicates}
+      </MenuItem>
       {onExport && (
-        <MenuItem disabled={none} onSelect={() => onExport(mode, selected)}>
+        <MenuItem
+          disabled={none}
+          onSelect={() => {
+            onExport(mode, selected);
+          }}
+        >
           {ACTIONS.exportSelection}
         </MenuItem>
       )}
@@ -187,7 +261,9 @@ export function useBulkActions({
         disabled={none}
         destructive
         shortcut="Mod+Backspace"
-        onSelect={() => open("remove")}
+        onSelect={() => {
+          open("remove");
+        }}
       >
         {ACTIONS.remove}
       </MenuItem>
@@ -205,20 +281,39 @@ export function useBulkActions({
       fn();
       return true;
     };
-    if (!e.shiftKey && !e.altKey && key === "d") return run(() => open("deck"));
+    if (!e.shiftKey && !e.altKey && key === "d")
+      return run(() => {
+        open("deck");
+      });
     if (e.shiftKey && e.altKey && (key === "a" || code === "KeyA"))
-      return run(() => open("removeTags"));
-    if (e.shiftKey && !e.altKey && key === "a") return run(() => open("addTags"));
+      return run(() => {
+        open("removeTags");
+      });
+    if (e.shiftKey && !e.altKey && key === "a")
+      return run(() => {
+        open("addTags");
+      });
     if (e.shiftKey && !e.altKey && key === "k") return run(toggleMark);
     if (!e.shiftKey && !e.altKey && key === "j") return run(toggleSuspend);
-    if (e.shiftKey && !e.altKey && key === "d") return run(() => open("due"));
+    if (e.shiftKey && !e.altKey && key === "d")
+      return run(() => {
+        open("due");
+      });
     if (e.altKey && !e.shiftKey && (key === "f" || code === "KeyF"))
-      return run(() => open("replace"));
-    if (!e.shiftKey && !e.altKey && key === "backspace") return run(() => open("remove"));
+      return run(() => {
+        open("replace");
+      });
+    if (!e.shiftKey && !e.altKey && key === "backspace")
+      return run(() => {
+        open("remove");
+      });
     const digit = /^Digit([1-7])$/.exec(code)?.[1] ?? (/^[1-7]$/.test(key) ? key : undefined);
     if (!e.shiftKey && !e.altKey && digit !== undefined) {
       const flag = FLAGS[Number(digit) - 1];
-      if (flag) return run(() => setFlag(flag));
+      if (flag)
+        return run(() => {
+          setFlag(flag);
+        });
     }
     return false;
   };
