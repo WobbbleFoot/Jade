@@ -99,3 +99,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
 - P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
 - Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.
+
+## DS-2
+- Screenshot gate: Playwright per-pixel threshold default 0.2 hid light-theme changes; config now threshold 0.02 (noise: 0 px except overlay sections <=1455). Guard test "the screenshot gate itself" must keep failing as expected.
+- Charts: onActivate on CartesianChart/ChartFrame; MARGINS.bottom 26, X_LABEL_PAD 10.
