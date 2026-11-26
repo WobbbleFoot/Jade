@@ -1,28 +1,28 @@
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { modKey } from "./keys";
 
-/** App info lives in the frame's About view (P10.08), reached through the command palette. */
-async function openAbout(page: Page) {
+/**
+ * Smoke tests of the main window against the mock backend. The in-app About page that used to
+ * show app info is gone (A-Q8, FRAME-WIRE-1): About is its own window (P16.01).
+ */
+test("the main window starts on Today against the mock backend", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+});
+
+test("mock latency doesn't block the frame, and the palette has no About page", async ({
+  page,
+}) => {
+  await page.goto("/?latency=1500");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
   await page.keyboard.press(`${await modKey(page)}+K`);
   const input = page.getByRole("combobox", { name: "Search actions and screens" });
   await expect(input).toBeFocused();
-  await input.fill("about");
+  await input.fill("statistics");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("About Athena");
-}
-
-test("app info renders against the mock backend", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
-  await openAbout(page);
-  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText("Athena");
-  await expect(page.getByText("mock", { exact: true })).toBeVisible();
-});
-
-test("mock latency keeps the loading state visible", async ({ page }) => {
-  await page.goto("/?latency=1500");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
-  await openAbout(page);
-  await expect(page.getByText("Loading…")).toBeVisible();
-  await expect(page.getByText("mock", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Statistics");
+  await page.keyboard.press(`${await modKey(page)}+K`);
+  await input.fill("about athena");
+  await expect(page.getByRole("option", { name: /About/ })).toHaveCount(0);
 });
