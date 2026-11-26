@@ -1,0 +1,219 @@
+// Reviewer core loop (P11.04, DESIGN_SYSTEM §5.3): question → answer → answer_card → next card,
+// with the next card prefetched while the user reads.
+import { StudySession } from "./session";
+import { fakeApi } from "./test-fixtures";
+
+/** Let every pending promise chain settle. */
+async function settle() {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
+
+function setup(count = 3, kinds?: Parameters<typeof fakeApi>[1]) {
+  let now = 1_000_000;
+  const f = fakeApi(count, kinds);
+  const session = new StudySession(f.api, { now: () => now });
+  return {
+    ...f,
+    session,
+    tick: (ms: number) => {
+      now += ms;
+    },
+    snap: () => session.getSnapshot(),
+  };
+}
+
+describe("StudySession", () => {
+  it("loads the first card on the question side and prefetches the next", async () => {
+    const t = setup();
+    expect(t.snap().phase).toBe("loading");
+    await t.session.start();
+    await settle();
+    const s = t.snap();
+    expect(s.phase).toBe("question");
+    expect(s.current?.queued.card.id).toBe(1);
+    expect(s.next?.queued.card.id).toBe(2);
+    expect(s.counts).toEqual({ new: 0, learning: 0, review: 3 });
+  });
+
+  it("reveal shows the answer side; answering before reveal is ignored", async () => {
+    const t = setup();
+    await t.session.start();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers).toHaveLength(0);
+    t.session.reveal();
+    expect(t.snap().phase).toBe("answer");
+  });
+
+  it("answers with the chosen state, the time taken and the current state", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.tick(4200);
+    t.session.reveal();
+    t.session.answer("easy");
+    await settle();
+    const [a] = t.answers;
+    expect(a?.cardId).toBe(1);
+    expect(a?.rating).toBe("easy");
+    expect(a?.millisecondsTaken).toBe(4200);
+    expect(a?.newState).toEqual(t.snap().history[0]?.states.easy);
+    expect(a?.currentState).toEqual(t.snap().history[0]?.states.current);
+    expect(a?.customData).toBeNull();
+  });
+
+  it("shows the prefetched card synchronously on answer (no IPC on the critical path)", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    const renders = t.calls.render;
+    t.session.answer("good");
+    // Same tick: already on the next card.
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    expect(t.calls.render).toBe(renders);
+    await settle();
+    expect(t.snap().next?.queued.card.id).toBe(3);
+    expect(t.snap().counts.review).toBe(2);
+  });
+
+  it("rotates three frame slots: active, outgoing, prefetch", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const first = t.snap().active;
+    t.session.reveal();
+    t.session.answer("good");
+    const s = t.snap();
+    expect(s.active).toBe((first + 1) % 3);
+    expect(s.slots[first]?.queued.card.id).toBe(1); // still animating out
+    await settle();
+    expect(t.snap().slots[(s.active + 1) % 3]?.queued.card.id).toBe(3);
+  });
+
+  it("pauses the answer timer while the window is hidden", async () => {
+    const t = setup();
+    await t.session.start();
+    t.tick(1000);
+    t.session.setHidden(true);
+    t.tick(60_000);
+    t.session.setHidden(false);
+    t.tick(500);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers[0]?.millisecondsTaken).toBe(1500);
+  });
+
+  it("restarts the timer for every card", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.tick(3000);
+    t.session.reveal();
+    t.session.answer("good");
+    t.tick(700);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers.map((a) => a.millisecondsTaken)).toEqual([3000, 700]);
+  });
+
+  it("finishes when the queue is empty", async () => {
+    const t = setup(1);
+    await t.session.start();
+    await settle();
+    expect(t.snap().next).toBeNull();
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().phase).toBe("loading");
+    await settle();
+    expect(t.snap().phase).toBe("done");
+  });
+
+  it("an empty deck is done straight away", async () => {
+    const t = setup(0);
+    await t.session.start();
+    await settle();
+    expect(t.snap().phase).toBe("done");
+  });
+
+  it("an Again card comes back when it is the only one left", async () => {
+    const t = setup(1);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("again");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(1);
+    expect(t.snap().current?.queued.kind).toBe("learning");
+  });
+
+  it("serialises fast answers: each answer_card waits for the previous one", async () => {
+    const t = setup(5);
+    await t.session.start();
+    await settle();
+    for (let i = 0; i < 3; i += 1) {
+      t.session.reveal();
+      t.session.answer("good");
+      await settle();
+    }
+    expect(t.answers.map((a) => a.cardId)).toEqual([1, 2, 3]);
+    expect(t.snap().current?.queued.card.id).toBe(4);
+  });
+
+  it("replaces the shown card when the queue no longer contains it", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    // Card 2 (prefetched) disappears, e.g. buried as a sibling of card 1.
+    t.queue.splice(1, 1);
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(3);
+    expect(t.snap().phase).toBe("question");
+  });
+
+  it("reports answer errors and recovers with retry", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().error).toMatch(/answer failed/);
+    t.api.fail.answer = false;
+    await t.session.start();
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(1);
+  });
+
+  it("reports load errors", async () => {
+    const t = setup(3);
+    t.api.fail.queue = true;
+    await t.session.start();
+    expect(t.snap().phase).toBe("error");
+  });
+
+  it("notifies subscribers and calls the answer hook", async () => {
+    const f = fakeApi(3);
+    const onAnswer = vi.fn();
+    const session = new StudySession(f.api, { now: () => 0, onAnswer });
+    const listener = vi.fn();
+    const off = session.subscribe(listener);
+    await session.start();
+    await settle();
+    session.reveal();
+    session.answer("hard");
+    expect(onAnswer).toHaveBeenCalledWith(1, "hard");
+    expect(listener).toHaveBeenCalled();
+    off();
+  });
+});
