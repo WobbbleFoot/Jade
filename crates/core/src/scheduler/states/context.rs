@@ -10,7 +10,8 @@ use crate::decks::{Deck, DeckKind};
 use crate::error::{AppError, Result};
 use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fsrs::model::Fsrs;
-use crate::scheduler::fuzz::{FuzzMode, fuzz_factor, fuzz_seed};
+use crate::scheduler::fuzz::{FuzzMode, fuzz_factor, fuzz_seed, with_review_fuzz};
+use crate::scheduler::load_balancer::LoadBalancer;
 
 /// Filtered-deck preview delays in seconds (0 = return home), ANALYSIS §18.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -60,6 +61,10 @@ pub(crate) struct StateContext<'a> {
     pub minimum_lapse_interval: u32,
     /// `Some` while the card is in a filtered deck.
     pub filtered: Option<FilteredContext>,
+    /// The preset's load balancer when enabled (P04.05, ANALYSIS §7).
+    pub load_balancer: Option<&'a LoadBalancer>,
+    /// Fuzz seed (card id + reps) for the balancer's weighted pick.
+    pub fuzz_seed: Option<u64>,
 }
 
 impl<'a> StateContext<'a> {
@@ -100,7 +105,24 @@ impl<'a> StateContext<'a> {
                     },
                 }),
             },
+            load_balancer: None,
+            fuzz_seed: fuzz_seed(card.id, card.reps, fuzz_mode),
         }
+    }
+
+    /// Anki `StateContext::with_review_fuzz`: the load balancer's weighted pick when it is on
+    /// and fuzz applies (`fuzz_factor` is `Some`), else plain fuzz (ANALYSIS §7).
+    pub(crate) fn review_fuzz(
+        &self,
+        fuzz_factor: Option<f32>,
+        interval: f32,
+        minimum: u32,
+        maximum: u32,
+    ) -> u32 {
+        fuzz_factor
+            .and(self.load_balancer)
+            .and_then(|lb| lb.find_interval(interval, minimum, maximum, self.fuzz_seed))
+            .unwrap_or_else(|| with_review_fuzz(fuzz_factor, interval, minimum, maximum))
     }
 
     /// ANALYSIS §8.3 short-term rule: under FSRS a (re)learning outcome whose interval is
@@ -148,6 +170,8 @@ pub(crate) struct CardSchedulingInputs {
     pub fuzz_mode: FuzzMode,
     /// `Some` when FSRS is enabled for the collection.
     pub fsrs: Option<FsrsCardInputs>,
+    /// `Some` when the load balancer is on (set by `get_scheduling_states`, P04.05).
+    pub load_balancer: Option<LoadBalancer>,
 }
 
 /// FSRS inputs for one card (ANALYSIS §8.3).
@@ -170,6 +194,7 @@ impl CardSchedulingInputs {
             ctx.fsrs_allow_short_term = fsrs.allow_short_term;
             ctx.fsrs_short_term_with_steps_enabled = fsrs.short_term_with_steps_enabled;
         }
+        ctx.load_balancer = self.load_balancer.as_ref();
         ctx
     }
 }
@@ -202,6 +227,7 @@ impl Collection {
             config,
             fuzz_mode: self.fuzz_mode(),
             fsrs,
+            load_balancer: None,
         })
     }
 
@@ -235,7 +261,7 @@ impl Collection {
         // A card moved/imported into FSRS without a state gets one from its history (§8.3).
         let memory = match card.data.memory_state() {
             Some(state) => Some(state),
-            None => self.compute_memory_state(card, config, &fsrs)?,
+            None => self.memory_state_with_sm2_fallback(card, config, &fsrs)?,
         };
         Ok(FsrsCardInputs {
             next_states: fsrs.next_states(memory, desired_retention, days_elapsed)?,

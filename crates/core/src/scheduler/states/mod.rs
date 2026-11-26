@@ -148,7 +148,8 @@ impl Collection {
             .get_card(card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {card_id} not found")))?;
         let timing = self.timing_today()?;
-        let inputs = self.card_scheduling_inputs(&card)?;
+        let mut inputs = self.card_scheduling_inputs(&card)?;
+        inputs.load_balancer = self.load_balancer_for(&card)?;
         let ctx = inputs.state_context(&card);
         Ok(card_state::current_state(&card, &timing, &ctx).next_states(&ctx))
     }

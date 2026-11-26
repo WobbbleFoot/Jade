@@ -14,6 +14,7 @@ use crate::error::Result;
 use crate::ids::{CardId, DeckId, NoteId, NotetypeId};
 use crate::notes::Note;
 use crate::notetype::Notetype;
+use crate::scheduler::fsrs::retrievability::data_retrievability;
 use crate::scheduler::timing::SchedTimingToday;
 use crate::search::SearchOrder;
 use crate::template::RenderOptions;
@@ -22,8 +23,6 @@ use crate::time::TimestampSecs;
 /// Longest cell text, in characters (an ellipsis is appended when cut).
 pub(crate) const MAX_CELL_CHARS: usize = 200;
 const DAY_SECS: i64 = 86_400;
-/// FSRS-5 default decay when a card stores none.
-const DEFAULT_DECAY: f32 = 0.5;
 
 /// All columns in display order.
 pub(crate) const ALL_COLUMNS: [BrowserColumn; 21] = [
@@ -87,13 +86,6 @@ fn cell(text: impl AsRef<str>) -> BrowserCell {
         text: truncate(text.as_ref()),
         is_rtl: false,
     }
-}
-
-/// FSRS forgetting curve (P04.04 will provide `current_retrievability`).
-fn forgetting_curve(elapsed_days: f32, stability: f32, decay: f32) -> f32 {
-    let decay = decay.max(0.01);
-    let factor = 0.9f32.powf(-1.0 / decay) - 1.0;
-    (1.0 + factor * elapsed_days.max(0.0) / stability.max(0.01)).powf(-decay)
 }
 
 /// Compact span for days: `12d`, `1.5mo`, `2.3y`.
@@ -183,22 +175,17 @@ impl PageContext {
     }
 
     fn retrievability(&self, card: &Card) -> Option<f32> {
-        let stability = card.data.fsrs_stability?;
         if card.ctype == CardType::New {
             return None;
         }
-        let elapsed = match card.data.last_review_time {
-            Some(lrt) => (self.timing.now.0 - lrt.0) as f32 / DAY_SECS as f32,
-            None => {
-                let last = i64::from(Self::home_due(card)) - i64::from(card.interval);
-                (i64::from(self.timing.days_elapsed) - last) as f32
-            }
-        };
-        Some(forgetting_curve(
-            elapsed,
-            stability,
-            card.data.fsrs_decay.unwrap_or(DEFAULT_DECAY),
-        ))
+        data_retrievability(
+            &card.data,
+            i64::from(Self::home_due(card)),
+            i64::from(card.interval),
+            i64::from(self.timing.days_elapsed),
+            self.timing.next_day_at,
+            self.timing.now,
+        )
     }
 }
 

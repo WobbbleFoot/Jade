@@ -1,0 +1,303 @@
+//! The study session (ANALYSIS §9.5–9.6; Anki `scheduler/queue/{mod,learning,main}.rs`).
+//!
+//! The built `CardQueues` are cached on the collection and kept up to date incrementally:
+//! - **Presentation order:** intraday learning due now → main queue → intraday learning due
+//!   within the learn-ahead window (recomputed from the clock on every call).
+//! - **After an answer:** Answer Card doesn't invalidate the queues. On the next call the
+//!   answered entry is detected (its `reps` changed), popped, and — if the card is now in
+//!   intraday learning — requeued by due, with Anki's nudge: when the main queue is empty and
+//!   it would be shown again right away, it goes behind the next learning card.
+//! - **Rebuild:** when cleared (undo, ops that set `study_queues`, sync), when the study day,
+//!   the selected deck or the preset/config stamp changes.
+
+use std::any::Any;
+use std::sync::Arc;
+
+use super::builder::LearningQueueEntry;
+use super::{CardQueues, QueueCounts, QueueEntryKind, QueuedCard, QueuedCards};
+use crate::cards::{Card, CardQueue};
+use crate::collection::Collection;
+use crate::error::Result;
+use crate::time::TimestampSecs;
+
+/// A slot for scheduler-owned session data (Anki keeps its `LoadBalancer` in the queues). It
+/// lives exactly as long as the built queues; cloning shares the same value.
+#[derive(Clone, Default)]
+pub(crate) struct SchedulerSlot(Option<Arc<dyn Any + Send + Sync>>);
+
+#[allow(dead_code)] // The scheduler attaches its load balancer here (P04.05).
+impl SchedulerSlot {
+    /// The attached value if it is a `T`.
+    pub(crate) fn get<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        self.0.clone().and_then(|value| value.downcast::<T>().ok())
+    }
+
+    /// Attaches `value`, replacing any previous one.
+    pub(crate) fn set<T: Any + Send + Sync>(&mut self, value: T) {
+        self.0 = Some(Arc::new(value));
+    }
+
+    /// Detaches the value.
+    pub(crate) fn clear(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl std::fmt::Debug for SchedulerSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "SchedulerSlot(set)"
+        } else {
+            "SchedulerSlot(empty)"
+        })
+    }
+}
+
+impl PartialEq for SchedulerSlot {
+    /// Scheduler data never makes two queues differ (it is derived state).
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+/// What happened to a queued entry since it was queued.
+enum Fate {
+    /// Unchanged: still to be studied.
+    Keep,
+    /// Answered or otherwise changed: drop it.
+    Drop,
+    /// Answered and now in intraday learning: requeue by due.
+    Requeue(LearningQueueEntry),
+}
+
+impl CardQueues {
+    fn learn_ahead_cutoff(&self, now: TimestampSecs) -> i64 {
+        now.0 + self.learn_ahead_secs
+    }
+
+    /// Inserts a learning entry by due (Anki `requeue_learning_entry`), nudging it behind the
+    /// next learning card when nothing else would be shown before it.
+    fn requeue_learning_entry(&mut self, mut entry: LearningQueueEntry, now: TimestampSecs) {
+        let cutoff = self.learn_ahead_cutoff(now);
+        if entry.due.0 <= cutoff
+            && self.main.is_empty()
+            && let Some(next) = self.intraday_learning.front()
+            && next.due.0 >= entry.due.0
+            && next.due.0 <= cutoff
+        {
+            entry.due = TimestampSecs(next.due.0 + 1);
+        }
+        let idx = self
+            .intraday_learning
+            .iter()
+            .position(|e| e.due.0 > entry.due.0)
+            .unwrap_or(self.intraday_learning.len());
+        self.intraday_learning.insert(idx, entry);
+    }
+
+    /// Counts from the current queue contents (ANALYSIS §9.6): learning = interday learning in
+    /// the main queue + intraday learning due within the learn-ahead cutoff.
+    fn current_counts(&self, now: TimestampSecs) -> QueueCounts {
+        let cutoff = self.learn_ahead_cutoff(now);
+        let mut counts = QueueCounts::default();
+        for entry in &self.main {
+            match entry.kind {
+                QueueEntryKind::New => counts.new += 1,
+                QueueEntryKind::Review => counts.review += 1,
+                QueueEntryKind::Learning => counts.learning += 1,
+            }
+        }
+        counts.learning += u32::try_from(
+            self.intraday_learning
+                .iter()
+                .filter(|e| e.due.0 <= cutoff)
+                .count(),
+        )
+        .unwrap_or(u32::MAX);
+        counts
+    }
+}
+
+impl Collection {
+    /// `(max deck_config mtime, max config mtime)`: a preset or preference change since the
+    /// build makes the queues stale.
+    fn settings_stamp(&self) -> Result<(i64, i64)> {
+        Ok(self.storage.db().query_row(
+            "SELECT (SELECT COALESCE(MAX(mtime_secs), 0) FROM deck_config), \
+                    (SELECT COALESCE(MAX(mtime_secs), 0) FROM config)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    /// The queues for the current deck and day, rebuilt when missing or stale.
+    fn ensure_queues(&mut self) -> Result<()> {
+        let deck = self.current_deck_id()?;
+        let day = self.timing_today()?.days_elapsed;
+        let stamp = self.settings_stamp()?;
+        let fresh = self.state.card_queues.as_ref().is_some_and(|q| {
+            q.selected_deck == deck && q.current_day == day && q.settings_stamp == stamp
+        });
+        if !fresh {
+            // Rolling over to a new day also unburies (ANALYSIS §10).
+            self.unbury_if_day_rolled_over()?;
+            let mut queues = self.build_queues(deck)?;
+            queues.settings_stamp = self.settings_stamp()?;
+            self.state.card_queues = Some(queues);
+        }
+        Ok(())
+    }
+
+    /// What became of a queued card (`reps` when queued).
+    fn fate(&self, card: Option<&Card>, queued_reps: u32, next_day_at: i64) -> Fate {
+        let Some(card) = card else {
+            return Fate::Drop;
+        };
+        if card.reps == queued_reps {
+            // Still unanswered; drop it only if it left the study queues (e.g. suspended).
+            return match card.queue {
+                CardQueue::Suspended | CardQueue::SchedBuried | CardQueue::UserBuried => Fate::Drop,
+                _ => Fate::Keep,
+            };
+        }
+        match card.queue {
+            CardQueue::Learn | CardQueue::PreviewRepeat if i64::from(card.due) < next_day_at => {
+                Fate::Requeue(LearningQueueEntry {
+                    id: card.id,
+                    note_id: card.note_id,
+                    due: TimestampSecs(i64::from(card.due)),
+                    reps: card.reps,
+                })
+            }
+            _ => Fate::Drop,
+        }
+    }
+
+    /// Applies answers made since the last call: pops answered entries from the head of the
+    /// main queue and from the learning entries that could have been shown, requeueing cards
+    /// that are now in intraday learning.
+    fn sync_answered_entries(&mut self) -> Result<()> {
+        let timing = self.timing_today()?;
+        let next_day_at = timing.next_day_at.0;
+        let Some(queues) = self.state.card_queues.take() else {
+            return Ok(());
+        };
+        let mut queues = queues;
+        let cutoff = queues.learn_ahead_cutoff(timing.now);
+        let mut requeue = Vec::new();
+
+        // Learning entries in the presentation window.
+        let mut kept = std::collections::VecDeque::with_capacity(queues.intraday_learning.len());
+        for entry in queues.intraday_learning.drain(..) {
+            if entry.due.0 > cutoff {
+                kept.push_back(entry);
+                continue;
+            }
+            let card = self.get_card(entry.id)?;
+            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+                Fate::Keep => kept.push_back(entry),
+                Fate::Drop => {}
+                Fate::Requeue(new_entry) => requeue.push(new_entry),
+            }
+        }
+        queues.intraday_learning = kept;
+
+        // The head of the main queue.
+        while let Some(entry) = queues.main.front().copied() {
+            let card = self.get_card(entry.id)?;
+            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+                Fate::Keep => break,
+                Fate::Drop => {
+                    queues.main.pop_front();
+                }
+                Fate::Requeue(new_entry) => {
+                    queues.main.pop_front();
+                    requeue.push(new_entry);
+                }
+            }
+        }
+
+        for entry in requeue {
+            queues.requeue_learning_entry(entry, timing.now);
+        }
+        queues.counts = queues.current_counts(timing.now);
+        self.state.card_queues = Some(queues);
+        Ok(())
+    }
+
+    pub(crate) fn get_queued_cards_inner(
+        &mut self,
+        fetch_limit: u32,
+        intraday_learning_only: bool,
+    ) -> Result<QueuedCards> {
+        self.ensure_queues()?;
+        self.sync_answered_entries()?;
+        let now = self.timing_today()?.now;
+        let Some(queues) = self.state.card_queues.as_ref() else {
+            return Ok(QueuedCards {
+                cards: Vec::new(),
+                counts: QueueCounts::default(),
+            });
+        };
+        let cutoff = queues.learn_ahead_cutoff(now);
+        let limit = usize::try_from(fetch_limit).unwrap_or(usize::MAX);
+        // now → main → ahead.
+        let mut order: Vec<(crate::ids::CardId, QueueEntryKind)> = queues
+            .intraday_learning
+            .iter()
+            .take_while(|e| e.due.0 <= now.0)
+            .map(|e| (e.id, QueueEntryKind::Learning))
+            .collect();
+        if !intraday_learning_only {
+            order.extend(queues.main.iter().map(|e| (e.id, e.kind)));
+        }
+        order.extend(
+            queues
+                .intraday_learning
+                .iter()
+                .skip_while(|e| e.due.0 <= now.0)
+                .take_while(|e| e.due.0 <= cutoff)
+                .map(|e| (e.id, QueueEntryKind::Learning)),
+        );
+        order.truncate(limit);
+        let counts = queues.counts;
+
+        let mut cards = Vec::with_capacity(order.len());
+        for (id, kind) in order {
+            let Some(card) = self.get_card(id)? else {
+                continue;
+            };
+            let states = self.get_scheduling_states(id)?;
+            let button_intervals_secs = self.answer_button_intervals_secs(&states)?;
+            cards.push(QueuedCard {
+                card,
+                kind,
+                states,
+                button_intervals_secs,
+            });
+        }
+        Ok(QueuedCards { cards, counts })
+    }
+
+    pub(crate) fn queue_counts_inner(&mut self) -> Result<QueueCounts> {
+        self.ensure_queues()?;
+        self.sync_answered_entries()?;
+        Ok(self
+            .state
+            .card_queues
+            .as_ref()
+            .map(|q| q.counts)
+            .unwrap_or_default())
+    }
+
+    /// The built queues for the current session, if any, without rebuilding — the hook for
+    /// scheduler-owned session state (`CardQueues::scheduler_slot`, e.g. the load balancer).
+    #[allow(dead_code)] // Consumed by the load balancer (P04.05).
+    pub(crate) fn session_queues_mut(&mut self) -> Option<&mut CardQueues> {
+        self.state.card_queues.as_mut()
+    }
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

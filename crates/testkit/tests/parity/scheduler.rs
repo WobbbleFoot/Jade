@@ -1,14 +1,21 @@
-//! `next_states` and `answer_sequences` (ANALYSIS §6 SM-2, §8.2–§8.3 FSRS RULE).
-//! Ported from the scheduler's P04.02 replay to the public API.
+//! `next_states`, `answer_sequences` and `load_balancer` (ANALYSIS §6 SM-2, §7 load
+//! balancer, §8.2–§8.3 FSRS RULE). Ported from the scheduler's replays to the public API.
 
-use athena_core::cards::FsrsMemoryState;
-use athena_core::collection::Collection;
+use std::sync::Arc;
+
+use athena_core::cards::{Card, CardQueue, CardType, FsrsMemoryState};
+use athena_core::collection::{Collection, CollectionBuilder};
+use athena_core::config::{BoolKey, ConfigKey};
 use athena_core::deckconfig::LeechAction;
-use athena_core::ids::{CardId, DeckConfigId};
+use athena_core::decks::{FilteredSearchOrder, FilteredSearchTerm};
+use athena_core::ids::{CardId, DeckConfigId, DeckId};
 use athena_core::ops::Op;
 use athena_core::scheduler::answering::CardAnswer;
-use athena_core::scheduler::states::{CardState, LearnState, NormalState, Rating, ReviewState};
-use athena_core::time::FixedClock;
+use athena_core::scheduler::fuzz::FuzzMode;
+use athena_core::scheduler::states::{
+    CardState, FilteredState, LearnState, NormalState, Rating, ReviewState,
+};
+use athena_core::time::{FixedClock, TimestampMillis};
 use serde_json::{Map, Value, json};
 
 use crate::support::{
@@ -105,9 +112,128 @@ fn proto(state: &CardState) -> Value {
                 "review": review_json(&r.review),
             }
         }),
+        CardState::Filtered(FilteredState::Rescheduling(r)) => {
+            return json!({
+                "filtered": {"rescheduling": {"originalState":
+                    proto(&CardState::Normal(r.original_state))["normal"].clone()}}
+            });
+        }
         CardState::Filtered(f) => json!({ "unexpectedFiltered": format!("{f:?}") }),
     };
     json!({ "normal": normal })
+}
+
+/// Unix day of 2024-03-11, a Monday.
+const MONDAY_EPOCH_DAY: i64 = 19_793;
+
+/// Load balancer and Easy Days (PARITY-LB, P04.05): fuzz ON (seed card id + reps), clock at
+/// the recorded UTC offset / rollover / weekday, queues built with `get_queued_cards` first
+/// (Anki keeps the balancer in the queue state), then next states and the answered due.
+pub fn load_balancer() {
+    let fixture = load("load_balancer");
+    let mut report = Report::default();
+    for scenario in scenarios(&fixture) {
+        let input = &scenario["input"];
+        let rollover = int(input, "rollover");
+        let offset = i32::try_from(int(input, "utcOffsetMins")).unwrap();
+        // Local time one hour after the rollover, on the study day with the recorded weekday.
+        let local =
+            (MONDAY_EPOCH_DAY + int(input, "todayWeekday")) * 86_400 + (rollover + 1) * 3_600;
+        let utc = local + i64::from(offset) * 60;
+        let clock = FixedClock::with_offset(TimestampMillis(utc * 1000), offset);
+        let mut col = CollectionBuilder::in_memory()
+            .clock(Arc::new(clock.clone()))
+            .fuzz(FuzzMode::On)
+            .build()
+            .unwrap();
+        col.set_bool(BoolKey::Fsrs, false).unwrap();
+        col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+        col.set_config(ConfigKey::Rollover, &rollover).unwrap();
+        if let Some(easy) = input["easyDays"].as_array() {
+            let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+            config.inner.easy_days_percentages =
+                easy.iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            col.update_deck_config(config).unwrap();
+        }
+        let nt = basic_notetype(&mut col);
+        let card_id = int(input, "cardId");
+        let id = add_new_card(&mut col, &nt, card_id / 100, 1);
+        craft(&mut col, id, &input["card"]);
+        let today = i64::from(col.timing_today().unwrap().days_elapsed);
+        let review_due = |col: &mut Collection, id: CardId, days: i64| {
+            let mut card = col.get_card(id).unwrap().unwrap();
+            card.ctype = CardType::Review;
+            card.queue = CardQueue::Review;
+            card.interval = 10;
+            card.ease_factor = 2500;
+            card.due = i32::try_from(today + days).unwrap();
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        };
+        for (i, day) in input["loadDaysFromToday"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let load = add_new_card(&mut col, &nt, 1002 + i as i64, 2 + i as i32);
+            review_due(&mut col, load, day.as_i64().unwrap());
+        }
+        if let Some(day) = input["siblingDueDaysFromToday"].as_i64() {
+            let target = col.get_card(id).unwrap().unwrap();
+            let mut sibling = Card {
+                id: CardId(card_id + 1),
+                note_id: target.note_id,
+                deck_id: DeckId(1),
+                template_idx: 1,
+                ..Card::default()
+            };
+            col.transact(Op::SkipUndo, |col| col.add_card(&mut sibling))
+                .unwrap();
+            review_due(&mut col, sibling.id, day);
+        }
+        if input["filteredResched"].as_bool().unwrap() {
+            let mut deck = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+            deck.config.reschedule = true;
+            deck.config.search_terms = vec![FilteredSearchTerm {
+                search: format!("cid:{card_id}"),
+                limit: 100,
+                order: FilteredSearchOrder::Due,
+            }];
+            col.add_or_update_filtered_deck(deck).unwrap();
+        }
+        // The reviewer builds the session queues before asking for next states.
+        col.get_queued_cards(1, false).unwrap();
+
+        let states = col.get_scheduling_states(id).unwrap();
+        let ours = json!({
+            "current": proto(&states.current),
+            "again": proto(&states.again),
+            "hard": proto(&states.hard),
+            "good": proto(&states.good),
+            "easy": proto(&states.easy),
+        });
+        let out = &scenario["output"];
+        let mut diffs: Vec<String> = diff(&ours, &out["states"], 1e-4)
+            .into_iter()
+            .map(|d| format!("states {d}"))
+            .collect();
+        answer(&mut col, id, Rating::Good);
+        let after = project(&card_state(&col, id), &out["afterGood"]);
+        diffs.extend(
+            diff(&after, &out["afterGood"], 1e-3)
+                .into_iter()
+                .map(|d| format!("afterGood {d}")),
+        );
+        let due = i64::from(col.get_card(id).unwrap().unwrap().due) - today;
+        diffs.extend(
+            diff(&json!(due), &out["chosenDueDaysFromToday"], 0.0)
+                .into_iter()
+                .map(|d| format!("chosenDue {d}")),
+        );
+        report.scenario(scenario["name"].as_str().unwrap(), diffs);
+    }
+    report.finish("load_balancer");
 }
 
 /// `get_scheduling_states` for 9 crafted card states x 5 presets (3 SM-2, 2 FSRS).

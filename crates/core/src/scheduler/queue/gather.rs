@@ -11,16 +11,17 @@ use std::collections::HashMap;
 use rusqlite::types::Value;
 
 use super::limits::{LimitKind, LimitTreeMap};
+use crate::cards::FsrsMemoryState;
 use crate::cards::{CardData, CardQueue};
 use crate::collection::Collection;
 use crate::deckconfig::{DeckConfig, DeckConfigInner, NewCardGatherPriority, ReviewCardOrder};
 use crate::decks::{Deck, DeckKind};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId};
+use crate::scheduler::fsrs::retrievability::{
+    LEGACY_DECAY, data_retrievability, retrievability_at,
+};
 use crate::scheduler::timing::SchedTimingToday;
-
-/// FSRS-5 default decay, used when a card has no stored decay.
-const DEFAULT_DECAY: f32 = 0.5;
 
 /// The columns a queue needs, without loading the full card.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +51,8 @@ pub(crate) struct GatheredCards {
     pub day_learning: Vec<GatheredCard>,
     pub review: Vec<GatheredCard>,
     pub new: Vec<GatheredCard>,
+    /// What is left of the limits after gathering (tests; deck counts use their own pass).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub limits: LimitTreeMap,
 }
 
@@ -127,13 +130,6 @@ fn review_order_sql(order: ReviewCardOrder, deck_rank: &str) -> String {
     terms.join(", ")
 }
 
-/// FSRS forgetting curve: `R = (1 + factor·t/S)^-decay`, `factor = 0.9^(-1/decay) − 1`.
-fn forgetting_curve(elapsed_days: f32, stability: f32, decay: f32) -> f32 {
-    let decay = decay.max(0.01);
-    let factor = 0.9f32.powf(-1.0 / decay) - 1.0;
-    (1.0 + factor * elapsed_days.max(0.0) / stability.max(0.01)).powf(-decay)
-}
-
 impl GatheredCard {
     /// Retrievability now. With FSRS and a memory state: the FSRS curve on the stored
     /// stability. Otherwise the same curve with the interval as stability (SM-2: a card
@@ -144,18 +140,23 @@ impl GatheredCard {
         } else {
             self.due
         };
-        let elapsed_days = match self.data.last_review_time {
-            Some(lrt) if fsrs => (timing.now.0 - lrt.0) as f32 / 86_400.0,
-            _ => {
-                let last_review_day = i64::from(home_due) - i64::from(self.interval);
-                (i64::from(timing.days_elapsed) - last_review_day) as f32
-            }
+        let (due, ivl) = (i64::from(home_due), i64::from(self.interval));
+        let days = i64::from(timing.days_elapsed);
+        if fsrs
+            && let Some(r) =
+                data_retrievability(&self.data, due, ivl, days, timing.next_day_at, timing.now)
+        {
+            return r;
+        }
+        // SM-2 (or no memory state): the same curve with the interval as stability and the
+        // legacy decay, from the day of the last review.
+        let memory = FsrsMemoryState {
+            stability: self.interval.max(1) as f32,
+            difficulty: 5.0,
         };
-        let (stability, decay) = match (fsrs, self.data.fsrs_stability) {
-            (true, Some(s)) => (s, self.data.fsrs_decay.unwrap_or(DEFAULT_DECAY)),
-            _ => (self.interval.max(1) as f32, DEFAULT_DECAY),
-        };
-        forgetting_curve(elapsed_days, stability, decay)
+        let elapsed_secs =
+            u32::try_from((days - (due - ivl)).max(0).saturating_mul(86_400)).unwrap_or(u32::MAX);
+        retrievability_at(memory, elapsed_secs, LEGACY_DECAY)
     }
 }
 

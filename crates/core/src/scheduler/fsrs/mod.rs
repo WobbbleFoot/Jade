@@ -2,6 +2,8 @@
 //!
 //! Owner: scheduler (P04.01–P04.05). Contract: master.
 
+#[cfg(test)]
+mod history_parity_tests;
 pub(crate) mod memory_state;
 pub(crate) mod model;
 pub(crate) mod params;
@@ -17,7 +19,7 @@ use std::collections::hash_map::Entry;
 
 use model::Fsrs;
 
-use crate::cards::{Card, FsrsMemoryState};
+use crate::cards::{Card, CardType, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
@@ -95,7 +97,13 @@ impl Collection {
                         e.insert((config, fsrs))
                     }
                 };
-                let state = self.compute_memory_state(&card, &config.inner, fsrs)?;
+                // Anki's update path leaves new cards stateless, even with revlog history
+                // (e.g. a forgotten card; parity-checked against 26.09.4).
+                let state = if card.ctype == CardType::New {
+                    None
+                } else {
+                    self.compute_memory_state(&card, &config.inner, fsrs)?
+                };
                 card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
                 card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
                 card.data.fsrs_decay = state.map(|_| fsrs.decay());
@@ -208,7 +216,7 @@ impl Collection {
         }
         let config = self.home_config(card)?;
         let fsrs = Fsrs::new(Fsrs::preset_params(&config.inner))?;
-        self.compute_memory_state(card, &config.inner, &fsrs)
+        self.memory_state_with_sm2_fallback(card, &config.inner, &fsrs)
     }
 
     /// Probability of recall now (FSRS cards only).
@@ -244,7 +252,19 @@ impl Collection {
         params: Vec<f32>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, job)
+        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
+    }
+
+    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
+    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
+    pub fn evaluate_fsrs_params_with_cutoff(
+        &mut self,
+        scope: FsrsScope,
+        params: Vec<f32>,
+        ignore_before: Option<String>,
+        job: &JobContext,
+    ) -> Result<FsrsEvaluation> {
+        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).
