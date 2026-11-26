@@ -16,5 +16,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Quick gates take more than 2 minutes, so run them in the background.
 
 ## Ideas for later steps
-- P05.01: `scheduler/queue/limits.rs` — `LimitTreeMap` (pub(crate)), `LimitKind::{New,Review}`, `Collection::limit_tree(deck)`. Remove the `allow(dead_code)` on `mod limits` in queue/mod.rs once P05.02 consumes it.
+- P05.01: `scheduler/queue/limits.rs` — `LimitTreeMap` (pub(crate)), `LimitKind::{New,Review}`, `Collection::limit_tree(deck)`.
 - Disk on /home was full during P05.01 (G1 couldn't build workspace); `cargo nextest run -p athena-core` worked.
+- P05.02: `queue/gather.rs` — `Collection::gather_cards(deck) -> GatheredCards{intraday_learning, day_learning, review, new, limits}` of `GatheredCard` (lightweight rows). `mod gather` has a dead_code allow until P05.03/04 consume it; remove then. Retrievability orders sorted in Rust (swap to P04.04 fn later). `fnvhash` SQL fn in sqlfuncs. Parity proto enums: gather priority 1=LowestPosition, 2=HighestPosition, 5=DeckThenRandomNotes.
+- P06.04 (on its own branch): bulk ops in `browser/bulk.rs`; nested `update_note()` inside transact adds no undo entry.
+- P05.05: `queue/counts.rs` — grouped raw counts + tree walk capping (Anki sum_counts_and_apply_limits_v3); limits via one LimitTreeMap per top-level deck. Perf check is ignored test `deck_tree_budget` (release). Criterion bench pending master adding criterion dev-dep + [[bench]] (benches/ is auto-discovered, so do not add the file before).
+- P06.05: `stats/graphs.rs` (SQL aggregates; day = floor via positive shift), `stats/card.rs`. New collections default to FSRS on: set Fsrs false in SM-2 tests. Local forgetting curve duplicated in stats + gather until P04.04.
+- Gates: `--paths` takes a space-separated list (comma-separated silently skips G0/G1). G4 runs at merge level: `--level merge --only G4`.
+- P06.03: `browser/table.rs` (columns, rows), sort fixes in sqlwriter (sfld NOCASE like Anki; deck/notetype via inlined CASE rank). Rust collation callbacks are very slow for 200k-row sorts. Budget tests assert time only in release; the machine is often at load 30+, so ask master to measure idle.

@@ -2,7 +2,7 @@
 
 > How the project is built by a team of agents in Claude Code. The **master** runs in the main session (`claude --agent master`). The **10 sub-agents** are defined in `.claude/agents/`, run **concurrently in the background**, each in its **own git worktree** (`isolation: worktree`), and report back to the master. The master logs every event, runs the safety gates, reviews like a senior engineer, merges, and keeps the whole project healthy.
 >
-> Companion files: `SUBAGENT_PROTOCOL.md` (rules every sub-agent follows), `ASSIGNMENTS.md` (who owns which step and what each step needs), `BOARD.md`, `LOG.md`, `RISKS.md`, `reports/`, `checkpoints/`, `notes/`.
+> Companion files: `SUBAGENT_PROTOCOL.md` (rules every sub-agent follows), `ASSIGNMENTS.md` (who owns which step and what each step needs), `BOARD.md`, `LOG.md`, `RISKS.md`, `reports/`, `checkpoints/`, `notes/`, `handoffs/`.
 
 ---
 
@@ -62,6 +62,7 @@ PLAN FILE: prompts/phase-03-scheduler-sm2.md
 BASE: main @ <sha> (contains: P03.02, P03.04)
 BRANCH TO CREATE: agent/scheduler/P03.05
 OWNED PATHS: (from ORCHESTRATION §1) + any extra paths allowed for this step: <none>
+OWNER ANSWERS: <A-ids from docs/ANSWERS_FOR_OPEN_QUESTIONS.md for this step, or "none"> (agent must still read the file)
 CONTEXT FROM MASTER: <decisions, review feedback from earlier steps, gotchas, contract notes>
 PARALLEL WORK RIGHT NOW: <other agents' active steps that touch neighbouring areas>
 DELIVER: commits on the branch, docs/orchestration/reports/P03.05.md, final message in the report format.
@@ -90,11 +91,13 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 | `docs/orchestration/BOARD.md` | master | Kanban: one row per agent (current step, state, since) + columns Ready / In progress / In review / Blocked / Merged today. |
 | `docs/orchestration/reports/<step>.md` | sub-agent (in its branch) | The step report (format in `SUBAGENT_PROTOCOL.md`). |
 | `docs/orchestration/notes/<agent>.md` | sub-agent (in its branch) | Hand-off notes for that agent's future runs: conventions, gotchas, unfinished ideas. Read at the start of every dispatch. |
+| `docs/orchestration/handoffs/<step>.md` | sub-agent (in its branch) | Mid-step checkpoint (SUBAGENT_PROTOCOL §2a): done / in progress / NEXT / verified state. Rewritten at every handoff, deleted in the step's final commit. On a RETRY or a fresh re-dispatch the master points the agent at it; on master resume, read it from each active branch (`git show agent/<a>/<s>:docs/orchestration/handoffs/<s>.md`). |
 | `docs/orchestration/checkpoints/CP-NN.md` | master | Health checkpoint reports (§9). |
 | `docs/orchestration/RISKS.md` | master | Risk register: id, risk, likelihood, impact, owner, mitigation, status. |
 | `docs/orchestration/metrics.json` | master | Baselines: tests per crate/package, benchmarks, bundle size, stub count, gate pass rate. |
 | `docs/PROGRESS.md` | master | Step checklist with owner and merge commit. |
 | `docs/OPEN_QUESTIONS.md` | master (from agent reports) | Decisions for the human to review. |
+| `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` | owner (master only transcribes owner answers, logged as `DECISION`) | The owner's answers. Mandatory reading for every agent and every step; overrides plan text. |
 
 ---
 
@@ -120,7 +123,8 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 ## 7. Senior review checklist (every merge)
 
 1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
-2. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
+2. **Owner answers:** the report has `Owner answers applied: A-…` (or `none`), and every action in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` indexed for the step (and "all") is done. Answers outrank plan text. An unapplied answer is `CHANGES_REQUESTED`.
+2b. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
 3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
 4. **Architecture:** logic in the core; ops through `transact`; time via `Clock`; no UI business logic; card HTML only in the iframe; tokens only in the UI.
 5. **Contracts:** no unapproved public API change; IPC types match `docs/contracts/ipc.md`.
@@ -129,6 +133,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 8. **Performance:** no N+1 queries; indices used; UI virtualised where lists can be large.
 9. **UX (UI steps):** the DESIGN_SYSTEM §9 checklist, with screenshots attached in the report.
 10. **Docs:** ANALYSIS updated if behaviour was clarified; notes file updated; open questions logged.
+11. **Owner answers:** every `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` entry indexed for this step is applied, and the report's "Owner answers applied" line is present and true. A missing or false line means `CHANGES_REQUESTED`.
 
 **Verdicts:** `APPROVE` → merge. `CHANGES_REQUESTED` → resume the same agent with numbered findings (max 2 rounds). `REJECT` → the approach is wrong: re-plan the step (possibly split it) and dispatch again with new guidance. After 2 failed rounds, escalate (§10).
 
@@ -207,5 +212,9 @@ Escalations use a short brief: situation, options (with a recommendation), impac
 ## 12. Cost and pacing
 
 Ten concurrent agents use many times the tokens of one. The master never invents work to keep agents busy: an idle agent costs nothing. Early on, often only 4–7 agents have ready work, and that's expected. The human can cap concurrency ("max 4 agents") at any time, and the master obeys it.
+
+**Model policy (human, 2026-11-27):** sub-agents run on **Sonnet 5.5, effort low** (`.claude/agents/*.md` frontmatter), because Opus 5.5 costs 2× Sonnet 5.5 per token. Tasks already running finish on their current model. Every **new** task is dispatched as a fresh agent (Agent tool, not a SendMessage resume), so it picks up the new model; fix rounds on an in-flight step may still resume the same agent. The master stays on its own model.
+
+**Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above 85 % (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
 
 **Standing policy (human, 2026-11-25):** run all 10 sub-agents concurrently. The master dispatches every idle agent that has ready work, does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. All agents report back to the master as usual.

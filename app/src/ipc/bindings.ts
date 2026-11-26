@@ -840,8 +840,12 @@ export type DeckTreeNodeWithCounts = {
 	newCount: number,
 	learnCount: number,
 	reviewCount: number,
-	/**  Estimated minutes to finish today's cards (recent average answer times). */
-	estimatedMinutes: number,
+	/**
+	 *  Estimated seconds to finish today's cards, from the average answer times of the last
+	 *  30 days. `None` when there is no answer history or nothing is due (the UI shows
+	 *  nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+	 */
+	estimatedSecs: number | null,
 	children: DeckTreeNodeWithCounts[],
 };
 

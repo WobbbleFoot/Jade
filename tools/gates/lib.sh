@@ -17,7 +17,8 @@ step_merged() { grep -qE "^\| \[x\] \| $1 \|" "$PROGRESS"; }
 paths_match() {
   [ -z "$PATHS" ] && return 0
   local p re
-  for p in $PATHS; do for re in "$@"; do [[ "$p" =~ $re ]] && return 0; done; done
+  # Normalise: a bare directory (crates/core) must match patterns written as crates/core/.
+  for p in $PATHS; do p="${p%/}/"; [ -f "${p%/}" ] && p="${p%/}"; for re in "$@"; do [[ "$p" =~ $re ]] && return 0; done; done
   return 1
 }
 
@@ -47,3 +48,10 @@ print(d if isinstance(d,(int,float)) else "")' "$METRICS" "$1"
 pass() { echo "$GATE_ID PASS${1:+ — $1}"; exit 0; }
 skip() { echo "$GATE_ID SKIP (${1:-not yet available})"; exit 0; }
 fail() { echo "$GATE_ID FAIL — $1"; exit 1; }
+
+# Playwright worker count: 1 when the machine is loaded (many agents building), else default.
+# LOG 2026-11-26: page.goto timeouts under load avg > 16 were the main source of flaky G1/G6 failures.
+pw_workers() {
+  local load; load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
+  python3 -I -c 'import sys; print("--workers=1" if float(sys.argv[1]) > 16 else "")' "$load"
+}

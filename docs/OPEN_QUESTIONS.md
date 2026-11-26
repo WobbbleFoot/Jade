@@ -2,36 +2,74 @@
 
 Decisions taken during the build that the owner should review. Agents propose entries in their reports; the master copies them here.
 
+**Owner answers live in [`ANSWERS_FOR_OPEN_QUESTIONS.md`](ANSWERS_FOR_OPEN_QUESTIONS.md), which is mandatory reading and takes precedence over the "Decision taken" column below.** Every entry here up to and including P06.03 has an answer (`A-<id>`). A new entry with no `A-` answer is still open.
+
 | ID | Question | Decision taken | Step | Status |
 |---|---|---|---|---|
-| Q1 | CI on GitHub. | Owner approved pushing main to the private origin (2026-11-19). | P00.03 | resolved |
-| Q2 | TypeScript 7 (native port) is `latest` on npm. | Stay on TS 6.0.x: typescript-eslint 8.73 supports `<6.1`. Revisit when it supports 7. | P00.02 | decided |
-| Q3 | `eslint-plugin-jsx-a11y` 6.10.2 declares peer ESLint ≤ 9; ESLint 9 is end-of-life. | Use ESLint 10 with a pnpm `peerDependencyRules` override; verified the a11y rules fire. | P00.02 | decided |
-| Q4 | App icons are Tauri's default placeholders. | Kept until P16.01 creates the original icon. | P00.01 | open |
-| Q5 | Bundle identifier. | `io.github.wobbblefoot.athena` (owner-controlled namespace, no domain purchase, no collision). | P00.01 | decided (owner delegated) |
-| Q6 | i64 values (ids, mtime, usn) in IPC. | Exported as TS `number` via `dangerously_cast_bigints_to_number`: Anki ids are ms timestamps (~1.7e12) ≪ 2^53. Revisit if any field can exceed 2^53. | P00.05 | decided |
-| Q7 | Command error shape in TS. | tauri-specta `ErrorHandlingMode::Result`: `{status:"ok",data}` / `{status:"error",error:AppError}`. | P00.05 | decided |
-| Q8 | The P00.05 AppInfo page has hard-coded English strings ("Loading…", "Version"). | Temporary dev page; replaced by the app frame (P10.08) before i18n (P15.05). | P00.05 | decided |
-| Q9 | `crt` at creation. | Anki's 04:00 rule (`v1_creation_date`), not raw now — keeps day numbers identical to Anki collections. | P01.02 | decided |
-| Q10 | New collections: FSRS on by default. | `fsrs: true` in initial config (kit decision); imported presets keep their own settings. | P01.02 | decided |
-| Q11 | Two HTML strippers. | Public `strip_html` inserts spaces for `<br>`/blocks (spec); Anki-exact `strip_html_exact` (pub(crate)) is used for `sfld`/`csum`/empty checks — required for parity. | P02.01 | decided |
-| Q12 | CSS `url()` in field HTML counts as a media reference (Anki ignores it). | Kept: Check Media is more conservative (never reports a file used by inline style as unused). | P02.01 | review |
-| Q13 | `--label-2/3` alphas and accent fill darkened vs DESIGN_SYSTEM §2.1 to meet WCAG AA. | Accepted; DESIGN_SYSTEM §2.1 updated to match. | P10.01 | decided |
-| Q14 | `loadBalancerEnabled` default (Anki ≥ 24.11 may default it on). | Off, per P04.05 "default off for parity"; verify against Anki 26.09.4 source in P04.05. | P01.03 | review |
-| Q15 | Missing `nextPos`. | Anki reads missing as 0 but seeds new collections with 1; Athena default 1 matches new collections (P02.05, from memory; parity fixtures confirm). | P02.05 | resolved |
-| Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | decided |
-| Q17 | macOS private API for sidebar vibrancy. | Not used. Owner principle: smooth, fast, friendly UX with all of Anki's core functions; no strict Apple emulation. | P09.05 | decided (owner) |
-| Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | decided |
-| Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | decided |
-| Q20 | Deck-name/tree departures from Anki: empty `::` parts dropped (Anki: "blank"); unknown reparent target → NotFound (Anki: top level); A→AB drop allowed (Anki prefix bug); curDeck reset to 1 on removal. | Accepted (contract + safer behaviour). Import (P08.03) must normalise Anki names the same way. | P01.04 | review |
-| Q21 | `{{#cN}}` with no cN field. | Resolved from Anki notetype/render.rs: a pseudo-field `c<ord>`="1" exists for the card's ordinal (real field wins) → `{{#c1}}` true on card 1 only. | P02.04 | resolved |
-| Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | review |
-| Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | review |
-| Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | review |
-| Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | review |
+| Q1 | CI on GitHub. | Owner approved pushing main to the private origin (2026-11-19). | P00.03 | answered → A-Q1 |
+| Q2 | TypeScript 7 (native port) is `latest` on npm. | Stay on TS 6.0.x: typescript-eslint 8.73 supports `<6.1`. Revisit when it supports 7. | P00.02 | answered → A-Q2 |
+| Q3 | `eslint-plugin-jsx-a11y` 6.10.2 declares peer ESLint ≤ 9; ESLint 9 is end-of-life. | Use ESLint 10 with a pnpm `peerDependencyRules` override; verified the a11y rules fire. | P00.02 | answered → A-Q3 |
+| Q4 | App icons are Tauri's default placeholders. | Kept until P16.01 creates the original icon. | P00.01 | answered → A-Q4 |
+| Q5 | Bundle identifier. | `io.github.wobbblefoot.athena` (owner-controlled namespace, no domain purchase, no collision). | P00.01 | answered → A-Q5 |
+| Q6 | i64 values (ids, mtime, usn) in IPC. | Exported as TS `number` via `dangerously_cast_bigints_to_number`: Anki ids are ms timestamps (~1.7e12) ≪ 2^53. Revisit if any field can exceed 2^53. | P00.05 | answered → A-Q6 |
+| Q7 | Command error shape in TS. | tauri-specta `ErrorHandlingMode::Result`: `{status:"ok",data}` / `{status:"error",error:AppError}`. | P00.05 | answered → A-Q7 |
+| Q8 | The P00.05 AppInfo page has hard-coded English strings ("Loading…", "Version"). | Temporary dev page; replaced by the app frame (P10.08) before i18n (P15.05). | P00.05 | answered → A-Q8 |
+| Q9 | `crt` at creation. | Anki's 04:00 rule (`v1_creation_date`), not raw now — keeps day numbers identical to Anki collections. | P01.02 | answered → A-Q9 |
+| Q10 | New collections: FSRS on by default. | `fsrs: true` in initial config (kit decision); imported presets keep their own settings. | P01.02 | answered → A-Q10 |
+| Q11 | Two HTML strippers. | Public `strip_html` inserts spaces for `<br>`/blocks (spec); Anki-exact `strip_html_exact` (pub(crate)) is used for `sfld`/`csum`/empty checks — required for parity. | P02.01 | answered → A-Q11 |
+| Q12 | CSS `url()` in field HTML counts as a media reference (Anki ignores it). | Kept: Check Media is more conservative (never reports a file used by inline style as unused). | P02.01 | answered → A-Q12 |
+| Q13 | `--label-2/3` alphas and accent fill darkened vs DESIGN_SYSTEM §2.1 to meet WCAG AA. | Accepted; DESIGN_SYSTEM §2.1 updated to match. | P10.01 | answered → A-Q13 |
+| Q14 | `loadBalancerEnabled` default (Anki ≥ 24.11 may default it on). | Off, per P04.05 "default off for parity"; verify against Anki 26.09.4 source in P04.05. | P01.03 | answered → A-Q14 |
+| Q15 | Missing `nextPos`. | Anki reads missing as 0 but seeds new collections with 1; Athena default 1 matches new collections (P02.05, from memory; parity fixtures confirm). | P02.05 | answered → A-Q15 |
+| Q16 | ANALYSIS §3.5 lists Anki's `fsrs` default false; Athena seeds true (Q10). | ANALYSIS describes Anki; Athena's own default is recorded in Q10. No change. | P01.03 | answered → A-Q16 |
+| Q17 | macOS private API for sidebar vibrancy. | Not used. Owner principle: smooth, fast, friendly UX with all of Anki's core functions; no strict Apple emulation. | P09.05 | answered → A-Q17 |
+| Q18 | Menu shortcut clashes: Study Now = S, Decks = ⌘⌥D, Main window = ⌘⌥0 (⌘↩ / ⌘⇧D / ⌘0 are taken). | Accepted; feature agents must not reuse menu accelerators for window-local shortcuts. | P09.05 | answered → A-Q18 |
+| Q19 | Colour-coded counts on tinted backgrounds fail AA. | CountPill = plain coloured numbers; warning/success Badges outlined (P10.02). | P10.02 | answered → A-Q19 |
+| Q20 | Deck-name/tree departures from Anki: empty `::` parts dropped (Anki: "blank"); unknown reparent target → NotFound (Anki: top level); A→AB drop allowed (Anki prefix bug); curDeck reset to 1 on removal. | Accepted (contract + safer behaviour). Import (P08.03) must normalise Anki names the same way. | P01.04 | answered → A-Q20 |
+| Q21 | `{{#cN}}` with no cN field. | Resolved from Anki notetype/render.rs: a pseudo-field `c<ord>`="1" exists for the card's ordinal (real field wins) → `{{#c1}}` true on card 1 only. | P02.04 | answered → A-Q21 |
+| Q22 | Negative elapsed (clock skew / corrupt due) clamps to 0; Anki's `as u32` wraps. | Clamp; parity fixtures (P05.06) decide. | P03.02 | answered → A-Q22 |
+| Q23 | Tag departures from Anki: rename/reparent of unused tag updates the registry (Anki no-op); reparent self-check per component (Anki byte prefix). | Accepted (not RULE; safer). | P01.08 | answered → A-Q23 |
+| Q24 | Browse/Stats: in-frame screens (sidebar) vs separate windows (Window menu). | Both exist; ui-authoring/ui-study decide per screen in P11.09/P11.14. | P10.08 | answered → A-Q24 |
+| Q25 | Sticky field values persist across restarts (taken from the newest note of the type); Anki keeps them per editor session. | Accepted UX improvement (not RULE). | P02.07 | answered → A-Q25 |
 
 - **P08.01 (master, 2026-11-25):** Package protobufs are hand-written `prost::Message` derives; `crates/core/proto/anki_interop.proto` is documentation only (no prost-build/protoc). Schema-18 settings messages deferred to P08.02; test package writer lives in core until P08.04; media filename normalisation on import is P08.03's job.
 
+  - **Answered → A-P08.01** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
 - **P12.01 (master, 2026-11-25):** Filtered/custom-study behaviours ported from memory, pending parity fixtures (P15.07): only positive dues replaced; empty build on save = error, plain rebuild returns 0; new filtered deck defaults; custom-study limit bumps reach ancestors+descendants (Python extendLimits); per-option search/order/resched; "Custom Study Session" untranslated core constant; defaults 10/50, available_* are raw totals.
 
+  - **Answered → A-P12.01** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
 - **P13.02 (master, 2026-11-25) — owner please review:** Sync server account DB uses rusqlite, not sqlx as SYNC_PROTOCOL §1 said: sqlx-sqlite and rusqlite link incompatible libsqlite3-sys versions and Cargo forbids both. Postgres support moves to new step P13.02b (store trait; sqlx with postgres feature only, or tokio-postgres). Also: per-IP limits need TRUST_PROXY/X-Forwarded-For handling (P13.08) before any public deploy.
+
+  - **Answered → A-P13.02** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P16.01 (master, 2026-11-25) — owner decisions needed before any release:** (1) "Athena" has had no trademark/domain/app-store check and clashes are likely; (2) AGPL source-offer URL is `https://github.com/WobbbleFoot/project-hercules`, which is private, so shipped builds need a reachable public URL (set in `legal::SOURCE_URL`); (3) copyright holder/publisher is "The Athena contributors" until confirmed; (4) the JS dependency licensed BlueOak-1.0.0 (permissive, AGPL-compatible) should be added to the JS licence allowlist.
+
+  - **Answered → A-P16.01** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P11.01 (master, 2026-11-25) — owner:** "Study All" on Today: study the whole collection (Anki has no such mode) or the current deck? Interim: dispatches studyNow on current deck.
+
+  - **Answered → A-P11.01** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P11.04 (master, 2026-11-25):** Card JavaScript can send schema-checked `key` messages, so a card's script could answer it. That's the same trust level as Anki's pycmd bridge, and it gives no IPC or DOM access. Accepted under ADR-0006; reconsider if shared decks become a threat model.
+
+  - **Answered → A-P11.04** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P05.05 (master, 2026-11-25) — owner:** The deck list's "about N min" estimate uses our own formula (Anki has none): the per-kind average answer time over the last 30 days × due counts, rounded up.
+
+  - **Answered → A-P05.05** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P08.02 (master, 2026-11-26):** Import reader normalisations: negative counters are clamped to 0, an Easy Days list that isn't 7 long becomes [1.0;7], and schema-11 templates get mtime/usn 0. Not kept: protobuf `other` bytes, field/template ids and notetype `reqs`; P08.04 export decides on round-tripping `other`.
+
+  - **Answered → A-P08.02** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P08.04 (master, 2026-11-26) — owner:** Exports don't carry unknown legacy keys (protobuf `other`), so data that add-ons stored in note types, decks or presets is lost on export. Keeping it would need a contract change.
+
+  - **Answered → A-P08.04** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P06.03 (master, 2026-11-26) — owner:** Browser cell markers ((new), (learning), (filtered), New #n, and the d/mo/y units) are produced in core as untranslated text. Translating them needs a CCR to give each table cell a kind and a value. Decide whether that's needed before i18n (P15.05).
+
+  - **Answered → A-P06.03** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P13.06 (master, 2026-11-27) — exception to a hard rule, owner please review:** after each sync the client copies the server's `col.mod` with one direct `UPDATE col` instead of going through `transact`, because every transaction resets `col.mod = now` and would undo the copy. The write is sync bookkeeping only (no user data, nothing to undo), as in Anki's client. It's confined to one storage function with a comment pointing to this entry.

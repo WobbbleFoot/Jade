@@ -388,7 +388,7 @@ if lower == upper && 2 < upper < max: upper = lower + 1
 result = floor(lower + fuzz_factor × (1 + upper − lower))
 ```
 
-`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (optional, Anki ≥ 24.11) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
+`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (Anki ≥ 24.11; `loadBalancerEnabled`, missing key reads as **true**: verified on 26.09.4) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
 
 Worked check values from Anki's tests: ivl 2.5 → range 2–4; ivl 7 → 5–9; ivl 17 → 14–20.
 
@@ -423,7 +423,7 @@ Recall (G≥2)       S' = S·(e^w8 · (11−D) · S^(−w9) · (e^(w10·(1−R))
 Forget (G=1)       S'f = w11 · D^(−w12) · ((S+1)^w13 − 1) · e^(w14·(1−R))
                    S' = min(S'f, S / e^(w17·w18))
 Same-day review    S' = S · e^(w17·(G−3+w18)) · S^(−w19)   (never < S when G≥2)
-Clamps             S ∈ [0.0001, 36500], D ∈ [1, 10]; t rounded to whole days
+Clamps             S ∈ [0.001, 36500] (fsrs 6.6.2 S_MIN = 0.001), D ∈ [1, 10]; t rounded to whole days. The model does not clamp the interval; the scheduler caps it at maximum interval.
 ```
 
 FSRS-6 default parameters:

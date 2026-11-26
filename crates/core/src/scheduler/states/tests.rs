@@ -155,7 +155,15 @@ fn full_walk_new_learning_review_relearning_review() {
         outcomes(&s),
         [
             relearn(1, 600, review(1, 0, 2.3, 1)),
-            relearn(1, 900, review(1, 0, 2.3, 1)),
+            // Hard keeps the current step's elapsed 600 s, as Anki 26.09.4 does (P05.06a
+            // next_states fixture `sm2_default/relearning`).
+            {
+                let mut hard = relearn(1, 900, review(1, 0, 2.3, 1));
+                if let CardState::Normal(NormalState::Relearning(r)) = &mut hard {
+                    r.learning.elapsed_secs = 600;
+                }
+                hard
+            },
             review_card_state(review(1, 0, 2.3, 1)),
             review_card_state(review(2, 0, 2.3, 1)),
         ]
@@ -450,6 +458,8 @@ fn stored_card(col: &mut Collection, ctype: CardType, queue: CardQueue, due: i32
 #[test]
 fn get_scheduling_states_for_stored_cards() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
     let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
 
     let new = stored_card(&mut col, CardType::New, CardQueue::New, 5);
@@ -484,6 +494,8 @@ fn get_scheduling_states_for_stored_cards() {
 #[test]
 fn answer_button_intervals_follow_study_day_rules() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
     let until_rollover = col.timing_today().unwrap().secs_until_rollover();
     assert!(
         until_rollover > 600,

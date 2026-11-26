@@ -1,0 +1,276 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "renders",
+ "scenarios": [
+  {
+   "input": {
+    "afmt": "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}",
+    "deck": "Default",
+    "fields": {
+     "Back": "back &amp; more",
+     "Front": "front <b>bold</b>"
+    },
+    "notetype": "Basic",
+    "ord": 0,
+    "qfmt": "{{Front}}",
+    "tags": []
+   },
+   "name": "Basic/1/ord0",
+   "output": {
+    "answer": "front <b>bold</b>\n\n<hr id=answer>\n\nback &amp; more",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "front <b>bold</b>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}",
+    "deck": "Default",
+    "fields": {
+     "Back": "cat",
+     "Front": "猫"
+    },
+    "notetype": "Basic (and reversed card)",
+    "ord": 0,
+    "qfmt": "{{Front}}",
+    "tags": []
+   },
+   "name": "Basic (and reversed card)/2/ord0",
+   "output": {
+    "answer": "猫\n\n<hr id=answer>\n\ncat",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "猫"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{FrontSide}}\n\n<hr id=answer>\n\n{{Front}}",
+    "deck": "Default",
+    "fields": {
+     "Back": "cat",
+     "Front": "猫"
+    },
+    "notetype": "Basic (and reversed card)",
+    "ord": 1,
+    "qfmt": "{{Back}}",
+    "tags": []
+   },
+   "name": "Basic (and reversed card)/2/ord1",
+   "output": {
+    "answer": "cat\n\n<hr id=answer>\n\n猫",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "cat"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "extra",
+     "Text": "{{c1::Paris}} is the capital of {{c2::France::country}}"
+    },
+    "notetype": "Cloze",
+    "ord": 0,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/3/ord0",
+   "output": {
+    "answer": "<span class=\"cloze\" data-ordinal=\"1\">Paris</span> is the capital of <span class=\"cloze-inactive\" data-ordinal=\"2\">France</span><br>\nextra",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "<span class=\"cloze\" data-cloze=\"Paris\" data-ordinal=\"1\">[...]</span> is the capital of <span class=\"cloze-inactive\" data-ordinal=\"2\">France</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "extra",
+     "Text": "{{c1::Paris}} is the capital of {{c2::France::country}}"
+    },
+    "notetype": "Cloze",
+    "ord": 1,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/3/ord1",
+   "output": {
+    "answer": "<span class=\"cloze-inactive\" data-ordinal=\"1\">Paris</span> is the capital of <span class=\"cloze\" data-ordinal=\"2\">France</span><br>\nextra",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "<span class=\"cloze-inactive\" data-ordinal=\"1\">Paris</span> is the capital of <span class=\"cloze\" data-cloze=\"France\" data-ordinal=\"2\">[country]</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "",
+     "Text": "{{c1::a}} {{c1::b}} {{c2::c}} {{c3::d::hint}}"
+    },
+    "notetype": "Cloze",
+    "ord": 0,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/4/ord0",
+   "output": {
+    "answer": "<span class=\"cloze\" data-ordinal=\"1\">a</span> <span class=\"cloze\" data-ordinal=\"1\">b</span> <span class=\"cloze-inactive\" data-ordinal=\"2\">c</span> <span class=\"cloze-inactive\" data-ordinal=\"3\">d</span><br>\n",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "<span class=\"cloze\" data-cloze=\"a\" data-ordinal=\"1\">[...]</span> <span class=\"cloze\" data-cloze=\"b\" data-ordinal=\"1\">[...]</span> <span class=\"cloze-inactive\" data-ordinal=\"2\">c</span> <span class=\"cloze-inactive\" data-ordinal=\"3\">d</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "",
+     "Text": "{{c1::a}} {{c1::b}} {{c2::c}} {{c3::d::hint}}"
+    },
+    "notetype": "Cloze",
+    "ord": 1,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/4/ord1",
+   "output": {
+    "answer": "<span class=\"cloze-inactive\" data-ordinal=\"1\">a</span> <span class=\"cloze-inactive\" data-ordinal=\"1\">b</span> <span class=\"cloze\" data-ordinal=\"2\">c</span> <span class=\"cloze-inactive\" data-ordinal=\"3\">d</span><br>\n",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "<span class=\"cloze-inactive\" data-ordinal=\"1\">a</span> <span class=\"cloze-inactive\" data-ordinal=\"1\">b</span> <span class=\"cloze\" data-cloze=\"c\" data-ordinal=\"2\">[...]</span> <span class=\"cloze-inactive\" data-ordinal=\"3\">d</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "",
+     "Text": "{{c1::a}} {{c1::b}} {{c2::c}} {{c3::d::hint}}"
+    },
+    "notetype": "Cloze",
+    "ord": 2,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/4/ord2",
+   "output": {
+    "answer": "<span class=\"cloze-inactive\" data-ordinal=\"1\">a</span> <span class=\"cloze-inactive\" data-ordinal=\"1\">b</span> <span class=\"cloze-inactive\" data-ordinal=\"2\">c</span> <span class=\"cloze\" data-ordinal=\"3\">d</span><br>\n",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "<span class=\"cloze-inactive\" data-ordinal=\"1\">a</span> <span class=\"cloze-inactive\" data-ordinal=\"1\">b</span> <span class=\"cloze-inactive\" data-ordinal=\"2\">c</span> <span class=\"cloze\" data-cloze=\"d\" data-ordinal=\"3\">[hint]</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "",
+     "Text": "nested {{c1::outer {{c2::inner}} text}}"
+    },
+    "notetype": "Cloze",
+    "ord": 0,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/5/ord0",
+   "output": {
+    "answer": "nested <span class=\"cloze\" data-ordinal=\"1\">outer <span class=\"cloze-inactive\" data-ordinal=\"2\">inner</span> text</span><br>\n",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "nested <span class=\"cloze\" data-cloze=\"outer&#x20;&lt;span&#x20;class&#x3D;&quot;cloze&#x2D;inactive&quot;&#x20;data&#x2D;ordinal&#x3D;&quot;2&quot;&gt;inner&lt;&#x2F;span&gt;&#x20;text\" data-ordinal=\"1\">[...]</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{cloze:Text}}<br>\n{{Back Extra}}",
+    "deck": "Default",
+    "fields": {
+     "Back Extra": "",
+     "Text": "nested {{c1::outer {{c2::inner}} text}}"
+    },
+    "notetype": "Cloze",
+    "ord": 1,
+    "qfmt": "{{cloze:Text}}",
+    "tags": []
+   },
+   "name": "Cloze/5/ord1",
+   "output": {
+    "answer": "nested <span class=\"cloze-inactive\" data-ordinal=\"1\">outer <span class=\"cloze\" data-ordinal=\"2\">inner</span> text</span><br>\n",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n.cloze {\n    font-weight: bold;\n    color: blue;\n}\n.nightMode .cloze {\n    color: lightblue;\n}\n",
+    "question": "nested <span class=\"cloze-inactive\" data-ordinal=\"1\">outer <span class=\"cloze\" data-cloze=\"inner\" data-ordinal=\"2\">[...]</span> text</span>"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{FrontSide}}<hr id=answer>{{Back}}<br>{{Tags}}|{{Deck}}|{{Subdeck}}|{{Card}}|{{Type}}",
+    "deck": "Lang::JP",
+    "fields": {
+     "Back": "<b>answer</b>",
+     "Extra": "more",
+     "Front": "q",
+     "Hint": "a hint",
+     "Reading": "日本[にほん]語[ご]"
+    },
+    "notetype": "Filters",
+    "ord": 0,
+    "qfmt": "{{Front}}{{#Extra}}<i>{{Extra}}</i>{{/Extra}}{{^Extra}}no-extra{{/Extra}}<br>{{hint:Hint}}<br>{{furigana:Reading}}|{{kana:Reading}}|{{kanji:Reading}}<br>{{text:Back}}<br>{{type:Back}}",
+    "tags": [
+     "t1",
+     "t2"
+    ]
+   },
+   "name": "Filters/6/ord0",
+   "output": {
+    "answer": "q<i>more</i><br>\n<a class=hint href=\"#\"\nonclick=\"this.style.display='none';\ndocument.getElementById('hintfd33abd2b18b52f5').style.display='block';\nreturn false;\" draggable=false>\nHint</a>\n<div id=\"hintfd33abd2b18b52f5\" class=hint style=\"display: none\">a hint</div>\n<br><ruby><rb>日本</rb><rt>にほん</rt></ruby><ruby><rb>語</rb><rt>ご</rt></ruby>|にほんご|日本語<br>answer<br>[[type:Back]]<hr id=answer><b>answer</b><br>t1 t2|Lang::JP|JP|Card 1|Filters",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "q<i>more</i><br>\n<a class=hint href=\"#\"\nonclick=\"this.style.display='none';\ndocument.getElementById('hintfd33abd2b18b52f5').style.display='block';\nreturn false;\" draggable=false>\nHint</a>\n<div id=\"hintfd33abd2b18b52f5\" class=hint style=\"display: none\">a hint</div>\n<br><ruby><rb>日本</rb><rt>にほん</rt></ruby><ruby><rb>語</rb><rt>ご</rt></ruby>|にほんご|日本語<br>answer<br>[[type:Back]]"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{FrontSide}}<hr id=answer>{{Back}}<br>{{Tags}}|{{Deck}}|{{Subdeck}}|{{Card}}|{{Type}}",
+    "deck": "Lang",
+    "fields": {
+     "Back": "ans",
+     "Extra": "",
+     "Front": "q2",
+     "Hint": "",
+     "Reading": "漢字[かんじ]"
+    },
+    "notetype": "Filters",
+    "ord": 0,
+    "qfmt": "{{Front}}{{#Extra}}<i>{{Extra}}</i>{{/Extra}}{{^Extra}}no-extra{{/Extra}}<br>{{hint:Hint}}<br>{{furigana:Reading}}|{{kana:Reading}}|{{kanji:Reading}}<br>{{text:Back}}<br>{{type:Back}}",
+    "tags": []
+   },
+   "name": "Filters/7/ord0",
+   "output": {
+    "answer": "q2no-extra<br><br><ruby><rb>漢字</rb><rt>かんじ</rt></ruby>|かんじ|漢字<br>ans<br>[[type:Back]]<hr id=answer>ans<br>|Lang|Lang|Card 1|Filters",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "q2no-extra<br><br><ruby><rb>漢字</rb><rt>かんじ</rt></ruby>|かんじ|漢字<br>ans<br>[[type:Back]]"
+   }
+  },
+  {
+   "input": {
+    "afmt": "{{Front}}\n\n<hr id=answer>\n\n{{type:Back}}",
+    "deck": "Default",
+    "fields": {
+     "Back": "Paris",
+     "Front": "capital of France?"
+    },
+    "notetype": "Basic (type in the answer)",
+    "ord": 0,
+    "qfmt": "{{Front}}\n\n{{type:Back}}",
+    "tags": []
+   },
+   "name": "Basic (type in the answer)/8/ord0",
+   "output": {
+    "answer": "capital of France?\n\n<hr id=answer>\n\n[[type:Back]]",
+    "css": ".card {\n    font-family: arial;\n    font-size: 20px;\n    line-height: 1.5;\n    text-align: center;\n    color: black;\n    background-color: white;\n}\n",
+    "question": "capital of France?\n\n[[type:Back]]"
+   }
+  }
+ ]
+}

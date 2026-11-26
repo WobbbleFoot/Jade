@@ -45,6 +45,20 @@ schemars = "1.2"
 sha1 = "0.10"
 # Exact pin: Anki 26.09.4 uses rand 0.9.4; a different version may change the fuzz stream (ADR-0005/0011).
 rand = "=0.9.4"
+# Exact pin: Anki 26.09.4 uses fsrs 6.6.2 (BSD-3); FSRS-6 memory states/intervals (ANALYSIS §8).
+fsrs = "=6.6.2"
+# Sync server (P13.02).
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "tracing"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
+argon2 = { version = "0.5", features = ["std"] }
+sha2 = "0.10"
+hex = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "env-filter", "std"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+http-body-util = "0.1"
+# Dev-only: benchmarks for the ARCHITECTURE §7 performance budgets (no plots/rayon).
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [profile.release]
 codegen-units = 1

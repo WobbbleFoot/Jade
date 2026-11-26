@@ -17,6 +17,7 @@ use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, RevlogId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::scheduler::fsrs::model::difficulty_revlog_factor;
 use crate::scheduler::fuzz::{fuzz_seed, learning_ivl_with_fuzz};
 use crate::scheduler::states::card_state::current_state;
 use crate::scheduler::states::interval_kind::IntervalKind;
@@ -89,15 +90,29 @@ impl Collection {
         };
         let revlog = updater.apply_study_state(current, answer.new_state)?;
         let mut card = updater.card;
-        if !matches!(current, CardState::Filtered(FilteredState::Preview(_))) {
+        let previewing = matches!(current, CardState::Filtered(FilteredState::Preview(_)));
+        if !previewing {
             card.data.last_review_time = Some(answer.answered_at.as_secs());
         }
+        // ANALYSIS §8.3: under FSRS the card keeps `dr` and `decay` next to `s`/`d`, and the
+        // revlog `factor` holds the new difficulty scaled to 100–1100.
+        let fsrs_factor = match (inputs.fsrs, card.data.memory_state()) {
+            (Some(fsrs), Some(memory)) if !previewing => {
+                card.data.fsrs_desired_retention = Some(fsrs.desired_retention);
+                card.data.fsrs_decay = Some(fsrs.decay);
+                Some(difficulty_revlog_factor(memory.difficulty))
+            }
+            _ => None,
+        };
         if let Some(data) = &answer.custom_data {
             validate_custom_data(data)?;
             card.data.custom_data = (!data.is_empty()).then(|| data.clone());
         }
 
         let mut entry = revlog.into_entry(answer, taken_millis);
+        if let Some(factor) = fsrs_factor {
+            entry.ease_factor = factor;
+        }
         self.add_revlog_entry(&mut entry)?;
         // The deck the card was studied in (Anki `updater.deck`); CCR-2 adds the ancestors.
         self.update_deck_studied_counts(
@@ -214,7 +229,7 @@ impl RevlogPartial {
         }
     }
 
-    // TODO(P04.01/P04.02): under FSRS `factor` holds the difficulty scaled to 100–1100.
+    /// SM-2 entry; under FSRS the caller replaces `factor` with the scaled difficulty.
     fn into_entry(self, answer: &CardAnswer, taken_millis: u32) -> RevlogEntry {
         RevlogEntry {
             id: RevlogId(answer.answered_at.0),
@@ -388,9 +403,16 @@ impl CardStateUpdater {
     }
 
     fn set_memory_state(&mut self, memory_state: Option<FsrsMemoryState>) {
-        self.card.data.fsrs_stability = memory_state.map(|m| m.stability);
-        self.card.data.fsrs_difficulty = memory_state.map(|m| m.difficulty);
+        // Anki stores `s` to 4 and `d` to 3 decimal places (parity fixture P05.06a).
+        self.card.data.fsrs_stability = memory_state.map(|m| round_to_places(m.stability, 4));
+        self.card.data.fsrs_difficulty = memory_state.map(|m| round_to_places(m.difficulty, 3));
     }
+}
+
+/// `value` rounded to `places` decimal places (Anki `round_to_places`).
+pub(crate) fn round_to_places(value: f32, places: i32) -> f32 {
+    let factor = 10f32.powi(places);
+    (value * factor).round() / factor
 }
 
 /// Anki `remove_from_filtered_deck_before_reschedule`: home deck back, original due dropped

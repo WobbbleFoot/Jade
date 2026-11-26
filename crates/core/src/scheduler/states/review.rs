@@ -7,6 +7,7 @@ use super::{
     CardState, LearnState, RelearnState, ReviewState, SchedulingStates, relearn_card_state,
     review_card_state,
 };
+use crate::cards::FsrsMemoryState;
 use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fuzz::with_review_fuzz;
 
@@ -43,15 +44,20 @@ impl ReviewState {
         SchedulingStates {
             current: review_card_state(self),
             again: self.answer_again(ctx),
-            hard: review_card_state(self.answer_hard(hard)),
-            good: review_card_state(self.answer_good(good)),
-            easy: review_card_state(self.answer_easy(easy)),
+            hard: review_card_state(self.answer_hard(hard, ctx.fsrs_memory(2))),
+            good: review_card_state(self.answer_good(good, ctx.fsrs_memory(3))),
+            easy: review_card_state(self.answer_easy(easy, ctx.fsrs_memory(4))),
         }
     }
 
     /// The lapse interval in days (ANALYSIS §6.4): `max(ivl, 1) × lapse_multiplier`, fuzzed,
     /// clamped to `[minimum_lapse_interval, maximum]`. FSRS supplies its own (P04.01).
     pub(crate) fn failing_review_interval(self, ctx: &StateContext<'_>) -> f32 {
+        if let Some(again) = ctx.fsrs_item(1) {
+            // ANALYSIS §8.3: FSRS's own lapse interval; fuzz is applied when the card leaves
+            // relearning.
+            return again.interval;
+        }
         let (minimum, maximum) = ctx.min_and_max_review_intervals(ctx.minimum_lapse_interval);
         let interval = with_review_fuzz(
             ctx.fuzz_factor,
@@ -67,6 +73,7 @@ impl ReviewState {
     pub(crate) fn answer_again(self, ctx: &StateContext<'_>) -> CardState {
         let lapses = self.lapses.saturating_add(1);
         let scheduled_days = self.failing_review_interval(ctx);
+        let memory_state = ctx.fsrs_memory(1);
         let again_review = ReviewState {
             // `as` saturates; the value is already in `1..=maximum`.
             scheduled_days: scheduled_days.round().max(1.0) as u32,
@@ -74,56 +81,82 @@ impl ReviewState {
             ease_factor: (self.ease_factor + EASE_FACTOR_AGAIN_DELTA).max(MINIMUM_EASE_FACTOR),
             lapses,
             leeched: leech_threshold_met(lapses, ctx.leech_threshold),
-            memory_state: None,
+            memory_state,
         };
-        // P04.01 adds Anki's FSRS short-term branch (relearn when the FSRS interval < 0.5 d,
-        // scheduled_secs = interval × 86 400).
-        match ctx.relearn_steps.again_delay_secs_learn() {
-            Some(again_delay) => relearn_card_state(RelearnState {
+        let relearn = |scheduled_secs: u32| {
+            relearn_card_state(RelearnState {
                 learning: LearnState {
                     remaining_steps: ctx.relearn_steps.remaining_for_failed(),
-                    scheduled_secs: again_delay,
+                    scheduled_secs,
                     elapsed_secs: 0,
-                    memory_state: None,
+                    memory_state,
                 },
                 review: again_review,
-            }),
+            })
+        };
+        match ctx.relearn_steps.again_delay_secs_learn() {
+            Some(again_delay) => relearn(again_delay),
+            // ANALYSIS §8.3 FSRS short-term: under half a day → relearn for that many seconds.
+            None if ctx.fsrs_short_term(scheduled_days, ctx.relearn_steps) => {
+                relearn((scheduled_days * 86_400.0) as u32)
+            }
             None => review_card_state(again_review),
         }
     }
 
-    fn answer_hard(self, scheduled_days: u32) -> ReviewState {
+    fn answer_hard(
+        self,
+        scheduled_days: u32,
+        memory_state: Option<FsrsMemoryState>,
+    ) -> ReviewState {
         ReviewState {
             scheduled_days,
             elapsed_days: 0,
             ease_factor: (self.ease_factor + EASE_FACTOR_HARD_DELTA).max(MINIMUM_EASE_FACTOR),
-            memory_state: None,
+            memory_state,
             ..self
         }
     }
 
-    fn answer_good(self, scheduled_days: u32) -> ReviewState {
+    fn answer_good(
+        self,
+        scheduled_days: u32,
+        memory_state: Option<FsrsMemoryState>,
+    ) -> ReviewState {
         ReviewState {
             scheduled_days,
             elapsed_days: 0,
-            memory_state: None,
+            memory_state,
             ..self
         }
     }
 
-    fn answer_easy(self, scheduled_days: u32) -> ReviewState {
+    fn answer_easy(
+        self,
+        scheduled_days: u32,
+        memory_state: Option<FsrsMemoryState>,
+    ) -> ReviewState {
         ReviewState {
             scheduled_days,
             elapsed_days: 0,
             ease_factor: self.ease_factor + EASE_FACTOR_EASY_DELTA,
-            memory_state: None,
+            memory_state,
             ..self
         }
     }
 
     /// Hard, Good and Easy intervals in days; each depends on the previous one.
     pub(crate) fn passing_review_intervals(self, ctx: &StateContext<'_>) -> (u32, u32, u32) {
-        if self.days_late() < 0 {
+        if let Some(states) = ctx.fsrs_next_states {
+            // ANALYSIS §8.3: FSRS intervals (elapsed time is already in the model, so early
+            // and late reviews share this path), chained minimums, fuzz, no interval modifier.
+            let hard = constrain_passing_interval(ctx, states.hard.interval, 1, true);
+            let good =
+                constrain_passing_interval(ctx, states.good.interval, hard.saturating_add(1), true);
+            let easy =
+                constrain_passing_interval(ctx, states.easy.interval, good.saturating_add(1), true);
+            (hard, good, easy)
+        } else if self.days_late() < 0 {
             self.passing_early_review_intervals(ctx)
         } else {
             self.passing_nonearly_review_intervals(ctx)

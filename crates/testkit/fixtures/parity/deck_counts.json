@@ -1,0 +1,295 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "deck_counts",
+ "scenarios": [
+  {
+   "input": {
+    "childPreset": {
+     "new__perDay": 3,
+     "rev__perDay": 2
+    },
+    "crafted": [
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100100
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100200
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100300
+     },
+     {
+      "card": {
+       "dueSecs": -60,
+       "left": 1,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100701
+     }
+    ],
+    "notes": "6 Basic in P::C1, 4 reversed in P::C2::G",
+    "parentPreset": {
+     "new__perDay": 10,
+     "rev__perDay": 10
+    }
+   },
+   "name": "child_limits_below_parent",
+   "output": {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "learn": 0,
+        "name": "C1",
+        "new": 0,
+        "review": 2
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "learn": 1,
+          "name": "G",
+          "new": 7,
+          "review": 0
+         }
+        ],
+        "learn": 1,
+        "name": "C2",
+        "new": 7,
+        "review": 0
+       }
+      ],
+      "learn": 1,
+      "name": "P",
+      "new": 7,
+      "review": 2
+     }
+    ],
+    "learn": 1,
+    "name": "",
+    "new": 7,
+    "review": 2
+   }
+  },
+  {
+   "input": {
+    "childPreset": {
+     "new__perDay": 20,
+     "rev__perDay": 20
+    },
+    "crafted": [
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100100
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100200
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100300
+     },
+     {
+      "card": {
+       "dueSecs": -60,
+       "left": 1,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100701
+     }
+    ],
+    "notes": "6 Basic in P::C1, 4 reversed in P::C2::G",
+    "parentPreset": {
+     "new__perDay": 1,
+     "rev__perDay": 1
+    }
+   },
+   "name": "parent_limits_cap_children",
+   "output": {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "learn": 0,
+        "name": "C1",
+        "new": 3,
+        "review": 3
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "learn": 1,
+          "name": "G",
+          "new": 7,
+          "review": 0
+         }
+        ],
+        "learn": 1,
+        "name": "C2",
+        "new": 7,
+        "review": 0
+       }
+      ],
+      "learn": 1,
+      "name": "P",
+      "new": 0,
+      "review": 1
+     }
+    ],
+    "learn": 1,
+    "name": "",
+    "new": 0,
+    "review": 1
+   }
+  },
+  {
+   "input": {
+    "childPreset": {
+     "new__perDay": 5,
+     "rev__perDay": 0
+    },
+    "crafted": [
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100100
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100200
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2500,
+       "ivl": 4,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "id": 100300
+     },
+     {
+      "card": {
+       "dueSecs": -60,
+       "left": 1,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100701
+     }
+    ],
+    "notes": "6 Basic in P::C1, 4 reversed in P::C2::G",
+    "parentPreset": {}
+   },
+   "name": "new_ignores_review_limit_zero",
+   "output": {
+    "children": [
+     {
+      "children": [
+       {
+        "children": [],
+        "learn": 0,
+        "name": "C1",
+        "new": 0,
+        "review": 0
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "learn": 1,
+          "name": "G",
+          "new": 7,
+          "review": 0
+         }
+        ],
+        "learn": 1,
+        "name": "C2",
+        "new": 7,
+        "review": 0
+       }
+      ],
+      "learn": 1,
+      "name": "P",
+      "new": 7,
+      "review": 0
+     }
+    ],
+    "learn": 1,
+    "name": "",
+    "new": 7,
+    "review": 0
+   }
+  }
+ ]
+}

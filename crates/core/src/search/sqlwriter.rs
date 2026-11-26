@@ -58,7 +58,8 @@ pub(crate) fn build_query(
     if mode == SearchMode::Notes {
         sql.push_str(" GROUP BY n.id");
     }
-    let order_sql = order_clause(order, mode, writer.timing.days_elapsed);
+    let ranks = name_ranks(col, order)?;
+    let order_sql = order_clause(order, mode, writer.timing.days_elapsed, ranks.as_deref());
     if !order_sql.is_empty() {
         sql.push_str(" ORDER BY ");
         sql.push_str(&order_sql);
@@ -713,11 +714,11 @@ fn case_insensitive_regex(body: &str) -> Regex {
 }
 
 /// The `ORDER BY` body for `order` (empty: database order).
-fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32) -> String {
+fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32, rank: Option<&str>) -> String {
     match order {
         SearchOrder::None => String::new(),
         SearchOrder::Column { column, reverse } => {
-            let terms = column_order_terms(*column, mode);
+            let terms = column_order_terms(*column, mode, rank);
             let dir = if *reverse { " DESC" } else { " ASC" };
             terms
                 .iter()
@@ -733,7 +734,44 @@ fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32) -> String {
 }
 
 /// Per-column sort terms (cards mode as Anki; notes mode aggregates card columns).
-fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
+/// For the Deck / Notetype columns: a `CASE id WHEN … THEN rank` expression ranking ids by
+/// unicase name, computed once in Rust (a per-row `COLLATE unicase` subquery made a 200k-card
+/// sort take seconds). Ids are integers from the collection, so inlining them is safe.
+fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
+    let SearchOrder::Column { column, .. } = order else {
+        return Ok(None);
+    };
+    let (key, mut named): (&str, Vec<(i64, String)>) = match column {
+        BrowserColumn::Deck => (
+            "c.did",
+            col.get_all_decks()?
+                .into_iter()
+                .map(|d| (d.id.0, d.name))
+                .collect(),
+        ),
+        BrowserColumn::Notetype => (
+            "n.mid",
+            col.get_notetype_names()?
+                .into_iter()
+                .map(|n| (n.id.0, n.name))
+                .collect(),
+        ),
+        _ => return Ok(None),
+    };
+    named.sort_by(|a, b| {
+        unicase::UniCase::new(&a.1)
+            .cmp(&unicase::UniCase::new(&b.1))
+            .then(a.0.cmp(&b.0))
+    });
+    let mut case = format!("(CASE {key}");
+    for (rank, (id, _)) in named.iter().enumerate() {
+        case.push_str(&format!(" WHEN {id} THEN {rank}"));
+    }
+    case.push_str(&format!(" ELSE {} END)", named.len()));
+    Ok(Some(case))
+}
+
+fn column_order_terms(column: BrowserColumn, mode: SearchMode, rank: Option<&str>) -> Vec<String> {
     let card = |expr: &str| -> String {
         match mode {
             SearchMode::Cards => expr.to_string(),
@@ -741,11 +779,10 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
         }
     };
     let terms: Vec<String> = match column {
-        BrowserColumn::SortField => vec!["n.sfld COLLATE unicase".into(), card("c.ord")],
+        // Anki's browser sorts the sort field `collate nocase` (ASCII case folding).
+        BrowserColumn::SortField => vec!["n.sfld COLLATE NOCASE".into(), card("c.ord")],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
-        BrowserColumn::Deck => vec![card(
-            "(SELECT name FROM decks WHERE id = c.did) COLLATE unicase",
-        )],
+        BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
         BrowserColumn::Due => vec![card("c.type"), card("c.due")],
         BrowserColumn::Interval => vec![card("c.ivl")],
         BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
@@ -756,9 +793,7 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
         BrowserColumn::CardCreated => vec!["n.id".into(), card("c.ord")],
         BrowserColumn::CardModified => vec![card("c.mod")],
         BrowserColumn::NoteModified => vec!["n.mod".into()],
-        BrowserColumn::Notetype => {
-            vec!["(SELECT name FROM notetypes WHERE id = n.mid) COLLATE unicase".into()]
-        }
+        BrowserColumn::Notetype => vec![rank.unwrap_or("n.mid").to_string()],
         BrowserColumn::Template => vec!["n.mid".into(), card("c.ord")],
         BrowserColumn::Tags => vec!["n.tags".into()],
         BrowserColumn::Position => vec![card("(c.type != 0)"), card("c.due")],

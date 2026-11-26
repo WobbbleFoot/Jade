@@ -22,7 +22,7 @@ pub(crate) mod reader;
 pub(crate) mod tempfile;
 
 #[cfg(test)]
-mod test_writer;
+pub(crate) mod test_writer;
 #[cfg(test)]
 mod tests;
 
