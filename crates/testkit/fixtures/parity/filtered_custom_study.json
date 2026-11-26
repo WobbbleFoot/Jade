@@ -1,0 +1,1285 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "filtered_custom_study",
+ "scenarios": [
+  {
+   "input": {
+    "crafted": {
+     "100300": {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 7,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     "100400": {
+      "daysOverdue": -3,
+      "factor": 2500,
+      "ivl": 20,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     "100500": {
+      "dueSecs": 120,
+      "left": 1,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     }
+    },
+    "resched": true,
+    "terms": [
+     [
+      "deck:Src",
+      100,
+      6
+     ]
+    ]
+   },
+   "name": "build/resched_due_order",
+   "output": {
+    "cards": [
+     {
+      "deck": "Cram",
+      "dueRaw": -99998,
+      "factor": 0,
+      "flags": 0,
+      "id": 100100,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 1,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99997,
+      "factor": 0,
+      "flags": 0,
+      "id": 100200,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 2,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -1,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100300,
+      "ivl": 7,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": -1,
+      "ord": 0,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99996,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100400,
+      "ivl": 20,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueDaysFromToday": 3,
+      "ord": 0,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99999,
+      "factor": 0,
+      "flags": 0,
+      "id": 100500,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 1,
+      "odeck": "Src",
+      "odueSecsFromNow": 120,
+      "ord": 0,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99995,
+      "factor": 0,
+      "flags": 0,
+      "id": 100600,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 6,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     }
+    ],
+    "rebuildCount": 6
+   }
+  },
+  {
+   "input": {
+    "after": "build/resched_due_order"
+   },
+   "name": "empty/resched_due_order",
+   "output": [
+    {
+     "deck": "Src",
+     "dueRaw": 1,
+     "factor": 0,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 2,
+     "factor": 0,
+     "flags": 0,
+     "id": 100200,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": -1,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100300,
+     "ivl": 7,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 3,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueDaysFromToday": 3,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100400,
+     "ivl": 20,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueSecsFromNow": 120,
+     "factor": 0,
+     "flags": 0,
+     "id": 100500,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1,
+     "odeck": null,
+     "ord": 0,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 6,
+     "factor": 0,
+     "flags": 0,
+     "id": 100600,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ]
+  },
+  {
+   "input": {
+    "crafted": {
+     "100300": {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 7,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     "100400": {
+      "daysOverdue": -3,
+      "factor": 2500,
+      "ivl": 20,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     "100500": {
+      "dueSecs": 120,
+      "left": 1,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     }
+    },
+    "resched": false,
+    "terms": [
+     [
+      "deck:Src",
+      100,
+      5
+     ]
+    ]
+   },
+   "name": "build/no_resched_added_order",
+   "output": {
+    "cards": [
+     {
+      "deck": "Cram",
+      "dueRaw": -100000,
+      "factor": 0,
+      "flags": 0,
+      "id": 100100,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 1,
+      "ord": 0,
+      "queue": 2,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99999,
+      "factor": 0,
+      "flags": 0,
+      "id": 100200,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 2,
+      "ord": 0,
+      "queue": 2,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -1,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100300,
+      "ivl": 7,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": -1,
+      "ord": 0,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99997,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100400,
+      "ivl": 20,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueDaysFromToday": 3,
+      "ord": 0,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99996,
+      "factor": 0,
+      "flags": 0,
+      "id": 100500,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 1,
+      "odeck": "Src",
+      "odueSecsFromNow": 120,
+      "ord": 0,
+      "queue": 2,
+      "reps": 1,
+      "type": 1
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99995,
+      "factor": 0,
+      "flags": 0,
+      "id": 100600,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 6,
+      "ord": 0,
+      "queue": 2,
+      "reps": 0,
+      "type": 0
+     }
+    ],
+    "rebuildCount": 6
+   }
+  },
+  {
+   "input": {
+    "after": "build/no_resched_added_order"
+   },
+   "name": "empty/no_resched_added_order",
+   "output": [
+    {
+     "deck": "Src",
+     "dueRaw": 1,
+     "factor": 0,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 2,
+     "factor": 0,
+     "flags": 0,
+     "id": 100200,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": -1,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100300,
+     "ivl": 7,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 3,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueDaysFromToday": 3,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100400,
+     "ivl": 20,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueSecsFromNow": 120,
+     "factor": 0,
+     "flags": 0,
+     "id": 100500,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1,
+     "odeck": null,
+     "ord": 0,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 6,
+     "factor": 0,
+     "flags": 0,
+     "id": 100600,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ]
+  },
+  {
+   "input": {
+    "crafted": {
+     "100300": {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 7,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     "100400": {
+      "daysOverdue": -3,
+      "factor": 2500,
+      "ivl": 20,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     "100500": {
+      "dueSecs": 120,
+      "left": 1,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     }
+    },
+    "resched": true,
+    "terms": [
+     [
+      "deck:Src",
+      2,
+      3
+     ]
+    ]
+   },
+   "name": "build/limit_2_ivl_desc",
+   "output": {
+    "cards": [
+     {
+      "deck": "Src",
+      "dueRaw": 1,
+      "factor": 0,
+      "flags": 0,
+      "id": 100100,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 2,
+      "factor": 0,
+      "flags": 0,
+      "id": 100200,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -1,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100300,
+      "ivl": 7,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": -1,
+      "ord": 0,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -100000,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100400,
+      "ivl": 20,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueDaysFromToday": 3,
+      "ord": 0,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "deck": "Src",
+      "dueSecsFromNow": 120,
+      "factor": 0,
+      "flags": 0,
+      "id": 100500,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 1,
+      "odeck": null,
+      "ord": 0,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 6,
+      "factor": 0,
+      "flags": 0,
+      "id": 100600,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     }
+    ],
+    "rebuildCount": 2
+   }
+  },
+  {
+   "input": {
+    "after": "build/limit_2_ivl_desc"
+   },
+   "name": "empty/limit_2_ivl_desc",
+   "output": [
+    {
+     "deck": "Src",
+     "dueRaw": 1,
+     "factor": 0,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 2,
+     "factor": 0,
+     "flags": 0,
+     "id": 100200,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": -1,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100300,
+     "ivl": 7,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 3,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueDaysFromToday": 3,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100400,
+     "ivl": 20,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueSecsFromNow": 120,
+     "factor": 0,
+     "flags": 0,
+     "id": 100500,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1,
+     "odeck": null,
+     "ord": 0,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 6,
+     "factor": 0,
+     "flags": 0,
+     "id": 100600,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ]
+  },
+  {
+   "input": {
+    "crafted": {
+     "100300": {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 7,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     "100400": {
+      "daysOverdue": -3,
+      "factor": 2500,
+      "ivl": 20,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     "100500": {
+      "dueSecs": 120,
+      "left": 1,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     }
+    },
+    "resched": true,
+    "terms": [
+     [
+      "is:new",
+      1,
+      5
+     ],
+     [
+      "is:review",
+      1,
+      3
+     ]
+    ]
+   },
+   "name": "build/two_terms",
+   "output": {
+    "cards": [
+     {
+      "deck": "Cram",
+      "dueRaw": -100000,
+      "factor": 0,
+      "flags": 0,
+      "id": 100100,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueRaw": 1,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 2,
+      "factor": 0,
+      "flags": 0,
+      "id": 100200,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Src",
+      "dueRaw": -1,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100300,
+      "ivl": 7,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     {
+      "deck": "Cram",
+      "dueRaw": -99999,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100400,
+      "ivl": 20,
+      "lapses": 0,
+      "left": 0,
+      "odeck": "Src",
+      "odueDaysFromToday": 3,
+      "ord": 0,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "deck": "Src",
+      "dueSecsFromNow": 120,
+      "factor": 0,
+      "flags": 0,
+      "id": 100500,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 1,
+      "odeck": null,
+      "ord": 0,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 6,
+      "factor": 0,
+      "flags": 0,
+      "id": 100600,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     }
+    ],
+    "rebuildCount": 2
+   }
+  },
+  {
+   "input": {
+    "after": "build/two_terms"
+   },
+   "name": "empty/two_terms",
+   "output": [
+    {
+     "deck": "Src",
+     "dueRaw": 1,
+     "factor": 0,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 2,
+     "factor": 0,
+     "flags": 0,
+     "id": 100200,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": -1,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100300,
+     "ivl": 7,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 3,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueDaysFromToday": 3,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100400,
+     "ivl": 20,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueSecsFromNow": 120,
+     "factor": 0,
+     "flags": 0,
+     "id": 100500,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1,
+     "odeck": null,
+     "ord": 0,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 6,
+     "factor": 0,
+     "flags": 0,
+     "id": 100600,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ]
+  },
+  {
+   "input": {
+    "crafted": {
+     "100300": {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 7,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     "100400": {
+      "daysOverdue": -3,
+      "factor": 2500,
+      "ivl": 20,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     "100500": {
+      "dueSecs": 120,
+      "left": 1,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     }
+    },
+    "resched": true,
+    "terms": [
+     [
+      "tag:nomatch",
+      100,
+      6
+     ]
+    ]
+   },
+   "name": "build/empty_search",
+   "output": {
+    "cards": [
+     {
+      "deck": "Src",
+      "dueRaw": 1,
+      "factor": 0,
+      "flags": 0,
+      "id": 100100,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 2,
+      "factor": 0,
+      "flags": 0,
+      "id": 100200,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     },
+     {
+      "deck": "Src",
+      "dueRaw": -1,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100300,
+      "ivl": 7,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 2,
+      "reps": 3,
+      "type": 2
+     },
+     {
+      "deck": "Src",
+      "dueDaysFromToday": 3,
+      "factor": 2500,
+      "flags": 0,
+      "id": 100400,
+      "ivl": 20,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 2,
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "deck": "Src",
+      "dueSecsFromNow": 120,
+      "factor": 0,
+      "flags": 0,
+      "id": 100500,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 1,
+      "odeck": null,
+      "ord": 0,
+      "queue": 1,
+      "reps": 1,
+      "type": 1
+     },
+     {
+      "deck": "Src",
+      "dueRaw": 6,
+      "factor": 0,
+      "flags": 0,
+      "id": 100600,
+      "ivl": 0,
+      "lapses": 0,
+      "left": 0,
+      "odeck": null,
+      "ord": 0,
+      "queue": 0,
+      "reps": 0,
+      "type": 0
+     }
+    ],
+    "rebuildCount": 0
+   }
+  },
+  {
+   "input": {
+    "after": "build/empty_search"
+   },
+   "name": "empty/empty_search",
+   "output": [
+    {
+     "deck": "Src",
+     "dueRaw": 1,
+     "factor": 0,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 2,
+     "factor": 0,
+     "flags": 0,
+     "id": 100200,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Src",
+     "dueRaw": -1,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100300,
+     "ivl": 7,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 3,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueDaysFromToday": 3,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100400,
+     "ivl": 20,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    {
+     "deck": "Src",
+     "dueSecsFromNow": 120,
+     "factor": 0,
+     "flags": 0,
+     "id": 100500,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1,
+     "odeck": null,
+     "ord": 0,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Src",
+     "dueRaw": 6,
+     "factor": 0,
+     "flags": 0,
+     "id": 100600,
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ]
+  },
+  {
+   "input": {
+    "search": "tag:nomatch"
+   },
+   "name": "save_empty_via_options",
+   "output": {
+    "error": "FilteredDeckError",
+    "message": "No cards matched the provided search. Some cards may have been excluded because they are in a different filtered deck, or suspended."
+   }
+  },
+  {
+   "input": {},
+   "name": "new_filtered_defaults",
+   "output": {
+    "config": {
+     "previewAgainSecs": 60,
+     "previewHardSecs": 600,
+     "reschedule": true,
+     "searchTerms": [
+      {
+       "limit": 100,
+       "order": "RANDOM",
+       "search": "deck:Default is:due"
+      },
+      {
+       "limit": 20,
+       "order": "DUE",
+       "search": "deck:Default is:new"
+      }
+     ]
+    },
+    "name": "Filtered Deck 19:17"
+   }
+  },
+  {
+   "input": {
+    "deck": "CS",
+    "newLimitDelta": 7
+   },
+   "name": "custom_study/extend_new",
+   "output": {
+    "after": {
+     "children": [
+      {
+       "children": [],
+       "learn": 0,
+       "name": "Child",
+       "new": 5,
+       "review": 0
+      }
+     ],
+     "learn": 0,
+     "name": "CS",
+     "new": 12,
+     "review": 0
+    },
+    "before": {
+     "children": [
+      {
+       "children": [],
+       "learn": 0,
+       "name": "Child",
+       "new": 5,
+       "review": 0
+      }
+     ],
+     "learn": 0,
+     "name": "CS",
+     "new": 5,
+     "review": 0
+    },
+    "defaults": {
+     "availableNew": 15,
+     "availableNewInChildren": 15
+    }
+   }
+  },
+  {
+   "input": {
+    "cardLimit": 4,
+    "deck": "CS",
+    "kind": "new"
+   },
+   "name": "custom_study/cram_new",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400
+    ],
+    "deck": "Custom Study Session",
+    "resched": true,
+    "terms": [
+     [
+      "is:new deck:CS",
+      4,
+      5
+     ]
+    ]
+   }
+  }
+ ]
+}

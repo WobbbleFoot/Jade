@@ -2,7 +2,7 @@
 
 > How the project is built by a team of agents in Claude Code. The **master** runs in the main session (`claude --agent master`). The **10 sub-agents** are defined in `.claude/agents/`, run **concurrently in the background**, each in its **own git worktree** (`isolation: worktree`), and report back to the master. The master logs every event, runs the safety gates, reviews like a senior engineer, merges, and keeps the whole project healthy.
 >
-> Companion files: `SUBAGENT_PROTOCOL.md` (rules every sub-agent follows), `ASSIGNMENTS.md` (who owns which step and what each step needs), `BOARD.md`, `LOG.md`, `RISKS.md`, `reports/`, `checkpoints/`, `notes/`.
+> Companion files: `SUBAGENT_PROTOCOL.md` (rules every sub-agent follows), `ASSIGNMENTS.md` (who owns which step and what each step needs), `BOARD.md`, `LOG.md`, `RISKS.md`, `reports/`, `checkpoints/`, `notes/`, `handoffs/`.
 
 ---
 
@@ -90,6 +90,7 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 | `docs/orchestration/BOARD.md` | master | Kanban: one row per agent (current step, state, since) + columns Ready / In progress / In review / Blocked / Merged today. |
 | `docs/orchestration/reports/<step>.md` | sub-agent (in its branch) | The step report (format in `SUBAGENT_PROTOCOL.md`). |
 | `docs/orchestration/notes/<agent>.md` | sub-agent (in its branch) | Hand-off notes for that agent's future runs: conventions, gotchas, unfinished ideas. Read at the start of every dispatch. |
+| `docs/orchestration/handoffs/<step>.md` | sub-agent (in its branch) | Mid-step checkpoint (SUBAGENT_PROTOCOL §2a): done / in progress / NEXT / verified state. Rewritten at every handoff, deleted in the step's final commit. On a RETRY or a fresh re-dispatch the master points the agent at it; on master resume, read it from each active branch (`git show agent/<a>/<s>:docs/orchestration/handoffs/<s>.md`). |
 | `docs/orchestration/checkpoints/CP-NN.md` | master | Health checkpoint reports (§9). |
 | `docs/orchestration/RISKS.md` | master | Risk register: id, risk, likelihood, impact, owner, mitigation, status. |
 | `docs/orchestration/metrics.json` | master | Baselines: tests per crate/package, benchmarks, bundle size, stub count, gate pass rate. |
@@ -207,5 +208,7 @@ Escalations use a short brief: situation, options (with a recommendation), impac
 ## 12. Cost and pacing
 
 Ten concurrent agents use many times the tokens of one. The master never invents work to keep agents busy: an idle agent costs nothing. Early on, often only 4–7 agents have ready work, and that's expected. The human can cap concurrency ("max 4 agents") at any time, and the master obeys it.
+
+**Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above 85 % (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
 
 **Standing policy (human, 2026-11-25):** run all 10 sub-agents concurrently. The master dispatches every idle agent that has ready work, does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. All agents report back to the master as usual.

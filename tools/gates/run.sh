@@ -8,7 +8,7 @@ LEVEL=quick; PATHS=""; CCR=""; ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --level) LEVEL="$2"; shift 2 ;;
-    --paths) PATHS="$2"; shift 2 ;;
+    --paths) PATHS="${2//,/ }"; shift 2 ;;  # accept comma- or space-separated lists
     --ccr) CCR="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     -h|--help) sed -n 2,3p "$0"; exit 0 ;;

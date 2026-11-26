@@ -105,6 +105,11 @@ impl Fsrs {
         self.w[20]
     }
 
+    /// The crate model, for history replay (P04.02) and training (P04.03).
+    pub(crate) fn inner(&self) -> &fsrs::FSRS {
+        &self.inner
+    }
+
     /// The crate's `next_states`: each button's memory state and interval at `desired_retention`.
     pub(crate) fn next_states(
         &self,

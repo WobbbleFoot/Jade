@@ -232,8 +232,11 @@ impl Collection {
             u32::try_from(timing.next_day_at.0.saturating_sub(t).max(0) / 86_400)
                 .unwrap_or(u32::MAX)
         });
-        // P04.02 derives a missing memory state from the revlog / SM-2 data.
-        let memory = card.data.memory_state();
+        // A card moved/imported into FSRS without a state gets one from its history (§8.3).
+        let memory = match card.data.memory_state() {
+            Some(state) => Some(state),
+            None => self.compute_memory_state(card, config, &fsrs)?,
+        };
         Ok(FsrsCardInputs {
             next_states: fsrs.next_states(memory, desired_retention, days_elapsed)?,
             allow_short_term: Fsrs::allows_short_term(params),

@@ -106,6 +106,8 @@ fn revlog(col: &mut Collection, id_ms: i64, cid: i64, ease: u8, kind: RevlogRevi
 
 fn fixture() -> Fx {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // Until core-storage registers it on open (WIRE-R-CS).
+    crate::scheduler::fsrs::retrievability::register_sql_functions(col.storage.db()).unwrap();
     let timing = col.timing_today().unwrap();
     let today = i32::try_from(timing.days_elapsed).unwrap();
     let next_day = timing.next_day_at.0;
@@ -523,11 +525,43 @@ fn properties() {
     assert_eq!(f.cards("prop:cds:s=abc"), vec![f.hola_rev]);
     assert_eq!(f.cards("has-cd:v"), vec![f.hola_rev]);
     assert_eq!(f.cards("has-cd:zz"), Vec::<i64>::new());
-    let err = f
-        .col
-        .search_cards("prop:r<0.9", SearchOrder::None)
-        .unwrap_err();
-    assert_eq!(err.kind, AppErrorKind::NotImplemented);
+}
+
+/// `prop:r` (P04.04 wiring): retrievability via `extract_fsrs_retrievability`; cards without
+/// a memory state never match; filtered cards use their original due.
+#[test]
+fn retrievability_property() {
+    let mut f = fixture();
+    // hola_rev: due today, interval 10 -> 10 days elapsed; stability 12.5 -> R about 0.92.
+    assert_eq!(f.cards("prop:r>0.9"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:r<0.9"), Vec::<i64>::new());
+    assert_eq!(f.cards("prop:r<0.95"), vec![f.hola_rev]);
+    // Lower stability -> less likely to be recalled.
+    let set = |col: &Collection, id: i64, data: &str| {
+        col.storage
+            .db()
+            .execute(
+                "UPDATE cards SET data = ?1 WHERE id = ?2",
+                rusqlite::params![data, id],
+            )
+            .unwrap();
+    };
+    set(&f.col, f.hola_rev, r#"{"s":5.0,"d":5.5}"#);
+    // naive_filtered: original due 2 days ago, interval 3 -> 5 days elapsed; stability 1 -> R ~0.68
+    // (hola_rev: stability 5, 10 days -> R ~0.83).
+    set(&f.col, f.naive_filtered, r#"{"s":1.0,"d":5.0}"#);
+    assert_eq!(
+        f.cards("prop:r<0.9"),
+        sorted(&[f.hola_rev, f.naive_filtered])
+    );
+    assert_eq!(f.cards("prop:r<0.7"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("prop:r>=0.9"), Vec::<i64>::new());
+    // A non-numeric value is a parse error; the value is bound, never spliced into SQL.
+    assert!(
+        f.col
+            .search_cards("prop:r<0.9x", SearchOrder::None)
+            .is_err()
+    );
 }
 
 #[test]
@@ -665,6 +699,71 @@ fn orders() {
             6
         );
     }
+}
+
+/// FSRS filtered-deck orders use `extract_fsrs_retrievability`; cards without a memory state
+/// come last (by id). Under SM-2 the overdueness fallback is used.
+#[test]
+fn fsrs_filtered_orders() {
+    let mut f = fixture();
+    let set = |col: &Collection, id: i64, data: &str| {
+        col.storage
+            .db()
+            .execute(
+                "UPDATE cards SET data = ?1 WHERE id = ?2",
+                rusqlite::params![data, id],
+            )
+            .unwrap();
+    };
+    // hola_rev: R ~0.83 with a high desired retention; naive_filtered: R ~0.68, low DR.
+    set(&f.col, f.hola_rev, r#"{"s":5.0,"d":5.5,"dr":0.99}"#);
+    set(&f.col, f.naive_filtered, r#"{"s":1.0,"d":5.0,"dr":0.5}"#);
+    f.col.set_bool(crate::config::BoolKey::Fsrs, true).unwrap();
+    let first_two = |f: &mut Fx, order| -> Vec<i64> {
+        let ids = f
+            .col
+            .search_cards("", SearchOrder::Filtered(order))
+            .unwrap();
+        assert_eq!(ids.len(), 6);
+        ids.into_iter().take(2).map(|id| id.0).collect()
+    };
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityAscending),
+        [f.naive_filtered, f.hola_rev]
+    );
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityDescending),
+        [f.hola_rev, f.naive_filtered]
+    );
+    // Relative to desired retention: (1/0.83-1)/(1/0.99-1) = ~20 vs (1/0.68-1)/(1/0.5-1) = ~0.47.
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RelativeOverdueness),
+        [f.hola_rev, f.naive_filtered]
+    );
+    // The rest (no memory state) follow by id.
+    let ids = f
+        .col
+        .search_cards(
+            "",
+            SearchOrder::Filtered(FilteredSearchOrder::RetrievabilityAscending),
+        )
+        .unwrap();
+    let rest: Vec<i64> = ids[2..].iter().map(|id| id.0).collect();
+    let mut sorted_rest = rest.clone();
+    sorted_rest.sort_unstable();
+    assert_eq!(rest, sorted_rest);
+
+    // SM-2: overdueness fallback (naive_filtered is 2 days overdue on a 3-day interval; hola_rev
+    // is due today).
+    f.col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityAscending)[0],
+        f.naive_filtered
+    );
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RelativeOverdueness)[0],
+        f.naive_filtered
+    );
 }
 
 #[test]

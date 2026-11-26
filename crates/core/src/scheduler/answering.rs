@@ -403,9 +403,16 @@ impl CardStateUpdater {
     }
 
     fn set_memory_state(&mut self, memory_state: Option<FsrsMemoryState>) {
-        self.card.data.fsrs_stability = memory_state.map(|m| m.stability);
-        self.card.data.fsrs_difficulty = memory_state.map(|m| m.difficulty);
+        // Anki stores `s` to 4 and `d` to 3 decimal places (parity fixture P05.06a).
+        self.card.data.fsrs_stability = memory_state.map(|m| round_to_places(m.stability, 4));
+        self.card.data.fsrs_difficulty = memory_state.map(|m| round_to_places(m.difficulty, 3));
     }
+}
+
+/// `value` rounded to `places` decimal places (Anki `round_to_places`).
+pub(crate) fn round_to_places(value: f32, places: i32) -> f32 {
+    let factor = 10f32.powi(places);
+    (value * factor).round() / factor
 }
 
 /// Anki `remove_from_filtered_deck_before_reschedule`: home deck back, original due dropped
