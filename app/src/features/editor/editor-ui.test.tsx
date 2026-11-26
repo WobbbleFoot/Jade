@@ -1,0 +1,246 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { renderThemed } from "../../design/testing";
+import type { MediaApi } from "./engine";
+import { FieldEditor } from "./FieldEditor";
+import { type FieldSpec, NoteEditor, tagSuggestions } from "./NoteEditor";
+
+// jsdom has no layout: ProseMirror's scroll-into-view asks ranges/text nodes for rects.
+beforeAll(() => {
+  const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+  const rect = () => new DOMRect(0, 0, 0, 0);
+  Range.prototype.getClientRects = empty;
+  Range.prototype.getBoundingClientRect = rect;
+  for (const proto of [Text.prototype, Element.prototype] as unknown as Element[]) {
+    if (typeof (proto as Partial<Element>).getClientRects !== "function") {
+      (proto as { getClientRects: unknown }).getClientRects = empty;
+    }
+  }
+});
+
+const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
+/** A controlled NoteEditor with spies on its outputs. */
+function Harness({
+  fields,
+  initial,
+  onValues,
+  onTags,
+  mediaApi,
+}: {
+  fields: FieldSpec[];
+  initial: string[];
+  onValues?: (v: string[]) => void;
+  onTags?: (t: string[]) => void;
+  mediaApi?: MediaApi;
+}) {
+  const [values, setValues] = useState(initial);
+  const [tags, setTags] = useState<string[]>(["existing"]);
+  const [sticky, setSticky] = useState(fields.map(() => false));
+  return (
+    <NoteEditor
+      fields={fields}
+      values={values}
+      onValuesChange={(v) => {
+        setValues(v);
+        onValues?.(v);
+      }}
+      tags={tags}
+      onTagsChange={(t) => {
+        setTags(t);
+        onTags?.(t);
+      }}
+      allTags={["lang", "lang::spanish", "lang::spanish::verbs", "leech"]}
+      sticky={sticky}
+      onStickyChange={(i, v) => {
+        setSticky((s) => s.map((x, j) => (j === i ? v : x)));
+      }}
+      mediaApi={mediaApi}
+    />
+  );
+}
+
+const FIELDS: FieldSpec[] = [{ name: "Front" }, { name: "Back", description: "The answer" }];
+
+/** The engine's editable element for a field. */
+const textbox = (name: string) => screen.getByRole("textbox", { name });
+
+/** The drop target around a field's editable element. */
+function hostOf(name: string): HTMLElement {
+  const host = textbox(name).parentElement;
+  if (!host) throw new Error(`no host for ${name}`);
+  return host;
+}
+
+/** Puts the caret at the end of a field and focuses it (ProseMirror listens to DOM focus). */
+async function focusField(name: string) {
+  const box = textbox(name);
+  await act(async () => {
+    box.focus();
+    await Promise.resolve();
+  });
+  return box;
+}
+
+describe("tagSuggestions", () => {
+  it("matches parents first, skips taken tags", () => {
+    expect(
+      tagSuggestions(["lang::spanish::verbs", "lang", "lang::spanish", "leech"], "lang", ["lang"]),
+    ).toEqual(["lang::spanish", "lang::spanish::verbs"]);
+    expect(tagSuggestions(["a"], " ", [])).toEqual([]);
+  });
+});
+
+describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
+  it("mounts the engine with the field HTML and labels it by the field name", () => {
+    renderThemed(<Harness fields={FIELDS} initial={["<b>hola</b>", ""]} />);
+    const front = textbox("Front");
+    expect(front.querySelector("b")?.textContent).toBe("hola");
+    expect(textbox("Back")).toHaveAttribute("aria-placeholder", "The answer");
+  });
+
+  it("shows the format bar on the focused field and formats with it", async () => {
+    const onValues = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["word", ""]} onValues={onValues} />);
+    const box = await focusField("Front");
+    const bar = await screen.findByRole("toolbar", { name: "Formatting for Front" });
+    // Select all text in the field, then press Bold.
+    await act(async () => {
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      await Promise.resolve();
+    });
+    await userEvent.click(within(bar).getByRole("button", { name: "Bold" }));
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["<b>word</b>", ""]);
+    });
+    expect(within(bar).getByRole("button", { name: "Bold" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("numbers clozes across fields", async () => {
+    const onValues = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["", "{{c3::x}}"]} onValues={onValues} />);
+    await focusField("Front");
+    const bar = await screen.findByRole("toolbar", { name: "Formatting for Front" });
+    await userEvent.click(within(bar).getByRole("button", { name: "Cloze Deletion" }));
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["{{c4::}}", "{{c3::x}}"]);
+    });
+  });
+
+  it("toggles the HTML view (⌘⇧X) and edits through it", async () => {
+    const onValues = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["<i>a</i>", ""]} onValues={onValues} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit HTML of Front" }));
+    const html = screen.getByRole("textbox", { name: "Front HTML" });
+    expect(html).toHaveValue("<i>a</i>");
+    fireEvent.change(html, { target: { value: "<u>b</u>" } });
+    expect(onValues).toHaveBeenLastCalledWith(["<u>b</u>", ""]);
+    fireEvent.keyDown(html, { key: "X", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(textbox("Front").querySelector("u")?.textContent).toBe("b");
+    });
+  });
+
+  it("plain-text fields use a plain editor; RTL fields set dir", () => {
+    renderThemed(
+      <Harness
+        fields={[
+          { name: "Plain", plainText: true },
+          { name: "Arabic", rtl: true },
+        ]}
+        initial={["<b>raw</b>", ""]}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Plain" })).toHaveValue("<b>raw</b>");
+    expect(textbox("Arabic")).toHaveAttribute("dir", "rtl");
+  });
+
+  it("pins and collapses fields", async () => {
+    renderThemed(<Harness fields={FIELDS} initial={["a", "b"]} />);
+    const pin = screen.getByRole("button", { name: "Keep Front after adding" });
+    await userEvent.click(pin);
+    expect(pin).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Back" }));
+    expect(screen.getByRole("button", { name: "Expand Back" })).toBeInTheDocument();
+    expect(screen.getByText("Collapsed")).toBeInTheDocument();
+  });
+
+  it("adds tags with Space and suggestions, removes them with their chip", async () => {
+    const onTags = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);
+    const box = screen.getByRole("combobox", { name: "Tags" });
+    await userEvent.type(box, "verbs ");
+    expect(onTags).toHaveBeenLastCalledWith(["existing", "verbs"]);
+    await userEvent.type(box, "lang::sp");
+    await userEvent.click(await screen.findByRole("option", { name: /lang::spanish$/ }));
+    expect(onTags).toHaveBeenLastCalledWith(["existing", "verbs", "lang::spanish"]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove tag existing" }));
+    expect(onTags).toHaveBeenLastCalledWith(["verbs", "lang::spanish"]);
+  });
+
+  it("dropping an image stores it through media_add_file and inserts it", async () => {
+    const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) =>
+      Promise.resolve({ status: "ok", data: `stored-${name}` }),
+    );
+    const onValues = vi.fn();
+    renderThemed(
+      <Harness
+        fields={FIELDS}
+        initial={["", ""]}
+        onValues={onValues}
+        mediaApi={{ mediaAddFile }}
+      />,
+    );
+    const file = new File([new Uint8Array([1, 2, 3])], "cat.png", { type: "image/png" });
+    const host = hostOf("Front");
+    fireEvent.drop(host, { dataTransfer: { files: [file], types: ["Files"] } });
+    await waitFor(() => {
+      expect(mediaAddFile).toHaveBeenCalledWith("cat.png", [1, 2, 3]);
+    });
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(['<img src="stored-cat.png">', ""]);
+    });
+  });
+
+  it("explains unsupported dropped files", async () => {
+    renderThemed(<Harness fields={FIELDS} initial={["", ""]} />);
+    const file = new File(["x"], "notes.exe");
+    fireEvent.drop(hostOf("Front"), {
+      dataTransfer: { files: [file], types: ["Files"] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be added");
+  });
+
+  it("every accessible name contains the visible text of its control", async () => {
+    renderThemed(<Harness fields={FIELDS} initial={["a", "b"]} />);
+    await focusField("Front");
+    await screen.findByRole("toolbar", { name: "Formatting for Front" });
+    for (const role of ["button", "textbox", "combobox"] as const) {
+      for (const el of screen.queryAllByRole(role)) {
+        // Rich-text boxes show the field content, not a label; their name is the field name.
+        if (el.getAttribute("contenteditable") === "true") continue;
+        const visible = el.textContent.trim();
+        if (visible !== "") expect(el).toHaveAccessibleName(containing(visible));
+      }
+    }
+  });
+
+  it("works standalone (format bar follows DOM focus)", async () => {
+    function One() {
+      const [html, setHtml] = useState("x");
+      return <FieldEditor name="Solo" html={html} onChange={setHtml} />;
+    }
+    renderThemed(<One />);
+    await focusField("Solo");
+    expect(await screen.findByRole("toolbar", { name: "Formatting for Solo" })).toBeInTheDocument();
+  });
+});
