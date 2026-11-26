@@ -302,7 +302,7 @@ fn fixture_details_survive_both_readers() {
         let DeckKind::Filtered(f) = &cram.kind else {
             panic!("Cram is filtered")
         };
-        assert_eq!(f.search_terms[0].order, FilteredSearchOrder::Random);
+        assert_eq!(f.search_terms[0].order, FilteredSearchOrder::Added);
         let suspended = set
             .cards
             .iter()

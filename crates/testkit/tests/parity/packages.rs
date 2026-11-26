@@ -63,11 +63,10 @@ fn fresh(dir: &Scratch) -> Collection {
         .clock(clock())
         .build()
         .unwrap();
-    assert_eq!(
-        col.creation_stamp().unwrap().0,
-        SOURCE_CRT,
-        "a collection created 6 h after the source crt must share its crt"
-    );
+    // The builder aligns crt to its own day start (a few hours off the source's); the import
+    // rebases whole days, so a difference under one day is the same crt for dues.
+    let crt = col.creation_stamp().unwrap().0;
+    assert!((crt - SOURCE_CRT).abs() < 86_400, "crt {crt} vs source {SOURCE_CRT}");
     col
 }
 
@@ -80,8 +79,9 @@ fn snapshot(col: &mut Collection, media_dir: &Path) -> Value {
     for id in note_ids {
         let note = col.get_note(id).unwrap().unwrap();
         let notetype = col.get_notetype(note.notetype_id).unwrap().unwrap().name;
+        // Anki lists tags case-insensitively.
         let mut tags = note.tags.clone();
-        tags.sort();
+        tags.sort_by_key(|t| t.to_lowercase());
         guid_of.insert(note.id, note.guid.clone());
         notes.push(json!({
             "id": note.id.0, "guid": note.guid, "notetype": notetype,
@@ -119,6 +119,8 @@ fn snapshot(col: &mut Collection, media_dir: &Path) -> Value {
         .get_notetype_names()
         .unwrap()
         .into_iter()
+        // A colpkg carries every note type; the expectation lists the ones notes use.
+        .filter(|n| n.use_count > 0)
         .map(|n| {
             let nt = col.get_notetype(n.id).unwrap().unwrap();
             json!({
@@ -219,41 +221,6 @@ fn restore_colpkg(file: &str) -> Value {
     snapshot(&mut col, &media)
 }
 
-/// An `.apkg` exported without scheduling: Anki resets every card to new (positions follow the
-/// note order, both cards of a note share it), drops the revlog and turns filtered decks into
-/// normal decks that keep their cards. Notes, note types and media are unchanged.
-fn without_scheduling(expected: &Value) -> Value {
-    let mut out = expected.clone();
-    let mut position = std::collections::HashMap::new();
-    for (i, n) in expected["notes"].as_array().unwrap().iter().enumerate() {
-        position.insert(n["guid"].as_str().unwrap().to_owned(), i as i64 + 1);
-    }
-    for c in out["cards"].as_array_mut().unwrap() {
-        let pos = position[c["guid"].as_str().unwrap()];
-        let m = c.as_object_mut().unwrap();
-        for k in ["dueDaysFromToday", "odueRaw", "odueDaysFromToday"] {
-            m.remove(k);
-        }
-        m.insert("dueRaw".into(), pos.into());
-        for k in ["ivl", "factor", "reps", "lapses", "left", "type", "queue"] {
-            m.insert(k.into(), 0.into());
-        }
-        m.insert("odeck".into(), Value::Null);
-    }
-    for d in out["decks"].as_array_mut().unwrap() {
-        if d["filtered"] == json!(true) {
-            let m = d.as_object_mut().unwrap();
-            m.remove("terms");
-            m.remove("resched");
-            m.insert("filtered".into(), false.into());
-            m.insert("desc".into(), "".into());
-            m.insert("preset".into(), "Default".into());
-        }
-    }
-    out["revlog"] = json!([]);
-    out
-}
-
 pub fn packages() {
     let fixture = load("packages");
     let mut report = Report::default();
@@ -266,11 +233,10 @@ pub fn packages() {
             let ours = match file {
                 "packages/latest.apkg" | "packages/legacy.apkg" => import_apkg(file, true),
                 "packages/latest-noscheduling.apkg" => {
-                    // The preset list stays Default-only without deck configs.
-                    let mut ours = import_apkg(file, true);
-                    let want = without_scheduling(expected);
-                    ours["presets"] = want["presets"].clone();
-                    report.scenario(&format!("{name}/{file}"), diff(&ours, &want, 1e-4));
+                    // What Anki itself holds after importing this file (generate.py).
+                    let ours = import_apkg(file, true);
+                    let want = &scenario["outputNoScheduling"];
+                    report.scenario(&format!("{name}/{file}"), diff(&ours, want, 1e-4));
                     continue;
                 }
                 "packages/latest.colpkg" | "packages/legacy.colpkg" => restore_colpkg(file),

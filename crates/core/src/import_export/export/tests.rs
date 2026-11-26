@@ -300,7 +300,7 @@ fn without_scheduling_cards_are_new_and_revlog_is_dropped() {
     assert!(snap.cards.values().all(|c| c.1 == 0 && c.2 == 0));
     assert!(snap.decks.iter().all(|(_, filtered)| !filtered));
     // The filtered card went home.
-    assert_eq!(snap.cards[&("C8^j:rrKSh".to_owned(), 0)].0, "Lang");
+    assert_eq!(snap.cards[&("guid0003".to_owned(), 0)].0, "Lang");
     assert_eq!(snap.presets, vec!["Default".to_owned()]);
 }
 

@@ -22,8 +22,13 @@ pub(super) fn fixture(name: &str) -> PathBuf {
 
 /// A file-backed collection (media needs a folder) whose `crt` is `FIXTURE_CRT - shift days`.
 pub(super) fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
+    col_at(dir, shift_days, FIXTURE_CRT + 6 * 3600)
+}
+
+/// Like [`col_in`] with the clock at `now` (the fixtures' notes were modified at crt + ~15 h).
+fn col_at(dir: &TestDir, shift_days: i64, now: i64) -> Collection {
     let col = CollectionBuilder::new(dir.file("col.anki2"))
-        .clock(Arc::new(FixedClock::at_secs(FIXTURE_CRT + 6 * 3600)))
+        .clock(Arc::new(FixedClock::at_secs(now)))
         .build()
         .unwrap();
     col.storage
@@ -157,7 +162,8 @@ fn due_days_rebase_onto_our_crt() {
 #[test]
 fn update_if_newer_always_never() {
     let dir = TestDir::new();
-    let mut col = col_in(&dir, 0);
+    // Two days after the crt: later than the package notes' mtime (crt + ~15 h).
+    let mut col = col_at(&dir, 0, FIXTURE_CRT + 2 * DAY);
     import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
     let nid = col.note_id_by_guid("guid0001").unwrap().unwrap();
     let mut note = col.get_note(nid).unwrap().unwrap();
