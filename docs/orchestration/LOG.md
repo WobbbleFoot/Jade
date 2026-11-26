@@ -483,3 +483,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-26T20:00Z | DISPATCH  | queues-search  | WIRE-R-QS | retrievability_at in gather/stats/browser + sqlwriter prop:r, from P04.04 head (+merge P06.03/P06.05 heads) agent_id=a44cbbcf55705ab86
 2026-11-26T20:30Z | REPORT    | interop-parity | P08.05 | r1 fix a2e8c2e: colpkg round-trips all config/tags/graves/note flags+data/col counters/usns; full-table equality test (only app_meta migration stamps excluded, named); quick PASS (690)
 2026-11-26T20:32Z | DISPATCH  | interop-parity | P08.06-r1 | CCR-6 CsvMetadata fields agent_id=a441daac4b2445d7d
+2026-11-26T21:00Z | REPORT    | platform       | P16.08 | PARTIAL sha=d4bf60d (+2 wip to squash): BUILDING.md, doctor.sh/.ps1, no-secrets release switches (tested), sync-server Dockerfile, fork-build CI job (no secrets, pull_request); not yet run: fork-build CI, doctor.ps1, docker, full tauri build; justfile/README edits outside paths (approve at merge)
+2026-11-26T21:02Z | DISPATCH  | platform       | P09.03 | from P09.02b head agent_id=a6875ab6aa22a8d3d
