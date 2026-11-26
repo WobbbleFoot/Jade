@@ -3,8 +3,6 @@
  * replaces this module with message lookups; keep the keys stable. Action titles come from the
  * platform catalogue (`platform/actions.json`), not from here.
  */
-import { APP_NAME } from "../config/brand";
-
 export const STRINGS = {
   sidebar: {
     label: "Sidebar",
@@ -15,14 +13,16 @@ export const STRINGS = {
     decks: "Decks",
     browse: "Browse",
     stats: "Statistics",
-    about: `About ${APP_NAME}`,
+    study: "Study",
   },
   placeholders: {
     today: "Your reviews for today will appear here.",
     decks: "Your decks will appear here.",
     browse: "Search and edit your cards here.",
     stats: "Charts of your progress will appear here.",
+    study: "Your study session will appear here.",
   },
+  loading: "Loading…",
   toolbar: {
     label: "Toolbar",
     overflow: "More",
@@ -45,13 +45,7 @@ export const STRINGS = {
       navigation: "Go To",
       actions: "Actions",
     },
-  },
-  about: {
-    version: "Version",
-    core: "Core",
-    platform: "Platform",
-    loading: "Loading…",
-    error: (message: string) => `Could not reach the app core: ${message}`,
+    openBrowseWindow: "Open Browse in New Window",
   },
   toast: {
     region: "Notifications",

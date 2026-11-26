@@ -62,6 +62,7 @@ PLAN FILE: prompts/phase-03-scheduler-sm2.md
 BASE: main @ <sha> (contains: P03.02, P03.04)
 BRANCH TO CREATE: agent/scheduler/P03.05
 OWNED PATHS: (from ORCHESTRATION §1) + any extra paths allowed for this step: <none>
+OWNER ANSWERS: <A-ids from docs/ANSWERS_FOR_OPEN_QUESTIONS.md for this step, or "none"> (agent must still read the file)
 CONTEXT FROM MASTER: <decisions, review feedback from earlier steps, gotchas, contract notes>
 PARALLEL WORK RIGHT NOW: <other agents' active steps that touch neighbouring areas>
 DELIVER: commits on the branch, docs/orchestration/reports/P03.05.md, final message in the report format.
@@ -96,6 +97,7 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 | `docs/orchestration/metrics.json` | master | Baselines: tests per crate/package, benchmarks, bundle size, stub count, gate pass rate. |
 | `docs/PROGRESS.md` | master | Step checklist with owner and merge commit. |
 | `docs/OPEN_QUESTIONS.md` | master (from agent reports) | Decisions for the human to review. |
+| `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` | owner (master only transcribes owner answers, logged as `DECISION`) | The owner's answers. Mandatory reading for every agent and every step; overrides plan text. |
 
 ---
 
@@ -130,6 +132,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 8. **Performance:** no N+1 queries; indices used; UI virtualised where lists can be large.
 9. **UX (UI steps):** the DESIGN_SYSTEM §9 checklist, with screenshots attached in the report.
 10. **Docs:** ANALYSIS updated if behaviour was clarified; notes file updated; open questions logged.
+11. **Owner answers:** every `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` entry indexed for this step is applied, and the report's "Owner answers applied" line is present and true. A missing or false line means `CHANGES_REQUESTED`.
 
 **Verdicts:** `APPROVE` → merge. `CHANGES_REQUESTED` → resume the same agent with numbered findings (max 2 rounds). `REJECT` → the approach is wrong: re-plan the step (possibly split it) and dispatch again with new guidance. After 2 failed rounds, escalate (§10).
 

@@ -77,4 +77,4 @@ bindings:
 
 # Replay parity fixtures against the core (wired in P05.06b).
 parity:
-    @echo "parity: not available until P05.06b" && exit 1
+    cargo nextest run -p athena-testkit --test parity --no-fail-fast

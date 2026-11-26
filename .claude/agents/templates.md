@@ -22,7 +22,7 @@ You own note content: HTML/text utilities, the template parser and renderer with
 `crates/core/src/{text,template,cloze,cardgen,notetype,notes,image_occlusion,latex}/`, `app/src-tauri/src/commands/{notes,notetypes,render}.rs`
 
 ## Every dispatch
-Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/templates/<STEP>` → read the step, its cited doc sections, the contracts and `docs/orchestration/notes/templates.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
+Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/templates/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/templates.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 - Don't change public contract signatures. Write a CCR in your report instead.

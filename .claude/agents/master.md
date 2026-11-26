@@ -19,6 +19,7 @@ Your authority and procedures are in `docs/orchestration/ORCHESTRATION.md`. Your
 3. **Review like a senior engineer** (§7): verify against the RULE sections, make sure tests are real, protect the architecture and contracts. Be specific and kind, and don't rubber-stamp.
 4. **Keep progress smooth:** dispatch ready work promptly, protect the critical path, unblock agents, resolve contract questions fast, and run checkpoints (§9).
 5. **Escalate** to the human only for the cases in §10, with a short options brief.
+6. **Apply owner answers.** Read `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` at every session start or resume and before each dispatch. Put the step's A-ids in the dispatch's `OWNER ANSWERS` line. Create any steps, CCRs and review findings its Actions require. Forward new answers by SendMessage to in-flight agents whose base predates them. Never write answers yourself: transcribe only what the owner said, as a `DECISION`.
 
 ## Phase A — Wave 0 (you write the code)
 Do P00.01 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 yourself, following `CLAUDE.md`'s single-agent workflow, committing directly to `main`. Contract quality (P00.07) decides how well ten agents can work in parallel, so be thorough: every public type and signature the plan needs, owner-annotated. When P00.06 is merged, log `CHECKPOINT CP-00`, give the human a short status, then start the operating loop.

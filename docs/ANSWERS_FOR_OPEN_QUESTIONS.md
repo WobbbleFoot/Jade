@@ -1,0 +1,127 @@
+# Answers for open questions (owner)
+
+**Mandatory reading for every agent, master and sub-agent, on every step.** This file holds the owner's answers to every question in `docs/OPEN_QUESTIONS.md`. The questions stay in that file; the answers live here.
+
+- **Covers:** every entry in `OPEN_QUESTIONS.md` as of commit `b421ccb` (2026-11-26): Q1–Q25 and the ten step notes (P08.01, P12.01, P13.02, P16.01, P11.01, P11.04, P05.05, P08.02, P08.04, P06.03).
+- **Owner priorities:** speed, security, friendly UX. **Athena is non-commercial** (free, AGPL, never sold or monetised).
+- **Owner:** the human owner. Agents never edit this file. The master adds an entry only when the owner gives an answer, logs it as a `DECISION`, and quotes the owner.
+
+## How to use this file
+1. **Before starting a step**, find your step id in the index below and read every entry listed for it, plus every entry marked **all**.
+2. **Precedence:** `CLAUDE.md` hard rules > **this file** > the step's plan text in `prompts/`, the "Decision taken" column in `OPEN_QUESTIONS.md`, and older doc text. If your step's plan contradicts an answer, follow the answer and say so in your report.
+3. **In your report**, under "Decisions & assumptions", add the line `Owner answers applied: A-…` (or `none`).
+4. **A question that has no entry here is unanswered.** Follow its interim "Decision taken", don't treat it as final, and don't answer it yourself.
+5. **Actions** marked here are part of the named step's "Done when". The master checks them in review (ORCHESTRATION §7).
+
+## Index by step
+| Step | Answers to read |
+|---|---|
+| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data) |
+| P04.05 | A-Q14 |
+| P05.05 | A-P05.05 |
+| P05.06 / P15.07 (parity) | A-Q22, A-P12.01, A-Q20, A-Q12 |
+| P06.xx (new: collection-wide queue) | A-P11.01 |
+| P06.03 | A-P06.03 |
+| P08.02, P08.03, P08.06 | A-Q6, A-Q20, A-P08.02, A-P08.04 |
+| P08.04 | A-P08.04, A-P08.01 |
+| P10.08 | A-Q8 |
+| P11.01 | A-P11.01, A-P05.05 |
+| P11.07 (Add window) | A-Q25 |
+| P11.09 (Browser) | A-Q24, A-P06.03 |
+| P11.14 (Statistics) | A-Q24 |
+| P11.16 (Import/export UI) | A-P08.02, A-P08.04 |
+| P13.02b | A-P13.02 |
+| P13.08 | A-P13.02 |
+| P15.03 | A-P11.04, A-P13.02 |
+| P15.05 (i18n) | A-P06.03, A-P12.01 |
+| P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
+
+---
+
+## Answers to Q1–Q25
+
+**A-Q1 — CI on GitHub.** Resolved. The repo `WobbbleFoot/project-hercules` stays private until the first distribution, then becomes public (see A-P16.01).
+
+**A-Q2 — TypeScript 7.** Confirmed: stay on TS 6.0.x. Move to 7 only when typescript-eslint supports it, as its own step.
+
+**A-Q3 — ESLint 10 + jsx-a11y peer override.** Confirmed. Remove the `peerDependencyRules` override once jsx-a11y declares ESLint 10 support.
+
+**A-Q4 — Placeholder icons.** Fine until P16.01. **Action (P16.01):** replace every placeholder icon with an original one. It must not resemble Anki's icon, and no SF Symbols.
+
+**A-Q5 — Bundle id `io.github.wobbblefoot.athena`.** Confirmed.
+
+**A-Q6 — i64 as TS `number`.** Confirmed. **Action (all readers of external data: P08.02/03/06, sync):** reject any id, mtime or usn outside ±(2⁵³−1) with a clear `AppError` that names the object, rather than silently losing precision in the UI. Add a test if the reader doesn't already have one.
+
+**A-Q7 — Command error shape.** Confirmed.
+
+**A-Q8 — Hard-coded strings on the AppInfo page.** Confirmed. **Action (P10.08):** remove the page; no English strings left outside i18n.
+
+**A-Q9 — `crt` uses Anki's 04:00 rule.** Confirmed.
+
+**A-Q10 — FSRS on for new collections.** Confirmed. Imported presets keep their own setting.
+
+**A-Q11 — Two HTML strippers.** Confirmed.
+
+**A-Q12 — CSS `url()` counts as a media reference.** Confirmed. Anki 26.09.4 reports a file used only by `url('bg.png')` as *unused* (tested), so a user could delete a file still in use. Never risking user data is worth the difference. Parity fixtures must not "fix" this.
+
+**A-Q13 — Darker label alphas and accent fill for WCAG AA.** Confirmed.
+
+**A-Q14 — `loadBalancerEnabled` default: ON.** Tested on Anki 26.09.4: a new collection has no `loadBalancerEnabled` key and `col.load_balancer_enabled` reads `True`, so the earlier "default off for parity" was wrong. A missing key reads as true. **Action (P04.05):** flip the default in `crates/core/src/config/mod.rs`, the dbcheck default (`dbcheck/check.rs`) and the config tests. The prompt and ANALYSIS already say this.
+
+**A-Q15 — Missing `nextPos`.** Resolved.
+
+**A-Q16 — ANALYSIS lists Anki's `fsrs` default as false.** Confirmed: ANALYSIS describes Anki; Athena's own default is A-Q10.
+
+**A-Q17 — No macOS private API.** Confirmed. Smooth, fast, friendly UX with all of Anki's core functions; no strict Apple emulation.
+
+**A-Q18 — Menu shortcuts.** Confirmed. Window-local shortcuts never reuse a menu accelerator.
+
+**A-Q19 — CountPill uses plain coloured numbers.** Confirmed.
+
+**A-Q20 — Deck-name and tree departures.** Confirmed. Anki turns `A::::B` into `A::blank::B` (tested); dropping the empty part is what the user meant. Stored Anki names never contain empty parts, so import and export round-trips are unaffected. **Action (P08.03):** normalise imported names the same way.
+
+**A-Q21 — `{{#cN}}` pseudo-field.** Resolved.
+
+**A-Q22 — Negative elapsed time clamps to 0.** Keep the clamp **even if parity fixtures differ**. A wrapped u32 gives a ~136-year elapsed time and a nonsense interval. **Action (P15.07):** record any mismatch as an intentional departure; don't change the code.
+
+**A-Q23 — Tag departures.** Confirmed.
+
+**A-Q24 — Browse and Stats: in the main window or separate windows.** Both open **in the main window by default**: one window, instant switching, no extra webview to start or hold in memory. Browse also gets an "Open in New Window" command for multi-monitor users. Stats is in the main window only. The Window menu lists only a detached Browse window. **Action:** P11.09 (Browser), P11.14 (Statistics).
+
+**A-Q25 — Sticky field values persist across restarts.** Confirmed. **Action (P11.07 Add window):** show a visible pin toggle on each sticky field, so it's obvious why a value is pre-filled and easy to turn off. P11.07 is already reported, so the master adds this as a review finding.
+
+## Answers to the step notes
+
+**A-P08.01 — Hand-written prost derives, no protoc.** Confirmed: no build-time protoc dependency means faster, reproducible builds.
+
+**A-P12.01 — Filtered and custom-study behaviour ported from memory.** Accepted pending P15.07. Any fixture mismatch gets fixed to match Anki (filtered decks are RULE territory). Exception: "Custom Study Session" must go through i18n by P15.05, and import must recognise Anki's English name for it.
+
+**A-P13.02 — Sync server uses rusqlite; Postgres and proxies.**
+- rusqlite: accepted.
+- **P13.02b (Postgres) moves to after 1.0** and happens only if someone asks for it. SQLite in WAL mode is plenty for a self-hosted personal or family server, and a smaller surface is easier to secure. If it does happen, use tokio-postgres behind the store trait: no sqlx, no libsqlite3-sys clash.
+- **Action (P13.08):** `TRUST_PROXY` is **off by default**. When it's on, `X-Forwarded-For` is honoured only from configured proxy CIDRs (`TRUSTED_PROXIES`). Otherwise any client can spoof its IP and get around per-IP lockout. This must ship before any public deploy, and P15.03 verifies it.
+
+**A-P16.01 — Name, source URL, copyright, licences. Applies to all steps.**
+- **Athena is non-commercial.** No paywalls, ads, telemetry, upsells or required accounts anywhere. Any hosted sync server is optional and self-hostable.
+- (1) **Name:** no formal trademark search is needed. Before publishing, check that no other study or flashcard app uses the name where we publish. Renaming stays cheap as long as `APP_NAME` is the single source.
+- (2) **Source:** the AGPL applies even though nothing is sold. `WobbbleFoot/project-hercules` itself becomes public on GitHub at the **first** distribution, beta testers included. There's no separate mirror, so `legal::SOURCE_URL` stays as it is. **Action (P16.05):** tag every build handed out (GitHub Releases attach the source archive), make release CI fail if `SOURCE_URL` doesn't respond, and run `gitleaks git --log-opts="--all"` before the repo goes public. The full-history scan on 2026-11-26 was clean. The owner accepts that the author email in commit metadata becomes public, so no history rewrite.
+- (3) **Copyright holder and publisher:** "The Athena contributors".
+- (4) `BlueOak-1.0.0` is already allowed in `tools/gates/js_licenses.py`. Done.
+- `.gitignore` covers `.claude/*.log` and `.claude/settings.local.json`. Never commit local Claude settings or logs.
+
+**A-P11.01 — "Study All" on Today.** It studies the **whole collection**, because that is what the label promises. **Action:**
+- The master adds a queues-search step "collection-wide queue" (P06.xx): one queue over all top-level decks, each keeping its own limits, with no extra limit on top. The UI only calls it; the logic stays in core.
+- Until that step lands, P11.01 labels the button "Study <current deck>" so it never says something it doesn't do. P11.01 isn't done until "Study All" uses the new queue.
+
+**A-P11.04 — Card JavaScript can send `key` messages.** Accepted under ADR-0006. **Action (P15.03):** the host ignores grading keys from the card iframe until the answer side has been shown for ≥ 250 ms, and accepts at most one grade per card shown. That stops a hostile shared deck from auto-answering. The message schema stays a strict allowlist of keys.
+
+**A-P05.05 — "About N min" estimate.** Accepted. Show nothing (not "0 min") when there are no answers in the last 30 days, and "< 1 min" below a minute. Compute it in core from cached aggregates so the deck list stays within its render budget.
+
+**A-P08.02 — Import reader normalisations.** Accepted: fixing a value beats rejecting a user's file. **Action (P08.03 + P11.16):** the import summary reports how many values were fixed, so nothing changes silently. The "not kept: protobuf `other`" part is reversed by A-P08.04.
+
+**A-P08.04 — Exports drop unknown legacy keys (`other`). Keep the data.** Losing add-on settings when someone round-trips to Anki breaks trust. **Action (CCR, before P15.07):**
+- On import, store `other` as an opaque blob per note type, deck and preset. Never interpret it.
+- On export, write it back unchanged.
+- Cap it at 64 KiB per object, so a crafted package can't bloat the collection. Anything over the cap is dropped, with a warning in the import summary.
+
+**A-P06.03 — Browser cell markers are untranslated core text.** **Do the CCR before P15.05.** Cells become `{kind, value}` (e.g. `New{position}`, `Interval{days}`), and the UI formats them through i18n. This also lets the UI style markers (dimmed "new") and saves string formatting in core on large tables.

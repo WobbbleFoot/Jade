@@ -39,9 +39,12 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 
 - Every scenario uses a fresh collection. Notes get GUIDs `guid0001..`; note ids are renumbered
   to `1001..` and card ids to `nid*100 + ord`. Fuzz is seeded by card id + reps, so fixed ids
-  make fuzzed intervals reproducible. `ANKI_TEST_MODE=1` is set as ARCHITECTURE asks, but the
-  26.09.4 backend does not appear to read it (no such string in `_rsbridge.so`), so **fuzz is on**
-  in these fixtures; replay must use the same seeding, or FuzzMode::Off where fuzz cannot apply.
+  make the fixtures reproducible. `ANKI_TEST_MODE=1` **disables fuzz** in the 26.09.4 backend:
+  every intraday due in `answer_sequences.json` is exactly the step length (600 s / 330 s), and
+  replaying with fuzz on diverges at the first learning step while `FuzzMode::Off` matches every
+  row (found by the scheduler in P04.02). So the fixtures are **unfuzzed** and the Rust replay
+  (P05.06b) runs with `FuzzMode::Off`. (An earlier version of this README wrongly said fuzz was
+  on.)
 - Wall-clock values are relative: `*DaysFromToday` (day number minus `sched.today`),
   `*SecsFromNow` (epoch secs minus the operation time), `*Raw` (new positions / negative
   filtered-deck positions). Time passing is simulated by moving `due` and revlog ids back.
