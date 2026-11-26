@@ -24,6 +24,7 @@ import {
   formatDuration,
   formatEase,
   formatPercent,
+  formatShortDate,
   formatRevlogEase,
   formatRevlogInterval,
   formatSpan,
@@ -59,7 +60,12 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-footnote text-label-2">{term}</dt>
-      <dd className="truncate text-body text-label tabular-nums">{children}</dd>
+      <dd
+        title={typeof children === "string" ? children : undefined}
+        className="truncate text-body text-label tabular-nums"
+      >
+        {children}
+      </dd>
     </div>
   );
 }
@@ -177,7 +183,7 @@ function Details({
   const oldestFirst = [...stats.revlog].reverse();
   const chartData = oldestFirst.map((r) => ({
     key: String(r.id),
-    label: formatDate(Math.floor(r.id / 1000), locale),
+    label: formatShortDate(Math.floor(r.id / 1000), locale),
     values: [intervalInDays(r.interval)],
   }));
 

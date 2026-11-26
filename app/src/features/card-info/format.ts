@@ -52,7 +52,7 @@ export function formatEase(permille: number, locale?: string): string {
 }
 
 /**
- * FSRS difficulty (1–10) as the 0–100 % figure Anki's Card Info shows: a linear relabelling of
+ * FSRS difficulty (1–10) as the 0–100 % figure the reference app's Card Info shows: a linear relabelling of
  * the backend value, like converting units.
  */
 export function formatDifficulty(difficulty: number, locale?: string): string {
@@ -69,6 +69,16 @@ export function formatRevlogEase(entry: RevlogEntry, fsrs: boolean, locale?: str
 
 export function formatDate(secs: number, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(secs * 1000));
+}
+
+/** Compact date for chart axes: "Jul 6" this year, "Jul 22" (month + 2-digit year) otherwise. */
+export function formatShortDate(secs: number, locale?: string, now: Date = new Date()): string {
+  const date = new Date(secs * 1000);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(
+    locale,
+    sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" },
+  ).format(date);
 }
 
 export function formatDateTime(secs: number, locale?: string): string {
