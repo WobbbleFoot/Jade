@@ -1,0 +1,127 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { toast } from "../design/primitives/Toast";
+import { commands } from "./bindings";
+import { installMockIpc } from "./mock/install";
+import * as queries from "./queries";
+import {
+  CommandError,
+  IpcQueryProvider,
+  READ_QUERIES,
+  createQueryClient,
+  queryKey,
+  unwrap,
+  useDecksGetAll,
+  useMutationOp,
+  useStudyDeckTree,
+} from "./queries";
+
+function setup() {
+  installMockIpc("?dataset=typical");
+  const client = createQueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <IpcQueryProvider client={client}>{children}</IpcQueryProvider>
+  );
+  return { client, wrapper };
+}
+
+afterEach(() => {
+  clearMocks();
+  act(() => {
+    toast.dismiss();
+  });
+});
+
+describe("read hooks", () => {
+  it("every read command has a named hook and an existing binding", () => {
+    for (const name of Object.keys(READ_QUERIES)) {
+      expect(name in commands, name).toBe(true);
+      const hookName = `use${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+      expect(typeof (queries as Record<string, unknown>)[hookName], hookName).toBe("function");
+    }
+  });
+
+  it("keys are [namespace, endpoint, ...args]", () => {
+    expect(queryKey("studyCounts", [5])).toEqual(["study", "counts", 5]);
+    expect(queryKey("decksConfigAll", [])).toEqual(["deckConfig", "all"]);
+  });
+
+  it("loads data through the mock backend", async () => {
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useStudyDeckTree(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(result.current.data?.children.map((d) => d.name)).toContain("Spanish");
+  });
+
+  it("turns error results into CommandError", () => {
+    expect(() =>
+      unwrap({ status: "error", error: { kind: "InvalidInput", message: "bad" } } as never),
+    ).toThrow(CommandError);
+    expect(unwrap({ status: "ok", data: 3 })).toBe(3);
+    expect(unwrap({ name: "Athena" })).toEqual({ name: "Athena" });
+  });
+});
+
+describe("useMutationOp", () => {
+  it("invalidates stale reads and offers undo", async () => {
+    const { client, wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        decks: useDecksGetAll(),
+        add: useMutationOp((name: string) => commands.decksAdd(name), {
+          undoToast: { title: "Deck added", undoLabel: "Undo" },
+        }),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.decks.isSuccess).toBe(true);
+    });
+    const before = result.current.decks.data?.length ?? 0;
+
+    await act(async () => {
+      await result.current.add.mutateAsync("Physics");
+    });
+    await waitFor(() => {
+      expect(result.current.decks.data?.length).toBe(before + 1);
+    });
+
+    const shown = toast.getVisible();
+    expect(shown.map((t) => t.title)).toContain("Deck added");
+    const undo = shown.find((t) => t.title === "Deck added")?.action;
+    if (!undo) throw new Error("undo toast has no action");
+    // The mock undo pops the op without reverting data, so check that Undo ran and refetched.
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    act(() => {
+      undo.onAction();
+    });
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decks"] });
+    });
+    const again = await commands.collectionUndo();
+    expect(again.status).toBe("error");
+  });
+
+  it("surfaces AppErrors without toasting", async () => {
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () =>
+        useMutationOp((name: string) => commands.decksAdd(name), {
+          undoToast: { title: "Deck added", undoLabel: "Undo" },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      await result.current.mutateAsync("   ").catch(() => undefined);
+    });
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(result.current.error).toBeInstanceOf(CommandError);
+    expect(result.current.error?.appError.kind).toBe("InvalidInput");
+    expect(toast.getVisible()).toHaveLength(0);
+  });
+});

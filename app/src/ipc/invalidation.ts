@@ -19,7 +19,13 @@ export type QueryNamespace =
   | "search"
   | "browser"
   | "stats"
-  | "media";
+  | "media"
+  | "app"
+  | "profiles"
+  | "import"
+  | "export"
+  | "sync"
+  | "maintenance";
 
 export type QueryKeyPrefix = readonly [QueryNamespace, ...string[]];
 

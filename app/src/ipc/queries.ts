@@ -1,0 +1,302 @@
+// TanStack Query hooks over the generated IPC commands (P09.02b, ARCHITECTURE §5).
+//
+// - One hook per read command: `useDecksTree()`, `useStudyCounts(deckId)`, ...
+//   Query keys are `[namespace, endpoint, ...args]` (see invalidation.ts).
+// - `useMutationOp(run, { undoToast })` for mutations: applies `invalidateFor(changes)` to
+//   this window and shows an undo toast; other windows refresh via the `op_changes` event
+//   (`useOpChangesListener`, installed once by `IpcQueryProvider`).
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryOptions,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { createElement, useEffect, useState, type ReactNode } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { toast } from "../design/primitives/Toast";
+import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
+import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
+
+type Commands = typeof commands;
+
+/** Read commands and their query-key prefixes. Mutations and jobs are deliberately absent. */
+export const READ_QUERIES = {
+  appInfo: ["app", "info"],
+  appLegal: ["app", "legal"],
+  profilesList: ["profiles", "list"],
+  profilesCurrent: ["profiles", "current"],
+  collectionUndoStatus: ["collection", "undoStatus"],
+  decksGet: ["decks", "get"],
+  decksGetAll: ["decks", "getAll"],
+  decksTree: ["decks", "tree"],
+  decksConfigAll: ["deckConfig", "all"],
+  decksConfigForDeck: ["deckConfig", "forDeck"],
+  configGetPreferences: ["config", "preferences"],
+  configGetBool: ["config", "bool"],
+  configGetJson: ["config", "json"],
+  tagsAll: ["tags", "all"],
+  tagsTree: ["tags", "tree"],
+  notesNew: ["notes", "new"],
+  notesGet: ["notes", "get"],
+  notesCardIds: ["notes", "cardIds"],
+  notesFieldsCheck: ["notes", "fieldsCheck"],
+  notesFindDuplicates: ["notes", "findDuplicates"],
+  notesGetImageOcclusion: ["notes", "imageOcclusion"],
+  notetypesGet: ["notetypes", "get"],
+  notetypesNames: ["notetypes", "names"],
+  notetypesStock: ["notetypes", "stock"],
+  notetypesCardRemovals: ["notetypes", "cardRemovals"],
+  renderCard: ["render", "card"],
+  renderNotePreview: ["render", "notePreview"],
+  renderCompareAnswer: ["render", "compareAnswer"],
+  schedulerStates: ["scheduler", "states"],
+  schedulerFilteredGet: ["scheduler", "filtered"],
+  schedulerCustomStudyDefaults: ["scheduler", "customStudyDefaults"],
+  schedulerCustomScriptGet: ["scheduler", "customScript"],
+  studyQueuedCards: ["study", "queuedCards"],
+  studyCounts: ["study", "counts"],
+  studyDeckTree: ["study", "deckTree"],
+  studyCongratsInfo: ["study", "congratsInfo"],
+  searchNormalize: ["search", "normalize"],
+  searchBuild: ["search", "build"],
+  searchCards: ["search", "cards"],
+  searchNotes: ["search", "notes"],
+  browserColumns: ["browser", "columns"],
+  browserSearch: ["browser", "search"],
+  browserRows: ["browser", "rows"],
+  statsGraphs: ["stats", "graphs"],
+  statsCard: ["stats", "card"],
+  importInspectPackage: ["import", "inspectPackage"],
+  importCsvMetadata: ["import", "csvMetadata"],
+  exportListBackups: ["export", "backups"],
+  syncStatus: ["sync", "status"],
+  maintenanceEmptyCardsReport: ["maintenance", "emptyCardsReport"],
+} as const satisfies Partial<Record<keyof Commands, QueryKeyPrefix>>;
+
+export type ReadCommand = keyof typeof READ_QUERIES;
+type Fn<N extends keyof Commands> = Commands[N] extends (...args: infer A) => infer R
+  ? { args: A; ret: Awaited<R> }
+  : never;
+/** A command's arguments (the trailing `InvokeOptions` is accepted but never put in the key). */
+export type CommandArgs<N extends keyof Commands> = Fn<N>["args"];
+/** The `data` of a `Result` return, or the plain return value. */
+type OkData<R> = R extends { status: "ok"; data: infer D }
+  ? D
+  : R extends { status: "error" }
+    ? never
+    : R;
+export type CommandData<N extends keyof Commands> = OkData<Fn<N>["ret"]>;
+
+/** Thrown by hooks for `{ status: "error" }` results, so TanStack sees a failed query. */
+export class CommandError extends Error {
+  constructor(readonly appError: AppError) {
+    super(appError.message);
+    this.name = "CommandError";
+  }
+}
+
+/** Unwraps `{status, data|error}` results; passes plain values through. */
+export function unwrap<T>(value: T): T extends { status: "ok"; data: infer D } ? D : T {
+  if (value && typeof value === "object" && "status" in value) {
+    const r = value as unknown as { status: string; data?: unknown; error: AppError };
+    if (r.status === "error") throw new CommandError(r.error);
+    if (r.status === "ok") return r.data as never;
+  }
+  return value as never;
+}
+
+/** Calls any command and unwraps its result. */
+export async function call<N extends keyof Commands>(
+  name: N,
+  ...args: CommandArgs<N>
+): Promise<CommandData<N>> {
+  const fn = commands[name] as (...a: unknown[]) => Promise<unknown>;
+  return unwrap(await fn(...args)) as CommandData<N>;
+}
+
+/** The query key of a read: `[namespace, endpoint, ...args]`. */
+export function queryKey(name: ReadCommand, args: readonly unknown[]): unknown[] {
+  return [...READ_QUERIES[name], ...args];
+}
+
+type ExtraOptions<N extends ReadCommand> = Omit<
+  UseQueryOptions<CommandData<N>, CommandError>,
+  "queryKey" | "queryFn"
+>;
+
+/** Generic read hook; prefer the named `useXxx` hooks below. */
+export function useCommandQuery<N extends ReadCommand>(
+  name: N,
+  args: CommandArgs<N>,
+  options?: ExtraOptions<N>,
+): UseQueryResult<CommandData<N>, CommandError> {
+  return useQuery({
+    ...options,
+    queryKey: queryKey(name, args),
+    queryFn: () => call(name, ...args),
+  });
+}
+
+function hook<N extends ReadCommand>(name: N) {
+  return (...args: CommandArgs<N>) => useCommandQuery(name, args);
+}
+
+export const useAppInfo = hook("appInfo");
+export const useAppLegal = hook("appLegal");
+export const useProfilesList = hook("profilesList");
+export const useProfilesCurrent = hook("profilesCurrent");
+export const useCollectionUndoStatus = hook("collectionUndoStatus");
+export const useDecksGet = hook("decksGet");
+export const useDecksGetAll = hook("decksGetAll");
+export const useDecksTree = hook("decksTree");
+export const useDecksConfigAll = hook("decksConfigAll");
+export const useDecksConfigForDeck = hook("decksConfigForDeck");
+export const useConfigGetPreferences = hook("configGetPreferences");
+export const useConfigGetBool = hook("configGetBool");
+export const useConfigGetJson = hook("configGetJson");
+export const useTagsAll = hook("tagsAll");
+export const useTagsTree = hook("tagsTree");
+export const useNotesNew = hook("notesNew");
+export const useNotesGet = hook("notesGet");
+export const useNotesCardIds = hook("notesCardIds");
+export const useNotesFieldsCheck = hook("notesFieldsCheck");
+export const useNotesFindDuplicates = hook("notesFindDuplicates");
+export const useNotesGetImageOcclusion = hook("notesGetImageOcclusion");
+export const useNotetypesGet = hook("notetypesGet");
+export const useNotetypesNames = hook("notetypesNames");
+export const useNotetypesStock = hook("notetypesStock");
+export const useNotetypesCardRemovals = hook("notetypesCardRemovals");
+export const useRenderCard = hook("renderCard");
+export const useRenderNotePreview = hook("renderNotePreview");
+export const useRenderCompareAnswer = hook("renderCompareAnswer");
+export const useSchedulerStates = hook("schedulerStates");
+export const useSchedulerFilteredGet = hook("schedulerFilteredGet");
+export const useSchedulerCustomStudyDefaults = hook("schedulerCustomStudyDefaults");
+export const useSchedulerCustomScriptGet = hook("schedulerCustomScriptGet");
+export const useStudyQueuedCards = hook("studyQueuedCards");
+export const useStudyCounts = hook("studyCounts");
+export const useStudyDeckTree = hook("studyDeckTree");
+export const useStudyCongratsInfo = hook("studyCongratsInfo");
+export const useSearchNormalize = hook("searchNormalize");
+export const useSearchBuild = hook("searchBuild");
+export const useSearchCards = hook("searchCards");
+export const useSearchNotes = hook("searchNotes");
+export const useBrowserColumns = hook("browserColumns");
+export const useBrowserSearch = hook("browserSearch");
+export const useBrowserRows = hook("browserRows");
+export const useStatsGraphs = hook("statsGraphs");
+export const useStatsCard = hook("statsCard");
+export const useImportInspectPackage = hook("importInspectPackage");
+export const useImportCsvMetadata = hook("importCsvMetadata");
+export const useExportListBackups = hook("exportListBackups");
+export const useSyncStatus = hook("syncStatus");
+export const useMaintenanceEmptyCardsReport = hook("maintenanceEmptyCardsReport");
+
+/** Invalidates every query made stale by `changes`. */
+export async function applyChanges(client: QueryClient, changes: OpChanges): Promise<void> {
+  await Promise.all(
+    invalidateFor(changes).map((prefix) => client.invalidateQueries({ queryKey: [...prefix] })),
+  );
+}
+
+/** Already-translated strings for the undo toast (the caller owns i18n). */
+export interface UndoToast {
+  title: string;
+  undoLabel: string;
+}
+
+export interface MutationOpOptions<V> {
+  /** Shown after success with an Undo action; omit for ops without a toast. */
+  undoToast?: UndoToast | ((variables: V) => UndoToast | undefined);
+}
+
+/**
+ * Runs a mutating command, unwraps its `OpOutput`, invalidates this window's stale queries
+ * and offers Undo. Errors surface as `CommandError` on the mutation.
+ */
+export function useMutationOp<V, T>(
+  run: (variables: V) => Promise<
+    | OpOutput<T>
+    | { status: "ok"; data: OpOutput<T> }
+    | {
+        status: "error";
+        error: AppError;
+      }
+  >,
+  options: MutationOpOptions<V> = {},
+): UseMutationResult<OpOutput<T>, CommandError, V> {
+  const client = useQueryClient();
+  return useMutation<OpOutput<T>, CommandError, V>({
+    mutationFn: async (variables) => unwrap(await run(variables)) as OpOutput<T>,
+    onSuccess: async (out, variables) => {
+      await applyChanges(client, out.changes);
+      const spec =
+        typeof options.undoToast === "function" ? options.undoToast(variables) : options.undoToast;
+      if (!spec) return;
+      toast.undoable(spec.title, {
+        label: spec.undoLabel,
+        onUndo: () => {
+          void call("collectionUndo").then((undone) => applyChanges(client, undone.changes));
+        },
+      });
+    },
+  });
+}
+
+/** Refreshes this window when another window commits an op. */
+export function useOpChangesListener(client: QueryClient): void {
+  useEffect(() => {
+    let current: string;
+    try {
+      current = getCurrentWebviewWindow().label;
+    } catch {
+      return; // not running inside Tauri (tests, plain browser)
+    }
+    const pending = events.opChanges(getCurrentWebviewWindow()).listen((event) => {
+      if (shouldApplyBroadcast(event.payload.originWindow, current)) {
+        void applyChanges(client, event.payload.changes);
+      }
+    });
+    return () => {
+      void pending.then((unlisten) => {
+        unlisten();
+      });
+    };
+  }, [client]);
+}
+
+/** A client with app defaults: IPC is local, so no retries on failure and no focus refetch. */
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, refetchOnWindowFocus: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
+  });
+}
+
+function OpChangesBridge({ client }: { client: QueryClient }): null {
+  useOpChangesListener(client);
+  return null;
+}
+
+/** Wrap the app root: provides the query client and the cross-window `op_changes` bridge. */
+export function IpcQueryProvider({
+  children,
+  client: given,
+}: {
+  children: ReactNode;
+  client?: QueryClient;
+}) {
+  const [client] = useState(() => given ?? createQueryClient());
+  return createElement(
+    QueryClientProvider,
+    { client },
+    createElement(OpChangesBridge, { client }),
+    children,
+  );
+}
