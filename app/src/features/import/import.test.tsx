@@ -119,6 +119,21 @@ describe("Import", () => {
     expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
   });
 
+  it("reports fixed values and dropped add-on data (A-P08.02, A-P08.04)", async () => {
+    renderThemed(<ImportFlow initialPath="/x/a.apkg" files={fakeFiles()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText(/3 invalid values were corrected/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("larger than 64 KB");
+  });
+
+  it("names the object when an id is out of range (A-Q6)", async () => {
+    renderThemed(<ImportFlow initialPath="/x/bigid.apkg" files={fakeFiles()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "contains a note with an id too large",
+    );
+  });
+
   it("warns before replacing the collection with a .colpkg", async () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");

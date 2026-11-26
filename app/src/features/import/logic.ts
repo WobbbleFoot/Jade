@@ -3,6 +3,7 @@
  * CSV column mapping edits, import-log summaries and export file names. No IPC, no React.
  */
 import type {
+  AppError,
   CsvMetadata,
   ExportScope,
   ImportAnkiPackageOptions,
@@ -35,7 +36,7 @@ export function baseName(path: string): string {
 }
 
 /**
- * Defaults of the .apkg import options (ANALYSIS §20; Anki's import dialog): keep note types
+ * Defaults of the .apkg import options (ANALYSIS §20, matching the reference import dialog): keep note types
  * separate, update notes and note types only when the incoming copy is newer, bring scheduling
  * and presets along.
  */
@@ -105,6 +106,34 @@ export function summarize(log: ImportLog): ImportSummary {
   };
 }
 
+/**
+ * Summary fields interop-parity is adding to `ImportLog` (owner answers A-P08.02, A-P08.04).
+ * Optional until they reach the bindings; the UI shows them whenever core sends them.
+ */
+export interface ImportLogExtras {
+  /** Values normalised while reading the file (A-P08.02). */
+  fixedValues?: number;
+  /** Objects whose opaque `other` data exceeded 64 KiB and was dropped (A-P08.04). */
+  droppedOther?: number;
+}
+
+/** Reads the A-P08.02/A-P08.04 counters from a log, 0 when absent. */
+export function logExtras(log: ImportLog): Required<ImportLogExtras> {
+  const x = log as ImportLog & ImportLogExtras;
+  return { fixedValues: x.fixedValues ?? 0, droppedOther: x.droppedOther ?? 0 };
+}
+
+/**
+ * A-Q6: core rejects ids outside ±(2^53−1) and names the object in `details.object`
+ * (`details.reason === "idOutOfRange"`). Returns the object kind, or `null` for other errors.
+ */
+export function idOutOfRange(error: AppError): string | null {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return null;
+  if (d["reason"] !== "idOutOfRange") return null;
+  return typeof d["object"] === "string" ? d["object"] : "";
+}
+
 /** Notes worth opening in the Browser after an import (added and updated). */
 export function importedNoteIds(log: ImportLog): NoteId[] {
   return [...log.new, ...log.updated].map((n) => n.id);
@@ -133,7 +162,7 @@ export function sanitizeFileName(name: string): string {
   return clean.length > 0 ? clean.slice(0, 120) : "Export";
 }
 
-/** Notes in plain text use `.txt`, like Anki's exporter. */
+/** Notes in plain text use `.txt`, like the reference exporter. */
 export const EXPORT_EXTENSION: Readonly<Record<ExportFormat, string>> = {
   apkg: "apkg",
   colpkg: "colpkg",

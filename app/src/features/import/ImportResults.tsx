@@ -1,10 +1,10 @@
 /** Import results: four groups with counts and note previews, the backup, and next actions. */
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Badge, Button, Disclosure, DisclosureGroup } from "../../design/primitives";
 import type { BackupInfo, ImportLog, LogNote, NoteId } from "../../ipc/bindings";
 import type { FileBridge, TransferApi } from "./api";
 import type { ImportOutcome } from "./ImportSheet";
-import { importedNoteIds, type ImportSummary, summarize } from "./logic";
+import { importedNoteIds, logExtras, type ImportSummary, summarize } from "./logic";
 import { Footer, useLoad } from "./shared";
 import { STRINGS } from "./strings";
 
@@ -76,9 +76,19 @@ export function ImportResults({
 
 function LogView({ log }: { log: ImportLog }) {
   const summary = summarize(log);
+  const extras = logExtras(log);
   return (
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
       <p className="text-body text-label-2">{S.resultFound(log.foundNotes)}</p>
+      {extras.fixedValues > 0 && (
+        <p className="text-footnote text-label-2">{S.fixedValues(extras.fixedValues)}</p>
+      )}
+      {extras.droppedOther > 0 && (
+        <p role="alert" className="flex items-start gap-2 text-footnote text-warning-text">
+          <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
+          {S.droppedExtra(extras.droppedOther)}
+        </p>
+      )}
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {GROUPS.map((g) => (
           <div key={g} className="flex flex-col rounded-md bg-fill-3 px-3 py-2">

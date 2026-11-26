@@ -7,6 +7,7 @@ import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, EmptyState, Sheet } from "../../design/primitives";
 import type {
+  AppError,
   CsvMetadata,
   ImportAnkiPackageOptions,
   ImportLog,
@@ -16,7 +17,7 @@ import type {
 import { defaultApi, type FileBridge, type TransferApi, tauriFiles, useJob } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
-import { baseName, DEFAULT_APKG_OPTIONS, detectKind, type ImportKind } from "./logic";
+import { baseName, idOutOfRange, DEFAULT_APKG_OPTIONS, detectKind, type ImportKind } from "./logic";
 import { ImportResults } from "./ImportResults";
 import { Footer, JobProgress, Problem, useLoad } from "./shared";
 import { STRINGS } from "./strings";
@@ -106,7 +107,7 @@ export function ImportFlow({
     return (
       <Problem
         title={error ? C.errorTitle : C.cancelledTitle}
-        body={error ? S.errorBody : S.cancelledBody}
+        body={error ? errorBody(job.error) : S.cancelledBody}
         kind={error ? job.error.kind : undefined}
         actions={
           <>
@@ -200,6 +201,12 @@ export function ImportFlow({
       }
     />
   );
+}
+
+function errorBody(error: AppError): string {
+  const object = idOutOfRange(error);
+  if (object === null) return S.errorBody;
+  return S.idOutOfRange(S.idObjects[object] ?? S.idObjectUnknown);
 }
 
 function FileHeader({ kind, path }: { kind: ImportKind; path: string }) {

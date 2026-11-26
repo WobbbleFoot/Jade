@@ -6,6 +6,8 @@ import {
   exportFileName,
   formatsFor,
   fraction,
+  idOutOfRange,
+  logExtras,
   importedNoteIds,
   mapField,
   mapRole,
@@ -121,5 +123,37 @@ describe("file names", () => {
   it("adds the format extension", () => {
     expect(exportFileName("Spanish::Verbs", "apkg")).toBe("Spanish - Verbs.apkg");
     expect(exportFileName("All", "csv")).toBe("All.txt");
+  });
+});
+
+describe("owner answers", () => {
+  it("reads optional A-P08.02/A-P08.04 counters", () => {
+    const log = {
+      new: [],
+      updated: [],
+      duplicate: [],
+      conflicting: [],
+      firstFieldMatch: [],
+      missingNotetype: [],
+      emptyFirstField: [],
+      foundNotes: 0,
+    };
+    expect(logExtras(log)).toEqual({ fixedValues: 0, droppedOther: 0 });
+    expect(logExtras({ ...log, ...{ fixedValues: 2, droppedOther: 1 } })).toEqual({
+      fixedValues: 2,
+      droppedOther: 1,
+    });
+  });
+
+  it("recognises A-Q6 id-range errors", () => {
+    expect(
+      idOutOfRange({
+        kind: "ImportFailed",
+        message: "",
+        details: { reason: "idOutOfRange", object: "deck" },
+      }),
+    ).toBe("deck");
+    expect(idOutOfRange({ kind: "ImportFailed", message: "" })).toBeNull();
+    expect(idOutOfRange({ kind: "Io", message: "", details: ["x"] })).toBeNull();
   });
 });

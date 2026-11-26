@@ -19,6 +19,16 @@ async function report(jobId: number, label: string, total: number) {
 function check(path: string) {
   if (path.includes("cancel")) fail("Interrupted", "cancelled by user");
   if (path.includes("broken")) fail("ImportFailed", "not a zip file");
+  if (path.includes("bigid")) {
+    // A-Q6: ids beyond ±(2^53−1) are rejected and the object named.
+    const error = {
+      kind: "ImportFailed",
+      message: "note id out of range",
+      details: { reason: "idOutOfRange", object: "note" },
+    };
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- typed command error
+    throw error;
+  }
 }
 
 /** A log built from the store's notes: most added, a few updated, duplicate and skipped. */
@@ -36,6 +46,8 @@ export function sampleLog(store: MockStore): ImportLog {
     missingNotetype: [],
     emptyFirstField: [],
     foundNotes: notes.length,
+    // A-P08.02 / A-P08.04 summary fields, not yet in the bindings.
+    ...{ fixedValues: 3, droppedOther: 1 },
   };
 }
 

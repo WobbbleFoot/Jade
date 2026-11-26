@@ -65,6 +65,22 @@ export const STRINGS = {
     cancelledBody: "Nothing was imported.",
     resultTitle: "Import complete",
     resultFound: (n: number) => `${notes(n)} found in the file.`,
+    fixedValues: (n: number) =>
+      `${n.toLocaleString()} invalid ${plural(n, "value was", "values were")} corrected while reading the file.`,
+    droppedExtra: (n: number) =>
+      `Extra settings on ${n.toLocaleString()} ${plural(n, "item", "items")} were larger than 64 KB and weren’t kept. Add-ons that rely on them may need to be set up again.`,
+    idOutOfRange: (what: string) =>
+      `The file contains ${what} with an id too large to import safely. Nothing was imported.`,
+    idObjects: {
+      note: "a note",
+      card: "a card",
+      deck: "a deck",
+      notetype: "a note type",
+      deckConfig: "an options preset",
+      revlog: "a review",
+      media: "a media file",
+    } as Readonly<Record<string, string>>,
+    idObjectUnknown: "an item",
     replacedTitle: "Collection replaced",
     replacedBody: (cards: number) =>
       `Your collection now has ${cards.toLocaleString()} ${plural(cards, "card", "cards")}.`,
