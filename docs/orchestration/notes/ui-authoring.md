@@ -20,6 +20,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - eslint `no-confusing-void-expression`: no `onX={() => setY(...)}` shorthand returning void; use braces.
 - Compound git commands are refused in the worktree; run `git` as plain separate commands.
 
+- P11.09 Browser: nested SplitView needs `h-full` or the virtual Table grows to content height and
+  renders every row (jsdom can't catch it; only a real-browser run does). Keep row cache columns
+  memoised. FPS measured in dev server here is ~5 (primitive baseline ~12); real check = G7 prod.
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
