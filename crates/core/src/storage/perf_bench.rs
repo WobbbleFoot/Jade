@@ -74,7 +74,7 @@ fn perf_bench_sfld_index_and_pragmas() {
 
     let s = SqliteStorage::open_file(&path).unwrap();
     let db = s.db();
-    let full = "SELECT c.id FROM cards c JOIN notes n ON n.id = c.nid ORDER BY n.sfld COLLATE unicase, c.ord";
+    let full = "SELECT c.id FROM cards c JOIN notes n ON n.id = c.nid ORDER BY n.sfld COLLATE NOCASE, c.ord";
     let page = format!("{full} LIMIT 100");
     let run = |sql: &str| {
         let mut st = db.prepare(sql).unwrap();
@@ -85,7 +85,7 @@ fn perf_bench_sfld_index_and_pragmas() {
         ("with ix_notes_sfld", true),
     ] {
         db.execute_batch(if idx {
-            "CREATE INDEX IF NOT EXISTS ix_notes_sfld ON notes (sfld COLLATE unicase)"
+            "CREATE INDEX IF NOT EXISTS ix_notes_sfld ON notes (sfld COLLATE NOCASE)"
         } else {
             "DROP INDEX IF EXISTS ix_notes_sfld"
         })

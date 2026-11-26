@@ -1070,7 +1070,7 @@ fn sfld_index_migration_upgrades_v1_data_and_is_used_by_the_sort() {
     let order = |s: &SqliteStorage| -> Vec<i64> {
         let mut st = s
             .db()
-            .prepare("SELECT id FROM notes ORDER BY sfld COLLATE unicase, id")
+            .prepare("SELECT id FROM notes ORDER BY sfld COLLATE NOCASE, id")
             .unwrap();
         st.query_map([], |r| r.get(0))
             .unwrap()
@@ -1090,11 +1090,61 @@ fn sfld_index_migration_upgrades_v1_data_and_is_used_by_the_sort() {
     let plan: String = storage
         .db()
         .query_row(
-            "EXPLAIN QUERY PLAN SELECT id FROM notes ORDER BY sfld COLLATE unicase",
+            "EXPLAIN QUERY PLAN SELECT id FROM notes ORDER BY sfld COLLATE NOCASE",
             [],
             |r| r.get(3),
         )
         .unwrap();
     assert!(plan.contains("ix_notes_sfld"), "plan: {plan}");
     assert!(!plan.contains("TEMP B-TREE"), "plan: {plan}");
+}
+
+// STORAGE-PERF r1: the REAL browser sort-field query (built by the search SQL writer) must use
+// ix_notes_sfld with no temp b-tree, so a collation drift between index and query fails here.
+#[test]
+fn browser_sort_field_query_uses_sfld_index() {
+    use crate::browser::BrowserColumn;
+    use crate::search::{SearchOrder, parser, sqlwriter};
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let nodes = parser::parse("deck:*").unwrap();
+    // Give the planner real rows and statistics: on empty tables it picks an arbitrary loop order.
+    col.storage
+        .db()
+        .execute_batch(
+            "WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 500)
+             INSERT INTO notes SELECT i, 'g' || i, 1, 0, 0, '', 'f' || i, 'f' || i, 0, 0, '' FROM s;
+             WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 500)
+             INSERT INTO cards SELECT i, i, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '' FROM s;
+             ANALYZE;",
+        )
+        .unwrap();
+    for reverse in [false, true] {
+        let order = SearchOrder::Column {
+            column: BrowserColumn::SortField,
+            reverse,
+        };
+        let (sql, _args) =
+            sqlwriter::build_query(&col, &nodes, sqlwriter::SearchMode::Cards, &order).unwrap();
+        let plan = col
+            .storage
+            .db()
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            plan.contains("ix_notes_sfld"),
+            "reverse={reverse} plan: {plan}\nsql: {sql}"
+        );
+        // The tie-break terms (`c.ord, c.id`) still sort per note ("LAST 2 TERMS OF ORDER BY");
+        // what must never appear is the full-collection sort.
+        assert!(
+            !plan.contains("TEMP B-TREE FOR ORDER BY"),
+            "reverse={reverse} plan: {plan}\nsql: {sql}"
+        );
+    }
+    let _ = &mut col;
 }
