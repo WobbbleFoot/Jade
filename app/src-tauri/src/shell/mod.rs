@@ -2,6 +2,7 @@
 //! the window manager. DESIGN_SYSTEM §4 and §6.
 
 pub mod actions;
+pub mod legal;
 pub mod menu;
 pub mod windows;
 
