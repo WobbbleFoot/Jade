@@ -216,4 +216,24 @@ describe("StudySession", () => {
     expect(listener).toHaveBeenCalled();
     off();
   });
+
+  it("refreshCurrent re-renders in place and keeps the answer side", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    const seq = t.snap().shownSeq;
+    t.edited.set(1, "EDITED");
+    await t.session.refreshCurrent();
+    expect(t.snap().phase).toBe("answer");
+    expect(t.snap().shownSeq).toBe(seq);
+    expect(t.snap().current?.rendered.answerHtml).toContain("EDITED");
+    expect(t.snap().slots[t.snap().active]?.rendered.answerHtml).toContain("EDITED");
+    // Undo of the edit refreshes too.
+    t.edited.delete(1);
+    await t.session.refreshCurrent();
+    expect(t.snap().phase).toBe("answer");
+    expect(t.snap().current?.rendered.answerHtml).not.toContain("EDITED");
+    expect(t.snap().current?.queued.card.id).toBe(1);
+  });
 });

@@ -163,6 +163,40 @@ export class StudySession {
     }
   }
 
+  /**
+   * Re-renders the shown card (and the prefetched one) after its note was edited or the edit was
+   * undone. Unlike `start()` this keeps the phase, so the side the user was on stays visible, and
+   * does not touch the queue order, counts or the answer timer.
+   */
+  async refreshCurrent(): Promise<void> {
+    const { current, next, phase } = this.snapshot;
+    if (!current || (phase !== "question" && phase !== "answer")) return;
+    const gen = this.generation;
+    try {
+      const [cur, nxt] = await Promise.all([
+        this.prepare(current.queued),
+        next ? this.prepare(next.queued) : Promise.resolve(null),
+      ]);
+      const now = this.snapshot;
+      if (gen !== this.generation || now.current?.queued.card.id !== current.queued.card.id) return;
+      const slots: Slots = [...now.slots];
+      slots[now.active] = { queued: now.current.queued, rendered: cur.rendered };
+      const patch: Partial<StudySnapshot> = {
+        current: { queued: now.current.queued, rendered: cur.rendered },
+        slots,
+      };
+      const slot = rotate(now.active, 1);
+      if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
+        const fresh = { queued: now.next.queued, rendered: nxt.rendered };
+        slots[slot] = fresh;
+        patch.next = fresh;
+      }
+      this.set(patch);
+    } catch {
+      // Keep showing the previous render; the edit itself already succeeded.
+    }
+  }
+
   reveal(): void {
     if (this.snapshot.phase === "question") this.set({ phase: "answer" });
   }
