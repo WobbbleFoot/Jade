@@ -7,10 +7,6 @@
 //! The third-party notices are generated from real dependency data by
 //! `packaging/legal/generate_notices.py` and bundled as a resource (`tauri.conf.json`).
 
-// Consumed by the `app_legal` About command once the master registers it in
-// `commands/mod.rs` (requested in the P16.01 report); until then only tests read it.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use athena_core::brand::APP_NAME;
 
 /// SPDX expression of the app's own licence (top-level `LICENSE`).

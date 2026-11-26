@@ -12,6 +12,8 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  Returns static information about the running app. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  Licence and credits for the About window. */
+	appLegal: (options?: InvokeOptions) => __TAURI_INVOKE<LegalInfo>("app_legal", undefined, options),
 	/**  All profiles, last used first. (core step P09.01) */
 	profilesList: (options?: InvokeOptions) => typedError<ProfileInfo[], AppError>(__TAURI_INVOKE("profiles_list", undefined, options)),
 	/**  Name of the open profile. (core step P09.01) */
@@ -640,6 +642,14 @@ export type CongratsInfo = {
 
 export type CramKind = "new" | "due" | "review" | "all";
 
+/**  A credited upstream work (About window). */
+export type CreditInfo = {
+	name: string,
+	detail: string,
+	license: string,
+	url: string,
+};
+
 /**  CSV/TSV delimiter. */
 export type CsvDelimiter = "tab" | "comma" | "semicolon" | "pipe" | "colon" | "space";
 
@@ -1060,6 +1070,22 @@ export type LearnState = {
 };
 
 export type LeechAction = "suspend" | "tagOnly";
+
+/**  Licence, source offer, credits and third-party notices for the About window (P16.01). */
+export type LegalInfo = {
+	/**  SPDX id of the app's licence. */
+	licenseSpdx: string,
+	/**  AGPL source-offer sentence. */
+	sourceOffer: string,
+	/**  Where the Corresponding Source lives. */
+	sourceUrl: string,
+	copyright: string,
+	/**  Factual "imports Anki files / not affiliated" statement. */
+	compatibilityNote: string,
+	credits: CreditInfo[],
+	/**  Generated third-party notices (Markdown). */
+	thirdPartyNotices: string,
+};
 
 /**  One note in the import log, with a short first-field preview. */
 export type LogNote = {
@@ -1716,6 +1742,7 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     appInfo: () => AppInfo | Promise<AppInfo>,
+    appLegal: () => LegalInfo | Promise<LegalInfo>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
     profilesOpen: (args: { name: string }) => null | Promise<null>,
@@ -1874,6 +1901,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "app_info": return mockCommandHandler(mockHandlers.appInfo, "app_info", args);
+            case "app_legal": return mockCommandHandler(mockHandlers.appLegal, "app_legal", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);
             case "profiles_open": return mockCommandHandler(mockHandlers.profilesOpen, "profiles_open", args);

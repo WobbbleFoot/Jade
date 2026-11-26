@@ -85,8 +85,8 @@ mod tests {
     fn mutation_on_temp_collection_yields_broadcast() {
         let dir = TempDir::new("ops-mutate");
         let st = open_state(&dir);
-        let out = tauri::async_runtime::block_on(with_col(&st, |col| col.add_deck("Spanish")))
-            .unwrap();
+        let out =
+            tauri::async_runtime::block_on(with_col(&st, |col| col.add_deck("Spanish"))).unwrap();
         let event = op_changes_event(&out, "browse").expect("a real op broadcasts");
         assert!(event.changes.decks);
         assert_eq!(event.op, out.op);
@@ -111,8 +111,8 @@ mod tests {
         let dir = TempDir::new("ops-closed");
         let st = open_state(&dir);
         st.close().unwrap();
-        let err = tauri::async_runtime::block_on(with_col(&st, |col| col.add_deck("x")))
-            .unwrap_err();
+        let err =
+            tauri::async_runtime::block_on(with_col(&st, |col| col.add_deck("x"))).unwrap_err();
         assert_eq!(err.kind, AppErrorKind::NotFound);
     }
 }

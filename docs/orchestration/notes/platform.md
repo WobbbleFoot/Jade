@@ -32,3 +32,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `shell/legal.rs` = About content (licence, SOURCE_URL, credits, compat note); has a dead_code allow until `app_legal` command is registered (requested).
 - Owner pending: trademark check for "Athena", public source URL, copyright holder.
 - Gates: `--paths` takes ONE quoted space-separated string.
+
+## Command layer (P09.02)
+- Pattern: reads `with_col(&state, |col| …)`; mutations `profile::mutate(&window, &state, |col| …)` (emits op_changes, skips empty). Doc in `profile/ops.rs`.
+- Query keys `[namespace, endpoint, ...args]`; `app/src/ipc/invalidation.ts` maps OpChanges → prefixes. queries.ts/useMutationOp wait on @tanstack/react-query (requested).
+- New command ⇒ also add a handler in `app/src/ipc/mock/base.ts` or tsc fails. Run prettier on new TS.
