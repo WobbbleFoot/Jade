@@ -156,6 +156,21 @@ describe("Reviewer", () => {
     },
   );
 
+  it("card area is focusable for keyboard scrolling but keeps Space/Enter for the reviewer", async () => {
+    const t = await mount(3);
+    const user = userEvent.setup();
+    const area = screen.getByRole("region", { name: "Card area" });
+    expect(area).toHaveAttribute("tabindex", "0");
+    area.focus();
+    expect(area).toHaveFocus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+    expect(area).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await flush();
+    expect(t.answers.at(-1)?.rating).toBe("good");
+  });
+
   it("shows the done state with a way back", async () => {
     const t = await mount(0);
     expect(screen.getByRole("heading", { name: "All caught up" })).toBeInTheDocument();

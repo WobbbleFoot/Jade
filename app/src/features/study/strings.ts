@@ -13,6 +13,8 @@ export const STUDY_STRINGS = {
     current: "current card",
   },
   card: "Card",
+  /** The scrollable area around the card (focusable for keyboard scrolling). */
+  cardArea: "Card area",
   showAnswer: "Show Answer",
   keys: { space: "Space" },
   answerBar: "Answer",
