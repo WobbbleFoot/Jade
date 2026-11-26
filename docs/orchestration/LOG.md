@@ -553,3 +553,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T09:00Z | MERGE     | master         | P05.06b | main@9492cb8 — G2 PARITY GATE NOW ACTIVE on every merge
 2026-11-27T09:10Z | REPORT    | core-storage   | WIRE-SQ | done sha=85d1e0e 710/710; study_queues set at changes_from_rows choke point (config sched keys, preset updates, deck rows except AnswerCard/collapse-only); 8 tests
 2026-11-27T09:30Z | REPORT    | interop-parity | PARITY-Q | done sha=5de1341; G2 PASS — 5 kinds replayed (queue_order 16/16, deck_counts 3/3 via public API), 5 pending
+2026-11-27T10:00Z | REPORT    | scheduler      | P04.05 | r4+r5 cb8df16: exact due-range counting (Anki quirks tested), session balancer in P05.04 slot updated per answer; load_balancer REPLAYED 13/13 via public API; only bindings test red
