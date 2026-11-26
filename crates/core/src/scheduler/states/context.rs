@@ -2,11 +2,14 @@
 //! Anki's `StateContext` plus the preset/deck lookup of its `CardStateUpdater`.
 
 use super::steps::LearningSteps;
-use crate::cards::Card;
+use crate::cards::{Card, FsrsMemoryState};
 use crate::collection::Collection;
+use crate::config::BoolKey;
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{Deck, DeckKind};
 use crate::error::{AppError, Result};
+use crate::revlog::RevlogReviewKind;
+use crate::scheduler::fsrs::model::Fsrs;
 use crate::scheduler::fuzz::{FuzzMode, fuzz_factor, fuzz_seed};
 
 /// Filtered-deck preview delays in seconds (0 = return home), ANALYSIS §18.
@@ -25,9 +28,7 @@ pub(crate) struct FilteredContext {
     pub preview_delays: PreviewDelays,
 }
 
-/// Placeholder for the FSRS outcomes; P04.01 replaces it with `fsrs::NextStates`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FsrsNextStates;
+pub(crate) use crate::scheduler::fsrs::model::{FsrsItemState, FsrsNextStates};
 
 /// Per-card scheduling inputs. Built once per card before computing the four outcomes.
 #[derive(Debug, Clone)]
@@ -38,6 +39,10 @@ pub(crate) struct StateContext<'a> {
     pub fuzz_factor: Option<f32>,
     /// FSRS outcomes when FSRS is on (P04.01); `None` = SM-2.
     pub fsrs_next_states: Option<FsrsNextStates>,
+    /// The parameters model same-day reviews (Anki `fsrs_allow_short_term`).
+    pub fsrs_allow_short_term: bool,
+    /// Config `fsrsShortTermWithStepsEnabled`: short-term handling even when steps exist.
+    pub fsrs_short_term_with_steps_enabled: bool,
     // learning
     pub steps: LearningSteps<'a>,
     pub graduating_interval_good: u32,
@@ -70,6 +75,8 @@ impl<'a> StateContext<'a> {
             fuzz_mode,
             fuzz_factor: fuzz_factor(fuzz_seed(card.id, card.reps, fuzz_mode)),
             fsrs_next_states: None,
+            fsrs_allow_short_term: false,
+            fsrs_short_term_with_steps_enabled: false,
             steps: LearningSteps::new(&config.learn_steps),
             graduating_interval_good: config.graduating_interval_good,
             graduating_interval_easy: config.graduating_interval_easy,
@@ -96,6 +103,31 @@ impl<'a> StateContext<'a> {
         }
     }
 
+    /// ANALYSIS §8.3 short-term rule: under FSRS a (re)learning outcome whose interval is
+    /// under half a day stays in (re)learning when there are no `steps` (or the
+    /// "short-term with steps" option is on) and the parameters model same-day reviews.
+    pub(crate) fn fsrs_short_term(&self, interval: f32, steps: LearningSteps<'_>) -> bool {
+        self.fsrs_next_states.is_some()
+            && self.fsrs_allow_short_term
+            && (self.fsrs_short_term_with_steps_enabled || steps.is_empty())
+            && interval < 0.5
+    }
+
+    /// The FSRS outcome for button `rating` (1–4), when FSRS is on.
+    pub(crate) fn fsrs_item(&self, rating: u8) -> Option<FsrsItemState> {
+        self.fsrs_next_states.map(|s| match rating {
+            1 => s.again,
+            2 => s.hard,
+            3 => s.good,
+            _ => s.easy,
+        })
+    }
+
+    /// The new memory state for button `rating`; `None` under SM-2.
+    pub(crate) fn fsrs_memory(&self, rating: u8) -> Option<FsrsMemoryState> {
+        self.fsrs_item(rating).map(|i| i.memory)
+    }
+
     pub(crate) fn in_filtered_deck(&self) -> bool {
         self.filtered.is_some()
     }
@@ -114,11 +146,31 @@ pub(crate) struct CardSchedulingInputs {
     pub deck: Deck,
     pub config: DeckConfig,
     pub fuzz_mode: FuzzMode,
+    /// `Some` when FSRS is enabled for the collection.
+    pub fsrs: Option<FsrsCardInputs>,
+}
+
+/// FSRS inputs for one card (ANALYSIS §8.3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FsrsCardInputs {
+    pub next_states: FsrsNextStates,
+    pub allow_short_term: bool,
+    pub short_term_with_steps_enabled: bool,
+    /// Deck override or preset value; stored as `dr` on answer.
+    pub desired_retention: f32,
+    /// w20; stored as `decay` on answer.
+    pub decay: f32,
 }
 
 impl CardSchedulingInputs {
     pub(crate) fn state_context(&self, card: &Card) -> StateContext<'_> {
-        StateContext::new(&self.config.inner, &self.deck.kind, card, self.fuzz_mode)
+        let mut ctx = StateContext::new(&self.config.inner, &self.deck.kind, card, self.fuzz_mode);
+        if let Some(fsrs) = self.fsrs {
+            ctx.fsrs_next_states = Some(fsrs.next_states);
+            ctx.fsrs_allow_short_term = fsrs.allow_short_term;
+            ctx.fsrs_short_term_with_steps_enabled = fsrs.short_term_with_steps_enabled;
+        }
+        ctx
     }
 }
 
@@ -135,10 +187,75 @@ impl Collection {
             DeckKind::Filtered(_) => card.original_deck_id,
         };
         let config = self.config_for_deck(config_deck)?;
+        let fsrs = if self.get_bool(BoolKey::Fsrs)? {
+            let home_deck = if config_deck == card.deck_id {
+                Some(deck.clone())
+            } else {
+                self.get_deck(config_deck)?
+            };
+            Some(self.fsrs_card_inputs(card, &config.inner, home_deck.as_ref())?)
+        } else {
+            None
+        };
         Ok(CardSchedulingInputs {
             deck,
             config,
             fuzz_mode: self.fuzz_mode(),
+            fsrs,
         })
+    }
+
+    /// Anki's FSRS setup in `card_state_updater` (ANALYSIS §8.3): model from the preset's
+    /// parameters, the stored memory state, desired retention (home-deck override first) and
+    /// the whole days from the last review (`lrt`, else the last revlog answer) to the next
+    /// rollover.
+    fn fsrs_card_inputs(
+        &self,
+        card: &Card,
+        config: &DeckConfigInner,
+        home_deck: Option<&Deck>,
+    ) -> Result<FsrsCardInputs> {
+        let params = Fsrs::preset_params(config);
+        let fsrs = Fsrs::new(params)?;
+        let desired_retention = home_deck
+            .and_then(|d| match &d.kind {
+                DeckKind::Normal(n) => n.desired_retention,
+                DeckKind::Filtered(_) => None,
+            })
+            .unwrap_or(config.desired_retention);
+        let timing = self.timing_today()?;
+        let last_review = match card.data.last_review_time {
+            Some(t) => Some(t.0),
+            None => self.last_answer_secs(card)?,
+        };
+        let days_elapsed = last_review.map_or(0, |t| {
+            u32::try_from(timing.next_day_at.0.saturating_sub(t).max(0) / 86_400)
+                .unwrap_or(u32::MAX)
+        });
+        // P04.02 derives a missing memory state from the revlog / SM-2 data.
+        let memory = card.data.memory_state();
+        Ok(FsrsCardInputs {
+            next_states: fsrs.next_states(memory, desired_retention, days_elapsed)?,
+            allow_short_term: Fsrs::allows_short_term(params),
+            short_term_with_steps_enabled: self.get_bool(BoolKey::FsrsShortTermWithStepsEnabled)?,
+            desired_retention,
+            decay: fsrs.decay(),
+        })
+    }
+
+    /// Seconds of the card's latest real answer (button 1–4, not Manual/Rescheduled).
+    fn last_answer_secs(&self, card: &Card) -> Result<Option<i64>> {
+        Ok(self
+            .get_revlog_for_card(card.id)?
+            .iter()
+            .filter(|e| {
+                (1..=4).contains(&e.button_chosen)
+                    && !matches!(
+                        e.review_kind,
+                        RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+                    )
+            })
+            .map(|e| e.id.0 / 1000)
+            .max())
     }
 }

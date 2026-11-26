@@ -2,6 +2,8 @@
 //!
 //! Owner: scheduler (P04.01–P04.05). Contract: master.
 
+pub(crate) mod model;
+
 use serde::{Deserialize, Serialize};
 
 use crate::cards::{Card, FsrsMemoryState};
@@ -74,8 +76,10 @@ pub struct WorkloadPoint {
 
 impl Collection {
     /// The card's memory state (stored, or derived from history/SM-2 when missing).
+    ///
+    /// P04.01: the stored `s`/`d`; P04.02 adds the history / SM-2 fallback.
     pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>> {
-        crate::stub!("P04.01", card)
+        Ok(card.data.memory_state())
     }
 
     /// Probability of recall now (FSRS cards only).

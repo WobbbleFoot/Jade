@@ -74,7 +74,11 @@ def items(path: pathlib.Path):
 def main() -> None:
     out = []
     for src in SOURCES:
-        files = [src] if src.is_file() else sorted(src.rglob("*.rs"))
+        files = [src] if src.is_file() else sorted(
+            f for f in src.rglob("*.rs")
+            # test-only modules (declared via #[cfg(test)] mod …) are never public API
+            if not (f.name == "tests.rs" or f.name.endswith("_tests.rs") or "tests" in f.parent.parts[len(src.parts):])
+        )
         for f in files:
             rel = f.relative_to(ROOT)
             for sig in items(f):
