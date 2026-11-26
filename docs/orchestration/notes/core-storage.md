@@ -78,6 +78,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `set_tag_collapsed_inner`, `tags_to_tree`). Prefix match is per `::` component + unicase. Note rewrites: get_note →
   tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
+- HOOK-FSRS: `set_bool(Fsrs)` (if changed) and `update_deck_config_inner` (FSRS params/retentions, `update::fsrs_inputs_changed`)
+  call `recompute_memory_states` nested → same op and undo entry. Tests `deckconfig/fsrs_hook_tests.rs`.
 - WIRE-R-CS: `sqlite.rs::prepare` registers `extract_fsrs_retrievability` (scheduler's `register_sql_functions`) on every connection.
 
 ## Gotchas

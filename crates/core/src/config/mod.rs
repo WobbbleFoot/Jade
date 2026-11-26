@@ -229,6 +229,14 @@ impl Collection {
     pub fn set_bool(&mut self, key: BoolKey, value: bool) -> Result<OpOutput<()>> {
         self.config_op(move |col| {
             let changed = col.put_config_json_if_changed(key.as_str(), &value.into())?;
+            if changed && key == BoolKey::Fsrs {
+                // Toggling FSRS fills or clears every card's memory state. Nested transact:
+                // the card rows join this op's transaction and undo entry.
+                col.recompute_memory_states(
+                    crate::scheduler::fsrs::FsrsScope::Search(String::new()),
+                    &crate::progress::JobContext::none(),
+                )?;
+            }
             Ok(config_changes(changed, affects_study_queues(key.as_str())))
         })
     }
