@@ -16,7 +16,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
-use crate::accounts;
+use crate::{accounts, sync};
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
 use crate::db::{DbError, Store};
@@ -37,6 +37,8 @@ pub struct AppState {
     pub ip_lockout: Lockout<IpAddr>,
     /// Verified against when a login names an unknown email (equal timing).
     pub dummy_hash: String,
+    /// Open collection sync sessions (one per user).
+    pub sessions: Arc<crate::sync::Sessions>,
 }
 
 /// Why the server couldn't start.
@@ -60,6 +62,7 @@ impl AppState {
             store,
             clock,
             dummy_hash,
+            sessions: Arc::default(),
             config,
         }))
     }
@@ -96,6 +99,17 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(accounts::password_reset),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), rate_limit));
+    let sync_routes = Router::new()
+        .route(ep::SYNC_META, post(sync::meta))
+        .route(ep::SYNC_START, post(sync::start))
+        .route(ep::SYNC_GRAVES, post(sync::graves))
+        .route(ep::SYNC_SMALL, post(sync::small))
+        .route(ep::SYNC_CHUNK, get(sync::get_chunk).post(sync::put_chunk))
+        .route(ep::SYNC_SANITY, post(sync::sanity))
+        .route(ep::SYNC_FINISH, post(sync::finish))
+        .route(ep::SYNC_ABORT, post(sync::abort))
+        // Chunks are far bigger than account requests.
+        .layer(DefaultBodyLimit::max(state.config.max_sync_body_bytes));
     let v1 = Router::new()
         .merge(auth_routes)
         .route(
@@ -103,6 +117,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(accounts::account_info).delete(accounts::delete_account),
         )
         .route(ep::ACCOUNT_EXPORT, get(accounts::export))
+        .merge(sync_routes)
         .route_layer(middleware::from_fn(require_version));
     Router::new()
         .merge(v1)

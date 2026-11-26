@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 athena-sync-types = { path = "../sync-types" }
+# Collections are opened and changed with the client's own code (SYNC_PROTOCOL §1).
+athena-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

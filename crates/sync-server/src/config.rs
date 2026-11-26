@@ -2,6 +2,9 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
+
+use athena_sync_types::codec::DEFAULT_MAX_JSON_BYTES;
 
 use crate::password::HashCost;
 
@@ -27,6 +30,10 @@ pub struct Config {
     pub quota_bytes: Option<u64>,
     /// `MAX_AUTH_BODY_BYTES`, default [`DEFAULT_MAX_AUTH_BODY_BYTES`].
     pub max_auth_body_bytes: usize,
+    /// `MAX_SYNC_BODY_BYTES`: decompressed limit for sync bodies (default 64 MiB).
+    pub max_sync_body_bytes: usize,
+    /// `SYNC_IDLE_TIMEOUT_SECS`: a session idle this long is rolled back (default 300).
+    pub sync_idle_timeout: Duration,
     /// `AUTH_RATE_PER_MINUTE`: auth requests per client IP per minute (default 30).
     pub auth_rate_per_minute: u32,
     /// `LOCKOUT_THRESHOLD`: failed logins before an account/IP is locked (default 5).
@@ -85,6 +92,12 @@ impl Config {
                 "MAX_AUTH_BODY_BYTES",
                 DEFAULT_MAX_AUTH_BODY_BYTES,
             )?,
+            max_sync_body_bytes: parse_num(&get, "MAX_SYNC_BODY_BYTES", DEFAULT_MAX_JSON_BYTES)?,
+            sync_idle_timeout: Duration::from_secs(parse_num(
+                &get,
+                "SYNC_IDLE_TIMEOUT_SECS",
+                crate::sync::SESSION_IDLE_TIMEOUT.as_secs(),
+            )?),
             auth_rate_per_minute: parse_num(&get, "AUTH_RATE_PER_MINUTE", 30)?,
             lockout_threshold: parse_num(&get, "LOCKOUT_THRESHOLD", 5)?,
             hash_cost: HashCost::Production,
@@ -100,6 +113,8 @@ impl Config {
             allow_registration: true,
             quota_bytes: None,
             max_auth_body_bytes: DEFAULT_MAX_AUTH_BODY_BYTES,
+            max_sync_body_bytes: DEFAULT_MAX_JSON_BYTES,
+            sync_idle_timeout: crate::sync::SESSION_IDLE_TIMEOUT,
             auth_rate_per_minute: 1000,
             lockout_threshold: 5,
             hash_cost: HashCost::Test,

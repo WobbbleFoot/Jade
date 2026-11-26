@@ -250,6 +250,7 @@ name = "athena-sync-server"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "athena-core",
  "athena-sync-types",
  "axum",
  "hex",

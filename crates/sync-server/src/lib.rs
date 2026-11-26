@@ -12,6 +12,7 @@ pub mod db;
 pub mod limiter;
 pub mod metrics;
 pub mod password;
+pub mod sync;
 pub mod wire;
 
 pub use app::{AppState, router, serve};

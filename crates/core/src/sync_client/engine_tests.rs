@@ -26,8 +26,8 @@ fn device() -> Device {
     Device {
         col: Collection::new_in_memory(clock.clone()).unwrap(),
         clock,
-        // Never synced: everything on the server is new to it.
-        last_sync_usn: -1,
+        // 0 = never synced (SYNC_PROTOCOL §4.1).
+        last_sync_usn: 0,
     }
 }
 
@@ -80,7 +80,8 @@ fn front(col: &Collection, id: NoteId) -> Option<String> {
 /// One incremental sync in protocol order. Returns the new usn.
 fn sync(dev: &mut Device, server: &mut Collection) -> i32 {
     let last = dev.last_sync_usn;
-    let s = server.sync_meta().unwrap().usn;
+    // A sync's usn is never 0, so `last_sync_usn = 0` keeps meaning "never synced".
+    let s = server.sync_meta().unwrap().usn.max(1);
     let srv_ctx = ApplyContext {
         side: Side::Server,
         last_sync_usn: last,
@@ -147,7 +148,7 @@ fn first_sync_uploads_everything_and_rescan_is_empty() {
         "notetype reached b"
     );
     let n = add_note(&mut a.col, nt, "hello");
-    assert_eq!(sync(&mut a, &mut server), 2);
+    assert_eq!(sync(&mut a, &mut server), 3);
     sync(&mut b, &mut server);
     assert_eq!(front(&b.col, n).as_deref(), Some("hello"));
     // Nothing pending after a sync; a second sync moves nothing.
