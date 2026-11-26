@@ -1,0 +1,205 @@
+/**
+ * Dev-gallery entries for the reviewer (P11.04). Registered by the master in
+ * `dev-gallery/registry.ts` (+ ids in `section-ids.ts`). Uses an in-memory demo queue with
+ * realistic cards so screenshots are deterministic; the app uses the IPC api.
+ */
+import { useEffect, useState } from "react";
+import type { CardState, QueuedCard, RenderedCard } from "../../ipc/bindings";
+import type { GallerySection } from "../dev-gallery/layout";
+import { Variant } from "../dev-gallery/layout";
+import { AnswerBar, Reviewer, StudyCounts } from "./Reviewer";
+import { type StudyApi, StudySession } from "./session";
+import { fakeCard } from "./test-fixtures";
+
+const CSS = `.card { font-family: system-ui, sans-serif; font-size: 1.5em; text-align: center; }
+.back { font-size: .8em; }
+.long { font-size: .55em; text-align: start; }
+.example { font-size: .6em; font-style: italic; margin-top: .75em; }`;
+
+const DEMO: readonly [string, string, string][] = [
+  ["el perro", "the dog", "El perro duerme en el sofá."],
+  ["madrugar", "to get up early", "No me gusta madrugar los lunes."],
+  ["la ventana", "the window", "Abre la ventana, por favor."],
+  ["aprovechar", "to make the most of", "Hay que aprovechar el buen tiempo."],
+  ["el ayuntamiento", "the town hall", "El ayuntamiento está en la plaza."],
+];
+
+const LONG = Array.from(
+  { length: 18 },
+  (_, i) =>
+    `<p class="long">Paragraph ${String(i + 1)}: the reviewer must grow the card surface smoothly and scroll ` +
+    `the page when a card is much taller than the window, without clipping the answer.</p>`,
+).join("");
+
+function rendered(i: number, long: boolean): RenderedCard {
+  const [front, back, example] = DEMO[i % DEMO.length] ?? DEMO[0] ?? ["", "", ""];
+  const q = `<div class="front">${front}</div>${long ? LONG : ""}`;
+  return {
+    questionHtml: q,
+    answerHtml: `${q}<hr id="answer"><div class="back">${back}</div><div class="example">${example}</div>`,
+    css: CSS,
+    questionAvTags: [],
+    answerAvTags: [],
+    notetypeKind: "normal",
+    ord: 0,
+    templateName: "Card 1",
+    latexMissing: false,
+  };
+}
+
+const learn = (secs: number): CardState => ({
+  normal: {
+    learning: { remainingSteps: 1, scheduledSecs: secs, elapsedSecs: 0, memoryState: null },
+  },
+});
+
+function demoQueue(count: number): QueuedCard[] {
+  return Array.from({ length: count }, (_, i) => {
+    const kind = i % 3 === 0 ? "new" : i % 3 === 1 ? "learning" : "review";
+    const q = fakeCard(i + 1, kind);
+    if (kind === "new") {
+      return {
+        ...q,
+        states: { ...q.states, again: learn(60), hard: learn(360), good: learn(600) },
+        buttonIntervalsSecs: [60, 360, 600, 4 * 86_400],
+      };
+    }
+    if (kind === "review")
+      return { ...q, buttonIntervalsSecs: [600, 97 * 86_400, 400 * 86_400, 520 * 86_400] };
+    return q;
+  });
+}
+
+/** An in-memory queue: answering removes the card; Again sends it to the back. */
+export function demoStudyApi(count = 12, opts: { long?: boolean; fail?: boolean } = {}): StudyApi {
+  const queue = demoQueue(count);
+  return {
+    queuedCards: (limit) =>
+      opts.fail
+        ? Promise.reject(new Error("The collection is locked by another process."))
+        : Promise.resolve({
+            cards: queue.slice(0, limit),
+            counts: {
+              new: queue.filter((c) => c.kind === "new").length,
+              learning: queue.filter((c) => c.kind === "learning").length,
+              review: queue.filter((c) => c.kind === "review").length,
+            },
+          }),
+    render: (id) => Promise.resolve(rendered(id - 1, opts.long ?? false)),
+    answer: (a) => {
+      const i = queue.findIndex((c) => c.card.id === a.cardId);
+      const [card] = i >= 0 ? queue.splice(i, 1) : [];
+      if (card && a.rating === "again") queue.push({ ...card, kind: "learning" });
+      return Promise.resolve();
+    },
+  };
+}
+
+function DemoReviewer({
+  api,
+  deckName,
+  reveal = false,
+}: {
+  api: StudyApi;
+  deckName: string;
+  reveal?: boolean;
+}) {
+  const [session] = useState(() => new StudySession(api));
+  useEffect(() => {
+    void session.start().then(() => {
+      if (reveal) session.reveal();
+    });
+  }, [session, reveal]);
+  return (
+    <div className="h-180 w-full overflow-hidden rounded-lg border border-separator">
+      <Reviewer session={session} deckName={deckName} onExit={() => undefined} />
+    </div>
+  );
+}
+
+const noop = () => undefined;
+
+export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
+  {
+    id: "study-reviewer",
+    title: "Reviewer",
+    group: "Frame",
+    covers: ["Reviewer", "StudyScreen"],
+    isolated: true,
+    render: () => <DemoReviewer api={demoStudyApi()} deckName="Spanish::Vocabulary" />,
+  },
+  {
+    id: "study-reviewer-answer",
+    title: "Reviewer (answer shown)",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    render: () => <DemoReviewer api={demoStudyApi()} deckName="Spanish::Vocabulary" reveal />,
+  },
+  {
+    id: "study-reviewer-worst",
+    title: "Reviewer (worst case)",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    render: () => (
+      <DemoReviewer
+        api={demoStudyApi(12, { long: true })}
+        deckName="Languages::Spanish::Vocabulary::Chapter 12 — Irregular verbs in the preterite and the imperfect"
+        reveal
+      />
+    ),
+  },
+  {
+    id: "study-reviewer-done",
+    title: "Reviewer (all caught up)",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    render: () => <DemoReviewer api={demoStudyApi(0)} deckName="Spanish::Vocabulary" />,
+  },
+  {
+    id: "study-reviewer-error",
+    title: "Reviewer (error)",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    render: () => <DemoReviewer api={demoStudyApi(3, { fail: true })} deckName="Spanish" />,
+  },
+  {
+    id: "study-parts",
+    title: "Reviewer parts",
+    group: "Frame",
+    covers: ["AnswerBar", "StudyCounts"],
+    render: () => (
+      <div className="flex w-full max-w-180 flex-col gap-6">
+        <Variant label="Counts (learning underlined) · large counts">
+          <StudyCounts counts={{ new: 20, learning: 3, review: 148 }} current="learning" />
+          <StudyCounts counts={{ new: 9999, learning: 1204, review: 31_337 }} current="review" />
+        </Variant>
+        <Variant label="Question">
+          <AnswerBar phase="question" intervals={null} onReveal={noop} onAnswer={noop} />
+        </Variant>
+        <Variant label="Answer · new card">
+          <AnswerBar
+            phase="answer"
+            intervals={[60, 360, 600, 4 * 86_400]}
+            onReveal={noop}
+            onAnswer={noop}
+          />
+        </Variant>
+        <Variant label="Answer · mature card">
+          <AnswerBar
+            phase="answer"
+            intervals={[600, 97 * 86_400, 400 * 86_400, 3 * 365 * 86_400]}
+            onReveal={noop}
+            onAnswer={noop}
+          />
+        </Variant>
+        <Variant label="Loading">
+          <AnswerBar phase="loading" intervals={null} onReveal={noop} onAnswer={noop} />
+        </Variant>
+      </div>
+    ),
+  },
+];

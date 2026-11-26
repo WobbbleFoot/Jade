@@ -11,6 +11,7 @@ import {
   type CardSide,
   type CardTheme,
   type FrameAvTag,
+  type FrameKey,
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
@@ -87,6 +88,8 @@ export interface CardFrameProps {
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
   onAudio?: (event: Extract<FrameToHost, { type: `audio:${string}` }>) => void;
+  /** A key pressed inside the frame outside text fields (the host handles shortcuts). */
+  onKey?: (key: FrameKey) => void;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -104,14 +107,15 @@ export function CardFrame({
   onTypeAnswer,
   onLinkOpen,
   onAudio,
+  onKey,
   ref,
 }: CardFrameProps) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio });
+  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey });
   useEffect(() => {
-    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio };
+    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey };
   });
 
   const send = (msg: HostToFrame) => {
@@ -151,6 +155,9 @@ export function CardFrame({
           break;
         case "link:open":
           h.onLinkOpen?.(msg.url);
+          break;
+        case "key":
+          h.onKey?.(msg);
           break;
         default:
           h.onAudio?.(msg);

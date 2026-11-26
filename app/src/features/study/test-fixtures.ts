@@ -1,0 +1,113 @@
+/**
+ * Test doubles for the study session: an in-memory queue behind the `StudyApi` interface.
+ * Used by unit, component and performance tests (not shipped: only imported from tests and the
+ * dev gallery).
+ */
+import type {
+  Card,
+  CardAnswer,
+  CardState,
+  QueueCounts,
+  QueuedCard,
+  QueuedCards,
+  RenderedCard,
+} from "../../ipc/bindings";
+import type { StudyApi } from "./session";
+
+const reviewState = (days: number): CardState => ({
+  normal: {
+    review: {
+      scheduledDays: days,
+      elapsedDays: 0,
+      easeFactor: 2.5,
+      lapses: 0,
+      leeched: false,
+      memoryState: null,
+    },
+  },
+});
+
+export function fakeCard(id: number, kind: QueuedCard["kind"] = "review"): QueuedCard {
+  const card: Card = {
+    id,
+    noteId: id,
+    deckId: 1,
+    templateIdx: 0,
+    mtime: 0,
+    usn: 0,
+    ctype: kind === "new" ? "new" : kind === "learning" ? "learn" : "review",
+    queue: kind === "new" ? "new" : kind === "learning" ? "learn" : "review",
+    due: 0,
+    interval: 3,
+    easeFactor: 2500,
+    reps: 1,
+    lapses: 0,
+    remainingSteps: 0,
+    originalDue: 0,
+    originalDeckId: 0,
+    flags: 0,
+    data: {},
+  };
+  return {
+    card,
+    kind,
+    states: {
+      current: reviewState(3),
+      again: reviewState(0),
+      hard: reviewState(4),
+      good: reviewState(8),
+      easy: reviewState(12),
+    },
+    buttonIntervalsSecs: [60, 4 * 86_400, 8 * 86_400, 12 * 86_400],
+  };
+}
+
+export function fakeRendered(id: number): RenderedCard {
+  return {
+    questionHtml: `<p>Question ${String(id)}</p>`,
+    answerHtml: `<p>Question ${String(id)}</p><hr id="answer"><p>Answer ${String(id)}</p>`,
+    css: "",
+    questionAvTags: [],
+    answerAvTags: [],
+    notetypeKind: "normal",
+    ord: 0,
+    templateName: "Card 1",
+    latexMissing: false,
+  };
+}
+
+/** A queue of `count` review cards; answering removes the card (Again re-queues it at the end). */
+export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]) {
+  const queue: QueuedCard[] = Array.from({ length: count }, (_, i) =>
+    fakeCard(i + 1, kinds ? kinds(i) : "review"),
+  );
+  const answers: CardAnswer[] = [];
+  const calls = { queuedCards: 0, render: 0, answer: 0 };
+  const counts = (): QueueCounts => ({
+    new: queue.filter((c) => c.kind === "new").length,
+    learning: queue.filter((c) => c.kind === "learning").length,
+    review: queue.filter((c) => c.kind === "review").length,
+  });
+  const api: StudyApi & { fail: { answer: boolean; queue: boolean } } = {
+    fail: { answer: false, queue: false },
+    queuedCards(limit: number): Promise<QueuedCards> {
+      calls.queuedCards += 1;
+      if (api.fail.queue) return Promise.reject(new Error("queue failed"));
+      return Promise.resolve({ cards: queue.slice(0, limit), counts: counts() });
+    },
+    render(cardId) {
+      calls.render += 1;
+      return Promise.resolve(fakeRendered(cardId));
+    },
+    answer(answer) {
+      calls.answer += 1;
+      if (api.fail.answer) return Promise.reject(new Error("answer failed"));
+      answers.push(answer);
+      const i = queue.findIndex((c) => c.card.id === answer.cardId);
+      const [card] = i >= 0 ? queue.splice(i, 1) : [];
+      if (card && answer.rating === "again") queue.push({ ...card, kind: "learning" });
+      return Promise.resolve();
+    },
+  };
+  return { api, queue, answers, calls };
+}
