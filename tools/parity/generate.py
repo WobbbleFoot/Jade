@@ -4,8 +4,8 @@ Drives the official `anki` package (pinned in requirements.txt) and writes JSON 
 (input -> Anki's output) to `crates/testkit/fixtures/parity/`. See README.md.
 
 Determinism: every scenario builds a fresh collection, gives notes fixed GUIDs and renumbers
-note/card ids to fixed small values (fuzz is seeded by card id + reps, so fixed ids make fuzzed
-intervals stable). Anything that depends on the wall clock is written relative to "today" (days)
+note/card ids to fixed small values. Run with ANKI_TEST_MODE=1, which turns fuzz off in the
+26.09.4 backend, so the fixtures are unfuzzed (replay with FuzzMode::Off; P04.02). Anything that depends on the wall clock is written relative to "today" (days)
 or to the moment of the operation (seconds). Random gather/review orders and date-range
 `set_due_date` are left out because Anki seeds them with the current day.
 """
