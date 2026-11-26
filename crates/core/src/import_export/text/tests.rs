@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use super::parse::{self, MatchScope};
+use crate::import_export::CsvMatchScope;
 use super::*;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, NotetypeConfig, NotetypeKind};
 use crate::progress::CancellationToken;
@@ -11,7 +12,9 @@ use crate::time::FixedClock;
 
 const NOW: i64 = 1_710_000_000;
 
-/// A collection with "Basic" (current note type) and "Cloze"; stock note types are P02.06.
+/// A collection with "Basic" (current note type) and "Cloze".
+// TODO(P02.06): use the stock note types (`add_stock_notetypes`) once P02.06 is merged; these
+// are stand-ins with the same names and fields.
 fn col() -> Collection {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
     add_notetype(
@@ -370,6 +373,50 @@ fn match_scope_notetype_and_deck() {
     );
     assert_eq!(log.new.len(), 1);
     assert!(col.get_deck_by_name("Other").unwrap().is_some());
+}
+
+#[test]
+fn metadata_carries_match_scope_and_deck_name() {
+    let mut col = col();
+    let f = file("#match scope:notetype + deck\n#deck:Not Yet\nq\ta\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.match_scope, CsvMatchScope::NotetypeAndDeck);
+    assert_eq!(meta.deck_id, None);
+    assert_eq!(meta.deck_name.as_deref(), Some("Not Yet"));
+    // Metadata only reads: the deck is created by the import.
+    assert!(col.get_deck_by_name("Not Yet").unwrap().is_none());
+
+    let f = file("#deck:Default\nq\ta\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.deck_id, Some(DeckId(1)));
+    assert_eq!(meta.deck_name, None);
+    assert_eq!(meta.match_scope, CsvMatchScope::Notetype);
+}
+
+#[test]
+fn edited_metadata_wins_over_the_header() {
+    let mut col = col();
+    import(&mut col, "q1\ta1\n", |_| {});
+    // The header asks for deck scope and a new deck; the user changed both.
+    let log = import(
+        &mut col,
+        "#match scope:notetype + deck\n#deck:Other\nq1\tb\n",
+        |m| {
+            m.match_scope = CsvMatchScope::Notetype;
+            m.deck_name = Some("Renamed".into());
+        },
+    );
+    // Notetype scope: the existing q1 matches and is updated.
+    assert_eq!(log.first_field_match.len(), 1);
+    assert!(log.new.is_empty());
+    assert!(col.get_deck_by_name("Other").unwrap().is_none());
+
+    let log = import(&mut col, "#deck:Other\nq9\tx\n", |m| {
+        m.deck_name = Some("Renamed".into());
+    });
+    assert_eq!(log.new.len(), 1);
+    assert!(col.get_deck_by_name("Renamed").unwrap().is_some());
+    assert!(col.get_deck_by_name("Other").unwrap().is_none());
 }
 
 #[test]

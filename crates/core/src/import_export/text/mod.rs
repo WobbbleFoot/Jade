@@ -256,6 +256,12 @@ impl Collection {
             field_columns: Vec::new(),
             global_tags: header.tags.clone(),
             dupe_resolution: header.dupe_resolution.unwrap_or(CsvDupeResolution::Update),
+            match_scope: header.match_scope,
+            deck_name: if deck_id.is_none() {
+                header.deck.clone().filter(|name| !name.is_empty())
+            } else {
+                None
+            },
         };
         if let Some(id) = notetype_id {
             let notetype = self.require_csv_notetype(id)?;
@@ -275,9 +281,8 @@ impl Collection {
         meta: CsvMetadata,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        let ParsedFile {
-            header, records, ..
-        } = parse_file(path, Some(meta.delimiter))?;
+        // The header was read by `get_csv_metadata`; the (possibly edited) metadata wins.
+        let ParsedFile { records, .. } = parse_file(path, Some(meta.delimiter))?;
         if let Some(id) = meta.notetype_id {
             self.require_csv_notetype(id)?;
         } else if meta.notetype_column.is_none() {
@@ -286,7 +291,6 @@ impl Collection {
         self.transact(Op::Import, |col| {
             let mut importer = CsvImporter {
                 meta: &meta,
-                header: &header,
                 added: HashSet::new(),
                 notetypes: HashMap::new(),
                 decks: HashMap::new(),
@@ -488,7 +492,6 @@ impl Collection {
 
 struct CsvImporter<'a> {
     meta: &'a CsvMetadata,
-    header: &'a Header,
     /// Notes added by this import; duplicates only match notes that existed before.
     added: HashSet<NoteId>,
     notetypes: HashMap<String, Option<Notetype>>,
@@ -516,7 +519,7 @@ impl CsvImporter<'_> {
     fn deck_for(&mut self, col: &mut Collection, record: &[String]) -> Result<DeckId> {
         let name = match cell(record, self.meta.deck_column).map(str::trim) {
             Some(value) if !value.is_empty() => value.to_owned(),
-            _ => match (self.meta.deck_id, &self.header.deck) {
+            _ => match (self.meta.deck_id, &self.meta.deck_name) {
                 (Some(id), _) => return Ok(id),
                 (None, Some(name)) if !name.is_empty() => name.clone(),
                 _ => return col.current_deck_id(),
@@ -619,7 +622,7 @@ impl CsvImporter<'_> {
         }
 
         let scope_deck =
-            (self.header.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
+            (self.meta.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
         let matched = col
             .first_field_matches(notetype.id, &stripped, scope_deck)?
             .into_iter()

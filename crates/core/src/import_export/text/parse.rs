@@ -46,12 +46,7 @@ pub(crate) fn detect_delimiter(line: &str) -> CsvDelimiter {
 }
 
 /// `#match scope:` (Anki `MatchScope`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum MatchScope {
-    #[default]
-    Notetype,
-    NotetypeAndDeck,
-}
+pub(crate) use super::super::CsvMatchScope as MatchScope;
 
 /// Header directives as raw values; resolution against the collection happens later.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

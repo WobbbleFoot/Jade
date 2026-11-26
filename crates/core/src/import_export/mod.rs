@@ -129,6 +129,18 @@ pub enum CsvDupeResolution {
     Duplicate,
 }
 
+/// Which existing notes a CSV row can match as a duplicate (`#match scope:`, CCR-6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum CsvMatchScope {
+    /// Notes of the same note type (Anki's default).
+    #[default]
+    Notetype,
+    /// Notes of the same note type with a card in the row's deck.
+    NotetypeAndDeck,
+}
+
 /// Parsed header + preview of a CSV file, with editable mapping (P08.06).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -149,6 +161,11 @@ pub struct CsvMetadata {
     pub field_columns: Vec<Option<u32>>,
     pub global_tags: Vec<String>,
     pub dupe_resolution: CsvDupeResolution,
+    /// Duplicate matching scope (`#match scope:`).
+    pub match_scope: CsvMatchScope,
+    /// Deck to create for rows without a deck column when `deck_id` is `None` (a `#deck:` name
+    /// that doesn't exist yet).
+    pub deck_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
