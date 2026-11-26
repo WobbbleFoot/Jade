@@ -55,6 +55,16 @@ export const tauriFiles: FileBridge = {
   reveal: (path) => revealItemInDir(path),
 };
 
+/** Unlistens, ignoring failures (the listener registry may already be gone at teardown). */
+function safeUnlisten(fn: () => unknown) {
+  try {
+    const r = fn();
+    if (r instanceof Promise) r.catch(() => undefined);
+  } catch {
+    // Nothing to clean up.
+  }
+}
+
 let nextJob = 1_000;
 /** A fresh job id for progress-reporting commands. */
 export function newJobId(): number {
@@ -87,13 +97,13 @@ export function useJob<T>(cancelJob: (jobId: number) => Promise<unknown>) {
         setJob((j) => (j.state === "running" ? { ...j, progress: e.payload.progress } : j));
       })
       .then((fn) => {
-        if (disposed) fn();
+        if (disposed) safeUnlisten(fn);
         else unlisten = fn;
       })
       .catch(() => undefined);
     return () => {
       disposed = true;
-      unlisten?.();
+      if (unlisten) safeUnlisten(unlisten);
       current.current = null;
     };
   }, []);
