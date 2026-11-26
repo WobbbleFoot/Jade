@@ -18,7 +18,17 @@ const LINK =
   "rounded-sm text-accent-text underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 /** The loaded page. Pure: the gallery and tests render it with fixed data. */
-export function AboutView({ info, legal }: { info: Pick<AppInfo, "version">; legal: LegalInfo }) {
+export function AboutView({
+  info,
+  legal,
+  embedded = false,
+}: {
+  info: Pick<AppInfo, "version">;
+  legal: LegalInfo;
+  /** Inside another page (the gallery): a plain `div`, not a second `main` landmark. */
+  embedded?: boolean;
+}) {
+  const Root = embedded ? "div" : "main";
   const noticesId = useId();
   const creditsId = useId();
   const licenseId = useId();
@@ -26,8 +36,8 @@ export function AboutView({ info, legal }: { info: Pick<AppInfo, "version">; leg
   const titleId = useId();
   const notices = legal.thirdPartyNotices.trim();
   return (
-    <main
-      aria-labelledby={titleId}
+    <Root
+      aria-labelledby={embedded ? undefined : titleId}
       className="mx-auto flex h-dvh w-full max-w-2xl flex-col gap-4 overflow-hidden bg-window p-6 text-label"
     >
       <header className="flex flex-col gap-1">
@@ -106,7 +116,7 @@ export function AboutView({ info, legal }: { info: Pick<AppInfo, "version">; leg
           </>
         )}
       </section>
-    </main>
+    </Root>
   );
 }
 

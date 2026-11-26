@@ -22,6 +22,7 @@ export const FRAME_SECTIONS: GallerySection[] = [
     // Full window with long third-party notices (worst case: scrolls inside its own region).
     render: () => (
       <AboutView
+        embedded
         info={{ version: "1.0.0" }}
         legal={{
           licenseSpdx: "AGPL-3.0-or-later",

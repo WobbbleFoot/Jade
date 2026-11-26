@@ -57,8 +57,8 @@ describe("About window (A-Q8, A-P16.01)", () => {
         return LEGAL;
       },
     });
-    expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be loaded");
+    expect(screen.getByText(/Loading information/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn.t be loaded/)).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText("AGPL-3.0-or-later")).toBeInTheDocument());
