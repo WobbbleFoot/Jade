@@ -24,7 +24,7 @@ function setup(customizer?: (q: QueuedCard) => Promise<CustomizedStates | null>)
 
 const bumpGood = (q: QueuedCard): CustomizedStates => {
   const states = structuredClone(q.states);
-  if (states.good.normal && "review" in states.good.normal && states.good.normal.review)
+  if (states.good.normal && "review" in states.good.normal)
     states.good.normal.review.scheduledDays = 99;
   return { states, customData: { again: "", hard: "", good: '{"k":1}', easy: "" } };
 };
@@ -83,7 +83,7 @@ describe("StudySession custom scheduling (P14.02b)", () => {
     await settle();
     // The queue refresh reports new states for the shown card.
     const head = t.queue[0];
-    if (head?.states.good.normal && "review" in head.states.good.normal && head.states.good.normal.review)
+    if (head?.states.good.normal && "review" in head.states.good.normal)
       head.states.good.normal.review.scheduledDays = 9;
     const shown = t.session.getSnapshot().current?.queued;
     if (shown) shown.states = structuredClone(head?.states ?? shown.states);

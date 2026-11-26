@@ -166,7 +166,7 @@ export function unpackCustomData(cd: string | null | undefined): CustomDataState
   if (cd) {
     try {
       const parsed: unknown = JSON.parse(cd);
-      if (isObj(parsed)) base = parsed as Record<string, unknown>;
+      if (isObj(parsed)) base = parsed;
     } catch {
       // Invalid stored data reads as empty, like the core.
     }

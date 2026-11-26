@@ -294,7 +294,7 @@ export class StudySession {
   /** The script's result for `queued`, if it finished and the states haven't changed since. */
   private customFor(queued: QueuedCard): CustomizedStates | null {
     const entry = this.custom.get(queued.card.id);
-    return entry && entry.original === JSON.stringify(queued.states) ? entry.result : null;
+    return entry?.original === JSON.stringify(queued.states) ? entry.result : null;
   }
 
   /** Swaps `card` into the next slot and makes it active (the old one becomes outgoing). */

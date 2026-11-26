@@ -14,7 +14,7 @@
  * uses the original states.
  */
 import type { QueuedCard, Rating, SchedulingStates } from "../../../ipc/bindings";
-import { sandboxDocument } from "./sandbox-source";
+import { sandboxDocument, WORKER_BOOT_TIMEOUT_MS } from "./sandbox-source";
 import {
   type CustomDataStates,
   type PackedCustomData,
@@ -53,8 +53,11 @@ export interface CustomizedStates {
 
 /** Time the script may run (P14.02 design: about 100 ms). */
 export const SCRIPT_TIMEOUT_MS = 100;
-/** Extra time the host waits before tearing the whole frame down. */
-const WATCHDOG_GRACE_MS = 150;
+/**
+ * Extra time the host waits before tearing the whole frame down: covers frame and worker
+ * start-up (the frame's own limit only counts script time) plus scheduling slack.
+ */
+const WATCHDOG_GRACE_MS = WORKER_BOOT_TIMEOUT_MS + 500;
 
 export function cardSeed(queued: QueuedCard): number {
   return queued.card.id + queued.card.reps;
@@ -165,10 +168,8 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     if (!resolve) return;
     pending.delete(msg.id);
     const reply = msg.reply as Partial<Record<"ok" | "states" | "customData" | "error", unknown>> | null;
-    if (typeof reply !== "object" || reply === null) resolve({ ok: false, error: "bad reply" });
-    else if (reply.ok === true)
-      resolve({ ok: true, states: reply.states, customData: reply.customData });
-    else resolve({ ok: false, error: typeof reply.error === "string" ? reply.error : "error" });
+    if (reply?.ok === true) resolve({ ok: true, states: reply.states, customData: reply.customData });
+    else resolve({ ok: false, error: typeof reply?.error === "string" ? reply.error : "bad reply" });
   };
 
   const ensure = (): { frame: HTMLIFrameElement; ready: Promise<void> } => {

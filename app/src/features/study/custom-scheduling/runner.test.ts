@@ -21,12 +21,13 @@ async function runInFakeWorker(script: string, input: unknown): Promise<SandboxR
     let onMessage: ((e: { data: unknown }) => void) | null = null;
     const scope: Record<string, unknown> = {
       fetch: () => "network!",
-      XMLHttpRequest: class {},
-      WebSocket: class {},
+      XMLHttpRequest: () => "xhr!",
+      WebSocket: () => "ws!",
       importScripts: () => "imported!",
       __TAURI_INTERNALS__: { invoke: () => "ipc!" },
       __TAURI__: {},
-      postMessage: (data: SandboxReply) => {
+      postMessage: (data: SandboxReply | { ready: true }) => {
+        if ("ready" in data) return; // start-up handshake (the frame then sends the input)
         resolve(data);
       },
       addEventListener: (_type: string, fn: (e: { data: unknown }) => void) => {
@@ -151,7 +152,7 @@ describe("CustomScheduler", () => {
         },
       };
       const pending = new CustomScheduler("while (true) {}", hung, { warn }).customize(fakeCard(1), "");
-      await vi.advanceTimersByTimeAsync(400);
+      await vi.advanceTimersByTimeAsync(1700);
       expect(await pending).toBeNull();
       expect(hung.resets).toBe(1);
       expect(warn.mock.calls[0]?.[0]).toContain("timeout");

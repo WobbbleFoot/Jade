@@ -65,8 +65,12 @@ __listen("message", async (event) => {
     __post({ ok: false, error: __describe(e) });
   }
 }, { once: true });
+__post({ ready: true });
 `;
 }
+
+/** Time a worker may take to start before the run is abandoned (not script time). */
+export const WORKER_BOOT_TIMEOUT_MS = 1000;
 
 /** CSP of the sandbox document (and so of its blob workers). */
 export const SANDBOX_CSP =
@@ -85,6 +89,7 @@ export function sandboxDocument(): string {
   const frameScript = `
 const workerSource = ${workerSource.toString()};
 const HIDDEN_GLOBALS = ${JSON.stringify(HIDDEN_GLOBALS)};
+const BOOT_TIMEOUT_MS = ${String(WORKER_BOOT_TIMEOUT_MS)};
 const send = (msg) => parent.postMessage(msg, "*");
 addEventListener("message", (event) => {
   if (event.source !== parent) return;
@@ -102,14 +107,24 @@ addEventListener("message", (event) => {
     if (url) URL.revokeObjectURL(url);
     send({ type: "athena-sched-result", id, reply });
   };
-  const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
+  // Worker start-up doesn't count against the script: its limit starts once the worker is ready.
+  let timer = setTimeout(() => finish({ ok: false, error: "timeout" }), BOOT_TIMEOUT_MS);
+  let started = false;
   try {
     url = URL.createObjectURL(new Blob([workerSource(String(script), HIDDEN_GLOBALS)], { type: "text/javascript" }));
     worker = new Worker(url);
-    worker.onmessage = (m) => finish(m.data);
+    worker.onmessage = (m) => {
+      if (!started && m.data && m.data.ready === true) {
+        started = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
+        worker.postMessage(input);
+        return;
+      }
+      finish(started ? m.data : { ok: false, error: "protocol" });
+    };
     worker.onerror = (e) => { e.preventDefault(); finish({ ok: false, error: String(e.message || "error") }); };
     worker.onmessageerror = () => finish({ ok: false, error: "unclonable result" });
-    worker.postMessage(input);
   } catch (e) {
     finish({ ok: false, error: String((e && e.message) || e) });
   }

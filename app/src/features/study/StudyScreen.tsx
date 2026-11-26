@@ -17,8 +17,9 @@ export interface StudyScreenProps {
 
 export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreenProps) {
   const [{ session, customizer }] = useState(() => {
-    const load = api.customScript;
-    const c = load ? scriptCustomizer(() => load(), deckName) : null;
+    const c = api.customScript
+      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName)
+      : null;
     return {
       customizer: c,
       session: new StudySession(api, c ? { customizer: (q) => c.customize(q) } : {}),
