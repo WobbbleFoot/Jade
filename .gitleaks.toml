@@ -11,4 +11,6 @@ paths = [
   '''Cargo\.lock''',
   '''app/src/ipc/bindings\.ts''',
   '''LICENSE''',
+  # Throwaway self-signed TLS test keys for the https transport tests (P13.06b); never used outside tests.
+  '''crates/core/src/sync_client/testdata/.*\.der''',
 ]

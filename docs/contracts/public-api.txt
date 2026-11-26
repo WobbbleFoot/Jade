@@ -248,9 +248,25 @@ crates/core/src/media/mod.rs: pub fn trash_unused_media(&mut self, names: &[Stri
 crates/core/src/media/mod.rs: pub fn restore_media_trash(&mut self) -> Result<u32>
 crates/core/src/media/mod.rs: pub fn empty_media_trash(&mut self) -> Result<u32>
 crates/core/src/media/mod.rs: pub fn tag_missing_media(&mut self, output: &MediaCheckOutput) -> Result<OpOutput<u32>>
+crates/core/src/media_sync/db.rs: pub fn open(path: &Path) -> Result<Self>
+crates/core/src/media_sync/db.rs: pub fn transaction(&mut self) -> Result<Transaction<'_>>
+crates/core/src/media_sync/db.rs: pub fn all_entries(&self) -> Result<HashMap<String, MediaEntry>>
+crates/core/src/media_sync/db.rs: pub fn entry(&self, fname: &str) -> Result<Option<MediaEntry>>
+crates/core/src/media_sync/db.rs: pub fn dirty_entries(&self) -> Result<Vec<MediaEntry>>
+crates/core/src/media_sync/db.rs: pub fn dirty_count(&self) -> Result<u32>
+crates/core/src/media_sync/db.rs: pub fn mark_clean(&mut self, fnames: &[String]) -> Result<()>
+crates/core/src/media_sync/db.rs: pub fn put(&self, e: &MediaEntry) -> Result<()>
+crates/core/src/media_sync/db.rs: pub fn remove(&self, fname: &str) -> Result<()>
+crates/core/src/media_sync/db.rs: pub fn mark_all_present_dirty(&self) -> Result<()>
+crates/core/src/media_sync/db.rs: pub fn present_count(&self) -> Result<u64>
+crates/core/src/media_sync/db.rs: pub fn last_media_usn(&self) -> Result<i32>
+crates/core/src/media_sync/db.rs: pub fn set_last_media_usn(&self, usn: i32) -> Result<()>
 crates/core/src/media_sync/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct MediaChanges { pub added: u32, pub changed: u32, pub removed: u32, }
 crates/core/src/media_sync/mod.rs: pub fn register_media_changes(&mut self, job: &JobContext) -> Result<MediaChanges>
 crates/core/src/media_sync/mod.rs: pub fn dirty_media_count(&self) -> Result<u32>
+crates/core/src/media_sync/sync.rs: pub const MEDIA_DOWNLOAD_LABEL: &str = "media-sync-download";
+crates/core/src/media_sync/sync.rs: pub const MEDIA_UPLOAD_LABEL: &str = "media-sync-upload";
+crates/core/src/media_sync/sync.rs: pub fn sync_media_with( &mut self, transport: &dyn SyncTransport, auth: &SyncAuth, job: &JobContext, ) -> Result<()>
 crates/core/src/notes/mod.rs: pub const FIELD_SEPARATOR: char = '\x1f';
 crates/core/src/notes/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Note { pub id: NoteId, pub guid: String, pub notetype_id: NotetypeId, pub mtime: TimestampSecs, pub usn: Usn, pub tags: Vec<String>, pub fields: Vec<String>, pub sort_field: Option<String>, pub checksum: Option<u32>, }
 crates/core/src/notes/mod.rs: pub const GUID_ALPHABET: &str =
@@ -460,7 +476,44 @@ crates/core/src/storage/mod.rs: pub const SCHEMA_MIN_READ: u8 = 11;
 crates/core/src/storage/mod.rs: pub const APP_SCHEMA_VERSION: u32 = 1;
 crates/core/src/storage/mod.rs: #[derive(Debug)] pub struct SqliteStorage { }
 crates/core/src/storage/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[repr(u8)] pub enum GraveKind { Card = 0, Note = 1, Deck = 2, }
-crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] pub struct SyncAuth { pub endpoint: String, pub access_token: String, pub refresh_token: String, }
+crates/core/src/sync_client/account.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SyncIdentity { pub server_url: String, pub username: String, }
+crates/core/src/sync_client/account.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SideCounts { pub notes: u64, pub cards: u64, pub revlog: u64, }
+crates/core/src/sync_client/account.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FullSyncSummary { pub local: SideCounts, pub server: SideCounts, pub local_last_sync: Option<i64>, pub local_modified: i64, pub server_modified: i64, }
+crates/core/src/sync_client/account.rs: pub fn login_with( transport: &dyn SyncTransport, endpoint: &str, username: &str, password: &str, ) -> Result<SyncAuth>
+crates/core/src/sync_client/account.rs: pub fn register_with( transport: &dyn SyncTransport, endpoint: &str, username: &str, password: &str, ) -> Result<SyncAuth>
+crates/core/src/sync_client/account.rs: pub fn sync_login( store: &dyn SyncAuthStore, endpoint: &str, username: &str, password: &str, ) -> Result<()>
+crates/core/src/sync_client/account.rs: pub fn sync_register( store: &dyn SyncAuthStore, endpoint: &str, username: &str, password: &str, ) -> Result<()>
+crates/core/src/sync_client/account.rs: pub fn sync_whoami(store: &dyn SyncAuthStore) -> Result<Option<SyncIdentity>>
+crates/core/src/sync_client/account.rs: pub fn full_sync_summary_with( &self, transport: &dyn SyncTransport, auth: &SyncAuth, ) -> Result<FullSyncSummary>
+crates/core/src/sync_client/account.rs: pub fn full_sync_summary(&self, auth: &SyncAuth) -> Result<FullSyncSummary>
+crates/core/src/sync_client/engine.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Changed { Pending, Since(i32), }
+crates/core/src/sync_client/engine.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct SyncMeta { pub usn: i32, pub modified: i64, pub schema_modified: i64, pub last_sync: i64, pub empty: bool, }
+crates/core/src/sync_client/engine.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct ApplyContext { pub side: Side, pub last_sync_usn: i32, pub stamp: Option<i32>, }
+crates/core/src/sync_client/engine.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct ChangedIds { pub revlog: Vec<i64>, pub cards: Vec<i64>, pub notes: Vec<i64>, }
+crates/core/src/sync_client/engine.rs: pub fn chunk_count(&self) -> u32
+crates/core/src/sync_client/engine.rs: pub fn sync_meta(&self) -> Result<SyncMeta>
+crates/core/src/sync_client/engine.rs: pub fn sync_graves(&self, changed: Changed) -> Result<Graves>
+crates/core/src/sync_client/engine.rs: pub fn sync_apply_graves(&mut self, graves: &Graves, grave_usn: Option<i32>) -> Result<()>
+crates/core/src/sync_client/engine.rs: pub fn sync_small_changes(&self, changed: Changed) -> Result<SmallChanges>
+crates/core/src/sync_client/engine.rs: pub fn sync_apply_small(&mut self, changes: &SmallChanges, ctx: &ApplyContext) -> Result<()>
+crates/core/src/sync_client/engine.rs: pub fn sync_changed_ids(&self, changed: Changed) -> Result<ChangedIds>
+crates/core/src/sync_client/engine.rs: pub fn sync_chunk(&self, ids: &ChangedIds, seq: u32) -> Result<Chunk>
+crates/core/src/sync_client/engine.rs: pub fn sync_apply_chunk(&mut self, chunk: &Chunk, ctx: &ApplyContext) -> Result<()>
+crates/core/src/sync_client/engine.rs: pub fn sync_sanity_counts(&self) -> Result<SanityCounts>
+crates/core/src/sync_client/engine.rs: pub fn sync_stamp_pending(&mut self, usn: i32) -> Result<usize>
+crates/core/src/sync_client/engine.rs: pub fn sync_has_pending(&self) -> Result<bool>
+crates/core/src/sync_client/engine.rs: pub fn sync_integrity_ok(&self) -> Result<bool>
+crates/core/src/sync_client/engine.rs: pub fn sync_finish_server(&mut self, new_usn: i32) -> Result<i64>
+crates/core/src/sync_client/mod.rs: pub mod account;
+crates/core/src/sync_client/mod.rs: pub mod engine;
+crates/core/src/sync_client/mod.rs: pub mod reason;
+crates/core/src/sync_client/mod.rs: pub mod session;
+crates/core/src/sync_client/mod.rs: pub mod transport;
+crates/core/src/sync_client/mod.rs: pub use account::{FullSyncSummary, SideCounts, SyncIdentity};
+crates/core/src/sync_client/mod.rs: pub use transport::{HttpTransport, SyncRequest, SyncResponse, SyncTransport};
+crates/core/src/sync_client/mod.rs: #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)] pub struct SyncAuth { pub endpoint: String, pub access_token: String, pub refresh_token: String, }
+crates/core/src/sync_client/mod.rs: #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)] pub struct StoredSyncAuth { pub auth: SyncAuth, pub username: String, }
+crates/core/src/sync_client/mod.rs: pub trait SyncAuthStore: Send + Sync { fn load(&self) -> Result<Option<StoredSyncAuth>>; fn save(&self, stored: &StoredSyncAuth) -> Result<()>; fn clear(&self) -> Result<()>; }
 crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SyncStatus { Idle, Syncing, Error, NeedsFullSync, }
 crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FullSyncReason { SchemaChanged, FirstSync, SanityFailed, ServerReset, }
 crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum SyncOutcome { NoChanges, Success, FullSyncRequired(FullSyncReason), }
@@ -468,6 +521,32 @@ crates/core/src/sync_client/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, 
 crates/core/src/sync_client/mod.rs: pub fn sync_collection(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<SyncOutcome>
 crates/core/src/sync_client/mod.rs: pub fn full_sync( &mut self, auth: &SyncAuth, direction: FullSyncDirection, job: &JobContext, ) -> Result<()>
 crates/core/src/sync_client/mod.rs: pub fn sync_media(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<()>
+crates/core/src/sync_client/reason.rs: pub const SERVER_TOO_OLD: &str = "serverTooOld";
+crates/core/src/sync_client/reason.rs: pub const AUTH_FAILED: &str = "authFailed";
+crates/core/src/sync_client/reason.rs: pub const NETWORK: &str = "network";
+crates/core/src/sync_client/reason.rs: pub const CONFLICT_FULL_SYNC_REQUIRED: &str = "conflictFullSyncRequired";
+crates/core/src/sync_client/reason.rs: pub const BUSY: &str = "busy";
+crates/core/src/sync_client/reason.rs: pub const CLOCK_SKEW: &str = "clockSkew";
+crates/core/src/sync_client/reason.rs: pub const QUOTA: &str = "quota";
+crates/core/src/sync_client/reason.rs: pub const REGISTRATION_CLOSED: &str = "registrationClosed";
+crates/core/src/sync_client/reason.rs: pub const RATE_LIMITED: &str = "rateLimited";
+crates/core/src/sync_client/reason.rs: pub const CANCELLED: &str = "cancelled";
+crates/core/src/sync_client/reason.rs: pub const INVALID_SERVER_URL: &str = "invalidServerUrl";
+crates/core/src/sync_client/reason.rs: pub const WEAK_PASSWORD: &str = "weakPassword";
+crates/core/src/sync_client/reason.rs: pub const SERVER: &str = "server";
+crates/core/src/sync_client/reason.rs: pub const OTHER: &str = "other";
+crates/core/src/sync_client/reason.rs: #[must_use] pub fn with_reason(mut err: AppError, reason: &str) -> AppError
+crates/core/src/sync_client/reason.rs: pub fn reason_of(err: &AppError) -> Option<&str>
+crates/core/src/sync_client/reason.rs: #[must_use] pub fn ensure_reason(err: AppError) -> AppError
+crates/core/src/sync_client/session.rs: pub mod progress_labels { pub const META: &str = "sync-meta"; pub const GRAVES: &str = "sync-graves"; pub const SMALL: &str = "sync-small"; pub const DOWNLOAD_CHUNK: &str = "sync-download-chunk"; pub const UPLOAD_CHUNK: &str = "sync-upload-chunk"; pub const SANITY: &str = "sync-sanity"; pub const FINISH: &str = "sync-finish"; pub const FULL_UPLOAD: &str = "sync-full-upload"; pub const FULL_DOWNLOAD: &str = "sync-full-download"; }
+crates/core/src/sync_client/session.rs: pub fn last_sync_usn(&self) -> Result<i32>
+crates/core/src/sync_client/session.rs: pub fn sync_collection_with( &mut self, transport: &dyn SyncTransport, auth: &SyncAuth, job: &JobContext, ) -> Result<SyncOutcome>
+crates/core/src/sync_client/session.rs: pub fn full_sync_with( &mut self, transport: &dyn SyncTransport, auth: &SyncAuth, direction: FullSyncDirection, job: &JobContext, ) -> Result<()>
+crates/core/src/sync_client/transport.rs: #[derive(Clone, PartialEq, Eq)] pub struct SyncRequest { pub method: &'static str, pub path: String, pub body: Vec<u8>, pub content_type: Option<&'static str>, pub content_encoding: Option<&'static str>, pub bearer: Option<String>, }
+crates/core/src/sync_client/transport.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct SyncResponse { pub status: u16, pub content_encoding: Option<String>, pub body: Vec<u8>, }
+crates/core/src/sync_client/transport.rs: pub trait SyncTransport: Send + Sync { fn send(&self, request: SyncRequest) -> Result<SyncResponse>; }
+crates/core/src/sync_client/transport.rs: #[derive(Debug, Clone)] pub struct HttpTransport { }
+crates/core/src/sync_client/transport.rs: pub fn new(endpoint: &str) -> Result<Self>
 crates/core/src/tags/mod.rs: pub const MARKED_TAG: &str = "marked";
 crates/core/src/tags/mod.rs: pub const LEECH_TAG: &str = "leech";
 crates/core/src/tags/mod.rs: pub const MISSING_MEDIA_TAG: &str = "missing-media";
@@ -678,6 +757,9 @@ app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub asyn
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_collection( job_id: u32, ) -> Result<athena_core::sync_client::SyncOutcome, AppError>
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_full( direction: athena_core::sync_client::FullSyncDirection, job_id: u32, ) -> Result<(), AppError>
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_media(job_id: u32) -> Result<(), AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_register( server_url: String, username: String, password: String, ) -> Result<(), AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_whoami() -> Result<Option<athena_core::sync_client::SyncIdentity>, AppError>
+app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_full_sync_summary() -> Result<athena_core::sync_client::FullSyncSummary, AppError> 
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_all() -> Result<Vec<athena_core::tags::Tag>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_tree() -> Result<Vec<athena_core::tags::TagTreeNode>, AppError>
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_rename( old_name: String, new_name: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>

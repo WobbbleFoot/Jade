@@ -9,9 +9,12 @@ pub mod app;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod full;
 pub mod limiter;
+pub mod media;
 pub mod metrics;
 pub mod password;
+pub mod sync;
 pub mod wire;
 
 pub use app::{AppState, router, serve};

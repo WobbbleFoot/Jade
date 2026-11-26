@@ -163,7 +163,7 @@ pub async fn login(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Wire<TokenResponse>> {
-    let ip = client_ip(&request_parts);
+    let ip = client_ip(&state.config, &request_parts, &headers);
     let req: LoginRequest = decode_body(&headers, &body, state.config.max_auth_body_bytes)?;
     // A malformed email can't belong to an account; treat it like a wrong password.
     let email = normalize_email(&req.email).unwrap_or_else(|| req.email.trim().to_lowercase());
@@ -226,14 +226,16 @@ pub async fn account_info(
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
     let collection = state.user_dir(user_id).join(COLLECTION_FILE);
+    let user_dir = state.user_dir(user_id);
+    let (media_files, media_bytes) =
+        tokio::task::spawn_blocking(move || crate::media::usage(&user_dir)).await?;
     Ok(Wire(AccountInfo {
         email: user.email,
         created_at: user.created_at,
         usage: AccountUsage {
             collection_bytes: file_len(&collection),
-            // Media accounting arrives with server media sync (P13.05).
-            media_bytes: 0,
-            media_files: 0,
+            media_bytes,
+            media_files,
             quota_bytes: state.config.quota_bytes,
         },
     }))
@@ -253,9 +255,16 @@ pub async fn delete_account(
     let user = blocking(move || store.user_by_id(user_id))
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
-    let ip = client_ip(&request_parts);
+    let ip = client_ip(&state.config, &request_parts, &headers);
     authenticate(&state, ip, user.email, req.password).await?;
+    // A running sync is rolled back and its collection closed before the files go.
+    let _files = state.sessions.exclusive(user_id).await;
     let dir = state.user_dir(user_id);
+    let media = state.media.clone();
+    let media_dir = dir.clone();
+    // Blobs only this account referenced are deleted; shared ones stay for their other owners.
+    tokio::task::spawn_blocking(move || crate::media::release_user(&media, user_id, &media_dir))
+        .await??;
     tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
         _ => Ok(()),

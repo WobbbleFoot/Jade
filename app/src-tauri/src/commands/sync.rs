@@ -54,3 +54,29 @@ pub async fn sync_full(
 pub async fn sync_media(job_id: u32) -> Result<(), AppError> {
     athena_core::stub!("P13.06", job_id)
 }
+
+/// Creates an account on the user-entered server and signs in (CCR-27, SYNC-API).
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_register(
+    server_url: String,
+    username: String,
+    password: String,
+) -> Result<(), AppError> {
+    athena_core::stub!("SYNC-API", server_url, username, password)
+}
+
+/// Who is signed in (server and username only, never a secret); `None` when signed out.
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_whoami() -> Result<Option<athena_core::sync_client::SyncIdentity>, AppError> {
+    athena_core::stub!("SYNC-API")
+}
+
+/// Local versus server counts for the full-sync dialog.
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_full_sync_summary() -> Result<athena_core::sync_client::FullSyncSummary, AppError>
+{
+    athena_core::stub!("SYNC-API")
+}
