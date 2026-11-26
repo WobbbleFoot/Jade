@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::cards::CardType;
-use crate::ids::DeckId;
+use crate::cards::{CardQueue, CardType};
+use crate::ids::{DeckId, NoteId};
 use crate::scheduler::fuzz::constrained_fuzz_bounds;
 use crate::scheduler::queue::CardQueues;
 use crate::scheduler::states::{CardState, NormalState};
@@ -207,6 +207,99 @@ fn load_balancer_is_opt_in() {
     config.inner.easy_days_percentages = vec![1.0; 3];
     col.update_deck_config(config).unwrap();
     assert_eq!(col.load_balancer_for(&card).unwrap(), None);
+}
+
+/// Anki's `get_all_cards_due_in_range` quirk, kept for parity: every card whose `due` falls in
+/// `[today, today + 99)` counts for its deck's preset — suspended, buried, even a new card
+/// whose due is a queue position — while a filtered-deck card counts for nothing (its deck
+/// maps to no preset). Siblings come from any preset, once per day.
+#[test]
+fn due_range_counting_matches_anki_quirks() {
+    let mut col = col();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    let filtered = col.add_deck("Filtered").unwrap().output;
+    let kind = DeckKind::Filtered(crate::decks::FilteredDeck {
+        reschedule: true,
+        search_terms: Vec::new(),
+        preview_again_secs: 60,
+        preview_hard_secs: 600,
+        preview_good_secs: 0,
+    });
+    col.storage
+        .db()
+        .execute(
+            "UPDATE decks SET kind = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&kind).unwrap(), filtered.0],
+        )
+        .unwrap();
+
+    let mut add = |deck: DeckId, note: i64, ctype, queue, due: i32| {
+        let mut card = Card {
+            note_id: NoteId(note),
+            deck_id: deck,
+            ctype,
+            queue,
+            due,
+            ..Card::default()
+        };
+        col.add_card(&mut card).unwrap();
+        card
+    };
+    let target = add(DeckId(1), 1, CardType::Review, CardQueue::Review, today);
+    add(
+        DeckId(1),
+        2,
+        CardType::Review,
+        CardQueue::Suspended,
+        today + 5,
+    );
+    add(
+        DeckId(1),
+        3,
+        CardType::Review,
+        CardQueue::SchedBuried,
+        today + 6,
+    );
+    add(DeckId(1), 4, CardType::New, CardQueue::New, today + 7); // due = position 7
+    add(filtered, 5, CardType::Review, CardQueue::Review, today + 8); // filtered: dropped
+    add(
+        DeckId(1),
+        6,
+        CardType::Review,
+        CardQueue::Review,
+        today + 99,
+    ); // upper bound excluded
+    // Siblings: two on day 10 (one day), one in a filtered deck (dropped).
+    add(
+        DeckId(1),
+        1,
+        CardType::Review,
+        CardQueue::Review,
+        today + 10,
+    );
+    add(
+        DeckId(1),
+        1,
+        CardType::Review,
+        CardQueue::Review,
+        today + 10,
+    );
+    add(filtered, 1, CardType::Review, CardQueue::Review, today + 12);
+
+    // Ops clear the cached queues; the session builds them after the cards exist.
+    col.state.card_queues = Some(CardQueues::default());
+    let lb = col.load_balancer_for(&target).unwrap().unwrap();
+    let counted: Vec<(usize, usize)> = lb
+        .day_counts
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(_, n)| n > 0)
+        .collect();
+    // Day 0 is the target itself (due today).
+    assert_eq!(counted, vec![(0, 1), (5, 1), (6, 1), (7, 1), (10, 2)]);
+    assert_eq!(lb.sibling_days, vec![10]);
 }
 
 /// With the balancer on, `get_scheduling_states` uses it for review outcomes (and the result

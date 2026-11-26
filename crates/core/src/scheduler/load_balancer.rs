@@ -7,19 +7,20 @@
 //! Behind config `loadBalancerEnabled` (default off, for parity with the P05.06a fixtures).
 //! PARITY-LB fixtures are the final judge.
 
+use std::collections::{BTreeSet, HashMap};
+
 use rand::SeedableRng;
 use rand::distr::Distribution;
 use rand::distr::weighted::WeightedIndex;
 use rand::rngs::StdRng;
 
 use super::fuzz::constrained_fuzz_bounds;
-use crate::cards::{Card, CardQueue};
+use crate::cards::Card;
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::decks::DeckKind;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
-use crate::search::SearchOrder;
 
 /// Intervals beyond this are not balanced (the need is low that far out).
 pub(crate) const MAX_LOAD_BALANCE_INTERVAL: u32 = 90;
@@ -208,29 +209,52 @@ impl LoadBalancer {
     }
 }
 
+/// One row of Anki's `get_all_cards_due_in_range`.
+struct DueRow {
+    card_id: i64,
+    note_id: i64,
+    deck_id: i64,
+    /// Days from today, `0..LOAD_BALANCE_DAYS`.
+    day: usize,
+}
+
 impl Collection {
-    /// Review / interday-learning cards due 0–98 days from today matching `search`, as
-    /// (card, days from today). Approximates Anki's `get_all_cards_due_in_range`.
-    fn cards_due_in_balance_range(&mut self, search: &str) -> Result<Vec<(Card, u32)>> {
+    /// Anki's storage `get_all_cards_due_in_range(today, today + 99)`, exactly:
+    /// `select id, nid, did, due from cards where due >= ?1 and due < ?2`.
+    ///
+    /// Anki quirk, kept for parity: there is no queue, type or `odid` filter, so suspended and
+    /// buried cards count, and so does a new card whose `due` (a queue position) happens to
+    /// fall in the range; filtered-deck cards are dropped later only because their current
+    /// deck maps to no preset.
+    fn cards_due_in_balance_range(&self) -> Result<Vec<DueRow>> {
         let today = i64::from(self.timing_today()?.days_elapsed);
-        let search = format!("({search}) prop:due>=0 prop:due<{LOAD_BALANCE_DAYS}");
+        let upper = today + LOAD_BALANCE_DAYS as i64;
+        let db = self.storage.db();
+        let mut stmt = db
+            .prepare("SELECT id, nid, did, due FROM cards WHERE due >= ?1 AND due < ?2")
+            .map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
+        let rows = stmt
+            .query_map(rusqlite::params![today, upper], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
+            .map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
         let mut out = Vec::new();
-        for id in self.search_cards(&search, SearchOrder::None)? {
-            let Some(card) = self.get_card(id)? else {
-                continue;
-            };
-            if !matches!(card.queue, CardQueue::Review | CardQueue::DayLearn) {
-                continue;
-            }
-            let due = if card.original_due != 0 {
-                card.original_due
-            } else {
-                card.due
-            };
-            if let Ok(offset) = u32::try_from(i64::from(due) - today)
-                && (offset as usize) < LOAD_BALANCE_DAYS
-            {
-                out.push((card, offset));
+        for row in rows {
+            let (card_id, note_id, deck_id, due) =
+                row.map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
+            // `due - today` is in 0..99 by the WHERE clause.
+            if let Ok(day) = usize::try_from(due - today) {
+                out.push(DueRow {
+                    card_id,
+                    note_id,
+                    deck_id,
+                    day,
+                });
             }
         }
         Ok(out)
@@ -253,30 +277,32 @@ impl Collection {
             return Ok(None);
         };
         let preset: DeckConfigId = config.id;
-        let deck_ids: Vec<String> = self
+        // Anki's `did_to_dcid`: normal decks only, so filtered-deck rows map to nothing.
+        let did_to_preset: HashMap<i64, DeckConfigId> = self
             .get_all_decks()?
             .into_iter()
-            .filter(|d| matches!(&d.kind, DeckKind::Normal(n) if n.config_id == preset))
-            .map(|d| d.id.0.to_string())
+            .filter_map(|d| match &d.kind {
+                DeckKind::Normal(n) => Some((d.id.0, n.config_id)),
+                DeckKind::Filtered(_) => None,
+            })
             .collect();
         let mut day_counts = vec![0usize; LOAD_BALANCE_DAYS];
-        if !deck_ids.is_empty() {
-            for (_, day) in
-                self.cards_due_in_balance_range(&format!("did:{}", deck_ids.join(",")))?
-            {
-                day_counts[day as usize] += 1;
+        let mut sibling_days = BTreeSet::new();
+        for row in self.cards_due_in_balance_range()? {
+            let Some(&row_preset) = did_to_preset.get(&row.deck_id) else {
+                continue;
+            };
+            if row_preset == preset {
+                day_counts[row.day] += 1;
+            }
+            // Siblings in any preset; a day counts once (Anki's HashSet).
+            if row.note_id == card.note_id.0 && row.card_id != card.id.0 {
+                sibling_days.insert(u32::try_from(row.day).unwrap_or(u32::MAX));
             }
         }
-        // Siblings in any preset.
-        let sibling_days = self
-            .cards_due_in_balance_range(&format!("nid:{}", card.note_id.0))?
-            .into_iter()
-            .filter(|(other, _)| other.id != card.id)
-            .map(|(_, day)| day)
-            .collect();
         Ok(Some(LoadBalancer::new(
             day_counts,
-            sibling_days,
+            sibling_days.into_iter().collect(),
             easy_days,
             self.today_weekday()?,
         )))
