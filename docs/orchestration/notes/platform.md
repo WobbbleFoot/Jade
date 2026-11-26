@@ -57,3 +57,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Doctor: tools/doctor.sh / doctor.ps1 (`just doctor`); keep version pins in sync with docs/BUILDING.md.
 - Sync server image: packaging/sync-server/Dockerfile (context = repo root).
 - Bash commands mentioning `.github` paths get blocked by the worktree guard: keep them out of gate --paths.
+
+## Packaging (P16.02)
+- Smoke tests: packaging/smoke/{repo_checks.py,linux.sh,macos.sh,windows.ps1}; fork-build runs them. linux.sh verified on real deb/rpm.
+- export_bindings needs `--features dev-tools` (kept out of installers).
+- Local bundling: /tmp tmpfs is near quota → TMPDIR=$PWD/target/tmp. Release build ~15–25 min.
+- Every report needs "Owner answers applied: A-…" (docs/ANSWERS_FOR_OPEN_QUESTIONS.md, ranks above the plan).
