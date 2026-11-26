@@ -82,6 +82,8 @@ fn preset_update_and_remove_flag_queues_add_does_not() {
     let out = col.update_deck_config(config).unwrap();
     assert!(out.changes.deck_config && out.changes.study_queues);
     assert!(col.undo().unwrap().changes.study_queues);
+    // Removing a preset in use moves its decks to Default (unused: see deckconfig tests).
+    assert!(edit_default_deck(&mut col, |n| n.config_id = added.output));
     let removed = col.remove_deck_config(added.output).unwrap();
     assert!(removed.changes.study_queues);
 }

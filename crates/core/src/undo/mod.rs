@@ -302,9 +302,9 @@ fn changes_from_rows(op: &Op, rows: &[RowChange]) -> OpChanges {
             }
             Table::DeckConfig => {
                 changes.deck_config = true;
-                // Editing or removing a preset changes limits/steps of its decks; a brand-new
-                // preset is used by no deck yet.
-                changes.study_queues |= row.before.is_some();
+                // Editing a preset changes limits/steps of its decks. Adding one affects no
+                // deck yet; removing one flags queues only if decks moved (`decks` rows).
+                changes.study_queues |= row.before.is_some() && row.after.is_some();
             }
             Table::Revlog | Table::Graves | Table::Col => {}
         }
