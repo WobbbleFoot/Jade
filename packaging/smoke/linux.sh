@@ -11,7 +11,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bundle="${1:-${CARGO_TARGET_DIR:-$root/target}/release/bundle}"
 fails=0
 checked=0
-work="$(mktemp -d)"
+# Extract next to the bundle, not in /tmp (often a small tmpfs; a full extract is ~100 MB).
+work="$(mktemp -d "$bundle/../smoke.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 pass() { printf '  ok    %s\n' "$1"; }
@@ -43,6 +44,9 @@ check_tree() {
   local sizes
   sizes="$(find "$tree" -path '*/icons/hicolor/*/apps/*.png' | wc -l)"
   if [ "$label" = AppImage ] || [ "$sizes" -ge 3 ]; then pass "hicolor icon sizes: $sizes"; else fail "$label: only $sizes hicolor icon sizes"; fi
+  local extra
+  extra="$(find "$tree" -path '*/usr/bin/*' -type f ! -name 'athena-app' -printf '%f ' 2>/dev/null)"
+  if [ -z "$extra" ]; then pass "only the app binary in /usr/bin"; else fail "$label: developer binaries shipped: $extra"; fi
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
     local found
     found="$(find "$tree" -path "*/legal/$f" -print -quit)"
@@ -59,16 +63,16 @@ check_tree() {
 for deb in "$bundle"/deb/*.deb; do
   [ -e "$deb" ] || continue
   t="$work/deb"; mkdir -p "$t"
-  if command -v dpkg-deb >/dev/null; then dpkg-deb -x "$deb" "$t"
-  else (cd "$t" && ar x "$deb" && tar xf data.tar.*); fi
+  if command -v dpkg-deb >/dev/null; then dpkg-deb -x "$deb" "$t" || fail "could not extract $deb"
+  else (cd "$t" && ar x "$deb" && tar xf data.tar.*) || fail "could not extract $deb"; fi
   check_tree "deb ($(basename "$deb"))" "$t"
 done
 
 for rpm in "$bundle"/rpm/*.rpm; do
   [ -e "$rpm" ] || continue
   t="$work/rpm"; mkdir -p "$t"
-  if command -v rpm2cpio >/dev/null; then (cd "$t" && rpm2cpio "$rpm" | cpio -idm --quiet)
-  else bsdtar -xf "$rpm" -C "$t"; fi
+  if command -v rpm2cpio >/dev/null; then (cd "$t" && rpm2cpio "$rpm" | cpio -idm --quiet) || fail "could not extract $rpm"
+  else bsdtar -xf "$rpm" -C "$t" || fail "could not extract $rpm"; fi
   check_tree "rpm ($(basename "$rpm"))" "$t"
 done
 

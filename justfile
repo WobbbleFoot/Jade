@@ -73,7 +73,7 @@ deny:
 
 # Regenerate TypeScript IPC bindings (master only; CI fails on drift).
 bindings:
-    cargo run -q -p athena-app --bin export_bindings
+    cargo run -q -p athena-app --features dev-tools --bin export_bindings
 
 # Replay parity fixtures against the core (wired in P05.06b).
 parity:

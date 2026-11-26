@@ -13,6 +13,19 @@ default-run = "athena-app"
 name = "athena_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Developer-only binaries (`just bindings`). Off by default so installers never ship them (P16.02).
+dev-tools = []
+
+[[bin]]
+name = "athena-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "export_bindings"
+path = "src/bin/export_bindings.rs"
+required-features = ["dev-tools"]
+
 [build-dependencies]
 tauri-build = { version = "2.5", features = [] }
 
