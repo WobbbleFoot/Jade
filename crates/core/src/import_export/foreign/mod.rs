@@ -36,6 +36,8 @@ use crate::time::TimestampSecs;
 pub(crate) mod proto;
 mod schema11;
 mod schema18;
+#[cfg(test)]
+pub(crate) use schema18::preset_inner as schema18_preset_inner;
 
 #[cfg(test)]
 mod tests;

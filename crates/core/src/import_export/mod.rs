@@ -13,6 +13,7 @@ use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
 mod apkg;
+mod export;
 mod foreign;
 mod package;
 
@@ -194,7 +195,7 @@ impl Collection {
         options: ExportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<u32> {
-        crate::stub!("P08.04", out_path, options, job)
+        self.export_apkg_file(out_path, &options, job)
     }
 
     /// Exports the whole collection (+ media) as `.colpkg`.

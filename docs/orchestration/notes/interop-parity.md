@@ -25,3 +25,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Code: `import_export/apkg/` (Merger: notetypes → presets → decks → notes → cards → revlog in one Import op; media copied before the transaction).
 - Anki 26.09.4 facts (probe: target/p0803/probe.py): new-card dues kept as-is with scheduling; without scheduling due = note's 1-based index, filtered deck → normal deck keeping cards; filtered review dues are rebased too.
 - Pending: backup before import (P08.05), merge_notetypes (needs P02.08), CCR-6 fields for P08.06 fix round.
+
+## P08.04 (apkg export)
+- Code: `import_export/export/` (`encode.rs` = model → proto blobs / schema-11 JSON via inverted P08.02 enum tables).
+- Must write config `schedVer=2` (+sched2021 etc.) or Anki treats the package as v1 and resets filtered learning cards.
+- Anki cross-check: `tools/parity/check_export.py` (see the P08.04 report for the commands).
+- `other` protobuf bytes are not round-tripped (decision in the report).

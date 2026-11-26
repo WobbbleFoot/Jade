@@ -222,7 +222,7 @@ fn read_presets(db: &Connection) -> Result<Vec<DeckConfig>> {
 }
 
 /// Proto → our preset. Values are taken as stored, like Anki (which writes every field).
-pub(super) fn preset_inner(c: DeckConfigProto) -> DeckConfigInner {
+pub(crate) fn preset_inner(c: DeckConfigProto) -> DeckConfigInner {
     DeckConfigInner {
         learn_steps: c.learn_steps,
         relearn_steps: c.relearn_steps,
