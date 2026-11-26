@@ -288,10 +288,24 @@ fn changes_from_rows(op: &Op, rows: &[RowChange]) -> OpChanges {
                 changes.browser_table = true;
                 changes.note_text = true;
             }
-            Table::Decks => changes.decks = true,
+            Table::Decks => {
+                changes.decks = true;
+                // Limit overrides and today's counters (custom-study bumps) change what is due;
+                // answering updates the queue in place, and collapsing only changes the tree.
+                changes.study_queues |= !matches!(op, Op::AnswerCard) && !collapse_only(row);
+            }
             Table::Tags => changes.tags = true,
-            Table::Config => changes.config = true,
-            Table::DeckConfig => changes.deck_config = true,
+            Table::Config => {
+                changes.config = true;
+                changes.study_queues |=
+                    config_row_key(row).is_some_and(crate::config::affects_study_queues);
+            }
+            Table::DeckConfig => {
+                changes.deck_config = true;
+                // Editing or removing a preset changes limits/steps of its decks; a brand-new
+                // preset is used by no deck yet.
+                changes.study_queues |= row.before.is_some();
+            }
             Table::Revlog | Table::Graves | Table::Col => {}
         }
     }
@@ -299,6 +313,54 @@ fn changes_from_rows(op: &Op, rows: &[RowChange]) -> OpChanges {
     changes
 }
 
+/// The key (first column) of a `config` row image.
+fn config_row_key(row: &RowChange) -> Option<&str> {
+    let image = row.after.as_ref().or(row.before.as_ref())?;
+    match image.first()? {
+        rusqlite::types::Value::Text(key) => Some(key.as_str()),
+        _ => None,
+    }
+}
+
+/// `decks` columns: `id, name, mtime_secs, usn, common, kind`.
+const DECK_COMMON_COLUMN: usize = 4;
+/// `decks` columns that any write stamps (`mtime_secs`, `usn`).
+const DECK_STAMP_COLUMNS: [usize; 2] = [2, 3];
+
+/// True if a `decks` row update only changed the collapse flags (plus mtime/usn).
+fn collapse_only(row: &RowChange) -> bool {
+    let (Some(before), Some(after)) = (&row.before, &row.after) else {
+        return false;
+    };
+    if before.len() != after.len() {
+        return false;
+    }
+    let without_collapse = |value: &rusqlite::types::Value| -> Option<serde_json::Value> {
+        let rusqlite::types::Value::Text(text) = value else {
+            return None;
+        };
+        let mut json: serde_json::Value = serde_json::from_str(text).ok()?;
+        let map = json.as_object_mut()?;
+        map.remove("studyCollapsed");
+        map.remove("browserCollapsed");
+        Some(json)
+    };
+    before.iter().zip(after).enumerate().all(|(i, (b, a))| {
+        if DECK_STAMP_COLUMNS.contains(&i) {
+            true
+        } else if i == DECK_COMMON_COLUMN {
+            match (without_collapse(b), without_collapse(a)) {
+                (Some(b), Some(a)) => b == a,
+                _ => false,
+            }
+        } else {
+            b == a
+        }
+    })
+}
+
 // Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod study_queues_tests;
 #[cfg(test)]
 mod tests;
