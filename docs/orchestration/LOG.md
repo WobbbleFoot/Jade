@@ -462,3 +462,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T17:40Z | DISPATCH  | scheduler      | P04.04 | from P04.03 head agent_id=a2b2285d2b918ce18
 2026-11-26T18:30Z | REPORT    | interop-parity | P08.05 | done sha=569d1d1 quick PASS (689); colpkg export/restore (atomic rename), backups w/ Anki thinning; P09.01 close-backup now real; commands await P09.02
 2026-11-26T18:30Z | REVIEW    | master         | P08.05 | CHANGES_REQUESTED r1 (pre-gate) — data safety: colpkg must round-trip ALL collection config + tag state (restore currently resets rollover hour etc.); add full-table round-trip test
+2026-11-26T18:45Z | GATE      | master         | P13.02 | merge (after Cargo conflict fix): PASS G0 G3 G4 G5 G8 · FAIL G1 = 1 unrelated vitest timeout (overlays Menu test) at load avg 33; re-run alone 19/19 PASS → classified load flake
+2026-11-26T18:45Z | REVIEW    | master         | P13.02 | APPROVE — argon2id OWASP cost, hashed 256-bit tokens, rotation+reuse detection, constant-time unknown-user path, rate limit + exponential lockout, version header, zstd bomb cap, no secrets in logs (tested), 127.0.0.1 default; manifest deps MIT/Apache approved
+2026-11-26T18:45Z | MERGE     | master         | P13.02 | main@4b9ffc2 unblocked: P13.03 (sync engine), P13.02b in flight · post-merge quick gates next
