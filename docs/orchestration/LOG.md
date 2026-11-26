@@ -643,3 +643,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T06:30Z | DISPATCH  | templates      | PARITY-IO | verify IO writer details vs real anki agent_id=a6274fa45d70c9100
 2026-11-28T06:30Z | DISPATCH  | scheduler      | PARITY-FSRS2 | verify P04.02–04 from-memory items vs real anki agent_id=af946cf6f1ed32cd6
 2026-11-28T06:30Z | DISPATCH  | design-system  | FRAME-WIRE-3 | routes deck/notetypes/settings/import/card-info + gallery registrations agent_id=a71024560b0d3b977
+2026-11-28T07:00Z | REPORT    | interop-parity | PARITY-PKG | PARTIAL, stopped mid-run, work uncommitted (§2a breach), no-sched expectation guessed → resumed: commit WIP, generate expectation from real anki, finish
