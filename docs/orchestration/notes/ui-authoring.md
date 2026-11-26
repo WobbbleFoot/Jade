@@ -44,3 +44,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   (`editor.view` throws) — mount on a detached div in tests. Grow `__fixtures__/round-trip-snippets.json`
   on every editor bug. Field data with rgb()/px must live in JSON (token guard scans TS strings).
 - G8 scans source comments too: don't write "Anki" in .ts comments (use "reference editor"/"collections").
+
+## UI-ANS-1
+- `MenuItem` takes `onSelect` (not `onClick`). Browser cells: always go through `browser/cells.ts`.
+- Add window sticky memory: config key `athenaAddSticky`, see `add/api.ts`.
+- Screenshots: temporarily register gallery sections + a spec in `app/e2e`, run with `--workers=1 --timeout=90000` (parallel runs time out), then revert.
