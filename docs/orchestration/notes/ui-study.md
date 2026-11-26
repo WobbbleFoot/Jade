@@ -20,3 +20,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Ideas for later steps
 - P11.03: tsconfig uses noPropertyAccessFromIndexSignature; untrusted-message objects are typed as Partial<Record<known keys, unknown>>. e2e tsconfig has no DOM lib, so use string page.evaluate. G8 flags the `[anki:play]` marker; an allowlist entry was requested.
+
+## P11.02 (deck overview)
+- `features/deck/`: `DeckOverview` (props deckId, onStudy, onBack, api, now). Congrats info is about the *current* deck, so opening = `decks_set_current` first.
+- `markdown.tsx` renders markdown as React nodes and legacy HTML as inert plain text; never innerHTML. No markdown dependency.
+- Tests: wrap `commands` and override `studyDeckTree`/`studyCongratsInfo` for done states.
+- Compound commands mixing cd/git/heredocs get refused in the worktree: use Write and separate Bash calls.
+- TODO when `estimatedSecs` (CCR-18) lands: update `home/model.ts` `estimateOf` and callers.
