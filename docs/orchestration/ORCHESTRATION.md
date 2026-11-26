@@ -123,7 +123,8 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 ## 7. Senior review checklist (every merge)
 
 1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
-2. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
+2. **Owner answers:** the report has `Owner answers applied: A-…` (or `none`), and every action in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` indexed for the step (and "all") is done. Answers outrank plan text. An unapplied answer is `CHANGES_REQUESTED`.
+2b. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
 3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
 4. **Architecture:** logic in the core; ops through `transact`; time via `Clock`; no UI business logic; card HTML only in the iframe; tokens only in the UI.
 5. **Contracts:** no unapproved public API change; IPC types match `docs/contracts/ipc.md`.
