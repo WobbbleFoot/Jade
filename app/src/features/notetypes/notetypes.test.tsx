@@ -17,6 +17,13 @@ afterEach(() => {
   clearMocks();
 });
 
+/** The note type passed to the first `notetypesUpdate` call. */
+function savedArg(fn: { mock: { calls: unknown[][] } }): Notetype {
+  const arg = fn.mock.calls[0]?.[0];
+  if (!arg) throw new Error("notetypesUpdate wasn't called");
+  return arg as Notetype;
+}
+
 const list = () => screen.findByRole("list", { name: "Note types" });
 
 describe("note types list", () => {
@@ -93,7 +100,7 @@ describe("note type detail", () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalled();
     });
-    const saved = update.mock.calls[0]?.[0] as Notetype;
+    const saved = savedArg(update);
     expect(saved.fields.map((f) => f.name)).toEqual(["Question", "Back"]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -117,7 +124,7 @@ describe("note type detail", () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalled();
     });
-    expect((update.mock.calls[0]?.[0] as Notetype).fields.map((f) => f.name)).toEqual(["Back", "Front"]);
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Back", "Front"]);
   });
 
   it("warns how many cards a template deletion removes", async () => {
@@ -152,7 +159,7 @@ describe("note type detail", () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalled();
     });
-    const saved = update.mock.calls[0]?.[0] as Notetype;
+    const saved = savedArg(update);
     expect(saved.fields).toHaveLength(3);
     expect(saved.config.sortFieldIdx).toBe(2);
   });
@@ -185,7 +192,7 @@ describe("note type detail", () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalled();
     });
-    expect((update.mock.calls[0]?.[0] as Notetype).config.latexPost.endsWith("x")).toBe(true);
+    expect(savedArg(update).config.latexPost.endsWith("x")).toBe(true);
   });
 
   it("reports a failed save", async () => {
