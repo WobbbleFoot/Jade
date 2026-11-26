@@ -16,3 +16,11 @@ Source: ankitects/anki `rslib/src/scheduler/states/load_balancer.rs` (main branc
   fuzz_seed None, or WeightedIndex fails.
 - Cards: storage.get_all_cards_due_in_range(today, today+99) grouped by deck-config; add_card only if interval < 99.
   Queue / filtered / suspended / buried rules live in that SQL (not in this file) — check storage source.
+
+## Follow-up (2026-11-27)
+- Sibling modifiers COMPOUND (`*day_modifier *= value`) across sibling days; sibling_days is a HashSet (a day counts once).
+- Card counting = storage `get_all_cards_due_in_range(today, today+99)`:
+  `select id, nid, did, due from cards where due >= ?1 and due < ?2` — NO queue/type/odid filter.
+  → includes suspended & buried cards and even new cards whose `due` (a position) falls in [today, today+99).
+  Grouped by current `did` → did_to_dcid map; filtered-deck cards are dropped unless the map contains the filtered deck id.
+  Range: lower inclusive, upper exclusive (99 days). Returns (cid, nid, did) per day.
