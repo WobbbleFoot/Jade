@@ -523,3 +523,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T04:00Z | REPORT    | queues-search  | P05.03 | done sha=2e752ff quick PASS (739); intersperser/mix/sort orders; all 16 queue_order parity scenarios reproduce Anki; merged P05.05 into branch (Cargo conflict resolved)
 2026-11-27T04:00Z | DISPATCH  | queues-search  | P05.04 | session engine from P05.03 head; expose LB hook agent_id=a44cbbcf55705ab86
 2026-11-27T04:00Z | NOTE      | master         | queue  | Stacked branches (merge in order): P05.02 → P05.05 → P06.05/P06.03 → (P04.02→P04.03→P04.04) → WIRE-R-QS → P05.03 → P05.04. Merge scheduler chain P04.02..P04.05 and queues chain together carefully.
+2026-11-27T04:30Z | GATE      | master         | P05.06a | merge: PASS G0 G3 G4 G5 G8 · FAIL G1 playwright (load flake; change is python/fixtures only). Gate fix: pw_workers() → --workers=1 when load>16 in g01/g06 (committed on main). Re-running G1.
