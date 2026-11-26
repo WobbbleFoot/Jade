@@ -99,6 +99,15 @@ fn filtered_custom_study() {
 }
 
 #[test]
+fn load_balancer() {
+    support::pending(
+        "load_balancer",
+        "P04.05",
+        "load balancer and Easy Days (fuzz on: replay with each card's id+reps seed)",
+    );
+}
+
+#[test]
 fn packages() {
     support::pending(
         "packages",
