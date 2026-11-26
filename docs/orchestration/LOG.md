@@ -663,3 +663,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T10:40Z | DISPATCH  | design-system  | P18.04 | Insights components + tokens (fresh Sonnet)
 2026-11-28T11:05Z | REPORT    | sync           | P13.08 | done sha=909e0f6 quick PASS (789); TRUST_PROXY off by default + CIDR-gated XFF (A-P13.02), deploy kit (distroless, Caddy, backup/restore), self-hosting doc; docker not run here → real `docker compose up` needed before any deploy; SYNC_PROTOCOL §1 note → master
 2026-11-28T11:05Z | DISPATCH  | sync           | P13.05b | S3 media store, base agent/sync/P13.08 (fresh Sonnet)
+2026-11-28T11:30Z | REPORT    | ui-study       | P11.17 | done sha=0598c06 quick PASS (vitest 465); onboarding + CC0 sample decks via core note ops (deviation: no bundled .apkg — accepted, no CCR); master wiring at merge: mount <OnboardingHost/>, register ONBOARDING_SECTIONS + section id; FSRS-on default for new collections is A-Q10 in core (verify at merge)
+2026-11-28T11:30Z | DISPATCH  | ui-study       | P11.05b | reviewer modes, base agent/ui-study/P11.05 (fresh Sonnet)
