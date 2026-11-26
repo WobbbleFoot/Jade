@@ -699,3 +699,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T16:40Z | NOTE      | master         | ui-study | idle (no ready steps)
 2026-11-28T17:00Z | REPORT    | ui-authoring   | P12.08 | done sha=c950d63 quick PASS (vitest 421), axe 21/21; description editor, template deck override picker, deck export dialog, deck actions menu. Requests: save-file dialog command (CCR, platform), register EXTRAS_SECTIONS + OPTIONS_SECTIONS at merge, deck-description render command if preview wanted (deferred)
 2026-11-28T17:00Z | DISPATCH  | ui-authoring   | P11.08 | editing in context, base P11.07 + merge agent/ui-study/P11.05b-fix1; includes A-Q25 pin toggle if missing (fresh Sonnet)
+2026-11-28T17:20Z | REPORT    | sync           | P13.07 | done (b8a8b37..2dd2430) vitest 421, axe pass after contrast fix; G0 re-run not done after prettier fix (master re-runs at merge). Sync button/panel/account sheet/full-sync dialog; app-shell wiring (mount, ⌘Y, auto-sync open/close) pending → FRAME wiring later. Master at merge: register SYNC_SECTIONS + ids, baselines.
+2026-11-28T17:20Z | DECISION  | master         | CCR-27 | approved sync contract additions: typed error reasons, sync_register, sync_whoami, sync_full_sync_summary
+2026-11-28T17:20Z | DISPATCH  | sync           | SYNC-API | CCR-27 implementation, base agent/sync/P13.07 (fresh Sonnet)
