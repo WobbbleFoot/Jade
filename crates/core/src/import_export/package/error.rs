@@ -25,6 +25,8 @@ pub(crate) enum PackageFailure {
     Corrupt,
     /// A media map name would escape the media folder.
     UnsafeMediaName,
+    /// The collection's `col.ver` is neither 11 nor 18 (P08.02).
+    UnsupportedSchema,
 }
 
 impl PackageFailure {
@@ -39,6 +41,7 @@ impl PackageFailure {
             Self::MissingCollection => "missingCollection",
             Self::Corrupt => "corrupt",
             Self::UnsafeMediaName => "unsafeMediaName",
+            Self::UnsupportedSchema => "unsupportedSchema",
         }
     }
 

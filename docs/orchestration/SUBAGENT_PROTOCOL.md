@@ -18,6 +18,58 @@ Every sub-agent follows this protocol on every dispatch. It complements `CLAUDE.
 - Other agents are working at the same time. Don't reformat or refactor code outside your step, to keep merges clean.
 - Don't spawn other agents. Don't merge, rebase onto anything other than `main`, push, tag or publish.
 
+## 2a. Handoff (context running low, usage limits, long waits)
+You can be stopped at any moment: your context fills up, an API usage limit cuts you off, or the session ends. Anything that isn't **committed on your branch** may be lost or stranded in a worktree the next agent can't reach. So save state continuously, not at the end.
+
+**Write a handoff when any of these is true:**
+- your context feels heavy (long tool outputs, many files read), or you've done roughly 40 tool calls since your last handoff;
+- you're about to start something slow: a cold build, the full gate script, a Playwright run;
+- you've just finished a meaningful sub-part (a module, a test file, a fix round);
+- you're about to wait on anything.
+
+**Handoff procedure (takes one minute):**
+1. Stage only your own paths and commit, even if it's broken: `git commit -m "wip(<STEP>): <what's done> — handoff <n>"`. Never leave work uncommitted, and never stash it: the stash is shared between worktrees.
+2. Create or update `docs/orchestration/handoffs/<STEP>.md` (template below) and commit it in the same commit or the next one.
+3. Carry on working. A handoff is a checkpoint, not a stop.
+
+**Handoff file template** (`docs/orchestration/handoffs/<STEP>.md`). Keep it under ~60 lines and overwrite it each time; git history keeps the old versions.
+```markdown
+# Handoff <STEP> — <title>    (handoff <n>, <UTC time>)
+**Agent:** <name> · **Branch:** agent/<name>/<STEP> · **Head:** <sha> · **Base:** main@<sha>
+**Dispatch:** <one line: the goal + any grants/decisions from the master>
+
+## Done (committed)
+- <file/module> — <what works>, tests: <names>
+
+## In progress (exact next action)
+- <file:function> — <what's half-done, what's missing>
+- NEXT: <the very next command or edit you were about to make>
+
+## Not started
+- <remaining "Do" items from the plan>
+
+## Verified state (be honest: say what you didn't run)
+- Last gate run: `<exact command>` → <result line> at <sha> | NOT RUN since <sha>
+- Known failing: <test name — why>
+
+## Decisions made / things learned
+- <decision + reason>; <trap to avoid>; <from-memory behaviour to flag for parity>
+
+## Requests already sent to master / waiting on
+- <CCR, grant, dependency — and whether the master answered>
+```
+
+**Rules:**
+- Never write "gates pass" unless you ran the full command after your last code change and read every line of output. Don't pipe gate output through `tail`. Write "NOT RUN" when you didn't run it.
+- Record decisions and from-memory assumptions in the handoff as you make them, not only in the final report.
+- The handoff is for the next agent and the master. No secrets, and no pasted large logs: point to `target/<log>`.
+
+**Resuming (you, or a fresh agent on the same step):**
+1. `git log --oneline main..HEAD` and read `docs/orchestration/handoffs/<STEP>.md`. Trust the repo over the handoff for code, and the handoff over your memory for intent.
+2. If the branch is checked out in another worktree that you can't use, stop and report `BLOCKED` with the worktree path. Don't copy files across by hand.
+3. Re-run the quick gates before building on top of work marked as verified, since main may have moved.
+4. Continue from **NEXT**. At the end of the step, the report replaces the handoff: delete the handoff file in your final commit.
+
 ## 3. Finish
 1. Write `docs/orchestration/reports/<STEP>.md` (template below) and commit it on your branch.
 2. Update `docs/orchestration/notes/<your-name>.md` with anything future-you should know (conventions you set, traps, ideas for later steps). Keep it under ~150 lines and prune old entries.

@@ -1,0 +1,339 @@
+//! Reading a package's collection into memory (P08.02, ANALYSIS §3, §20.1 RULE).
+//!
+//! [`ImportSet::read_package`] extracts the real collection with the P08.01 [`PackageReader`],
+//! opens it read-only, and reads every table into our in-memory model:
+//! - schema 11 (`col.ver = 11`, Legacy 1/2): note types, decks and presets are JSON in the
+//!   `col` row (`schema11.rs`, tolerant of missing keys and AnkiDroid quirks);
+//! - schema 18 (Latest): dedicated tables with protobuf blobs (`schema18.rs`, `proto.rs`).
+//!
+//! `notes`, `cards` and `revlog` have the same columns in both schemas and are read here.
+//! Nothing is validated against our own collection; that is the merge's job (P08.03).
+
+// Consumed by the merge (P08.03); until then only tests reach this module.
+#![allow(dead_code)]
+
+use std::path::Path;
+
+use rusqlite::{Connection, OpenFlags};
+
+use super::package::PackageReader;
+use super::package::error::PackageFailure;
+use super::package::media::PackageMediaEntry;
+use crate::cards::{Card, CardData};
+use crate::deckconfig::{
+    AnswerAction, DeckConfig, LeechAction, NewCardGatherPriority, NewCardInsertOrder,
+    NewCardSortOrder, QuestionAction, ReviewCardOrder, ReviewMix,
+};
+use crate::decks::{Deck, FilteredSearchOrder};
+use crate::error::{AppError, Result};
+use crate::ids::{CardId, DeckId, NoteId, NotetypeId, RevlogId, Usn};
+use crate::notes::{FIELD_SEPARATOR, Note};
+use crate::notetype::{Notetype, StockNotetypeKind};
+use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::storage::{card_queue_from_i64, card_type_from_i64};
+use crate::time::TimestampSecs;
+
+pub(crate) mod proto;
+mod schema11;
+mod schema18;
+
+#[cfg(test)]
+mod tests;
+
+/// Everything read from a foreign collection, in our model. Ids are the foreign ones.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ImportSet {
+    /// Foreign `col.ver` (11 or 18).
+    pub schema: u8,
+    /// Foreign `col.crt` (seconds); review `due` days are relative to it.
+    pub crt: TimestampSecs,
+    pub notetypes: Vec<Notetype>,
+    pub decks: Vec<Deck>,
+    pub presets: Vec<DeckConfig>,
+    pub notes: Vec<Note>,
+    pub cards: Vec<Card>,
+    pub revlog: Vec<RevlogEntry>,
+    pub media: Vec<PackageMediaEntry>,
+}
+
+impl ImportSet {
+    /// Extracts and reads the package's collection plus its media map.
+    pub(crate) fn read_package(reader: &mut PackageReader) -> Result<Self> {
+        let media = reader.media_entries()?;
+        let temp = reader.extract_collection()?;
+        let mut set = Self::read_collection_file(temp.path())?;
+        set.media = media;
+        Ok(set)
+    }
+
+    /// Reads a schema 11 or 18 collection file (opened read-only; never modified).
+    pub(crate) fn read_collection_file(path: &Path) -> Result<Self> {
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(sql)?;
+        // Schema 18 declares `COLLATE unicase` columns; register it so those reads work.
+        db.create_collation("unicase", |a: &str, b: &str| {
+            unicase::UniCase::new(a).cmp(&unicase::UniCase::new(b))
+        })
+        .map_err(sql)?;
+        let (ver, crt): (i64, i64) = db
+            .query_row("SELECT ver, crt FROM col", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(sql)?;
+        let mut set = match ver {
+            11 => schema11::read(&db)?,
+            18 => schema18::read(&db)?,
+            other => {
+                return Err(PackageFailure::UnsupportedSchema.error_with(
+                    format!("collection schema {other} is not supported"),
+                    serde_json::json!({ "schema": other }),
+                ));
+            }
+        };
+        set.schema = ver as u8;
+        set.crt = TimestampSecs(crt);
+        set.notes = read_notes(&db)?;
+        set.cards = read_cards(&db)?;
+        set.revlog = read_revlog(&db)?;
+        Ok(set)
+    }
+}
+
+/// Any SQLite failure on a foreign file means the package is damaged.
+pub(super) fn sql(err: rusqlite::Error) -> AppError {
+    PackageFailure::Corrupt.error(format!("collection: {err}"))
+}
+
+pub(super) fn corrupt(message: impl Into<String>) -> AppError {
+    PackageFailure::Corrupt.error(message)
+}
+
+fn read_notes(db: &Connection) -> Result<Vec<Note>> {
+    let mut stmt = db
+        .prepare("SELECT id, guid, mid, mod, usn, tags, flds, CAST(sfld AS TEXT), csum FROM notes ORDER BY id")
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map([], |r| {
+            let tags: String = r.get(5)?;
+            let flds: String = r.get(6)?;
+            let csum: i64 = r.get(8)?;
+            Ok(Note {
+                id: NoteId(r.get(0)?),
+                guid: r.get(1)?,
+                notetype_id: NotetypeId(r.get(2)?),
+                mtime: TimestampSecs(r.get(3)?),
+                usn: Usn(r.get(4)?),
+                tags: tags.split_whitespace().map(str::to_owned).collect(),
+                fields: flds.split(FIELD_SEPARATOR).map(str::to_owned).collect(),
+                sort_field: r.get(7)?,
+                checksum: u32::try_from(csum).ok(),
+            })
+        })
+        .map_err(sql)?;
+    rows.collect::<std::result::Result<_, _>>().map_err(sql)
+}
+
+fn read_cards(db: &Connection) -> Result<Vec<Card>> {
+    let mut stmt = db
+        .prepare(
+            "SELECT id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses, \
+             left, odue, odid, flags, data FROM cards ORDER BY id",
+        )
+        .map_err(sql)?;
+    let mut rows = stmt.query([]).map_err(sql)?;
+    let mut cards = Vec::new();
+    while let Some(r) = rows.next().map_err(sql)? {
+        let id: i64 = r.get(0).map_err(sql)?;
+        let int = |i: usize| -> Result<i64> { r.get::<_, i64>(i).map_err(sql) };
+        let bad = |column: &str| corrupt(format!("card {id} has an invalid {column}"));
+        let ctype = card_type_from_i64(int(6)?).ok_or_else(|| bad("type"))?;
+        let queue = card_queue_from_i64(int(7)?).ok_or_else(|| bad("queue"))?;
+        // Anki's `data` may be NULL/empty in older files; it parses tolerantly.
+        let data: Option<String> = r.get(17).map_err(sql)?;
+        cards.push(Card {
+            id: CardId(id),
+            note_id: NoteId(int(1)?),
+            deck_id: DeckId(int(2)?),
+            template_idx: narrow(int(3)?, || bad("ord"))?,
+            mtime: TimestampSecs(int(4)?),
+            usn: Usn(narrow(int(5)?, || bad("usn"))?),
+            ctype,
+            queue,
+            due: narrow(int(8)?, || bad("due"))?,
+            // Negative counters are clamped to 0 rather than failing the whole import
+            // (our choice; parity item for the P05.06 fixtures).
+            interval: narrow(int(9)?.max(0), || bad("ivl"))?,
+            ease_factor: narrow(int(10)?.max(0), || bad("factor"))?,
+            reps: narrow(int(11)?.max(0), || bad("reps"))?,
+            lapses: narrow(int(12)?.max(0), || bad("lapses"))?,
+            remaining_steps: narrow(int(13)?.max(0), || bad("left"))?,
+            original_due: narrow(int(14)?, || bad("odue"))?,
+            original_deck_id: DeckId(int(15)?),
+            flags: narrow(int(16)?, || bad("flags"))?,
+            data: CardData::from_json(data.as_deref().unwrap_or("")),
+        });
+    }
+    Ok(cards)
+}
+
+fn read_revlog(db: &Connection) -> Result<Vec<RevlogEntry>> {
+    let mut stmt = db
+        .prepare(
+            "SELECT id, cid, usn, ease, ivl, lastIvl, factor, time, type FROM revlog ORDER BY id",
+        )
+        .map_err(sql)?;
+    let mut rows = stmt.query([]).map_err(sql)?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().map_err(sql)? {
+        let id: i64 = r.get(0).map_err(sql)?;
+        let int = |i: usize| -> Result<i64> { r.get::<_, i64>(i).map_err(sql) };
+        let bad = |column: &str| corrupt(format!("revlog {id} has an invalid {column}"));
+        out.push(RevlogEntry {
+            id: RevlogId(id),
+            card_id: CardId(int(1)?),
+            usn: Usn(narrow(int(2)?, || bad("usn"))?),
+            button_chosen: narrow(int(3)?, || bad("ease"))?,
+            interval: narrow(int(4)?, || bad("ivl"))?,
+            last_interval: narrow(int(5)?, || bad("lastIvl"))?,
+            ease_factor: narrow(int(6)?.max(0), || bad("factor"))?,
+            taken_millis: narrow(int(7)?.max(0), || bad("time"))?,
+            review_kind: revlog_kind(int(8)?).ok_or_else(|| bad("type"))?,
+        });
+    }
+    Ok(out)
+}
+
+fn narrow<T: TryFrom<i64>>(value: i64, err: impl FnOnce() -> AppError) -> Result<T> {
+    T::try_from(value).map_err(|_| err())
+}
+
+fn revlog_kind(value: i64) -> Option<RevlogReviewKind> {
+    Some(match value {
+        0 => RevlogReviewKind::Learning,
+        1 => RevlogReviewKind::Review,
+        2 => RevlogReviewKind::Relearning,
+        3 => RevlogReviewKind::Filtered,
+        4 => RevlogReviewKind::Manual,
+        5 => RevlogReviewKind::Rescheduled,
+        _ => return None,
+    })
+}
+
+// Enum numbering shared by the schema 11 JSON integers and the schema 18 protobuf enums
+// (both are Anki's proto enum values). Unknown values fall back to the ANALYSIS §3.6 default.
+
+pub(super) fn stock_kind(value: i64) -> Option<StockNotetypeKind> {
+    Some(match value {
+        1 => StockNotetypeKind::Basic,
+        2 => StockNotetypeKind::BasicAndReversed,
+        3 => StockNotetypeKind::BasicOptionalReversed,
+        4 => StockNotetypeKind::BasicTyping,
+        5 => StockNotetypeKind::Cloze,
+        6 => StockNotetypeKind::ImageOcclusion,
+        _ => return None,
+    })
+}
+
+pub(super) fn filtered_order(value: i64) -> FilteredSearchOrder {
+    use FilteredSearchOrder as O;
+    match value {
+        1 => O::Random,
+        2 => O::IntervalsAscending,
+        3 => O::IntervalsDescending,
+        4 => O::Lapses,
+        5 => O::Added,
+        6 => O::Due,
+        7 => O::ReverseAdded,
+        8 => O::RetrievabilityAscending,
+        9 => O::RetrievabilityDescending,
+        10 => O::RelativeOverdueness,
+        _ => O::OldestReviewedFirst,
+    }
+}
+
+pub(super) fn insert_order(value: i64) -> NewCardInsertOrder {
+    if value == 1 {
+        NewCardInsertOrder::Random
+    } else {
+        NewCardInsertOrder::Due
+    }
+}
+
+pub(super) fn gather_priority(value: i64) -> NewCardGatherPriority {
+    use NewCardGatherPriority as P;
+    match value {
+        1 => P::LowestPosition,
+        2 => P::HighestPosition,
+        3 => P::RandomNotes,
+        4 => P::RandomCards,
+        5 => P::DeckThenRandomNotes,
+        _ => P::Deck,
+    }
+}
+
+pub(super) fn sort_order(value: i64) -> NewCardSortOrder {
+    use NewCardSortOrder as S;
+    match value {
+        1 => S::NoSort,
+        2 => S::TemplateThenRandom,
+        3 => S::RandomNoteThenTemplate,
+        4 => S::RandomCard,
+        _ => S::Template,
+    }
+}
+
+pub(super) fn review_order(value: i64) -> ReviewCardOrder {
+    use ReviewCardOrder as R;
+    match value {
+        1 => R::DayThenDeck,
+        2 => R::DeckThenDay,
+        3 => R::IntervalsAscending,
+        4 => R::IntervalsDescending,
+        5 => R::EaseAscending,
+        6 => R::EaseDescending,
+        7 => R::RetrievabilityAscending,
+        8 => R::Random,
+        9 => R::Added,
+        10 => R::ReverseAdded,
+        11 => R::RetrievabilityDescending,
+        12 => R::RelativeOverdueness,
+        _ => R::Day,
+    }
+}
+
+pub(super) fn review_mix(value: i64) -> ReviewMix {
+    match value {
+        1 => ReviewMix::AfterReviews,
+        2 => ReviewMix::BeforeReviews,
+        _ => ReviewMix::MixWithReviews,
+    }
+}
+
+pub(super) fn leech_action(value: i64) -> LeechAction {
+    if value == 0 {
+        LeechAction::Suspend
+    } else {
+        LeechAction::TagOnly
+    }
+}
+
+pub(super) fn question_action(value: i64) -> QuestionAction {
+    if value == 1 {
+        QuestionAction::ShowReminder
+    } else {
+        QuestionAction::ShowAnswer
+    }
+}
+
+pub(super) fn answer_action(value: i64) -> AnswerAction {
+    match value {
+        1 => AnswerAction::AnswerAgain,
+        2 => AnswerAction::AnswerGood,
+        3 => AnswerAction::AnswerHard,
+        4 => AnswerAction::ShowReminder,
+        _ => AnswerAction::BuryCard,
+    }
+}

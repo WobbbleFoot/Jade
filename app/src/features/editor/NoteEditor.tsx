@@ -1,0 +1,166 @@
+/**
+ * A note's fields and tags (P11.06b, DESIGN_SYSTEM §5.4): stacked `FieldEditor`s with sticky
+ * pins and collapse, the format bar on the active field, and a tag token field with
+ * hierarchical suggestions. Used by the Add window (P11.07) and in-context editing (P11.08).
+ */
+import { useState } from "react";
+import { SearchField } from "../../design/primitives";
+import type { MediaApi } from "./engine";
+import { FieldEditor } from "./FieldEditor";
+import { STRINGS } from "./strings";
+
+export interface FieldSpec {
+  name: string;
+  description?: string | undefined;
+  plainText?: boolean | undefined;
+  rtl?: boolean | undefined;
+  font?: string | undefined;
+  /** Collapsed by default (note type field option). */
+  collapsed?: boolean | undefined;
+}
+
+export interface NoteEditorProps {
+  fields: readonly FieldSpec[];
+  values: readonly string[];
+  onValuesChange: (values: string[]) => void;
+  tags: readonly string[];
+  onTagsChange: (tags: string[]) => void;
+  /** Every tag in the collection (`a::b` names), for suggestions. */
+  allTags?: readonly string[] | undefined;
+  /** Sticky flags per field; omit to hide the pins (edit mode). */
+  sticky?: readonly boolean[] | undefined;
+  onStickyChange?: ((index: number, sticky: boolean) => void) | undefined;
+  mediaUrl?: ((filename: string) => string) | undefined;
+  mediaApi?: MediaApi | undefined;
+  /** Field to focus on mount (e.g. the first non-sticky field after Add). */
+  focusField?: number | undefined;
+}
+
+/** Tags matching what's typed, parents first, so `lang::` suggests its children. */
+export function tagSuggestions(
+  all: readonly string[],
+  typed: string,
+  taken: readonly string[],
+  limit = 8,
+) {
+  const q = typed.trim().toLowerCase();
+  if (q === "") return [];
+  return all
+    .filter((t) => !taken.includes(t) && t.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const pa = a.toLowerCase().startsWith(q) ? 0 : 1;
+      const pb = b.toLowerCase().startsWith(q) ? 0 : 1;
+      return pa - pb || a.split("::").length - b.split("::").length || a.localeCompare(b);
+    })
+    .slice(0, limit);
+}
+
+export function NoteEditor({
+  fields,
+  values,
+  onValuesChange,
+  tags,
+  onTagsChange,
+  allTags = [],
+  sticky,
+  onStickyChange,
+  mediaUrl,
+  mediaApi,
+  focusField,
+}: NoteEditorProps) {
+  const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
+  const [active, setActive] = useState<number | null>(null);
+  const [tagText, setTagText] = useState("");
+
+  const setValue = (i: number, html: string) => {
+    onValuesChange(values.map((v, j) => (j === i ? html : v)));
+  };
+
+  const addTags = (text: string) => {
+    const next = text.split(/\s+/).filter((t) => t !== "" && !tags.includes(t));
+    if (next.length > 0) onTagsChange([...tags, ...next]);
+    setTagText("");
+  };
+
+  const suggestions = tagSuggestions(allTags, tagText, tags).map((t) => ({
+    id: t,
+    value: t,
+    label: t,
+  }));
+
+  return (
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
+      <div role="group" aria-label={STRINGS.fields} className="flex flex-col gap-3">
+        {fields.map((f, i) => (
+          <FieldEditor
+            key={f.name}
+            name={f.name}
+            html={values[i] ?? ""}
+            onChange={(html) => {
+              setValue(i, html);
+            }}
+            description={f.description}
+            plainText={f.plainText}
+            rtl={f.rtl}
+            font={f.font}
+            sticky={sticky?.[i] ?? false}
+            onStickyChange={
+              sticky && onStickyChange
+                ? (v) => {
+                    onStickyChange(i, v);
+                  }
+                : undefined
+            }
+            collapsed={collapsed[i] ?? false}
+            onCollapsedChange={(v) => {
+              setCollapsed((c) => c.map((x, j) => (j === i ? v : x)));
+            }}
+            otherFields={() => values.filter((_, j) => j !== i)}
+            mediaUrl={mediaUrl}
+            mediaApi={mediaApi}
+            focusOnMount={focusField === i}
+            active={active === i}
+            onActivate={() => {
+              setActive(i);
+            }}
+          />
+        ))}
+      </div>
+      {/* Enter commits the typed tag (unless a suggestion is highlighted, which the field handles). */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        className="flex flex-col gap-1"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && tagText.trim() !== "" && suggestions.length === 0) {
+            e.preventDefault();
+            addTags(tagText);
+          }
+        }}
+      >
+        <span id="note-editor-tags" className="text-subheadline font-semibold text-label-2">
+          {STRINGS.tags.label}
+        </span>
+        <SearchField
+          aria-labelledby="note-editor-tags"
+          placeholder={STRINGS.tags.placeholder}
+          clearLabel={STRINGS.tags.clear}
+          value={tagText}
+          onValueChange={(v) => {
+            // Space or Enter commits a tag (tags can't contain spaces).
+            if (/\s$/.test(v)) addTags(v);
+            else setTagText(v);
+          }}
+          tokens={tags.map((t) => ({ id: t, label: t, removeLabel: STRINGS.tags.remove(t) }))}
+          onTokenRemove={(t) => {
+            onTagsChange(tags.filter((x) => x !== t));
+          }}
+          suggestions={suggestions}
+          suggestionsLabel={STRINGS.tags.suggestions}
+          onSuggestionSelect={(sug) => {
+            addTags(sug.value);
+          }}
+        />
+      </div>
+    </div>
+  );
+}

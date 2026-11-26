@@ -28,8 +28,19 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `useMutationOp`). Selection conversion via core `cid:`/`nid:` searches. Toasts need a
   `<ToastViewport>` in tests. Row cache lives in `ResultsTable` (`useRowCache`). Protocol §2a:
   handoff file + wip commit every ~40 calls; delete handoff in the final commit.
+- P11.06b: `FieldEditor`/`NoteEditor` in features/editor; ProseMirror in jsdom needs Range/Element
+  getClientRects stubs (see editor-ui.test.tsx). PM adds `img.ProseMirror-separator` (alt="").
+  Empty-field placeholder = `data-empty` attr toggled on transactions.
+
+- P11.07: Add window in features/add; type into TipTap fields in tests via `(box as any).editor`
+  (jsdom can't drive contenteditable). Card frame can't load in the dev gallery (CORS, origin null)
+  until P09.04. Under gate load, first `findBy` after lazy chunks/initial loads needs ~10 s.
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
-- P11.06a WIP lives on its own branch — paused.
+- P11.06a done: engine API in `features/editor/engine/index.ts` (`createFieldEditor`, get/setFieldHtml,
+  pasteHtml/pastePlainText, insertMediaFile, wrapCloze). Headless editor without `element` has NO view
+  (`editor.view` throws) — mount on a detached div in tests. Grow `__fixtures__/round-trip-snippets.json`
+  on every editor bug. Field data with rgb()/px must live in JSON (token guard scans TS strings).
+- G8 scans source comments too: don't write "Anki" in .ts comments (use "reference editor"/"collections").
