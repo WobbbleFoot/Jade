@@ -29,3 +29,5 @@ tests/corpus/*.colpkg
 .idea/
 .claude/integ/
 .claude/gates-*.log
+.claude/forktest/
+.claude/forktest.log

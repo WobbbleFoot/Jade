@@ -52,3 +52,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P09.06 r1: deep-link plugin only registers the scheme (no on_open_url: argv/Opened already handled). ProfileSwitchedEvent emitted by profiles_open on real change; provider clears cache.
 - Tauri event mocks in Vitest: mockWindows + mockIPC(..., {shouldMockEvents:true}); unmount before clearMocks or unlisten throws.
 - AppFrame navigation test is flaky under load (3 timeouts so far): rerun once, report it.
+## Fork-ready build (P16.08)
+- Secret-dependent release features live ONLY in tools/release-config.mjs (overlay via tools/build-release.sh). P16.03/P16.04: add vars there, keep tauri.conf secret-free; extend release-config.test.mjs (`node --test`).
+- Doctor: tools/doctor.sh / doctor.ps1 (`just doctor`); keep version pins in sync with docs/BUILDING.md.
+- Sync server image: packaging/sync-server/Dockerfile (context = repo root).
+- Bash commands mentioning `.github` paths get blocked by the worktree guard: keep them out of gate --paths.

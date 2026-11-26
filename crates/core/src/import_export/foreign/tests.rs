@@ -1,0 +1,546 @@
+//! P08.02 tests. The `.apkg` fixtures and `expected.json` are written by the official `anki`
+//! package (`tools/parity/import_fixtures.py`), so they are the referee for both readers.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use prost::Message;
+use serde_json::{Value, json};
+
+use super::proto::*;
+use super::*;
+use crate::cards::{CardQueue, CardType};
+use crate::deckconfig::DeckConfigInner;
+use crate::decks::{DeckKind, FilteredSearchOrder};
+use crate::import_export::PackageVersion;
+use crate::import_export::package::test_writer::{Method, TestDir, write_zip};
+use crate::notetype::NotetypeKind;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/apkg")
+        .join(name)
+}
+
+fn expected() -> Value {
+    let text = std::fs::read_to_string(fixture("expected.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn read(name: &str) -> (PackageVersion, ImportSet) {
+    let mut reader = PackageReader::open(&fixture(name)).unwrap();
+    let version = reader.version();
+    (version, ImportSet::read_package(&mut reader).unwrap())
+}
+
+fn arr(v: &Value) -> &Vec<Value> {
+    v.as_array().unwrap()
+}
+
+/// Checks an [`ImportSet`] against what Anki's own API reported for the source collection.
+fn check_against_anki(set: &ImportSet) {
+    let exp = expected();
+    assert_eq!(set.crt.0, exp["crt"].as_i64().unwrap());
+
+    // Note types.
+    let mut notetypes: Vec<&Notetype> = set.notetypes.iter().collect();
+    notetypes.sort_by(|a, b| a.name.cmp(&b.name));
+    let exp_nts = arr(&exp["notetypes"]);
+    assert_eq!(notetypes.len(), exp_nts.len());
+    for (nt, e) in notetypes.iter().zip(exp_nts) {
+        assert_eq!(nt.name, e["name"]);
+        let kind = if nt.config.kind == NotetypeKind::Cloze {
+            1
+        } else {
+            0
+        };
+        assert_eq!(kind, e["kind"], "{}", nt.name);
+        assert_eq!(nt.config.sort_field_idx, e["sortf"], "{}", nt.name);
+        assert_eq!(nt.config.css, e["css"], "{}", nt.name);
+        let fields = arr(&e["fields"]);
+        assert_eq!(nt.fields.len(), fields.len(), "{}", nt.name);
+        for (i, (f, ef)) in nt.fields.iter().zip(fields).enumerate() {
+            assert_eq!(f.ord, Some(i as u32));
+            assert_eq!(f.name, ef["name"]);
+            assert_eq!(f.config.sticky, ef["sticky"]);
+            assert_eq!(f.config.rtl, ef["rtl"]);
+            assert_eq!(f.config.description, ef["description"]);
+            assert_eq!(f.config.plain_text, ef["plainText"]);
+        }
+        let tmpls = arr(&e["templates"]);
+        assert_eq!(nt.templates.len(), tmpls.len(), "{}", nt.name);
+        for (t, et) in nt.templates.iter().zip(tmpls) {
+            assert_eq!(t.name, et["name"]);
+            assert_eq!(t.config.q_format, et["qfmt"]);
+            assert_eq!(t.config.a_format, et["afmt"]);
+        }
+    }
+    let nt_name: HashMap<NotetypeId, &str> = set
+        .notetypes
+        .iter()
+        .map(|n| (n.id, n.name.as_str()))
+        .collect();
+
+    // Presets.
+    let mut presets: Vec<&DeckConfig> = set.presets.iter().collect();
+    presets.sort_by(|a, b| a.name.cmp(&b.name));
+    let exp_presets = arr(&exp["presets"]);
+    assert_eq!(presets.len(), exp_presets.len());
+    for (p, e) in presets.iter().zip(exp_presets) {
+        assert_eq!(p.name, e["name"]);
+        assert_eq!(p.inner.new_per_day, e["newPerDay"]);
+        assert_eq!(p.inner.reviews_per_day, e["reviewsPerDay"]);
+        assert_eq!(json!(p.inner.learn_steps), e["learnSteps"]);
+        assert_eq!(json!(p.inner.relearn_steps), e["relearnSteps"]);
+        assert_eq!(p.inner.leech_threshold, e["leechThreshold"]);
+        let action = if p.inner.leech_action == LeechAction::Suspend {
+            0
+        } else {
+            1
+        };
+        assert_eq!(action, e["leechAction"]);
+    }
+    let preset_name: HashMap<_, &str> = set
+        .presets
+        .iter()
+        .map(|p| (p.id, p.name.as_str()))
+        .collect();
+
+    // Decks.
+    let mut decks: Vec<&Deck> = set.decks.iter().collect();
+    decks.sort_by(|a, b| a.name.cmp(&b.name));
+    let exp_decks = arr(&exp["decks"]);
+    assert_eq!(decks.len(), exp_decks.len());
+    for (d, e) in decks.iter().zip(exp_decks) {
+        assert_eq!(d.name, e["name"]);
+        assert_eq!(d.is_filtered(), e["filtered"]);
+        match &d.kind {
+            DeckKind::Normal(n) => {
+                assert_eq!(preset_name[&n.config_id], e["preset"]);
+                assert_eq!(n.description, e["desc"]);
+            }
+            DeckKind::Filtered(f) => {
+                assert_eq!(f.reschedule, e["resched"]);
+                let terms: Vec<Value> = f
+                    .search_terms
+                    .iter()
+                    .map(|t| json!([t.search, t.limit, t.order as u8]))
+                    .collect();
+                assert_eq!(json!(terms), e["terms"]);
+            }
+        }
+    }
+    let deck_name: HashMap<DeckId, &str> =
+        set.decks.iter().map(|d| (d.id, d.name.as_str())).collect();
+
+    // Notes.
+    let exp_notes = arr(&exp["notes"]);
+    assert_eq!(set.notes.len(), exp_notes.len());
+    for (n, e) in set.notes.iter().zip(exp_notes) {
+        assert_eq!(n.guid, e["guid"]);
+        assert_eq!(nt_name[&n.notetype_id], e["notetype"]);
+        assert_eq!(json!(n.fields), e["fields"]);
+        let mut tags = n.tags.clone();
+        tags.sort();
+        let mut etags: Vec<String> = arr(&e["tags"])
+            .iter()
+            .map(|t| t.as_str().unwrap().to_owned())
+            .collect();
+        etags.sort();
+        assert_eq!(tags, etags);
+    }
+    let guid: HashMap<NoteId, &str> = set.notes.iter().map(|n| (n.id, n.guid.as_str())).collect();
+
+    // Cards, every scheduling column.
+    let exp_cards = arr(&exp["cards"]);
+    assert_eq!(set.cards.len(), exp_cards.len());
+    for (c, e) in set.cards.iter().zip(exp_cards) {
+        assert_eq!(guid[&c.note_id], e["guid"]);
+        assert_eq!(c.template_idx, e["ord"]);
+        assert_eq!(deck_name[&c.deck_id], e["deck"]);
+        let odeck = (c.original_deck_id.0 != 0).then(|| deck_name[&c.original_deck_id]);
+        assert_eq!(json!(odeck), e["odeck"]);
+        assert_eq!(c.ctype as u8, e["type"]);
+        assert_eq!(c.queue as i8, e["queue"]);
+        assert_eq!(c.due, e["due"]);
+        assert_eq!(c.interval, e["ivl"]);
+        assert_eq!(c.ease_factor, e["factor"]);
+        assert_eq!(c.reps, e["reps"]);
+        assert_eq!(c.lapses, e["lapses"]);
+        assert_eq!(c.remaining_steps, e["left"]);
+        assert_eq!(c.original_due, e["odue"]);
+        assert_eq!(c.flags, e["flags"]);
+    }
+
+    assert_eq!(
+        set.revlog.len() as u64,
+        exp["revlogCount"].as_u64().unwrap()
+    );
+    let media: Vec<&str> = set.media.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(json!(media), exp["media"]);
+}
+
+#[test]
+fn analysis_20_1_latest_schema_18_matches_anki() {
+    let (version, set) = read("latest.apkg");
+    assert_eq!(version, PackageVersion::Latest);
+    assert_eq!(set.schema, 18);
+    check_against_anki(&set);
+}
+
+#[test]
+fn analysis_20_1_legacy_schema_11_matches_anki() {
+    let (version, set) = read("legacy.apkg");
+    assert_eq!(version, PackageVersion::Legacy2);
+    assert_eq!(set.schema, 11);
+    check_against_anki(&set);
+}
+
+#[test]
+fn legacy1_package_reads_the_same_collection() {
+    // A pre-2.1.50 Legacy 1 package: only `collection.anki2` (schema 11) and a JSON media map.
+    let mut reader = PackageReader::open(&fixture("legacy.apkg")).unwrap();
+    let temp = reader.extract_collection().unwrap();
+    let collection = std::fs::read(temp.path()).unwrap();
+    let dir = TestDir::new();
+    let path = dir.file("legacy1.apkg");
+    write_zip(
+        &path,
+        &[
+            ("collection.anki2", &collection, Method::Deflated),
+            ("media", br#"{"0": "fixture.png"}"#, Method::Deflated),
+            ("0", b"png", Method::Stored),
+        ],
+    );
+    let mut reader = PackageReader::open(&path).unwrap();
+    assert_eq!(reader.version(), PackageVersion::Legacy1);
+    let set = ImportSet::read_package(&mut reader).unwrap();
+    check_against_anki(&set);
+}
+
+/// Both formats describe the same source collection, so everything but schema-11's lack of
+/// template mtime/usn must be identical.
+#[test]
+fn schema_11_and_18_read_identically() {
+    let (_, latest) = read("latest.apkg");
+    let (_, mut legacy) = read("legacy.apkg");
+    assert_eq!(legacy.notes, latest.notes);
+    assert_eq!(legacy.cards, latest.cards);
+    assert_eq!(legacy.revlog, latest.revlog);
+    assert_eq!(legacy.presets, latest.presets);
+    assert_eq!(legacy.decks, latest.decks);
+    for (l, n) in legacy.notetypes.iter_mut().zip(&latest.notetypes) {
+        for (lt, nt) in l.templates.iter_mut().zip(&n.templates) {
+            lt.mtime = nt.mtime;
+            lt.usn = nt.usn;
+        }
+    }
+    assert_eq!(legacy.notetypes, latest.notetypes);
+}
+
+#[test]
+fn fixture_details_survive_both_readers() {
+    for name in ["latest.apkg", "legacy.apkg"] {
+        let (_, set) = read(name);
+        let custom = set
+            .notetypes
+            .iter()
+            .find(|n| n.name == "Custom Vocab")
+            .unwrap();
+        assert_eq!(
+            custom.config.original_stock_kind,
+            Some(StockNotetypeKind::Basic)
+        );
+        let cloze = set.notetypes.iter().find(|n| n.name == "Cloze").unwrap();
+        assert_eq!(cloze.config.kind, NotetypeKind::Cloze);
+        assert_eq!(
+            cloze.config.original_stock_kind,
+            Some(StockNotetypeKind::Cloze)
+        );
+        let child = set
+            .decks
+            .iter()
+            .find(|d| d.name == "Lang::Japanese Vocab")
+            .unwrap();
+        assert!(!child.is_filtered());
+        let preset = set
+            .presets
+            .iter()
+            .find(|p| p.name == "Fixture Preset")
+            .unwrap();
+        assert_eq!(preset.inner.learn_steps, vec![2.0, 15.0, 60.0]);
+        assert_eq!(preset.inner.relearn_steps, vec![5.0]);
+        assert_eq!(preset.inner.leech_action, LeechAction::Suspend);
+        let cram = set.decks.iter().find(|d| d.name == "Cram").unwrap();
+        let DeckKind::Filtered(f) = &cram.kind else {
+            panic!("Cram is filtered")
+        };
+        assert_eq!(f.search_terms[0].order, FilteredSearchOrder::Random);
+        let suspended = set
+            .cards
+            .iter()
+            .find(|c| c.queue == CardQueue::Suspended)
+            .unwrap();
+        assert_eq!(suspended.flags, 3);
+        assert_eq!(suspended.ctype, CardType::New);
+        assert!(
+            set.revlog
+                .iter()
+                .all(|r| set.cards.iter().any(|c| c.id == r.card_id))
+        );
+        let media_note = set
+            .notes
+            .iter()
+            .find(|n| n.fields[0].contains("<img"))
+            .unwrap();
+        assert_eq!(media_note.fields[0], r#"<img src="fixture.png">"#);
+    }
+}
+
+// ---- schema 11 tolerance (hand-edited copies of the Anki fixture) ----
+
+/// Extracts the legacy fixture's schema-11 collection and lets a test rewrite its `col` row.
+fn legacy_collection_with(update: &str, params: &[&dyn rusqlite::ToSql]) -> Result<ImportSet> {
+    let mut reader = PackageReader::open(&fixture("legacy.apkg")).unwrap();
+    let temp = reader.extract_collection().unwrap();
+    let dir = TestDir::new();
+    let path = dir.file("edited.anki2");
+    std::fs::copy(temp.path(), &path).unwrap();
+    {
+        let db = Connection::open(&path).unwrap();
+        db.execute(update, params).unwrap();
+    }
+    ImportSet::read_collection_file(&path)
+}
+
+fn first_preset_json() -> Value {
+    json!({"1": {"id": 1, "name": "Bare"}})
+}
+
+#[test]
+fn schema_11_preset_with_missing_keys_uses_analysis_3_6_defaults() {
+    let dconf = first_preset_json().to_string();
+    let set = legacy_collection_with("UPDATE col SET dconf = ?1", &[&dconf]).unwrap();
+    assert_eq!(set.presets.len(), 1);
+    assert_eq!(set.presets[0].name, "Bare");
+    assert_eq!(set.presets[0].inner, DeckConfigInner::default());
+}
+
+#[test]
+fn schema_11_preset_accepts_ankidroid_two_element_ints_and_legacy_names() {
+    let dconf = json!({"5": {
+        "id": 5, "name": "Droid", "maxTaken": 30, "autoplay": false, "timer": 1, "replayq": false,
+        "new": {"delays": [3, 30], "ints": [2, 6], "initialFactor": 2300, "order": 0,
+                "perDay": 7, "bury": true},
+        "rev": {"perDay": 70, "ease4": 1.5, "ivlFct": 0.8, "maxIvl": 999, "hardFactor": 1.1,
+                "bury": true},
+        "lapse": {"delays": [], "mult": 0.5, "minInt": 2, "leechFails": 4, "leechAction": 0},
+        "reviewOrder": 12, "newGatherPriority": 5, "newSortOrder": 4, "newMix": 2,
+        "interdayLearningMix": 1, "questionAction": 1, "answerAction": 3,
+        "sm2Retention": 0.8, "weightSearch": "deck:x", "easyDaysPercentages": [0.5]
+    }})
+    .to_string();
+    let set = legacy_collection_with("UPDATE col SET dconf = ?1", &[&dconf]).unwrap();
+    let p = &set.presets[0].inner;
+    assert_eq!(p.learn_steps, vec![3.0, 30.0]);
+    assert_eq!(p.relearn_steps, Vec::<f32>::new());
+    assert_eq!(
+        (p.graduating_interval_good, p.graduating_interval_easy),
+        (2, 6)
+    );
+    assert_eq!(p.initial_ease, 2.3);
+    assert_eq!(p.new_card_insert_order, NewCardInsertOrder::Random);
+    assert_eq!((p.new_per_day, p.reviews_per_day), (7, 70));
+    assert!(p.bury_new && p.bury_reviews);
+    assert_eq!((p.easy_multiplier, p.interval_multiplier), (1.5, 0.8));
+    assert_eq!((p.maximum_review_interval, p.hard_multiplier), (999, 1.1));
+    assert_eq!((p.lapse_multiplier, p.minimum_lapse_interval), (0.5, 2));
+    assert_eq!(
+        (p.leech_threshold, p.leech_action),
+        (4, LeechAction::Suspend)
+    );
+    assert_eq!(p.cap_answer_time_to_secs, 30);
+    assert!(p.disable_autoplay && p.show_timer && p.skip_question_when_replaying_answer);
+    assert_eq!(p.review_order, ReviewCardOrder::RelativeOverdueness);
+    assert_eq!(
+        p.new_card_gather_priority,
+        NewCardGatherPriority::DeckThenRandomNotes
+    );
+    assert_eq!(p.new_card_sort_order, NewCardSortOrder::RandomCard);
+    assert_eq!(p.new_mix, ReviewMix::BeforeReviews);
+    assert_eq!(p.interday_learning_mix, ReviewMix::AfterReviews);
+    assert_eq!(p.question_action, QuestionAction::ShowReminder);
+    assert_eq!(p.answer_action, AnswerAction::AnswerHard);
+    assert_eq!(p.historical_retention, 0.8);
+    assert_eq!(p.param_search, "deck:x");
+    // A malformed Easy Days list falls back to the default.
+    assert_eq!(p.easy_days_percentages, vec![1.0; 7]);
+}
+
+#[test]
+fn schema_11_one_element_ints_keeps_default_easy_interval() {
+    let dconf = json!({"1": {"id": 1, "name": "x", "new": {"ints": [3]}}}).to_string();
+    let set = legacy_collection_with("UPDATE col SET dconf = ?1", &[&dconf]).unwrap();
+    let p = &set.presets[0].inner;
+    assert_eq!(
+        (p.graduating_interval_good, p.graduating_interval_easy),
+        (3, 4)
+    );
+}
+
+#[test]
+fn schema_11_minimal_notetype_and_deck_are_accepted() {
+    let models = json!({"9": {"id": 9, "name": "Bare", "flds": [{"name": "A"}, {"name": "B"}],
+        "tmpls": [{"name": "C", "qfmt": "{{A}}", "did": 0}]}})
+    .to_string();
+    let decks = json!({
+        "1": {"id": 1, "name": "Default"},
+        "2": {"id": 2, "name": "P::Q", "conf": 1, "desiredRetention": 85,
+              "reviewLimitToday": {"limit": 5, "today": 100}, "newToday": [100, 3]},
+        "3": {"id": 3, "name": "F", "dyn": 1, "terms": [["is:due", 10]]},
+        "bad": 7
+    })
+    .to_string();
+    let set = legacy_collection_with("UPDATE col SET models = ?1, decks = ?2", &[&models, &decks])
+        .unwrap();
+    let nt = &set.notetypes[0];
+    assert_eq!(nt.config.kind, NotetypeKind::Normal);
+    assert_eq!(nt.fields.len(), 2);
+    assert_eq!(nt.fields[1].ord, Some(1));
+    assert_eq!(nt.templates[0].config.target_deck_id, None);
+    assert_eq!(nt.config.original_stock_kind, None);
+    assert_eq!(set.decks.len(), 3);
+    let DeckKind::Normal(n) = &set.decks[1].kind else {
+        panic!("normal")
+    };
+    assert_eq!(n.desired_retention, Some(0.85));
+    assert_eq!(
+        n.review_limit_today.map(|l| (l.limit, l.today)),
+        Some((5, 100))
+    );
+    assert_eq!(set.decks[1].common.last_day_studied, 100);
+    assert_eq!(set.decks[1].common.new_studied, 3);
+    let DeckKind::Filtered(f) = &set.decks[2].kind else {
+        panic!("filtered")
+    };
+    assert!(f.reschedule);
+    assert_eq!(
+        f.search_terms[0].order,
+        FilteredSearchOrder::OldestReviewedFirst
+    );
+}
+
+#[test]
+fn schema_11_invalid_json_is_corrupt() {
+    let err = legacy_collection_with("UPDATE col SET models = 'not json'", &[]).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "corrupt");
+}
+
+#[test]
+fn unknown_schema_version_is_rejected() {
+    let err = legacy_collection_with("UPDATE col SET ver = 15", &[]).unwrap_err();
+    let details = err.details.unwrap();
+    assert_eq!(details["reason"], "unsupportedSchema");
+    assert_eq!(details["schema"], 15);
+}
+
+#[test]
+fn invalid_card_queue_is_corrupt() {
+    let err = legacy_collection_with("UPDATE cards SET queue = 9", &[]).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "corrupt");
+}
+
+// ---- schema 18 protobuf wire format (golden bytes from Anki 26.09.4's Python classes) ----
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn deck_normal_kind_matches_anki_wire_format() {
+    // Deck.KindContainer(normal=Normal(config_id=7, extend_new=2, description='d',
+    // markdown_description=True, review_limit=0, new_limit=5,
+    // review_limit_today=DayLimit(limit=3, today=9), desired_retention=0.85))
+    let bytes = hex("0a1808071002220164280130003805420408031009559a99593f");
+    let k = DeckKindContainerProto::decode(bytes.as_slice()).unwrap();
+    let Some(DeckKindProto::Normal(n)) = &k.kind else {
+        panic!("normal")
+    };
+    assert_eq!(
+        (n.config_id, n.extend_new, n.description.as_str()),
+        (7, 2, "d")
+    );
+    assert!(n.markdown_description);
+    assert_eq!((n.review_limit, n.new_limit), (Some(0), Some(5)));
+    assert_eq!(
+        n.review_limit_today,
+        Some(DayLimitProto { limit: 3, today: 9 })
+    );
+    assert_eq!(n.desired_retention, Some(0.85));
+    assert_eq!(k.encode_to_vec(), bytes);
+}
+
+#[test]
+fn deck_filtered_kind_matches_anki_wire_format() {
+    // Filtered(reschedule=True, search_terms=[SearchTerm('is:due', 100, RELATIVE_OVERDUENESS)],
+    // preview_again_secs=60, preview_hard_secs=600, preview_good_secs=1)
+    let bytes = hex("12170801120c0a0669733a6475651064180a28d8043001383c");
+    let k = DeckKindContainerProto::decode(bytes.as_slice()).unwrap();
+    let Some(DeckKindProto::Filtered(f)) = &k.kind else {
+        panic!("filtered")
+    };
+    assert!(f.reschedule);
+    assert_eq!(f.search_terms[0].order, 10);
+    assert_eq!(filtered_order(10), FilteredSearchOrder::RelativeOverdueness);
+    assert_eq!(
+        (
+            f.preview_again_secs,
+            f.preview_hard_secs,
+            f.preview_good_secs
+        ),
+        (60, 600, 1)
+    );
+}
+
+#[test]
+fn notetype_config_matches_anki_wire_format() {
+    // Notetype.Config(kind=CLOZE, sort_field_idx=2, css='x', latex_svg=True,
+    // original_stock_kind=CLOZE, original_id=42)
+    let bytes = hex("080110021a017838014805502a");
+    let c = NotetypeConfigProto::decode(bytes.as_slice()).unwrap();
+    assert_eq!((c.kind, c.sort_field_idx, c.css.as_str()), (1, 2, "x"));
+    assert!(c.latex_svg);
+    assert_eq!((c.original_stock_kind, c.original_id), (5, Some(42)));
+    assert_eq!(c.encode_to_vec(), bytes);
+}
+
+#[test]
+fn deck_config_matches_anki_wire_format() {
+    // DeckConfig.Config(learn_steps=[1,10], new_per_day=20, review_order=RELATIVE_OVERDUENESS,
+    // new_card_gather_priority=DECK_THEN_RANDOM_NOTES, question_action=SHOW_REMINDER,
+    // answer_action=ANSWER_HARD, easy_days_percentages=[1]*7,
+    // ignore_revlogs_before_date='2024-01-01', historical_retention=0.9, wait_for_audio=True)
+    let bytes = hex(
+        "0a080000803f00002041221c0000803f0000803f0000803f0000803f0000803f0000803f0000803f4814\
+         88020c900205a00201c5026666663fd80203e00201f2020a323032342d30312d3031",
+    );
+    let c = DeckConfigProto::decode(bytes.as_slice()).unwrap();
+    assert_eq!(c.encode_to_vec(), bytes);
+    let inner = schema18::preset_inner(c);
+    assert_eq!(inner.learn_steps, vec![1.0, 10.0]);
+    assert_eq!(inner.new_per_day, 20);
+    assert_eq!(inner.review_order, ReviewCardOrder::RelativeOverdueness);
+    assert_eq!(
+        inner.new_card_gather_priority,
+        NewCardGatherPriority::DeckThenRandomNotes
+    );
+    assert_eq!(inner.question_action, QuestionAction::ShowReminder);
+    assert_eq!(inner.answer_action, AnswerAction::AnswerHard);
+    assert_eq!(inner.easy_days_percentages, vec![1.0; 7]);
+    assert_eq!(inner.ignore_revlogs_before_date, "2024-01-01");
+    assert_eq!(inner.historical_retention, 0.9);
+    assert!(inner.wait_for_audio);
+}

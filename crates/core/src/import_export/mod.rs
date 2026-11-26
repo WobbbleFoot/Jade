@@ -12,6 +12,7 @@ use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
+mod foreign;
 mod package;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
