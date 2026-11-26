@@ -97,3 +97,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Retrievability / reschedule / simulator (P04.04)
 - `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
 - `fsrs/reschedule.rs`: `card_desired_retention`, reschedule (kind 5, Op::RescheduleCards), `simulate_workload` (seed 42, crate default costs).
+
+## FSRS parity vs Anki 26.09.4 (PARITY-FSRS2) — verified facts
+- Generator `tools/parity/generate_fsrs_history.py` (system `anki` 26.9.4 works: `TZ=UTC ANKI_TEST_MODE=1 python3 -I ...`), fixtures in `fsrs/testdata/fsrs_{memory,reschedule,training,workload}.json`, replay `fsrs/history_parity_tests.rs`. Revlog rows are relative to next rollover (`daysAgo`/`offSecs`).
+- Stored memory state: replay of the revlog only. `compute_memory_state` has NO SM-2 fallback and recompute leaves new cards stateless; the SM-2 fallback (`memory_state_with_sm2_fallback`) is for scheduling only.
+- SM-2 start = first review of the USABLE history (`ReviewsForFsrs.start`), not of the whole revlog.
+- Reschedule: review-type, not suspended (buried ok), has a revlog item; days from the last graded row (button 1-4, not manual/resched/cram; filtered with factor != 0 counts), never `lrt`; no clamp.
+- Simulator: `new_cards_ignore_review_limit` from the collection bool; review priority = lowest retrievability first; results are Monte Carlo (Anki's seed unknown), test tolerance 6 % / 15 %.
+- Not mapped yet: easy days, `suspend_after_lapse_count`, other review orders in the simulator (P04.05).
+- Optimizer output (params) was never compared with Anki; only training-set sizes.
+- Anki's `compute_fsrs_params` takes about 2 s per call, so run the `training` fixture kind alone.
+- Harness: heredocs with `cat >>` and complex pipelines are refused by the worktree guard; use python3 -I - or the Write tool.
