@@ -58,6 +58,8 @@ fn rev(col: &Collection, secs: i64, cid: CardId, ease: i64, last_ivl: i64, ms: i
 impl Fixture {
     fn new() -> Self {
         let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+        // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+        col.remove_all_notetypes_for_test().unwrap();
         let nt = Notetype {
             name: "Basic".into(),
             fields: vec![NoteField {
