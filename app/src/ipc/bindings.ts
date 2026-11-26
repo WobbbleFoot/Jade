@@ -272,6 +272,12 @@ export const commands = {
 	syncFull: (direction: FullSyncDirection, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_full", { direction, jobId }, options)),
 	/**  Media sync. (core step P13.06) */
 	syncMedia: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_media", { jobId }, options)),
+	/**  Creates an account on the user-entered server and signs in (CCR-27, SYNC-API). */
+	syncRegister: (serverUrl: string, username: string, password: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_register", { serverUrl, username, password }, options)),
+	/**  Who is signed in (server and username only, never a secret); `None` when signed out. */
+	syncWhoami: (options?: InvokeOptions) => typedError<SyncIdentity | null, AppError>(__TAURI_INVOKE("sync_whoami", undefined, options)),
+	/**  Local versus server counts for the full-sync dialog. */
+	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**  Opens the window, or focuses it (unminimising and showing it) if it is already open. */
 	windowsOpen: (window: WindowKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window }, options)),
 };
@@ -1059,6 +1065,18 @@ export type FullSyncDirection = "upload" | "download";
 
 export type FullSyncReason = "schemaChanged" | "firstSync" | "sanityFailed" | "serverReset";
 
+/**  Local versus server contents, for the "choose upload or download" dialog. */
+export type FullSyncSummary = {
+	local: SideCounts,
+	server: SideCounts,
+	/**  When this device last synced successfully, Unix ms; `None` = never. */
+	localLastSync: number | null,
+	/**  When this device's collection last changed, Unix ms. */
+	localModified: number,
+	/**  When the server's collection last changed, Unix ms. */
+	serverModified: number,
+};
+
 /**  Everything the Statistics screen draws, in one call. */
 export type GraphsData = {
 	today: TodayStats,
@@ -1670,6 +1688,13 @@ export type SearchTerm =
 /**  `-(…)`. */
 ({ not: SearchTerm }) & { addedInDays?: never; deck?: never; flag?: never; notetype?: never; ratedInDays?: never; state?: never; tag?: never; text?: never };
 
+/**  What one side of a sync holds. */
+export type SideCounts = {
+	notes: number,
+	cards: number,
+	revlog: number,
+};
+
 export type SimulateWorkloadRequest = {
 	presetId: DeckConfigId,
 	params: (number | null)[],
@@ -1683,6 +1708,12 @@ export type StateSearch = "new" | "learn" | "review" | "due" | "suspended" | "bu
 
 /**  Stock note types (ANALYSIS §11.4); kept in `original_stock_kind`. */
 export type StockNotetypeKind = "basic" | "basicAndReversed" | "basicOptionalReversed" | "basicTyping" | "cloze" | "imageOcclusion";
+
+/**  Who is signed in (never contains a secret). */
+export type SyncIdentity = {
+	serverUrl: string,
+	username: string,
+};
 
 /**  Result of a normal sync. */
 export type SyncOutcome = "noChanges" | "success" | 
@@ -1957,6 +1988,9 @@ export type MockCommandHandlers = {
     syncCollection: (args: { jobId: number }) => SyncOutcome | Promise<SyncOutcome>,
     syncFull: (args: { direction: FullSyncDirection; jobId: number }) => null | Promise<null>,
     syncMedia: (args: { jobId: number }) => null | Promise<null>,
+    syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
+    syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
+    syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
     windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
 };
 
@@ -2115,6 +2149,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_collection": return mockCommandHandler(mockHandlers.syncCollection, "sync_collection", args);
             case "sync_full": return mockCommandHandler(mockHandlers.syncFull, "sync_full", args);
             case "sync_media": return mockCommandHandler(mockHandlers.syncMedia, "sync_media", args);
+            case "sync_register": return mockCommandHandler(mockHandlers.syncRegister, "sync_register", args);
+            case "sync_whoami": return mockCommandHandler(mockHandlers.syncWhoami, "sync_whoami", args);
+            case "sync_full_sync_summary": return mockCommandHandler(mockHandlers.syncFullSyncSummary, "sync_full_sync_summary", args);
             case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }

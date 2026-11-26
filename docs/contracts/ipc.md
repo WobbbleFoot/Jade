@@ -258,6 +258,9 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | `sync_collection` | job_id: u32 | `SyncOutcome` | P13.06 | Incremental sync. |
 | `sync_full` | direction: FullSyncDirection, job_id: u32 | `()` | P13.06 | One-way full sync after user choice. |
 | `sync_media` | job_id: u32 | `()` | P13.06 | Media sync. |
+| `sync_register` | server_url: String, username: String, password: String | `()` | SYNC-API | Create an account on the user's server and sign in (CCR-27). |
+| `sync_whoami` | — | `Option<SyncIdentity>` | SYNC-API | Signed-in server/username; never secrets (CCR-27). |
+| `sync_full_sync_summary` | — | `FullSyncSummary` | SYNC-API | Local vs server counts and times for the full-sync dialog (CCR-27). |
 
 ### `windows_*` — `commands/windows.rs` — owner: platform (CCR-1)
 
