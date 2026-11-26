@@ -9,9 +9,17 @@
  * (`spring.smooth`); Again uses the same motion. Reduce Motion turns both into a crossfade.
  */
 import { motion, type Transition } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CardPlatform } from "../../card-frame/protocol";
-import { CardFrame } from "../../card-frame/CardFrame";
+import { CardFrame, type CardFrameHandle } from "../../card-frame/CardFrame";
+import type { TtsEngine } from "../../card-frame/tts";
 import { crossfade, ease, spring, useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
@@ -19,7 +27,16 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { Kbd } from "../../design/primitives/Kbd";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { useOptionalAppearance } from "../../design/theme";
-import type { QueueCounts, QueueEntryKind, Rating, RenderedCard } from "../../ipc/bindings";
+import type {
+  CardId,
+  NoteId,
+  QueueCounts,
+  QueueEntryKind,
+  Rating,
+  RenderedCard,
+} from "../../ipc/bindings";
+import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
+import { CardTimer, ReviewerMenu, useReviewerActions, useReviewerTts } from "./ReviewerActions";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
@@ -192,13 +209,17 @@ function CardStage({
   fontScale,
   onKey,
   onAnswerTop,
+  frameRef,
+  tts,
 }: {
+  frameRef: RefObject<CardFrameHandle | null>;
+  tts: TtsEngine;
   snap: StudySnapshot;
   reduced: boolean;
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey) => void;
+  onKey: (key: StudyKey & { shiftKey: boolean }) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
 }) {
@@ -251,7 +272,8 @@ function CardStage({
                 fontScale={fontScale}
                 autoplay={role === "active"}
                 title={STUDY_STRINGS.card}
-                {...(role === "active" ? { onKey } : {})}
+                tts={tts}
+                {...(role === "active" ? { onKey, ref: frameRef } : {})}
                 onHeight={(h, answerTop) => {
                   setHeights((prev) => {
                     if (prev[slot] === h) return prev;
@@ -289,9 +311,29 @@ export interface ReviewerProps {
   onExit?: () => void;
   /** Learn-ahead limit for the `<` interval prefix (config `collapseTime`). */
   collapseSecs?: number;
+  /** P11.05: backend for bury/suspend/flag/mark/delete/undo (mock IPC by default). */
+  actionsApi?: ReviewerActionsApi;
+  /** Opens the editor sheet on the note (E). */
+  onEditNote?: (noteId: NoteId) => void;
+  /** Opens Card Info (I). */
+  onCardInfo?: (cardId: CardId) => void;
+  /** Opens the deck's options (O). */
+  onDeckOptions?: () => void;
+  /** Show the time spent on the current card (deck option "show answer timer"). */
+  showTimer?: boolean;
 }
 
-export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerProps) {
+export function Reviewer({
+  session,
+  deckName,
+  onExit,
+  collapseSecs,
+  actionsApi = ipcReviewerActions,
+  onEditNote,
+  onCardInfo,
+  onDeckOptions,
+  showTimer = false,
+}: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const appearance = useOptionalAppearance();
   const reduced = useReducedMotion();
@@ -300,17 +342,33 @@ export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerPr
   const scheme = appearance?.resolved.scheme ?? "light";
   const platform: CardPlatform = appearance?.resolved.platform ?? "linux";
   const fontScale = appearance?.resolved.textScale ?? 1;
+  const frameRef = useRef<CardFrameHandle>(null);
+  const tts = useReviewerTts();
+  const runActionKey = useReviewerActions({
+    session,
+    api: actionsApi,
+    frame: frameRef,
+    onEditNote,
+    onCardInfo,
+    onDeckOptions,
+  });
+  const runKey = useRef(runActionKey);
+  useEffect(() => {
+    runKey.current = runActionKey;
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
-      if (handleStudyKey(session, e)) e.preventDefault();
+      // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
+      // aliases (Z, F5) are handled here.
+      if (handleStudyKey(session, e) || runKey.current(e, platform, true)) e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [session]);
+  }, [session, platform]);
 
   // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
   const scrolledFor = useRef(-1);
@@ -354,12 +412,20 @@ export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerPr
     >
       <header className="flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5">
         <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
-        {countsKnown && (
-          <StudyCounts
-            counts={snap.counts}
-            current={studying ? (current?.queued.kind ?? null) : null}
+        <div className="flex items-center gap-3">
+          {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
+          {countsKnown && (
+            <StudyCounts
+              counts={snap.counts}
+              current={studying ? (current?.queued.kind ?? null) : null}
+            />
+          )}
+          <ReviewerMenu
+            platform={platform}
+            hasCard={studying && current !== null}
+            flags={current?.queued.card.flags ?? 0}
           />
-        )}
+        </div>
       </header>
 
       {snap.phase === "done" ? (
@@ -402,8 +468,10 @@ export function Reviewer({ session, deckName, onExit, collapseSecs }: ReviewerPr
                 platform={platform}
                 fontScale={fontScale}
                 onAnswerTop={onAnswerTop}
+                frameRef={frameRef}
+                tts={tts}
                 onKey={(k) => {
-                  handleStudyKey(session, k);
+                  if (!handleStudyKey(session, k)) runActionKey(k, platform);
                 }}
               />
               {snap.phase === "loading" && (
