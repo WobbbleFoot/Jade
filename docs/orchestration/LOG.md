@@ -544,3 +544,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T07:40Z | MERGE     | master         | P04.02 | main@202566c unblocked: P05.06b (next), P04.03 chain
 2026-11-27T08:10Z | REPORT    | platform       | P09.06 | r1 89f9dc0: tauri-plugin-deep-link =2.6.3 (deny ok), athena scheme on 3 OSes, ProfileSwitchedEvent to all windows + cache clear; fixed unhandled-rejection on listener removal; quick PASS
 2026-11-27T08:10Z | DISPATCH  | platform       | P16.02 | packaging (unsigned) from P09.06 + P16.08 + P16.01 heads agent_id=a6875ab6aa22a8d3d
+2026-11-27T08:30Z | REPORT    | sync           | P13.03 | grant items: no dep cycle confirmed; SYNC_PROTOCOL §4.2 usn/sanity clarifications (46033a8)
+2026-11-27T08:30Z | REPORT    | sync           | P13.04 | done sha=ac00df4; full upload/download w/ integrity check, restamp, scm bump, atomic swap+prev.db, session abort lock; G1 playwright load timeouts, G5 additive
+2026-11-27T08:30Z | DECISION  | master         | P13.04 | manifest (zstd, http-body-util→deps) approved; CCR-16 sync_integrity_ok approved
+2026-11-27T08:30Z | DISPATCH  | sync           | P13.05 | from P13.04 head agent_id=ae42f0f9724616956
