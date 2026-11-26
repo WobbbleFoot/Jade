@@ -481,3 +481,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T19:45Z | DISPATCH  | core-storage   | WIRE-R-CS | register_sql_functions on open, from P04.04 head agent_id=a27776f54f4b3577e
 2026-11-26T20:00Z | REPORT    | queues-search  | P06.03 | done sha=98d3ad7 quick PASS (672); browser table backend; first page 426ms release under load avg 33-40 vs 150ms budget (unverified idle) → perf RISK with P05.05/P11.09; untranslated cell markers → OPEN_QUESTIONS (CCR for typed cells)
 2026-11-26T20:00Z | DISPATCH  | queues-search  | WIRE-R-QS | retrievability_at in gather/stats/browser + sqlwriter prop:r, from P04.04 head (+merge P06.03/P06.05 heads) agent_id=a44cbbcf55705ab86
+2026-11-26T20:30Z | REPORT    | interop-parity | P08.05 | r1 fix a2e8c2e: colpkg round-trips all config/tags/graves/note flags+data/col counters/usns; full-table equality test (only app_meta migration stamps excluded, named); quick PASS (690)
+2026-11-26T20:32Z | DISPATCH  | interop-parity | P08.06-r1 | CCR-6 CsvMetadata fields agent_id=a441daac4b2445d7d
