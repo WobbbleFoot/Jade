@@ -669,3 +669,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T12:05Z | REPORT    | ui-study       | P11.05b | already done in an earlier run (tip be83cc3, vitest study 71); no screenshots (gallery study entries only on integ branch → master captures after integration); master wiring: autoAdvance/timeLimitMins/twoButton/showTimer in study route; leech toast relies on CCR-12 `leeched`
 2026-11-28T12:05Z | RISK      | master         | P11.05b | log/repo mismatch: step was dispatched though branch already complete (earlier run not logged as REPORT). Trust repo. Before each dispatch, check `git branch -a | grep <step>`.
 2026-11-28T12:05Z | DISPATCH  | ui-study       | P14.02b | custom scheduling runner, base P11.05b + merge agent/scheduler/P14.02; incl. A-Q18 F11/⌃⌘F accelerator check (fresh Sonnet)
+2026-11-28T12:30Z | REPORT    | master         | PREREVIEW | 2/3 pre-reviews back → notes/prereview-2026-11-28.md (merge orders, superseded branches P08.03–P08.06, conditions for P04.05 and FIX-IMPORT-ANS)
+2026-11-28T12:30Z | REPORT    | ui-study       | P14.02b | BLOCKED: already done on existing branch (2bae802, rounds 1–2) in worktree agent-afbfa360f2813b06d; dispatched in error (same mismatch as P11.05b)
+2026-11-28T12:30Z | REVIEW    | master         | P11.05b | finding A-Q18: macOS ⌃⌘F already the View-menu fullscreen accelerator; fix at merge round
+2026-11-28T12:30Z | NOTE      | master         | ui-study | no ready ui-study step (P17 needs P16.05; P18.05 blocked on P09.02/P11.14/P11.18/P18.03/04) → idle
