@@ -87,7 +87,7 @@ export function CardsTab({
 
   return (
     <div className="flex min-h-0 w-full min-w-0 flex-1 gap-5 overflow-hidden p-5">
-      <div className="flex min-h-0 w-64 shrink-0 flex-col gap-2">
+      <div className="flex min-h-0 w-48 shrink-0 flex-col gap-2">
         <ItemList
           label={S.list}
           names={names}
@@ -142,15 +142,15 @@ export function CardsTab({
           onValueChange={(v) => {
             setPart(v as Part);
           }}
-          className="flex min-h-0 w-full flex-1 flex-col gap-2"
+          className="flex w-full shrink-0 flex-col gap-2"
         >
           <TabList label={S.editorTabs}>
-            <Tab value="front">{S.front}</Tab>
-            <Tab value="back">{S.back}</Tab>
+            <Tab value="front">{S.frontTab}</Tab>
+            <Tab value="back">{S.backTab}</Tab>
             <Tab value="styling">{S.styling}</Tab>
           </TabList>
           {(["front", "back", "styling"] as const).map((p) => (
-            <TabPanel key={p} value={p} className="flex min-h-64 w-full flex-1 flex-col gap-2">
+            <TabPanel key={p} value={p} className="flex h-72 w-full flex-col gap-2">
               {p === part && (
                 <Suspense fallback={<p className="text-footnote text-label-2">{S.loadingEditor}</p>}>
                   <TemplateCodeEditor
@@ -272,7 +272,7 @@ function Preview({
   }, [api, notetype, templateIdx, source]);
 
   return (
-    <aside aria-label={S.preview} className="flex min-h-0 w-80 shrink-0 flex-col gap-2">
+    <aside aria-label={S.preview} className="flex min-h-0 w-72 shrink-0 flex-col gap-2">
       <h3 className="text-headline text-label">{S.preview}</h3>
       <SegmentedControl
         aria-label={S.previewSide}

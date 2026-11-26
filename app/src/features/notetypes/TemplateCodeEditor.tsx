@@ -143,7 +143,7 @@ export default function TemplateCodeEditor({
       <div
         ref={host}
         data-testid="template-source"
-        className="min-h-40 w-full flex-1 overflow-auto rounded-md ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.cm-editor]:min-h-40 [&_.cm-scroller]:px-1 [&_.cm-scroller]:py-1"
+        className="min-h-0 w-full flex-1 overflow-auto rounded-md ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.cm-editor]:min-h-full [&_.cm-scroller]:px-1 [&_.cm-scroller]:py-1"
       />
       {completion && (
         <div

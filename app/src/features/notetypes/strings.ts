@@ -109,6 +109,8 @@ export const STRINGS = {
     front: "Front Template",
     back: "Back Template",
     styling: "Styling",
+    frontTab: "Front",
+    backTab: "Back",
     editorTabs: "Template sections",
     editorLabel: (part: string, card: string) => `${part} of ${card}`,
     insertField: "Insert field",
