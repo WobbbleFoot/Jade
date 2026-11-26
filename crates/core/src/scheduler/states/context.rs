@@ -8,7 +8,6 @@ use crate::config::BoolKey;
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{Deck, DeckKind};
 use crate::error::{AppError, Result};
-use crate::ids::NoteId;
 use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fsrs::model::Fsrs;
 use crate::scheduler::fuzz::{FuzzMode, fuzz_factor, fuzz_seed, with_review_fuzz};
@@ -64,8 +63,7 @@ pub(crate) struct StateContext<'a> {
     pub filtered: Option<FilteredContext>,
     /// The preset's load balancer when enabled (P04.05, ANALYSIS §7).
     pub load_balancer: Option<&'a LoadBalancer>,
-    /// The card's note (sibling penalty) and fuzz seed (weighted pick), for the balancer.
-    pub note_id: NoteId,
+    /// Fuzz seed (card id + reps) for the balancer's weighted pick.
     pub fuzz_seed: Option<u64>,
 }
 
@@ -108,7 +106,6 @@ impl<'a> StateContext<'a> {
                 }),
             },
             load_balancer: None,
-            note_id: card.note_id,
             fuzz_seed: fuzz_seed(card.id, card.reps, fuzz_mode),
         }
     }
@@ -124,9 +121,7 @@ impl<'a> StateContext<'a> {
     ) -> u32 {
         fuzz_factor
             .and(self.load_balancer)
-            .and_then(|lb| {
-                lb.find_interval(interval, minimum, maximum, self.fuzz_seed, self.note_id)
-            })
+            .and_then(|lb| lb.find_interval(interval, minimum, maximum, self.fuzz_seed))
             .unwrap_or_else(|| with_review_fuzz(fuzz_factor, interval, minimum, maximum))
     }
 

@@ -1,11 +1,11 @@
 //! Load balancer and Easy Days (ANALYSIS §7, §3.6 RULE). Port of Anki's
-//! `scheduler/states/load_balancer.rs`: instead of a uniform pick inside the fuzz range, a
-//! weighted pick (seeded like fuzz) favouring days with fewer due cards of the same preset,
-//! shorter intervals, days without a sibling, and weekdays the preset's Easy Days allow.
+//! `rslib/src/scheduler/states/load_balancer.rs` (facts in
+//! `docs/orchestration/notes/anki-load-balancer-source.md`): instead of a uniform pick inside
+//! the fuzz range, a weighted pick (seeded like fuzz) favouring days with fewer due cards of
+//! the same preset, shorter intervals, days away from siblings, and the preset's Easy Days.
 //!
 //! Behind config `loadBalancerEnabled` (default off, for parity with the P05.06a fixtures).
-//! The formulas are a port from memory of Anki 26.09.4; see the P04.05 report for the
-//! parity scenarios that should confirm them.
+//! PARITY-LB fixtures are the final judge.
 
 use rand::SeedableRng;
 use rand::distr::Distribution;
@@ -18,100 +18,170 @@ use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::decks::DeckKind;
 use crate::error::Result;
-use crate::ids::{DeckConfigId, NoteId};
+use crate::ids::DeckConfigId;
 use crate::search::SearchOrder;
 
 /// Intervals beyond this are not balanced (the need is low that far out).
 pub(crate) const MAX_LOAD_BALANCE_INTERVAL: u32 = 90;
 /// Days tracked: a fuzzed 90-day interval can land a little past 90.
 pub(crate) const LOAD_BALANCE_DAYS: usize = (MAX_LOAD_BALANCE_INTERVAL as f32 * 1.1) as usize;
-/// Weight multiplier for a day that already has a sibling of the card.
-pub(crate) const SIBLING_PENALTY: f32 = 0.001;
-/// Easy Days multiplier for a day already above its share of reviews.
-pub(crate) const EASY_DAYS_OVER_SHARE: f32 = 0.0001;
+/// Sibling modifier by distance (candidate − sibling due) from −5 to +5 days.
+pub(crate) const SIBLING_MODIFIERS: [f32; 11] =
+    [1.0, 0.8, 0.6, 0.4, 0.2, 0.000_001, 0.2, 0.4, 0.6, 0.8, 1.0];
+/// Easy Days modifier of a Minimum day (and of a Reduced day over its share).
+pub(crate) const EASY_DAYS_MINIMUM: f32 = 0.0001;
+/// Raw load modifier of a Reduced day (its share in `total_percents`).
+const EASY_DAYS_REDUCED: f32 = 0.5;
+/// Exponents of the day weight (Anki's code; its doc comment says 2 and 1).
+const COUNT_EXPONENT: f32 = 2.15;
+const INTERVAL_EXPONENT: i32 = 3;
 
-/// Due review cards of one preset, by days from today (index 0 = today).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct LoadBalancer {
-    /// `days[d]` = note ids of the cards due `d` days from today.
-    days: Vec<Vec<NoteId>>,
-    /// Easy Days review share per weekday, Monday first.
-    easy_days: [f32; 7],
-    /// Weekday of today, Monday = 0.
-    today_weekday: usize,
+/// Anki's `EasyDay` class of a weekday's percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EasyDay {
+    /// 0 %.
+    Minimum,
+    /// Anything between 0 % and 100 %.
+    Reduced,
+    /// 100 %.
+    Normal,
 }
 
-/// Anki `calculate_easy_days_modifiers`: a weekday at 0 % is excluded; a day whose reviews,
-/// normalised by its percentage, exceed the average of the other candidate days is strongly
-/// discouraged; others are neutral.
+impl EasyDay {
+    pub(crate) fn from_percentage(percentage: f32) -> Self {
+        if percentage == 1.0 {
+            Self::Normal
+        } else if percentage == 0.0 {
+            Self::Minimum
+        } else {
+            Self::Reduced
+        }
+    }
+
+    /// The raw load modifier summed into `total_percents`.
+    fn load_modifier(self) -> f32 {
+        match self {
+            Self::Minimum => EASY_DAYS_MINIMUM,
+            Self::Reduced => EASY_DAYS_REDUCED,
+            Self::Normal => 1.0,
+        }
+    }
+}
+
+/// The preset's Easy Days: empty → all Normal; 7 entries (Monday first) → classes; any other
+/// length → `None` (Anki errors; the caller then skips balancing).
+pub(crate) fn easy_days_classes(percentages: &[f32]) -> Option<[EasyDay; 7]> {
+    match percentages.len() {
+        0 => Some([EasyDay::Normal; 7]),
+        7 => {
+            let mut out = [EasyDay::Normal; 7];
+            for (slot, &p) in out.iter_mut().zip(percentages) {
+                *slot = EasyDay::from_percentage(p);
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// Anki's easy-days modifiers for the candidate days: Normal 1.0, Minimum 0.0001; a Reduced
+/// day is Minimum when `reviews / 0.5 > other_reviews / (total_percents − 0.5)`, else Normal.
 pub(crate) fn easy_days_modifiers(
-    easy_days: &[f32; 7],
+    classes: &[EasyDay; 7],
     weekdays: &[usize],
     review_counts: &[usize],
 ) -> Vec<f32> {
     let total_reviews: usize = review_counts.iter().sum();
-    let total_percent: f32 = weekdays.iter().map(|&wd| easy_days[wd]).sum();
+    let total_percents: f32 = weekdays.iter().map(|&wd| classes[wd].load_modifier()).sum();
     weekdays
         .iter()
         .zip(review_counts)
-        .map(|(&wd, &count)| {
-            let ratio = easy_days[wd];
-            if ratio == 0.0 {
-                return 0.0;
-            }
-            let other_reviews = (total_reviews - count) as f32;
-            let other_percent = total_percent - ratio;
-            if other_percent <= 0.0 {
-                return 1.0;
-            }
-            let normalized = count as f32 / ratio;
-            let others_avg = other_reviews / other_percent;
-            if normalized <= others_avg {
-                1.0
-            } else {
-                EASY_DAYS_OVER_SHARE
+        .map(|(&wd, &count)| match classes[wd] {
+            EasyDay::Normal => 1.0,
+            EasyDay::Minimum => EASY_DAYS_MINIMUM,
+            EasyDay::Reduced => {
+                let other_reviews = (total_reviews - count) as f32;
+                let other_percents = total_percents - EASY_DAYS_REDUCED;
+                // f32 division as Anki: a zero denominator gives inf/NaN, and the comparison
+                // then picks Normal.
+                if count as f32 / EASY_DAYS_REDUCED > other_reviews / other_percents {
+                    EASY_DAYS_MINIMUM
+                } else {
+                    1.0
+                }
             }
         })
         .collect()
 }
 
-/// Weight of one candidate day: no cards → 1; else `(1/count)² × 1/interval`, times the
-/// sibling penalty.
-pub(crate) fn day_weight(card_count: usize, interval: u32, has_sibling: bool) -> f32 {
-    let sibling = if has_sibling { SIBLING_PENALTY } else { 1.0 };
-    let base = if card_count == 0 {
-        1.0
-    } else {
-        (1.0 / card_count as f32).powi(2) * (1.0 / interval.max(1) as f32)
-    };
-    base * sibling
+/// The sibling modifier of candidate day `target`: each sibling due within ±5 days multiplies
+/// in its distance's modifier.
+pub(crate) fn sibling_modifier(target: u32, sibling_days: &[u32]) -> f32 {
+    sibling_days
+        .iter()
+        .filter_map(|&s| {
+            let distance = i64::from(target) - i64::from(s);
+            usize::try_from(distance + 5)
+                .ok()
+                .and_then(|i| SIBLING_MODIFIERS.get(i))
+        })
+        .product()
+}
+
+/// Weight of a candidate day: no reviews → exactly 1.0 (modifiers ignored); else
+/// `(1/count)^2.15 × (1/target)^3 × sibling × easy_days`.
+pub(crate) fn day_weight(review_count: usize, target: u32, sibling: f32, easy_days: f32) -> f32 {
+    if review_count == 0 {
+        return 1.0;
+    }
+    (1.0 / review_count as f32).powf(COUNT_EXPONENT)
+        * (1.0 / target.max(1) as f32).powi(INTERVAL_EXPONENT)
+        * sibling
+        * easy_days
+}
+
+/// Due counts of one preset by days from today, plus the card's siblings' due days.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LoadBalancer {
+    /// `day_counts[d]` = review cards of the preset due `d` days from today.
+    day_counts: Vec<usize>,
+    /// Days from today on which the card's siblings (any preset) are due.
+    sibling_days: Vec<u32>,
+    easy_days: [EasyDay; 7],
+    /// Weekday of today, Monday = 0.
+    today_weekday: usize,
 }
 
 impl LoadBalancer {
-    pub(crate) fn new(days: Vec<Vec<NoteId>>, easy_days: [f32; 7], today_weekday: usize) -> Self {
+    pub(crate) fn new(
+        day_counts: Vec<usize>,
+        sibling_days: Vec<u32>,
+        easy_days: [EasyDay; 7],
+        today_weekday: usize,
+    ) -> Self {
         Self {
-            days,
+            day_counts,
+            sibling_days,
             easy_days,
             today_weekday: today_weekday % 7,
         }
     }
 
     /// The balanced interval, or `None` to fall back to plain fuzz (no seed, far out, outside
-    /// the tracked days, or every candidate excluded).
+    /// the tracked days, or no usable weights).
     pub(crate) fn find_interval(
         &self,
         interval: f32,
         minimum: u32,
         maximum: u32,
         fuzz_seed: Option<u64>,
-        note_id: NoteId,
     ) -> Option<u32> {
         let seed = fuzz_seed?;
         if interval > MAX_LOAD_BALANCE_INTERVAL as f32 || minimum > MAX_LOAD_BALANCE_INTERVAL {
             return None;
         }
         let (lower, upper) = constrained_fuzz_bounds(interval, minimum, maximum);
-        if upper as usize >= self.days.len() {
+        if upper as usize >= self.day_counts.len() {
             return None;
         }
         let candidates: Vec<u32> = (lower..=upper).collect();
@@ -121,7 +191,7 @@ impl LoadBalancer {
             .collect();
         let counts: Vec<usize> = candidates
             .iter()
-            .map(|&d| self.days[d as usize].len())
+            .map(|&d| self.day_counts[d as usize])
             .collect();
         let easy = easy_days_modifiers(&self.easy_days, &weekdays, &counts);
         let weights: Vec<f32> = candidates
@@ -129,8 +199,7 @@ impl LoadBalancer {
             .zip(&counts)
             .zip(&easy)
             .map(|((&d, &count), &easy)| {
-                let sibling = self.days[d as usize].contains(&note_id);
-                day_weight(count, d, sibling) * easy
+                day_weight(count, d, sibling_modifier(d, &self.sibling_days), easy)
             })
             .collect();
         let index = WeightedIndex::new(&weights).ok()?;
@@ -139,24 +208,44 @@ impl LoadBalancer {
     }
 }
 
-/// `easy_days_percentages` as an array (missing entries count as 100 %).
-fn easy_days_array(percentages: &[f32]) -> [f32; 7] {
-    let mut out = [1.0; 7];
-    for (slot, &p) in out.iter_mut().zip(percentages) {
-        *slot = p.clamp(0.0, 1.0);
-    }
-    out
-}
-
 impl Collection {
-    /// The load balancer for `card`'s preset, or `None` when disabled or the card is in a
-    /// filtered deck. Built from the review / interday-learning cards due in the next
-    /// [`LOAD_BALANCE_DAYS`] days in the preset's decks.
+    /// Review / interday-learning cards due 0–98 days from today matching `search`, as
+    /// (card, days from today). Approximates Anki's `get_all_cards_due_in_range`.
+    fn cards_due_in_balance_range(&mut self, search: &str) -> Result<Vec<(Card, u32)>> {
+        let today = i64::from(self.timing_today()?.days_elapsed);
+        let search = format!("({search}) prop:due>=0 prop:due<{LOAD_BALANCE_DAYS}");
+        let mut out = Vec::new();
+        for id in self.search_cards(&search, SearchOrder::None)? {
+            let Some(card) = self.get_card(id)? else {
+                continue;
+            };
+            if !matches!(card.queue, CardQueue::Review | CardQueue::DayLearn) {
+                continue;
+            }
+            let due = if card.original_due != 0 {
+                card.original_due
+            } else {
+                card.due
+            };
+            if let Ok(offset) = u32::try_from(i64::from(due) - today)
+                && (offset as usize) < LOAD_BALANCE_DAYS
+            {
+                out.push((card, offset));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The load balancer for `card`, or `None` when disabled, the card is in a filtered deck,
+    /// or the preset's Easy Days are malformed.
     pub(crate) fn load_balancer_for(&mut self, card: &Card) -> Result<Option<LoadBalancer>> {
         if !self.get_bool(BoolKey::LoadBalancerEnabled)? || card.original_deck_id.0 != 0 {
             return Ok(None);
         }
         let config = self.config_for_deck(card.deck_id)?;
+        let Some(easy_days) = easy_days_classes(&config.inner.easy_days_percentages) else {
+            return Ok(None);
+        };
         let preset: DeckConfigId = config.id;
         let deck_ids: Vec<String> = self
             .get_all_decks()?
@@ -164,35 +253,25 @@ impl Collection {
             .filter(|d| matches!(&d.kind, DeckKind::Normal(n) if n.config_id == preset))
             .map(|d| d.id.0.to_string())
             .collect();
-        let mut days = vec![Vec::new(); LOAD_BALANCE_DAYS];
+        let mut day_counts = vec![0usize; LOAD_BALANCE_DAYS];
         if !deck_ids.is_empty() {
-            let timing = self.timing_today()?;
-            let today = i64::from(timing.days_elapsed);
-            let search = format!(
-                "did:{} prop:due>=0 prop:due<{LOAD_BALANCE_DAYS}",
-                deck_ids.join(",")
-            );
-            for id in self.search_cards(&search, SearchOrder::None)? {
-                let Some(other) = self.get_card(id)? else {
-                    continue;
-                };
-                if !matches!(other.queue, CardQueue::Review | CardQueue::DayLearn) {
-                    continue;
-                }
-                let due = if other.original_due != 0 {
-                    other.original_due
-                } else {
-                    other.due
-                };
-                let offset = i64::from(due) - today;
-                if let Some(day) = usize::try_from(offset).ok().and_then(|d| days.get_mut(d)) {
-                    day.push(other.note_id);
-                }
+            for (_, day) in
+                self.cards_due_in_balance_range(&format!("did:{}", deck_ids.join(",")))?
+            {
+                day_counts[day as usize] += 1;
             }
         }
+        // Siblings in any preset.
+        let sibling_days = self
+            .cards_due_in_balance_range(&format!("nid:{}", card.note_id.0))?
+            .into_iter()
+            .filter(|(other, _)| other.id != card.id)
+            .map(|(_, day)| day)
+            .collect();
         Ok(Some(LoadBalancer::new(
-            days,
-            easy_days_array(&config.inner.easy_days_percentages),
+            day_counts,
+            sibling_days,
+            easy_days,
             self.today_weekday()?,
         )))
     }
