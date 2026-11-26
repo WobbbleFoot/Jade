@@ -122,6 +122,8 @@ fn missing_keys_yield_documented_defaults() {
         BoolKey::AddToCurrentDeck,
         BoolKey::FsrsHealthCheck,
         BoolKey::InterruptAudioWhenAnswering,
+        // A-Q14: Anki 26.09.4 reads a missing key as true.
+        BoolKey::LoadBalancerEnabled,
     ];
     for key in ALL_BOOL_KEYS {
         assert_eq!(
@@ -154,7 +156,8 @@ fn invalid_json_falls_back_to_defaults() {
     assert_eq!(col.current_notetype_id().unwrap(), None);
     assert_eq!(col.backup_limits().unwrap(), BackupLimits::default());
     assert!(col.get_bool(BoolKey::Fsrs).unwrap());
-    assert!(!col.get_bool(BoolKey::LoadBalancerEnabled).unwrap());
+    // A-Q14: an invalid value falls back to the default, which is on.
+    assert!(col.get_bool(BoolKey::LoadBalancerEnabled).unwrap());
 }
 
 #[test]
@@ -303,7 +306,7 @@ fn preferences_round_trip() {
             new_cards_ignore_review_limit: false,
             apply_all_parent_limits: false,
             fsrs: true,
-            load_balancer: false,
+            load_balancer: true,
             backups: BackupLimits::default(),
         }
     );
@@ -323,7 +326,7 @@ fn preferences_round_trip() {
         new_cards_ignore_review_limit: true,
         apply_all_parent_limits: true,
         fsrs: false,
-        load_balancer: true,
+        load_balancer: false,
         backups: BackupLimits {
             daily: 1,
             weekly: 1,

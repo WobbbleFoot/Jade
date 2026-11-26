@@ -8,6 +8,7 @@ pub mod custom;
 pub mod filtered;
 pub mod fsrs;
 pub mod fuzz;
+pub mod load_balancer;
 pub mod manual;
 pub mod queue;
 pub mod states;

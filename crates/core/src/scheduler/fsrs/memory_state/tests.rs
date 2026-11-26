@@ -271,12 +271,37 @@ fn scheduling_uses_the_derived_state() {
     assert_eq!(good.memory_state, Some(next.good.memory));
 }
 
-/// ANALYSIS §8.3: recompute writes states (+ decay) for a preset's cards, leaves new cards
-/// alone, and clears states when FSRS is off.
+/// Gives the card a complete history: two learning steps, then a review (ids near `NOW`).
+fn add_history(col: &mut Collection, card: CardId) {
+    let day_start = col.timing_today().unwrap().next_day_at.0 - DAY;
+    for (days_ago, secs, button, kind, ivl) in [
+        (5, 0, 3, RevlogReviewKind::Learning, -600),
+        (5, 600, 3, RevlogReviewKind::Learning, 1),
+        (3, 0, 3, RevlogReviewKind::Review, 2),
+    ] {
+        let mut entry = RevlogEntry {
+            id: RevlogId((day_start - days_ago * DAY + 3_600 + secs) * 1000),
+            card_id: card,
+            button_chosen: button,
+            interval: ivl,
+            ease_factor: 2500,
+            review_kind: kind,
+            ..RevlogEntry::default()
+        };
+        col.transact(Op::SkipUndo, |col| col.add_revlog_entry(&mut entry))
+            .unwrap();
+    }
+}
+
+/// ANALYSIS §8.3: recompute writes states (+ decay) for a preset's cards with a history,
+/// leaves new cards and review cards WITHOUT revlog stateless (Anki 26.09.4: no SM-2 fallback
+/// when storing states; scheduling derives one on the fly), and clears states when FSRS is off.
 #[test]
 fn recompute_memory_states_for_preset() {
     let mut col = col();
     let review = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_history(&mut col, review.id);
+    let no_history = add_card(&mut col, CardType::Review, CardQueue::Review);
     let new = add_card(&mut col, CardType::New, CardQueue::New);
     let out = col
         .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
@@ -285,6 +310,7 @@ fn recompute_memory_states_for_preset() {
     let card = stored(&col, review.id);
     assert!(card.data.memory_state().is_some());
     assert_eq!(card.data.fsrs_decay, Some(Fsrs::new(&[]).unwrap().decay()));
+    assert_eq!(stored(&col, no_history.id).data.memory_state(), None);
     assert_eq!(stored(&col, new.id).data.memory_state(), None);
 
     col.set_bool(BoolKey::Fsrs, false).unwrap();

@@ -7,7 +7,6 @@ use super::{
     CardState, LearnState, ReviewState, SchedulingStates, learn_card_state, review_card_state,
 };
 use crate::cards::FsrsMemoryState;
-use crate::scheduler::fuzz::with_review_fuzz;
 
 impl LearnState {
     /// The step delay in seconds (shown as days once it reaches the rollover).
@@ -98,8 +97,7 @@ impl LearnState {
         let (mut minimum, maximum) = ctx.min_and_max_review_intervals(1);
         let interval = match ctx.fsrs_next_states {
             Some(states) => {
-                let good =
-                    with_review_fuzz(ctx.fuzz_factor, states.good.interval, minimum, maximum);
+                let good = ctx.review_fuzz(ctx.fuzz_factor, states.good.interval, minimum, maximum);
                 minimum = good.saturating_add(1).min(maximum);
                 states.easy.interval.round().max(1.0)
             }
@@ -107,7 +105,7 @@ impl LearnState {
         };
         graduated_review_state(
             ctx,
-            with_review_fuzz(ctx.fuzz_factor, interval, minimum, maximum),
+            ctx.review_fuzz(ctx.fuzz_factor, interval, minimum, maximum),
             ctx.fsrs_memory(4),
         )
     }
@@ -123,7 +121,7 @@ fn graduate(
     let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
     graduated_review_state(
         ctx,
-        with_review_fuzz(ctx.fuzz_factor, interval.round().max(1.0), minimum, maximum),
+        ctx.review_fuzz(ctx.fuzz_factor, interval.round().max(1.0), minimum, maximum),
         memory_state,
     )
 }

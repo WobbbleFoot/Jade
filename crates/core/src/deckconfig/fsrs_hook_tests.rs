@@ -54,6 +54,20 @@ fn add_review_card(col: &mut Collection, deck: DeckId) -> CardId {
         col.add_card(&mut card)
     })
     .unwrap();
+    // One graded review, so FSRS has history to derive a state from: PARITY-FSRS2 (verified
+    // against Anki) leaves a review card with no graded revlog stateless.
+    col.storage.begin_trx().unwrap();
+    col.add_revlog_entry(&mut crate::revlog::RevlogEntry {
+        id: crate::ids::RevlogId((NOW - 10 * 86_400) * 1000 + card.id.0 % 1000),
+        card_id: card.id,
+        button_chosen: 3,
+        interval: 10,
+        ease_factor: 2500,
+        review_kind: crate::revlog::RevlogReviewKind::Review,
+        ..Default::default()
+    })
+    .unwrap();
+    col.storage.commit_trx().unwrap();
     card.id
 }
 

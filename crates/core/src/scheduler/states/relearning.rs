@@ -14,7 +14,6 @@ use super::{
     review_card_state,
 };
 use crate::cards::FsrsMemoryState;
-use crate::scheduler::fuzz::with_review_fuzz;
 
 impl RelearnState {
     /// The relearning step delay in seconds.
@@ -143,7 +142,7 @@ impl RelearnState {
         }
         let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
         review_card_state(ReviewState {
-            scheduled_days: with_review_fuzz(ctx.fuzz_factor, item.interval, minimum, maximum),
+            scheduled_days: ctx.review_fuzz(ctx.fuzz_factor, item.interval, minimum, maximum),
             ..kept
         })
     }
@@ -155,10 +154,9 @@ impl RelearnState {
         let scheduled_days = match ctx.fsrs_next_states {
             Some(states) => {
                 let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
-                let good =
-                    with_review_fuzz(ctx.fuzz_factor, states.good.interval, minimum, maximum);
+                let good = ctx.review_fuzz(ctx.fuzz_factor, states.good.interval, minimum, maximum);
                 let minimum = good.saturating_add(1).min(maximum);
-                with_review_fuzz(ctx.fuzz_factor, states.easy.interval, minimum, maximum)
+                ctx.review_fuzz(ctx.fuzz_factor, states.easy.interval, minimum, maximum)
             }
             None => self.review.scheduled_days.saturating_add(1),
         };

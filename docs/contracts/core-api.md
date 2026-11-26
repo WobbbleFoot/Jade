@@ -43,7 +43,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 | `ops` | master | `Op`, `label_key()`, `is_undoable()`, `OpChanges`, `none()`, `is_empty()`, `merged()`, `OpOutput`, `map()`, `UndoStatus` |
 | `progress` | master | `Progress`, `CancellationToken`, `new()`, `cancel()`, `is_cancelled()`, `JobContext`, `none()`, `new()`, `report()`, `check_cancelled()`, `token()` |
 | `revlog` | core-storage | `RevlogReviewKind`, `RevlogEntry`, `interval_secs()`, `last_interval_secs()`, `add_revlog_entry()` P01.09, `get_revlog_for_card()` P01.09 |
-| `scheduler/answering` | scheduler | `CardAnswer`, `answer_card()` P03.07 |
+| `scheduler/answering` | scheduler | `CardAnswer`, `AnswerResult` CCR-12, `answer_card() -> OpOutput<AnswerResult>` P03.07/CCR-12 |
 | `scheduler/custom` | scheduler | `custom_scheduling_script()` P14.02, `set_custom_scheduling_script()` P14.02 |
 | `scheduler/filtered` | scheduler | `FilteredDeckForUpdate`, `CustomStudyRequest`, `CramKind`, `CustomStudyCram`, `CustomStudyDefaults`, `get_or_create_filtered_deck()` P12.01, `add_or_update_filtered_deck()` P12.01, `rebuild_filtered_deck()` P12.01, `empty_filtered_deck()` P12.01, `custom_study_defaults()` P12.01, `custom_study()` P12.01 |
 | `scheduler/fsrs` | scheduler | `DEFAULT_PARAMS`, `FsrsScope`, `ComputeParamsResponse`, `FsrsEvaluation`, `SimulateWorkloadRequest`, `WorkloadPoint`, `memory_state_for_card()` P04.01, `current_retrievability()` P04.04, `recompute_memory_states()` P04.02, `compute_fsrs_params()` P04.03, `evaluate_fsrs_params()` P04.03, `reschedule_cards_on_change()` P04.04, `simulate_workload()` P04.04 |
