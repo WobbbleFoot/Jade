@@ -60,15 +60,6 @@ export function timeLimitReached(startMs: number, nowMs: number, limitMins: numb
   return limitMins > 0 && nowMs - startMs >= limitMins * 60_000;
 }
 
-/** Full-screen toggle: ⌃⌘F on macOS, F11 elsewhere. */
-export function isFullScreenKey(
-  e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean },
-  mac: boolean,
-): boolean {
-  if (mac) return e.ctrlKey && e.metaKey && !e.altKey && e.key.toLowerCase() === "f";
-  return e.key === "F11" && !e.ctrlKey && !e.metaKey && !e.altKey;
-}
-
 /** Edge reveal: in full screen the bars show when the pointer is this close to an edge. */
 export const EDGE_PX = 48;
 

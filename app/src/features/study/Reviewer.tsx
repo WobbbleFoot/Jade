@@ -381,7 +381,7 @@ export function Reviewer({
     },
   });
   const limit = useTimeLimit(snap, timeLimitMins, now);
-  const fullScreen = useFullScreen(root, platform === "mac");
+  const fullScreen = useFullScreen();
   const tts = useReviewerTts();
   const runActionKey = useReviewerActions({
     session,

@@ -2,16 +2,11 @@
  * Reviewer modes (P11.05b): auto-advance, the session time limit sheet, full screen with
  * edge-reveal bars and the leech notice. Decisions live in `modes.ts`; these hooks apply them.
  */
+import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Button, Sheet, toast } from "../../design/primitives";
 import type { Rating } from "../../ipc/bindings";
-import {
-  type AutoAdvanceConfig,
-  autoAdvanceStep,
-  edgeReveal,
-  isFullScreenKey,
-  timeLimitReached,
-} from "./modes";
+import { type AutoAdvanceConfig, autoAdvanceStep, edgeReveal, timeLimitReached } from "./modes";
 import type { StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -129,44 +124,77 @@ export function TimeLimitSheet({
   );
 }
 
+/** Where the window's full-screen state comes from (the native window in the app, the DOM in a browser). */
+export interface FullScreenSource {
+  current(): Promise<boolean>;
+  /** Calls `handler` whenever the state may have changed; returns the unsubscribe. */
+  onChange(handler: () => void): Promise<() => void>;
+}
+
+/** Tauri: the window's own state. The View menu (macOS ⌃⌘F) and the OS toggle it; resizes signal it. */
+const tauriFullScreen: FullScreenSource = {
+  async current() {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().isFullscreen();
+  },
+  async onChange(handler) {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().onResized(handler);
+  },
+};
+
+/** Browser (dev server, tests): the Fullscreen API on the document. */
+const domFullScreen: FullScreenSource = {
+  current: () => Promise.resolve(Boolean(document.fullscreenElement)),
+  onChange(handler) {
+    document.addEventListener("fullscreenchange", handler);
+    return Promise.resolve(() => {
+      document.removeEventListener("fullscreenchange", handler);
+    });
+  },
+};
+
 /**
- * Full screen (⌃⌘F / F11) through the Fullscreen API on the reviewer element. While full screen,
- * the bars hide and come back when the pointer nears the top or bottom edge, or when they hold
+ * Reviewer full screen follows the window's full-screen state (A-Q18: the reviewer binds no
+ * full-screen key of its own; the View menu's Full Screen item owns ⌃⌘F). While full screen, the
+ * bars hide and come back when the pointer nears the top or bottom edge, or when they hold
  * keyboard focus (edge reveal).
  */
-export function useFullScreen(target: React.RefObject<HTMLElement | null>, mac: boolean) {
+export function useFullScreen(
+  source: FullScreenSource = isTauri() ? tauriFullScreen : domFullScreen,
+) {
   const [full, setFull] = useState(false);
   const [edge, setEdge] = useState<"top" | "bottom" | null>(null);
-  const toggle = () => {
-    const el = target.current;
-    if (!el) return;
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else if (typeof el.requestFullscreen === "function")
-      void el.requestFullscreen().catch(() => undefined);
-  };
   useEffect(() => {
-    const onChange = () => {
-      setFull(document.fullscreenElement === target.current && target.current !== null);
+    let alive = true;
+    let off: (() => void) | undefined;
+    const refresh = () => {
+      void source
+        .current()
+        .then((v) => {
+          if (alive) setFull(v);
+        })
+        .catch(() => undefined);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (!isFullScreenKey(e, mac)) return;
-      e.preventDefault();
-      toggle();
-    };
-    document.addEventListener("fullscreenchange", onChange);
-    window.addEventListener("keydown", onKey);
+    refresh();
+    void source
+      .onChange(refresh)
+      .then((u) => {
+        if (alive) off = u;
+        else u();
+      })
+      .catch(() => undefined);
     return () => {
-      document.removeEventListener("fullscreenchange", onChange);
-      window.removeEventListener("keydown", onKey);
+      alive = false;
+      off?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mac]);
+  }, [source]);
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!full) return;
     const rect = e.currentTarget.getBoundingClientRect();
     setEdge(edgeReveal(e.clientY - rect.top, rect.height));
   };
-  return { full, edge, toggle, onPointerMove };
+  return { full, edge, onPointerMove };
 }
 
 /** Class for a bar in full screen: hidden unless revealed by the edge or focused. */

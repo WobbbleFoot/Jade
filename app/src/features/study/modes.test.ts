@@ -3,7 +3,6 @@ import {
   autoAdvanceStep,
   type AutoAdvanceConfig,
   edgeReveal,
-  isFullScreenKey,
   timeLimitReached,
   twoButtonRating,
 } from "./modes";
@@ -14,13 +13,6 @@ const cfg = (over: Partial<AutoAdvanceConfig> = {}): AutoAdvanceConfig => ({
   questionAction: "showAnswer",
   answerAction: "answerGood",
   ...over,
-});
-
-const key = (k: string, m: Partial<{ ctrl: boolean; meta: boolean }> = {}) => ({
-  key: k,
-  ctrlKey: m.ctrl ?? false,
-  metaKey: m.meta ?? false,
-  altKey: false,
 });
 
 describe("reviewer modes", () => {
@@ -58,10 +50,7 @@ describe("reviewer modes", () => {
     expect(timeLimitReached(0, 1e9, 0)).toBe(false);
   });
 
-  it("full-screen keys and edge reveal", () => {
-    expect(isFullScreenKey(key("f", { ctrl: true, meta: true }), true)).toBe(true);
-    expect(isFullScreenKey(key("f", { meta: true }), true)).toBe(false);
-    expect(isFullScreenKey(key("F11"), false)).toBe(true);
+  it("edge reveal", () => {
     expect(edgeReveal(10, 800)).toBe("top");
     expect(edgeReveal(780, 800)).toBe("bottom");
     expect(edgeReveal(400, 800)).toBeNull();

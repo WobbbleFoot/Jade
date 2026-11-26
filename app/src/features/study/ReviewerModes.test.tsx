@@ -1,5 +1,5 @@
 // Reviewer modes (P11.05b): auto-advance, two-button, time limit, full screen, leech notice.
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
@@ -120,7 +120,7 @@ describe("Reviewer modes", () => {
     expect((await screen.findAllByText(/This card is a leech/)).length).toBeGreaterThan(0);
   });
 
-  it("full screen toggles with F11 (⌃⌘F on macOS) on the reviewer", async () => {
+  it("full screen follows the window state and binds no key of its own (A-Q18)", async () => {
     const request = vi.fn(() => Promise.resolve());
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
       configurable: true,
@@ -128,7 +128,18 @@ describe("Reviewer modes", () => {
     });
     await mount();
     key("F11");
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Study" }));
+    key("f", { ctrlKey: true, metaKey: true });
+    expect(request).not.toHaveBeenCalled();
+    const region = screen.getByRole("region", { name: "Study" });
+    expect(region).not.toHaveAttribute("data-fullscreen");
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: region });
+    await act(async () => {
+      document.dispatchEvent(new Event("fullscreenchange"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(region).toHaveAttribute("data-fullscreen", "true");
+    });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
   });
 });
