@@ -7,6 +7,8 @@ pub(crate) mod model;
 pub(crate) mod params;
 #[cfg(test)]
 mod parity_tests;
+pub(crate) mod reschedule;
+pub(crate) mod retrievability;
 
 use serde::{Deserialize, Serialize};
 
@@ -211,7 +213,7 @@ impl Collection {
 
     /// Probability of recall now (FSRS cards only).
     pub fn current_retrievability(&self, card: &Card) -> Result<Option<f32>> {
-        crate::stub!("P04.04", card)
+        self.card_retrievability(card)
     }
 
     /// Recomputes memory states for the scope (after enabling FSRS or changing params).
@@ -251,7 +253,9 @@ impl Collection {
         preset_id: DeckConfigId,
         job: &JobContext,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P04.04", preset_id, job)
+        self.transact(Op::RescheduleCards, |col| {
+            col.reschedule_cards_on_change_inner(preset_id, job)
+        })
     }
 
     /// Workload simulation for the options screen.
@@ -260,6 +264,6 @@ impl Collection {
         request: SimulateWorkloadRequest,
         job: &JobContext,
     ) -> Result<Vec<WorkloadPoint>> {
-        crate::stub!("P04.04", request, job)
+        self.simulate_workload_inner(&request, job)
     }
 }

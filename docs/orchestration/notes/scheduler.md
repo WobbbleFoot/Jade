@@ -93,3 +93,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Optimizer (P04.03)
 - `fsrs/params.rs`: `fsrs_training_set` (reviews_for_fsrs training mode + card ids), compute via `fsrs::compute_parameters` on a scoped thread (50 ms poll, want_abort on cancel), evaluate via `FSRS::evaluate`. Defaults returned → `not_enough_data`.
 - Handoffs (protocol §2a): docs/orchestration/handoffs/<STEP>.md, deleted in the final commit.
+
+## Retrievability / reschedule / simulator (P04.04)
+- `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
+- `fsrs/reschedule.rs`: `card_desired_retention`, reschedule (kind 5, Op::RescheduleCards), `simulate_workload` (seed 42, crate default costs).
