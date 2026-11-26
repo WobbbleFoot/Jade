@@ -109,3 +109,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Playwright: visual specs need `PW_VISUAL=1` (grepInvert otherwise); `-g about` plus `--grep @visual` together match nothing.
 - `pgrep -f <name>` in a wait loop matches the loop's own shell and never ends. Use `ps -eo args | grep "[n]ame"`.
 - Windows menu completeness test excludes openStats (A-Q24).
+
+## FRAME-WIRE-3
+- Feature galleries register via eager glob in dev-gallery/feature-sections.ts; ids in `FEATURE_GALLERIES` (section-ids.ts). Update when a feature changes its entries; e2e helper filters by file existence.
+- Frame handlers for openNoteTypes/openSettings/import/export/openCardInfo are registered only if the screen/overlay exists in the registry.
+- Guard rejects multi-line heredoc + git combos: write python scripts to scratchpad and run them.
