@@ -625,3 +625,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T04:30Z | REVIEW    | master         | P05.05 | APPROVE — Anki sum_counts_and_apply_limits_v3 port, 3/3 deck_counts parity, A-P05.05 estimate semantics, budget met
 2026-11-28T04:30Z | MERGE     | master         | P05.05 | main@4f5a7f3 (bindings regen + mock estimatedSecs + snapshot by master)
 2026-11-28T04:50Z | REPORT    | core-storage   | FIX-NT-LOOKUP | done; get_notetype_by_name exact (NFC only, no trim; unicase as before ~ Anki 'collate unicase', from recall); quick PASS (728). Queue after P02.10.
+2026-11-28T05:20Z | GATE      | master         | P06.05 | merge: PASS G0 G1 G2 G3 G4 G5 G7 G8 · SKIP G6 (397s)
+2026-11-28T05:20Z | REVIEW    | master         | P06.05 | APPROVE — all GraphsData series + card_stats as grouped SQL over search-limited cards, Clock-based day math, manual/rescheduled excluded; local forgetting curve replaced later by WIRE-R-QS
+2026-11-28T05:20Z | MERGE     | master         | P06.05 | main@4a3a3fd
