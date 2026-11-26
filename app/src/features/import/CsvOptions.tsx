@@ -1,0 +1,267 @@
+/**
+ * CSV/TSV import options (P08.06): delimiter, HTML, note type, deck, duplicate handling, global
+ * tags, a column → field mapping table and a preview of the first rows. Changing the delimiter
+ * or note type asks core for fresh metadata (it re-guesses the mapping); other edits are local.
+ */
+import { type ReactNode, useState } from "react";
+import { Button, EmptyState, Skeleton, TextField } from "../../design/primitives";
+import type { CsvDelimiter, CsvDupeResolution, CsvMetadata, NotetypeId } from "../../ipc/bindings";
+import type { TransferApi } from "./api";
+import { Group, SelectRow, ToggleRow } from "./controls";
+import { CSV_ROLES, type CsvRole, csvReady, mapField, mapRole } from "./logic";
+import { useLoad } from "./shared";
+import { STRINGS } from "./strings";
+
+const T = STRINGS.csv;
+const DELIMITERS: CsvDelimiter[] = ["tab", "comma", "semicolon", "pipe", "colon", "space"];
+const DUPES: CsvDupeResolution[] = ["update", "preserve", "duplicate"];
+const PREVIEW_ROWS = 5;
+const NONE = "none";
+
+const toColumn = (v: string): number | null => (v === NONE ? null : Number(v));
+const fromColumn = (c: number | null): string => (c === null ? NONE : String(c));
+
+export function CsvOptions({
+  path,
+  api,
+  footer,
+}: {
+  path: string;
+  api: TransferApi;
+  /** Renders the sheet footer; `meta` is `null` until the import is ready to run. */
+  footer: (meta: CsvMetadata | null) => ReactNode;
+}) {
+  const [delimiter, setDelimiter] = useState<CsvDelimiter | null>(null);
+  const [notetypeId, setNotetypeId] = useState<NotetypeId | null>(null);
+  const [retry, setRetry] = useState(0);
+  const key = `${path}|${delimiter ?? ""}|${notetypeId ?? ""}|${retry}`;
+  const loaded = useLoad(key, () => api.importCsvMetadata(path, delimiter, notetypeId));
+  const [edited, setEdited] = useState<{ key: string; meta: CsvMetadata } | null>(null);
+
+  const decks = useLoad("decks", () => api.decksGetAll());
+  const notetypes = useLoad("notetypes", () => api.notetypesNames());
+
+  if (loaded === null || loaded.state === "loading") {
+    return (
+      <>
+        <div className="flex flex-col gap-2" aria-busy="true" aria-label={T.loading}>
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+        {footer(null)}
+      </>
+    );
+  }
+  if (loaded.state === "error") {
+    return (
+      <>
+        <div role="alert" data-error-kind={loaded.error.kind}>
+          <EmptyState
+            size="inline"
+            title={STRINGS.common.errorTitle}
+            description={STRINGS.import.errorBody}
+            action={
+              <Button
+                onClick={() => {
+                  setRetry((n) => n + 1);
+                }}
+              >
+                {STRINGS.common.retry}
+              </Button>
+            }
+          />
+        </div>
+        {footer(null)}
+      </>
+    );
+  }
+
+  const meta = edited?.key === key ? edited.meta : loaded.data;
+  const update = (next: CsvMetadata) => {
+    setEdited({ key, meta: next });
+  };
+
+  const deckOptions =
+    decks?.state === "ok"
+      ? decks.data
+          .filter((d) => d.kind.normal !== undefined)
+          .map((d) => ({ value: String(d.id), label: d.name }))
+      : [];
+  const notetypeOptions =
+    notetypes?.state === "ok"
+      ? notetypes.data.map((n) => ({ value: String(n.id), label: n.name }))
+      : [];
+
+  return (
+    <>
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+        <Group title={T.section}>
+          <SelectRow
+            label={T.delimiter}
+            value={meta.delimiter}
+            options={DELIMITERS.map((d) => ({ value: d, label: T.delimiters[d] }))}
+            onChange={setDelimiter}
+          />
+          <SelectRow
+            label={T.notetype}
+            value={meta.notetypeId === null ? null : String(meta.notetypeId)}
+            options={notetypeOptions}
+            onChange={(v) => {
+              setNotetypeId(Number(v));
+            }}
+          />
+          <SelectRow
+            label={T.deck}
+            value={meta.deckId === null ? null : String(meta.deckId)}
+            options={deckOptions}
+            onChange={(v) => {
+              update({ ...meta, deckId: Number(v) });
+            }}
+          />
+          <SelectRow
+            label={T.dupes}
+            value={meta.dupeResolution}
+            options={DUPES.map((d) => ({ value: d, label: T.dupeResolution[d] }))}
+            onChange={(v) => {
+              update({ ...meta, dupeResolution: v });
+            }}
+          />
+          <ToggleRow
+            label={T.isHtml}
+            checked={meta.isHtml}
+            onChange={(v) => {
+              update({ ...meta, isHtml: v });
+            }}
+          />
+          <div className="flex min-h-9 items-center justify-between gap-4">
+            <span aria-hidden="true" className="text-body text-label">
+              {T.globalTags}
+            </span>
+            <TextField
+              key={key}
+              size="sm"
+              aria-label={T.globalTags}
+              placeholder={T.globalTagsHint}
+              defaultValue={meta.globalTags.join(" ")}
+              onValueChange={(v) => {
+                update({ ...meta, globalTags: v.split(/\s+/).filter(Boolean) });
+              }}
+              className="max-w-64 min-w-40"
+            />
+          </div>
+        </Group>
+        <Mapping meta={meta} notetypeId={meta.notetypeId} api={api} onChange={update} />
+        <Preview meta={meta} />
+      </div>
+      {!csvReady(meta) && (
+        <p role="status" className="text-footnote text-warning-text">
+          {T.firstFieldRequired}
+        </p>
+      )}
+      {footer(csvReady(meta) ? meta : null)}
+    </>
+  );
+}
+
+function Mapping({
+  meta,
+  notetypeId,
+  api,
+  onChange,
+}: {
+  meta: CsvMetadata;
+  notetypeId: NotetypeId | null;
+  api: TransferApi;
+  onChange: (m: CsvMetadata) => void;
+}) {
+  const notetype = useLoad(notetypeId === null ? null : `nt:${notetypeId}`, () =>
+    notetypeId === null
+      ? Promise.resolve({ status: "ok" as const, data: null })
+      : api.notetypesGet(notetypeId),
+  );
+  const fieldNames =
+    notetype?.state === "ok" && notetype.data
+      ? notetype.data.fields.map((f) => f.name)
+      : meta.fieldColumns.map((_, i) => `${T.target} ${i + 1}`);
+  const columns = [
+    { value: NONE, label: T.nothing },
+    ...meta.columnLabels.map((l, i) => ({ value: String(i), label: T.column(i, l) })),
+  ];
+  // Without labels (no header row), still offer one entry per previewed column.
+  const width = Math.max(meta.columnLabels.length, ...meta.preview.map((r) => r.length));
+  for (let i = meta.columnLabels.length; i < width; i++) {
+    columns.push({ value: String(i), label: T.column(i, "") });
+  }
+
+  return (
+    <Group title={T.mapping}>
+      <p className="text-footnote text-label-2">{T.mappingHint}</p>
+      {meta.fieldColumns.map((c, i) => (
+        <SelectRow
+          key={`f${i}`}
+          label={fieldNames[i] ?? `${T.target} ${i + 1}`}
+          value={fromColumn(c)}
+          options={columns}
+          onChange={(v) => {
+            onChange(mapField(meta, i, toColumn(v)));
+          }}
+        />
+      ))}
+      {CSV_ROLES.map((role: CsvRole) => (
+        <SelectRow
+          key={role}
+          label={T.roles[role]}
+          value={fromColumn(meta[role])}
+          options={columns}
+          onChange={(v) => {
+            onChange(mapRole(meta, role, toColumn(v)));
+          }}
+        />
+      ))}
+    </Group>
+  );
+}
+
+function Preview({ meta }: { meta: CsvMetadata }) {
+  const rows = meta.preview.slice(0, PREVIEW_ROWS);
+  const width = Math.max(meta.columnLabels.length, ...rows.map((r) => r.length), 0);
+  const cols = Array.from({ length: width }, (_, i) => i);
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-subheadline font-semibold text-label-2">{T.preview}</h3>
+      {rows.length === 0 ? (
+        <p className="text-footnote text-label-2">{T.previewEmpty}</p>
+      ) : (
+        <div className="max-h-48 overflow-auto rounded-md border border-separator bg-content">
+          <table className="w-full border-collapse text-left text-callout">
+            <caption className="sr-only">{T.preview}</caption>
+            <thead className="sticky top-0 bg-grouped-row">
+              <tr>
+                {cols.map((i) => (
+                  <th
+                    key={i}
+                    scope="col"
+                    className="px-2 py-1 font-semibold whitespace-nowrap text-label-2"
+                  >
+                    {T.column(i, meta.columnLabels[i] ?? "")}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, r) => (
+                <tr key={r} className="border-t border-separator">
+                  {cols.map((i) => (
+                    <td key={i} className="max-w-48 truncate px-2 py-1 text-label">
+                      {row[i] ?? ""}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

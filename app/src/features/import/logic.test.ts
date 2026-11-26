@@ -1,0 +1,125 @@
+import type { CsvMetadata, ImportLog } from "../../ipc/bindings";
+import {
+  baseName,
+  csvReady,
+  detectKind,
+  exportFileName,
+  formatsFor,
+  fraction,
+  importedNoteIds,
+  mapField,
+  mapRole,
+  sanitizeFileName,
+  summarize,
+} from "./logic";
+
+const META: CsvMetadata = {
+  delimiter: "tab",
+  isHtml: false,
+  columnLabels: ["Front", "Back", "Tags"],
+  preview: [["a", "b", "t"]],
+  notetypeId: 1,
+  notetypeColumn: null,
+  deckId: 1,
+  deckColumn: null,
+  tagsColumn: 2,
+  guidColumn: null,
+  fieldColumns: [0, 1],
+  globalTags: [],
+  dupeResolution: "update",
+};
+
+const note = (id: number) => ({ id, preview: `n${id}` });
+
+describe("detectKind", () => {
+  it.each([
+    ["/a/Spanish.apkg", "apkg"],
+    ["C:\\x\\backup.COLPKG", "colpkg"],
+    ["words.csv", "csv"],
+    ["words.tsv", "csv"],
+    ["notes.txt", "csv"],
+    ["image.png", null],
+    ["noext", null],
+    ["/dir.apkg/file", null],
+  ])("%s → %s", (path, kind) => {
+    expect(detectKind(path)).toBe(kind);
+  });
+});
+
+it("baseName handles both separators", () => {
+  expect(baseName("/a/b/c.apkg")).toBe("c.apkg");
+  expect(baseName("C:\\a\\d.csv")).toBe("d.csv");
+});
+
+describe("CSV mapping", () => {
+  it("maps a field and frees the column from any other target", () => {
+    const m = mapField(META, 0, 2);
+    expect(m.fieldColumns).toEqual([2, 1]);
+    expect(m.tagsColumn).toBeNull();
+  });
+
+  it("maps a role and frees the column from fields", () => {
+    const m = mapRole(META, "deckColumn", 1);
+    expect(m.deckColumn).toBe(1);
+    expect(m.fieldColumns).toEqual([0, null]);
+  });
+
+  it("unmapping leaves others alone", () => {
+    const m = mapField(META, 1, null);
+    expect(m.fieldColumns).toEqual([0, null]);
+    expect(m.tagsColumn).toBe(2);
+  });
+
+  it("is ready only with the first field mapped", () => {
+    expect(csvReady(META)).toBe(true);
+    expect(csvReady(mapField(META, 0, null))).toBe(false);
+  });
+});
+
+describe("import log", () => {
+  const log: ImportLog = {
+    new: [note(1), note(2)],
+    updated: [note(3)],
+    duplicate: [note(4)],
+    firstFieldMatch: [note(5)],
+    conflicting: [note(6)],
+    missingNotetype: [note(7)],
+    emptyFirstField: [note(8)],
+    foundNotes: 8,
+  };
+
+  it("summarizes into added/updated/duplicates/skipped", () => {
+    expect(summarize(log)).toEqual({ added: 2, updated: 1, duplicates: 2, skipped: 3 });
+  });
+
+  it("browses added and updated notes", () => {
+    expect(importedNoteIds(log)).toEqual([1, 2, 3]);
+  });
+});
+
+it("fraction clamps and handles unknown totals", () => {
+  expect(fraction(5, 10)).toBe(0.5);
+  expect(fraction(20, 10)).toBe(1);
+  expect(fraction(1, null)).toBeNull();
+  expect(fraction(0, 0)).toBeNull();
+});
+
+it("colpkg is only offered for the whole collection", () => {
+  expect(formatsFor("wholeCollection")).toContain("colpkg");
+  expect(formatsFor({ deck: 1 })).toEqual(["apkg", "csv"]);
+  expect(formatsFor({ notes: [1] })).toEqual(["apkg", "csv"]);
+});
+
+describe("file names", () => {
+  it("turns deck paths and illegal characters into safe names", () => {
+    expect(sanitizeFileName("Spanish::Verbs")).toBe("Spanish - Verbs");
+    expect(sanitizeFileName('a/b:c*?"<>|')).toBe("a_b_c______");
+    expect(sanitizeFileName("  ... ")).toBe("Export");
+    expect(sanitizeFileName("x".repeat(300))).toHaveLength(120);
+  });
+
+  it("adds the format extension", () => {
+    expect(exportFileName("Spanish::Verbs", "apkg")).toBe("Spanish - Verbs.apkg");
+    expect(exportFileName("All", "csv")).toBe("All.txt");
+  });
+});
