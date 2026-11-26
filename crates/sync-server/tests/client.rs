@@ -285,8 +285,11 @@ fn schema_change_requires_a_user_choice_then_full_syncs() {
     );
     b.full(&server, FullSyncDirection::Download);
     // A backup of B's own copy was made before it was replaced.
-    let backups: Vec<_> = std::fs::read_dir(b.dir.join("backups")).unwrap().collect();
-    assert_eq!(backups.len(), 1);
+    // P08.05 backup API: one `.colpkg` for B's first (empty-collection) download, one for this
+    // download, which holds `b_note`.
+    let backups = athena_core::backup::list_backups(&b.dir.join("backups")).unwrap();
+    assert_eq!(backups.len(), 2, "{backups:?}");
+    assert!(backups.iter().all(|info| info.size_bytes > 0));
     assert_eq!(front(&b.col, b_note), None);
     assert_eq!(b.col.get_notetype(nt).unwrap().unwrap().fields.len(), 3);
     assert_eq!(b.sync(&server), SyncOutcome::NoChanges);

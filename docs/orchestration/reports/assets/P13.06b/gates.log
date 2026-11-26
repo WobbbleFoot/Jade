@@ -1,0 +1,45 @@
+G0 PASS — rust (2s)
+---- g1-nextest failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a41f2082267e6832c/target/gates/g1-nextest.log) ----
+        PASS [   1.018s] (713/772) athena-sync-server::sync idle_sessions_roll_back_and_unlock
+        PASS [   0.494s] (714/772) athena-sync-server::sync upload_aborts_a_running_session
+        PASS [   0.052s] (715/772) athena-sync-types account::tests::account_info_wire_shape
+        PASS [   0.026s] (716/772) athena-sync-types account::tests::debug_never_prints_secrets
+        PASS [   0.031s] (717/772) athena-sync-types account::tests::password_policy_counts_characters
+        PASS [   0.028s] (718/772) athena-sync-types account::tests::token_lifetimes_match_spec
+        FAIL [   2.259s] (719/772) athena-sync-server::client schema_change_requires_a_user_choice_then_full_syncs
+  stdout ───
+
+    running 1 test
+    test schema_change_requires_a_user_choice_then_full_syncs ... FAILED
+
+    failures:
+
+    failures:
+        schema_change_requires_a_user_choice_then_full_syncs
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 2.22s
+
+  stderr ───
+
+    thread 'schema_change_requires_a_user_choice_then_full_syncs' (29472) panicked at crates/sync-server/tests/client.rs:289:5:
+    assertion `left == right` failed
+      left: 2
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure: 7 tests still running
+        PASS [   0.019s] (720/772) athena-sync-types codec::tests::bad_inputs_are_invalid
+        PASS [   0.576s] (721/772) athena-sync-server::sync upload_replaces_the_collection_and_download_round_trips
+        PASS [   2.303s] (722/772) athena-sync-server::client interrupted_sync_changes_neither_side_and_recovers
+        PASS [   2.449s] (723/772) athena-sync-server::client add_edit_delete_converge_across_two_clients
+        PASS [   0.379s] (724/772) athena-sync-server::sync uploads_over_quota_are_refused
+        PASS [   1.254s] (725/772) athena-sync-server::sync two_clients_converge_on_different_and_same_objects
+        PASS [   3.012s] (726/772) athena-sync-server::client media_add_delete_and_conflict
+────────────
+     Summary [  25.251s] 726/772 tests run: 725 passed, 1 failed, 0 skipped
+        FAIL [   2.259s] (719/772) athena-sync-server::client schema_change_requires_a_user_choice_then_full_syncs
+warning: 46/772 tests were not run due to test failure (run with --no-fail-fast to run all tests, or run with --max-fail)
+error: test run failed
+G1 FAIL — cargo nextest (294s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (6s)
+GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (302s)
