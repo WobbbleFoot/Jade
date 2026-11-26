@@ -17,6 +17,8 @@ use crate::time::TimestampSecs;
 pub(crate) struct ReviewsForFsrs {
     pub items: Vec<FSRSItem>,
     pub revlogs_complete: bool,
+    /// Index in the entries of the first review of the history (after any reset / cutoff).
+    pub start: usize,
 }
 
 /// The input to `FSRS::memory_state`: the reviews, plus an SM-2-derived starting state when
@@ -28,7 +30,7 @@ pub(crate) struct FsrsItemForMemoryState {
 }
 
 /// Whole study days from the entry to `next_day_at` (Anki `RevlogEntry::days_elapsed`).
-fn days_elapsed(entry: &RevlogEntry, next_day_at: TimestampSecs) -> u32 {
+pub(super) fn days_elapsed(entry: &RevlogEntry, next_day_at: TimestampSecs) -> u32 {
     let secs = next_day_at.0.saturating_sub(entry.id.0 / 1000).max(0) / 86_400;
     u32::try_from(secs).unwrap_or(u32::MAX)
 }
@@ -134,6 +136,7 @@ pub(crate) fn reviews_for_fsrs(
         Some(ReviewsForFsrs {
             items,
             revlogs_complete,
+            start,
         })
     }
 }
@@ -147,7 +150,26 @@ pub(crate) fn single_card_revlog_to_item(
     sm2_retention: f32,
     ignore_before_ms: i64,
 ) -> Result<Option<FsrsItemForMemoryState>> {
-    let first_review = entries
+    let Some(ReviewsForFsrs {
+        mut items,
+        revlogs_complete,
+        start,
+    }) = reviews_for_fsrs(entries, next_day_at, false, ignore_before_ms)
+    else {
+        return Ok(None);
+    };
+    let Some(mut item) = items.pop() else {
+        return Ok(None);
+    };
+    if revlogs_complete {
+        return Ok(Some(FsrsItemForMemoryState {
+            item,
+            starting_state: None,
+        }));
+    }
+    // The SM-2 start is the first review of the usable history (after a reset or cutoff),
+    // not of the whole revlog (parity: Anki 26.09.4).
+    let first_review = entries[start..]
         .iter()
         .find(|e| {
             !matches!(
@@ -163,22 +185,6 @@ pub(crate) fn single_card_revlog_to_item(
             };
             (ease as f32 / 1000.0, e.interval.max(1) as f32)
         });
-    let Some(ReviewsForFsrs {
-        mut items,
-        revlogs_complete,
-    }) = reviews_for_fsrs(entries, next_day_at, false, ignore_before_ms)
-    else {
-        return Ok(None);
-    };
-    let Some(mut item) = items.pop() else {
-        return Ok(None);
-    };
-    if revlogs_complete {
-        return Ok(Some(FsrsItemForMemoryState {
-            item,
-            starting_state: None,
-        }));
-    }
     let Some((ease, interval)) = first_review else {
         return Ok(None);
     };
@@ -207,9 +213,11 @@ pub(crate) fn ignore_revlogs_before_ms(col: &Collection, config: &DeckConfigInne
 }
 
 impl Collection {
-    /// Anki `Card::set_memory_state` with a freshly computed item: the history replayed (from
-    /// an SM-2 start when incomplete); no usable history → SM-2 values for a non-new card;
-    /// new cards → `None`.
+    /// Anki's `compute_memory_state` / `update_memory_state` per card: the history replayed
+    /// (from an SM-2 start when it is incomplete). A card with no usable history gets NO state
+    /// (parity-checked against Anki 26.09.4: a review card without revlog stays stateless when
+    /// FSRS is enabled; scheduling derives its state on the fly, see
+    /// [`Self::memory_state_with_sm2_fallback`]).
     pub(crate) fn compute_memory_state(
         &self,
         card: &Card,
@@ -226,8 +234,20 @@ impl Collection {
             config.historical_retention,
             ignore_before,
         )?;
-        if let Some(item) = item {
-            return fsrs.memory_state(item.item, item.starting_state).map(Some);
+        item.map(|item| fsrs.memory_state(item.item, item.starting_state))
+            .transpose()
+    }
+
+    /// The state used for scheduling a card that has none stored: its history, else SM-2
+    /// values for a non-new card (ANALYSIS §8.3); new cards → `None`.
+    pub(crate) fn memory_state_with_sm2_fallback(
+        &self,
+        card: &Card,
+        config: &DeckConfigInner,
+        fsrs: &Fsrs,
+    ) -> Result<Option<FsrsMemoryState>> {
+        if let Some(state) = self.compute_memory_state(card, config, fsrs)? {
+            return Ok(Some(state));
         }
         if card.ctype == CardType::New {
             return Ok(None);

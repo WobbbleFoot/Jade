@@ -1,0 +1,1916 @@
+{
+ "ankiVersion": "26.09.4",
+ "cards": [
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 0
+   },
+   "name": "complete_basic",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 3,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 9,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -60,
+      "lastIvl": 0,
+      "offSecs": 50000,
+      "type": 0
+     },
+     {
+      "daysAgo": 9,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -60,
+      "offSecs": 51000,
+      "type": 0
+     },
+     {
+      "daysAgo": 9,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 53000,
+      "type": 0
+     },
+     {
+      "daysAgo": 8,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 3,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 5,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 3,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 1
+   },
+   "name": "same_day_learning_steps",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 2,
+     "4": 0,
+     "40": 2,
+     "none": 2
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 4,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 12,
+      "ease": 1,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 11,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 9,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 6,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 2
+   },
+   "name": "interday_learning",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 3,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2300,
+     "ivl": 3,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 2,
+      "ease": 1,
+      "factor": 2300,
+      "ivl": -600,
+      "lastIvl": 21,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 2,
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 3,
+      "lastIvl": -600,
+      "offSecs": 50000,
+      "type": 2
+     }
+    ],
+    "idx": 3
+   },
+   "name": "lapse_and_relearn",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 4,
+     "none": 4
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 4,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 8,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 7,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 7,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 4600,
+      "type": 0
+     },
+     {
+      "daysAgo": 4,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 4
+   },
+   "name": "reset_then_relearned",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 2,
+     "4": 0,
+     "40": 2,
+     "none": 2
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 6,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 8,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 5,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 6,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 5
+   },
+   "name": "reset_then_graded_without_learning",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2200,
+     "ivl": 12,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 9,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 6,
+      "ease": 2,
+      "factor": 2100,
+      "ivl": 5,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2200,
+      "ivl": 12,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 6
+   },
+   "name": "reset_then_two_reviews_no_learning",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 6,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 9,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 7,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 5,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 6,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 7
+   },
+   "name": "reset_then_manual_then_review",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 0
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     }
+    ],
+    "idx": 8
+   },
+   "name": "reset_last_new_card",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2400,
+     "ivl": 10,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 0,
+      "factor": 0,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     }
+    ],
+    "idx": 9
+   },
+   "name": "reset_last_review_card",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 10
+   },
+   "name": "cutoff_inside_history_incomplete",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 11
+   },
+   "name": "cutoff_before_learning_complete",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 12
+   },
+   "name": "cutoff_after_every_review",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 13
+   },
+   "name": "cutoff_on_last_review_day",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 14,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 3
+     },
+     {
+      "daysAgo": 14,
+      "ease": 1,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 4000,
+      "type": 3
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 14
+   },
+   "name": "cram_in_middle_ignored",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 1,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 3
+     }
+    ],
+    "idx": 15
+   },
+   "name": "cram_last_ignored",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 14,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 9,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 3
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 16
+   },
+   "name": "filtered_rescheduling_review_kept",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 4,
+     "none": 4
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2300,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 5,
+      "ease": 4,
+      "factor": 2300,
+      "ivl": 60,
+      "lastIvl": 25,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 17
+   },
+   "name": "sm2_start_review_only",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 1900,
+     "ivl": 12,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 2,
+      "factor": 1900,
+      "ivl": 3,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 1900,
+      "ivl": 12,
+      "lastIvl": 3,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 18
+   },
+   "name": "sm2_start_hard_first_review",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 12,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 7,
+      "lastIvl": 2,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 12,
+      "lastIvl": 7,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 19
+   },
+   "name": "sm2_start_first_ease_zero",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 20
+   },
+   "name": "sm2_start_after_cutoff",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 8,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 21
+   },
+   "name": "manual_entries_skipped",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 21,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 8,
+      "ease": 0,
+      "factor": 222,
+      "ivl": 20,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 5
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 22
+   },
+   "name": "rescheduled_entries_skipped",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2200,
+     "ivl": 15,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 9,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     },
+     {
+      "daysAgo": 4,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     }
+    ],
+    "idx": 23
+   },
+   "name": "only_manual_entries",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 1
+    },
+    "entries": [
+     {
+      "daysAgo": 1,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -60,
+      "lastIvl": 0,
+      "offSecs": 50000,
+      "type": 0
+     },
+     {
+      "daysAgo": 1,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -60,
+      "offSecs": 51000,
+      "type": 0
+     }
+    ],
+    "idx": 24
+   },
+   "name": "only_learning_same_day",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 1,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -60,
+      "lastIvl": 0,
+      "offSecs": 50000,
+      "type": 0
+     }
+    ],
+    "idx": 25
+   },
+   "name": "only_one_learning_step_card_review",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 0
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 80000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 79000,
+      "type": 0
+     },
+     {
+      "daysAgo": 18,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 4,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 2,
+      "factor": 2500,
+      "ivl": 8,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 3,
+      "ease": 4,
+      "factor": 2500,
+      "ivl": 21,
+      "lastIvl": 8,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 26
+   },
+   "name": "new_card_with_complete_history",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 3,
+     "none": 3
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 0
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 2300,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 27
+   },
+   "name": "new_card_with_incomplete_history",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 4,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 14,
+      "ease": 4,
+      "factor": 3000,
+      "ivl": 4,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 10,
+      "ease": 1,
+      "factor": 2800,
+      "ivl": -600,
+      "lastIvl": 4,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 10,
+      "ease": 3,
+      "factor": 2800,
+      "ivl": 1,
+      "lastIvl": -600,
+      "offSecs": 5000,
+      "type": 2
+     },
+     {
+      "daysAgo": 8,
+      "ease": 3,
+      "factor": 2800,
+      "ivl": 3,
+      "lastIvl": 1,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 28
+   },
+   "name": "easy_first_learn_then_again",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 2,
+     "none": 2
+    }
+   }
+  }
+ ],
+ "generator": "tools/parity/generate_fsrs_history.py",
+ "kind": "fsrs_training",
+ "wholeCollectionItems": {
+  "12": 7,
+  "none": 50
+ }
+}

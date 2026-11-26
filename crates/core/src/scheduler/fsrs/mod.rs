@@ -2,6 +2,8 @@
 //!
 //! Owner: scheduler (P04.01–P04.05). Contract: master.
 
+#[cfg(test)]
+mod history_parity_tests;
 pub(crate) mod memory_state;
 pub(crate) mod model;
 pub(crate) mod params;
@@ -17,7 +19,7 @@ use std::collections::hash_map::Entry;
 
 use model::Fsrs;
 
-use crate::cards::{Card, FsrsMemoryState};
+use crate::cards::{Card, CardType, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
@@ -95,7 +97,13 @@ impl Collection {
                         e.insert((config, fsrs))
                     }
                 };
-                let state = self.compute_memory_state(&card, &config.inner, fsrs)?;
+                // Anki's update path leaves new cards stateless, even with revlog history
+                // (e.g. a forgotten card; parity-checked against 26.09.4).
+                let state = if card.ctype == CardType::New {
+                    None
+                } else {
+                    self.compute_memory_state(&card, &config.inner, fsrs)?
+                };
                 card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
                 card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
                 card.data.fsrs_decay = state.map(|_| fsrs.decay());
@@ -208,7 +216,7 @@ impl Collection {
         }
         let config = self.home_config(card)?;
         let fsrs = Fsrs::new(Fsrs::preset_params(&config.inner))?;
-        self.compute_memory_state(card, &config.inner, &fsrs)
+        self.memory_state_with_sm2_fallback(card, &config.inner, &fsrs)
     }
 
     /// Probability of recall now (FSRS cards only).

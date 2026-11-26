@@ -235,7 +235,7 @@ impl Collection {
         // A card moved/imported into FSRS without a state gets one from its history (§8.3).
         let memory = match card.data.memory_state() {
             Some(state) => Some(state),
-            None => self.compute_memory_state(card, config, &fsrs)?,
+            None => self.memory_state_with_sm2_fallback(card, config, &fsrs)?,
         };
         Ok(FsrsCardInputs {
             next_states: fsrs.next_states(memory, desired_retention, days_elapsed)?,

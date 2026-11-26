@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use fsrs::{SimulatorConfig, simulate};
 
+use super::memory_state::{days_elapsed, ignore_revlogs_before_ms, single_card_revlog_to_item};
 use super::model::{Fsrs, difficulty_revlog_factor};
 use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint};
-use crate::cards::{Card, CardType};
+use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfigInner;
@@ -21,6 +22,17 @@ use crate::scheduler::fuzz::{fuzz_factor, fuzz_seed, with_review_fuzz};
 
 /// Fixed simulator seed: the options screen shows the same curve for the same inputs.
 const SIMULATOR_SEED: u64 = 42;
+
+/// Anki's last-review lookup: a graded answer (1-4) that is not a manual/rescheduled row and
+/// not a cram review (filtered, no rescheduling: factor 0).
+fn counts_as_last_review(entry: &RevlogEntry) -> bool {
+    (1..=4).contains(&entry.button_chosen)
+        && !matches!(
+            entry.review_kind,
+            RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+        )
+        && !(entry.review_kind == RevlogReviewKind::Filtered && entry.ease_factor == 0)
+}
 
 impl Collection {
     /// The card's desired retention: its home deck's override, else the preset's (§8.3).
@@ -74,9 +86,28 @@ impl Collection {
             let Some(memory) = card.data.memory_state() else {
                 continue;
             };
-            if card.ctype != CardType::Review {
+            // Anki: review cards only, and never suspended ones (buried cards are included).
+            if card.ctype != CardType::Review || card.queue == CardQueue::Suspended {
                 continue;
             }
+            // Only cards with a usable revlog item are rescheduled (parity: a review card with a
+            // state but no history keeps its interval), counted from the last graded review.
+            let entries = self.get_revlog_for_card(card.id)?;
+            let ignore_before = ignore_revlogs_before_ms(self, &config);
+            if single_card_revlog_to_item(
+                &fsrs,
+                &entries,
+                timing.next_day_at,
+                config.historical_retention,
+                ignore_before,
+            )?
+            .is_none()
+            {
+                continue;
+            }
+            let Some(last_review) = entries.iter().rev().find(|e| counts_as_last_review(e)) else {
+                continue;
+            };
             let desired_retention = self.card_desired_retention(&card, &config)?;
             let ideal = fsrs
                 .inner()
@@ -84,16 +115,8 @@ impl Collection {
             let fuzz = fuzz_factor(fuzz_seed(card.id, card.reps, self.fuzz_mode()));
             let interval = with_review_fuzz(fuzz, ideal, 1, config.maximum_review_interval.max(1));
             let in_filtered = card.original_deck_id.0 != 0;
-            let due = if in_filtered && card.original_due != 0 {
-                card.original_due
-            } else {
-                card.due
-            };
             let today = i64::from(timing.days_elapsed);
-            let last_review_day = match card.data.last_review_time {
-                Some(lrt) => today - (timing.next_day_at.0 - lrt.0).max(0) / 86_400,
-                None => i64::from(due) - i64::from(card.interval),
-            };
+            let last_review_day = today - i64::from(days_elapsed(last_review, timing.next_day_at));
             let new_due = i32::try_from(last_review_day + i64::from(interval)).unwrap_or(i32::MAX);
             let original_interval = card.interval;
             card.interval = interval;
@@ -171,8 +194,14 @@ impl Collection {
             review_limit: usize::try_from(config.reviews_per_day).unwrap_or(usize::MAX),
             learning_step_count: config.learn_steps.len(),
             relearning_step_count: config.relearn_steps.len(),
+            // Anki: from the collection setting (the crate default is `true`).
+            new_cards_ignore_review_limit: self.get_bool(BoolKey::NewCardsIgnoreReviewLimit)?,
             ..SimulatorConfig::default()
-        };
+        }
+        // Anki 26.09.4's default review order simulates lowest retrievability first (the crate's
+        // own default is lowest difficulty first and misses Anki's numbers by 15 % when the
+        // review limit binds).
+        .with_review_priority(|card: &fsrs::Card| (card.retrievability() * 1000.0) as i32);
         let total = u32::try_from(request.desired_retentions.len()).unwrap_or(u32::MAX);
         let mut points = Vec::new();
         for (done, &desired_retention) in request.desired_retentions.iter().enumerate() {
