@@ -301,9 +301,16 @@ impl Collection {
         field_name: &str,
         search: &str,
     ) -> Result<Vec<DuplicateGroup>> {
-        if !search.trim().is_empty() {
-            return Err(AppError::not_implemented("P06.02"));
-        }
+        // A search limits the candidates (FIX-P06.04); empty = the whole note type.
+        let allowed: Option<HashSet<NoteId>> = if search.trim().is_empty() {
+            None
+        } else {
+            Some(
+                self.search_notes(search, crate::search::SearchOrder::None)?
+                    .into_iter()
+                    .collect(),
+            )
+        };
         let notetype = self.require_notetype(notetype_id)?;
         let idx = notetype
             .fields
@@ -320,6 +327,12 @@ impl Collection {
         })?;
         for row in rows {
             let (id, flds) = row?;
+            if allowed
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&NoteId(id)))
+            {
+                continue;
+            }
             let Some(field) = flds.split(FIELD_SEPARATOR).nth(idx) else {
                 continue;
             };
@@ -379,7 +392,7 @@ impl Collection {
         Ok(())
     }
 
-    fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
+    pub(crate) fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
         self.prepare_note_for_save(note)?;
         note.mtime = self.now_secs();
         note.usn = Usn::PENDING;
@@ -388,7 +401,7 @@ impl Collection {
         Ok(note.id)
     }
 
-    fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
+    pub(crate) fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
         let existing = self
             .get_note(note.id)?
             .ok_or_else(|| AppError::not_found(format!("note {} not found", note.id)))?;

@@ -539,6 +539,17 @@ Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse
 
 ---
 
+### 11.6 Note type / field / template names **RULE** [rslib/src/notetype/{mod,fields,templates}.rs]
+Applied on every note type save (add and update), in Anki's `prepare_for_update` order. Ours: `normalize_notetype_for_save` + `Collection::unique_notetype_name`.
+1. **Note type name:** remove every `"`; must be non-empty afterwards ("Empty notetype name"). Not trimmed.
+2. **NFC** for the note type, field and template names.
+3. **Field name (`fix_name`):** must be non-empty; remove `:` `{` `}` `"` anywhere; trim whitespace, then strip leading `#`, `/`, `^` and whitespace; must be non-empty after. Example: `"  # /^ t:e{s\"t} field name #/^  "` → `"test field name #/^"` (trailing `#/^` stays).
+4. **Template name:** must be non-empty; remove `"`; must be non-empty after ("Template name contains only quotes"). Not trimmed.
+5. **Uniqueness inside the note type:** templates, then fields, each case-insensitive (unicase); append `+` until unique.
+6. **Note type name unique in the collection** (case-insensitive, skipping its own id): append `+`.
+7. At least one field and one template.
+`SPECIAL_FIELDS` (`FrontSide, Card, CardFlag, Deck, Subdeck, Tags, Type, CardID`) only matter when validating template references; they never make a field/template name invalid. Errors are `InvalidInput`.
+
 ## 12. The template language
 
 **RULE** [template.rs, template_filters.rs]. A Mustache-like language rendered by the core:

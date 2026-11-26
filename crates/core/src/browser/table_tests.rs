@@ -62,6 +62,8 @@ fn edit(col: &mut Collection, id: CardId, f: impl FnOnce(&mut Card)) {
 impl Fixture {
     fn new() -> Self {
         let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+        // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+        col.remove_all_notetypes_for_test().unwrap();
         col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
         let nt = notetype(&mut col, "");
         let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
@@ -293,6 +295,8 @@ fn row_states_rtl_and_truncation() {
 #[test]
 fn browser_templates_are_used_for_the_question() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+    col.remove_all_notetypes_for_test().unwrap();
     let nt = notetype(&mut col, "Q: {{Front}}");
     let n = add(&mut col, nt, "front", "back", &[]);
     let cid = col.card_ids_of_note(n).unwrap()[0];
@@ -343,6 +347,8 @@ fn notes_mode_aggregates() {
 #[test]
 fn browser_first_page_budget() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+    col.remove_all_notetypes_for_test().unwrap();
     let nt = notetype(&mut col, "");
     // Full size in release (the budget); a tenth in debug, which only checks the result.
     let n: i64 = if cfg!(debug_assertions) {

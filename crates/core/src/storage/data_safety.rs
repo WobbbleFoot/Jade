@@ -118,7 +118,7 @@ fn new_collection_has_col_row_default_deck_preset_and_config() {
         serde_json::from_str(&text(s, "SELECT config FROM deck_config WHERE id = 1")).unwrap();
     assert_eq!(inner, DeckConfigInner::default());
 
-    // Config: offsets in minutes west (ANALYSIS §3.5), schema-11 defaults, no note types yet.
+    // Config: offsets in minutes west (ANALYSIS §3.5), schema-11 defaults.
     assert_eq!(config_json(s, "creationOffset"), serde_json::json!(-60));
     assert_eq!(config_json(s, "localOffset"), serde_json::json!(-60));
     assert_eq!(config_json(s, "curDeck"), serde_json::json!(1));
@@ -128,7 +128,8 @@ fn new_collection_has_col_row_default_deck_preset_and_config() {
     assert_eq!(config_json(s, "sched2021"), serde_json::json!(true));
     assert_eq!(config_json(s, "fsrs"), serde_json::json!(true));
     assert_eq!(int(s, "SELECT count(*) FROM config WHERE usn != 0"), 0);
-    assert_eq!(int(s, "SELECT count(*) FROM notetypes"), 0);
+    // The six stock note types (P02.06, ANALYSIS §11.4).
+    assert_eq!(int(s, "SELECT count(*) FROM notetypes"), 6);
 
     // Our bookkeeping.
     assert_eq!(
@@ -696,8 +697,9 @@ fn notetypes_survive_reopening_a_file() {
     assert_eq!(loaded, expected);
     let fields: Vec<&str> = loaded.fields.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(fields, ["Meaning", "Word"]);
-    assert_eq!(int(&col.storage, "SELECT count() FROM notetypes"), 1);
-    assert_eq!(int(&col.storage, "SELECT count() FROM fields"), 2);
+    // 1 + the six stock note types (P02.06): 2 + 2 + 3 + 2 + 2 + 5 stock fields.
+    assert_eq!(int(&col.storage, "SELECT count() FROM notetypes"), 7);
+    assert_eq!(int(&col.storage, "SELECT count() FROM fields"), 2 + 16);
     assert!(col.get_notetype_by_name("rolled back").unwrap().is_none());
     col.close(false).unwrap();
 }
