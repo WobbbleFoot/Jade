@@ -4,6 +4,9 @@
 //! recorded as PENDING with its step, never silently skipped; gate G2 prints every kind's line
 //! from `target/parity/summary/`. Run with `just parity`.
 
+// Test code: a panic is the failure report (the workspace denies these in library code).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod manual;
 mod scheduler;
 mod support;
