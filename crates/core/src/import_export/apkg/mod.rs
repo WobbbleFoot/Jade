@@ -1,0 +1,538 @@
+//! Applying an `.apkg` to our collection (P08.03, ANALYSIS §20.1 import semantics).
+//!
+//! The package is read into an [`ImportSet`] (P08.02), media is copied first (files are not
+//! transactional), then everything else is merged in one `transact(Op::Import)`:
+//! note types → presets → decks → notes → cards → revlog. Foreign ids are kept when free and
+//! remapped otherwise. Behaviour was checked against Anki 26.09.4 importing the same fixtures.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use super::foreign::ImportSet;
+use super::package::PackageReader;
+use super::{ImportAnkiPackageOptions, ImportLog, LogNote, UpdateCondition};
+use crate::cards::{Card, CardData, CardQueue, CardType};
+use crate::collection::Collection;
+use crate::decks::{Deck, DeckKind, NativeDeckName};
+use crate::error::{AppError, Result};
+use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
+use crate::notetype::Notetype;
+use crate::ops::{Op, OpOutput};
+use crate::progress::JobContext;
+use crate::revlog::RevlogEntry;
+use crate::time::TimestampSecs;
+
+/// Characters of the first field kept in an import-log preview.
+const LOG_PREVIEW_CHARS: usize = 80;
+/// `due` values above this are unix timestamps (Anki `is_unix_epoch_timestamp`).
+const UNIX_TIMESTAMP_THRESHOLD: i32 = 1_000_000_000;
+
+impl Collection {
+    pub(super) fn import_apkg_file(
+        &mut self,
+        path: &Path,
+        options: ImportAnkiPackageOptions,
+        job: &JobContext,
+    ) -> Result<OpOutput<ImportLog>> {
+        let mut reader = PackageReader::open(path)?;
+        let set = ImportSet::read_package(&mut reader)?;
+        job.check_cancelled()?;
+        let renamed = self.import_package_media(&mut reader, &set, job)?;
+        self.transact(Op::Import, |col| {
+            Merger::new(col, &set, options, renamed)?.run(col, job)
+        })
+    }
+
+    /// Copies package media into the media folder (dedupe by content; a clashing name gets a
+    /// hash suffix). Returns `original name → stored name` for every renamed file.
+    fn import_package_media(
+        &mut self,
+        reader: &mut PackageReader,
+        set: &ImportSet,
+        job: &JobContext,
+    ) -> Result<HashMap<String, String>> {
+        let mut renamed = HashMap::new();
+        if set.media.is_empty() {
+            return Ok(renamed);
+        }
+        let total = u32::try_from(set.media.len()).unwrap_or(u32::MAX);
+        for (i, entry) in set.media.iter().enumerate() {
+            job.check_cancelled()?;
+            job.report(
+                "importing.media",
+                u32::try_from(i).unwrap_or(u32::MAX),
+                Some(total),
+            );
+            // Entries missing from the zip are skipped, as in Anki.
+            let Some(data) = reader.read_media(entry)? else {
+                continue;
+            };
+            // `add_media_file` applies P07.01's `normalize_filename` (NFC etc.) and dedupes by
+            // content; a name that normalises to nothing is skipped.
+            let stored = match self.add_media_file(&entry.name, &data) {
+                Ok(stored) => stored,
+                Err(e) if e.kind == crate::error::AppErrorKind::InvalidInput => continue,
+                Err(e) => return Err(e),
+            };
+            if stored != entry.name {
+                renamed.insert(entry.name.clone(), stored);
+            }
+        }
+        Ok(renamed)
+    }
+}
+
+fn is_newer(condition: UpdateCondition, foreign: TimestampSecs, ours: TimestampSecs) -> bool {
+    match condition {
+        UpdateCondition::Always => true,
+        UpdateCondition::Never => false,
+        UpdateCondition::IfNewer => foreign > ours,
+    }
+}
+
+/// Field and template names: two note types with the same id are interchangeable only if
+/// these match (otherwise notes would land in the wrong fields).
+fn schema_of(nt: &Notetype) -> (Vec<&str>, Vec<&str>) {
+    (
+        nt.fields.iter().map(|f| f.name.as_str()).collect(),
+        nt.templates.iter().map(|t| t.name.as_str()).collect(),
+    )
+}
+
+/// Anki stores FSRS memory state rounded: stability to 4 decimals, difficulty to 3.
+fn round_memory_state(data: &mut CardData) {
+    fn round(v: f32, places: i32) -> f32 {
+        let factor = 10f64.powi(places);
+        ((f64::from(v) * factor).round() / factor) as f32
+    }
+    data.fsrs_stability = data.fsrs_stability.map(|s| round(s, 4));
+    data.fsrs_difficulty = data.fsrs_difficulty.map(|d| round(d, 3));
+}
+
+/// Escapes a filename the way it appears inside an HTML attribute.
+fn html_escape(name: &str) -> String {
+    name.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Rewrites references to renamed media in one field.
+fn rewrite_media_refs(field: &str, renamed: &HashMap<String, String>) -> Option<String> {
+    let mut out = field.to_owned();
+    let mut changed = false;
+    for media in crate::text::extract_media_refs(field) {
+        if let Some(new) = renamed.get(&media.fname) {
+            for (from, to) in [
+                (media.fname.clone(), new.clone()),
+                (html_escape(&media.fname), html_escape(new)),
+            ] {
+                if from != to && out.contains(&from) {
+                    out = out.replace(&from, &to);
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed.then_some(out)
+}
+
+fn log_note(id: NoteId, fields: &[String]) -> LogNote {
+    LogNote {
+        id,
+        preview: crate::text::html_to_text_line(fields.first().map_or("", String::as_str))
+            .chars()
+            .take(LOG_PREVIEW_CHARS)
+            .collect(),
+    }
+}
+
+struct Merger<'a> {
+    set: &'a ImportSet,
+    options: ImportAnkiPackageOptions,
+    renamed: HashMap<String, String>,
+    /// Review-day shift: our `days_elapsed` minus the source's at the same instant.
+    day_delta: i32,
+    notetypes: HashMap<NotetypeId, NotetypeId>,
+    presets: HashMap<DeckConfigId, DeckConfigId>,
+    decks: HashMap<DeckId, DeckId>,
+    notes: HashMap<NoteId, NoteId>,
+    cards: HashMap<CardId, CardId>,
+    /// Foreign note index → new-card position when scheduling is dropped.
+    note_positions: HashMap<NoteId, i32>,
+    log: ImportLog,
+}
+
+impl<'a> Merger<'a> {
+    fn new(
+        col: &Collection,
+        set: &'a ImportSet,
+        options: ImportAnkiPackageOptions,
+        renamed: HashMap<String, String>,
+    ) -> Result<Self> {
+        let ours = col.timing_today()?;
+        let theirs = crate::scheduler::timing::sched_timing(
+            set.crt,
+            col.get_config::<i32>(crate::config::ConfigKey::CreationOffset)?,
+            ours.now,
+            col.clock().local_offset_mins_at(ours.now),
+            col.rollover_hour()?,
+        )?;
+        let day_delta = i64::from(ours.days_elapsed) - i64::from(theirs.days_elapsed);
+        Ok(Self {
+            set,
+            options,
+            renamed,
+            day_delta: i32::try_from(day_delta).unwrap_or(0),
+            notetypes: HashMap::new(),
+            presets: HashMap::new(),
+            decks: HashMap::new(),
+            notes: HashMap::new(),
+            cards: HashMap::new(),
+            note_positions: HashMap::new(),
+            log: ImportLog::default(),
+        })
+    }
+
+    fn run(mut self, col: &mut Collection, job: &JobContext) -> Result<ImportLog> {
+        self.import_notetypes(col)?;
+        job.check_cancelled()?;
+        if self.options.with_deck_configs {
+            self.import_presets(col)?;
+        }
+        self.import_decks(col)?;
+        job.check_cancelled()?;
+        self.import_notes(col, job)?;
+        self.import_cards(col, job)?;
+        if self.options.with_scheduling {
+            self.import_revlog(col)?;
+        }
+        self.log.found_notes = u32::try_from(self.set.notes.len()).unwrap_or(u32::MAX);
+        Ok(self.log)
+    }
+
+    /// Same id and schema → reuse (updated per option); otherwise a copy under a new id.
+    fn import_notetypes(&mut self, col: &mut Collection) -> Result<()> {
+        // Only note types that notes use, like Anki's exporter/importer.
+        let used: HashSet<NotetypeId> = self.set.notes.iter().map(|n| n.notetype_id).collect();
+        for foreign in self.set.notetypes.iter().filter(|nt| used.contains(&nt.id)) {
+            let existing = col.get_notetype(foreign.id)?;
+            let target = match existing {
+                Some(ours) if schema_of(&ours) == schema_of(foreign) => {
+                    if is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime) {
+                        let mut updated = foreign.clone();
+                        updated.name.clone_from(&ours.name);
+                        col.update_notetype_inner(&updated)?;
+                    }
+                    ours.id
+                }
+                Some(_) => {
+                    let mut copy = foreign.clone();
+                    copy.id = NotetypeId(0);
+                    col.add_notetype_inner(&mut copy)?;
+                    copy.id
+                }
+                None => {
+                    let mut copy = foreign.clone();
+                    col.add_notetype_inner(&mut copy)?;
+                    copy.id
+                }
+            };
+            self.notetypes.insert(foreign.id, target);
+        }
+        Ok(())
+    }
+
+    /// Presets keep their id; an existing one is replaced only when the foreign copy is newer.
+    fn import_presets(&mut self, col: &mut Collection) -> Result<()> {
+        for foreign in &self.set.presets {
+            match col.get_deck_config(foreign.id)? {
+                Some(ours) => {
+                    if foreign.mtime > ours.mtime {
+                        let mut updated = foreign.clone();
+                        updated.usn = Usn::PENDING;
+                        col.storage.put_deck_config(&updated)?;
+                    }
+                }
+                None => {
+                    let mut added = foreign.clone();
+                    added.usn = Usn::PENDING;
+                    col.storage.put_deck_config(&added)?;
+                }
+            }
+            self.presets.insert(foreign.id, foreign.id);
+        }
+        Ok(())
+    }
+
+    /// Decks map by (normalised) name; missing ones are created with the foreign settings.
+    /// Filtered decks stay filtered only when scheduling is imported.
+    fn import_decks(&mut self, col: &mut Collection) -> Result<()> {
+        let mut decks: Vec<&Deck> = self.set.decks.iter().collect();
+        // Parents before children.
+        decks.sort_by_key(|d| d.name.matches("::").count());
+        for foreign in decks {
+            let name = NativeDeckName::from_human_name(&foreign.name)
+                .or_else(|_| NativeDeckName::from_human_name("Imported"))?;
+            let human = name.human_name();
+            let want_filtered = foreign.is_filtered() && self.options.with_scheduling;
+            if let Some(existing) = col.get_deck_by_name(&human)?
+                && existing.is_filtered() == want_filtered
+            {
+                self.decks.insert(foreign.id, existing.id);
+                continue;
+            }
+            let id = self.add_deck(col, foreign, &human, want_filtered)?;
+            self.decks.insert(foreign.id, id);
+        }
+        Ok(())
+    }
+
+    fn add_deck(
+        &self,
+        col: &mut Collection,
+        foreign: &Deck,
+        human: &str,
+        filtered: bool,
+    ) -> Result<DeckId> {
+        // A same-named deck of the other kind: find a free name like Anki (`+` suffix).
+        let mut name = human.to_owned();
+        while col.get_deck_by_name(&name)?.is_some() {
+            name.push('+');
+        }
+        let native = NativeDeckName::from_human_name(&name)?;
+        if let Some(parent) = native.parent() {
+            col.get_or_create_normal_deck(&parent.human_name())?;
+        }
+        let id = if filtered {
+            let Collection {
+                state,
+                storage,
+                clock,
+                ..
+            } = col;
+            let id: DeckId = state
+                .ids
+                .next(clock.as_ref(), |candidate| storage.deck_exists(candidate))?;
+            id
+        } else {
+            col.get_or_create_normal_deck(&name)?
+        };
+        let mut deck = foreign.clone();
+        deck.id = id;
+        deck.name = native.human_name();
+        deck.mtime = col.now_secs();
+        deck.usn = Usn::PENDING;
+        deck.kind = match (&foreign.kind, filtered) {
+            (DeckKind::Filtered(f), true) => DeckKind::Filtered(f.clone()),
+            (DeckKind::Normal(n), _) => {
+                let mut normal = n.clone();
+                normal.config_id = self
+                    .presets
+                    .get(&n.config_id)
+                    .copied()
+                    .unwrap_or(DeckConfigId(1));
+                DeckKind::Normal(normal)
+            }
+            (DeckKind::Filtered(_), false) => match col.get_deck(id)? {
+                Some(created) => created.kind,
+                None => return Err(AppError::not_found(format!("deck {id} not found"))),
+            },
+        };
+        col.storage.put_deck(&native, &deck)?;
+        Ok(id)
+    }
+
+    fn mapped_deck(&self, col: &Collection, foreign: DeckId) -> Result<DeckId> {
+        match self.decks.get(&foreign) {
+            Some(&id) => Ok(id),
+            None => col.current_deck_id(),
+        }
+    }
+
+    /// Notes match by GUID; new notes keep their id when free.
+    fn import_notes(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
+        let total = u32::try_from(self.set.notes.len()).unwrap_or(u32::MAX);
+        let mut position = 0i32;
+        for (i, foreign) in self.set.notes.iter().enumerate() {
+            job.check_cancelled()?;
+            job.report(
+                "importing.notes",
+                u32::try_from(i).unwrap_or(u32::MAX),
+                Some(total),
+            );
+            let mut note = foreign.clone();
+            for field in &mut note.fields {
+                if let Some(rewritten) = rewrite_media_refs(field, &self.renamed) {
+                    *field = rewritten;
+                }
+            }
+            let Some(&notetype_id) = self.notetypes.get(&foreign.notetype_id) else {
+                self.log
+                    .missing_notetype
+                    .push(log_note(NoteId(0), &note.fields));
+                continue;
+            };
+            note.notetype_id = notetype_id;
+            if let Some(nt) = col.get_notetype(notetype_id)? {
+                note.fields.resize(nt.fields.len().max(1), String::new());
+            }
+            match col.note_id_by_guid(&note.guid)? {
+                Some(existing_id) => {
+                    let existing = col.get_note(existing_id)?.ok_or_else(|| {
+                        AppError::not_found(format!("note {existing_id} not found"))
+                    })?;
+                    if existing.notetype_id != notetype_id {
+                        self.log
+                            .conflicting
+                            .push(log_note(existing.id, &note.fields));
+                        continue;
+                    }
+                    self.notes.insert(foreign.id, existing.id);
+                    let differs = existing.fields != note.fields || existing.tags != note.tags;
+                    if differs && is_newer(self.options.update_notes, note.mtime, existing.mtime) {
+                        note.id = existing.id;
+                        note.tags = col.register_tags(&note.tags)?;
+                        note.usn = Usn::PENDING;
+                        col.update_note_only(&note)?;
+                        self.log.updated.push(log_note(existing.id, &note.fields));
+                    } else {
+                        self.log
+                            .duplicate
+                            .push(log_note(existing.id, &existing.fields));
+                    }
+                }
+                None => {
+                    if col.storage.note_exists(note.id.0)? {
+                        note.id = NoteId(0);
+                    }
+                    note.tags = col.register_tags(&note.tags)?;
+                    note.usn = Usn::PENDING;
+                    col.add_note_only(&mut note)?;
+                    self.notes.insert(foreign.id, note.id);
+                    self.log.new.push(log_note(note.id, &note.fields));
+                }
+            }
+            position += 1;
+            self.note_positions.insert(foreign.id, position);
+        }
+        Ok(())
+    }
+
+    /// Cards of imported notes that we don't have yet (same note + template).
+    fn import_cards(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
+        let mut existing: HashMap<NoteId, HashSet<u16>> = HashMap::new();
+        for foreign in &self.set.cards {
+            job.check_cancelled()?;
+            let Some(&note_id) = self.notes.get(&foreign.note_id) else {
+                continue;
+            };
+            let ords = match existing.entry(note_id) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                    col.get_cards_of_note(note_id)?
+                        .iter()
+                        .map(|c| c.template_idx)
+                        .collect(),
+                ),
+            };
+            if !ords.insert(foreign.template_idx) {
+                continue;
+            }
+            let mut card = foreign.clone();
+            card.note_id = note_id;
+            card.deck_id = self.mapped_deck(col, foreign.deck_id)?;
+            if self.options.with_scheduling {
+                self.rebase_scheduling(col, &mut card)?;
+            } else {
+                let position = self
+                    .note_positions
+                    .get(&foreign.note_id)
+                    .copied()
+                    .unwrap_or(0);
+                reset_to_new(&mut card, position);
+            }
+            if col.storage.card_exists(card.id.0)? {
+                card.id = CardId(0);
+            }
+            col.add_card(&mut card)?;
+            self.cards.insert(foreign.id, card.id);
+        }
+        Ok(())
+    }
+
+    fn rebase_scheduling(&self, col: &Collection, card: &mut Card) -> Result<()> {
+        if card.original_deck_id.0 != 0 {
+            card.original_deck_id = self.mapped_deck(col, card.original_deck_id)?;
+        }
+        // Day-number dues move to our day count; timestamps (intraday learning) and new-card
+        // positions stay. Anki 26.09.4 also shifts filtered-deck review dues.
+        let day_due = match card.queue {
+            CardQueue::Review | CardQueue::DayLearn => true,
+            CardQueue::New | CardQueue::Learn | CardQueue::PreviewRepeat => false,
+            _ => card.ctype != CardType::New && card.due < UNIX_TIMESTAMP_THRESHOLD,
+        };
+        if day_due {
+            card.due = card.due.saturating_add(self.day_delta);
+        }
+        if card.original_deck_id.0 != 0 && card.ctype == CardType::Review {
+            card.original_due = card.original_due.saturating_add(self.day_delta);
+        }
+        round_memory_state(&mut card.data);
+        Ok(())
+    }
+
+    /// Revlog rows of imported cards, deduplicated by id.
+    fn import_revlog(&mut self, col: &mut Collection) -> Result<()> {
+        for foreign in &self.set.revlog {
+            let Some(&card_id) = self.cards.get(&foreign.card_id) else {
+                continue;
+            };
+            if col.storage.revlog_exists(foreign.id.0)? {
+                continue;
+            }
+            let entry = RevlogEntry {
+                card_id,
+                usn: Usn::PENDING,
+                ..foreign.clone()
+            };
+            col.storage.put_revlog(&entry)?;
+        }
+        Ok(())
+    }
+}
+
+/// Anki's import without scheduling: the card becomes new at the note's position.
+fn reset_to_new(card: &mut Card, position: i32) {
+    if card.original_deck_id.0 != 0 {
+        // Out of a filtered deck: the home deck mapping already happened via `deck_id` when
+        // the filtered deck became normal; keep the card where it is (Anki 26.09.4).
+        card.original_deck_id = DeckId(0);
+    }
+    card.ctype = CardType::New;
+    card.queue = CardQueue::New;
+    card.due = position;
+    card.interval = 0;
+    card.ease_factor = 0;
+    card.reps = 0;
+    card.lapses = 0;
+    card.remaining_steps = 0;
+    card.original_due = 0;
+    card.data = CardData::default();
+}
+
+impl Collection {
+    pub(super) fn note_id_by_guid(&self, guid: &str) -> Result<Option<NoteId>> {
+        Ok(
+            rusqlite::OptionalExtension::optional(self.storage.db().query_row(
+                "SELECT id FROM notes WHERE guid = ?1",
+                [guid],
+                |row| row.get::<_, i64>(0),
+            ))?
+            .map(NoteId),
+        )
+    }
+}

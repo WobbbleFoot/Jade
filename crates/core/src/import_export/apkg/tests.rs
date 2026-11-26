@@ -1,0 +1,307 @@
+//! P08.03 tests. Expected outcomes come from Anki 26.09.4 importing the same fixtures
+//! (`crates/testkit/fixtures/apkg`, written by `tools/parity/import_fixtures.py`).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::*;
+use crate::collection::CollectionBuilder;
+use crate::import_export::package::test_writer::TestDir;
+use crate::time::FixedClock;
+
+/// The fixtures' `col.crt` (expected.json).
+const FIXTURE_CRT: i64 = 1_795_597_200;
+const DAY: i64 = 86_400;
+
+fn fixture(name: &str) -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/apkg")
+        .join(name)
+}
+
+/// A file-backed collection (media needs a folder) whose `crt` is `FIXTURE_CRT - shift days`.
+fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
+    let col = CollectionBuilder::new(dir.file("col.anki2"))
+        .clock(Arc::new(FixedClock::at_secs(FIXTURE_CRT + 6 * 3600)))
+        .build()
+        .unwrap();
+    col.storage
+        .db()
+        .execute("UPDATE col SET crt = ?1", [FIXTURE_CRT - shift_days * DAY])
+        .unwrap();
+    col
+}
+
+fn import(col: &mut Collection, name: &str, options: ImportAnkiPackageOptions) -> ImportLog {
+    col.import_apkg(&fixture(name), options, &JobContext::none())
+        .unwrap()
+        .output
+}
+
+fn count(col: &Collection, table: &str) -> i64 {
+    col.storage
+        .db()
+        .query_row(&format!("SELECT count() FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+/// `(guid, ord) → card` for readable assertions.
+fn card(col: &Collection, guid: &str, ord: u16) -> Card {
+    let nid = col.note_id_by_guid(guid).unwrap().unwrap();
+    col.get_cards_of_note(nid)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.template_idx == ord)
+        .unwrap()
+}
+
+fn deck_name(col: &Collection, id: DeckId) -> String {
+    col.get_deck(id).unwrap().unwrap().name
+}
+
+#[test]
+fn imports_latest_like_anki() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    let log = import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    assert_eq!(log.new.len(), 5);
+    assert_eq!(log.found_notes, 5);
+    assert_eq!(count(&col, "notes"), 5);
+    assert_eq!(count(&col, "cards"), 7);
+    assert_eq!(count(&col, "revlog"), 4);
+
+    // Values Anki 26.09.4 shows after importing into a collection with the same crt.
+    let review = card(&col, "Kg+w+Fwb$:", 0);
+    assert_eq!(
+        (review.queue, review.due, review.interval),
+        (CardQueue::Review, 5, 5)
+    );
+    assert_eq!(deck_name(&col, review.deck_id), "Lang::Japanese Vocab");
+    let suspended = card(&col, "Kg+w+Fwb$:", 1);
+    assert_eq!(
+        (suspended.queue, suspended.due, suspended.flags),
+        (CardQueue::Suspended, 2, 3)
+    );
+    let learning = card(&col, "Q+RA$3?B~(", 0);
+    assert_eq!(
+        (learning.queue, learning.due),
+        (CardQueue::Learn, 1_795_619_388)
+    );
+    let filtered = card(&col, "C8^j:rrKSh", 0);
+    assert_eq!(filtered.due, -100_000);
+    assert_eq!(filtered.original_due, 1_795_619_353);
+    assert_eq!(deck_name(&col, filtered.deck_id), "Cram");
+    assert!(
+        col.get_deck(filtered.deck_id)
+            .unwrap()
+            .unwrap()
+            .is_filtered()
+    );
+    assert_eq!(deck_name(&col, filtered.original_deck_id), "Lang");
+
+    // The child deck keeps its imported preset.
+    let vocab = col.get_deck(review.deck_id).unwrap().unwrap();
+    let DeckKind::Normal(normal) = &vocab.kind else {
+        panic!("normal deck expected")
+    };
+    assert_eq!(
+        col.get_deck_config(normal.config_id).unwrap().unwrap().name,
+        "Fixture Preset"
+    );
+    assert!(dir.path().join("col.media/fixture.png").exists());
+}
+
+#[test]
+fn legacy_package_imports_the_same_notes() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    let log = import(&mut col, "legacy.apkg", ImportAnkiPackageOptions::default());
+    assert_eq!(log.new.len(), 5);
+    assert_eq!(count(&col, "cards"), 7);
+    assert_eq!(card(&col, "Kg+w+Fwb$:", 0).due, 5);
+}
+
+#[test]
+fn importing_twice_is_idempotent() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    let log = import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    // Anki: new 0, updated 0, duplicate 5.
+    assert_eq!(
+        (log.new.len(), log.updated.len(), log.duplicate.len()),
+        (0, 0, 5)
+    );
+    assert_eq!(count(&col, "notes"), 5);
+    assert_eq!(count(&col, "cards"), 7);
+    assert_eq!(count(&col, "revlog"), 4);
+    assert_eq!(count(&col, "notetypes"), 4);
+    assert_eq!(count(&col, "decks"), 4);
+}
+
+#[test]
+fn due_days_rebase_onto_our_crt() {
+    // Our collection is 10 days older: Anki moves day dues by +10 (5 → 15, -100000 → -99990).
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 10);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    assert_eq!(card(&col, "Kg+w+Fwb$:", 0).due, 15);
+    assert_eq!(card(&col, "Kg+w+Fwb$:", 1).due, 2);
+    assert_eq!(card(&col, "C8^j:rrKSh", 0).due, -99_990);
+    assert_eq!(card(&col, "Q+RA$3?B~(", 0).due, 1_795_619_388);
+    assert_eq!(card(&col, "s7ZZr}Z|dv", 0).due, 4);
+}
+
+#[test]
+fn update_if_newer_always_never() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    let nid = col.note_id_by_guid("Q+RA$3?B~(").unwrap().unwrap();
+    let mut note = col.get_note(nid).unwrap().unwrap();
+    note.fields[1] = "edited".into();
+    // Our edit is newer than the package copy.
+    col.update_note(&mut note).unwrap();
+
+    let log = import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    assert!(log.updated.is_empty());
+    assert_eq!(col.get_note(nid).unwrap().unwrap().fields[1], "edited");
+
+    let never = ImportAnkiPackageOptions {
+        update_notes: UpdateCondition::Never,
+        ..ImportAnkiPackageOptions::default()
+    };
+    assert!(import(&mut col, "latest.apkg", never).updated.is_empty());
+
+    let always = ImportAnkiPackageOptions {
+        update_notes: UpdateCondition::Always,
+        ..ImportAnkiPackageOptions::default()
+    };
+    let log = import(&mut col, "latest.apkg", always);
+    assert_eq!(log.updated.len(), 1);
+    assert_eq!(log.updated[0].id, nid);
+    assert_eq!(col.get_note(nid).unwrap().unwrap().fields[1], "world");
+}
+
+#[test]
+fn renamed_media_references_are_rewritten() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    // A different file already owns the name.
+    col.add_media_file("fixture.png", b"not the package's image")
+        .unwrap();
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    let mut stmt = col
+        .storage
+        .db()
+        .prepare("SELECT flds FROM notes WHERE flds LIKE '%<img%'")
+        .unwrap();
+    let flds: String = stmt.query_row([], |r| r.get(0)).unwrap();
+    assert!(!flds.contains("src=\"fixture.png\""), "{flds}");
+    let renamed = flds.split('"').nth(1).unwrap().to_owned();
+    assert!(
+        renamed.starts_with("fixture-") && renamed.ends_with(".png"),
+        "{renamed}"
+    );
+    assert!(dir.path().join("col.media").join(&renamed).exists());
+    assert_eq!(
+        std::fs::read(dir.path().join("col.media/fixture.png")).unwrap(),
+        b"not the package's image"
+    );
+}
+
+#[test]
+fn without_scheduling_cards_are_new() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    let options = ImportAnkiPackageOptions {
+        with_scheduling: false,
+        ..ImportAnkiPackageOptions::default()
+    };
+    import(&mut col, "latest.apkg", options);
+    assert_eq!(count(&col, "revlog"), 0);
+    let all: Vec<Card> = col
+        .storage
+        .db()
+        .prepare("SELECT id FROM cards")
+        .unwrap()
+        .query_map([], |r| r.get::<_, i64>(0))
+        .unwrap()
+        .map(|id| col.get_card(CardId(id.unwrap())).unwrap().unwrap())
+        .collect();
+    assert!(
+        all.iter()
+            .all(|c| c.queue == CardQueue::New && c.ctype == CardType::New)
+    );
+    assert!(all.iter().all(|c| c.original_deck_id.0 == 0));
+    // Anki: both cards of a note share the note's 1-based position.
+    assert_eq!(
+        card(&col, "Kg+w+Fwb$:", 0).due,
+        card(&col, "Kg+w+Fwb$:", 1).due
+    );
+    // The filtered deck becomes a normal deck that keeps its cards.
+    let cram = col.get_deck_by_name("Cram").unwrap().unwrap();
+    assert!(!cram.is_filtered());
+    assert_eq!(card(&col, "C8^j:rrKSh", 0).deck_id, cram.id);
+}
+
+#[test]
+fn import_is_one_undoable_op() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    let out = col
+        .import_apkg(
+            &fixture("latest.apkg"),
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap();
+    assert_eq!(out.op, Op::Import);
+    col.undo().unwrap();
+    assert_eq!(count(&col, "notes"), 0);
+    assert_eq!(count(&col, "cards"), 0);
+}
+
+#[test]
+fn cancelled_import_changes_nothing() {
+    let dir = TestDir::new();
+    let mut col = col_in(&dir, 0);
+    let token = crate::progress::CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    assert!(
+        col.import_apkg(
+            &fixture("latest.apkg"),
+            ImportAnkiPackageOptions::default(),
+            &job
+        )
+        .is_err()
+    );
+    assert_eq!(count(&col, "notes"), 0);
+}
+
+#[test]
+fn memory_state_is_rounded_like_anki() {
+    let mut data = CardData {
+        fsrs_stability: Some(12.345_678),
+        fsrs_difficulty: Some(5.432_19),
+        ..CardData::default()
+    };
+    round_memory_state(&mut data);
+    assert_eq!(data.fsrs_stability, Some(12.3457));
+    assert_eq!(data.fsrs_difficulty, Some(5.432));
+}
+
+#[test]
+fn media_reference_rewrite_handles_sound_and_escaped_names() {
+    let renamed: HashMap<String, String> = [
+        ("a&b.png".to_owned(), "a&b-1.png".to_owned()),
+        ("s.mp3".to_owned(), "s-2.mp3".to_owned()),
+    ]
+    .into();
+    assert_eq!(
+        rewrite_media_refs("<img src=\"a&amp;b.png\"> [sound:s.mp3]", &renamed).unwrap(),
+        "<img src=\"a&amp;b-1.png\"> [sound:s-2.mp3]"
+    );
+    assert_eq!(rewrite_media_refs("<img src=\"x.png\">", &renamed), None);
+}

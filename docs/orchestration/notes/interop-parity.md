@@ -20,3 +20,20 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Ideas for later steps
 - P08.02: add Notetype.Config / Field.Config / Template.Config / Deck.Common / KindContainer / DeckConfig.Config to proto.rs + reference proto, golden bytes from the P05.06a harness.
 - P05.06 fixtures should include real Anki-exported .apkg of all 3 versions to replace hand-crafted test packages.
+
+## P08.03 (apkg merge)
+- Code: `import_export/apkg/` (Merger: notetypes → presets → decks → notes → cards → revlog in one Import op; media copied before the transaction).
+- Anki 26.09.4 facts (probe: target/p0803/probe.py): new-card dues kept as-is with scheduling; without scheduling due = note's 1-based index, filtered deck → normal deck keeping cards; filtered review dues are rebased too.
+- Pending: backup before import (P08.05), merge_notetypes (needs P02.08), CCR-6 fields for P08.06 fix round.
+
+## P08.04 (apkg export)
+- Code: `import_export/export/` (`encode.rs` = model → proto blobs / schema-11 JSON via inverted P08.02 enum tables).
+- Must write config `schedVer=2` (+sched2021 etc.) or Anki treats the package as v1 and resets filtered learning cards.
+- Anki cross-check: `tools/parity/check_export.py` (see the P08.04 report for the commands).
+- `other` protobuf bytes are not round-tripped (decision in the report).
+
+## P08.05 (colpkg, backups)
+- `export_colpkg` = gather_export + full-collection extras + `write_package`; restore = `import_export/colpkg.rs` (temp collection beside target, rename over).
+- Backups: `backup/mod.rs`, UTC file names, thinning 12/10/9 with today kept; `maybe_backup_with(limits)`.
+- Pending: Tauri colpkg/backup commands + pre-import backup call (need P09.02 helper), close(downgrade) body in collection/ (not my path).
+- Gates: never wrap run.sh in `timeout 600` — the quick level takes ~400–500 s and got killed once (exit 124).

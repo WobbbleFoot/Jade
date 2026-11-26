@@ -1,0 +1,869 @@
+//! `.apkg` export (P08.04, ANALYSIS §20.1 RULE).
+//!
+//! Latest: `meta` (version 3), zstd `collection.anki21b` (schema 18 with protobuf config
+//! blobs), zstd protobuf `media` map, zstd media files under `0..n`, all stored; plus the
+//! dummy `collection.anki2`. Legacy: `meta` (version 2), deflated `collection.anki21`
+//! (schema 11 JSON), JSON media map, media stored uncompressed; plus the dummy.
+//!
+//! Protobuf `other` bytes (unknown legacy JSON keys, tag 255) are **not** round-tripped: the
+//! P08.02 reader drops them and our model has nowhere to keep them. Anki treats a missing
+//! `other` as "no extra keys", so exports stay valid; only add-on data stored there is lost.
+
+mod encode;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::Write;
+use std::path::Path;
+
+use prost::Message;
+use rusqlite::{Connection, params};
+use zip::CompressionMethod;
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+use super::foreign::CollectionExtras;
+use super::package::proto::{MediaEntries, MediaEntry, PackageMetadata, package_metadata};
+use super::package::tempfile::TempFile;
+use super::{ExportAnkiPackageOptions, ExportScope};
+use crate::cards::{Card, CardData, CardQueue, CardType};
+use crate::collection::Collection;
+use crate::deckconfig::DeckConfig;
+use crate::decks::{Deck, DeckKind, NativeDeckName};
+use crate::error::{AppError, Result};
+use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId};
+use crate::notes::{Note, join_fields, join_tags};
+use crate::notetype::Notetype;
+use crate::progress::JobContext;
+use crate::revlog::RevlogEntry;
+
+/// Anki's schema 18 tables (our storage mirrors them; config columns get protobuf blobs).
+const SCHEMA_18: &str = include_str!("../../storage/migrations/0001_initial.sql");
+
+/// Anki's `schema11.sql`.
+const SCHEMA_11: &str = "
+CREATE TABLE col (id integer PRIMARY KEY, crt integer NOT NULL, mod integer NOT NULL,
+  scm integer NOT NULL, ver integer NOT NULL, dty integer NOT NULL, usn integer NOT NULL,
+  ls integer NOT NULL, conf text NOT NULL, models text NOT NULL, decks text NOT NULL,
+  dconf text NOT NULL, tags text NOT NULL);
+CREATE TABLE notes (id integer PRIMARY KEY, guid text NOT NULL, mid integer NOT NULL,
+  mod integer NOT NULL, usn integer NOT NULL, tags text NOT NULL, flds text NOT NULL,
+  sfld integer NOT NULL, csum integer NOT NULL, flags integer NOT NULL, data text NOT NULL);
+CREATE TABLE cards (id integer PRIMARY KEY, nid integer NOT NULL, did integer NOT NULL,
+  ord integer NOT NULL, mod integer NOT NULL, usn integer NOT NULL, type integer NOT NULL,
+  queue integer NOT NULL, due integer NOT NULL, ivl integer NOT NULL, factor integer NOT NULL,
+  reps integer NOT NULL, lapses integer NOT NULL, left integer NOT NULL, odue integer NOT NULL,
+  odid integer NOT NULL, flags integer NOT NULL, data text NOT NULL);
+CREATE TABLE revlog (id integer PRIMARY KEY, cid integer NOT NULL, usn integer NOT NULL,
+  ease integer NOT NULL, ivl integer NOT NULL, lastIvl integer NOT NULL, factor integer NOT NULL,
+  time integer NOT NULL, type integer NOT NULL);
+CREATE TABLE graves (usn integer NOT NULL, oid integer NOT NULL, type integer NOT NULL);
+CREATE INDEX ix_notes_usn ON notes (usn);
+CREATE INDEX ix_cards_usn ON cards (usn);
+CREATE INDEX ix_revlog_usn ON revlog (usn);
+CREATE INDEX ix_cards_nid ON cards (nid);
+CREATE INDEX ix_cards_sched ON cards (did, queue, due);
+CREATE INDEX ix_revlog_cid ON revlog (cid);
+CREATE INDEX ix_notes_csum ON notes (csum);
+";
+
+/// What goes into the package, already in export form.
+struct ExportSet {
+    crt: i64,
+    /// Full-collection data (`.colpkg` only; `None` for `.apkg`, like Anki).
+    extras: Option<CollectionExtras>,
+    /// Collection config written with the package (Anki treats a collection without
+    /// `schedVer = 2` as a v1 collection and resets learning cards in filtered decks).
+    config: Vec<(&'static str, serde_json::Value)>,
+    notetypes: Vec<Notetype>,
+    decks: Vec<Deck>,
+    presets: Vec<DeckConfig>,
+    notes: Vec<Note>,
+    cards: Vec<Card>,
+    revlog: Vec<RevlogEntry>,
+    media: Vec<String>,
+}
+
+impl Collection {
+    pub(super) fn export_apkg_file(
+        &mut self,
+        out_path: &Path,
+        options: &ExportAnkiPackageOptions,
+        job: &JobContext,
+    ) -> Result<u32> {
+        let set = self.gather_export(options, job)?;
+        self.write_package(out_path, &set, options.legacy, job)?;
+        Ok(u32::try_from(set.notes.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The whole collection as a `.colpkg` (same layout as an `.apkg`; ANALYSIS §20.1): every
+    /// note type, deck and preset, scheduling and revlog, and with `include_media` every file
+    /// in the media folder.
+    pub(crate) fn export_colpkg_file(
+        &mut self,
+        out_path: &Path,
+        include_media: bool,
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
+        let options = ExportAnkiPackageOptions {
+            scope: ExportScope::WholeCollection,
+            with_scheduling: true,
+            with_deck_configs: true,
+            with_media: false,
+            legacy,
+        };
+        let mut set = self.gather_export(&options, job)?;
+        set.notetypes = self
+            .get_notetype_names()?
+            .into_iter()
+            .map(|n| self.get_notetype(n.id))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        set.presets = self
+            .get_deck_configs()?
+            .into_iter()
+            .map(|p| p.config)
+            .collect();
+        set.revlog = self.all_revlog()?;
+        set.extras = Some(super::foreign::read_own_extras(self.storage.db())?);
+        if include_media {
+            set.media = self.all_media_names()?;
+        }
+        self.write_package(out_path, &set, legacy, job)
+    }
+
+    fn all_revlog(&self) -> Result<Vec<RevlogEntry>> {
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT DISTINCT cid FROM revlog ORDER BY cid")?;
+        let cards: Vec<i64> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for cid in cards {
+            out.extend(self.get_revlog_for_card(CardId(cid))?);
+        }
+        out.sort_by_key(|e| e.id);
+        Ok(out)
+    }
+
+    /// Every valid media filename in the media folder (none for media-less collections).
+    fn all_media_names(&self) -> Result<Vec<String>> {
+        let Ok(folder) = self.media_folder() else {
+            return Ok(Vec::new());
+        };
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            if let Some(name) = entry.file_name().to_str()
+                && self.media_file_path(name).is_ok()
+            {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn write_package(
+        &self,
+        out_path: &Path,
+        set: &ExportSet,
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
+        job.check_cancelled()?;
+        let dir = out_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let (collection_file, _) = TempFile::create_in(dir, ".export-col")?;
+        write_collection(collection_file.path(), set, legacy)?;
+        let collection = std::fs::read(collection_file.path())?;
+        let (dummy_file, _) = TempFile::create_in(dir, ".export-dummy")?;
+        write_dummy(dummy_file.path(), set.crt)?;
+        let dummy = std::fs::read(dummy_file.path())?;
+
+        // Write next to the target, then rename, so a failed export leaves nothing half-done.
+        let (zip_file, file) = TempFile::create_in(dir, ".export-apkg")?;
+        let mut zip = ZipWriter::new(file);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let version = if legacy {
+            package_metadata::Version::Legacy2
+        } else {
+            package_metadata::Version::Latest
+        };
+        let meta = PackageMetadata {
+            version: version as i32,
+        }
+        .encode_to_vec();
+        zip_entry(&mut zip, "meta", &meta, stored)?;
+        if legacy {
+            zip_entry(&mut zip, "collection.anki21", &collection, deflated)?;
+        } else {
+            zip_entry(
+                &mut zip,
+                "collection.anki21b",
+                &zstd_encode(&collection)?,
+                stored,
+            )?;
+        }
+        zip_entry(&mut zip, "collection.anki2", &dummy, deflated)?;
+        self.write_media(&mut zip, &set.media, legacy, job)?;
+        zip.finish().map_err(zip_err)?;
+        std::fs::rename(zip_file.path(), out_path)?;
+        Ok(())
+    }
+
+    fn write_media(
+        &self,
+        zip: &mut ZipWriter<std::fs::File>,
+        names: &[String],
+        legacy: bool,
+        job: &JobContext,
+    ) -> Result<()> {
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut entries = Vec::new();
+        let mut legacy_map = serde_json::Map::new();
+        for (i, name) in names.iter().enumerate() {
+            job.check_cancelled()?;
+            let data = std::fs::read(self.media_file_path(name)?)?;
+            let index = entries.len();
+            if legacy {
+                zip_entry(zip, &index.to_string(), &data, stored)?;
+                legacy_map.insert(index.to_string(), serde_json::Value::String(name.clone()));
+            } else {
+                zip_entry(zip, &index.to_string(), &zstd_encode(&data)?, stored)?;
+            }
+            entries.push(MediaEntry {
+                name: name.clone(),
+                size: u32::try_from(data.len()).unwrap_or(u32::MAX),
+                sha1: sha1_bytes(&data),
+                legacy_zip_filename: None,
+            });
+            job.report(
+                "exporting.media",
+                u32::try_from(i).unwrap_or(u32::MAX),
+                Some(u32::try_from(names.len()).unwrap_or(u32::MAX)),
+            );
+        }
+        if legacy {
+            let map = serde_json::to_vec(&serde_json::Value::Object(legacy_map))?;
+            zip_entry(zip, "media", &map, stored)
+        } else {
+            let map = MediaEntries { entries }.encode_to_vec();
+            zip_entry(zip, "media", &zstd_encode(&map)?, stored)
+        }
+    }
+
+    fn gather_export(
+        &mut self,
+        options: &ExportAnkiPackageOptions,
+        job: &JobContext,
+    ) -> Result<ExportSet> {
+        let card_ids = self.export_card_ids(&options.scope)?;
+        let mut cards = Vec::with_capacity(card_ids.len());
+        let mut note_ids = BTreeSet::new();
+        for id in card_ids {
+            job.check_cancelled()?;
+            if let Some(card) = self.get_card(id)? {
+                note_ids.insert(card.note_id);
+                cards.push(card);
+            }
+        }
+        let mut notes = Vec::with_capacity(note_ids.len());
+        for id in &note_ids {
+            if let Some(note) = self.get_note(*id)? {
+                notes.push(note);
+            }
+        }
+        let notetype_ids: BTreeSet<NotetypeId> = notes.iter().map(|n| n.notetype_id).collect();
+        let mut notetypes = Vec::new();
+        for id in notetype_ids {
+            if let Some(nt) = self.get_notetype(id)? {
+                notetypes.push(nt);
+            }
+        }
+
+        if options.with_scheduling {
+            let card_set: HashSet<CardId> = cards.iter().map(|c| c.id).collect();
+            let revlog = self.export_revlog(&card_set)?;
+            let decks = self.export_decks(&options.scope, &cards, true)?;
+            let presets = self.export_presets(&decks, options.with_deck_configs)?;
+            let decks = relink_presets(decks, options.with_deck_configs);
+            let media = self.export_media_names(options.with_media, &notes, &notetypes)?;
+            return Ok(ExportSet {
+                crt: self.creation_stamp()?.0,
+                extras: None,
+                config: self.export_config()?,
+                notetypes,
+                decks,
+                presets,
+                notes,
+                cards,
+                revlog,
+                media,
+            });
+        }
+        // Without scheduling: cards go home and become new at their note's position.
+        let positions: HashMap<NoteId, i32> = notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.id, i32::try_from(i + 1).unwrap_or(i32::MAX)))
+            .collect();
+        for card in &mut cards {
+            reset_card(card, positions.get(&card.note_id).copied().unwrap_or(0));
+        }
+        let decks = self.export_decks(&options.scope, &cards, false)?;
+        let presets = self.export_presets(&decks, options.with_deck_configs)?;
+        let decks = relink_presets(decks, options.with_deck_configs);
+        let media = self.export_media_names(options.with_media, &notes, &notetypes)?;
+        Ok(ExportSet {
+            crt: self.creation_stamp()?.0,
+            extras: None,
+            config: self.export_config()?,
+            notetypes,
+            decks,
+            presets,
+            notes,
+            cards,
+            revlog: Vec::new(),
+            media,
+        })
+    }
+
+    fn export_config(&self) -> Result<Vec<(&'static str, serde_json::Value)>> {
+        use serde_json::json;
+        let mut config = vec![
+            ("schedVer", json!(2)),
+            ("sched2021", json!(true)),
+            ("curDeck", json!(1)),
+            ("activeDecks", json!([1])),
+            ("nextPos", json!(1)),
+        ];
+        if let Some(offset) = self.get_config::<i32>(crate::config::ConfigKey::CreationOffset)? {
+            config.push(("creationOffset", json!(offset)));
+        }
+        Ok(config)
+    }
+
+    fn export_card_ids(&self, scope: &ExportScope) -> Result<Vec<CardId>> {
+        let db = self.storage.db();
+        let ids: Vec<i64> = match scope {
+            ExportScope::WholeCollection => {
+                let mut stmt = db.prepare("SELECT id FROM cards ORDER BY id")?;
+                stmt.query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            }
+            ExportScope::Deck(deck_id) => {
+                let decks: HashSet<i64> = self
+                    .deck_and_child_ids(*deck_id)?
+                    .into_iter()
+                    .map(|d| d.0)
+                    .collect();
+                let mut stmt = db.prepare("SELECT id, did, odid FROM cards ORDER BY id")?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?;
+                let mut out = Vec::new();
+                for row in rows {
+                    let (id, did, odid) = row?;
+                    if decks.contains(&did) || decks.contains(&odid) {
+                        out.push(id);
+                    }
+                }
+                out
+            }
+            ExportScope::Notes(note_ids) => {
+                let mut out = Vec::new();
+                let mut stmt = db.prepare("SELECT id FROM cards WHERE nid = ?1 ORDER BY id")?;
+                for nid in note_ids {
+                    for row in stmt.query_map([nid.0], |r| r.get::<_, i64>(0))? {
+                        out.push(row?);
+                    }
+                }
+                out.sort_unstable();
+                out.dedup();
+                out
+            }
+        };
+        Ok(ids.into_iter().map(CardId).collect())
+    }
+
+    fn export_revlog(&self, cards: &HashSet<CardId>) -> Result<Vec<RevlogEntry>> {
+        let mut ids: Vec<CardId> = cards.iter().copied().collect();
+        ids.sort();
+        let mut out = Vec::new();
+        for id in ids {
+            out.extend(self.get_revlog_for_card(id)?);
+        }
+        out.sort_by_key(|e| e.id);
+        Ok(out)
+    }
+
+    /// Whole collection: every deck (filtered ones only with scheduling). Otherwise the decks
+    /// the cards use plus their parents. The Default deck is always included, like Anki.
+    fn export_decks(
+        &self,
+        scope: &ExportScope,
+        cards: &[Card],
+        with_scheduling: bool,
+    ) -> Result<Vec<Deck>> {
+        let all = self.get_all_decks()?;
+        let mut wanted: HashSet<DeckId> = HashSet::from([DeckId(1)]);
+        if matches!(scope, ExportScope::WholeCollection) {
+            wanted.extend(all.iter().map(|d| d.id));
+        } else {
+            for card in cards {
+                wanted.insert(card.deck_id);
+                if card.original_deck_id.0 != 0 {
+                    wanted.insert(card.original_deck_id);
+                }
+            }
+            let names: HashSet<String> = all
+                .iter()
+                .filter(|d| wanted.contains(&d.id))
+                .filter_map(|d| NativeDeckName::from_human_name(&d.name).ok())
+                .flat_map(|n| {
+                    let mut parents = Vec::new();
+                    let mut current = n.parent();
+                    while let Some(p) = current {
+                        current = p.parent();
+                        parents.push(p.human_name());
+                    }
+                    parents
+                })
+                .collect();
+            wanted.extend(all.iter().filter(|d| names.contains(&d.name)).map(|d| d.id));
+        }
+        Ok(all
+            .into_iter()
+            .filter(|d| wanted.contains(&d.id) && (with_scheduling || !d.is_filtered()))
+            .collect())
+    }
+
+    fn export_presets(&self, decks: &[Deck], with_deck_configs: bool) -> Result<Vec<DeckConfig>> {
+        let mut ids: BTreeSet<DeckConfigId> = BTreeSet::from([DeckConfigId(1)]);
+        if with_deck_configs {
+            ids.extend(decks.iter().filter_map(|d| match &d.kind {
+                DeckKind::Normal(n) => Some(n.config_id),
+                DeckKind::Filtered(_) => None,
+            }));
+        }
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(preset) = self.get_deck_config(id)? {
+                out.push(preset);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Files referenced by the notes or the note types' templates/CSS that exist locally.
+    fn export_media_names(
+        &self,
+        with_media: bool,
+        notes: &[Note],
+        notetypes: &[Notetype],
+    ) -> Result<Vec<String>> {
+        if !with_media {
+            return Ok(Vec::new());
+        }
+        let mut names = BTreeSet::new();
+        let mut scan = |html: &str| {
+            for media in crate::text::extract_media_refs(html) {
+                names.insert(media.fname);
+            }
+        };
+        for note in notes {
+            note.fields.iter().for_each(|f| scan(f));
+        }
+        for nt in notetypes {
+            scan(&nt.config.css);
+            for t in &nt.templates {
+                scan(&t.config.q_format);
+                scan(&t.config.a_format);
+            }
+        }
+        let mut out = Vec::new();
+        for name in names {
+            match self.media_file_path(&name) {
+                Ok(path) if path.is_file() => out.push(name),
+                // Missing files, invalid names and media-less collections are skipped.
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Without presets every normal deck points at the Default preset.
+fn relink_presets(mut decks: Vec<Deck>, with_deck_configs: bool) -> Vec<Deck> {
+    if !with_deck_configs {
+        for deck in &mut decks {
+            if let DeckKind::Normal(n) = &mut deck.kind {
+                n.config_id = DeckConfigId(1);
+            }
+        }
+    }
+    decks
+}
+
+fn reset_card(card: &mut Card, position: i32) {
+    if card.original_deck_id.0 != 0 {
+        card.deck_id = card.original_deck_id;
+        card.original_deck_id = DeckId(0);
+    }
+    card.ctype = CardType::New;
+    card.queue = CardQueue::New;
+    card.due = position;
+    card.interval = 0;
+    card.ease_factor = 0;
+    card.reps = 0;
+    card.lapses = 0;
+    card.remaining_steps = 0;
+    card.original_due = 0;
+    card.data = CardData::default();
+}
+
+fn zip_err(err: zip::result::ZipError) -> AppError {
+    AppError::internal(format!("writing the package failed: {err}"))
+}
+
+fn zip_entry(
+    zip: &mut ZipWriter<std::fs::File>,
+    name: &str,
+    data: &[u8],
+    options: SimpleFileOptions,
+) -> Result<()> {
+    let options = options.large_file(data.len() > u32::MAX as usize);
+    zip.start_file(name, options).map_err(zip_err)?;
+    zip.write_all(data)?;
+    Ok(())
+}
+
+fn zstd_encode(data: &[u8]) -> Result<Vec<u8>> {
+    Ok(zstd::encode_all(data, 0)?)
+}
+
+fn sha1_bytes(data: &[u8]) -> Vec<u8> {
+    use sha1::Digest;
+    sha1::Sha1::digest(data).to_vec()
+}
+
+fn sqlite_err(err: rusqlite::Error) -> AppError {
+    AppError::internal(format!("writing the package collection failed: {err}"))
+}
+
+fn open_new_db(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path).map_err(sqlite_err)?;
+    db.create_collation("unicase", |a: &str, b: &str| {
+        unicase::UniCase::new(a).cmp(&unicase::UniCase::new(b))
+    })
+    .map_err(sqlite_err)?;
+    db.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA page_size = 4096;")
+        .map_err(sqlite_err)?;
+    Ok(db)
+}
+
+/// An empty schema 11 collection for clients that only know `collection.anki2`.
+fn write_dummy(path: &Path, crt: i64) -> Result<()> {
+    let db = open_new_db(path)?;
+    db.execute_batch(SCHEMA_11).map_err(sqlite_err)?;
+    db.execute(
+        "INSERT INTO col VALUES (1, ?1, 0, 0, 11, 0, 0, 0, '{}', '{}', '{}', '{}', '{}')",
+        [crt],
+    )
+    .map_err(sqlite_err)?;
+    Ok(())
+}
+
+fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
+    let mut db = open_new_db(path)?;
+    let tx = db.transaction().map_err(sqlite_err)?;
+    // `.colpkg` keeps sync state (usn) and the `col` counters; `.apkg` zeroes them like Anki.
+    let extras = set.extras.as_ref();
+    let usn = |value: i32| -> i64 {
+        if extras.is_some() {
+            i64::from(value)
+        } else {
+            0
+        }
+    };
+    let [col_mod, col_scm, col_dty, col_usn, col_ls] =
+        extras.and_then(|e| e.col_row).unwrap_or([0; 5]);
+    if legacy {
+        tx.execute_batch(SCHEMA_11).map_err(sqlite_err)?;
+        let models: serde_json::Map<String, serde_json::Value> = set
+            .notetypes
+            .iter()
+            .map(|nt| (nt.id.0.to_string(), encode::notetype_json(nt)))
+            .collect();
+        let decks: serde_json::Map<String, serde_json::Value> = set
+            .decks
+            .iter()
+            .map(|d| (d.id.0.to_string(), encode::deck_json(d)))
+            .collect();
+        let dconf: serde_json::Map<String, serde_json::Value> = set
+            .presets
+            .iter()
+            .map(|p| (p.id.0.to_string(), encode::preset_json(p)))
+            .collect();
+        let conf: serde_json::Map<String, serde_json::Value> = match extras {
+            Some(e) => e
+                .config
+                .iter()
+                .map(|(k, _, _, v)| {
+                    let value = serde_json::from_str(v)
+                        .unwrap_or_else(|_| serde_json::Value::String(v.clone()));
+                    (k.clone(), value)
+                })
+                .collect(),
+            None => set
+                .config
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        };
+        // Schema 11 keeps tags as `{tag: usn}`; collapsed state has no place there.
+        let tags: serde_json::Map<String, serde_json::Value> = extras
+            .map(|e| {
+                e.tags
+                    .iter()
+                    .map(|(tag, usn, _, _)| (tag.clone(), serde_json::json!(usn)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        tx.execute(
+            "INSERT INTO col VALUES (1, ?1, ?6, ?7, 11, ?8, ?9, ?10, ?5, ?2, ?3, ?4, ?11)",
+            params![
+                set.crt,
+                serde_json::Value::Object(models).to_string(),
+                serde_json::Value::Object(decks).to_string(),
+                serde_json::Value::Object(dconf).to_string(),
+                serde_json::Value::Object(conf).to_string(),
+                col_mod,
+                col_scm,
+                col_dty,
+                col_usn,
+                col_ls,
+                serde_json::Value::Object(tags).to_string(),
+            ],
+        )
+        .map_err(sqlite_err)?;
+        for (oid, kind, grave_usn) in extras.map(|e| e.graves.as_slice()).unwrap_or_default() {
+            tx.execute(
+                "INSERT INTO graves VALUES (?1, ?2, ?3)",
+                params![grave_usn, oid, kind],
+            )
+            .map_err(sqlite_err)?;
+        }
+    } else {
+        tx.execute_batch(SCHEMA_18).map_err(sqlite_err)?;
+        tx.execute(
+            "INSERT INTO col VALUES (1, ?1, ?2, ?3, 18, ?4, ?5, ?6, '', '', '', '', '')",
+            params![set.crt, col_mod, col_scm, col_dty, col_usn, col_ls],
+        )
+        .map_err(sqlite_err)?;
+        match extras {
+            Some(e) => {
+                // Anki stores config values as JSON blobs.
+                for (key, key_usn, mtime, value) in &e.config {
+                    tx.execute(
+                        "INSERT INTO config VALUES (?1, ?2, ?3, ?4)",
+                        params![key, key_usn, mtime, value.as_bytes()],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+                for (tag, tag_usn, collapsed, config) in &e.tags {
+                    tx.execute(
+                        "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
+                        params![tag, tag_usn, collapsed, config],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+                for (oid, kind, grave_usn) in &e.graves {
+                    tx.execute(
+                        "INSERT INTO graves VALUES (?1, ?2, ?3)",
+                        params![oid, kind, grave_usn],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+            }
+            None => {
+                for (key, value) in &set.config {
+                    tx.execute(
+                        "INSERT INTO config VALUES (?1, 0, 0, ?2)",
+                        params![key, serde_json::to_vec(value)?],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+            }
+        }
+        for nt in &set.notetypes {
+            tx.execute(
+                "INSERT INTO notetypes VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    nt.id.0,
+                    nt.name,
+                    nt.mtime.0,
+                    usn(nt.usn.0),
+                    encode::notetype_config(nt)
+                ],
+            )
+            .map_err(sqlite_err)?;
+            for (ord, f) in nt.fields.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO fields VALUES (?1, ?2, ?3, ?4)",
+                    params![nt.id.0, ord as i64, f.name, encode::field_config(f)],
+                )
+                .map_err(sqlite_err)?;
+            }
+            for (ord, t) in nt.templates.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO templates VALUES (?1, ?2, ?3, ?4, ?6, ?5)",
+                    params![
+                        nt.id.0,
+                        ord as i64,
+                        t.name,
+                        t.mtime.0,
+                        encode::template_config(t),
+                        usn(t.usn.0)
+                    ],
+                )
+                .map_err(sqlite_err)?;
+            }
+        }
+        for deck in &set.decks {
+            let native = NativeDeckName::from_human_name(&deck.name)?;
+            tx.execute(
+                "INSERT INTO decks VALUES (?1, ?2, ?3, ?6, ?4, ?5)",
+                params![
+                    deck.id.0,
+                    native.0,
+                    deck.mtime.0,
+                    encode::deck_common(deck),
+                    encode::deck_kind(deck),
+                    usn(deck.usn.0)
+                ],
+            )
+            .map_err(sqlite_err)?;
+        }
+        for preset in &set.presets {
+            tx.execute(
+                "INSERT INTO deck_config VALUES (?1, ?2, ?3, ?5, ?4)",
+                params![
+                    preset.id.0,
+                    preset.name,
+                    preset.mtime.0,
+                    encode::preset_config(preset),
+                    usn(preset.usn.0)
+                ],
+            )
+            .map_err(sqlite_err)?;
+        }
+    }
+    let note_extras: HashMap<i64, (i64, &str)> = extras
+        .map(|e| {
+            e.note_extras
+                .iter()
+                .map(|(id, flags, data)| (*id, (*flags, data.as_str())))
+                .collect()
+        })
+        .unwrap_or_default();
+    for n in &set.notes {
+        let (flags, data) = note_extras.get(&n.id.0).copied().unwrap_or((0, ""));
+        tx.execute(
+            "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, ?9, ?5, ?6, ?7, ?8, ?10, ?11)",
+            params![
+                n.id.0,
+                n.guid,
+                n.notetype_id.0,
+                n.mtime.0,
+                join_tags(&n.tags),
+                join_fields(&n.fields),
+                n.sort_field.clone().unwrap_or_default(),
+                i64::from(n.checksum.unwrap_or(0)),
+                usn(n.usn.0),
+                flags,
+                data,
+            ],
+        )
+        .map_err(sqlite_err)?;
+    }
+    for c in &set.cards {
+        tx.execute(
+            "INSERT INTO cards VALUES (?1, ?2, ?3, ?4, ?5, ?18, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
+             ?14, ?15, ?16, ?17)",
+            params![
+                c.id.0,
+                c.note_id.0,
+                c.deck_id.0,
+                c.template_idx,
+                c.mtime.0,
+                c.ctype as i64,
+                c.queue as i64,
+                c.due,
+                c.interval,
+                c.ease_factor,
+                c.reps,
+                c.lapses,
+                c.remaining_steps,
+                c.original_due,
+                c.original_deck_id.0,
+                c.flags,
+                c.data.to_json(),
+                usn(c.usn.0),
+            ],
+        )
+        .map_err(sqlite_err)?;
+    }
+    for r in &set.revlog {
+        tx.execute(
+            "INSERT INTO revlog VALUES (?1, ?2, ?9, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                r.id.0,
+                r.card_id.0,
+                r.button_chosen,
+                r.interval,
+                r.last_interval,
+                r.ease_factor,
+                r.taken_millis,
+                revlog_kind_number(r),
+                usn(r.usn.0),
+            ],
+        )
+        .map_err(sqlite_err)?;
+    }
+    tx.commit().map_err(sqlite_err)?;
+    Ok(())
+}
+
+fn revlog_kind_number(entry: &RevlogEntry) -> i64 {
+    use crate::revlog::RevlogReviewKind as K;
+    match entry.review_kind {
+        K::Learning => 0,
+        K::Review => 1,
+        K::Relearning => 2,
+        K::Filtered => 3,
+        K::Manual => 4,
+        K::Rescheduled => 5,
+    }
+}
