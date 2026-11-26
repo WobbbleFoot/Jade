@@ -30,7 +30,7 @@ declare module "@tiptap/core" {
       clearFormatting: () => ReturnType;
       toggleBulletList: () => ReturnType;
       toggleOrderedList: () => ReturnType;
-      /** Inserts `<br>` (Anki's line break). */
+      /** Inserts `<br>` (the stored line break). */
       insertLineBreak: () => ReturnType;
     };
   }
@@ -66,7 +66,7 @@ function replaceMarks(
   const { from, to, empty } = state.selection;
   if (empty) {
     const stored = state.storedMarks ?? state.selection.$from.marks();
-    let marks = stored.filter((m) => !predicate(m));
+    let marks: readonly PMMark[] = stored.filter((m) => !predicate(m));
     if (add) marks = add.addToSet(marks);
     tr.setStoredMarks(marks);
     return;
@@ -194,7 +194,7 @@ export const FieldFormatting = Extension.create({
       "Mod-=": () => this.editor.commands.toggleSubscript(),
       "Mod-Shift-=": () => this.editor.commands.toggleSuperscript(),
       "Mod-r": () => this.editor.commands.clearFormatting(),
-      // Anki fields use <br> for new lines; Enter only splits list items.
+      // Stored fields use <br> for new lines; Enter only splits list items.
       Enter: () =>
         inListItem()
           ? this.editor.commands.first(({ commands }) => [

@@ -1,7 +1,7 @@
 /**
  * Low-level HTML helpers shared by the field parser, serializer and paste cleaner.
  *
- * Serialization mirrors the browser's `innerHTML` algorithm (HTML §13.3), because Anki stores
+ * Serialization mirrors the browser's `innerHTML` algorithm (HTML §13.3), because the reference editor stores
  * whatever its contenteditable produced: emitting the same escapes keeps round-trips exact.
  */
 
@@ -125,15 +125,15 @@ const ATTR_ESCAPES: Record<string, string> = { "&": "&amp;", '"': "&quot;", " "
 
 /** Escapes text content the way `innerHTML` does. */
 export function escapeText(text: string): string {
-  return text.replace(/[&<> ]/g, (c) => TEXT_ESCAPES[c] ?? c);
+  return text.replace(/[&<>\u00a0]/g, (c) => TEXT_ESCAPES[c] ?? c);
 }
 
 /**
  * Escapes an attribute value the way `innerHTML` historically does (`&`, `"`, NBSP). Newer
- * engines also escape `<`/`>` in attributes; existing Anki data was written without that.
+ * engines also escape `<`/`>` in attributes; existing collection data was written without that.
  */
 export function escapeAttr(value: string): string {
-  return value.replace(/[&" ]/g, (c) => ATTR_ESCAPES[c] ?? c);
+  return value.replace(/[&"\u00a0]/g, (c) => ATTR_ESCAPES[c] ?? c);
 }
 
 export function openTag(tag: string, attrs: HtmlAttrs): string {
@@ -157,13 +157,8 @@ export function getAttr(attrs: HtmlAttrs, name: string): string | null {
 
 /** Returns a copy of `attrs` with `name` set (in place if present, else appended). */
 export function setAttr(attrs: HtmlAttrs, name: string, value: string): HtmlAttrs {
-  let found = false;
-  const out = attrs.map(([key, v]): [string, string] => {
-    if (key !== name) return [key, v];
-    found = true;
-    return [key, value];
-  });
-  if (!found) out.push([name, value]);
+  const out = attrs.map(([key, v]): [string, string] => [key, key === name ? value : v]);
+  if (!attrs.some(([key]) => key === name)) out.push([name, value]);
   return out;
 }
 

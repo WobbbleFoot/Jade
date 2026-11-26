@@ -60,7 +60,9 @@ function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
       out.push(withMarks({ type: "sound", attrs: { filename: sound } }, marks));
     } else {
       const latex = inline ?? display ?? "";
-      out.push(withMarks({ type: "mathjax", attrs: { latex, display: inline === undefined } }, marks));
+      out.push(
+        withMarks({ type: "mathjax", attrs: { latex, display: inline === undefined } }, marks),
+      );
     }
     last = index + match[0].length;
   }
@@ -68,14 +70,16 @@ function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
   return out;
 }
 
-function markFor(el: Element): JsonMark | null {
+/** `depth` = source nesting depth, used by the serializer to break nesting ties. */
+function markFor(el: Element, depth: number): JsonMark | null {
   const type = MARK_FOR_TAG[el.localName];
   if (type === undefined) return null;
-  return { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el) } };
+  return { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el), depth } };
 }
 
 function sameMark(a: JsonMark, b: JsonMark): boolean {
-  return a.type === b.type && JSON.stringify(a.attrs) === JSON.stringify(b.attrs);
+  const key = (m: JsonMark) => JSON.stringify([m.attrs?.["tag"], m.attrs?.["htmlAttrs"]]);
+  return a.type === b.type && key(a) === key(b);
 }
 
 /** Converts inline DOM nodes (no block elements among them) to inline JSON nodes. */
@@ -101,7 +105,7 @@ function parseInline(nodes: readonly Node[], marks: JsonMark[]): JSONContent[] {
       out.push(withMarks({ type: "image", attrs: { htmlAttrs: attrsOf(el) } }, marks));
       continue;
     }
-    const mark = markFor(el);
+    const mark = markFor(el, marks.length);
     // Empty or block-holding formatting elements can't be marks: keep them verbatim.
     if (mark === null || el.childNodes.length === 0 || hasBlockDescendant(el)) {
       out.push(rawInline(el.outerHTML, marks));

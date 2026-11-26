@@ -1,5 +1,5 @@
 /**
- * The field-editor schema: TipTap node and mark extensions modelling Anki field HTML.
+ * The field-editor schema: TipTap node and mark extensions modelling stored field HTML.
  *
  * Design (DESIGN_SYSTEM §5.4, ANALYSIS §12–§15): field HTML is loose, browser-made HTML, so the
  * schema keeps everything needed to write the exact same HTML back:
@@ -271,7 +271,12 @@ function elementMark(name: string, tags: readonly string[], fallbackTag: string)
   return Mark.create({
     name,
     excludes: "",
-    addAttributes: () => ({ tag: tagSpec(fallbackTag), htmlAttrs: htmlAttrsSpec }),
+    addAttributes: () => ({
+      tag: tagSpec(fallbackTag),
+      htmlAttrs: htmlAttrsSpec,
+      // Source nesting depth (0 = outermost); only breaks serializer ties, never rendered.
+      depth: { default: 0, rendered: false, parseHTML: (): number => 0 },
+    }),
     parseHTML: () => tags.map((tag) => ({ tag })),
     renderHTML: ({ mark }) => [tagOfItem(mark) ?? fallbackTag, safeAttrs(htmlAttrsOf(mark)), 0],
   });

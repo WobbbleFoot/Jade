@@ -1,9 +1,10 @@
 /**
- * ProseMirror document → Anki field HTML (the inverse of `parse.ts`).
+ * ProseMirror document → stored field HTML (the inverse of `parse.ts`).
  *
  * Output follows the browser's `innerHTML` escaping, so HTML that came from a contenteditable
- * (i.e. nearly all Anki field HTML) round-trips byte-for-byte. Inline marks are re-nested by a
- * "longest span outermost" rule, which reproduces source nesting except for exact ties.
+ * (i.e. nearly all stored field HTML) round-trips byte-for-byte. Inline marks are re-nested by a
+ * "longest span outermost" rule; exact ties fall back to the source nesting depth recorded
+ * at parse time, so parsed HTML reproduces its original nesting.
  */
 import type { Fragment, Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import { closeTag, escapeText, openTag } from "./html";
@@ -38,6 +39,11 @@ function inlineNodeHtml(node: PMNode): string {
   }
 }
 
+function markDepth(mark: PMMark): number {
+  const depth: unknown = mark.attrs["depth"];
+  return typeof depth === "number" ? depth : 0;
+}
+
 /** How many consecutive nodes, starting at `start`, carry `mark`. */
 function spanLength(nodes: readonly PMNode[], start: number, mark: PMMark): number {
   let end = start;
@@ -60,7 +66,9 @@ export function serializeInline(content: Fragment): string {
     const toOpen = node.marks
       .filter((mark) => !mark.isInSet(stack))
       .map((mark, order) => ({ mark, order, span: spanLength(nodes, index, mark) }))
-      .sort((a, b) => b.span - a.span || a.order - b.order);
+      .sort(
+        (a, b) => b.span - a.span || markDepth(a.mark) - markDepth(b.mark) || a.order - b.order,
+      );
     for (const { mark } of toOpen) {
       out += openMark(mark);
       stack.push(mark);
