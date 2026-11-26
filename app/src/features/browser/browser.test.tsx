@@ -259,4 +259,37 @@ describe("Browser", { timeout: 20_000 }, () => {
       }
     }
   });
+
+  it("inspector fills in when the active row's cells arrive after it became active", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const api = withApi({
+      browserSearch: () => Promise.resolve({ status: "ok" as const, data: [11, 12] }),
+      browserRows: async (want, _m, cols) => {
+        await gate;
+        return {
+          status: "ok" as const,
+          data: want.map((id) => ({
+            id,
+            cells: cols.map((c) => ({ text: `${c}-${String(id)}`, isRtl: false })),
+            state: "default" as const,
+          })),
+        };
+      },
+    });
+    renderThemed(<Browser api={api} />);
+    const grid = await screen.findByRole("grid", { name: "Cards" });
+    // Activate the first row while its page is still loading.
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await waitFor(() => {
+      expect(within(inspector).getByRole("tab", { name: "Editor" })).toBeInTheDocument();
+    });
+    expect(within(inspector).queryByText("sortField-11")).not.toBeInTheDocument();
+    release();
+    expect(await within(inspector).findByText("sortField-11")).toBeInTheDocument();
+  });
 });
