@@ -1,0 +1,65 @@
+anki 26.09.4
+kind 6 type 1 sortf 0
+{"name": "Occlusion", "ord": 0, "tag": 0, "preventDeletion": true, "sticky": false, "rtl": false, "font": "Arial", "size": 20}
+{"name": "Image", "ord": 1, "tag": 1, "preventDeletion": true, "sticky": false, "rtl": false, "font": "Arial", "size": 20}
+{"name": "Header", "ord": 2, "tag": 2, "preventDeletion": true, "sticky": false, "rtl": false, "font": "Arial", "size": 20}
+{"name": "Back Extra", "ord": 3, "tag": 3, "preventDeletion": true, "sticky": false, "rtl": false, "font": "Arial", "size": 20}
+{"name": "Comments", "ord": 4, "tag": 4, "preventDeletion": false, "sticky": false, "rtl": false, "font": "Arial", "size": 20}
+TEMPLATE Image Occlusion
+{{#Header}}<div>{{Header}}</div>{{/Header}}
+<div style="display: none">{{cloze:Occlusion}}</div>
+<div id="err"></div>
+<div id="image-occlusion-container">
+    {{Image}}
+    <canvas id="image-occlusion-canvas"></canvas>
+</div>
+<script>
+try {
+    anki.imageOcclusion.setup();
+} catch (exc) {
+    document.getElementById("err").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;
+}
+</script>
+
+--- answer
+{{#Header}}<div>{{Header}}</div>{{/Header}}
+<div style="display: none">{{cloze:Occlusion}}</div>
+<div id="err"></div>
+<div id="image-occlusion-container">
+    {{Image}}
+    <canvas id="image-occlusion-canvas"></canvas>
+</div>
+<script>
+try {
+    anki.imageOcclusion.setup();
+} catch (exc) {
+    document.getElementById("err").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;
+}
+</script>
+
+<div><button id="toggle">Toggle Masks</button></div>
+{{#Back Extra}}<div>{{Back Extra}}</div>{{/Back Extra}}
+
+CSS #image-occlusion-canvas {
+    --inactive-shape-color: #ffeba2;
+    --active-shape-color: #ff8e8e;
+    --inactive-shape-border: 1px #212121;
+    --active-shape-border: 1px #212121;
+    --highlight-shape-color: #ff8e8e00;
+    --highlight-shape-border: 1px #ff8e8e;
+}
+
+.card {
+    font-family: arial;
+    font-size: 20px;
+    text-align: center;
+    color: black;
+    background-color: white;
+}
+
+FIELD Occlusion = '{{c1::image-occlusion:rect:left=.5:top=-.25:width=.1:height=.2}}<br>{{c2::image-occlusion:polygon:left=.1:top=.1:points=.1,.1 .2,.1 .2,.2}}<br>'
+FIELD Image = '<img src="x.png">'
+FIELD Header = 'hdr'
+FIELD Back Extra = 'back'
+FIELD Comments = ''
+cards 2 ords [0, 1]

@@ -22,12 +22,16 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                         top: 0.25,
                         width: 0.5,
                         height: 0.125,
+                        angle: None,
+                        fill: None,
                     },
                     OcclusionShape::Ellipse {
                         left: 0.2,
                         top: 0.3,
                         rx: 0.05,
                         ry: 0.0625,
+                        angle: None,
+                        fill: None,
                     },
                 ],
             },
@@ -36,12 +40,17 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                 shapes: vec![
                     OcclusionShape::Polygon {
                         points: vec![(0.5, 0.5), (0.75, 0.5), (0.625, 0.25)],
+                        angle: None,
+                        fill: None,
                     },
                     OcclusionShape::Text {
                         left: 0.4,
                         top: 0.9,
                         text: "a:b\\c".into(),
                         scale: 1.0,
+                        angle: None,
+                        fs: None,
+                        fill: None,
                     },
                 ],
             },
@@ -71,7 +80,7 @@ fn occlusion_text_golden() {
         "{{c1::image-occlusion:rect:left=.1:top=.25:width=.5:height=.125:oi=1}}<br>\
          {{c1::image-occlusion:ellipse:left=.2:top=.3:rx=.05:ry=.0625:oi=1}}<br>\
          {{c2::image-occlusion:polygon:left=.5:top=.25:points=.5,.5 .75,.5 .625,.25:oi=1}}<br>\
-         {{c2::image-occlusion:text:left=.4:top=.9:text=a\\:b\\\\c:scale=1.:oi=1}}"
+         {{c2::image-occlusion:text:left=.4:top=.9:text=a\\:b\\\\c:scale=1.:oi=1}}<br>"
     );
     let text = occlusions_to_text(&sample(false).occlusions, false);
     assert!(!text.contains("oi="));
@@ -117,6 +126,8 @@ fn add_get_update_round_trip() {
             top: 0.0,
             width: 0.1,
             height: 0.1,
+            angle: None,
+            fill: None,
         }],
     });
     edited.header = "New".into();
@@ -187,4 +198,115 @@ fn rendering_snapshot_has_frame_data_attributes() {
         "{a}"
     );
     assert!(a.contains("see p. 4"));
+}
+
+/// Goldens produced by running the 26.09.4 editor bundle's own `ue` (floatToDisplay) in node;
+/// evidence in docs/orchestration/reports/assets/PARITY-IO/.
+#[test]
+fn float_to_display_matches_anki_bundle_goldens() {
+    let cases: [(f32, &str); 14] = [
+        (0.0, ".0000"),
+        (-0.0, ".0000"),
+        (-0.25, "-0.25"),
+        (0.0123, ".0123"),
+        (-0.0123, "-0.0123"),
+        (10.0, "10."),
+        (100.0, "100."),
+        (0.00001, "."),
+        (-0.00001, "-0."),
+        (0.99999, "1."),
+        (-1.5, "-1.5"),
+        (12.345679, "12.3457"),
+        (0.1, ".1"),
+        (0.3333333, ".3333"),
+    ];
+    for (n, want) in cases {
+        assert_eq!(float_to_display(n), want, "{n}");
+    }
+}
+
+#[test]
+fn negative_and_fractional_shapes_golden() {
+    let occ = vec![Occlusion {
+        ordinal: 3,
+        shapes: vec![
+            OcclusionShape::Rect {
+                left: -0.25,
+                top: 0.0123,
+                width: 1.5,
+                height: 0.3333333,
+                angle: None,
+                fill: None,
+            },
+            OcclusionShape::Polygon {
+                points: vec![(-0.5, 0.2), (0.4, -0.1), (0.1, 0.9)],
+                angle: None,
+                fill: None,
+            },
+        ],
+    }];
+    assert_eq!(
+        occlusions_to_text(&occ, false),
+        "{{c3::image-occlusion:rect:left=-0.25:top=.0123:width=1.5:height=.3333}}<br>\
+         {{c3::image-occlusion:polygon:left=-0.5:top=-0.1:points=-0.5,.2 .4,-0.1 .1,.9}}<br>"
+    );
+}
+
+/// Goldens from the 26.09.4 bundle's `toDataForCloze` property order:
+/// left, top, [angle], shape-specific, [fill]; text: text, scale, [fs], [fill]; then `oi`.
+#[test]
+fn angle_fill_fs_written_in_anki_order_and_round_trip() {
+    let occ = vec![Occlusion {
+        ordinal: 1,
+        shapes: vec![
+            OcclusionShape::Rect {
+                left: 0.1,
+                top: 0.2,
+                width: 0.3,
+                height: 0.4,
+                angle: Some("250".into()),
+                fill: Some("#ff0000".into()),
+            },
+            OcclusionShape::Ellipse {
+                left: 0.5,
+                top: 0.5,
+                rx: 0.1,
+                ry: 0.2,
+                angle: Some("-1200".into()),
+                fill: None,
+            },
+            OcclusionShape::Polygon {
+                points: vec![(0.1, 0.1), (0.2, 0.1), (0.2, 0.2)],
+                angle: Some("9999".into()),
+                fill: Some("rgb(1\\2:3)".into()),
+            },
+            OcclusionShape::Text {
+                left: 0.3,
+                top: 0.4,
+                text: "hi".into(),
+                scale: 1.5,
+                angle: Some("100".into()),
+                fs: Some(0.05),
+                fill: Some("blue".into()),
+            },
+        ],
+    }];
+    let text = occlusions_to_text(&occ, true);
+    assert_eq!(
+        text,
+        "{{c1::image-occlusion:rect:left=.1:top=.2:angle=250:width=.3:height=.4:fill=#ff0000:oi=1}}<br>\
+         {{c1::image-occlusion:ellipse:left=.5:top=.5:angle=-1200:rx=.1:ry=.2:oi=1}}<br>\
+         {{c1::image-occlusion:polygon:left=.1:top=.1:angle=9999:points=.1,.1 .2,.1 .2,.2:fill=rgb(1\\\\2\\:3):oi=1}}<br>\
+         {{c1::image-occlusion:text:left=.3:top=.4:angle=100:text=hi:scale=1.5:fs=.05:fill=blue:oi=1}}<br>"
+    );
+    let parsed: Vec<Occlusion> = parse_image_occlusions(&text)
+        .into_iter()
+        .map(|(ordinal, shapes)| Occlusion {
+            ordinal,
+            shapes: shapes.iter().filter_map(shape_from_cloze).collect(),
+        })
+        .collect();
+    assert_eq!(parsed, occ);
+    // Writing what was read gives the same bytes.
+    assert_eq!(occlusions_to_text(&parsed, true), text);
 }
