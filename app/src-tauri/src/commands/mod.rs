@@ -157,6 +157,9 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         sync::sync_collection,
         sync::sync_full,
         sync::sync_media,
+        sync::sync_register,
+        sync::sync_whoami,
+        sync::sync_full_sync_summary,
         windows::windows_open,
     ]
 }

@@ -37,8 +37,6 @@ ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 [dev-dependencies]
 # TLS test server for the https transport tests only (already in the tree via ureq).
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
-
-[dev-dependencies]
 criterion.workspace = true
 
 [[bench]]
