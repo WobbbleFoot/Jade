@@ -33,6 +33,17 @@
 **Done when:** v1.0.0 is published.
 **Commit:** `chore(release): launch readiness (P16.07)`
 
+### P16.08 — Fork-ready build from source
+_Added 2026-11-26 at the owner's request: anyone must be able to fork the repository and build the app (and the sync server) themselves._
+**Do:**
+- `docs/BUILDING.md`: exact prerequisites per OS (Linux distro packages for WebKitGTK 4.1 etc. for Debian/Ubuntu, Fedora, Arch; macOS Xcode Command Line Tools; Windows MSVC Build Tools + WebView2), toolchain pins (rust-toolchain.toml, .nvmrc, Corepack/pnpm), the dev tools needed for checks (just, cargo-nextest, cargo-deny — with versions), and step-by-step commands for: dev run, unsigned release build (`pnpm -C app tauri build`), where the installers land, the CLI, and the sync server (binary + container). README links to it.
+- `tools/doctor.sh` (+ `.ps1` for Windows): checks every prerequisite and prints the exact fix command for anything missing; `just doctor`.
+- Release builds must **not require any secret**: code signing, notarisation and updater signing are skipped automatically when their env vars are absent (with a clear log line), never a build failure. Updater stays disabled in self-built binaries unless the builder supplies their own key.
+- No build step may depend on private resources (private repos, the owner's servers, paid services); bundle ids / names stay overridable for forks (document how to rebrand a fork without touching the AGPL notices).
+- CI job `fork-build` in `ci.yml`: from a clean checkout, on ubuntu-22.04, macOS and Windows, runs doctor, installs with frozen lockfiles, builds unsigned installers and uploads them as artifacts. It must use **no secrets** and pass on a fork (test by running it on `pull_request` from a branch with secrets unavailable).
+**Done when:** a clean clone on each OS builds installable artifacts with only the documented steps (proved by the `fork-build` CI job); the master has reproduced the Linux build from a fresh clone on a machine without the dev caches.
+**Commit:** `build: fork-ready build from source (P16.08)`
+
 ---
 
 ## Phase 17 — Mobile (optional; iOS builds require a Mac with Xcode)
