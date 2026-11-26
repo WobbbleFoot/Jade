@@ -48,3 +48,9 @@ Owner answers applied: A-Q10, A-P16.01.
 - New test `enabling_fsrs_overwrites_a_stale_stored_state` in `deckconfig/fsrs_hook_tests.rs`.
 - `cargo nextest run -p athena-core`: 670/671 pass. Failure: `stats::tests::fsrs_histograms_replace_ease` (stats/tests.rs:269-284), same cause (data written, then FSRS enabled). It is outside the "this one test only" grant, so I did not edit it. Needed fix: the same reorder (enable FSRS before the UPDATE). Master must grant it or apply it.
 - Full quick gate script not run because core nextest is not green.
+
+### Revision 1, update
+- Reordered `fsrs_histograms_replace_ease` as approved (enable FSRS first, then write data). It still fails at stats/tests.rs:282: the difficulty histogram is [12, 50, 66] instead of [50].
+- Cause: the fixture has other deck cards with revlog. Enabling FSRS now gives them states too, so they land in the histograms. This is not an ordering problem, and the `[bucket(50.0, 1)]` assertion cannot hold without changing the fixture or the assertion. I stopped there because the owner's approval was "assertions unchanged".
+- Needed from queues-search or owner: either restrict the query to card `f.a` (for example `graphs("cid:...")` or a narrower search), or change the expected histograms. The same likely applies to the stability and retrievability assertions.
+- Quick gate script not run: core nextest is not green.

@@ -269,12 +269,14 @@ fn empty_search_is_the_whole_collection() {
 fn fsrs_histograms_replace_ease() {
     let mut f = Fixture::new();
     let lrt = NOW - 10 * DAY;
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     exec(
         &f.col,
         "UPDATE cards SET data = ?1 WHERE id = ?2",
         rusqlite::params![format!(r#"{{"s":10.0,"d":5.5,"lrt":{lrt}}}"#), f.a.0],
     );
-    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     let g = f.col.graphs("deck:Default", 0).unwrap();
     assert!(g.fsrs && g.eases.is_empty());
     assert_eq!(g.difficulty, [bucket(50.0, 1)]);
