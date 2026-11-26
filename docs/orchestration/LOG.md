@@ -644,3 +644,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T06:30Z | DISPATCH  | scheduler      | PARITY-FSRS2 | verify P04.02–04 from-memory items vs real anki agent_id=af946cf6f1ed32cd6
 2026-11-28T06:30Z | DISPATCH  | design-system  | FRAME-WIRE-3 | routes deck/notetypes/settings/import/card-info + gallery registrations agent_id=a71024560b0d3b977
 2026-11-28T07:00Z | REPORT    | interop-parity | PARITY-PKG | PARTIAL, stopped mid-run, work uncommitted (§2a breach), no-sched expectation guessed → resumed: commit WIP, generate expectation from real anki, finish
+2026-11-28T07:30Z | REPORT    | templates      | PARITY-IO | done sha=299fd3f; vs real anki 26.09.4 editor bundle + backend: <br> is a terminator (fixed), polygon bbox + floatToDisplay match (14 goldens), IO notetype identical; quick gate incomplete (only G0 printed) → full gates at merge
+2026-11-28T07:30Z | DISPATCH  | templates      | IO-WRITE | angle/fill/fs shape props (CCR-23 approved), from PARITY-IO head agent_id=a6274fa45d70c9100
