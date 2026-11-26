@@ -614,3 +614,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T01:20Z | DISPATCH  | queues-search  | CCR-22 | from P05.05 head
 2026-11-28T01:50Z | REPORT    | templates      | CCR-20 | done; render_notetype_preview + command stub, 3 tests; G1/G5 bindings-only, G6 fail (no UI change → env; recheck at merge); found gap: core has no notetype/field/template name validation
 2026-11-28T01:50Z | DECISION  | master         | P02.10 | master read Anki notetype source (notes/anki-notetype-names-source.md); new step P02.10 (templates) ports prepare_for_update name rules + updates ANALYSIS; ui-authoring P11.13 name checks to align after
+2026-11-28T02:20Z | REPORT    | ui-authoring   | UI-ANS-1 | done sha=cacf45c quick PASS (vitest 565); typed cells via i18n (A-P06.03), Browse new window (A-Q24), sticky pins w/ caption + athenaAddSticky persistence (A-Q25). REVIEW CHANGES_REQUESTED r1: run axe, test real openBrowse dispatch, review screenshots
