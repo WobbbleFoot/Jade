@@ -459,7 +459,17 @@ export function Reviewer({
         />
       ) : (
         <>
-          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+          {/* Focusable so keyboard users can scroll long cards (axe scrollable-region-focusable);
+              Space/Enter still bubble to the reviewer's window handler. */}
+          <div
+            ref={scroller}
+            role="region"
+            aria-label={STUDY_STRINGS.cardArea}
+            // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+          >
             <div className="mx-auto w-full max-w-180 px-6 py-8">
               <CardStage
                 snap={snap}
