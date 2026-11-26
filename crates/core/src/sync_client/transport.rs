@@ -77,12 +77,12 @@ impl HttpTransport {
             None => (rest, ""),
         };
         let (host, port) = match authority.rsplit_once(':') {
-            Some((host, port)) if !host.is_empty() => (
+            Some((host, port)) => (
                 host,
                 port.parse()
                     .map_err(|_| AppError::invalid_input("bad port in sync endpoint"))?,
             ),
-            _ => (authority, 80),
+            None => (authority, 80),
         };
         if host.is_empty() {
             return Err(AppError::invalid_input("sync endpoint has no host"));

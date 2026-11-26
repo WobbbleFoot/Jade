@@ -582,6 +582,8 @@ impl Collection {
             col.storage.put_row(Table::Col, &row)?;
             Ok(())
         })?;
-        Ok(now)
+        // The commit may stamp `col.mod` again (a later clock reading); report what is stored,
+        // which clients copy so their next meta can answer `no_changes`.
+        Ok(self.sync_meta()?.modified)
     }
 }

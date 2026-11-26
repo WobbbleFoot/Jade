@@ -388,6 +388,14 @@ fn run_session(
             }
         }
     });
+    // The commit stamps `col.mod` once more; report the stored value, which the client copies
+    // so its next meta can answer `no_changes`.
+    if result.is_ok()
+        && let Some((_, response)) = finish_reply.as_mut()
+        && let Ok(meta) = col.sync_meta()
+    {
+        response.modified = meta.modified;
+    }
     drop(col);
     release();
     match result {
