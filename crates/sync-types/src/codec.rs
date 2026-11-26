@@ -172,6 +172,7 @@ mod tests {
             last_sync_usn: 3,
             empty: false,
             pending_changes: true,
+            want_counts: false,
         }
     }
 

@@ -12,6 +12,8 @@ publish.workspace = true
 specta = ["dep:specta"]
 
 [dependencies]
+# Wire types shared with the sync server (P13.03).
+athena-sync-types = { path = "../sync-types" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -28,6 +30,13 @@ prost.workspace = true
 sha1.workspace = true
 rand.workspace = true
 fsrs.workspace = true
+# https sync endpoints (P13.06b): rustls + webpki roots, no OpenSSL/native-tls; certificate
+# verification is always on. Pinned exactly.
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+# TLS test server for the https transport tests only (already in the tree via ureq).
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 
 [dev-dependencies]
 criterion.workspace = true

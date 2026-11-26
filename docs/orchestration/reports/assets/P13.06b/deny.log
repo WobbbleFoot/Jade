@@ -1,0 +1,15 @@
+   │    ━━━━━━━━━━━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a41f2082267e6832c/deny.toml:32:4
+   │
+32 │   "OFL-1.1",
+   │    ━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a41f2082267e6832c/deny.toml:29:4
+   │
+29 │   "Unicode-DFS-2016",
+   │    ━━━━━━━━━━━━━━━━ unmatched license allowance
+
+advisories ok, bans ok, licenses ok, sources ok

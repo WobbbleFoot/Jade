@@ -790,6 +790,10 @@
           "description": "Schema modified time, Unix ms.",
           "format": "int64",
           "type": "integer"
+        },
+        "want_counts": {
+          "description": "Ask for the server's whole-collection counts in [`MetaResponse::counts`] (the full-sync\ndialog shows what each side holds). Additive; absent means false.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -805,6 +809,17 @@
     "MetaResponse": {
       "description": "Answer to [`MetaRequest`].",
       "properties": {
+        "counts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SanityCounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The server's totals, only when [`MetaRequest::want_counts`] was set."
+        },
         "decision": {
           "$ref": "#/$defs/SyncDecision"
         },

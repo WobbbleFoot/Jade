@@ -213,6 +213,32 @@ impl SqliteStorage {
             .ok_or_else(|| AppError::db("the col row is missing"))
     }
 
+    /// Client sync bookkeeping: sets `usn` (= last sync usn), `mod`, optionally `scm`, and `ls`
+    /// on the `col` row, and nothing else.
+    ///
+    /// This is the one direct write that bypasses `col.transact` (owner-reviewed exception,
+    /// OPEN_QUESTIONS "P13.06 exception"): every transaction ends by setting `col.mod = now`,
+    /// which would undo copying the server's `mod`. No user data, nothing to undo.
+    pub(crate) fn set_sync_client_state(
+        &self,
+        last_sync_usn: i32,
+        modified: i64,
+        schema_modified: Option<i64>,
+        last_sync_millis: i64,
+    ) -> Result<()> {
+        self.db().execute(
+            "UPDATE col SET usn = ?1, mod = ?2, scm = coalesce(?3, scm), ls = ?4 WHERE id = ?5",
+            rusqlite::params![
+                last_sync_usn,
+                modified,
+                schema_modified,
+                last_sync_millis,
+                COL_ID
+            ],
+        )?;
+        Ok(())
+    }
+
     fn col_int(&self, index: usize) -> Result<i64> {
         match self.col_row()?.get(index) {
             Some(Value::Integer(value)) => Ok(*value),
@@ -267,6 +293,69 @@ mod tests {
     // 2024-01-01T00:00:00Z
     const JAN_1: i64 = 1_704_067_200;
     const HOUR: i64 = 3_600;
+
+    /// Every table's rows, for before/after comparison.
+    fn dump(storage: &SqliteStorage) -> Vec<(String, Vec<Vec<String>>)> {
+        let db = storage.db();
+        let names: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        names
+            .into_iter()
+            .map(|name| {
+                let mut stmt = db.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();
+                let cols = stmt.column_count();
+                let rows = stmt
+                    .query_map([], |r| {
+                        (0..cols)
+                            .map(|i| r.get_ref(i).map(|v| format!("{v:?}")))
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect();
+                (name, rows)
+            })
+            .collect()
+    }
+
+    // P13.06 exception: the direct write touches only usn, mod, scm and ls of the col row.
+    #[test]
+    fn set_sync_client_state_only_touches_the_sync_columns() {
+        let storage = SqliteStorage::open_in_memory().unwrap();
+        storage
+            .upgrade_or_create(&FixedClock::new(TimestampMillis(JAN_1 * 1000)))
+            .unwrap();
+        let before = dump(&storage);
+        storage.set_sync_client_state(7, 1234, None, 5678).unwrap();
+        let after = dump(&storage);
+        assert_ne!(before, after);
+        let columns = Table::Col.columns();
+        for ((name, b), (_, a)) in before.iter().zip(&after) {
+            if name != "col" {
+                assert_eq!(b, a, "table {name} changed");
+                continue;
+            }
+            for (idx, column) in columns.iter().enumerate() {
+                let (bv, av) = (&b[0][idx], &a[0][idx]);
+                if ["usn", "mod", "ls"].contains(column) {
+                    assert_ne!(bv, av, "col.{column} should change");
+                } else {
+                    assert_eq!(bv, av, "col.{column} must not change");
+                }
+            }
+        }
+        // `scm` is only written when given.
+        storage
+            .set_sync_client_state(7, 1234, Some(99), 5678)
+            .unwrap();
+        assert_eq!(storage.col_int(COL_SCM).unwrap(), 99);
+        assert_eq!(storage.col_int(COL_MOD).unwrap(), 1234);
+    }
 
     // ANALYSIS §4: day counting uses crt's calendar date, so crt follows Anki's 04:00 rule.
     #[test]

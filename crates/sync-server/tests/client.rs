@@ -1,0 +1,583 @@
+//! The client sync engine (`athena-core`, P13.06) end to end against a real server on
+//! 127.0.0.1:0 (SYNC_PROTOCOL §4–§5).
+//!
+//! The client is blocking, so each test runs the server on its own tokio runtime and drives
+//! devices from the test thread.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use athena_core::Collection;
+use athena_core::collection::CollectionBuilder;
+use athena_core::error::{AppError, AppErrorKind};
+use athena_core::ids::{DeckId, NoteId, NotetypeId};
+use athena_core::notetype::{
+    CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
+};
+use athena_core::progress::JobContext;
+use athena_core::sync_client::{
+    FullSyncDirection, FullSyncReason, HttpTransport, SyncAuth, SyncOutcome, SyncRequest,
+    SyncResponse, SyncTransport,
+};
+use athena_core::time::FixedClock;
+use athena_sync_server::app::AppState;
+use athena_sync_server::{Config, serve};
+use athena_sync_types::TokenResponse;
+use athena_sync_types::codec::CONTENT_TYPE_JSON;
+use athena_sync_types::endpoints as ep;
+
+const PASSWORD: &str = "correct horse battery";
+
+fn scratch() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "client-it-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The server runs on the system clock; devices start from it (skew check, §4.1).
+fn now_secs() -> i64 {
+    use athena_core::time::Clock;
+    athena_core::time::SystemClock.now_secs().0
+}
+
+struct Server {
+    dir: PathBuf,
+    auth: SyncAuth,
+    _rt: tokio::runtime::Runtime,
+    _stop: tokio::sync::oneshot::Sender<()>,
+}
+
+impl Server {
+    fn start() -> Self {
+        let dir = scratch();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut config = Config::for_tests(dir.join("server"));
+        config.sync_idle_timeout = Duration::from_secs(60);
+        let state = AppState::with_system_clock(config).unwrap();
+        let listener = rt
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        rt.spawn(serve(state, listener, async {
+            let _ = stopped.await;
+        }));
+        let transport = HttpTransport::new(&endpoint).unwrap();
+        let reply = transport
+            .send(SyncRequest {
+                method: "POST",
+                path: ep::AUTH_REGISTER.into(),
+                body: serde_json::to_vec(
+                    &serde_json::json!({"email": "a@b.c", "password": PASSWORD}),
+                )
+                .unwrap(),
+                content_type: Some(CONTENT_TYPE_JSON),
+                content_encoding: None,
+                bearer: None,
+            })
+            .unwrap();
+        assert_eq!(reply.status, 200);
+        let tokens: TokenResponse = serde_json::from_slice(&reply.body).unwrap();
+        Server {
+            auth: SyncAuth {
+                endpoint,
+                access_token: tokens.access_token,
+                refresh_token: tokens.refresh_token,
+            },
+            dir,
+            _rt: rt,
+            _stop: stop,
+        }
+    }
+
+    /// Opens the server's copy of the collection (read checks only).
+    fn open(&self) -> Collection {
+        CollectionBuilder::new(self.dir.join("server/users/1/collection.db"))
+            .build()
+            .unwrap()
+    }
+}
+
+struct Device {
+    col: Collection,
+    clock: FixedClock,
+    dir: PathBuf,
+}
+
+impl Device {
+    fn new(server: &Server, name: &str) -> Self {
+        let dir = server.dir.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let clock = FixedClock::at_secs(now_secs());
+        let col = CollectionBuilder::new(dir.join("collection.db"))
+            .clock(Arc::new(clock.clone()))
+            .build()
+            .unwrap();
+        Device { col, clock, dir }
+    }
+
+    fn sync(&mut self, server: &Server) -> SyncOutcome {
+        self.sync_via(&HttpTransport::new(&server.auth.endpoint).unwrap(), server)
+            .unwrap()
+    }
+
+    fn sync_via(
+        &mut self,
+        transport: &dyn SyncTransport,
+        server: &Server,
+    ) -> Result<SyncOutcome, AppError> {
+        self.col
+            .sync_collection_with(transport, &server.auth, &JobContext::none())
+    }
+
+    fn full(&mut self, server: &Server, direction: FullSyncDirection) {
+        self.col
+            .full_sync(&server.auth, direction, &JobContext::none())
+            .unwrap();
+    }
+
+    fn media(&mut self, server: &Server) {
+        self.col
+            .sync_media(&server.auth, &JobContext::none())
+            .unwrap();
+    }
+
+    fn media_dir(&self) -> PathBuf {
+        self.col.paths().media_folder.clone()
+    }
+}
+
+fn basic(col: &mut Collection) -> NotetypeId {
+    let nt = Notetype {
+        name: "Basic sync".into(),
+        config: NotetypeConfig {
+            kind: NotetypeKind::Normal,
+            ..NotetypeConfig::default()
+        },
+        fields: ["Front", "Back"]
+            .iter()
+            .map(|&name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            config: CardTemplateConfig {
+                q_format: "{{Front}}".into(),
+                a_format: "{{Back}}".into(),
+                ..CardTemplateConfig::default()
+            },
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.add_notetype(nt).unwrap().output
+}
+
+fn add_note(col: &mut Collection, nt: NotetypeId, front: &str) -> NoteId {
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec![front.into(), "back".into()];
+    col.add_note(&mut note, DeckId(1)).unwrap().output
+}
+
+fn edit(col: &mut Collection, id: NoteId, front: &str) {
+    let mut note = col.get_note(id).unwrap().unwrap();
+    note.fields[0] = front.into();
+    col.update_note(&mut note).unwrap();
+}
+
+fn front(col: &Collection, id: NoteId) -> Option<String> {
+    col.get_note(id).unwrap().map(|n| n.fields[0].clone())
+}
+
+/// A: content, uploads automatically (server empty). B: empty, downloads automatically.
+fn two_devices(server: &Server) -> (Device, Device, NotetypeId) {
+    let mut a = Device::new(server, "a");
+    let nt = basic(&mut a.col);
+    add_note(&mut a.col, nt, "seed");
+    assert_eq!(a.sync(server), SyncOutcome::Success);
+    assert!(!a.col.sync_has_pending().unwrap());
+    let mut b = Device::new(server, "b");
+    b.clock.advance_secs(1);
+    assert_eq!(b.sync(server), SyncOutcome::Success);
+    assert_eq!(a.sync(server), SyncOutcome::NoChanges);
+    assert_eq!(b.sync(server), SyncOutcome::NoChanges);
+    (a, b, nt)
+}
+
+#[test]
+fn add_edit_delete_converge_across_two_clients() {
+    let server = Server::start();
+    let (mut a, mut b, nt) = two_devices(&server);
+
+    let na = add_note(&mut a.col, nt, "from a");
+    b.clock.advance_secs(1);
+    let nb = add_note(&mut b.col, nt, "from b");
+    assert_eq!(a.sync(&server), SyncOutcome::Success);
+    assert_eq!(b.sync(&server), SyncOutcome::Success);
+    assert_eq!(a.sync(&server), SyncOutcome::Success);
+    for col in [&a.col, &b.col, &server.open()] {
+        assert_eq!(front(col, na).as_deref(), Some("from a"));
+        assert_eq!(front(col, nb).as_deref(), Some("from b"));
+    }
+
+    // Both edit the same note: the newer mtime wins (SYNC_PROTOCOL §4.2 step 4).
+    a.clock.advance_secs(10);
+    edit(&mut a.col, na, "a edit");
+    b.clock.advance_secs(20);
+    edit(&mut b.col, na, "b edit (newer)");
+    a.sync(&server);
+    b.sync(&server);
+    a.sync(&server);
+    for col in [&a.col, &b.col, &server.open()] {
+        assert_eq!(front(col, na).as_deref(), Some("b edit (newer)"));
+    }
+
+    // Deletions travel as graves.
+    b.col.remove_notes(&[nb]).unwrap();
+    b.sync(&server);
+    a.sync(&server);
+    assert_eq!(front(&a.col, nb), None);
+    assert_eq!(front(&server.open(), nb), None);
+    assert_eq!(
+        a.col.sync_sanity_counts().unwrap(),
+        b.col.sync_sanity_counts().unwrap()
+    );
+    assert_eq!(a.sync(&server), SyncOutcome::NoChanges);
+}
+
+#[test]
+fn schema_change_requires_a_user_choice_then_full_syncs() {
+    let server = Server::start();
+    let (mut a, mut b, nt) = two_devices(&server);
+
+    a.clock.advance_secs(5);
+    let mut notetype = a.col.get_notetype(nt).unwrap().unwrap();
+    notetype.fields.push(NoteField {
+        name: "Extra".into(),
+        ..NoteField::default()
+    });
+    a.col.update_notetype(notetype).unwrap();
+    // Both sides have content: never resolved automatically (§6).
+    assert_eq!(
+        a.sync(&server),
+        SyncOutcome::FullSyncRequired(FullSyncReason::SchemaChanged)
+    );
+    a.full(&server, FullSyncDirection::Upload);
+    assert!(!a.col.sync_has_pending().unwrap());
+    assert_eq!(a.sync(&server), SyncOutcome::NoChanges);
+
+    let b_note = add_note(&mut b.col, nt, "lost on download");
+    assert_eq!(
+        b.sync(&server),
+        SyncOutcome::FullSyncRequired(FullSyncReason::SchemaChanged)
+    );
+    b.full(&server, FullSyncDirection::Download);
+    // A backup of B's own copy was made before it was replaced.
+    // P08.05 backup API: one `.colpkg` for B's first (empty-collection) download, one for this
+    // download, which holds `b_note`.
+    let backups = athena_core::backup::list_backups(&b.dir.join("backups")).unwrap();
+    assert_eq!(backups.len(), 2, "{backups:?}");
+    assert!(backups.iter().all(|info| info.size_bytes > 0));
+    assert_eq!(front(&b.col, b_note), None);
+    assert_eq!(b.col.get_notetype(nt).unwrap().unwrap().fields.len(), 3);
+    assert_eq!(b.sync(&server), SyncOutcome::NoChanges);
+
+    // Incremental sync works again on both.
+    let n = add_note(&mut b.col, nt, "after full");
+    assert_eq!(b.sync(&server), SyncOutcome::Success);
+    assert_eq!(a.sync(&server), SyncOutcome::Success);
+    assert_eq!(front(&a.col, n).as_deref(), Some("after full"));
+}
+
+/// Fails the first request to `path`, then behaves.
+struct FailOnce {
+    inner: HttpTransport,
+    path: &'static str,
+    tripped: Mutex<bool>,
+}
+
+impl SyncTransport for FailOnce {
+    fn send(&self, request: SyncRequest) -> Result<SyncResponse, AppError> {
+        let mut tripped = self.tripped.lock().unwrap();
+        if !*tripped && request.path.starts_with(self.path) {
+            *tripped = true;
+            return Err(AppError::io("simulated network failure"));
+        }
+        drop(tripped);
+        self.inner.send(request)
+    }
+}
+
+#[test]
+fn interrupted_sync_changes_neither_side_and_recovers() {
+    let server = Server::start();
+    let (mut a, mut b, nt) = two_devices(&server);
+    let from_b = add_note(&mut b.col, nt, "from b");
+    b.sync(&server);
+    // Note ids come from the clock: keep A's well apart from B's.
+    a.clock.advance_secs(100);
+
+    for step in [ep::SYNC_CHUNK, ep::SYNC_SANITY, ep::SYNC_FINISH] {
+        a.clock.advance_secs(1);
+        let mine = add_note(&mut a.col, nt, step);
+        let usn_before = a.col.last_sync_usn().unwrap();
+        let server_before = server.open().sync_sanity_counts().unwrap();
+        let failing = FailOnce {
+            inner: HttpTransport::new(&server.auth.endpoint).unwrap(),
+            path: step,
+            tripped: Mutex::new(false),
+        };
+        let err = a.sync_via(&failing, &server).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Io, "{step}");
+        // Client rolled back: nothing from the server applied, own change still pending.
+        assert_eq!(a.col.last_sync_usn().unwrap(), usn_before);
+        assert!(a.col.sync_has_pending().unwrap());
+        if step == ep::SYNC_CHUNK {
+            assert_eq!(front(&a.col, from_b), None);
+        }
+        // Server discarded the session (abort was sent; nothing committed).
+        assert_eq!(server.open().sync_sanity_counts().unwrap(), server_before);
+        assert_eq!(front(&server.open(), mine), None);
+        // And the next attempt goes through.
+        assert_eq!(a.sync(&server), SyncOutcome::Success, "{step}");
+        assert_eq!(front(&server.open(), mine).as_deref(), Some(step));
+        assert_eq!(front(&a.col, from_b).as_deref(), Some("from b"));
+    }
+}
+
+fn write(dir: &Path, name: &str, data: &[u8]) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(name), data).unwrap();
+}
+
+#[test]
+fn media_add_delete_and_conflict() {
+    let server = Server::start();
+    let (mut a, mut b, _) = two_devices(&server);
+
+    write(&a.media_dir(), "pic.png", b"one");
+    write(&a.media_dir(), "snd.mp3", b"sound");
+    a.media(&server);
+    assert_eq!(a.col.dirty_media_count().unwrap(), 0);
+    b.media(&server);
+    assert_eq!(
+        std::fs::read(b.media_dir().join("pic.png")).unwrap(),
+        b"one"
+    );
+    assert_eq!(b.col.dirty_media_count().unwrap(), 0);
+
+    // Deletion on B reaches A.
+    std::fs::remove_file(b.media_dir().join("snd.mp3")).unwrap();
+    b.media(&server);
+    a.media(&server);
+    assert!(!a.media_dir().join("snd.mp3").exists());
+
+    // Both change pic.png: the server's (first synced) wins; the loser is kept renamed.
+    write(&a.media_dir(), "pic.png", b"a version");
+    write(&b.media_dir(), "pic.png", b"b version");
+    a.media(&server);
+    b.media(&server);
+    assert_eq!(
+        std::fs::read(b.media_dir().join("pic.png")).unwrap(),
+        b"a version"
+    );
+    let kept: Vec<String> = std::fs::read_dir(b.media_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("pic-"))
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        std::fs::read(b.media_dir().join(&kept[0])).unwrap(),
+        b"b version"
+    );
+    // The renamed copy was uploaded and reaches A.
+    a.media(&server);
+    assert_eq!(
+        std::fs::read(a.media_dir().join(&kept[0])).unwrap(),
+        b"b version"
+    );
+}
+
+#[test]
+fn bad_token_is_an_auth_error_and_never_echoed() {
+    let server = Server::start();
+    let mut a = Device::new(&server, "a");
+    let auth = SyncAuth {
+        access_token: "not-a-real-token-xyz".into(),
+        ..server.auth.clone()
+    };
+    let err = a
+        .col
+        .sync_collection(&auth, &JobContext::none())
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::SyncAuth);
+    assert!(!format!("{err:?}").contains("not-a-real-token-xyz"));
+    assert!(!format!("{auth:?}").contains("not-a-real-token-xyz"));
+}
+
+// ---- SYNC-API (CCR-27): typed reasons, register, whoami, full-sync summary ----
+
+use athena_core::sync_client::reason::{self, reason_of};
+use athena_core::sync_client::{StoredSyncAuth, SyncAuthStore, SyncIdentity, account};
+
+#[derive(Default)]
+struct MemStore(Mutex<Option<StoredSyncAuth>>);
+
+impl SyncAuthStore for MemStore {
+    fn load(&self) -> Result<Option<StoredSyncAuth>, AppError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn save(&self, stored: &StoredSyncAuth) -> Result<(), AppError> {
+        *self.0.lock().unwrap() = Some(stored.clone());
+        Ok(())
+    }
+    fn clear(&self) -> Result<(), AppError> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn register_signs_in_and_whoami_never_returns_secrets() {
+    let server = Server::start();
+    let store = MemStore::default();
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+    account::sync_register(&store, &server.auth.endpoint, "new@user.io", PASSWORD).unwrap();
+    let who = account::sync_whoami(&store).unwrap().unwrap();
+    assert_eq!(
+        who,
+        SyncIdentity {
+            server_url: server.auth.endpoint.clone(),
+            username: "new@user.io".into()
+        }
+    );
+    let json = serde_json::to_string(&who).unwrap();
+    assert!(json.contains("serverUrl"));
+    assert!(!json.contains("token"));
+    // The stored tokens work: a sync succeeds.
+    let stored = store.load().unwrap().unwrap();
+    let mut dev = Device::new(&server, "reg");
+    dev.col
+        .sync_collection(&stored.auth, &JobContext::none())
+        .unwrap();
+    // Registering the same name again fails, and logging in works.
+    assert!(
+        account::sync_register(&store, &server.auth.endpoint, "new@user.io", PASSWORD).is_err()
+    );
+    let other = MemStore::default();
+    account::sync_login(&other, &server.auth.endpoint, "new@user.io", PASSWORD).unwrap();
+    assert!(account::sync_whoami(&other).unwrap().is_some());
+}
+
+#[test]
+fn typed_reasons_for_auth_weak_password_and_network() {
+    let server = Server::start();
+    let store = MemStore::default();
+    let err = account::sync_login(&store, &server.auth.endpoint, "a@b.c", "wrong password!!")
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::SyncAuth);
+    assert_eq!(reason_of(&err), Some(reason::AUTH_FAILED));
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+
+    let err = account::sync_register(&store, &server.auth.endpoint, "x@y.z", "short").unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::WEAK_PASSWORD));
+
+    let err = account::sync_login(&store, "http://127.0.0.1:1", "a@b.c", PASSWORD).unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::NETWORK));
+
+    let mut dev = Device::new(&server, "r");
+    let bad = SyncAuth {
+        access_token: "nope".into(),
+        ..server.auth.clone()
+    };
+    let err = dev
+        .col
+        .sync_collection(&bad, &JobContext::none())
+        .unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::AUTH_FAILED));
+}
+
+/// Answers every request with a fixed status and body.
+struct Canned(u16, &'static str);
+
+impl SyncTransport for Canned {
+    fn send(&self, _: SyncRequest) -> Result<SyncResponse, AppError> {
+        Ok(SyncResponse {
+            status: self.0,
+            content_encoding: None,
+            body: self.1.as_bytes().to_vec(),
+        })
+    }
+}
+
+#[test]
+fn server_too_old_busy_and_full_sync_are_typed() {
+    let server = Server::start();
+    let mut dev = Device::new(&server, "c");
+    let job = JobContext::none();
+    let mut run = |t: &Canned| {
+        dev.col
+            .sync_collection_with(t, &server.auth, &job)
+            .unwrap_err()
+    };
+    let err = run(&Canned(
+        426,
+        r#"{"error":{"kind":"invalid","message":"unsupported version"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::SERVER_TOO_OLD));
+    // Even without a parseable body.
+    let err = run(&Canned(426, "upgrade"));
+    assert_eq!(reason_of(&err), Some(reason::SERVER_TOO_OLD));
+    let err = run(&Canned(
+        409,
+        r#"{"error":{"kind":"conflict","message":"a sync is running"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::BUSY));
+    let err = run(&Canned(
+        409,
+        r#"{"error":{"kind":"full_sync_required","message":"x","reason":"schema_changed"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::CONFLICT_FULL_SYNC_REQUIRED));
+    assert_eq!(err.kind, AppErrorKind::SyncConflict);
+}
+
+#[test]
+fn full_sync_summary_shows_both_sides() {
+    let server = Server::start();
+    let mut a = Device::new(&server, "a");
+    let nt = basic(&mut a.col);
+    add_note(&mut a.col, nt, "one");
+    add_note(&mut a.col, nt, "two");
+    let before = a.col.full_sync_summary(&server.auth).unwrap();
+    assert_eq!((before.local.notes, before.local.cards), (2, 2));
+    assert_eq!((before.server.notes, before.server.cards), (0, 0));
+    assert_eq!(before.local_last_sync, None);
+    assert_eq!(a.sync(&server), SyncOutcome::Success);
+    // Another device with its own content sees both sides.
+    let mut b = Device::new(&server, "b");
+    b.clock.advance_secs(5);
+    let nt_b = basic(&mut b.col);
+    add_note(&mut b.col, nt_b, "mine");
+    let summary = b.col.full_sync_summary(&server.auth).unwrap();
+    assert_eq!(summary.local.notes, 1);
+    assert_eq!(summary.server.notes, 2);
+    assert_eq!(summary.server.cards, 2);
+    assert!(summary.server_modified > 0);
+    // Reading the summary changed nothing on the server.
+    assert_eq!(server.open().sync_sanity_counts().unwrap().notes, 2);
+    let after_a = a.col.full_sync_summary(&server.auth).unwrap();
+    assert!(after_a.local_last_sync.is_some());
+}
