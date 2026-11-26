@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings-dialogs",
+  "description": "Settings window only: the Plugins tab file picker (P14.01b) and save-file dialogs. No other secondary window gets dialog access.",
+  "windows": ["settings"],
+  "permissions": ["dialog:allow-open", "dialog:allow-save"]
+}

@@ -55,15 +55,21 @@ impl MenuSection {
 pub enum ShellItem {
     Quit,
     CloseWindow,
+    Fullscreen,
 }
 
 impl ShellItem {
-    pub const ALL: [ShellItem; 2] = [ShellItem::Quit, ShellItem::CloseWindow];
+    pub const ALL: [ShellItem; 3] = [
+        ShellItem::Quit,
+        ShellItem::CloseWindow,
+        ShellItem::Fullscreen,
+    ];
 
     fn id(self) -> &'static str {
         match self {
             ShellItem::Quit => "shell.quit",
             ShellItem::CloseWindow => "shell.closeWindow",
+            ShellItem::Fullscreen => "shell.fullscreen",
         }
     }
 
@@ -76,6 +82,7 @@ impl ShellItem {
         match self {
             ShellItem::Quit => "CmdOrCtrl+Q",
             ShellItem::CloseWindow => "CmdOrCtrl+W",
+            ShellItem::Fullscreen => "F11",
         }
     }
 }
@@ -161,6 +168,9 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
     let mut view = vec![A(ToggleSidebar), Sep, A(ZoomIn), A(ZoomOut), A(ZoomReset)];
     if mac {
         view.extend([Sep, R(Role::Fullscreen)]);
+    } else {
+        // Windows/Linux have no predefined fullscreen role: F11 is handled by the shell.
+        view.extend([Sep, Item::Shell(ShellItem::Fullscreen)]);
     }
 
     let go = vec![
@@ -372,6 +382,12 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             Some(window) => window.close(),
             None => Ok(()),
         },
+        Route::Shell(ShellItem::Fullscreen) => match focused.and_then(|l| windows.get(l)) {
+            Some(window) => window
+                .is_fullscreen()
+                .and_then(|on| window.set_fullscreen(!on)),
+            None => Ok(()),
+        },
         Route::Ignore => Ok(()),
     };
     if let Err(err) = result {
@@ -447,6 +463,16 @@ mod tests {
         );
         let linux_file = &layout(Os::Other)[0].1;
         assert!(linux_file.contains(&Item::Shell(ShellItem::Quit)));
+        assert_eq!(ShellItem::Fullscreen.accelerator(), "F11");
+        let flat = |os| {
+            layout(os)
+                .into_iter()
+                .flat_map(|(_, i)| i)
+                .collect::<Vec<_>>()
+        };
+        assert!(flat(Os::Other).contains(&Item::Shell(ShellItem::Fullscreen)));
+        assert!(flat(Os::Mac).contains(&Item::Role(Role::Fullscreen)));
+        assert!(!flat(Os::Mac).contains(&Item::Shell(ShellItem::Fullscreen)));
     }
 
     #[test]

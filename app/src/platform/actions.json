@@ -22,7 +22,8 @@
   },
   "shell": {
     "quit": "Quit {app}",
-    "closeWindow": "Close Window"
+    "closeWindow": "Close Window",
+    "fullscreen": "Enter Full Screen"
   },
   "actions": {
     "about": { "title": "About {app}" },
