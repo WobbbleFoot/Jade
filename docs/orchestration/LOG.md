@@ -530,3 +530,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T05:20Z | REPORT    | sync           | P13.03 | done sha=17a4976; server incremental sync + shared core engine; GATES merge PASS except G5 (new public API) 
 2026-11-27T05:20Z | DECISION  | master         | P13.03 | CCR-13 approved (sync_client::engine API, additive); manifest path deps approved (core→sync-types, sync-server→core); SYNC_PROTOCOL §4.2 usn/sanity clarifications granted to sync on its branch
 2026-11-27T05:20Z | DISPATCH  | sync           | P13.04 | from P13.03 head agent_id=ae42f0f9724616956
+2026-11-27T05:40Z | REPORT    | platform       | P09.07 | done sha=879e3e7 (+wip) quick PASS; rollover watcher (Clock-based, 1 event per crossing), periodic maybe_backup, day-rollover + profile-switch query invalidation
+2026-11-27T05:40Z | REPORT    | platform       | P09.06 | done sha=39f1ac2 (+wip) quick PASS; file assoc/drag-drop/links → validated deep_link (external import?file rejected), startup queue + app_take_deep_links
+2026-11-27T05:40Z | DECISION  | master         | P09.06 | CCR-14 appTakeDeepLinks + CCR-15 ProfileSwitchedEvent approved; dep tauri-plugin-deep-link 2.x approved → platform adds on P09.06 branch
