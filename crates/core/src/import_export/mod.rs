@@ -17,6 +17,7 @@ mod colpkg;
 mod export;
 mod foreign;
 pub(crate) mod package;
+mod text;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -132,6 +133,18 @@ pub enum CsvDupeResolution {
     Duplicate,
 }
 
+/// Which existing notes a CSV row can match as a duplicate (`#match scope:`, CCR-6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum CsvMatchScope {
+    /// Notes of the same note type (Anki's default).
+    #[default]
+    Notetype,
+    /// Notes of the same note type with a card in the row's deck.
+    NotetypeAndDeck,
+}
+
 /// Parsed header + preview of a CSV file, with editable mapping (P08.06).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -152,6 +165,11 @@ pub struct CsvMetadata {
     pub field_columns: Vec<Option<u32>>,
     pub global_tags: Vec<String>,
     pub dupe_resolution: CsvDupeResolution,
+    /// Duplicate matching scope (`#match scope:`).
+    pub match_scope: CsvMatchScope,
+    /// Deck to create for rows without a deck column when `deck_id` is `None` (a `#deck:` name
+    /// that doesn't exist yet).
+    pub deck_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,33 +228,37 @@ impl Collection {
         self.export_colpkg_file(out_path, include_media, legacy, job)
     }
 
-    /// Reads a CSV's header and preview and proposes a mapping.
+    /// Reads a CSV's header and preview and proposes a mapping (ANALYSIS §20.2).
+    ///
+    /// `delimiter`/`notetype_id` override the header and auto-detection. Column numbers are
+    /// 1-based. Reads only; nothing is created.
     pub fn get_csv_metadata(
         &mut self,
         path: &Path,
         delimiter: Option<CsvDelimiter>,
         notetype_id: Option<NotetypeId>,
     ) -> Result<CsvMetadata> {
-        crate::stub!("P08.06", path, delimiter, notetype_id)
+        self.csv_metadata(path, delimiter, notetype_id)
     }
 
-    /// Imports a CSV with the given mapping.
+    /// Imports a CSV with the given mapping as one undoable op. Duplicates match existing
+    /// notes by GUID (guid column) or first field within the note type.
     pub fn import_csv(
         &mut self,
         path: &Path,
         metadata: CsvMetadata,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.06", path, metadata, job)
+        self.import_csv_file(path, metadata, job)
     }
 
-    /// Exports notes as TSV.
+    /// Exports notes as TSV with Anki's header lines; returns notes written.
     pub fn export_note_csv(
         &mut self,
         out_path: &Path,
         options: ExportNoteCsvOptions,
     ) -> Result<u32> {
-        crate::stub!("P08.06", out_path, options)
+        self.export_notes_csv(out_path, &options)
     }
 }
 

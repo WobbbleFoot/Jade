@@ -1,0 +1,548 @@
+//! CSV/TSV tests (P08.06). Expected values were produced with the official `anki` 26.09.4
+//! Python package (`get_csv_metadata` / `import_csv` / `export_note_csv`) on the same inputs.
+
+use std::path::PathBuf;
+
+use super::parse::{self, MatchScope};
+use super::*;
+use crate::import_export::CsvMatchScope;
+use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, NotetypeConfig, NotetypeKind};
+use crate::progress::CancellationToken;
+use crate::time::FixedClock;
+
+const NOW: i64 = 1_710_000_000;
+
+/// A collection with "Basic" (current note type) and "Cloze".
+// TODO(P02.06): use the stock note types (`add_stock_notetypes`) once P02.06 is merged; these
+// are stand-ins with the same names and fields.
+fn col() -> Collection {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    add_notetype(
+        &mut col,
+        "Basic",
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        "{{Front}}",
+    );
+    add_notetype(
+        &mut col,
+        "Cloze",
+        NotetypeKind::Cloze,
+        &["Text", "Back Extra"],
+        "{{cloze:Text}}",
+    );
+    col
+}
+
+fn add_notetype(
+    col: &mut Collection,
+    name: &str,
+    kind: NotetypeKind,
+    fields: &[&str],
+    front: &str,
+) {
+    let nt = Notetype {
+        name: name.into(),
+        config: NotetypeConfig {
+            kind,
+            ..NotetypeConfig::default()
+        },
+        fields: fields
+            .iter()
+            .map(|&name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            config: CardTemplateConfig {
+                q_format: front.into(),
+                a_format: "{{FrontSide}}".into(),
+                ..CardTemplateConfig::default()
+            },
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.add_notetype(nt).unwrap();
+}
+
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn file(content: &str) -> TempFile {
+    let path = std::env::temp_dir().join(format!(
+        "athena-p0806-{}-{:016x}.txt",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
+    std::fs::write(&path, content).unwrap();
+    TempFile(path)
+}
+
+fn import(col: &mut Collection, content: &str, edit: impl FnOnce(&mut CsvMetadata)) -> ImportLog {
+    let f = file(content);
+    let mut meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    edit(&mut meta);
+    col.import_csv(&f.0, meta, &JobContext::none())
+        .unwrap()
+        .output
+}
+
+fn all_notes(col: &Collection) -> Vec<Note> {
+    let mut stmt = col
+        .storage
+        .db()
+        .prepare("SELECT id FROM notes ORDER BY id")
+        .unwrap();
+    let ids: Vec<i64> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    ids.into_iter()
+        .map(|id| col.get_note(NoteId(id)).unwrap().unwrap())
+        .collect()
+}
+
+fn fields(col: &Collection) -> Vec<Vec<String>> {
+    all_notes(col).into_iter().map(|n| n.fields).collect()
+}
+
+fn s(v: &[&str]) -> Vec<String> {
+    v.iter().map(|&x| x.to_owned()).collect()
+}
+
+// --- directive parsing ---
+
+#[test]
+fn header_directives_are_parsed() {
+    let (header, body) = parse::split_header(
+        "\u{feff}#separator:Semicolon\n#html:false\n#tags:a b\n#columns:Front;Back\n\
+         #notetype:Basic\n#deck:My::Deck\n#notetype column:1\n#deck column:2\n#tags column:3\n\
+         #guid column:4\n#match scope:notetype + deck\n#if matches:keep both\n# a comment\nx;y\n",
+    );
+    assert_eq!(body, "x;y\n");
+    assert_eq!(header.separator, Some(CsvDelimiter::Semicolon));
+    assert_eq!(header.html, Some(false));
+    assert_eq!(header.tags, s(&["a", "b"]));
+    assert_eq!(
+        header.column_labels(CsvDelimiter::Semicolon),
+        s(&["Front", "Back"])
+    );
+    assert_eq!(header.notetype.as_deref(), Some("Basic"));
+    assert_eq!(header.deck.as_deref(), Some("My::Deck"));
+    assert_eq!(
+        (
+            header.notetype_column,
+            header.deck_column,
+            header.tags_column,
+            header.guid_column
+        ),
+        (Some(1), Some(2), Some(3), Some(4))
+    );
+    assert_eq!(header.match_scope, MatchScope::NotetypeAndDeck);
+    assert_eq!(header.dupe_resolution, Some(CsvDupeResolution::Duplicate));
+}
+
+#[test]
+fn separator_accepts_names_and_literals() {
+    for (value, expected) in [
+        ("tab", CsvDelimiter::Tab),
+        ("\t", CsvDelimiter::Tab),
+        ("Comma", CsvDelimiter::Comma),
+        ("|", CsvDelimiter::Pipe),
+        ("colon", CsvDelimiter::Colon),
+        ("Space", CsvDelimiter::Space),
+    ] {
+        let (header, _) = parse::split_header(&format!("#separator:{value}\n"));
+        assert_eq!(header.separator, Some(expected), "{value:?}");
+    }
+    let (header, _) = parse::split_header("#if matches:keep current\n#html:true\r\n");
+    assert_eq!(header.dupe_resolution, Some(CsvDupeResolution::Preserve));
+    assert_eq!(header.html, Some(true));
+}
+
+#[test]
+fn delimiter_detection_follows_anki_priority() {
+    // anki: "a,b|c" → PIPE; "q1;a1" → SEMICOLON.
+    assert_eq!(parse::detect_delimiter("a,b|c"), CsvDelimiter::Pipe);
+    assert_eq!(parse::detect_delimiter("q1;a1"), CsvDelimiter::Semicolon);
+    assert_eq!(parse::detect_delimiter("a:b,c"), CsvDelimiter::Colon);
+    assert_eq!(parse::detect_delimiter("a\tb|c"), CsvDelimiter::Tab);
+    assert_eq!(parse::detect_delimiter("a b"), CsvDelimiter::Space);
+}
+
+// --- quoting ---
+
+#[test]
+fn quoting_edge_cases() {
+    let records = parse::parse_records(
+        "\"x \"\"y\"\",z\",<b>z</b>\n\"multi\nline\",b\r\n\n# comment\na\"b,\"\"\nlast,",
+        CsvDelimiter::Comma,
+    );
+    assert_eq!(
+        records,
+        vec![
+            s(&["x \"y\",z", "<b>z</b>"]),
+            s(&["multi\nline", "b"]),
+            s(&["a\"b", ""]),
+            s(&["last", ""]),
+        ]
+    );
+}
+
+#[test]
+fn writer_quotes_like_anki_export() {
+    let mut out = String::new();
+    parse::write_record(&mut out, &s(&["a#b", "a;b c,d", "x"]), CsvDelimiter::Tab);
+    parse::write_record(
+        &mut out,
+        &s(&["q \"1\"", "t\tab", "n\nl"]),
+        CsvDelimiter::Tab,
+    );
+    parse::write_record(&mut out, &s(&["", ""]), CsvDelimiter::Tab);
+    parse::write_record(&mut out, &s(&[""]), CsvDelimiter::Tab);
+    assert_eq!(
+        out,
+        "\"a#b\"\ta;b c,d\tx\n\"q \"\"1\"\"\"\t\"t\tab\"\t\"n\nl\"\n\t\n\"\"\n"
+    );
+    let round = parse::parse_records(&out, CsvDelimiter::Tab);
+    assert_eq!(round[1], s(&["q \"1\"", "t\tab", "n\nl"]));
+}
+
+// --- metadata ---
+
+#[test]
+fn metadata_guesses_delimiter_html_and_mapping() {
+    let mut col = col();
+    let f = file("a,b|c\n\"x \"\"y\"\"\",<b>z</b>\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.delimiter, CsvDelimiter::Pipe);
+    assert!(meta.is_html);
+    assert_eq!(meta.column_labels, s(&["", ""]));
+    assert_eq!(
+        meta.preview,
+        vec![s(&["a,b", "c"]), s(&["x \"y\",<b>z</b>", ""])]
+    );
+    assert_eq!(meta.field_columns, vec![Some(1), Some(2)]);
+    assert_eq!(meta.deck_id, Some(DeckId(1)));
+    assert_eq!(meta.dupe_resolution, CsvDupeResolution::Update);
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    assert_eq!(meta.notetype_id, Some(basic.id));
+
+    let overridden = col
+        .get_csv_metadata(&f.0, Some(CsvDelimiter::Comma), None)
+        .unwrap();
+    assert_eq!(overridden.preview[0], s(&["a", "b|c"]));
+}
+
+#[test]
+fn metadata_skips_special_columns_and_maps_labels() {
+    let mut col = col();
+    let f = file("#separator:Comma\n#columns:Tags,Back,Front\n#tags column:1\nt,b,f\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.column_labels, s(&["Tags", "Back", "Front"]));
+    assert_eq!(meta.field_columns, vec![Some(3), Some(2)]);
+
+    let f = file("#separator:tab\n#tags column:1\n#notetype column:2\nt\tBasic\tq\ta\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.notetype_id, None);
+    assert_eq!(meta.notetype_column, Some(2));
+}
+
+// --- import ---
+
+#[test]
+fn plain_text_import_escapes_and_logs_empty_first_field() {
+    let mut col = col();
+    let log = import(
+        &mut col,
+        "#separator:Comma\n#html:false\n#tags:g1 g2\n#columns:Front,Back,Tags\n#tags column:3\n\
+         foo,\"a & <b>\nline\",t1 t2\nfoo,dupe,\n,empty,\n",
+        |_| {},
+    );
+    assert_eq!(log.new.len(), 2);
+    assert_eq!(log.empty_first_field.len(), 1);
+    assert_eq!(log.found_notes, 3);
+    let notes = all_notes(&col);
+    assert_eq!(notes[0].fields, s(&["foo", "a &amp; &lt;b&gt;<br>line"]));
+    assert_eq!(notes[0].tags, s(&["g1", "g2", "t1", "t2"]));
+    // A row only matches notes that existed before the import (anki adds both).
+    assert_eq!(notes[1].fields, s(&["foo", "dupe"]));
+    assert_eq!(notes[1].tags, s(&["g1", "g2"]));
+}
+
+#[test]
+fn quotes_are_escaped_in_plain_text() {
+    assert_eq!(escape_plain("q \"1\" 'x"), "q &quot;1&quot; &#x27;x");
+}
+
+#[test]
+fn notetype_deck_and_guid_columns() {
+    let mut col = col();
+    let log = import(
+        &mut col,
+        "#separator:tab\n#html:false\n#tags column:1\n#notetype column:2\n#deck column:3\n\
+         #guid column:4\nt1\tBasic\tNew::Sub\tg123\tq\ta\nt2\tCloze\tDefault\t\t{{c1::x}}\textra\n\
+         \tNoSuch\tDefault\t\tz\tz\n",
+        |_| {},
+    );
+    assert_eq!(log.new.len(), 2);
+    assert_eq!(log.missing_notetype.len(), 1);
+    let notes = all_notes(&col);
+    assert_eq!(notes[0].guid, "g123");
+    assert_eq!(notes[0].fields, s(&["q", "a"]));
+    assert_eq!(notes[0].tags, s(&["t1"]));
+    let cloze = col.get_notetype_by_name("Cloze").unwrap().unwrap();
+    assert_eq!(notes[1].notetype_id, cloze.id);
+    assert_eq!(notes[1].fields, s(&["{{c1::x}}", "extra"]));
+    let sub = col.get_deck_by_name("New::Sub").unwrap().unwrap();
+    assert_eq!(col.deck_name_of_note(notes[0].id).unwrap(), sub.name);
+
+    // Same GUID again: updated in place (Update is the default).
+    let log = import(
+        &mut col,
+        "#separator:tab\n#guid column:1\n#tags column:4\ng123\tq\tnew answer\tt9\n",
+        |_| {},
+    );
+    assert_eq!(log.updated.len(), 1);
+    let note = col.get_note(notes[0].id).unwrap().unwrap();
+    assert_eq!(note.fields, s(&["q", "new answer"]));
+    assert_eq!(note.tags, s(&["t9"]));
+
+    // GUID of a note of another type: conflicting.
+    let cloze_guid = notes[1].guid.clone();
+    let log = import(
+        &mut col,
+        &format!("#separator:tab\n#guid column:1\n{cloze_guid}\tq\ta\n"),
+        |_| {},
+    );
+    assert_eq!(log.conflicting.len(), 1);
+}
+
+#[test]
+fn dupe_resolution_modes() {
+    // anki: Update → unchanged row `duplicate`, changed row `first_field_match` (updated).
+    let mut col = col();
+    import(&mut col, "q1\ta1\nq2\ta2\n", |_| {});
+    let log = import(&mut col, "q1\ta1\nq2\ta2new\nq3\tx\n", |_| {});
+    assert_eq!(log.new.len(), 1);
+    assert_eq!(log.duplicate.len(), 1);
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(
+        fields(&col),
+        vec![s(&["q1", "a1"]), s(&["q2", "a2new"]), s(&["q3", "x"])]
+    );
+
+    // Preserve: both rows match the existing note, nothing changes.
+    let log = import(&mut col, "q1;b\nq1;c\n", |m| {
+        m.dupe_resolution = CsvDupeResolution::Preserve;
+    });
+    assert_eq!(log.first_field_match.len(), 2);
+    assert!(
+        log.first_field_match
+            .iter()
+            .all(|n| n.id == log.first_field_match[0].id)
+    );
+    assert_eq!(fields(&col).len(), 3);
+
+    // Duplicate: added anyway, logged as first-field matches.
+    let log = import(&mut col, "q1;b\n", |m| {
+        m.dupe_resolution = CsvDupeResolution::Duplicate;
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(fields(&col).len(), 4);
+    assert_eq!(fields(&col)[3], s(&["q1", "b"]));
+}
+
+#[test]
+fn match_scope_notetype_and_deck() {
+    let mut col = col();
+    import(&mut col, "q1\ta1\n", |_| {});
+    let log = import(
+        &mut col,
+        "#match scope:notetype + deck\n#deck:Other\nq1\tb\n",
+        |_| {},
+    );
+    assert_eq!(log.new.len(), 1);
+    assert!(col.get_deck_by_name("Other").unwrap().is_some());
+}
+
+#[test]
+fn metadata_carries_match_scope_and_deck_name() {
+    let mut col = col();
+    let f = file("#match scope:notetype + deck\n#deck:Not Yet\nq\ta\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.match_scope, CsvMatchScope::NotetypeAndDeck);
+    assert_eq!(meta.deck_id, None);
+    assert_eq!(meta.deck_name.as_deref(), Some("Not Yet"));
+    // Metadata only reads: the deck is created by the import.
+    assert!(col.get_deck_by_name("Not Yet").unwrap().is_none());
+
+    let f = file("#deck:Default\nq\ta\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    assert_eq!(meta.deck_id, Some(DeckId(1)));
+    assert_eq!(meta.deck_name, None);
+    assert_eq!(meta.match_scope, CsvMatchScope::Notetype);
+}
+
+#[test]
+fn edited_metadata_wins_over_the_header() {
+    let mut col = col();
+    import(&mut col, "q1\ta1\n", |_| {});
+    // The header asks for deck scope and a new deck; the user changed both.
+    let log = import(
+        &mut col,
+        "#match scope:notetype + deck\n#deck:Other\nq1\tb\n",
+        |m| {
+            m.match_scope = CsvMatchScope::Notetype;
+            m.deck_name = Some("Renamed".into());
+        },
+    );
+    // Notetype scope: the existing q1 matches and is updated.
+    assert_eq!(log.first_field_match.len(), 1);
+    assert!(log.new.is_empty());
+    assert!(col.get_deck_by_name("Other").unwrap().is_none());
+
+    let log = import(&mut col, "#deck:Other\nq9\tx\n", |m| {
+        m.deck_name = Some("Renamed".into());
+    });
+    assert_eq!(log.new.len(), 1);
+    assert!(col.get_deck_by_name("Renamed").unwrap().is_some());
+    assert!(col.get_deck_by_name("Other").unwrap().is_none());
+}
+
+#[test]
+fn import_is_one_undoable_op() {
+    let mut col = col();
+    let f = file("a\tb\nc\td\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let out = col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
+    assert_eq!(out.op, Op::Import);
+    assert_eq!(fields(&col).len(), 2);
+    col.undo().unwrap();
+    assert!(fields(&col).is_empty());
+}
+
+#[test]
+fn cancelled_import_rolls_back() {
+    let mut col = col();
+    let f = file("a\tb\nc\td\n");
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let token = CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    assert!(col.import_csv(&f.0, meta, &job).is_err());
+    assert!(fields(&col).is_empty());
+}
+
+#[test]
+fn non_utf8_is_import_failed() {
+    let mut col = col();
+    let path = std::env::temp_dir().join(format!("athena-p0806-bad-{}.txt", std::process::id()));
+    std::fs::write(&path, [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    let guard = TempFile(path);
+    let err = col.get_csv_metadata(&guard.0, None, None).unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::ImportFailed);
+}
+
+// --- export ---
+
+fn add_basic(col: &mut Collection, front: &str, back: &str, tags: &[&str]) -> NoteId {
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let mut note = col.new_note(basic.id).unwrap();
+    note.fields = s(&[front, back]);
+    note.tags = s(tags);
+    col.add_note(&mut note, DeckId(1)).unwrap().output
+}
+
+fn export(col: &mut Collection, options: ExportNoteCsvOptions) -> (u32, String) {
+    let f = file("");
+    let n = col.export_note_csv(&f.0, options).unwrap();
+    (n, std::fs::read_to_string(&f.0).unwrap())
+}
+
+fn options(with_html: bool, all: bool) -> ExportNoteCsvOptions {
+    ExportNoteCsvOptions {
+        scope: ExportScope::WholeCollection,
+        with_html,
+        with_tags: all,
+        with_deck: all,
+        with_notetype: all,
+        with_guid: all,
+    }
+}
+
+#[test]
+fn export_matches_anki_output() {
+    let mut col = col();
+    add_basic(&mut col, "q1", "a1", &[]);
+    add_basic(&mut col, "a#b", "a;b c,d", &["x"]);
+    add_basic(
+        &mut col,
+        "#start",
+        "<b>bold</b><br>line&amp;<img src=\"p.jpg\">",
+        &[],
+    );
+    add_basic(&mut col, "", "", &[]);
+
+    let mut tags_only = options(true, false);
+    tags_only.with_tags = true;
+    let (n, out) = export(&mut col, tags_only);
+    assert_eq!(n, 4);
+    assert_eq!(
+        out,
+        "#separator:tab\n#html:true\n#tags column:3\nq1\ta1\t\n\"a#b\"\ta;b c,d\tx\n\
+         \"#start\"\t\"<b>bold</b><br>line&amp;<img src=\"\"p.jpg\"\">\"\t\n\t\t\n"
+    );
+    let (_, out) = export(&mut col, options(false, false));
+    assert_eq!(
+        out,
+        "#separator:tab\n#html:false\nq1\ta1\n\"a#b\"\ta;b c,d\n\"#start\"\tbold line&\n\t\n"
+    );
+}
+
+#[test]
+fn export_with_all_columns_round_trips() {
+    let mut col = col();
+    let id = add_basic(&mut col, "q", "a", &["t1", "t2"]);
+    let guid = col.get_note(id).unwrap().unwrap().guid;
+    let (_, out) = export(&mut col, options(true, true));
+    let quoted_guid = {
+        let mut row = String::new();
+        parse::write_record(&mut row, std::slice::from_ref(&guid), CsvDelimiter::Tab);
+        row.trim_end().to_owned()
+    };
+    assert_eq!(
+        out,
+        format!(
+            "#separator:tab\n#html:true\n#guid column:1\n#notetype column:2\n#deck column:3\n\
+             #tags column:6\n{quoted_guid}\tBasic\tDefault\tq\ta\tt1 t2\n"
+        )
+    );
+
+    // Re-importing the export into the same collection updates nothing.
+    let log = import(&mut col, &out, |_| {});
+    assert_eq!(log.duplicate.len(), 1);
+    assert_eq!(fields(&col).len(), 1);
+}
+
+#[test]
+fn export_scope_deck_includes_children() {
+    let mut col = col();
+    add_basic(&mut col, "in default", "", &[]);
+    import(&mut col, "#deck:P::C\nchild\tx\n", |_| {});
+    let parent = col.get_deck_by_name("P").unwrap().unwrap().id;
+    let mut opts = options(true, false);
+    opts.scope = ExportScope::Deck(parent);
+    let (n, out) = export(&mut col, opts);
+    assert_eq!(n, 1);
+    assert!(out.ends_with("child\tx\n"));
+}
