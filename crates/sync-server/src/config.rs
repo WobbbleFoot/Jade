@@ -98,7 +98,11 @@ impl Config {
                 DEFAULT_MAX_AUTH_BODY_BYTES,
             )?,
             max_sync_body_bytes: parse_num(&get, "MAX_SYNC_BODY_BYTES", DEFAULT_MAX_JSON_BYTES)?,
-            max_collection_bytes: parse_num(&get, "MAX_COLLECTION_BYTES", DEFAULT_MAX_COLLECTION_BYTES)?,
+            max_collection_bytes: parse_num(
+                &get,
+                "MAX_COLLECTION_BYTES",
+                DEFAULT_MAX_COLLECTION_BYTES,
+            )?,
             sync_idle_timeout: Duration::from_secs(parse_num(
                 &get,
                 "SYNC_IDLE_TIMEOUT_SECS",

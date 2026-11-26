@@ -145,7 +145,6 @@ impl Sessions {
         self.file_lock(user).lock_owned().await
     }
 
-
     async fn call<T: Send + 'static>(
         &self,
         user: i64,

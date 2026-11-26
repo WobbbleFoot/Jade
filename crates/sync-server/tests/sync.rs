@@ -82,9 +82,14 @@ struct Http {
 impl Http {
     async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
         let body = body.map(|b| b.to_string()).unwrap_or_default();
+        self.send_bytes(method, path, body.as_bytes(), "application/json")
+            .await
+    }
+
+    async fn send_bytes(&self, method: &str, path: &str, body: &[u8], ctype: &str) -> Reply {
         let mut head = format!(
             "{method} {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{VERSION_HEADER}: 1\r\n\
-             Content-Type: application/json\r\nContent-Length: {}\r\n",
+             Content-Type: {ctype}\r\nContent-Length: {}\r\n",
             body.len()
         );
         if let Some(token) = &self.token {
@@ -93,7 +98,7 @@ impl Http {
         head.push_str("\r\n");
         let mut stream = tokio::net::TcpStream::connect(self.addr).await.unwrap();
         stream.write_all(head.as_bytes()).await.unwrap();
-        stream.write_all(body.as_bytes()).await.unwrap();
+        stream.write_all(body).await.unwrap();
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).await.unwrap();
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
@@ -120,9 +125,14 @@ struct Server {
 
 impl Server {
     async fn start(idle: Duration) -> Self {
+        Self::start_with(idle, None).await
+    }
+
+    async fn start_with(idle: Duration, quota: Option<u64>) -> Self {
         let data_dir = scratch();
         let mut config = Config::for_tests(data_dir.clone());
         config.sync_idle_timeout = idle;
+        config.quota_bytes = quota;
         let state = AppState::with_system_clock(config).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -526,4 +536,157 @@ async fn first_sync_and_auth_rules() {
         .parse();
     assert_eq!(meta.decision, SyncDecision::NoChanges);
     assert!(meta.empty);
+}
+
+// ---- Full sync (P13.04, SYNC_PROTOCOL §4.3) ----
+
+/// A client collection file with one note (pending rows, as a client has before uploading),
+/// zstd-compressed for upload.
+fn client_upload(dir: &std::path::Path, front_text: &str) -> (Vec<u8>, NoteId) {
+    let path = dir.join(format!("upload-{front_text}.db"));
+    let _ = std::fs::remove_file(&path);
+    let mut col = CollectionBuilder::new(&path)
+        .clock(Arc::new(FixedClock::at_secs(T0)))
+        .build()
+        .unwrap();
+    let nt = add_basic(&mut col);
+    let note = add_note(&mut col, nt, front_text);
+    col.close(false).unwrap();
+    let bytes = athena_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
+    (bytes, note)
+}
+
+async fn upload(http: &Http, bytes: &[u8]) -> Reply {
+    http.send_bytes("POST", ep::SYNC_UPLOAD, bytes, "application/zstd")
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_replaces_the_collection_and_download_round_trips() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    seed(&server);
+    let a = device(&server, "a");
+    let http = server.http.clone();
+    // A sanity failure is cleared by the upload.
+    std::fs::write(server.data_dir.join("users/1/full_sync_required"), b"x").unwrap();
+
+    let (bytes, note) = client_upload(&server.data_dir, "uploaded");
+    let resp: athena_sync_types::FullUploadResponse = upload(&http, &bytes).await.parse();
+    let col = server.open();
+    assert_eq!(front(&col, note).as_deref(), Some("uploaded"));
+    assert!(
+        col.sync_changed_ids(Changed::Pending)
+            .unwrap()
+            .notes
+            .is_empty(),
+        "restamped"
+    );
+    assert!(col.sync_small_changes(Changed::Pending).unwrap().is_empty());
+    let meta = col.sync_meta().unwrap();
+    assert_eq!(
+        (meta.usn, meta.schema_modified),
+        (resp.server_usn + 1, resp.scm)
+    );
+    drop(col);
+    assert!(server.data_dir.join("users/1/collection.prev.db").exists());
+    assert!(!server.data_dir.join("users/1/full_sync_required").exists());
+    assert!(
+        !server
+            .data_dir
+            .join("users/1/collection.upload.tmp")
+            .exists()
+    );
+
+    // Other devices must full-sync now.
+    let meta: MetaResponse = http.post(ep::SYNC_META, meta_body(&a)).await.parse();
+    assert_eq!(
+        meta.decision,
+        SyncDecision::FullSyncRequired {
+            reason: FullSyncReason::SchemaChanged
+        }
+    );
+
+    let r = http.send("GET", ep::SYNC_DOWNLOAD, None).await;
+    assert_eq!(r.status, 200);
+    let raw = zstd::stream::decode_all(&r.body[..]).unwrap();
+    let path = server.data_dir.join("downloaded.db");
+    std::fs::write(&path, raw).unwrap();
+    let dl = CollectionBuilder::new(&path).build().unwrap();
+    assert_eq!(front(&dl, note).as_deref(), Some("uploaded"));
+    assert_eq!(dl.sync_meta().unwrap().schema_modified, resp.scm);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_uploads_are_rejected_and_change_nothing() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    seed(&server);
+    let http = server.http.clone();
+    let before = std::fs::read(server.collection_path()).unwrap();
+
+    let not_zstd = upload(&http, b"plain bytes").await;
+    assert_eq!(
+        (not_zstd.status, not_zstd.error().error.kind.as_str()),
+        (400, "invalid")
+    );
+    let not_sqlite = athena_sync_types::codec::compress(b"definitely not sqlite").unwrap();
+    assert_eq!(upload(&http, &not_sqlite).await.status, 400);
+    // A valid SQLite file that isn't a collection.
+    let path = server.data_dir.join("other.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE t (x)")
+        .unwrap();
+    let other = athena_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(upload(&http, &other).await.status, 400);
+    // A truncated collection.
+    let (bytes, _) = client_upload(&server.data_dir, "cut");
+    let raw = zstd::stream::decode_all(&bytes[..]).unwrap();
+    let cut = athena_sync_types::codec::compress(&raw[..raw.len() / 2]).unwrap();
+    assert_eq!(upload(&http, &cut).await.status, 400);
+
+    assert_eq!(std::fs::read(server.collection_path()).unwrap(), before);
+    assert!(
+        !server
+            .data_dir
+            .join("users/1/collection.upload.tmp")
+            .exists()
+    );
+    assert!(!server.data_dir.join("users/1/collection.prev.db").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uploads_over_quota_are_refused() {
+    let server = Server::start_with(Duration::from_secs(60), Some(10_000)).await;
+    seed(&server);
+    let (bytes, _) = client_upload(&server.data_dir, "big");
+    let r = upload(&server.http, &bytes).await;
+    assert_eq!((r.status, r.error().error.kind.as_str()), (413, "quota"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_aborts_a_running_session() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    seed(&server);
+    let http = server.http.clone();
+    let sid = start_session(&http, 1).await;
+    let (bytes, note) = client_upload(&server.data_dir, "wins");
+    assert_eq!(upload(&http, &bytes).await.status, 200);
+    let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
+    assert_eq!(r.status, 409);
+    assert_eq!(front(&server.open(), note).as_deref(), Some("wins"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn account_deletion_aborts_a_running_session() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    seed(&server);
+    let http = server.http.clone();
+    let sid = start_session(&http, 1).await;
+    let r = http
+        .send("DELETE", ep::ACCOUNT, Some(&json!({"password": PASSWORD})))
+        .await;
+    assert_eq!(r.status, 200);
+    assert!(!server.data_dir.join("users/1").exists());
+    let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
+    assert_ne!(r.status, 200);
 }

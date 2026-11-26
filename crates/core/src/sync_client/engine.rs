@@ -519,7 +519,17 @@ impl Collection {
         })
     }
 
-    /// Server `finish`:`col.usn = new_usn`, `col.mod = now`. Returns the new `mod` (ms).
+    /// `PRAGMA integrity_check` on this collection's connection (which has the collations the
+    /// indexes need), for checking full-sync uploads. `true` when SQLite reports `ok`.
+    pub fn sync_integrity_ok(&self) -> Result<bool> {
+        let result: String = self
+            .storage
+            .db()
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(result == "ok")
+    }
+
+    /// Server `finish`: `col.usn = new_usn`, `col.mod = now`. Returns the new `mod` (ms).
     pub fn sync_finish_server(&mut self, new_usn: i32) -> Result<i64> {
         let now = self.clock().now_millis().0;
         self.transact_no_undo(|col| {

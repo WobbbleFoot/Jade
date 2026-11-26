@@ -57,7 +57,10 @@ impl<W: Write> Write for Capped<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.written += buf.len() as u64;
         if self.written > self.limit {
-            return Err(io::Error::new(io::ErrorKind::FileTooLarge, "collection too large"));
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "collection too large",
+            ));
         }
         self.inner.write(buf)
     }
@@ -92,11 +95,10 @@ fn sidecars(path: &Path) -> [PathBuf; 2] {
 fn verify_and_prepare(path: &Path) -> std::result::Result<FullUploadResponse, ServerError> {
     let invalid = |msg: &str| ServerError::invalid(msg);
     {
-        let conn = rusqlite::Connection::open_with_flags(
-            path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|_| invalid("not a SQLite database"))?;
+        let conn =
+            // Read-write: a WAL-mode file needs its -shm, which only a writer may create. It is our temp copy.
+            rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+                .map_err(|_| invalid("not a SQLite database"))?;
         let has_col: bool = conn
             .query_row(
                 "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'col'",
@@ -107,16 +109,14 @@ fn verify_and_prepare(path: &Path) -> std::result::Result<FullUploadResponse, Se
         if !has_col {
             return Err(invalid("not a collection"));
         }
-        let check: String = conn
-            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-            .map_err(|_| invalid("integrity check failed"))?;
-        if check != "ok" {
-            return Err(invalid("integrity check failed"));
-        }
     }
     let mut col = CollectionBuilder::new(path)
         .build()
         .map_err(|_| invalid("collection schema not supported"))?;
+    // Through core's connection: the indexes use its `unicase` collation.
+    if !col.sync_integrity_ok().unwrap_or(false) {
+        return Err(invalid("integrity check failed"));
+    }
     let prepare = |col: &mut athena_core::Collection| -> std::result::Result<_, AppError> {
         let usn = col.sync_meta()?.usn.max(1);
         col.sync_stamp_pending(usn)?;
