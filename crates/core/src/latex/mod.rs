@@ -182,7 +182,7 @@ impl Collection {
         note_ids: &[NoteId],
         job: &JobContext,
     ) -> Result<LatexOutput> {
-        let renderer = process::ProcessRenderer::default();
+        let renderer = process::ProcessRenderer;
         let enabled = self
             .get_config_json(LATEX_ENABLED_KEY)?
             .and_then(|v| v.as_bool())
@@ -228,11 +228,13 @@ impl Collection {
             let Some(note) = self.get_note(id)? else {
                 continue;
             };
-            if !notetypes.contains_key(&note.notetype_id) {
+            if let std::collections::btree_map::Entry::Vacant(slot) =
+                notetypes.entry(note.notetype_id)
+            {
                 let nt = self.get_notetype(note.notetype_id)?.ok_or_else(|| {
                     AppError::not_found(format!("note type {} not found", note.notetype_id))
                 })?;
-                notetypes.insert(note.notetype_id, nt);
+                slot.insert(nt);
             }
             let Some(nt) = notetypes.get(&note.notetype_id) else {
                 continue;
