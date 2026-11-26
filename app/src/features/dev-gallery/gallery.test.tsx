@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import * as charts from "../../design/charts";
+import * as insights from "../../design/insights";
 import * as primitives from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { Gallery } from "./Gallery";
@@ -23,6 +24,10 @@ describe("gallery coverage (P10.07: 100 % of design/primitives)", () => {
 
   it("covers every exported chart", () => {
     expect(components(charts).filter((name) => !covered.has(name))).toEqual([]);
+  });
+
+  it("covers every exported insights component", () => {
+    expect(components(insights).filter((name) => !covered.has(name))).toEqual([]);
   });
 
   it("has unique section ids", () => {

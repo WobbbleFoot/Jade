@@ -9,7 +9,8 @@ import { type ReactNode, useId } from "react";
 export interface GallerySection {
   id: string;
   title: string;
-  group: "Controls" | "Inputs" | "Overlays" | "Structure" | "Charts" | "Frame" | "Motion";
+  group:
+    "Controls" | "Inputs" | "Overlays" | "Structure" | "Charts" | "Insights" | "Frame" | "Motion";
   covers: readonly string[];
   isolated?: boolean;
   render: () => ReactNode;

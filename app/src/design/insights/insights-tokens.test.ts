@@ -36,8 +36,18 @@ const TOKENS = [
 const MODES = [
   { name: "light", classes: ["theme-light"], dark: false, hc: false },
   { name: "dark", classes: ["theme-dark"], dark: true, hc: false },
-  { name: "light · increased contrast", classes: ["theme-light", "contrast-more"], dark: false, hc: true },
-  { name: "dark · increased contrast", classes: ["theme-dark", "contrast-more"], dark: true, hc: true },
+  {
+    name: "light · increased contrast",
+    classes: ["theme-light", "contrast-more"],
+    dark: false,
+    hc: true,
+  },
+  {
+    name: "dark · increased contrast",
+    classes: ["theme-dark", "contrast-more"],
+    dark: true,
+    hc: true,
+  },
 ] as const;
 
 function themeFor(classes: readonly string[]) {
@@ -93,25 +103,31 @@ describe.each(MODES)("insights tokens: OKLCH and contrast, $name", ({ classes, d
     expect(wrong.h).toBeLessThanOrEqual(30);
   });
 
-  it(dark ? "dark fills have lightness 0.30–0.38" : "light fills have lightness 0.88–0.93 and chroma 0.04–0.08", () => {
-    for (const bg of [rightBg, wrongBg]) {
-      const { L, C } = toOklch(bg);
-      if (dark) {
-        expect(L).toBeGreaterThanOrEqual(0.3);
-        expect(L).toBeLessThanOrEqual(0.38);
-      } else {
-        expect(L).toBeGreaterThanOrEqual(0.88);
-        expect(L).toBeLessThanOrEqual(0.93);
-        expect(C).toBeGreaterThanOrEqual(0.04);
-        expect(C).toBeLessThanOrEqual(0.08);
+  it(
+    dark
+      ? "dark fills have lightness 0.30–0.38"
+      : "light fills have lightness 0.88–0.93 and chroma 0.04–0.08",
+    () => {
+      for (const bg of [rightBg, wrongBg]) {
+        const { L, C } = toOklch(bg);
+        if (dark) {
+          expect(L).toBeGreaterThanOrEqual(0.3);
+          expect(L).toBeLessThanOrEqual(0.38);
+        } else {
+          expect(L).toBeGreaterThanOrEqual(0.88);
+          expect(L).toBeLessThanOrEqual(0.93);
+          expect(C).toBeGreaterThanOrEqual(0.04);
+          expect(C).toBeLessThanOrEqual(0.08);
+        }
       }
-    }
-  });
+    },
+  );
 
   it(`glyph/text on the fills is at least ${hc ? "7" : "4.5"}:1, across the whole ratio blend`, () => {
     const min = hc ? 7 : 4.5;
     for (const fg of [rightFg, wrongFg]) {
-      for (const bg of [rightBg, wrongBg]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(min);
+      for (const bg of [rightBg, wrongBg])
+        expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(min);
     }
     // Ratio theme: any blend 0..1 gets the glyph of its side (>= 0.5 right, else wrong).
     for (let i = 0; i <= 100; i++) {
@@ -130,7 +146,9 @@ describe.each(MODES)("insights tokens: OKLCH and contrast, $name", ({ classes, d
         [wrongFg, wrongBg],
       ] as const) {
         const faded = { ...bg, a: opacity };
-        expect(contrastRatio(fg, composite(faded, surface(surfaceToken)))).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(fg, composite(faded, surface(surfaceToken)))).toBeGreaterThanOrEqual(
+          4.5,
+        );
       }
     }
   });
@@ -140,7 +158,9 @@ describe.each(MODES)("insights tokens: OKLCH and contrast, $name", ({ classes, d
     const unseen = color("--insights-unseen-bg");
     for (const surfaceToken of SURFACES) {
       const behind = surface(surfaceToken);
-      expect(contrastRatio(composite(border, behind), behind), surfaceToken).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(composite(border, behind), behind), surfaceToken).toBeGreaterThanOrEqual(
+        3,
+      );
       // The border also separates the tile from its own fill.
       expect(contrastRatio(composite(border, unseen), unseen)).toBeGreaterThanOrEqual(3);
     }
@@ -164,7 +184,9 @@ describe.each(MODES)("insights tokens: OKLCH and contrast, $name", ({ classes, d
     const unseen = color("--insights-unseen-bg");
     const page = surface("--bg-grouped-row");
     if (!dark) expect(contrastRatio(unseen, page)).toBeLessThan(1.5);
-    expect(contrastRatio(composite(color("--insights-unseen-border"), page), page)).toBeGreaterThanOrEqual(3);
+    expect(
+      contrastRatio(composite(color("--insights-unseen-border"), page), page),
+    ).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -192,7 +214,9 @@ const toSrgb = (v: number) => {
 
 function simulate(matrix: typeof PROTANOPIA, c: Rgba): Rgba {
   const lin = [toLin(c.r), toLin(c.g), toLin(c.b)];
-  const out = matrix.map((row) => toSrgb(row[0] * (lin[0] ?? 0) + row[1] * (lin[1] ?? 0) + row[2] * (lin[2] ?? 0)));
+  const out = matrix.map((row) =>
+    toSrgb(row[0] * (lin[0] ?? 0) + row[1] * (lin[1] ?? 0) + row[2] * (lin[2] ?? 0)),
+  );
   return { r: out[0] ?? 0, g: out[1] ?? 0, b: out[2] ?? 0, a: 1 };
 }
 
@@ -212,11 +236,14 @@ describe.each(MODES)("insights tiles under colour blindness, $name", ({ classes,
     }
   });
 
-  it.each(sims)("%s: fills may converge, so the glyph (check vs cross) is the cue", (_name, matrix) => {
-    // Documented, not hoped for: report the simulated separation. The shape difference does not
-    // depend on it (asserted in insights.test.tsx), so this only has to stay computable.
-    const right = simulate(matrix, color("--insights-right-bg"));
-    const wrong = simulate(matrix, color("--insights-wrong-bg"));
-    expect(Number.isFinite(deltaOk(right, wrong))).toBe(true);
-  });
+  it.each(sims)(
+    "%s: fills may converge, so the glyph (check vs cross) is the cue",
+    (_name, matrix) => {
+      // Documented, not hoped for: report the simulated separation. The shape difference does not
+      // depend on it (asserted in insights.test.tsx), so this only has to stay computable.
+      const right = simulate(matrix, color("--insights-right-bg"));
+      const wrong = simulate(matrix, color("--insights-wrong-bg"));
+      expect(Number.isFinite(deltaOk(right, wrong))).toBe(true);
+    },
+  );
 });
