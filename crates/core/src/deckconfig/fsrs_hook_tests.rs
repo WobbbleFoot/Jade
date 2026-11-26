@@ -177,3 +177,22 @@ fn non_fsrs_change_does_not_recompute() {
     assert!(!out.changes.cards);
     assert!(!has_state(&col, card));
 }
+
+#[test]
+fn enabling_fsrs_overwrites_a_stale_stored_state() {
+    let mut col = col();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    let id = add_review_card(&mut col, DeckId(1));
+    let mut card = col.get_card(id).unwrap().unwrap();
+    card.data.fsrs_stability = Some(123.0);
+    card.data.fsrs_difficulty = Some(5.5);
+    col.transact(Op::RescheduleCards, |col| col.update_card(&card))
+        .unwrap();
+    assert_eq!(stability(&col, id), Some(123.0));
+
+    // Anki recomputes on enable: the stale stored state is replaced.
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let s = stability(&col, id);
+    assert!(s.is_some());
+    assert_ne!(s, Some(123.0));
+}

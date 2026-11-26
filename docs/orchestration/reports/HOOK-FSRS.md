@@ -40,3 +40,11 @@
 
 ## Risks noticed
 - Turning FSRS on now recomputes every card synchronously inside the config op. On a large collection that call will be slow and can't be cancelled.
+
+## Revision 1
+Owner answers applied: A-Q10, A-P16.01.
+- Merged main (notes conflict resolved, both sides kept).
+- `stats::tests::card_stats_new_learning_and_fsrs`: `set_bool(Fsrs, true)` moved before the card-data write, assertions unchanged, comment cites HOOK-FSRS (granted).
+- New test `enabling_fsrs_overwrites_a_stale_stored_state` in `deckconfig/fsrs_hook_tests.rs`.
+- `cargo nextest run -p athena-core`: 670/671 pass. Failure: `stats::tests::fsrs_histograms_replace_ease` (stats/tests.rs:269-284), same cause (data written, then FSRS enabled). It is outside the "this one test only" grant, so I did not edit it. Needed fix: the same reorder (enable FSRS before the UPDATE). Master must grant it or apply it.
+- Full quick gate script not run because core nextest is not green.

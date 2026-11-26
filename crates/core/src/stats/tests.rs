@@ -326,6 +326,9 @@ fn card_stats_new_learning_and_fsrs() {
     let s = f.col.card_stats(learn_id).unwrap();
     assert_eq!(s.due_date, Some(TimestampSecs(f.next_day_at - DAY / 2)));
 
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     exec(
         &f.col,
         "UPDATE cards SET data = ?1 WHERE id = ?2",
@@ -337,7 +340,6 @@ fn card_stats_new_learning_and_fsrs() {
             f.a.0
         ],
     );
-    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     let s = f.col.card_stats(f.a).unwrap();
     assert_eq!(
         s.memory_state,
