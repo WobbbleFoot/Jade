@@ -12,6 +12,7 @@ use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
+mod apkg;
 mod foreign;
 mod package;
 
@@ -183,7 +184,7 @@ impl Collection {
         options: ImportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.03", path, options, job)
+        self.import_apkg_file(path, options, job)
     }
 
     /// Exports an `.apkg`; returns notes exported.
