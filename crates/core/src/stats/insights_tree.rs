@@ -139,6 +139,10 @@ struct CacheKey {
     modified: i64,
     max_revlog: i64,
     revlog_rows: i64,
+    card_rows: i64,
+    max_card_mod: i64,
+    /// Per-deck desired retention (deck and preset edits do not touch the revlog).
+    targets: Vec<(i64, u32)>,
     days_elapsed: u32,
     fsrs: bool,
     hour: i64,
@@ -322,7 +326,7 @@ impl Collection {
             }
         }
         let key = if scope.is_none() {
-            self.cache_key(timing, fsrs)?
+            self.cache_key(timing, fsrs, &base)?
         } else {
             None
         };
@@ -351,14 +355,29 @@ impl Collection {
     /// The aggregate cache key (D16, in the style of A-P05.05): collection file, `col.mod`,
     /// newest revlog id, study day, FSRS flag and the hour (retrievability moves with time).
     /// `None` for in-memory collections, which have no stable identity.
-    fn cache_key(&self, timing: &SchedTimingToday, fsrs: bool) -> Result<Option<CacheKey>> {
+    fn cache_key(
+        &self,
+        timing: &SchedTimingToday,
+        fsrs: bool,
+        base: &HashMap<DeckId, f32>,
+    ) -> Result<Option<CacheKey>> {
+        let mut targets: Vec<(i64, u32)> = base.iter().map(|(d, t)| (d.0, t.to_bits())).collect();
+        targets.sort_unstable();
         let (max_revlog, revlog_rows): (i64, i64) = self.storage.db().query_row(
             "SELECT COALESCE(MAX(id), 0), COUNT(*) FROM revlog",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        let (card_rows, max_card_mod): (i64, i64) = self.storage.db().query_row(
+            "SELECT COUNT(*), COALESCE(MAX(mod), 0) FROM cards",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         Ok(Some(CacheKey {
             revlog_rows,
+            card_rows,
+            max_card_mod,
+            targets,
             modified: self.modified()?.0,
             max_revlog,
             days_elapsed: timing.days_elapsed,
