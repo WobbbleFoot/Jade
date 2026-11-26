@@ -542,3 +542,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T07:40Z | GATE      | master         | P04.02 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (1334s)
 2026-11-27T07:40Z | REVIEW    | master         | P04.02 | APPROVE — revlog→FSRS items port, SM-2 start, recompute op w/ cancel; 57 parity scenarios exact; 1 assertion changed to match Anki fixture (documented); s/d rounding as Anki stores
 2026-11-27T07:40Z | MERGE     | master         | P04.02 | main@202566c unblocked: P05.06b (next), P04.03 chain
+2026-11-27T08:10Z | REPORT    | platform       | P09.06 | r1 89f9dc0: tauri-plugin-deep-link =2.6.3 (deny ok), athena scheme on 3 OSes, ProfileSwitchedEvent to all windows + cache clear; fixed unhandled-rejection on listener removal; quick PASS
+2026-11-27T08:10Z | DISPATCH  | platform       | P16.02 | packaging (unsigned) from P09.06 + P16.08 + P16.01 heads agent_id=a6875ab6aa22a8d3d
