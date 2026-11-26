@@ -18,3 +18,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Ideas for later steps
 - P05.01: `scheduler/queue/limits.rs` — `LimitTreeMap` (pub(crate)), `LimitKind::{New,Review}`, `Collection::limit_tree(deck)`. Remove the `allow(dead_code)` on `mod limits` in queue/mod.rs once P05.02 consumes it.
 - Disk on /home was full during P05.01 (G1 couldn't build workspace); `cargo nextest run -p athena-core` worked.
+- P06.03: `browser/table.rs` (columns, rows), sort fixes in sqlwriter (sfld NOCASE like Anki; deck/notetype via inlined CASE rank). Rust collation callbacks are very slow for 200k-row sorts. Budget tests assert time only in release; the machine is often at load 30+, so ask master to measure idle.
+- FIX-P05.05: estimated_secs Option<u32> (CCR; bindings regen needed). P06.06: StudyScope + *_in fns, COLLECTION_ROOT=DeckId(0) virtual unlimited root. P06.07: CellValue {kind,value}; ui mock base.ts needs adapting.
+- /tmp quota can fill up: keep scratch scripts under target/scratch/ in the worktree. The disk filled once (No space left): `cargo clean --release` + rm target/debug/incremental.

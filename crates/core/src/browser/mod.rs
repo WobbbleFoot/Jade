@@ -9,6 +9,8 @@ use crate::error::Result;
 use crate::ids::{CardId, DeckId, NoteId};
 use crate::ops::OpOutput;
 
+mod table;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -72,12 +74,52 @@ pub enum RowState {
     Flagged(crate::cards::Flag),
 }
 
+/// A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
+/// `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum CellValue {
+    /// Nothing to show.
+    Empty,
+    /// Plain text, HTML stripped, one line, truncated (sort field, question, answer, deck,
+    /// note type, template, tags).
+    Text(String),
+    /// A count or position (reps, lapses, cards, position, original position).
+    Number(u32),
+    /// A local calendar date `YYYY-MM-DD` (created, modified).
+    Date(String),
+    /// Due column of a new card: its new-queue position.
+    New { position: i32 },
+    /// Interval / ease columns of a card that was never studied.
+    NotStudied,
+    /// In intraday learning (due and interval columns).
+    Learning,
+    /// Due column of a card in a filtered deck.
+    Filtered,
+    /// A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses).
+    Due { date: String, hidden: bool },
+    /// An interval in days (notes mode: the average, rounded).
+    Interval { days: u32 },
+    /// SM-2 ease in percent.
+    Ease { percent: u32 },
+    /// FSRS difficulty in percent (0–100).
+    Difficulty { percent: u32 },
+    /// FSRS stability in days.
+    Stability { days: u32 },
+    /// FSRS retrievability in percent.
+    Retrievability { percent: u32 },
+    /// A flag colour.
+    Flag(crate::cards::Flag),
+    /// Notes mode deck column: the cards are in this many decks.
+    Decks { count: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCell {
-    /// Plain text (HTML stripped, truncated).
-    pub text: String,
+    pub value: CellValue,
     pub is_rtl: bool,
 }
 
@@ -108,7 +150,10 @@ pub struct FindReplaceRequest {
 impl Collection {
     /// Available columns.
     pub fn browser_columns(&self) -> Vec<BrowserColumnInfo> {
-        Vec::new() // STUB(P06.03)
+        table::ALL_COLUMNS
+            .iter()
+            .map(|&c| table::column_info(c))
+            .collect()
     }
 
     /// Ids matching `search`, sorted in SQL by `column`.
@@ -119,7 +164,7 @@ impl Collection {
         column: BrowserColumn,
         reverse: bool,
     ) -> Result<Vec<i64>> {
-        crate::stub!("P06.03", search, mode, column, reverse)
+        self.browser_search_inner(search, mode, column, reverse)
     }
 
     /// Rows for a visible slice of ids (virtualised table).
@@ -129,7 +174,7 @@ impl Collection {
         mode: BrowserMode,
         columns: &[BrowserColumn],
     ) -> Result<Vec<BrowserRow>> {
-        crate::stub!("P06.03", ids, mode, columns)
+        self.browser_rows_inner(ids, mode, columns)
     }
 
     /// Moves cards to a deck (filtered-deck rules apply).
