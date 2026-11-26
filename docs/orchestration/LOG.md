@@ -631,3 +631,15 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T05:50Z | GATE      | master         | P06.03 | merge: PASS G0 G1 G2 G3 G4 G5 G7 G8 · SKIP G6 (359s)
 2026-11-28T05:50Z | REVIEW    | master         | P06.03 | APPROVE — 21 columns, SQL sort (NOCASE like Anki), page-only row building; untranslated markers superseded by P06.07 (A-P06.03); 200k first-page budget → verify in P15.01 (RISK kept)
 2026-11-28T05:50Z | MERGE     | master         | P06.03 | main@f7df445
+2026-11-28T06:30Z | REPORT    | design-system  | FRAME-WIRE-2 | done (read from branch 327dd5e: report + lint fixes); About page + window actions + menu
+2026-11-28T06:30Z | DECISION  | human→master   | —      | Owner: resume paused tasks and run all 10 sub-agents. None paused (FRAME-WIRE-2 finished). Dispatched 10 fresh Sonnet/low agents:
+2026-11-28T06:30Z | DISPATCH  | ui-authoring   | P11.12 | FSRS options, from P11.11 + scheduler P04.04 agent_id=a2382d827aded5c26
+2026-11-28T06:30Z | DISPATCH  | ui-study       | P12.02 | filtered decks UI + custom study, from P11.02 agent_id=a7726c630f963774e
+2026-11-28T06:30Z | DISPATCH  | queues-search  | P15.01 | perf (benches browser/session), from P06.07+WIRE-R-QS+CCR-22 agent_id=aa05d0a2a509a6baf
+2026-11-28T06:30Z | DISPATCH  | core-storage   | STORAGE-PERF | sfld NOCASE index, estimate cache, pragmas agent_id=a2e3e5bd368f6f688
+2026-11-28T06:30Z | DISPATCH  | interop-parity | PARITY-PKG | packages kind REPLAYED, retire import_fixtures agent_id=affff1cca745ef775
+2026-11-28T06:30Z | DISPATCH  | sync           | P13.08 | deployment kit + TRUST_PROXY (A-P13.02), no deploy agent_id=a874c40f2a7a13adf
+2026-11-28T06:30Z | DISPATCH  | platform       | P14.01 | plugin system (security-critical), from FIX-CARDFRAME-PROTO agent_id=a6029637e532953ce
+2026-11-28T06:30Z | DISPATCH  | templates      | PARITY-IO | verify IO writer details vs real anki agent_id=a6274fa45d70c9100
+2026-11-28T06:30Z | DISPATCH  | scheduler      | PARITY-FSRS2 | verify P04.02–04 from-memory items vs real anki agent_id=af946cf6f1ed32cd6
+2026-11-28T06:30Z | DISPATCH  | design-system  | FRAME-WIRE-3 | routes deck/notetypes/settings/import/card-info + gallery registrations agent_id=a71024560b0d3b977
