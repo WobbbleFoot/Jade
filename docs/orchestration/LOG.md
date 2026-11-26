@@ -518,3 +518,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.10 | r1 21d20e2: inspector fills when cells arrive (red→green test); quick PASS
 2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.06b | done sha=3e885b7 quick PASS (vitest 502); field editor UI, axe 9/9; requests CodeMirror deps
 2026-11-27T03:00Z | DECISION  | master         | P11.06b | deps @codemirror/view, /state, /lang-html (MIT) approved, lazy-loaded; then P11.07 from P11.06b head agent_id=af56b3cd9bec5b57b
+2026-11-27T03:30Z | REPORT    | interop-parity | PARITY-LB | done sha=306b982; 13 LB scenarios from real anki (fuzz on for this kind only); finding: balancer only active after queues built → forwarded to scheduler P04.05 r1
