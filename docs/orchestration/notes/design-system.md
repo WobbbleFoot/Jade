@@ -99,3 +99,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
 - P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
 - Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.
+
+## FRAME-WIRE-1
+- Screens load via import.meta.glob + lazy in app-frame/screens.tsx (missing file => placeholder). Frame tests pass screens={} so feature IPC never runs in them.
+- About is not a screen (A-Q8); openStats routes in-frame (A-Q24); palette "Open Browse in New Window" dispatches openBrowse.
