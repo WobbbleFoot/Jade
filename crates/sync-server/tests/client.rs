@@ -427,3 +427,157 @@ fn bad_token_is_an_auth_error_and_never_echoed() {
     assert!(!format!("{err:?}").contains("not-a-real-token-xyz"));
     assert!(!format!("{auth:?}").contains("not-a-real-token-xyz"));
 }
+
+// ---- SYNC-API (CCR-27): typed reasons, register, whoami, full-sync summary ----
+
+use athena_core::sync_client::reason::{self, reason_of};
+use athena_core::sync_client::{StoredSyncAuth, SyncAuthStore, SyncIdentity, account};
+
+#[derive(Default)]
+struct MemStore(Mutex<Option<StoredSyncAuth>>);
+
+impl SyncAuthStore for MemStore {
+    fn load(&self) -> Result<Option<StoredSyncAuth>, AppError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn save(&self, stored: &StoredSyncAuth) -> Result<(), AppError> {
+        *self.0.lock().unwrap() = Some(stored.clone());
+        Ok(())
+    }
+    fn clear(&self) -> Result<(), AppError> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn register_signs_in_and_whoami_never_returns_secrets() {
+    let server = Server::start();
+    let store = MemStore::default();
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+    account::sync_register(&store, &server.auth.endpoint, "new@user.io", PASSWORD).unwrap();
+    let who = account::sync_whoami(&store).unwrap().unwrap();
+    assert_eq!(
+        who,
+        SyncIdentity {
+            server_url: server.auth.endpoint.clone(),
+            username: "new@user.io".into()
+        }
+    );
+    let json = serde_json::to_string(&who).unwrap();
+    assert!(json.contains("serverUrl"));
+    assert!(!json.contains("token"));
+    // The stored tokens work: a sync succeeds.
+    let stored = store.load().unwrap().unwrap();
+    let mut dev = Device::new(&server, "reg");
+    dev.col
+        .sync_collection(&stored.auth, &JobContext::none())
+        .unwrap();
+    // Registering the same name again fails, and logging in works.
+    assert!(
+        account::sync_register(&store, &server.auth.endpoint, "new@user.io", PASSWORD).is_err()
+    );
+    let other = MemStore::default();
+    account::sync_login(&other, &server.auth.endpoint, "new@user.io", PASSWORD).unwrap();
+    assert!(account::sync_whoami(&other).unwrap().is_some());
+}
+
+#[test]
+fn typed_reasons_for_auth_weak_password_and_network() {
+    let server = Server::start();
+    let store = MemStore::default();
+    let err = account::sync_login(&store, &server.auth.endpoint, "a@b.c", "wrong password!!")
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::SyncAuth);
+    assert_eq!(reason_of(&err), Some(reason::AUTH_FAILED));
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+
+    let err = account::sync_register(&store, &server.auth.endpoint, "x@y.z", "short").unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::WEAK_PASSWORD));
+
+    let err = account::sync_login(&store, "http://127.0.0.1:1", "a@b.c", PASSWORD).unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::NETWORK));
+
+    let mut dev = Device::new(&server, "r");
+    let bad = SyncAuth {
+        access_token: "nope".into(),
+        ..server.auth.clone()
+    };
+    let err = dev
+        .col
+        .sync_collection(&bad, &JobContext::none())
+        .unwrap_err();
+    assert_eq!(reason_of(&err), Some(reason::AUTH_FAILED));
+}
+
+/// Answers every request with a fixed status and body.
+struct Canned(u16, &'static str);
+
+impl SyncTransport for Canned {
+    fn send(&self, _: SyncRequest) -> Result<SyncResponse, AppError> {
+        Ok(SyncResponse {
+            status: self.0,
+            content_encoding: None,
+            body: self.1.as_bytes().to_vec(),
+        })
+    }
+}
+
+#[test]
+fn server_too_old_busy_and_full_sync_are_typed() {
+    let server = Server::start();
+    let mut dev = Device::new(&server, "c");
+    let job = JobContext::none();
+    let mut run = |t: &Canned| {
+        dev.col
+            .sync_collection_with(t, &server.auth, &job)
+            .unwrap_err()
+    };
+    let err = run(&Canned(
+        426,
+        r#"{"error":{"kind":"invalid","message":"unsupported version"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::SERVER_TOO_OLD));
+    // Even without a parseable body.
+    let err = run(&Canned(426, "upgrade"));
+    assert_eq!(reason_of(&err), Some(reason::SERVER_TOO_OLD));
+    let err = run(&Canned(
+        409,
+        r#"{"error":{"kind":"conflict","message":"a sync is running"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::BUSY));
+    let err = run(&Canned(
+        409,
+        r#"{"error":{"kind":"full_sync_required","message":"x","reason":"schema_changed"}}"#,
+    ));
+    assert_eq!(reason_of(&err), Some(reason::CONFLICT_FULL_SYNC_REQUIRED));
+    assert_eq!(err.kind, AppErrorKind::SyncConflict);
+}
+
+#[test]
+fn full_sync_summary_shows_both_sides() {
+    let server = Server::start();
+    let mut a = Device::new(&server, "a");
+    let nt = basic(&mut a.col);
+    add_note(&mut a.col, nt, "one");
+    add_note(&mut a.col, nt, "two");
+    let before = a.col.full_sync_summary(&server.auth).unwrap();
+    assert_eq!((before.local.notes, before.local.cards), (2, 2));
+    assert_eq!((before.server.notes, before.server.cards), (0, 0));
+    assert_eq!(before.local_last_sync, None);
+    assert_eq!(a.sync(&server), SyncOutcome::Success);
+    // Another device with its own content sees both sides.
+    let mut b = Device::new(&server, "b");
+    b.clock.advance_secs(5);
+    let nt_b = basic(&mut b.col);
+    add_note(&mut b.col, nt_b, "mine");
+    let summary = b.col.full_sync_summary(&server.auth).unwrap();
+    assert_eq!(summary.local.notes, 1);
+    assert_eq!(summary.server.notes, 2);
+    assert_eq!(summary.server.cards, 2);
+    assert!(summary.server_modified > 0);
+    // Reading the summary changed nothing on the server.
+    assert_eq!(server.open().sync_sanity_counts().unwrap().notes, 2);
+    let after_a = a.col.full_sync_summary(&server.auth).unwrap();
+    assert!(after_a.local_last_sync.is_some());
+}

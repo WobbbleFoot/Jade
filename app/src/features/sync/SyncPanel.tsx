@@ -147,6 +147,7 @@ export function SyncPanel({
         open={sheet}
         onOpenChange={setSheet}
         onSignIn={c.signIn}
+        onRegister={c.register}
         {...(initialServer !== undefined ? { initialServer } : {})}
       />
       {state.fullReason && (
@@ -157,6 +158,7 @@ export function SyncPanel({
             if (!open) c.dismissFull();
           }}
           onChoose={c.chooseFull}
+          loadSummary={c.loadSummary}
         />
       )}
     </section>

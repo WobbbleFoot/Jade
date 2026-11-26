@@ -46,6 +46,8 @@ pub struct SyncMeta {
     pub modified: i64,
     /// `col.scm`, ms.
     pub schema_modified: i64,
+    /// `col.ls`, ms; 0 = never synced.
+    pub last_sync: i64,
     /// No cards and no notes.
     pub empty: bool,
 }
@@ -172,6 +174,7 @@ impl Collection {
             usn: i32::try_from(int_at(&col, 6)).unwrap_or(0),
             modified: int_at(&col, 2),
             schema_modified: int_at(&col, 3),
+            last_sync: int_at(&col, 7),
             empty: self.sync_count("SELECT count(*) FROM cards")? == 0
                 && self.sync_count("SELECT count(*) FROM notes")? == 0,
         })

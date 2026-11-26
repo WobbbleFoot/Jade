@@ -2,10 +2,46 @@
 import type { AppError } from "../../ipc/bindings";
 
 export type SyncErrorKind =
-  "auth" | "network" | "serverTooOld" | "conflict" | "cancelled" | "other";
+  | "auth"
+  | "network"
+  | "serverTooOld"
+  | "conflict"
+  | "clockSkew"
+  | "rateLimited"
+  | "registrationClosed"
+  | "weakPassword"
+  | "cancelled"
+  | "other";
 
-/** Maps a core error onto what the user can do about it. */
+/** The typed reason core sets on every sync error (`AppError.details.reason`), if any. */
+export function errorReason(error: AppError): string | null {
+  const d = error.details;
+  if (d !== null && d !== undefined && typeof d === "object" && !Array.isArray(d)) {
+    const r = d["reason"];
+    return typeof r === "string" ? r : null;
+  }
+  return null;
+}
+
+const BY_REASON: Readonly<Record<string, SyncErrorKind>> = {
+  serverTooOld: "serverTooOld",
+  authFailed: "auth",
+  network: "network",
+  busy: "conflict",
+  conflictFullSyncRequired: "conflict",
+  clockSkew: "clockSkew",
+  rateLimited: "rateLimited",
+  registrationClosed: "registrationClosed",
+  weakPassword: "weakPassword",
+  cancelled: "cancelled",
+  invalidServerUrl: "network",
+};
+
+/** Maps a core error onto what the user can do about it. Never reads the message text. */
 export function classifyError(error: AppError): SyncErrorKind {
+  const reason = errorReason(error);
+  const typed = reason === null ? undefined : BY_REASON[reason];
+  if (typed) return typed;
   switch (error.kind) {
     case "SyncAuth":
       return "auth";
@@ -15,9 +51,6 @@ export function classifyError(error: AppError): SyncErrorKind {
       return "conflict";
     case "Io":
       return "network";
-    case "InvalidInput":
-      // The server answers 426 / "unsupported protocol version" when it is older than the app.
-      return /version|upgrade|426/i.test(error.message) ? "serverTooOld" : "other";
     default:
       return "other";
   }

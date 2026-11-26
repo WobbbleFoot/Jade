@@ -9,6 +9,7 @@ use athena_sync_types::{ErrorKind, ErrorResponse, FullSyncReason as WireReason};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::reason;
 use super::transport::{SyncRequest, SyncResponse, SyncTransport};
 use crate::error::{AppError, AppErrorKind, Result};
 
@@ -17,28 +18,55 @@ pub(crate) struct Client<'a> {
     token: Option<String>,
 }
 
-/// A server error as an `AppError` (`details.reason` carries a full-sync reason when present).
+/// Status the server answers for an unsupported protocol version (SYNC_PROTOCOL §2).
+const STATUS_TOO_OLD: u16 = 426;
+
+/// A server error as an `AppError`. `details.reason` is the typed UI reason (see
+/// [`super::reason`]); a full-sync reason from the server goes to `details.fullSyncReason`.
 fn server_error(response: &SyncResponse) -> AppError {
+    let status = response.status;
     let parsed: Option<ErrorResponse> = serde_json::from_slice(&response.body).ok();
     let Some(ErrorResponse { error }) = parsed else {
-        return AppError::io(format!("sync server answered {}", response.status));
+        let (kind, ui_reason) = if status == STATUS_TOO_OLD {
+            (AppErrorKind::InvalidInput, reason::SERVER_TOO_OLD)
+        } else {
+            (AppErrorKind::Io, reason::SERVER)
+        };
+        return reason::with_reason(
+            AppError::new(kind, format!("sync server answered {status}")),
+            ui_reason,
+        );
     };
-    let kind = match error.kind {
-        ErrorKind::Auth => AppErrorKind::SyncAuth,
-        ErrorKind::Conflict | ErrorKind::FullSyncRequired => AppErrorKind::SyncConflict,
-        ErrorKind::Quota | ErrorKind::Invalid => AppErrorKind::InvalidInput,
-        ErrorKind::Server => AppErrorKind::Io,
+    let (kind, ui_reason) = match error.kind {
+        ErrorKind::Auth if status == 429 => (AppErrorKind::SyncAuth, reason::RATE_LIMITED),
+        ErrorKind::Auth if status == 403 => (AppErrorKind::SyncAuth, reason::REGISTRATION_CLOSED),
+        ErrorKind::Auth => (AppErrorKind::SyncAuth, reason::AUTH_FAILED),
+        ErrorKind::Conflict => (AppErrorKind::SyncConflict, reason::BUSY),
+        ErrorKind::FullSyncRequired => (
+            AppErrorKind::SyncConflict,
+            reason::CONFLICT_FULL_SYNC_REQUIRED,
+        ),
+        ErrorKind::Quota => (AppErrorKind::InvalidInput, reason::QUOTA),
+        ErrorKind::Invalid if status == STATUS_TOO_OLD => {
+            (AppErrorKind::InvalidInput, reason::SERVER_TOO_OLD)
+        }
+        ErrorKind::Invalid => (AppErrorKind::InvalidInput, reason::OTHER),
+        ErrorKind::Server => (AppErrorKind::Io, reason::SERVER),
     };
-    let mut err = AppError::new(kind, format!("sync server: {}", error.message));
-    if let Some(reason) = error.reason {
-        err.details = Some(serde_json::json!({ "reason": reason.as_str() }));
+    let mut err = reason::with_reason(
+        AppError::new(kind, format!("sync server: {}", error.message)),
+        ui_reason,
+    );
+    if let (Some(full), Some(serde_json::Value::Object(map))) = (error.reason, err.details.as_mut())
+    {
+        map.insert("fullSyncReason".to_owned(), full.as_str().into());
     }
     err
 }
 
 /// The full-sync reason attached to a server error, if any.
 pub(crate) fn error_reason(err: &AppError) -> Option<WireReason> {
-    let reason = err.details.as_ref()?.get("reason")?.as_str()?;
+    let reason = err.details.as_ref()?.get("fullSyncReason")?.as_str()?;
     serde_json::from_value(serde_json::Value::String(reason.to_owned())).ok()
 }
 
@@ -59,14 +87,17 @@ impl<'a> Client<'a> {
         content_type: Option<&'static str>,
         content_encoding: Option<&'static str>,
     ) -> Result<SyncResponse> {
-        let response = self.transport.send(SyncRequest {
-            method,
-            path: path.to_owned(),
-            body,
-            content_type,
-            content_encoding,
-            bearer: self.token.clone(),
-        })?;
+        let response = self
+            .transport
+            .send(SyncRequest {
+                method,
+                path: path.to_owned(),
+                body,
+                content_type,
+                content_encoding,
+                bearer: self.token.clone(),
+            })
+            .map_err(reason::ensure_reason)?;
         if !(200..300).contains(&response.status) {
             return Err(server_error(&response));
         }
@@ -79,7 +110,12 @@ impl<'a> Client<'a> {
             response.content_encoding.as_deref(),
             DEFAULT_MAX_JSON_BYTES,
         )
-        .map_err(|_| AppError::io("unreadable response from the sync server"))
+        .map_err(|_| {
+            reason::with_reason(
+                AppError::io("unreadable response from the sync server"),
+                reason::SERVER,
+            )
+        })
     }
 
     pub(crate) fn post<B: Serialize + ?Sized, R: DeserializeOwned>(

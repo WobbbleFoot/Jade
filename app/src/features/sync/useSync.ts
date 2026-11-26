@@ -11,7 +11,7 @@ import type {
   Progress,
   SyncStatus,
 } from "../../ipc/bindings";
-import { defaultApi, newJobId, type SyncApi } from "./api";
+import { defaultApi, newJobId, type FullSyncSummary, type SyncApi } from "./api";
 import { classifyError, type SyncErrorKind } from "./logic";
 
 export type Account = "unknown" | "signedOut" | "signedIn";
@@ -19,7 +19,7 @@ export type Notice = "done" | "noChanges" | "cancelled" | null;
 
 export interface SyncUiState {
   account: Account;
-  /** Known only for this session (credentials live in the OS keychain). */
+  /** From `sync_whoami` (never a secret; credentials live in the OS keychain). */
   endpoint: string | null;
   username: string | null;
   status: SyncStatus;
@@ -48,7 +48,11 @@ export interface SyncController {
   state: SyncUiState;
   /** Resolves to the error when login fails, else null. */
   signIn: (endpoint: string, username: string, password: string) => Promise<AppError | null>;
+  /** Creates the account and signs in; resolves to the error when it fails, else null. */
+  register: (endpoint: string, username: string, password: string) => Promise<AppError | null>;
   signOut: () => Promise<void>;
+  /** Local versus server counts for the full-sync dialog; null when unavailable. */
+  loadSummary: () => Promise<FullSyncSummary | null>;
   syncNow: () => Promise<void>;
   chooseFull: (direction: FullSyncDirection) => Promise<void>;
   /** Close the full-sync choice without choosing; the toolbar keeps showing "needs choice". */
@@ -88,9 +92,22 @@ export function useSync(api: SyncApi = defaultApi): SyncController {
         if (!busy.current) patch({ status });
       }),
     );
-    void api.syncStatus().then((r) => {
-      if (r.status === "ok") patch({ account: "signedIn", status: r.data });
-      else patch({ account: r.error.kind === "SyncAuth" ? "signedOut" : "signedIn" });
+    void api.syncWhoami().then(async (who) => {
+      if (who.status === "ok" && who.data === null) {
+        patch({ account: "signedOut" });
+        return;
+      }
+      const identity =
+        who.status === "ok" && who.data
+          ? { endpoint: who.data.serverUrl, username: who.data.username }
+          : {};
+      const r = await api.syncStatus();
+      if (r.status === "ok") patch({ account: "signedIn", status: r.data, ...identity });
+      else
+        patch({
+          account: classifyError(r.error) === "auth" ? "signedOut" : "signedIn",
+          ...identity,
+        });
     });
     return () => {
       disposed = true;
@@ -198,6 +215,21 @@ export function useSync(api: SyncApi = defaultApi): SyncController {
     [api, patch],
   );
 
+  const register = useCallback(
+    async (endpoint: string, username: string, password: string) => {
+      const r = await api.syncRegister(endpoint, username, password);
+      if (r.status === "error") return r.error;
+      patch({ account: "signedIn", endpoint, username, status: "idle", error: null });
+      return null;
+    },
+    [api, patch],
+  );
+
+  const loadSummary = useCallback(async () => {
+    const r = await api.syncFullSyncSummary();
+    return r.status === "ok" ? r.data : null;
+  }, [api]);
+
   const signOut = useCallback(async () => {
     const r = await api.syncLogout();
     if (r.status === "ok") {
@@ -219,5 +251,16 @@ export function useSync(api: SyncApi = defaultApi): SyncController {
     patch({ fullOpen: true });
   }, [patch]);
 
-  return { state, signIn, signOut, syncNow, chooseFull, dismissFull, reopenFull, cancel };
+  return {
+    state,
+    signIn,
+    register,
+    signOut,
+    loadSummary,
+    syncNow,
+    chooseFull,
+    dismissFull,
+    reopenFull,
+    cancel,
+  };
 }

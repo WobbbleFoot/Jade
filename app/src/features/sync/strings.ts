@@ -77,6 +77,11 @@ export const STRINGS = {
     username: "Username",
     password: "Password",
     submit: "Sign in",
+    createSubmit: "Create account",
+    mode: "Sign in or create an account",
+    modeSignIn: "Sign in",
+    modeCreate: "Create account",
+    createDescription: "Create an account on your sync server. You will be signed in right away.",
     cancel: "Cancel",
     required: "Required",
     badUrl: "Enter a full address starting with http:// or https://",
@@ -95,6 +100,16 @@ export const STRINGS = {
     downloadBody: "Replace the collection on this device with the server's copy.",
     cancel: "Not now",
     continue: "Continue",
+    compare: "What each side holds",
+    loadingCompare: "Loading what each side holds…",
+    thisDevice: "This device",
+    server: "Server",
+    counts: (notes: number, cards: number, reviews: number) =>
+      `${notes.toLocaleString()} notes, ${cards.toLocaleString()} cards, ${reviews.toLocaleString()} reviews`,
+    lastSync: (when: string) => `Last synced ${when}`,
+    neverSynced: "Never synced",
+    changed: (when: string) => `Last changed ${when}`,
+    summaryFailed: "Couldn't load the comparison. You can still choose a side.",
     confirmUploadTitle: "Replace the server's collection?",
     confirmUploadBody:
       "Everything on the server is deleted and replaced by this device's collection. Changes made on your other devices that haven't synced to the server will be lost. This can't be undone.",
@@ -121,6 +136,22 @@ export const STRINGS = {
     conflict: {
       title: "Another sync is running",
       body: "Wait a moment and try again.",
+    },
+    clockSkew: {
+      title: "Check this device's clock",
+      body: "The time on this device differs from the server's. Fix the date and time, then try again.",
+    },
+    rateLimited: {
+      title: "Too many attempts",
+      body: "Wait a few minutes before trying again.",
+    },
+    registrationClosed: {
+      title: "This server isn't accepting new accounts",
+      body: "Ask the server's administrator for an account, then sign in.",
+    },
+    weakPassword: {
+      title: "Choose a longer password",
+      body: "Use at least 10 characters.",
     },
     other: {
       title: "Sync failed",

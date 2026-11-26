@@ -190,10 +190,18 @@ pub async fn meta(
     let guard = state.sessions.try_files(user)?;
     let path = collection_path(&state, user);
     let marker = state.user_dir(user).join(SANITY_FAILED_MARKER);
-    let meta = tokio::task::spawn_blocking(move || {
-        let meta = open_collection(&path).and_then(|col| col.sync_meta());
+    let want_counts = req.want_counts;
+    let (meta, counts) = tokio::task::spawn_blocking(move || {
+        let result = open_collection(&path).and_then(|col| {
+            let counts = if want_counts {
+                Some(col.sync_sanity_counts()?)
+            } else {
+                None
+            };
+            Ok((col.sync_meta()?, counts))
+        });
         drop(guard);
-        meta
+        result
     })
     .await?
     .map_err(from_core)?;
@@ -229,6 +237,7 @@ pub async fn meta(
         empty: meta.empty,
         server_time: state.now(),
         decision,
+        counts,
     }))
 }
 

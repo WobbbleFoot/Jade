@@ -3,9 +3,10 @@
  * never picks for the user: choose a side, then confirm an explicit destructive Alert that says
  * what will be lost. Nothing is selected by default.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Dialog, DialogClose, Radio, RadioGroup } from "../../design/primitives";
 import type { FullSyncDirection, FullSyncReason } from "../../ipc/bindings";
+import type { FullSyncSummary, SideCounts } from "./api";
 import { STRINGS } from "./strings";
 
 const S = STRINGS.full;
@@ -15,12 +16,26 @@ export function FullSyncDialog({
   reason,
   onOpenChange,
   onChoose,
+  loadSummary,
 }: {
   open: boolean;
   reason: FullSyncReason;
   onOpenChange: (open: boolean) => void;
   onChoose: (direction: FullSyncDirection) => void | Promise<void>;
+  /** Fetches what each side holds so the user sees what would be lost; null = unavailable. */
+  loadSummary?: () => Promise<FullSyncSummary | null>;
 }) {
+  const [summary, setSummary] = useState<FullSyncSummary | null | "loading">("loading");
+  useEffect(() => {
+    if (!open || !loadSummary) return;
+    let live = true;
+    void loadSummary().then((s) => {
+      if (live) setSummary(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, loadSummary]);
   const [choice, setChoice] = useState<FullSyncDirection | null>(null);
   const [confirming, setConfirming] = useState(false);
   const upload = choice === "upload";
@@ -50,6 +65,7 @@ export function FullSyncDialog({
           </>
         }
       >
+        {loadSummary && <SummaryTable summary={summary} />}
         <RadioGroup<FullSyncDirection>
           aria-label={S.group}
           value={choice ?? undefined}
@@ -80,6 +96,45 @@ export function FullSyncDialog({
         }}
       />
     </>
+  );
+}
+
+function when(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function counts(c: SideCounts): string {
+  return S.counts(c.notes, c.cards, c.revlog);
+}
+
+/** What each side holds, so "what will be lost" is concrete. */
+function SummaryTable({ summary }: { summary: FullSyncSummary | null | "loading" }) {
+  if (summary === "loading") {
+    return (
+      <p className="mb-3 text-footnote text-label-2" aria-live="polite">
+        {S.loadingCompare}
+      </p>
+    );
+  }
+  if (summary === null) {
+    return <p className="mb-3 text-callout text-label-2">{S.summaryFailed}</p>;
+  }
+  return (
+    <dl aria-label={S.compare} className="mb-3 grid grid-cols-2 gap-3 text-callout">
+      <div className="flex flex-col gap-0.5 rounded-md bg-fill-1 p-3">
+        <dt className="text-headline text-label">{S.thisDevice}</dt>
+        <dd className="text-label">{counts(summary.local)}</dd>
+        <dd className="text-footnote text-label-2">
+          {summary.localLastSync === null ? S.neverSynced : S.lastSync(when(summary.localLastSync))}
+        </dd>
+        <dd className="text-footnote text-label-2">{S.changed(when(summary.localModified))}</dd>
+      </div>
+      <div className="flex flex-col gap-0.5 rounded-md bg-fill-1 p-3">
+        <dt className="text-headline text-label">{S.server}</dt>
+        <dd className="text-label">{counts(summary.server)}</dd>
+        <dd className="text-footnote text-label-2">{S.changed(when(summary.serverModified))}</dd>
+      </div>
+    </dl>
   );
 }
 

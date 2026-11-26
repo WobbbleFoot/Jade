@@ -3,7 +3,14 @@
  * their own server), username and password. The password is sent to core and never kept.
  */
 import { useState } from "react";
-import { Button, DialogClose, FormField, Sheet, TextField } from "../../design/primitives";
+import {
+  Button,
+  DialogClose,
+  FormField,
+  SegmentedControl,
+  Sheet,
+  TextField,
+} from "../../design/primitives";
 import type { AppError } from "../../ipc/bindings";
 import { checkServerUrl, classifyError } from "./logic";
 import { STRINGS } from "./strings";
@@ -14,13 +21,17 @@ export function AccountSheet({
   open,
   onOpenChange,
   onSignIn,
+  onRegister,
   initialServer = "",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSignIn: (endpoint: string, username: string, password: string) => Promise<AppError | null>;
+  /** Offered as "Create account" when given. */
+  onRegister?: (endpoint: string, username: string, password: string) => Promise<AppError | null>;
   initialServer?: string;
 }) {
+  const [mode, setMode] = useState<"signIn" | "create">("signIn");
   const [server, setServer] = useState(initialServer);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
@@ -43,7 +54,8 @@ export function AccountSheet({
     if (!ready) return;
     setBusy(true);
     setFailure(null);
-    const err = await onSignIn(server.trim(), user.trim(), password);
+    const act = mode === "create" && onRegister ? onRegister : onSignIn;
+    const err = await act(server.trim(), user.trim(), password);
     setBusy(false);
     if (err) {
       setFailure(err);
@@ -55,22 +67,14 @@ export function AccountSheet({
 
   const failKind = failure ? classifyError(failure) : null;
   const failText =
-    failKind === "auth"
-      ? STRINGS.errors.auth.body
-      : failKind === "network"
-        ? STRINGS.errors.network.body
-        : failKind === "serverTooOld"
-          ? STRINGS.errors.serverTooOld.body
-          : failure
-            ? STRINGS.errors.other.body
-            : null;
+    failKind === null || failKind === "cancelled" ? null : STRINGS.errors[failKind].body;
 
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
       title={S.title}
-      description={S.description}
+      description={mode === "create" ? S.createDescription : S.description}
       size="sm"
       footer={
         <>
@@ -78,7 +82,7 @@ export function AccountSheet({
             <Button>{S.cancel}</Button>
           </DialogClose>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
-            {S.submit}
+            {mode === "create" ? S.createSubmit : S.submit}
           </Button>
         </>
       }
@@ -90,6 +94,21 @@ export function AccountSheet({
           void submit();
         }}
       >
+        {onRegister && (
+          <SegmentedControl
+            aria-label={S.mode}
+            fullWidth
+            value={mode}
+            onValueChange={(next) => {
+              setMode(next);
+              setFailure(null);
+            }}
+            options={[
+              { value: "signIn", label: S.modeSignIn },
+              { value: "create", label: S.modeCreate },
+            ]}
+          />
+        )}
         <FormField label={S.server} description={S.serverHelp} error={serverError}>
           <TextField
             type="url"
@@ -115,7 +134,7 @@ export function AccountSheet({
         <FormField label={S.password}>
           <TextField
             type="password"
-            autoComplete="current-password"
+            autoComplete={mode === "create" ? "new-password" : "current-password"}
             value={password}
             onValueChange={setPassword}
           />

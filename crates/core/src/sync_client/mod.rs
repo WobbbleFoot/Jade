@@ -2,14 +2,17 @@
 //!
 //! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
 
+pub mod account;
 pub(crate) mod client;
 pub mod engine;
 #[cfg(test)]
 mod engine_tests;
+pub mod reason;
 pub mod session;
 pub mod transport;
 mod wire;
 
+pub use account::{FullSyncSummary, SideCounts, SyncIdentity};
 pub use transport::{HttpTransport, SyncRequest, SyncResponse, SyncTransport};
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,30 @@ pub struct SyncAuth {
     pub endpoint: String,
     pub access_token: String,
     pub refresh_token: String,
+}
+
+/// Tokens plus the username they belong to, as kept in the OS keychain.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredSyncAuth {
+    pub auth: SyncAuth,
+    pub username: String,
+}
+
+impl std::fmt::Debug for StoredSyncAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredSyncAuth")
+            .field("auth", &self.auth)
+            .field("username", &self.username)
+            .finish()
+    }
+}
+
+/// Where the shell keeps the signed-in session (the OS keychain in the app). Core never
+/// touches the keychain itself.
+pub trait SyncAuthStore: Send + Sync {
+    fn load(&self) -> Result<Option<StoredSyncAuth>>;
+    fn save(&self, stored: &StoredSyncAuth) -> Result<()>;
+    fn clear(&self) -> Result<()>;
 }
 
 /// Tokens are secrets: `Debug` shows only the endpoint.
@@ -78,8 +105,9 @@ pub enum FullSyncDirection {
 impl Collection {
     /// Incremental sync (one transaction; rollback on error).
     pub fn sync_collection(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<SyncOutcome> {
-        let transport = HttpTransport::new(&auth.endpoint)?;
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
         self.sync_collection_with(&transport, auth, job)
+            .map_err(reason::ensure_reason)
     }
 
     /// One-way full sync (backup first).
@@ -89,13 +117,15 @@ impl Collection {
         direction: FullSyncDirection,
         job: &JobContext,
     ) -> Result<()> {
-        let transport = HttpTransport::new(&auth.endpoint)?;
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
         self.full_sync_with(&transport, auth, direction, job)
+            .map_err(reason::ensure_reason)
     }
 
     /// Media sync using the media tracking DB.
     pub fn sync_media(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<()> {
-        let transport = HttpTransport::new(&auth.endpoint)?;
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
         self.sync_media_with(&transport, auth, job)
+            .map_err(reason::ensure_reason)
     }
 }

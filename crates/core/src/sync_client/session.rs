@@ -22,6 +22,7 @@ use serde::de::IgnoredAny;
 
 use super::client::{Client, error_reason};
 use super::engine::{ApplyContext, Changed};
+use super::reason;
 use super::transport::SyncTransport;
 use super::{FullSyncDirection, FullSyncReason, SyncAuth, SyncOutcome};
 use crate::collection::Collection;
@@ -47,7 +48,7 @@ pub mod progress_labels {
 }
 use progress_labels as label;
 
-fn client_version() -> String {
+pub(super) fn client_version() -> String {
     format!(
         "{}/{} ({})",
         crate::brand::APP_NAME.to_lowercase(),
@@ -68,7 +69,10 @@ fn map_reason(reason: WireReason) -> FullSyncReason {
 /// Marker for a sanity mismatch inside the session (turned into an outcome after rollback).
 fn sanity_failed() -> AppError {
     let mut err = AppError::sync_conflict("sanity check failed; a full sync is required");
-    err.details = Some(serde_json::json!({ "reason": WireReason::SanityFailed.as_str() }));
+    err.details = Some(serde_json::json!({
+        "reason": reason::CONFLICT_FULL_SYNC_REQUIRED,
+        "fullSyncReason": WireReason::SanityFailed.as_str(),
+    }));
     err
 }
 
@@ -201,11 +205,15 @@ impl Collection {
                 last_sync_usn: local.usn,
                 empty: local.empty,
                 pending_changes: self.sync_has_pending()?,
+                want_counts: false,
             },
         )?;
         if (meta.server_time - self.now_secs().0).abs() > MAX_CLOCK_SKEW_SECS {
-            return Err(AppError::sync_conflict(
-                "this device's clock differs from the server's; fix the clock and sync again",
+            return Err(reason::with_reason(
+                AppError::sync_conflict(
+                    "this device's clock differs from the server's; fix the clock and sync again",
+                ),
+                reason::CLOCK_SKEW,
             ));
         }
         match meta.decision {

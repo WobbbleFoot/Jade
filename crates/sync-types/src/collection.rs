@@ -56,6 +56,10 @@ pub struct MetaRequest {
     pub empty: bool,
     /// The client has rows or graves with `usn = -1`.
     pub pending_changes: bool,
+    /// Ask for the server's whole-collection counts in [`MetaResponse::counts`] (the full-sync
+    /// dialog shows what each side holds). Additive; absent means false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub want_counts: bool,
 }
 
 /// Answer to [`MetaRequest`].
@@ -73,6 +77,9 @@ pub struct MetaResponse {
     /// than [`MAX_CLOCK_SKEW_SECS`].
     pub server_time: i64,
     pub decision: SyncDecision,
+    /// The server's totals, only when [`MetaRequest::want_counts`] was set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<SanityCounts>,
 }
 
 /// What the client must do next. Wire form: `{"kind": "incremental"}`,
@@ -337,6 +344,7 @@ mod tests {
             last_sync_usn: 3,
             empty: false,
             pending_changes: true,
+            want_counts: false,
         };
         assert_eq!(
             serde_json::to_value(&request).unwrap(),

@@ -22,6 +22,16 @@ function fake(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): SyncApi
     syncLogin: () => ok(null),
     syncLogout: () => ok(null),
     syncStatus: () => ok(status),
+    syncWhoami: () => ok({ serverUrl: "https://sync.example.com", username: "ada" }),
+    syncRegister: () => ok(null),
+    syncFullSyncSummary: () =>
+      ok({
+        local: { notes: 1240, cards: 2310, revlog: 18400 },
+        server: { notes: 980, cards: 1760, revlog: 15200 },
+        localLastSync: null,
+        localModified: 1_760_000_000_000,
+        serverModified: 1_759_000_000_000,
+      }),
     syncCollection: () => ok<SyncOutcome>("success"),
     syncFull: () => ok(null),
     syncMedia: () => ok(null),
@@ -134,7 +144,11 @@ export const SYNC_SECTIONS: GallerySection[] = [
         <Auto
           api={fake({
             syncCollection: () =>
-              fail({ kind: "InvalidInput", message: "unsupported protocol version" }),
+              fail({
+                kind: "InvalidInput",
+                message: "gallery",
+                details: { reason: "serverTooOld" },
+              }),
           })}
         />,
       ),
@@ -153,6 +167,18 @@ export const SYNC_SECTIONS: GallerySection[] = [
     group: "Overlays",
     covers: [],
     isolated: true,
-    render: () => <FullSyncDialog open reason="firstSync" onOpenChange={noop} onChoose={noop} />,
+    render: () => (
+      <FullSyncDialog
+        open
+        reason="firstSync"
+        onOpenChange={noop}
+        onChoose={noop}
+        loadSummary={() =>
+          fake()
+            .syncFullSyncSummary()
+            .then((r) => (r.status === "ok" ? r.data : null))
+        }
+      />
+    ),
   },
 ];

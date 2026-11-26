@@ -1,14 +1,28 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import type { AppError, Progress, SyncOutcome, SyncStatus } from "../../ipc/bindings";
-import { noop, type SyncApi } from "./api";
+import { noop, type FullSyncSummary, type SyncApi, type SyncIdentity } from "./api";
 import { checkServerUrl, classifyError } from "./logic";
 import { SyncButton } from "./SyncButton";
 import { SyncPanel } from "./SyncPanel";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const err = (e: AppError) => Promise.resolve({ status: "error" as const, error: e });
+
+const SUMMARY: FullSyncSummary = {
+  local: { notes: 12, cards: 20, revlog: 300 },
+  server: { notes: 1500, cards: 2500, revlog: 40000 },
+  localLastSync: null,
+  localModified: 1_700_000_000_000,
+  serverModified: 1_700_100_000_000,
+};
+
+const reason = (kind: AppError["kind"], r: string): AppError => ({
+  kind,
+  message: "developer text, ignored",
+  details: { reason: r },
+});
 
 interface Fake extends SyncApi {
   emitProgress: (job: number, p: Progress) => void;
@@ -30,6 +44,12 @@ function fakeApi(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): Fake
       return ok(null);
     },
     syncStatus: () => ok(status),
+    syncWhoami: () => ok<SyncIdentity | null>({ serverUrl: "https://my.host", username: "ada" }),
+    syncRegister: (e, u) => {
+      calls.push(`register ${e} ${u}`);
+      return ok(null);
+    },
+    syncFullSyncSummary: () => ok<FullSyncSummary>(SUMMARY),
     syncCollection: () => ok<SyncOutcome>("success"),
     syncFull: (d) => {
       calls.push(`full ${d}`);
@@ -59,13 +79,26 @@ function fakeApi(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): Fake
 }
 
 describe("logic", () => {
-  it("classifies errors", () => {
+  it("classifies by the typed reason, never by the message", () => {
+    expect(classifyError(reason("InvalidInput", "serverTooOld"))).toBe("serverTooOld");
+    expect(classifyError(reason("SyncAuth", "authFailed"))).toBe("auth");
+    expect(classifyError(reason("SyncAuth", "rateLimited"))).toBe("rateLimited");
+    expect(classifyError(reason("SyncAuth", "registrationClosed"))).toBe("registrationClosed");
+    expect(classifyError(reason("InvalidInput", "weakPassword"))).toBe("weakPassword");
+    expect(classifyError(reason("Io", "network"))).toBe("network");
+    expect(classifyError(reason("SyncConflict", "busy"))).toBe("conflict");
+    expect(classifyError(reason("SyncConflict", "clockSkew"))).toBe("clockSkew");
+    expect(classifyError(reason("Interrupted", "cancelled"))).toBe("cancelled");
+  });
+  it("a message that mentions a version no longer means serverTooOld", () => {
+    expect(
+      classifyError({ kind: "InvalidInput", message: "unsupported protocol version upgrade 426" }),
+    ).toBe("other");
+  });
+  it("falls back to the error kind when there is no reason", () => {
     expect(classifyError({ kind: "SyncAuth", message: "" })).toBe("auth");
     expect(classifyError({ kind: "Io", message: "" })).toBe("network");
     expect(classifyError({ kind: "Interrupted", message: "" })).toBe("cancelled");
-    expect(classifyError({ kind: "InvalidInput", message: "unsupported protocol version" })).toBe(
-      "serverTooOld",
-    );
     expect(classifyError({ kind: "Db", message: "" })).toBe("other");
   });
   it("checks server urls", () => {
@@ -161,11 +194,13 @@ describe("SyncPanel", () => {
   });
 
   it.each([
-    ["Io", "x", "Can't reach the server"],
-    ["InvalidInput", "unsupported protocol version", "The server is out of date"],
+    ["Io", "network", "Can't reach the server"],
+    ["InvalidInput", "serverTooOld", "The server is out of date"],
+    ["SyncConflict", "clockSkew", "Check this device's clock"],
+    ["SyncConflict", "busy", "Another sync is running"],
     ["Db", "x", "Sync failed"],
-  ] as const)("shows a %s error with retry", async (kind, message, title) => {
-    const api = fakeApi({ syncCollection: () => err({ kind, message }) });
+  ] as const)("shows a %s error (%s) with retry", async (kind, why, title) => {
+    const api = fakeApi({ syncCollection: () => err(reason(kind, why)) });
     renderThemed(<SyncPanel api={api} />);
     await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(title);
@@ -230,5 +265,76 @@ describe("SyncPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByText("Not signed in")).toBeInTheDocument();
     expect(api.calls).toEqual(["logout"]);
+  });
+});
+
+describe("SYNC-API (CCR-27)", () => {
+  it("shows who is signed in from whoami, not from the session", async () => {
+    renderThemed(<SyncPanel api={fakeApi()} />);
+    expect(await screen.findByText("ada on https://my.host")).toBeInTheDocument();
+  });
+
+  it("whoami null means signed out without asking for status", async () => {
+    const api = fakeApi({
+      syncWhoami: () => ok<SyncIdentity | null>(null),
+      syncStatus: () => {
+        throw new Error("status must not be called when signed out");
+      },
+    });
+    renderThemed(<SyncPanel api={api} />);
+    expect(await screen.findByRole("button", { name: "Sign in…" })).toBeInTheDocument();
+  });
+
+  it("creates an account and is signed in on success", async () => {
+    const api = fakeApi({ syncWhoami: () => ok<SyncIdentity | null>(null) });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in…" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Create account" }));
+    await userEvent.type(await screen.findByLabelText("Server address"), "https://my.host");
+    await userEvent.type(screen.getByLabelText("Username"), "ada");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("Signed in")).toBeInTheDocument();
+    expect(api.calls).toContain("register https://my.host ada");
+    expect(api.calls.some((c) => c.startsWith("login"))).toBe(false);
+  });
+
+  it("explains a rejected registration using the typed reason", async () => {
+    const api = fakeApi({
+      syncWhoami: () => ok<SyncIdentity | null>(null),
+      syncRegister: () => err(reason("InvalidInput", "weakPassword")),
+    });
+    renderThemed(<SyncPanel api={api} startWithSheetOpen />);
+    await userEvent.click(await screen.findByRole("radio", { name: "Create account" }));
+    await userEvent.type(await screen.findByLabelText("Server address"), "https://my.host");
+    await userEvent.type(screen.getByLabelText("Username"), "ada");
+    await userEvent.type(screen.getByLabelText("Password"), "short");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("at least 10 characters");
+  });
+
+  it("the full-sync dialog shows what each side holds", async () => {
+    const api = fakeApi({
+      syncCollection: () => ok<SyncOutcome>({ fullSyncRequired: "firstSync" }),
+    });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("12 notes, 20 cards, 300 reviews")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("1,500 notes, 2,500 cards, 40,000 reviews"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Never synced")).toBeInTheDocument();
+  });
+
+  it("the full-sync dialog still lets the user choose when counts are unavailable", async () => {
+    const api = fakeApi({
+      syncCollection: () => ok<SyncOutcome>({ fullSyncRequired: "firstSync" }),
+      syncFullSyncSummary: () => err({ kind: "Io", message: "x" }),
+    });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(await screen.findByText(/Couldn't load the comparison/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Keep the server" })).toBeInTheDocument();
   });
 });
