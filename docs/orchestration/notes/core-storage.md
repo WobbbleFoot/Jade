@@ -78,6 +78,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `set_tag_collapsed_inner`, `tags_to_tree`). Prefix match is per `::` component + unicase. Note rewrites: get_note →
   tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
+- HOOK-FSRS: `set_bool(Fsrs)` (if changed) and `update_deck_config_inner` (FSRS params/retentions, `update::fsrs_inputs_changed`)
+  call `recompute_memory_states` nested → same op and undo entry. Tests `deckconfig/fsrs_hook_tests.rs`.
+
 ## Gotchas
 - Check Media (P07.02): `media/check.rs`; ref rewrite runs as `Op::SkipUndo` (file renames not undoable); tagging = `Op::AddTags`; tests `media/check_tests.rs`.
 - Media (P07.01): `media/files.rs` holds name rules + folder ops; trash = `<media folder>.trash` (`files::trash_folder`). `col.media_folder()` errors for the default in-memory collection: tests use a TempDir collection (see `media/tests.rs`).
