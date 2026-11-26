@@ -174,7 +174,7 @@ fn names_are_unique_ignoring_case_with_anki_plus_suffix() {
     let first = add(&mut col, basic("Ärger"));
     let second = add(&mut col, basic("äRGER"));
     assert_eq!(second.name, "äRGER+");
-    let third = add(&mut col, basic("  ärger "));
+    let third = add(&mut col, basic("\"ärger\""));
     assert_eq!(third.name, "ärger++");
     assert_ne!(first.id, second.id);
 
@@ -259,7 +259,7 @@ fn sort_field_follows_its_field_when_fields_move() {
 #[test]
 fn names_are_cleaned_and_made_unique_within_the_notetype() {
     let mut col = col();
-    let mut nt = basic("  Basic  ");
+    let mut nt = basic("\"Basic\"");
     nt.fields = vec![field("# {{Front}}: "), field("front"), field("Back")];
     nt.templates = vec![template("Card", "{{Front}}"), template("CARD", "{{Back}}")];
     let added = add(&mut col, nt);
@@ -275,7 +275,7 @@ fn names_are_cleaned_and_made_unique_within_the_notetype() {
 fn invalid_notetypes_are_rejected_and_nothing_is_written() {
     let mut col = col();
     let cases: [fn(&mut Notetype); 5] = [
-        |nt| nt.name = "  ".into(),
+        |nt| nt.name = "\"\"".into(),
         |nt| nt.fields.clear(),
         |nt| nt.templates.clear(),
         |nt| nt.fields[0].name = "::".into(),
