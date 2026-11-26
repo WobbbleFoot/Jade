@@ -1,0 +1,670 @@
+/** Dialogs for Browser bulk actions (P11.10). Each one collects input; `BulkActions` runs the op. */
+import { type ReactNode, useState } from "react";
+import { Button, Checkbox, Dialog, Select, Stepper, TextField } from "../../design/primitives";
+import type { DuplicateGroup, Notetype, NotetypeId, RepositionOptions } from "../../ipc/bindings";
+import { useAsync } from "../maintenance/api";
+import { ACTIONS } from "./actions-strings";
+import { type BulkApi, tagList, validDueDays } from "./bulk";
+import { deckNames } from "./model";
+
+interface Base {
+  open: boolean;
+  onClose: () => void;
+  busy: boolean;
+}
+
+function Footer({
+  onCancel,
+  confirm,
+  onConfirm,
+  disabled,
+  busy,
+  destructive,
+}: {
+  onCancel: () => void;
+  confirm: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+  busy: boolean;
+  destructive?: boolean;
+}) {
+  return (
+    <>
+      <Button variant="secondary" onClick={onCancel}>
+        {ACTIONS.cancel}
+      </Button>
+      <Button
+        variant={destructive ? "destructive" : "primary"}
+        loading={busy}
+        disabled={disabled === true || busy}
+        onClick={onConfirm}
+      >
+        {confirm}
+      </Button>
+    </>
+  );
+}
+
+/** A visible label wrapping its control, so the accessible name is the visible text. */
+function Labelled({
+  label,
+  help,
+  children,
+}: {
+  label: string;
+  help?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-body text-label">
+      {label}
+      {children}
+      {help !== undefined && <span className="text-footnote text-label-2">{help}</span>}
+    </label>
+  );
+}
+
+export function DeckDialog({
+  api,
+  open,
+  onClose,
+  busy,
+  onConfirm,
+}: Base & { api: BulkApi; onConfirm: (deckName: string) => void }) {
+  const s = ACTIONS.deckDialog;
+  const [tree] = useAsync(() => api.decksTree(), open);
+  const names = tree.state === "ok" ? deckNames(tree.data) : [];
+  const [deck, setDeck] = useState<string | null>(null);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="sm"
+      title={s.title}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          disabled={deck === null}
+          busy={busy}
+          onConfirm={() => {
+            if (deck !== null) onConfirm(deck);
+          }}
+        />
+      }
+    >
+      <div className="flex flex-col gap-1">
+        <span id="bulk-deck-label" className="text-body text-label">
+          {s.label}
+        </span>
+        <Select
+          aria-labelledby="bulk-deck-label"
+          options={names.map((n) => ({ value: n, label: n }))}
+          value={deck}
+          onValueChange={setDeck}
+        />
+      </div>
+    </Dialog>
+  );
+}
+
+export function TagsDialog({
+  open,
+  onClose,
+  busy,
+  remove,
+  onConfirm,
+}: Base & { remove: boolean; onConfirm: (tags: string) => void }) {
+  const s = ACTIONS.tagsDialog;
+  const [text, setText] = useState("");
+  const tags = tagList(text);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="sm"
+      title={remove ? s.removeTitle : s.addTitle}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={remove ? s.remove : s.add}
+          disabled={tags === ""}
+          busy={busy}
+          onConfirm={() => {
+            onConfirm(tags);
+          }}
+        />
+      }
+    >
+      <Labelled label={s.label} help={s.help}>
+        <TextField
+          value={text}
+          onValueChange={setText}
+          spellCheck={false}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && tags !== "") onConfirm(tags);
+          }}
+        />
+      </Labelled>
+    </Dialog>
+  );
+}
+
+export function ForgetDialog({
+  open,
+  onClose,
+  busy,
+  onConfirm,
+}: Base & { onConfirm: (o: { restorePosition: boolean; resetCounts: boolean }) => void }) {
+  const s = ACTIONS.forgetDialog;
+  const [restorePosition, setRestore] = useState(true);
+  const [resetCounts, setReset] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="sm"
+      title={s.title}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          busy={busy}
+          onConfirm={() => {
+            onConfirm({ restorePosition, resetCounts });
+          }}
+        />
+      }
+    >
+      <div className="flex flex-col gap-2">
+        <Checkbox label={s.restore} checked={restorePosition} onCheckedChange={setRestore} />
+        <Checkbox label={s.reset} checked={resetCounts} onCheckedChange={setReset} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function DueDialog({
+  open,
+  onClose,
+  busy,
+  onConfirm,
+}: Base & { onConfirm: (days: string) => void }) {
+  const s = ACTIONS.dueDialog;
+  const [text, setText] = useState("0");
+  const ok = validDueDays(text);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="sm"
+      title={s.title}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          disabled={!ok}
+          busy={busy}
+          onConfirm={() => {
+            onConfirm(text.replace(/\s+/g, ""));
+          }}
+        />
+      }
+    >
+      <Labelled label={s.label} help={s.help}>
+        <TextField value={text} onValueChange={setText} invalid={!ok} spellCheck={false} />
+      </Labelled>
+      {!ok && (
+        <p role="alert" className="pt-1 text-footnote text-danger-text">
+          {s.invalid}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+export function RepositionDialog({
+  open,
+  onClose,
+  busy,
+  onConfirm,
+}: Base & { onConfirm: (o: RepositionOptions) => void }) {
+  const s = ACTIONS.repositionDialog;
+  const [start, setStart] = useState(0);
+  const [step, setStep] = useState(1);
+  const [randomize, setRandomize] = useState(false);
+  const [shiftExisting, setShift] = useState(false);
+  const stepper = (label: string, value: number, set: (n: number) => void, min: number) => (
+    <div className="flex items-center justify-between gap-4">
+      <span id={`repos-${label}`} className="text-body text-label">
+        {label}
+      </span>
+      <Stepper
+        aria-labelledby={`repos-${label}`}
+        value={value}
+        min={min}
+        max={9_999_999}
+        decrementLabel={`Decrease ${label}`}
+        incrementLabel={`Increase ${label}`}
+        onValueChange={(v) => {
+          if (v !== null) set(v);
+        }}
+      />
+    </div>
+  );
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="sm"
+      title={s.title}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          busy={busy}
+          onConfirm={() => {
+            onConfirm({ start, step, randomize, shiftExisting });
+          }}
+        />
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {stepper(s.start, start, setStart, 0)}
+        {stepper(s.step, step, setStep, 1)}
+        <Checkbox label={s.randomize} checked={randomize} onCheckedChange={setRandomize} />
+        <Checkbox label={s.shift} checked={shiftExisting} onCheckedChange={setShift} />
+      </div>
+    </Dialog>
+  );
+}
+
+export interface ReplaceInput {
+  search: string;
+  replacement: string;
+  fieldName: string | null;
+  tags: boolean;
+  regex: boolean;
+  matchCase: boolean;
+}
+
+export function ReplaceDialog({
+  open,
+  onClose,
+  busy,
+  noteCount,
+  fieldNames,
+  onConfirm,
+}: Base & {
+  noteCount: number;
+  fieldNames: readonly string[];
+  onConfirm: (r: ReplaceInput) => void;
+}) {
+  const s = ACTIONS.replaceDialog;
+  const [search, setSearch] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const [target, setTarget] = useState("__all");
+  const [regex, setRegex] = useState(false);
+  const [matchCase, setMatchCase] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="md"
+      title={s.title}
+      description={s.selectedOnly(noteCount)}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          disabled={search === ""}
+          busy={busy}
+          onConfirm={() => {
+            onConfirm({
+              search,
+              replacement,
+              fieldName: target === "__all" || target === "__tags" ? null : target,
+              tags: target === "__tags",
+              regex,
+              matchCase,
+            });
+          }}
+        />
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Labelled label={s.find}>
+          <TextField value={search} onValueChange={setSearch} spellCheck={false} />
+        </Labelled>
+        <Labelled label={s.replace}>
+          <TextField value={replacement} onValueChange={setReplacement} spellCheck={false} />
+        </Labelled>
+        <div className="flex flex-col gap-1">
+          <span id="bulk-replace-in" className="text-body text-label">
+            {s.in}
+          </span>
+          <Select
+            aria-labelledby="bulk-replace-in"
+            options={[
+              { value: "__all", label: s.allFields },
+              { value: "__tags", label: s.tags },
+              ...fieldNames.map((f) => ({ value: f, label: f })),
+            ]}
+            value={target}
+            onValueChange={setTarget}
+          />
+        </div>
+        <Checkbox label={s.regex} checked={regex} onCheckedChange={setRegex} />
+        <Checkbox label={s.matchCase} checked={matchCase} onCheckedChange={setMatchCase} />
+      </div>
+    </Dialog>
+  );
+}
+
+/** Field/template mapping for Change Note Type. Core does the change and the card removal. */
+export function NotetypeDialog({
+  api,
+  open,
+  onClose,
+  busy,
+  from,
+  onConfirm,
+}: Base & {
+  api: BulkApi;
+  from: Notetype | null;
+  onConfirm: (
+    to: NotetypeId,
+    fields: (number | null)[],
+    templates: (number | null)[] | null,
+  ) => void;
+}) {
+  const s = ACTIONS.notetypeDialog;
+  const [names] = useAsync(() => api.notetypesNames(), open);
+  const [toId, setToId] = useState<NotetypeId | null>(null);
+  const [to, setTo] = useState<Notetype | null>(null);
+  const [fields, setFields] = useState<(number | null)[]>([]);
+  const [templates, setTemplates] = useState<(number | null)[]>([]);
+
+  const choose = async (id: NotetypeId) => {
+    setToId(id);
+    const r = await api.notetypesGet(id);
+    const nt = r.status === "ok" ? r.data : null;
+    setTo(nt);
+    if (!nt || !from) return;
+    // Default mapping: same position, as the reference dialog does; the user can change it.
+    setFields(nt.fields.map((_, i) => (i < from.fields.length ? i : null)));
+    setTemplates(nt.templates.map((_, i) => (i < from.templates.length ? i : null)));
+  };
+
+  const lostFields = from
+    ? from.fields.filter((_, i) => !fields.includes(i)).map((f) => f.name)
+    : [];
+  const lostTemplates = from
+    ? from.templates.filter((_, i) => !templates.includes(i)).map((t) => t.name)
+    : [];
+  const options = (src: readonly { name: string }[]) => [
+    { value: "-1", label: s.nothing },
+    ...src.map((x, i) => ({ value: String(i), label: x.name })),
+  ];
+  const mapRow = (
+    key: string,
+    label: string,
+    value: number | null,
+    src: readonly { name: string }[],
+    set: (v: number | null) => void,
+  ) => (
+    <div key={key} className="flex items-center justify-between gap-4">
+      <span id={key} className="min-w-0 truncate text-body text-label">
+        {label}
+      </span>
+      <Select
+        aria-labelledby={key}
+        options={options(src)}
+        value={String(value ?? -1)}
+        onValueChange={(v) => {
+          set(v === "-1" ? null : Number(v));
+        }}
+      />
+    </div>
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="md"
+      title={s.title}
+      description={from ? s.from(from.name) : s.mixed}
+      footer={
+        <Footer
+          onCancel={onClose}
+          confirm={s.confirm}
+          disabled={!from || !to || toId === null}
+          busy={busy}
+          onConfirm={() => {
+            if (toId !== null) onConfirm(toId, fields, templates);
+          }}
+        />
+      }
+    >
+      {from && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <span id="bulk-nt-to" className="text-body text-label">
+              {s.to}
+            </span>
+            <Select
+              aria-labelledby="bulk-nt-to"
+              options={(names.state === "ok" ? names.data : []).map((n) => ({
+                value: String(n.id),
+                label: n.name,
+              }))}
+              value={toId === null ? null : String(toId)}
+              onValueChange={(v) => {
+                void choose(Number(v));
+              }}
+            />
+          </div>
+          {to && (
+            <>
+              <section aria-labelledby="bulk-nt-fields" className="flex flex-col gap-2">
+                <h3 id="bulk-nt-fields" className="text-subheadline font-semibold text-label-2">
+                  {s.fields}
+                </h3>
+                {to.fields.map((f, i) =>
+                  mapRow(`bulk-nt-f${String(i)}`, f.name, fields[i] ?? null, from.fields, (v) => {
+                    setFields((a) => a.map((x, j) => (j === i ? v : x)));
+                  }),
+                )}
+              </section>
+              <section aria-labelledby="bulk-nt-templates" className="flex flex-col gap-2">
+                <h3 id="bulk-nt-templates" className="text-subheadline font-semibold text-label-2">
+                  {s.templates}
+                </h3>
+                {to.templates.map((t, i) =>
+                  mapRow(
+                    `bulk-nt-t${String(i)}`,
+                    t.name,
+                    templates[i] ?? null,
+                    from.templates,
+                    (v) => {
+                      setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
+                    },
+                  ),
+                )}
+              </section>
+              <div role="status" className="flex flex-col gap-1 text-callout text-label-2">
+                <p className={lostTemplates.length > 0 ? "text-warning-text" : undefined}>
+                  {s.willDelete(lostTemplates)}
+                </p>
+                {lostFields.length > 0 && (
+                  <p className="text-warning-text">{s.fieldLost(lostFields)}</p>
+                )}
+                <p>{s.fullSync}</p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function DuplicatesDialog({
+  api,
+  open,
+  onClose,
+  busy,
+  onShow,
+  onTag,
+}: Base & {
+  api: BulkApi;
+  onShow: (noteIds: number[]) => void;
+  onTag: (noteIds: number[]) => void;
+}) {
+  const s = ACTIONS.duplicatesDialog;
+  const [names] = useAsync(() => api.notetypesNames(), open);
+  const [ntId, setNtId] = useState<NotetypeId | null>(null);
+  const [nt, setNt] = useState<Notetype | null>(null);
+  const [field, setField] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const pick = async (id: NotetypeId) => {
+    setNtId(id);
+    setGroups(null);
+    const r = await api.notetypesGet(id);
+    const got = r.status === "ok" ? r.data : null;
+    setNt(got);
+    setField(got?.fields[0]?.name ?? null);
+  };
+  const runSearch = async () => {
+    if (ntId === null || field === null) return;
+    setFailed(false);
+    const r = await api.notesFindDuplicates(ntId, field, search);
+    if (r.status === "ok") setGroups(r.data.filter((g) => g.noteIds.length > 1));
+    else setFailed(true);
+  };
+  const all = (groups ?? []).flatMap((g) => g.noteIds);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      size="lg"
+      title={s.title}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {ACTIONS.cancel}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={all.length === 0 || busy}
+            loading={busy}
+            onClick={() => {
+              onTag(all);
+            }}
+          >
+            {s.tag}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <span id="bulk-dup-nt" className="text-body text-label">
+              {s.notetype}
+            </span>
+            <Select
+              aria-labelledby="bulk-dup-nt"
+              options={(names.state === "ok" ? names.data : []).map((n) => ({
+                value: String(n.id),
+                label: n.name,
+              }))}
+              value={ntId === null ? null : String(ntId)}
+              onValueChange={(v) => {
+                void pick(Number(v));
+              }}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span id="bulk-dup-field" className="text-body text-label">
+              {s.field}
+            </span>
+            <Select
+              aria-labelledby="bulk-dup-field"
+              options={(nt?.fields ?? []).map((f) => ({ value: f.name, label: f.name }))}
+              value={field}
+              onValueChange={setField}
+              disabled={!nt}
+            />
+          </div>
+          <Labelled label={s.search}>
+            <TextField value={search} onValueChange={setSearch} spellCheck={false} />
+          </Labelled>
+          <Button
+            disabled={field === null}
+            onClick={() => {
+              void runSearch();
+            }}
+          >
+            {s.run}
+          </Button>
+        </div>
+        {failed && (
+          <p role="alert" className="text-callout text-danger-text">
+            {ACTIONS.failed}
+          </p>
+        )}
+        {groups !== null &&
+          (groups.length === 0 ? (
+            <p role="status" className="text-callout text-label-2">
+              {s.none}
+            </p>
+          ) : (
+            <ul
+              aria-label={s.results}
+              className="flex max-h-72 flex-col divide-y divide-separator overflow-y-auto rounded-md border border-separator"
+            >
+              {groups.map((g) => (
+                <li key={g.text} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span className="min-w-0 truncate text-body text-label">
+                    {s.group(g.text, g.noteIds.length)}
+                  </span>
+                  <Button
+                    variant="plain"
+                    size="sm"
+                    aria-label={`${s.show(g.noteIds.length)}: ${g.text}`}
+                    onClick={() => {
+                      onShow(g.noteIds);
+                    }}
+                  >
+                    {s.show(g.noteIds.length)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ))}
+      </div>
+    </Dialog>
+  );
+}
