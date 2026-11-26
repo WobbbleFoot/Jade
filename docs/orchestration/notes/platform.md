@@ -49,3 +49,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Periodic (P09.07)
 - `profile/periodic.rs`: Periodic::tick (rollover via core timing, maybe_backup every 5 min; NotImplemented ignored), thread spawned in lib.rs. Hook background-sync idle there (P13.x).
 - TS: queries.ts listens to dayRolledOver (applyDayRollover) and exports useOpenProfile (clears cache).
+- P09.06 r1: deep-link plugin only registers the scheme (no on_open_url: argv/Opened already handled). ProfileSwitchedEvent emitted by profiles_open on real change; provider clears cache.
+- Tauri event mocks in Vitest: mockWindows + mockIPC(..., {shouldMockEvents:true}); unmount before clearMocks or unlisten throws.
+- AppFrame navigation test is flaky under load (3 timeouts so far): rerun once, report it.

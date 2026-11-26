@@ -310,7 +310,11 @@ export function useOpChangesListener(client: QueryClient): void {
     return () => {
       for (const p of pending) {
         void p.then((unlisten) => {
-          unlisten();
+          try {
+            unlisten();
+          } catch {
+            // The webview (or a test's IPC mock) is already gone: nothing left to unsubscribe.
+          }
         });
       }
     };

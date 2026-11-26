@@ -134,7 +134,7 @@ describe("profile_switched event (CCR-15)", () => {
     const client = createQueryClient();
     client.setQueryData(["study", "counts", 1], { stale: true });
     const clear = vi.spyOn(client, "clear");
-    render(
+    const { unmount } = render(
       <IpcQueryProvider client={client}>
         <span />
       </IpcQueryProvider>,
@@ -145,6 +145,7 @@ describe("profile_switched event (CCR-15)", () => {
       expect(clear).toHaveBeenCalled();
     });
     expect(client.getQueryData(["study", "counts", 1])).toBeUndefined();
+    unmount(); // unsubscribe while the event mock still exists
   });
 });
 

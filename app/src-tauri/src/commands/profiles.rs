@@ -39,7 +39,9 @@ pub async fn profiles_open(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<(), AppError> {
-    let switched = state.run_blocking(move |s| open_and_report(s, &name)).await?;
+    let switched = state
+        .run_blocking(move |s| open_and_report(s, &name))
+        .await?;
     if let Some(profile) = switched {
         // Every window drops its cached queries (CCR-15).
         use tauri_specta::Event;

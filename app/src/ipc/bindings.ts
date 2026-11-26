@@ -294,6 +294,7 @@ export const events = {
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
+	profileSwitched: makeEvent<ProfileSwitchedEvent, ProfileSwitchedEvent>("profile_switched"),
 	progress: makeEvent<ProgressEvent, ProgressEvent>("progress"),
 	syncState: makeEvent<SyncStateEvent, SyncStateEvent>("sync_state"),
 };
@@ -1387,6 +1388,12 @@ export type ProfileInfo = {
 	name: string,
 	/**  Last opened, seconds since the epoch. */
 	lastOpened: number | null,
+};
+
+/**  Another profile was opened (CCR-15): every window must drop its cached data. */
+export type ProfileSwitchedEvent = {
+	/**  Name of the profile now open. */
+	profile: string,
 };
 
 /**  One progress update. `label` is an i18n key (e.g. `progress.importingNotes`). */
