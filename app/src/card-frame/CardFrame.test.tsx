@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import type { RenderedCard } from "../ipc/bindings";
 import { CARD_FRAME_URL, CARD_SANDBOX, CardFrame, toFrameAvTags } from "./CardFrame";
+import type { TtsEngine } from "./tts";
 
 const card: RenderedCard = {
   questionHtml: "<div>Q</div>",
@@ -85,6 +86,54 @@ describe("CardFrame", () => {
     expect(onTypeAnswer).toHaveBeenCalledWith("dog", true);
     expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
     expect(onHeight).not.toHaveBeenCalled();
+  });
+
+  it("speaks {{tts}} on the host and answers ttsDone to the frame (P12.05)", () => {
+    let finish: ((o: "spoken") => void) | undefined;
+    const speak = vi.fn<TtsEngine["speak"]>((_req, done) => {
+      finish = done;
+    });
+    const stop = vi.fn<TtsEngine["stop"]>();
+    const tts: TtsEngine = { speak, stop };
+    const onAudio = vi.fn();
+    const { sent, fromFrame, unmount } = mount({ tts, onAudio });
+    fromFrame({ v: 1, type: "ready" });
+    fromFrame({
+      v: 1,
+      type: "audio:tts",
+      index: 0,
+      text: "hola",
+      lang: "es_ES",
+      voices: ["Monica"],
+      speed: 0.9,
+    });
+    expect(speak).toHaveBeenCalledWith(
+      { text: "hola", lang: "es_ES", voices: ["Monica"], speed: 0.9 },
+      expect.any(Function),
+    );
+    expect(onAudio).toHaveBeenCalledWith(expect.objectContaining({ type: "audio:tts" }));
+    expect(sent).not.toHaveBeenCalledWith({ v: 1, type: "audio:ttsDone" }, "*");
+    act(() => {
+      finish?.("spoken");
+    });
+    expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "audio:ttsDone" }, "*");
+    unmount();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("leaves speech to the caller with tts={null}", () => {
+    const { sent, fromFrame } = mount({ tts: null });
+    fromFrame({ v: 1, type: "ready" });
+    fromFrame({
+      v: 1,
+      type: "audio:tts",
+      index: 0,
+      text: "a",
+      lang: "en",
+      voices: [],
+      speed: null,
+    });
+    expect(sent).not.toHaveBeenCalledWith({ v: 1, type: "audio:ttsDone" }, "*");
   });
 
   it("maps bindings AvTags to frame tags", () => {
