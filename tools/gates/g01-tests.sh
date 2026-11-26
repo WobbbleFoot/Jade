@@ -32,7 +32,7 @@ if $full; then
   # Non-regression of test counts (merge+; only for suites that ran this time).
   for pair in "RUST_TESTS:tests.rust" "VITEST_TESTS:tests.vitest" "E2E_TESTS:tests.e2e"; do
     var=${pair%%:*}; key=${pair#*:}
-    now=$(grep "^$var=" "$COUNTS" | cut -d= -f2); base=$(metric "$key")
+    now=$(grep "^$var=" "$COUNTS" | cut -d= -f2 || true); base=$(metric "$key")
     if [ -n "$base" ] && [ -n "$now" ] && [ "$now" -lt "$base" ]; then fail "$key dropped: $now < baseline $base"; fi
   done
 fi
