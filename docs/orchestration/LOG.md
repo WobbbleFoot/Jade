@@ -612,3 +612,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T01:20Z | REPORT    | ui-study       | P11.02 | done sha=9dbf33d quick PASS (vitest 445); deck overview + completion from congrats_info, safe markdown (no HTML in app DOM), 28 screenshots axe 0; follow-up: estimatedSecs adoption after CCR-18 bindings; gallery + deck route wiring at merge
 2026-11-28T01:20Z | DECISION  | master         | P11.02 | CCR-22 approved (totalCards in deck tree; optional deckId for congrats_info) → queues-search fresh Sonnet agent
 2026-11-28T01:20Z | DISPATCH  | queues-search  | CCR-22 | from P05.05 head
+2026-11-28T01:50Z | REPORT    | templates      | CCR-20 | done; render_notetype_preview + command stub, 3 tests; G1/G5 bindings-only, G6 fail (no UI change → env; recheck at merge); found gap: core has no notetype/field/template name validation
+2026-11-28T01:50Z | DECISION  | master         | P02.10 | master read Anki notetype source (notes/anki-notetype-names-source.md); new step P02.10 (templates) ports prepare_for_update name rules + updates ANALYSIS; ui-authoring P11.13 name checks to align after
