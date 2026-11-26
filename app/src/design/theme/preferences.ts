@@ -2,6 +2,7 @@
  * Appearance preferences (DESIGN_SYSTEM §2.1, §2.2, §7) and their validation. These are per-device
  * UI preferences; the Settings screen edits them through `useAppearance().setPreferences`.
  */
+import { isThemeId } from "./themes";
 
 /** Light/Dark/System (System follows the OS, via Tauri's window theme or `prefers-color-scheme`). */
 export type ColorSchemePreference = "system" | "light" | "dark";
@@ -42,6 +43,8 @@ export type SystemToggle = "system" | "on" | "off";
 export const SYSTEM_TOGGLES = ["system", "on", "off"] as const satisfies readonly SystemToggle[];
 
 export interface AppearancePreferences {
+  /** Theme id (P14.03): "default", a built-in ("graphite", "paper") or an imported user theme. */
+  theme: string;
   colorScheme: ColorSchemePreference;
   accent: AccentColor;
   textSize: TextSize;
@@ -51,6 +54,7 @@ export interface AppearancePreferences {
 }
 
 export const DEFAULT_APPEARANCE: Readonly<AppearancePreferences> = {
+  theme: "default",
   colorScheme: "system",
   accent: "blue",
   textSize: "default",
@@ -76,6 +80,7 @@ export function sanitizeAppearance(
   const raw: Record<string, unknown> =
     typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   return {
+    theme: isThemeId(raw["theme"]) ? raw["theme"] : base.theme,
     colorScheme: pick(COLOR_SCHEME_PREFERENCES, raw["colorScheme"], base.colorScheme),
     accent: pick(ACCENT_COLORS, raw["accent"], base.accent),
     textSize: pick(TEXT_SIZES, raw["textSize"], base.textSize),
