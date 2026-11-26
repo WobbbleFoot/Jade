@@ -103,7 +103,7 @@ fn new_sort_orders() {
     assert_eq!(tr, [t0, t1].concat());
     // Notes kept together, template order inside.
     let rn = ids(NewCardSortOrder::RandomNoteThenTemplate);
-    let mut notes = vec![10i64, 20, 30];
+    let mut notes = [10i64, 20, 30];
     notes.sort_by_key(|n| hash_with_salt(*n, salt));
     let expected: Vec<i64> = notes
         .iter()
