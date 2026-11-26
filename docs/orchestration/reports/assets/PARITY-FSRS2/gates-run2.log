@@ -1,0 +1,45 @@
+---- g1-playwright failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-af946cf6f1ed32cd6/target/gates/g1-playwright.log) ----
+[94/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › kbd @a11y
+[95/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › tooltip @a11y
+[96/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › progress @a11y
+[97/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › empty-state @a11y
+[98/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › text-field @a11y
+[99/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › search-field @a11y
+[100/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › select @a11y
+[101/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › stepper-slider @a11y
+[102/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › color-picker @a11y
+[103/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › form @a11y
+[104/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › overlays @a11y
+[105/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › dialog-open @a11y
+[106/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › sheet-open @a11y
+[107/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › alert-open @a11y
+[108/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › popover-open @a11y
+[109/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › menu-open @a11y
+[110/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › toast @a11y
+[111/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › tabs @a11y
+[112/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › disclosure @a11y
+[113/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › toolbar @a11y
+[114/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › sidebar @a11y
+[115/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › split-view @a11y
+[116/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › table @a11y
+[117/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › bar-chart @a11y
+[118/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › line-chart @a11y
+[119/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › donut-chart @a11y
+[120/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › heatmap @a11y
+[121/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › retention-table @a11y
+[122/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › frame @a11y
+[123/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › motion-lab @a11y
+[124/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › maintenance @a11y
+[125/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › maintenance-tags @a11y
+[126/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › maintenance-media-worst @a11y
+[127/127] [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › maintenance-error @a11y
+  4 failed
+    [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light › button @a11y ──────────────────────────
+    [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light › icon-button @a11y ─────────────────────
+    [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light › toggle @a11y ──────────────────────────
+    [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light › checkbox @a11y ────────────────────────
+  123 passed (6.9m)
+G1 FAIL — playwright (466s)
+G5 PASS — bindings api unchanged opchanges 5 (203s)
+G8 PASS — brand clean · licences ok (19s)
+GATES merge: PASS G5 G8 · SKIP — · FAIL G1 (688s)

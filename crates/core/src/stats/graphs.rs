@@ -21,6 +21,7 @@ use super::{
 use crate::cards::CardData;
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
+use crate::scheduler::fsrs::retrievability::data_retrievability;
 use crate::scheduler::timing::SchedTimingToday;
 use crate::search::SearchOrder;
 
@@ -31,37 +32,27 @@ pub(crate) const DAY_SHIFT: i64 = 1_000_000;
 pub(crate) const MATURE_DAYS: i64 = 21;
 /// Answer rows (not manual / rescheduled).
 pub(crate) const ANSWERS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4";
-/// FSRS-5 default decay when a card stores none.
-const DEFAULT_DECAY: f32 = 0.5;
 
 pub(crate) fn to_u32(value: i64) -> u32 {
     u32::try_from(value.max(0)).unwrap_or(u32::MAX)
 }
 
-/// FSRS forgetting curve `R = (1 + factor·t/S)^-decay`, `factor = 0.9^(-1/decay) − 1`.
-pub(crate) fn forgetting_curve(elapsed_days: f32, stability: f32, decay: f32) -> f32 {
-    let decay = decay.max(0.01);
-    let factor = 0.9f32.powf(-1.0 / decay) - 1.0;
-    (1.0 + factor * elapsed_days.max(0.0) / stability.max(0.01)).powf(-decay)
-}
-
-/// Retrievability now from a card's stored FSRS state (`None` without stability).
+/// Retrievability now from a card's stored FSRS state (`None` without a memory state).
+/// `due` is the home due (original due in a filtered deck).
 pub(crate) fn card_retrievability(
     data: &CardData,
     due: i32,
     interval: u32,
     timing: &SchedTimingToday,
 ) -> Option<f32> {
-    let stability = data.fsrs_stability?;
-    let elapsed = match data.last_review_time {
-        Some(lrt) => (timing.now.0 - lrt.0) as f32 / DAY_SECS as f32,
-        None => (i64::from(timing.days_elapsed) - (i64::from(due) - i64::from(interval))) as f32,
-    };
-    Some(forgetting_curve(
-        elapsed,
-        stability,
-        data.fsrs_decay.unwrap_or(DEFAULT_DECAY),
-    ))
+    data_retrievability(
+        data,
+        i64::from(due),
+        i64::from(interval),
+        i64::from(timing.days_elapsed),
+        timing.next_day_at,
+        timing.now,
+    )
 }
 
 /// SQL for the relative study day of a revlog row (`r.id` in ms).

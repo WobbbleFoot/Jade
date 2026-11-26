@@ -1,0 +1,1422 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "load_balancer",
+ "scenarios": [
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "Etc/GMT+11",
+    "todayWeekday": 2,
+    "utcOffsetMins": 660
+   },
+   "name": "easy_days/Etc_GMT+11",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 23,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "Etc/GMT+11",
+    "todayWeekday": 2,
+    "utcOffsetMins": 660
+   },
+   "name": "easy_days/Etc_GMT+11_rollover23",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "load_0",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "load_5",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     20,
+     20,
+     20,
+     21,
+     21,
+     21,
+     22,
+     22,
+     22,
+     23,
+     23,
+     23,
+     24,
+     24,
+     24,
+     24,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     25,
+     26,
+     26,
+     26,
+     27,
+     27,
+     27,
+     28,
+     28,
+     28,
+     29,
+     29,
+     29,
+     30,
+     30
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "load_50_spike_day25",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 22,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 22,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 22,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 32
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 22
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": 25,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "sibling_on_day25",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 36,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     84,
+     84,
+     88,
+     88,
+     88,
+     90,
+     90,
+     90,
+     91,
+     91,
+     91,
+     94,
+     94,
+     97,
+     97
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "good_90_days",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 86,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 86,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 86,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 36,
+        "scheduledDays": 36
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 112
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 86
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 40
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2528,
+     "ivl": 36,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     84,
+     84,
+     88,
+     88,
+     88,
+     90,
+     90,
+     90,
+     91,
+     91,
+     91,
+     94,
+     94,
+     97,
+     97
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "good_91_days",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 87,
+     "factor": 2528,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 87,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 87,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.328,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.528,
+        "elapsedDays": 36,
+        "scheduledDays": 36
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.6780002,
+        "scheduledDays": 113
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.528,
+        "scheduledDays": 87
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.378,
+        "scheduledDays": 40
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": null,
+    "filteredResched": true,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "filtered_resched",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "filtered": {
+       "rescheduling": {
+        "originalState": {
+         "relearning": {
+          "learning": {
+           "remainingSteps": 1,
+           "scheduledSecs": 600
+          },
+          "review": {
+           "easeFactor": 2.3,
+           "lapses": 1,
+           "scheduledDays": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     "current": {
+      "filtered": {
+       "rescheduling": {
+        "originalState": {
+         "review": {
+          "easeFactor": 2.5,
+          "elapsedDays": 10,
+          "scheduledDays": 10
+         }
+        }
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 3,
+    "utcOffsetMins": 0
+   },
+   "name": "easy_days/UTC",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 23,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "UTC",
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "easy_days/UTC_rollover23",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 4,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "Etc/GMT-13",
+    "todayWeekday": 3,
+    "utcOffsetMins": -780
+   },
+   "name": "easy_days/Etc_GMT-13",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100100,
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": false,
+    "fuzzSeed": {
+     "cardId": 100100,
+     "reps": 5
+    },
+    "loadDaysFromToday": [
+     21,
+     22,
+     24,
+     26,
+     28
+    ],
+    "rollover": 23,
+    "siblingDueDaysFromToday": null,
+    "timeZone": "Etc/GMT-13",
+    "todayWeekday": 3,
+    "utcOffsetMins": -780
+   },
+   "name": "easy_days/Etc_GMT-13_rollover23",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 23,
+     "factor": 2500,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 23,
+     "lapses": 0,
+     "left": 0,
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "chosenDueDaysFromToday": 23,
+    "states": {
+     "again": {
+      "normal": {
+       "relearning": {
+        "learning": {
+         "remainingSteps": 1,
+         "scheduledSecs": 600
+        },
+        "review": {
+         "easeFactor": 2.3,
+         "lapses": 1,
+         "scheduledDays": 1
+        }
+       }
+      }
+     },
+     "current": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "elapsedDays": 10,
+        "scheduledDays": 10
+       }
+      }
+     },
+     "easy": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.65,
+        "scheduledDays": 30
+       }
+      }
+     },
+     "good": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.5,
+        "scheduledDays": 23
+       }
+      }
+     },
+     "hard": {
+      "normal": {
+       "review": {
+        "easeFactor": 2.35,
+        "scheduledDays": 11
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

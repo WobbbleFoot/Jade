@@ -26,7 +26,7 @@ fn col(fsrs: bool) -> Collection {
 
 /// A review card in deck 1 with S = `stability`, last reviewed `ago` days ago (lrt), interval
 /// `ivl`.
-fn add_review(col: &mut Collection, stability: f32, ago: i64, ivl: u32) -> CardId {
+fn add_review_card(col: &mut Collection, stability: f32, ago: i64, ivl: u32) -> CardId {
     let mut nt = Notetype {
         name: "Basic".into(),
         fields: ["Front", "Back"]
@@ -72,6 +72,30 @@ fn add_review(col: &mut Collection, stability: f32, ago: i64, ivl: u32) -> CardI
     card.id
 }
 
+/// `add_review_card` plus a graded review in the revlog.
+fn add_review(col: &mut Collection, stability: f32, ago: i64, ivl: u32) -> CardId {
+    let id = add_review_card(col, stability, ago, ivl);
+    add_graded_review(col, id, ago);
+    id
+}
+
+/// A graded review `ago` study days before today (Anki reschedules only cards with a usable
+/// revlog item, counting from the last graded review).
+fn add_graded_review(col: &mut Collection, card: CardId, ago: i64) {
+    let day_start = col.timing_today().unwrap().next_day_at.0 - DAY;
+    let mut entry = RevlogEntry {
+        id: crate::ids::RevlogId((day_start - ago * DAY + 3_600) * 1000),
+        card_id: card,
+        button_chosen: 3,
+        interval: 5,
+        ease_factor: 2500,
+        review_kind: RevlogReviewKind::Review,
+        ..RevlogEntry::default()
+    };
+    col.transact(Op::SkipUndo, |col| col.add_revlog_entry(&mut entry))
+        .unwrap();
+}
+
 fn stored(col: &Collection, id: CardId) -> Card {
     col.get_card(id).unwrap().unwrap()
 }
@@ -91,8 +115,8 @@ fn reschedule_writes_interval_due_and_kind_5_revlog() {
     assert_eq!(card.interval, 20);
     assert_eq!(i64::from(card.due), today - 3 + 20);
     let revlog = col.get_revlog_for_card(id).unwrap();
-    assert_eq!(revlog.len(), 1);
-    let row = &revlog[0];
+    assert_eq!(revlog.len(), 2);
+    let row = &revlog[1];
     assert_eq!(row.review_kind, RevlogReviewKind::Rescheduled);
     assert_eq!(row.button_chosen, 0);
     assert_eq!((row.interval, row.last_interval), (20, 5));
@@ -135,7 +159,43 @@ fn reschedule_is_a_no_op_without_fsrs() {
         .unwrap();
     assert_eq!(out.output, 0);
     assert_eq!(stored(&col, id).interval, 5);
-    assert!(col.get_revlog_for_card(id).unwrap().is_empty());
+    assert_eq!(col.get_revlog_for_card(id).unwrap().len(), 1);
+}
+
+/// PARITY-FSRS2 (Anki 26.09.4): suspended cards, cards without a revlog item and learning /
+/// relearning cards are not rescheduled; buried cards are; the day count comes from the last
+/// graded revlog entry, not `lrt`.
+#[test]
+fn reschedule_skips_suspended_and_historyless_cards() {
+    let mut col = col(true);
+    let normal = add_review(&mut col, 20.0, 3, 5);
+    let suspended = add_review(&mut col, 20.0, 3, 5);
+    let buried = add_review(&mut col, 20.0, 3, 5);
+    let no_history = add_review_card(&mut col, 20.0, 3, 5);
+    col.transact(Op::SkipUndo, |col| {
+        let mut c = col.get_card(suspended)?.unwrap();
+        c.queue = CardQueue::Suspended;
+        col.update_card(&c)?;
+        let mut c = col.get_card(buried)?.unwrap();
+        c.queue = CardQueue::UserBuried;
+        col.update_card(&c)?;
+        // The lrt disagrees with the revlog (60 days ago): the revlog wins.
+        let mut c = col.get_card(normal)?.unwrap();
+        c.data.last_review_time = Some(TimestampSecs(NOW - 60 * DAY));
+        col.update_card(&c)
+    })
+    .unwrap();
+    let out = col
+        .reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 2);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    assert_eq!(stored(&col, normal).interval, 20);
+    assert_eq!(i64::from(stored(&col, normal).due), today - 3 + 20);
+    assert_eq!(stored(&col, buried).interval, 20);
+    assert_eq!(stored(&col, buried).queue, CardQueue::UserBuried);
+    assert_eq!(stored(&col, suspended).interval, 5);
+    assert_eq!(stored(&col, no_history).interval, 5);
 }
 
 /// The rescheduled interval puts the card's retrievability at the desired retention.

@@ -320,7 +320,7 @@ fn json_with_defaults<T: Default + Serialize + DeserializeOwned>(
 // --- Save normalization (Anki `Notetype::prepare_for_update` subset) -------------------------
 
 /// Validates and normalizes `notetype` for saving, given the stored `original` (if updating):
-/// - names: NFC, trimmed, non-empty; field names lose `:{}"` and leading `#/^` (Anki
+/// - names: NFC, non-empty (note type/template names lose `"`, untrimmed); field names lose `:{}"` and leading `#/^` (Anki
 ///   `NoteField::fix_name`); duplicate field/template names (unicase) get `+` appended;
 /// - at least one field and one template; cloze note types keep only their first template;
 /// - the sort field follows its field when fields move (Anki `reposition_sort_idx`), else is
@@ -335,10 +335,13 @@ pub(crate) fn normalize_notetype_for_save(
     original: Option<&Notetype>,
     now: TimestampSecs,
 ) -> Result<()> {
-    notetype.name = normalize_to_nfc(notetype.name.trim()).into_owned();
+    // Anki `prepare_for_update` order (ANALYSIS §11.6): quotes out of the name (not trimmed),
+    // non-empty, then NFC.
+    notetype.name = notetype.name.replace('"', "");
     if notetype.name.is_empty() {
-        return Err(AppError::invalid_input("note type name is empty"));
+        return Err(AppError::invalid_input("Empty notetype name"));
     }
+    notetype.name = normalize_to_nfc(&notetype.name).into_owned();
     if notetype.fields.is_empty() {
         return Err(AppError::invalid_input(format!(
             "note type '{}' has no fields",
@@ -356,15 +359,25 @@ pub(crate) fn normalize_notetype_for_save(
     }
 
     for field in &mut notetype.fields {
+        if field.name.is_empty() {
+            return Err(AppError::invalid_input("Field name is empty"));
+        }
         field.name = fixed_field_name(&field.name);
         if field.name.is_empty() {
-            return Err(AppError::invalid_input("field name is empty"));
+            return Err(AppError::invalid_input(
+                "Field name contains only reserved characters (: { } \" or leading # / ^)",
+            ));
         }
     }
     for template in &mut notetype.templates {
-        template.name = normalize_to_nfc(template.name.trim()).into_owned();
         if template.name.is_empty() {
-            return Err(AppError::invalid_input("card template name is empty"));
+            return Err(AppError::invalid_input("Card template name is empty"));
+        }
+        template.name = normalize_to_nfc(&template.name.replace('"', "")).into_owned();
+        if template.name.is_empty() {
+            return Err(AppError::invalid_input(
+                "Card template name contains only quotes",
+            ));
         }
     }
     make_names_unique(notetype.fields.iter_mut().map(|f| &mut f.name));

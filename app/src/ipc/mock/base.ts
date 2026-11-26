@@ -606,7 +606,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       card.queue = "review";
       card.ctype = "review";
       card.due = TODAY + 1;
-      return op(store, "answerCard", null, "cards", "studyQueues");
+      return op(store, "answerCard", { leeched: false }, "cards", "studyQueues");
     },
     schedulerStates: ({ cardId }) => statesFor(findCard(cardId)),
     schedulerBuryOrSuspend: ({ cardIds, mode }) => {

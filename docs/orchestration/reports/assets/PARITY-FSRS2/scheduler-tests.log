@@ -1,0 +1,182 @@
+   Compiling athena-core v0.1.0 (/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-af946cf6f1ed32cd6/crates/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 36s
+────────────
+ Nextest run ID 180110d6-542e-43fb-98d1-9abfbcba9b33 with nextest profile: default
+    Starting 175 tests across 1 binary (425 tests skipped)
+        PASS [   0.029s] (  1/175) athena-core scheduler::answering::tests::new_card_good_enters_intraday_learning
+        PASS [   0.032s] (  2/175) athena-core scheduler::answering::tests::learning_due_fuzz_is_replayed_by_the_next_current_state
+        PASS [   0.033s] (  3/175) athena-core scheduler::answering::tests::new_card_easy_graduates_to_review
+        PASS [   0.033s] (  4/175) athena-core scheduler::answering::tests::answer_time_is_capped
+        PASS [   0.033s] (  5/175) athena-core scheduler::answering::tests::learning_step_past_the_rollover_is_a_day_number
+        PASS [   0.033s] (  6/175) athena-core scheduler::answering::tests::leech_tag_only_keeps_the_card_studyable
+        PASS [   0.033s] (  7/175) athena-core scheduler::answering::tests::custom_data_is_validated_and_stored
+        PASS [   0.033s] (  8/175) athena-core scheduler::answering::tests::leech_is_tagged_and_suspended
+        PASS [   0.015s] (  9/175) athena-core scheduler::answering::tests::revlog_kind_per_state
+        PASS [   0.035s] ( 10/175) athena-core scheduler::answering::tests::preview_answers_repeat_or_return_home
+        PASS [   0.033s] ( 11/175) athena-core scheduler::answering::tests::review_again_lapses_into_relearning
+        PASS [   0.045s] ( 12/175) athena-core scheduler::answering::tests::rescheduling_filtered_review_returns_home
+        PASS [   0.045s] ( 13/175) athena-core scheduler::answering::tests::review_good_writes_interval_and_due
+        PASS [   0.048s] ( 14/175) athena-core scheduler::answering::tests::undo_restores_card_revlog_and_counters
+        PASS [   0.053s] ( 15/175) athena-core scheduler::answering::tests::stale_state_conflicts_but_elapsed_learning_time_is_fine
+        PASS [   0.054s] ( 16/175) athena-core scheduler::answering::tests::siblings_are_buried_per_preset
+        PASS [   0.030s] ( 17/175) athena-core scheduler::filtered::tests::custom_study_extends_limits
+        PASS [   0.049s] ( 18/175) athena-core scheduler::filtered::tests::build_moves_matching_cards_and_skips_suspended_and_buried
+        PASS [   0.062s] ( 19/175) athena-core scheduler::filtered::tests::custom_study_builds_session_deck
+        PASS [   0.050s] ( 20/175) athena-core scheduler::filtered::tests::defaults_and_editing_an_existing_deck
+        PASS [   0.045s] ( 21/175) athena-core scheduler::filtered::tests::rescheduling_answer_moves_review_card_home
+        PASS [   0.055s] ( 22/175) athena-core scheduler::filtered::tests::deleting_a_filtered_deck_returns_cards_home
+        PASS [   0.045s] ( 23/175) athena-core scheduler::filtered::tests::undo_of_build_restores_rows_exactly
+        PASS [   0.059s] ( 24/175) athena-core scheduler::filtered::tests::preview_answers_do_not_touch_scheduling
+        PASS [   0.075s] ( 25/175) athena-core scheduler::filtered::tests::rebuild_empty_round_trip_and_undo
+        PASS [   0.019s] ( 26/175) athena-core scheduler::fsrs::memory_state::tests::cram_filtered_reviews_are_excluded
+        PASS [   0.069s] ( 27/175) athena-core scheduler::filtered::tests::two_terms_limits_and_other_filtered_decks
+        PASS [   0.008s] ( 28/175) athena-core scheduler::fsrs::memory_state::tests::incomplete_history_starts_from_sm2
+        PASS [   0.012s] ( 29/175) athena-core scheduler::fsrs::memory_state::tests::learning_steps_on_the_same_day_have_zero_delta
+        PASS [   0.018s] ( 30/175) athena-core scheduler::fsrs::memory_state::tests::cutoff_before_learning
+        PASS [   0.012s] ( 31/175) athena-core scheduler::fsrs::memory_state::tests::manual_and_rescheduled_entries_are_skipped
+        PASS [   0.031s] ( 32/175) athena-core scheduler::fsrs::memory_state::tests::recompute_memory_states_cancels
+        PASS [   0.038s] ( 33/175) athena-core scheduler::fsrs::memory_state::tests::memory_state_for_card_falls_back_to_sm2
+        PASS [   0.012s] ( 34/175) athena-core scheduler::fsrs::memory_state::tests::reset_drops_earlier_history
+        PASS [   0.013s] ( 35/175) athena-core scheduler::fsrs::memory_state::tests::reset_without_relearning_is_incomplete_or_empty
+        PASS [   0.046s] ( 36/175) athena-core scheduler::fsrs::memory_state::tests::recompute_memory_states_for_preset
+        PASS [   0.010s] ( 37/175) athena-core scheduler::fsrs::memory_state::tests::training_items
+        PASS [   0.013s] ( 38/175) athena-core scheduler::fsrs::model::tests::clamps_hold
+        PASS [   0.119s] ( 39/175) athena-core scheduler::fsrs::history_parity_tests::search_scope_cutoff_override_is_applied
+        PASS [   0.030s] ( 40/175) athena-core scheduler::fsrs::memory_state::tests::scheduling_uses_the_derived_state
+        PASS [   0.011s] ( 41/175) athena-core scheduler::fsrs::model::tests::golden_next_states_dr_090
+        PASS [   0.019s] ( 42/175) athena-core scheduler::fsrs::model::tests::golden_next_states_dr_080
+        PASS [   0.010s] ( 43/175) athena-core scheduler::fsrs::model::tests::new_card_initial_states
+        PASS [   0.020s] ( 44/175) athena-core scheduler::fsrs::model::tests::parameter_sets
+        PASS [   0.014s] ( 45/175) athena-core scheduler::fsrs::model::tests::revlog_factor_from_difficulty
+        PASS [   0.017s] ( 46/175) athena-core scheduler::fsrs::model::tests::same_day_success_never_lowers_stability
+        PASS [   0.049s] ( 47/175) athena-core scheduler::fsrs::model::tests::model_matches_reference_equations_on_random_inputs
+        PASS [   0.193s] ( 48/175) athena-core scheduler::fsrs::history_parity_tests::training_item_counts_match_anki
+        PASS [   0.092s] ( 49/175) athena-core scheduler::fsrs::model::tests::crate_matches_scalar_port_on_random_inputs
+        PASS [   0.091s] ( 50/175) athena-core scheduler::fsrs::params::tests::cancelled_job_is_interrupted
+        PASS [   0.089s] ( 51/175) athena-core scheduler::fsrs::params::tests::not_enough_data_returns_defaults
+        PASS [   0.102s] ( 52/175) athena-core scheduler::fsrs::params::tests::ignore_before_drops_older_cards
+        PASS [   0.062s] ( 53/175) athena-core scheduler::fsrs::reschedule::tests::reschedule_is_a_no_op_without_fsrs
+        PASS [   0.077s] ( 54/175) athena-core scheduler::fsrs::reschedule::tests::reschedule_skips_suspended_and_historyless_cards
+        PASS [   0.361s] ( 55/175) athena-core scheduler::fsrs::history_parity_tests::reschedule_matches_anki
+        PASS [   0.047s] ( 56/175) athena-core scheduler::fsrs::reschedule::tests::reschedule_uses_deck_retention_and_max_interval
+        PASS [   0.031s] ( 57/175) athena-core scheduler::fsrs::reschedule::tests::reschedule_writes_interval_due_and_kind_5_revlog
+        PASS [   0.030s] ( 58/175) athena-core scheduler::fsrs::reschedule::tests::rescheduled_interval_hits_desired_retention
+        PASS [   0.035s] ( 59/175) athena-core scheduler::fsrs::reschedule::tests::simulate_workload_points
+        PASS [   0.018s] ( 60/175) athena-core scheduler::fsrs::retrievability::tests::elapsed_time_sources
+        PASS [   0.027s] ( 61/175) athena-core scheduler::fsrs::retrievability::tests::current_retrievability_for_a_card
+        PASS [   0.013s] ( 62/175) athena-core scheduler::fsrs::retrievability::tests::retrievability_matches_the_formula
+        PASS [   0.016s] ( 63/175) athena-core scheduler::fsrs::retrievability::tests::sql_function_matches
+        PASS [   0.022s] ( 64/175) athena-core scheduler::fuzz::tests::fuzz_can_exceed_max_like_anki
+        PASS [   0.014s] ( 65/175) athena-core scheduler::fuzz::tests::fuzz_delta_and_bounds
+        PASS [   0.012s] ( 66/175) athena-core scheduler::fuzz::tests::invalid_values_will_not_panic
+        PASS [   0.021s] ( 67/175) athena-core scheduler::fuzz::tests::golden_fuzz_factors
+        PASS [   0.013s] ( 68/175) athena-core scheduler::fuzz::tests::minimum_review_fuzz_interval_preserves_previous_only_within_range
+        PASS [   0.010s] ( 69/175) athena-core scheduler::fuzz::tests::same_seed_same_result
+        PASS [   0.012s] ( 70/175) athena-core scheduler::fuzz::tests::seed_is_card_id_plus_reps
+        PASS [   0.050s] ( 71/175) athena-core scheduler::fuzz::tests::max_and_min_respected_across_grid
+        PASS [   0.064s] ( 72/175) athena-core scheduler::fuzz::tests::learning_step_fuzz_range
+        PASS [   0.025s] ( 73/175) athena-core scheduler::fuzz::tests::with_review_fuzz_matches_anki
+        PASS [   0.063s] ( 74/175) athena-core scheduler::manual::tests::forget_cards_resets_to_new
+        PASS [   0.016s] ( 75/175) athena-core scheduler::manual::tests::parse_due_date_strings
+        PASS [   0.088s] ( 76/175) athena-core scheduler::manual::tests::bury_modes_and_bury_notes
+        PASS [   0.087s] ( 77/175) athena-core scheduler::manual::tests::manual_ops_undo_cleanly
+        PASS [   0.398s] ( 78/175) athena-core scheduler::fsrs::parity_tests::answer_sequences_match_anki
+        PASS [   0.040s] ( 79/175) athena-core scheduler::manual::tests::set_card_flag_sets_low_bits_only
+        PASS [   0.063s] ( 80/175) athena-core scheduler::manual::tests::reposition_new_cards_orders_by_due_and_shares_sibling_positions
+        PASS [   0.065s] ( 81/175) athena-core scheduler::manual::tests::reposition_randomized_is_a_permutation
+        PASS [   0.048s] ( 82/175) athena-core scheduler::manual::tests::set_due_date_fsrs_interval_from_last_review
+        PASS [   0.045s] ( 83/175) athena-core scheduler::manual::tests::set_due_date_keeps_interval_unless_bang
+        PASS [   0.063s] ( 84/175) athena-core scheduler::manual::tests::set_due_date_on_new_card_logs_manual_entry
+        PASS [   0.053s] ( 85/175) athena-core scheduler::manual::tests::set_due_date_rejects_invalid_input
+        PASS [   0.086s] ( 86/175) athena-core scheduler::manual::tests::set_due_date_range_learning_and_filtered
+        PASS [   0.044s] ( 87/175) athena-core scheduler::manual::tests::unbury_if_day_rolled_over_uses_last_unburied
+        PASS [   0.069s] ( 88/175) athena-core scheduler::manual::tests::suspend_then_unsuspend_restores_queue_from_type
+        PASS [   0.010s] ( 89/175) athena-core scheduler::queue::limits::tests::counters_from_another_day_are_ignored
+        PASS [   0.023s] ( 90/175) athena-core scheduler::queue::limits::tests::collection_tree_respects_custom_study_bumps_and_prefs
+        PASS [   0.064s] ( 91/175) athena-core scheduler::manual::tests::unbury_deck_respects_mode_and_children
+        PASS [   0.019s] ( 92/175) athena-core scheduler::queue::limits::tests::filtered_decks_and_unknown_decks
+        PASS [   0.013s] ( 93/175) athena-core scheduler::queue::limits::tests::overrides_today_only_then_deck_then_preset
+        PASS [   0.019s] ( 94/175) athena-core scheduler::queue::limits::tests::negative_counters_from_custom_study_raise_limits
+        PASS [   0.017s] ( 95/175) athena-core scheduler::queue::limits::tests::preset_limits_minus_studied_today
+        PASS [   0.019s] ( 96/175) athena-core scheduler::queue::limits::tests::parents_of_selected_deck_only_with_option
+        PASS [   0.015s] ( 97/175) athena-core scheduler::queue::limits::tests::review_limit_caps_new_unless_ignored
+        PASS [   0.017s] ( 98/175) athena-core scheduler::queue::limits::tests::subdeck_limited_by_selected_deck_and_decrements_ancestors
+        PASS [   0.011s] ( 99/175) athena-core scheduler::queue::limits::tests::taking_a_new_card_consumes_review_limit_when_capped
+        PASS [   0.015s] (100/175) athena-core scheduler::states::card_state::tests::context_mirrors_the_preset
+        PASS [   0.023s] (101/175) athena-core scheduler::states::card_state::tests::context_in_filtered_deck
+        PASS [   0.019s] (102/175) athena-core scheduler::states::card_state::tests::interday_learning_state
+        PASS [   0.035s] (103/175) athena-core scheduler::states::card_state::tests::card_scheduling_inputs_resolve_deck_and_preset
+        PASS [   0.018s] (104/175) athena-core scheduler::states::card_state::tests::intraday_learning_state
+        PASS [   0.028s] (105/175) athena-core scheduler::states::card_state::tests::intraday_learning_replays_the_step_fuzz
+        PASS [   0.023s] (106/175) athena-core scheduler::states::card_state::tests::learning_without_steps
+        PASS [   0.014s] (107/175) athena-core scheduler::states::card_state::tests::new_card_position_is_due
+        PASS [   0.023s] (108/175) athena-core scheduler::states::card_state::tests::min_and_max_review_intervals
+        PASS [   0.012s] (109/175) athena-core scheduler::states::card_state::tests::relearning_state_intraday_and_interday
+        PASS [   0.021s] (110/175) athena-core scheduler::states::card_state::tests::preview_filtered_deck_yields_preview_state
+        PASS [   0.024s] (111/175) athena-core scheduler::states::card_state::tests::rescheduling_filtered_deck_wraps_the_normal_state
+        PASS [   0.029s] (112/175) athena-core scheduler::states::card_state::tests::review_state_carries_ease_lapses_and_memory
+        PASS [   0.025s] (113/175) athena-core scheduler::states::card_state::tests::review_state_elapsed_days
+        PASS [   0.025s] (114/175) athena-core scheduler::states::card_state::tests::suspended_and_buried_cards_keep_their_type_state
+        PASS [   0.024s] (115/175) athena-core scheduler::states::interval_kind::tests::maybe_as_days_converts_at_and_after_the_rollover
+        PASS [   0.025s] (116/175) athena-core scheduler::states::review::tests::again_enters_relearning
+        PASS [   0.031s] (117/175) athena-core scheduler::states::interval_kind::tests::seconds_and_revlog_conventions
+        PASS [   0.033s] (118/175) athena-core scheduler::states::review::tests::again_flags_leeches
+        PASS [   0.027s] (119/175) athena-core scheduler::states::review::tests::again_without_relearn_steps_stays_review
+        PASS [   0.013s] (120/175) athena-core scheduler::states::review::tests::early_review_intervals
+        PASS [   0.032s] (121/175) athena-core scheduler::states::review::tests::early_intervals_are_ordered_and_bounded
+        PASS [   0.694s] (122/175) athena-core scheduler::fsrs::parity_tests::next_states_match_anki
+        PASS [   0.037s] (123/175) athena-core scheduler::states::review::tests::extreme_multiplier_fuzz
+        PASS [   0.020s] (124/175) athena-core scheduler::states::review::tests::lapse_interval_bounds_and_ease_floor
+        PASS [   0.036s] (125/175) athena-core scheduler::states::review::tests::interval_multiplier_and_maximum
+        PASS [   0.037s] (126/175) athena-core scheduler::states::review::tests::hard_ease_floor
+        PASS [   0.012s] (127/175) athena-core scheduler::states::review::tests::late_review_next_states
+        PASS [   0.011s] (128/175) athena-core scheduler::states::review::tests::leech_threshold
+        PASS [   0.011s] (129/175) athena-core scheduler::states::steps::tests::first_step_average_rounds_to_days
+        PASS [   0.026s] (130/175) athena-core scheduler::states::steps::tests::current_delay_follows_remaining_steps
+        PASS [   0.029s] (131/175) athena-core scheduler::states::review::tests::low_hard_multiplier_does_not_pull_good_down
+        PASS [   0.026s] (132/175) athena-core scheduler::states::steps::tests::failed_restarts_at_first_step
+        PASS [   0.013s] (133/175) athena-core scheduler::states::steps::tests::golden_delay_table
+        PASS [   0.021s] (134/175) athena-core scheduler::states::steps::tests::hard_first_step_vs_later_step
+        PASS [   0.022s] (135/175) athena-core scheduler::states::steps::tests::rounding_days
+        PASS [   0.028s] (136/175) athena-core scheduler::states::steps::tests::is_empty_reflects_steps
+        PASS [   0.019s] (137/175) athena-core scheduler::states::tests::full_walk_new_learning_review_relearning_review
+        PASS [   0.040s] (138/175) athena-core scheduler::states::tests::answer_button_intervals_follow_study_day_rules
+        PASS [   0.024s] (139/175) athena-core scheduler::states::tests::graduation_uses_preset_intervals_and_initial_ease
+        PASS [   0.021s] (140/175) athena-core scheduler::states::tests::multi_step_learning_and_interday_steps
+        PASS [   0.020s] (141/175) athena-core scheduler::states::tests::no_learning_steps_graduates_immediately
+        PASS [   0.044s] (142/175) athena-core scheduler::states::tests::get_scheduling_states_for_stored_cards
+        PASS [   0.017s] (143/175) athena-core scheduler::states::tests::preview_uses_deck_delays
+        PASS [   0.014s] (144/175) athena-core scheduler::states::tests::relearning_without_steps_returns_to_review
+        PASS [   0.018s] (145/175) athena-core scheduler::states::tests::relearning_steps_and_graduation
+        PASS [   0.012s] (146/175) athena-core scheduler::states::tests::rescheduling_wraps_normal_outcomes_and_reviews_early
+        PASS [   0.017s] (147/175) athena-core scheduler::timing::tests::before_rollover_is_previous_day_and_rollover_instant_starts_new_day
+        PASS [   0.013s] (148/175) athena-core scheduler::timing::tests::collection_created_after_rollover
+        PASS [   0.012s] (149/175) athena-core scheduler::timing::tests::collection_created_before_rollover
+        PASS [   0.025s] (150/175) athena-core scheduler::timing::tests::creation_hour_current_hour_rollover_grid
+        PASS [   0.015s] (151/175) athena-core scheduler::timing::tests::days_elapsed_never_negative
+        PASS [   1.090s] (152/175) athena-core scheduler::fsrs::history_parity_tests::memory_states_match_anki
+        PASS [   0.017s] (153/175) athena-core scheduler::timing::tests::dst_between_creation_and_now_does_not_shift_days
+        PASS [   0.022s] (154/175) athena-core scheduler::timing::tests::day_for_and_day_start
+        PASS [   0.014s] (155/175) athena-core scheduler::timing::tests::is_unix_timestamp_heuristic
+        PASS [   0.016s] (156/175) athena-core scheduler::timing::tests::legacy_next_day_at_equals_now_at_rollover
+        PASS [   0.009s] (157/175) athena-core scheduler::timing::tests::legacy_timing_matches_anki
+        PASS [   0.009s] (158/175) athena-core scheduler::timing::tests::negative_offset_east_of_utc
+        PASS [   0.007s] (159/175) athena-core scheduler::timing::tests::next_day_at_before_at_and_after_rollover
+        PASS [   0.009s] (160/175) athena-core scheduler::timing::tests::out_of_range_offsets
+        PASS [   0.009s] (161/175) athena-core scheduler::timing::tests::out_of_range_timestamps_are_invalid_input
+        PASS [   0.008s] (162/175) athena-core scheduler::timing::tests::positive_offset_west_of_utc
+        PASS [   0.009s] (163/175) athena-core scheduler::timing::tests::rollover_hour_0_matches_calendar_days
+        PASS [   0.008s] (164/175) athena-core scheduler::timing::tests::rollover_hour_23
+        PASS [   0.009s] (165/175) athena-core scheduler::timing::tests::rollover_hour_is_clamped_to_23
+        PASS [   0.008s] (166/175) athena-core scheduler::timing::tests::same_instant_differs_by_offset
+        PASS [   0.009s] (167/175) athena-core scheduler::timing::tests::secs_until_rollover_values
+        PASS [   0.007s] (168/175) athena-core scheduler::timing::tests::serialises_camel_case
+        PASS [   0.017s] (169/175) athena-core scheduler::timing::tests::sweep_invariants_fixed_offset
+        PASS [   0.486s] (170/175) athena-core scheduler::states::review::tests::passing_intervals_are_ordered_and_bounded
+        PASS [   0.833s] (171/175) athena-core scheduler::timing::tests::dst_spring_forward_day
+        PASS [   0.837s] (172/175) athena-core scheduler::timing::tests::dst_fall_back_day
+        PASS [   0.865s] (173/175) athena-core scheduler::timing::tests::dst_southern_hemisphere_sweep
+        PASS [   2.126s] (174/175) athena-core scheduler::fsrs::history_parity_tests::workload_matches_anki
+        PASS [   2.331s] (175/175) athena-core scheduler::fsrs::params::tests::trains_21_finite_params_on_synthetic_history
+────────────
+     Summary [   2.658s] 175 tests run: 175 passed, 425 skipped

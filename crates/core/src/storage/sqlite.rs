@@ -43,6 +43,8 @@ impl SqliteStorage {
         db.create_collation(UNICASE_COLLATION, unicase_compare)?;
         // Search functions (`regexp`, `strip_combining`, `field_at_index`, …; P06.02).
         crate::search::register_search_functions(&db)?;
+        // `extract_fsrs_retrievability` for `prop:r` and retrievability orders (P04.04).
+        crate::scheduler::fsrs::retrievability::register_sql_functions(&db)?;
         // `journal_mode` reports the resulting mode; in-memory databases stay "memory".
         let _mode: String =
             db.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0))?;
@@ -130,6 +132,31 @@ impl From<rusqlite::Error> for AppError {
 
 #[cfg(test)]
 mod tests {
+    /// WIRE-R-CS: a freshly opened collection can call `extract_fsrs_retrievability`.
+    #[test]
+    fn retrievability_function_is_registered_on_open() {
+        let col =
+            crate::Collection::new_in_memory(crate::time::FixedClock::at_secs(1_000_000)).unwrap();
+        let db = col.storage.db();
+        let r: Option<f64> = db
+            .query_row(
+                "SELECT extract_fsrs_retrievability(?1, 0, 10, 0, 1000000, 1000000)",
+                [r#"{"s":10.0,"d":5.0,"lrt":136000}"#],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let r = r.unwrap();
+        assert!(r > 0.0 && r < 1.0, "{r}");
+        let none: Option<f64> = db
+            .query_row(
+                "SELECT extract_fsrs_retrievability(NULL, 0, 10, 0, 1000000, 1000000)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(none, None);
+    }
+
     use super::*;
     use crate::error::AppErrorKind;
 
