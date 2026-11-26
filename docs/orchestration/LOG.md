@@ -507,3 +507,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T01:20Z | REPORT    | platform       | P09.03 | done sha=2dd9425 (+2 wip) quick PASS; JobRegistry, throttled progress, with_col_job/mutate_job, jobs_cancel; cancel test on real check_database leaves collection unchanged; WIRE-JOB-<owner> follow-ups
 2026-11-27T01:20Z | REPORT    | platform       | P16.08 | r1 69a4537: AppImage network + offline option, build time/disk, corepack, doctor 15GB check; still PARTIAL until fork-build CI runs on 3 OSes
 2026-11-27T01:20Z | DISPATCH  | platform       | P09.07 then P09.06 | from P09.03 head agent_id=a6875ab6aa22a8d3d
+2026-11-27T01:50Z | GATE      | master         | P01.11 | merge: PASS G0 G1 G3 G4 G8 · G5 PASS after CCR-5 snapshot regen (additions only)
+2026-11-27T01:50Z | REVIEW    | master         | P01.11 | APPROVE — CLI is a thin adapter; inspect_query refuses non-read-only statements via SQLite readonly check; table names allow-listed (Table::ALL)
+2026-11-27T01:50Z | MERGE     | master         | P01.11 | main@005f514
