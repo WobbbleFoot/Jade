@@ -42,3 +42,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Jobs (P09.03)
 - `profile/jobs.rs`: JobRegistry (managed), with_col_job / mutate_job / run_job; caller-chosen job_id; progress throttled 100 ms (final always). Owners wire job commands.
 - Disk can fill up (ENOSPC): build with CARGO_INCREMENTAL=0; only ever clean your own target/.
+
+## Periodic (P09.07)
+- `profile/periodic.rs`: Periodic::tick (rollover via core timing, maybe_backup every 5 min; NotImplemented ignored), thread spawned in lib.rs. Hook background-sync idle there (P13.x).
+- TS: queries.ts listens to dayRolledOver (applyDayRollover) and exports useOpenProfile (clears cache).

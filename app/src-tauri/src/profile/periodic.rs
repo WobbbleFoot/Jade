@@ -217,6 +217,10 @@ mod tests {
         assert_eq!(out.rolled_over, None);
         assert_eq!(out.sleep, MAX_SLEEP);
         st.open_on_launch().unwrap();
-        assert_eq!(p.tick(&st).rolled_over, None, "reopen initialises, no event");
+        assert_eq!(
+            p.tick(&st).rolled_over,
+            None,
+            "reopen initialises, no event"
+        );
     }
 }
