@@ -64,7 +64,7 @@ const worstApi: DeckApi = {
       newCount: 99_999,
       learnCount: 12_345,
       reviewCount: 188_204,
-      estimatedMinutes: 912,
+      estimatedSecs: 54_720,
       children: n.children.map(big),
     });
     return { status: "ok", data: big(r.data) };

@@ -18,6 +18,10 @@ import type {
   DeckTreeNodeWithCounts,
   MenuAction,
 } from "../../ipc/bindings";
+import { CustomStudyDialog } from "../filtered/CustomStudyDialog";
+import { FilteredDeckSheet } from "../filtered/FilteredDeckSheet";
+import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/api";
+import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf } from "../home/model";
 import { STRINGS as HOME } from "../home/strings";
 import { defaultApi, type DeckApi } from "./api";
@@ -38,6 +42,8 @@ import { STRINGS } from "./strings";
 export interface DeckOverviewProps {
   deckId: DeckId;
   api?: DeckApi | undefined;
+  /** Filtered-deck and Custom Study commands (tests, gallery). */
+  filteredApi?: FilteredApi | undefined;
   /** Start studying the deck (it is already current). Default: dispatch `studyNow`. */
   onStudy?: ((id: DeckId) => void) | undefined;
   /** Back to the deck list. Default: dispatch `goDecks`. */
@@ -66,6 +72,7 @@ const FORECAST_DAYS = 7;
 export function DeckOverview({
   deckId,
   api = defaultApi,
+  filteredApi = defaultFilteredApi,
   onStudy,
   onBack,
   now = () => new Date(),
@@ -73,6 +80,8 @@ export function DeckOverview({
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  const [customOpen, setCustomOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
@@ -151,6 +160,31 @@ export function DeckOverview({
     await reload();
   };
 
+  const rebuild = async () => {
+    const r = await filteredApi.schedulerFilteredRebuild(deckId);
+    if (r.status === "error") {
+      toast.show({ title: FILTERED.actions.failed, description: r.error.message, kind: "error" });
+      return;
+    }
+    toast.show({ title: FILTERED.actions.rebuilt(r.data.output), kind: "success" });
+    await reload();
+  };
+
+  const empty = async () => {
+    const r = await filteredApi.schedulerFilteredEmpty(deckId);
+    if (r.status === "error") {
+      toast.show({ title: FILTERED.actions.failed, description: r.error.message, kind: "error" });
+      return;
+    }
+    toast.undoable(FILTERED.actions.emptied, {
+      label: FILTERED.actions.undo,
+      onUndo: () => {
+        void filteredApi.collectionUndo().then(reload);
+      },
+    });
+    await reload();
+  };
+
   const done = load.state === "ok" && isDone(load.node);
   const okId = load.state === "ok";
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
@@ -211,20 +245,36 @@ export function DeckOverview({
     const desc = descriptionOf(load.deck);
     const actions = (
       <>
-        <Button
-          onClick={() => {
-            void current("customStudy");
-          }}
-        >
-          {STRINGS.actions.customStudy}
-        </Button>
-        <Button
-          onClick={() => {
-            void current("openDeckOptions");
-          }}
-        >
-          {STRINGS.actions.options}
-        </Button>
+        {load.node.filtered ? (
+          <>
+            <Button onClick={() => void rebuild()}>{FILTERED.actions.rebuild}</Button>
+            <Button onClick={() => void empty()}>{FILTERED.actions.empty}</Button>
+            <Button
+              onClick={() => {
+                setEditOpen(true);
+              }}
+            >
+              {FILTERED.actions.edit}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              onClick={() => {
+                setCustomOpen(true);
+              }}
+            >
+              {STRINGS.actions.customStudy}
+            </Button>
+            <Button
+              onClick={() => {
+                void current("openDeckOptions");
+              }}
+            >
+              {STRINGS.actions.options}
+            </Button>
+          </>
+        )}
         <Button
           onClick={() => {
             void current("openBrowse");
@@ -280,6 +330,23 @@ export function DeckOverview({
         </header>
         {body}
       </div>
+      <CustomStudyDialog
+        open={customOpen}
+        onOpenChange={setCustomOpen}
+        deckId={deckId}
+        api={filteredApi}
+        onApplied={(built) => {
+          if (built) dispatch("studyNow");
+          else void reload();
+        }}
+      />
+      <FilteredDeckSheet
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        deckId={deckId}
+        api={filteredApi}
+        onSaved={() => void reload()}
+      />
     </div>
   );
 }
@@ -293,7 +360,9 @@ function Counts({
   onStudy: () => void;
   actions: React.ReactNode;
 }) {
-  const estimate = HOME.summary.aboutMinutes(estimateOf(node.estimatedMinutes));
+  const estimate = HOME.summary.aboutMinutes(
+    estimateOf(node.estimatedSecs === null ? null : node.estimatedSecs / 60),
+  );
   const cells = [
     { label: STRINGS.counts.new, n: node.newCount, color: "text-count-new" },
     { label: STRINGS.counts.learning, n: node.learnCount, color: "text-count-learn" },

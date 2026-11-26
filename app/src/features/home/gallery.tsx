@@ -26,7 +26,7 @@ const deck = (
   newCount: counts[0],
   learnCount: counts[1],
   reviewCount: counts[2],
-  estimatedMinutes: 0,
+  estimatedSecs: null,
   children,
 });
 
@@ -69,7 +69,7 @@ const worstRoot: DeckTreeNodeWithCounts = {
       ),
     ],
   ),
-  estimatedMinutes: 912,
+  estimatedSecs: 54_720,
 };
 
 const emptyApi: HomeApi = { ...commands, studyDeckTree: () => ok(emptyRoot) };

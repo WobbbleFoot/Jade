@@ -62,7 +62,8 @@ export function estimateOf(minutes: number | null | undefined): number | null {
 
 /** Today's totals as the backend reports them on the root node. */
 export function summarize(root: DeckTreeNodeWithCounts): Summary {
-  const { newCount, learnCount, reviewCount, estimatedMinutes } = root;
+  const { newCount, learnCount, reviewCount, estimatedSecs } = root;
+  const estimatedMinutes = estimatedSecs === null ? 0 : estimatedSecs / 60;
   return {
     newCount,
     learnCount,

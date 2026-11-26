@@ -27,3 +27,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Tests: wrap `commands` and override `studyDeckTree`/`studyCongratsInfo` for done states.
 - Compound commands mixing cd/git/heredocs get refused in the worktree: use Write and separate Bash calls.
 - TODO when `estimatedSecs` (CCR-18) lands: update `home/model.ts` `estimateOf` and callers.
+
+## P12.02 (filtered decks, Custom Study)
+- `features/filtered/`: `FilteredDeckSheet` (deckId 0 = create, `initialSearch`, `onSaved`) and `CustomStudyDialog` (`onApplied(builtDeck)`); both mount only while `open` and keep one `<Sheet>` across loading/error/loaded (a second Sheet would re-mount the dialog and detach test refs: query with `screen`, not a stale `within(dialog)`).
+- Gallery entries for modals are a button that opens them (fixed overlays can't share a page); screenshot spec clicks `/^Open:/`.
+- Under load vitest/RTL needs `configure({ asyncUtilTimeout: 5000 })` for slow first renders; Stepper needs `className="w-44"` or the number truncates.
+- `estimatedMinutes` is gone (CCR-18 `estimatedSecs: number | null`); home `Summary.estimatedMinutes` is now derived.
+- Compound `cd && python heredoc` commands get refused: write scripts with Write to the scratchpad, then splice with head/tail.

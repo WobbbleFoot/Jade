@@ -104,15 +104,22 @@ describe("Deck overview", () => {
     });
   });
 
-  it("makes the deck current, then dispatches Options, Custom Study and Browse", async () => {
+  it("makes the deck current, then dispatches Options and Browse", async () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
     await user.click(screen.getByRole("button", { name: "Options" }));
-    await user.click(screen.getByRole("button", { name: "Custom Study…" }));
     await user.click(screen.getByRole("button", { name: "Browse deck" }));
     await waitFor(() => {
-      expect(dispatched).toEqual(["openDeckOptions", "customStudy", "openBrowse"]);
+      expect(dispatched).toEqual(["openDeckOptions", "openBrowse"]);
     });
+  });
+
+  it("opens the Custom Study dialog from the Custom Study button (P12.02)", async () => {
+    const { user, dispatched } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Custom Study…" }));
+    expect(await screen.findByRole("dialog", { name: "Custom Study" })).toBeInTheDocument();
+    expect(dispatched).toEqual([]);
   });
 
   it("renders the description as text, never as HTML", async () => {
