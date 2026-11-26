@@ -49,6 +49,7 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
       "goDecks",
       "-",
       "openMain",
+      "openBrowse",
       "openNoteTypes",
       "openStats",
       "-",
@@ -95,6 +96,6 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
       "deleteNote",
     ],
   },
-  { menu: "window", items: ["openBrowse"] },
+  { menu: "window", items: ["openBrowseWindow"] },
   { menu: "help", items: ["openHelp", "showShortcuts", "showOnboarding", "-", "about"] },
 ];

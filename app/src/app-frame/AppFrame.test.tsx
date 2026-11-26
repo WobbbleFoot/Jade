@@ -88,6 +88,14 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     expect(title()).toHaveTextContent("Decks");
   });
 
+  it("opens Browse inside the main window (A-Q24), not as a new window", () => {
+    renderFrame();
+    act(() => {
+      bus.dispatch("openBrowse", "keyboard");
+    });
+    expect(title()).toHaveTextContent("Browse");
+  });
+
   it("toggles the sidebar with its shortcut and remembers it", async () => {
     const user = userEvent.setup();
     const { storage } = renderFrame();

@@ -153,6 +153,9 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
     goDecks: () => {
       go("decks");
     },
+    openBrowse: () => {
+      go("browse");
+    },
     about: () => {
       go("about");
     },

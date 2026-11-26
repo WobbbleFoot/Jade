@@ -40,3 +40,18 @@ Owner answers applied: A-Q24, A-Q18 (no new accelerator; Mod+B kept), A-P16.01 (
   target/ incremental files). The two new Rust tests and the menu layout change are therefore UNVERIFIED
   by the compiler. Master: free disk (stale worktree target/ dirs) and run
   `cargo clippy -p athena-app --all-targets -- -D warnings && cargo nextest run -p athena-app shell::`.
+
+## Revision 1 (CCR-28 approved)
+- Verified the previous commit: `cargo clippy -p athena-app --all-targets -- -D warnings` clean.
+- `MenuAction::OpenBrowseWindow` added (events.rs). `openBrowse` ("Browse", Mod+B, unchanged accelerator)
+  is now an in-main navigation: no longer a window action in `window_for_action`; the frame registers
+  `openBrowse` -> `go("browse")` (AppFrame.tsx). `openBrowseWindow` ("Browse in New Window", no
+  accelerator, A-Q18) opens/focuses the detached window (`WINDOW_ACTIONS`, `window_for_action`).
+- Menus: Window menu = only `openBrowseWindow` (native + Windows ••• menu); `openBrowse` placed once in Go.
+- Tests: menu.rs window-menu + route tests updated; windows.rs asserts OpenBrowse -> None and
+  OpenBrowseWindow -> Browse; new AppFrame test "opens Browse inside the main window".
+
+### CCR block (for master, bindings.ts regeneration)
+`app/src-tauri/src/events.rs` `MenuAction`: add variant `OpenBrowseWindow` directly after `OpenBrowse`.
+Regenerated `bindings.ts` `MenuAction` union must gain `"openBrowseWindow"` after `"openBrowse"`.
+I did not edit bindings.ts, so `tsc`/vitest on app/src fail until it is regenerated (actions typed as MenuAction).
