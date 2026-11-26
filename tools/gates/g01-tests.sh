@@ -6,28 +6,33 @@ cd "$ROOT"
 COUNTS="$LOGDIR/counts.env"; : >"$COUNTS"
 summary=()
 full=false; [ "$LEVEL" != quick ] && full=true
+# Merge level is path-filtered too (owner, 2026-11-28): a Rust-only merge doesn't run Vitest/Playwright and an
+# app-only merge doesn't run nextest. Checkpoint level (and an unfiltered run: empty PATHS) still runs everything.
+every=false; [ "$LEVEL" = checkpoint ] && every=true
 
-if $full || rust_changed; then
-  run_logged g1-nextest cargo nextest run --workspace --no-tests=pass || fail "cargo nextest"
+if $every || rust_changed; then
+  run_logged g1-nextest cargo nextest run --workspace --no-tests=pass --no-fail-fast || fail "cargo nextest"
   rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
   echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
 fi
-if $full || app_changed; then
+if $every || app_changed; then
   run_logged g1-vitest pnpm -C app exec vitest run --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
   vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
   echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
 fi
-if $full; then
+if $full && { $every || app_changed; }; then
   PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
   export PW_PORT
-  PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json || fail "playwright"
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json $(pw_workers) || fail "playwright"
   e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
   echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")
 
-  # Non-regression of test counts (full runs only).
+fi
+if $full; then
+  # Non-regression of test counts (merge+; only for suites that ran this time).
   for pair in "RUST_TESTS:tests.rust" "VITEST_TESTS:tests.vitest" "E2E_TESTS:tests.e2e"; do
     var=${pair%%:*}; key=${pair#*:}
-    now=$(grep "^$var=" "$COUNTS" | cut -d= -f2); base=$(metric "$key")
+    now=$(grep "^$var=" "$COUNTS" | cut -d= -f2 || true); base=$(metric "$key")
     if [ -n "$base" ] && [ -n "$now" ] && [ "$now" -lt "$base" ]; then fail "$key dropped: $now < baseline $base"; fi
   done
 fi

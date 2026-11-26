@@ -163,7 +163,9 @@ impl Collection {
             flags: card.flags,
             card_id: card.id.0,
         };
-        card::render(&notetype, &note, info, options)
+        let (mut card, latex) = card::render(&notetype, &note, info, options)?;
+        card.latex_missing = self.latex_images_missing(&latex);
+        Ok(card)
     }
 
     /// Renders an unsaved note's card `template_idx` (Add screen, editor preview).
@@ -184,7 +186,9 @@ impl Collection {
             flags: 0,
             card_id: 0,
         };
-        card::render(&notetype, note, info, options)
+        let (mut card, latex) = card::render(&notetype, note, info, options)?;
+        card.latex_missing = self.latex_images_missing(&latex);
+        Ok(card)
     }
 
     fn require_notetype_for_render(

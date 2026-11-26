@@ -16,7 +16,9 @@ const NOW: i64 = 1_700_000_000;
 
 fn col_with_clock() -> (Collection, FixedClock) {
     let clock = FixedClock::at_secs(NOW);
-    let col = Collection::new_in_memory(clock.clone()).unwrap();
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    // These tests start from an empty notetype table (stock types arrive with P02.06).
+    col.remove_all_notetypes_for_test().unwrap();
     (col, clock)
 }
 
@@ -174,7 +176,7 @@ fn names_are_unique_ignoring_case_with_anki_plus_suffix() {
     let first = add(&mut col, basic("Ärger"));
     let second = add(&mut col, basic("äRGER"));
     assert_eq!(second.name, "äRGER+");
-    let third = add(&mut col, basic("  ärger "));
+    let third = add(&mut col, basic("\"ärger\""));
     assert_eq!(third.name, "ärger++");
     assert_ne!(first.id, second.id);
 
@@ -259,7 +261,7 @@ fn sort_field_follows_its_field_when_fields_move() {
 #[test]
 fn names_are_cleaned_and_made_unique_within_the_notetype() {
     let mut col = col();
-    let mut nt = basic("  Basic  ");
+    let mut nt = basic("\"Basic\"");
     nt.fields = vec![field("# {{Front}}: "), field("front"), field("Back")];
     nt.templates = vec![template("Card", "{{Front}}"), template("CARD", "{{Back}}")];
     let added = add(&mut col, nt);
@@ -275,7 +277,7 @@ fn names_are_cleaned_and_made_unique_within_the_notetype() {
 fn invalid_notetypes_are_rejected_and_nothing_is_written() {
     let mut col = col();
     let cases: [fn(&mut Notetype); 5] = [
-        |nt| nt.name = "  ".into(),
+        |nt| nt.name = "\"\"".into(),
         |nt| nt.fields.clear(),
         |nt| nt.templates.clear(),
         |nt| nt.fields[0].name = "::".into(),
@@ -394,4 +396,14 @@ fn remove_notetype_deletes_all_its_rows() {
     assert!(col.get_notetype(gone.id).unwrap().is_none());
     assert_eq!(count(&col, "SELECT count() FROM fields"), 2);
     assert_eq!(col.get_notetype(keep.id).unwrap().unwrap(), keep);
+}
+
+#[test]
+fn lookup_by_name_is_exact_with_edge_spaces() {
+    let mut col = col();
+    let nt = add(&mut col, basic("  Spaced  "));
+    assert_eq!(nt.name, "  Spaced  ");
+    let found = col.get_notetype_by_name("  Spaced  ").unwrap().unwrap();
+    assert_eq!(found.id, nt.id);
+    assert!(col.get_notetype_by_name("Spaced").unwrap().is_none());
 }

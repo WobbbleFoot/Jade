@@ -9,7 +9,7 @@ use athena_core::AppError;
 #[specta::specta]
 pub async fn scheduler_answer_card(
     answer: athena_core::scheduler::answering::CardAnswer,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<athena_core::ops::OpOutput<athena_core::scheduler::answering::AnswerResult>, AppError> {
     athena_core::stub!("P03.07", answer)
 }
 

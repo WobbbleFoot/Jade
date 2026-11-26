@@ -93,6 +93,11 @@ fn filtered_custom_study() {
 }
 
 #[test]
+fn load_balancer() {
+    scheduler::load_balancer();
+}
+
+#[test]
 fn packages() {
     packages::packages();
 }

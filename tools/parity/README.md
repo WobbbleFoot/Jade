@@ -33,6 +33,7 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 | `cardgen.json` | generated ords and due positions, edit-time generation, `nextPos` (OPEN_QUESTIONS Q15, P02.05) |
 | `manual_ops.json` | set due date, forget, suspend/bury/unbury, reposition (P03.08) |
 | `filtered_custom_study.json` | filtered build/empty, empty-search save error, new filtered defaults, custom study (P12.01) |
+| `load_balancer.json` | **fuzz on** (the balancer chooses within the fuzz range): next states and the card after Good for a review card (ivl 10, ease 2.5) with 0 / 5 / 50 same-preset cards due across its fuzz days (one spike day), Easy Days `[1,1,1,1,1,0.5,0]` on several weekdays (time zones `Etc/GMT+11`, `UTC`, `Etc/GMT-13`, each also with rollover 23), a sibling due on a candidate day, Good of 90 and 91 days, and a rescheduling filtered deck. Inputs record each card's fuzz seed (`cardId` + `reps`), the time zone, UTC offset, rollover and today's weekday (P04.05) |
 | `packages.json` + `packages/*` | `.apkg` latest / legacy / no-scheduling and `.colpkg` latest / legacy, with the source collection as `expected` (P08.01/P08.02) |
 
 ## Determinism rules
@@ -45,6 +46,10 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
   row (found by the scheduler in P04.02). So the fixtures are **unfuzzed** and the Rust replay
   (P05.06b) runs with `FuzzMode::Off`. (An earlier version of this README wrongly said fuzz was
   on.)
+- Exception: `load_balancer` runs in child processes **without** `ANKI_TEST_MODE` (fuzz on, seeded
+  by card id + reps) and with `TZ` set per scenario group. Its outputs depend on today's weekday
+  and the time of day, so a regeneration on another day can legitimately differ; the replay
+  reads the recorded weekday / offset / rollover and must set its clock to match.
 - Wall-clock values are relative: `*DaysFromToday` (day number minus `sched.today`),
   `*SecsFromNow` (epoch secs minus the operation time), `*Raw` (new positions / negative
   filtered-deck positions). Time passing is simulated by moving `due` and revlog ids back.

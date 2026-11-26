@@ -3,6 +3,7 @@
 You are working on **Project Hercules**: building **Athena** (the app's name, kept in the `APP_NAME` constant), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
+- **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**
 - `docs/ANKI_ANALYSIS.md` — how Anki behaves. Sections marked **RULE** are mandatory parity requirements.
 - `docs/ARCHITECTURE.md` — stack, repo layout, ADRs, IPC, security, performance budgets, testing.
 - `docs/DESIGN_SYSTEM.md` — tokens, components, screens, motion, accessibility, platform rules.
@@ -17,12 +18,12 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - **If you are a sub-agent:** follow `docs/orchestration/SUBAGENT_PROTOCOL.md`. Work only on your dispatched step, only in your owned paths, on branch `agent/<you>/<STEP>`; report back. In the workflow below, steps 6–8 are replaced by the protocol's report and finish procedure (you never edit `PROGRESS.md` or merge).
 
 ## Workflow for every step (single-agent mode; the master uses it in Wave 0)
-1. Read the step, then **only** the doc sections it references (plus code it touches).
+1. Read the step and its entries in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, then **only** the doc sections it references (plus code it touches).
 2. Write a 3–6 line plan in your reply. If the step is bigger than ~500 changed lines, split it into sub-steps (`P03.05a`, `P03.05b`) and note that in `PROGRESS.md`.
 3. **Core logic: tests first** (unit, golden/snapshot, property). UI: component + interaction tests, plus a gallery entry for new components.
 4. Implement the minimum that satisfies "Done when".
 5. Run the checks: `just check` (team mode: `tools/gates/run.sh --level quick --paths <changed>`) (= `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo nextest run`, `pnpm -C app lint`, `pnpm -C app typecheck`, `pnpm -C app test`). All must pass.
-6. Tick the step in `docs/PROGRESS.md` with a one-line note; record any assumption in `docs/OPEN_QUESTIONS.md`.
+6. Tick the step in `docs/PROGRESS.md` with a one-line note; record any assumption in `docs/OPEN_QUESTIONS.md` (never in the answers file: only the owner answers).
 7. Commit with Conventional Commits: `feat(scheduler): learning steps (P03.03)`. One step ≈ one commit.
 8. Stop and report: what changed, test results, follow-ups. Don't start the next step unless told to continue.
 

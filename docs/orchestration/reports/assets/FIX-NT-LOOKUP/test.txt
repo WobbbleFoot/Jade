@@ -1,0 +1,8 @@
+test storage::notetype_tests::sort_field_follows_its_field_when_fields_move ... ok
+test storage::notetype_tests::unchanged_update_writes_nothing ... ok
+test undo::tests::notetype_note_card_tag_and_revlog_writes_undo_byte_for_byte ... ok
+test import_export::foreign::tests::schema_11_minimal_notetype_and_deck_are_accepted ... ok
+test storage::data_safety::notetypes_survive_reopening_a_file ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 567 filtered out; finished in 1.75s
+

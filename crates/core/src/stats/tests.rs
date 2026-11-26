@@ -58,6 +58,8 @@ fn rev(col: &Collection, secs: i64, cid: CardId, ease: i64, last_ivl: i64, ms: i
 impl Fixture {
     fn new() -> Self {
         let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+        // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+        col.remove_all_notetypes_for_test().unwrap();
         let nt = Notetype {
             name: "Basic".into(),
             fields: vec![NoteField {
@@ -269,13 +271,16 @@ fn empty_search_is_the_whole_collection() {
 fn fsrs_histograms_replace_ease() {
     let mut f = Fixture::new();
     let lrt = NOW - 10 * DAY;
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     exec(
         &f.col,
         "UPDATE cards SET data = ?1 WHERE id = ?2",
         rusqlite::params![format!(r#"{{"s":10.0,"d":5.5,"lrt":{lrt}}}"#), f.a.0],
     );
-    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
-    let g = f.col.graphs("deck:Default", 0).unwrap();
+    // HOOK-FSRS: enabling FSRS recomputes all cards with revlog; scope to f.a so the stored-state histogram stays deterministic
+    let g = f.col.graphs(&format!("cid:{}", f.a.0), 0).unwrap();
     assert!(g.fsrs && g.eases.is_empty());
     assert_eq!(g.difficulty, [bucket(50.0, 1)]);
     assert_eq!(g.stability, [bucket(10.0, 1)]);
@@ -326,6 +331,9 @@ fn card_stats_new_learning_and_fsrs() {
     let s = f.col.card_stats(learn_id).unwrap();
     assert_eq!(s.due_date, Some(TimestampSecs(f.next_day_at - DAY / 2)));
 
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     exec(
         &f.col,
         "UPDATE cards SET data = ?1 WHERE id = ?2",
@@ -337,7 +345,6 @@ fn card_stats_new_learning_and_fsrs() {
             f.a.0
         ],
     );
-    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
     let s = f.col.card_stats(f.a).unwrap();
     assert_eq!(
         s.memory_state,

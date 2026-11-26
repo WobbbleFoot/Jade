@@ -388,7 +388,7 @@ if lower == upper && 2 < upper < max: upper = lower + 1
 result = floor(lower + fuzz_factor × (1 + upper − lower))
 ```
 
-`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (optional, Anki ≥ 24.11) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
+`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (Anki ≥ 24.11; `loadBalancerEnabled`, missing key reads as **true**: verified on 26.09.4) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
 
 Worked check values from Anki's tests: ivl 2.5 → range 2–4; ivl 7 → 5–9; ivl 17 → 14–20.
 
@@ -443,8 +443,13 @@ FSRS-6 default parameters:
 - `revlog.factor` stores difficulty as `((D−1)/9 + 0.1) × 1000` (range 100–1100).
 - **Desired retention** (default 0.9) is per preset, overridable per deck.
 - **Optimizer**: trains `w` from the revlog (per preset, optionally restricted by a search and `ignore_revlogs_before_date`). It excludes manual/rescheduled entries and cram reviews; a card reset discards earlier history. With too little data, defaults are used.
-- **SM-2 → FSRS migration**: cards without a memory state get one derived from their current interval and ease (`memory_state_from_sm2`, using `historical_retention`), or by replaying their revlog.
-- **Rescheduling** on parameter/retention change is optional; it writes revlog type 5 entries.
+- **SM-2 → FSRS migration**: a card's stored state comes from replaying its revlog; when the usable history is incomplete (no learning step, or the learning is before `ignore_revlogs_before_date`, or a reset was followed by a graded review without learning) the replay starts from `memory_state_from_sm2` of the first review *of the usable history* (ease from the row's factor, 2500 if 0; interval max(1)), and that review is not replayed. A card with **no usable revlog gets no stored state** (verified on 26.09.4: enabling FSRS leaves review cards without revlog stateless, and new cards stateless even with history). Scheduling such a card derives a state on the fly from its ease and interval (`memory_state_from_sm2`, `historical_retention`).
+- **Rescheduling** on parameter/retention change is optional; it writes revlog type 5 entries. Verified on 26.09.4: it first recomputes states from the revlog, then reschedules only **review-type cards that are not suspended** (buried ones are; learning/relearning/new are not) **and have a revlog item**. New interval = FSRS interval at the card's desired retention (capped by max interval), `due = today − days since the last graded review + interval` with the day count taken from the revlog (last row with a button 1–4 that is not manual/rescheduled/cram; `lrt` is ignored) and **no clamp** (an overdue card stays overdue). A filtered card's `odue` is written. Row: ease 0, `ivl` new, `lastIvl` old, `factor` = difficulty factor, time 0, type 5.
+- **Training set** (`compute_fsrs_params`): same item rules as above; with a cutoff, a card whose latest learning run starts before the cutoff is dropped entirely; the first review gives no item and an item needs a last review on a later day than the previous one. The search scope takes the cutoff and relearning-step count from the request (the UI passes the preset's).
+- **Workload simulator**: defaults (ratings, step transitions, costs) equal the `fsrs` crate's `SimulatorConfig::default()`, except `new_cards_ignore_review_limit`, which comes from the collection setting (default false). Results are Monte Carlo; Anki's seed isn't exposed, so compare statistically.
+- **Optimizer output** (verified 26.09.4, PARITY-FSRS3, same `fsrs` 6.6.2): the training set is **sorted by the revlog time of each item's last review** (the crate weights items by recency; per-card grouping gives different weights), trained for **8 epochs** (crate default 5), `enable_short_term = true`, relearning-step count from the request; parameters then equal Anki's to 1e-3. Too little data returns an empty parameter list (Athena: defaults + `not_enough_data`).
+- **Evaluate** takes `ignore_revlogs_before_ms` from the request like compute does, uses the same time-sorted set, and gives Anki's log loss / RMSE to 1e-4 (legacy evaluate with explicit params). No usable data after the cutoff is an error.
+- **Simulator request mapping** (measured): `suspend_after_lapse_count` is the leech threshold when the leech action is suspend (0 would suspend everything, so it is only sent when set); `review_order` Day / DayThenDeck / DeckThenDay / RetrievabilityAscending = lowest retrievability first, RetrievabilityDescending reversed, Intervals asc/desc and Ease asc (= highest difficulty first) map to the field, and EaseDescending / RelativeOverdueness / Random / Added / ReverseAdded all give the crate's default (lowest difficulty first). **`easy_days_percentages` has no observable effect** in 26.09.4's simulate (byte-identical daily counts for flat and extreme percentages, request or preset), so Athena's simulator ignores easy days too.
 - **Simulator / optimal retention**: the crate can simulate future workload to suggest a desired retention.
 
 ### 8.4 Extra ordering keys
@@ -533,6 +538,17 @@ Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse
 - **Details (P02.05, port of Anki's `renders_with_fields` / cardgen.rs).** "Renders non-empty" means: some `{{Field}}` replacement of a *non-empty real field* is reached; literal text alone never makes a card, and a template that fails to parse makes none. Only real note fields are known, so `{{FrontSide}}`, special fields and the renderer's `c<ord>` pseudo-field are empty: `{{#Tags}}…{{/Tags}}` is false and `{{^Tags}}…{{/Tags}}` is evaluated, unless a real field named `Tags` exists. Negated conditionals are evaluated against the non-empty set. Cloze numbers are read only from fields used with the `cloze` filter on the first template; the cloze template's deck override applies to every cloze card. When a note already has cards, new siblings go to the deck all of them share (before the requested deck; the template override still wins) and reuse the first existing new card's position; otherwise one `nextPos` value is taken per note and all its new cards share it. Random insert order uses `random_position(pos)` = `StdRng::seed_from_u64(pos).random_range(1..max(pos, 1000))`. A note that would get no cards and has none gets card 0 (Anki's `ensure_not_empty`).
 
 ---
+
+### 11.6 Note type / field / template names **RULE** [rslib/src/notetype/{mod,fields,templates}.rs]
+Applied on every note type save (add and update), in Anki's `prepare_for_update` order. Ours: `normalize_notetype_for_save` + `Collection::unique_notetype_name`.
+1. **Note type name:** remove every `"`; must be non-empty afterwards ("Empty notetype name"). Not trimmed.
+2. **NFC** for the note type, field and template names.
+3. **Field name (`fix_name`):** must be non-empty; remove `:` `{` `}` `"` anywhere; trim whitespace, then strip leading `#`, `/`, `^` and whitespace; must be non-empty after. Example: `"  # /^ t:e{s\"t} field name #/^  "` → `"test field name #/^"` (trailing `#/^` stays).
+4. **Template name:** must be non-empty; remove `"`; must be non-empty after ("Template name contains only quotes"). Not trimmed.
+5. **Uniqueness inside the note type:** templates, then fields, each case-insensitive (unicase); append `+` until unique.
+6. **Note type name unique in the collection** (case-insensitive, skipping its own id): append `+`.
+7. At least one field and one template.
+`SPECIAL_FIELDS` (`FrontSide, Card, CardFlag, Deck, Subdeck, Tags, Type, CardID`) only matter when validating template references; they never make a field/template name invalid. Errors are `InvalidInput`.
 
 ## 12. The template language
 

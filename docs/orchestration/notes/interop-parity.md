@@ -67,3 +67,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `packages` is REPLAYED (`crates/testkit/tests/parity/packages.rs`). Core P08 tests use guid0001-0004 and `packages.json`; source crt 1_795_597_200, source today = day 0.
 - `generate.py <out> packages-noscheduling` patches `outputNoScheduling` from real Anki without regenerating package files (regenerating changes crt/mtimes and every test constant).
 - Never use `git` inside a compound shell command in a worktree agent: the sandbox refuses; run it alone.
+## PARITY-LB
+- `load_balancer` kind: fuzz-on child processes (`--lb-child`, `PARITY_FUZZ_ON=1`), one per TZ. The balancer only acts after `get_queued_cards`.

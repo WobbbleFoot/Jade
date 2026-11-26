@@ -62,3 +62,9 @@
 **Do:** `render_card(card_id, RenderOpts { browser: bool, partial: bool }) -> RenderedCard { question_html, answer_html, css, question_av_tags, answer_av_tags, notetype_kind, ord, template_name }`: extract `[sound:x]` and tts tags into AV lists replaced by `<button class="replay" data-av="q|a" data-idx="n">` markers; answer-side `FrontSide` has audio stripped. `compare_typed_answer(expected, provided, opts{nc, ci}) -> Vec<DiffToken>` producing good/bad/missed tokens. Rendering a *preview* of an unsaved note is supported (for the Add screen).
 **Tests:** audio extraction order; FrontSide audio stripped; diff snapshots incl. combining characters.
 **Commit:** `feat(core): card rendering and type-in comparison (P02.09)`
+
+### P02.10 — Notetype name normalisation and validation
+**Read:** ANALYSIS §11.6 (RULE); notes/anki-notetype-names-source.md
+**Do:** Port Anki's prepare_for_update name rules into the notetype save path (added 2026-11-28 after CCR-20 found no validation).
+**Tests:** Anki's own example and each rule; duplicates; NFC.
+**Commit:** `feat(notetype): name rules (P02.10)`

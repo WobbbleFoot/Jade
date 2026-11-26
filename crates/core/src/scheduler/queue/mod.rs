@@ -91,8 +91,10 @@ pub struct DeckTreeNodeWithCounts {
     pub new_count: u32,
     pub learn_count: u32,
     pub review_count: u32,
-    /// Estimated minutes to finish today's cards (recent average answer times).
-    pub estimated_minutes: u32,
+    /// Estimated seconds to finish today's cards, from the average answer times of the last
+    /// 30 days. `None` when there is no answer history or nothing is due (the UI shows
+    /// nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+    pub estimated_secs: Option<u32>,
     pub children: Vec<DeckTreeNodeWithCounts>,
 }
 

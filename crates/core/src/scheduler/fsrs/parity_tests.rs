@@ -1,5 +1,6 @@
-//! Replays Anki 26.09.4's `answer_sequences` parity fixture (P05.06a, copied into
-//! `testdata/` until it merges). ANALYSIS §6 (SM-2) and §8.2–§8.3 (FSRS) RULE.
+//! Replays Anki 26.09.4's parity fixtures from `crates/testkit/fixtures/parity/`
+//! (`answer_sequences`, `next_states`, `load_balancer`). ANALYSIS §6 (SM-2), §7 (load
+//! balancer) and §8.2–§8.3 (FSRS) RULE.
 //!
 //! Fuzz is OFF: the fixture is unfuzzed. Every intraday due in it is exactly the step length
 //! (600 s / 330 s), which seeded learning fuzz would not give, and replaying with
@@ -23,10 +24,10 @@ use crate::ops::Op;
 use crate::scheduler::answering::CardAnswer;
 use crate::scheduler::fuzz::FuzzMode;
 use crate::scheduler::states::Rating;
-use crate::scheduler::states::{CardState, LearnState, NormalState, ReviewState};
+use crate::scheduler::states::{CardState, FilteredState, LearnState, NormalState, ReviewState};
 use crate::time::FixedClock;
 
-const FIXTURE: &str = include_str!("testdata/answer_sequences.json");
+const FIXTURE: &str = include_str!("../../../../testkit/fixtures/parity/answer_sequences.json");
 /// 2024-03-10 15:30 UTC: 12.5 h before the 04:00 rollover (room for the intraday waits).
 const NOW: i64 = 1_710_084_600;
 
@@ -215,7 +216,7 @@ fn answer_sequences_match_anki() {
     }
 }
 
-const NEXT_STATES: &str = include_str!("testdata/next_states.json");
+const NEXT_STATES: &str = include_str!("../../../../testkit/fixtures/parity/next_states.json");
 
 fn f32s(v: &Value) -> Vec<f32> {
     v.as_array()
@@ -342,25 +343,29 @@ fn review_json(r: &ReviewState) -> Value {
 
 /// Our state in the fixture's `MessageToDict(SchedulingState)` shape.
 fn proto(state: &CardState) -> Value {
-    let normal = match state {
-        CardState::Normal(NormalState::New(n)) => {
+    match state {
+        CardState::Normal(n) => serde_json::json!({ "normal": normal_json(n) }),
+        CardState::Filtered(FilteredState::Rescheduling(r)) => serde_json::json!({
+            "filtered": {"rescheduling": {"originalState": normal_json(&r.original_state)}}
+        }),
+        CardState::Filtered(f) => panic!("unexpected filtered state {f:?}"),
+    }
+}
+
+fn normal_json(state: &NormalState) -> Value {
+    match state {
+        NormalState::New(n) => {
             serde_json::json!({"new": {"position": n.position}})
         }
-        CardState::Normal(NormalState::Learning(l)) => {
-            serde_json::json!({"learning": learning_json(l)})
-        }
-        CardState::Normal(NormalState::Review(r)) => {
-            serde_json::json!({"review": review_json(r)})
-        }
-        CardState::Normal(NormalState::Relearning(r)) => serde_json::json!({
+        NormalState::Learning(l) => serde_json::json!({"learning": learning_json(l)}),
+        NormalState::Review(r) => serde_json::json!({"review": review_json(r)}),
+        NormalState::Relearning(r) => serde_json::json!({
             "relearning": {
                 "learning": learning_json(&r.learning),
                 "review": review_json(&r.review),
             }
         }),
-        CardState::Filtered(f) => panic!("unexpected filtered state {f:?}"),
-    };
-    serde_json::json!({ "normal": normal })
+    }
 }
 
 /// Structural equality; numbers within 1e-4 relative (f32 vs Anki's f32 printed as f64).
@@ -415,5 +420,161 @@ fn next_states_match_anki() {
         ] {
             same(&proto(state), &out[key], &format!("{name}.{key}"));
         }
+    }
+}
+
+// ---- load_balancer (PARITY-LB) ----
+
+const LOAD_BALANCER: &str = include_str!("../../../../testkit/fixtures/parity/load_balancer.json");
+
+/// Unix day of 2024-03-11, a Monday.
+const MONDAY_EPOCH_DAY: i64 = 19_793;
+
+/// A clock whose local study day has the recorded weekday: local time one hour after the
+/// rollover, on the Monday-based date `weekday` days after 2024-03-11 (`rollover` 23 → local
+/// midnight of the next calendar day, still that study day).
+fn lb_clock(weekday: i64, rollover: i64, offset_mins_west: i32) -> FixedClock {
+    let local = (MONDAY_EPOCH_DAY + weekday) * 86_400 + (rollover + 1) * 3_600;
+    let utc = local + i64::from(offset_mins_west) * 60;
+    FixedClock::with_offset(crate::time::TimestampMillis(utc * 1000), offset_mins_west)
+}
+
+/// A review card of a new note in `deck`, due `days` from today (load / sibling cards).
+fn add_due_review(col: &mut Collection, note: Option<crate::ids::NoteId>, id: i64, days: i64) {
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let note_id = match note {
+        Some(n) => n,
+        None => {
+            let template = col.get_card(CardId(100_100)).unwrap().unwrap().note_id;
+            let notetype = col.get_note(template).unwrap().unwrap().notetype_id;
+            let mut note = Note {
+                notetype_id: notetype,
+                fields: vec![format!("load {id}"), "back".into()],
+                ..Note::default()
+            };
+            col.transact(Op::AddNote, |col| col.add_note_only(&mut note))
+                .unwrap();
+            note.id
+        }
+    };
+    let mut card = Card {
+        id: CardId(id),
+        note_id,
+        deck_id: DeckId(1),
+        template_idx: u16::from(note.is_some()),
+        ctype: CardType::Review,
+        queue: CardQueue::Review,
+        due: i32::try_from(today + days).unwrap(),
+        interval: 10,
+        ease_factor: 2500,
+        reps: 5,
+        ..Card::default()
+    };
+    col.transact(Op::SkipUndo, |col| col.add_card(&mut card))
+        .unwrap();
+}
+
+/// ANALYSIS §7, §3.6: with the load balancer on and the session queues built (Anki keeps the
+/// balancer in the queue state), next states and the answered due equal Anki's for every
+/// PARITY-LB scenario. Fuzz ON, seeded by card id + reps; clock at the recorded UTC offset,
+/// rollover and weekday (cross-checked against our timing).
+#[test]
+fn load_balancer_matches_anki() {
+    let fixture: Value = serde_json::from_str(LOAD_BALANCER).unwrap();
+    let scenarios = fixture["scenarios"].as_array().unwrap();
+    assert_eq!(scenarios.len(), 13);
+    for scenario in scenarios {
+        let name = scenario["name"].as_str().unwrap();
+        let input = &scenario["input"];
+        let weekday = int(input, "todayWeekday");
+        let offset = i32::try_from(int(input, "utcOffsetMins")).unwrap();
+        let clock = lb_clock(weekday, int(input, "rollover"), offset);
+        // Fuzz ON for this kind only (the fixture was generated without ANKI_TEST_MODE).
+        let mut col = CollectionBuilder::in_memory()
+            .clock(std::sync::Arc::new(clock.clone()))
+            .fuzz(FuzzMode::On)
+            .build()
+            .unwrap();
+        col.set_bool(BoolKey::Fsrs, false).unwrap();
+        col.set_config(crate::config::ConfigKey::Rollover, &int(input, "rollover"))
+            .unwrap();
+        col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+        assert_eq!(
+            i64::try_from(col.today_weekday().unwrap()).unwrap(),
+            weekday,
+            "{name}: todayWeekday"
+        );
+        if let Some(easy) = input["easyDays"].as_array() {
+            let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+            config.inner.easy_days_percentages =
+                easy.iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            col.update_deck_config(config).unwrap();
+        }
+        let card_id = int(input, "cardId");
+        assert_eq!(int(&input["fuzzSeed"], "cardId"), card_id);
+        let id = add_new_card(&mut col, card_id);
+        craft(&mut col, id, &input["card"]);
+        assert_eq!(
+            i64::from(col.get_card(id).unwrap().unwrap().reps),
+            int(&input["fuzzSeed"], "reps")
+        );
+        for (i, day) in input["loadDaysFromToday"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            add_due_review(&mut col, None, 200_000 + i as i64, day.as_i64().unwrap());
+        }
+        if let Some(day) = input["siblingDueDaysFromToday"].as_i64() {
+            let note = col.get_card(id).unwrap().unwrap().note_id;
+            add_due_review(&mut col, Some(note), card_id + 1, day);
+        }
+        if input["filteredResched"].as_bool().unwrap() {
+            let filtered = col.add_deck("Filtered").unwrap().output;
+            let kind = crate::decks::DeckKind::Filtered(crate::decks::FilteredDeck {
+                reschedule: true,
+                search_terms: Vec::new(),
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            });
+            col.storage
+                .db()
+                .execute(
+                    "UPDATE decks SET kind = ?1 WHERE id = ?2",
+                    rusqlite::params![serde_json::to_string(&kind).unwrap(), filtered.0],
+                )
+                .unwrap();
+            let mut card = col.get_card(id).unwrap().unwrap();
+            card.original_deck_id = card.deck_id;
+            card.original_due = card.due;
+            card.deck_id = filtered;
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        }
+        // The reviewer builds the queues before asking for next states.
+        col.state.card_queues = Some(crate::scheduler::queue::CardQueues::default());
+
+        let states = col.get_scheduling_states(id).unwrap();
+        let out = &scenario["output"];
+        for (key, state) in [
+            ("current", &states.current),
+            ("again", &states.again),
+            ("hard", &states.hard),
+            ("good", &states.good),
+            ("easy", &states.easy),
+        ] {
+            same(&proto(state), &out["states"][key], &format!("{name}.{key}"));
+        }
+        answer(&mut col, id, Rating::Good);
+        check_card(&col, id, &out["afterGood"], &format!("{name} afterGood"));
+        let today = i64::from(col.timing_today().unwrap().days_elapsed);
+        let due = i64::from(col.get_card(id).unwrap().unwrap().due);
+        assert_eq!(
+            due - today,
+            int(out, "chosenDueDaysFromToday"),
+            "{name}: chosen"
+        );
     }
 }
