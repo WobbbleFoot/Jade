@@ -1,0 +1,104 @@
+// Reviewer actions (P11.05): pure helpers and the action runner over the mock backend.
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { commands } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { MockStore } from "../../ipc/mock/base";
+import {
+  flagOf,
+  nextFlag,
+  ipcReviewerActions,
+  reviewerActionForKey,
+  runCardAction,
+  runUndo,
+} from "./actions";
+
+const key = (k: string, mods: Partial<{ ctrl: boolean; meta: boolean; shift: boolean }> = {}) => ({
+  key: k,
+  ctrlKey: mods.ctrl ?? false,
+  metaKey: mods.meta ?? false,
+  altKey: false,
+  shiftKey: mods.shift ?? false,
+});
+
+describe("reviewer action helpers", () => {
+  it("reads and toggles flags like the reference (same flag again clears it)", () => {
+    expect(flagOf(0)).toBe("none");
+    expect(flagOf(1)).toBe("red");
+    expect(flagOf(7)).toBe("purple");
+    expect(nextFlag("red", "red")).toBe("none");
+    expect(nextFlag("red", "blue")).toBe("blue");
+  });
+
+  it("maps reviewer keys to actions (DESIGN_SYSTEM §5.3)", () => {
+    expect(reviewerActionForKey(key("-"), "linux")).toBe("buryCard");
+    expect(reviewerActionForKey(key("="), "linux")).toBe("buryNote");
+    expect(reviewerActionForKey(key("@", { shift: true }), "linux")).toBe("suspendCard");
+    expect(reviewerActionForKey(key("!", { shift: true }), "linux")).toBe("suspendNote");
+    expect(reviewerActionForKey(key("*", { shift: true }), "linux")).toBe("toggleMark");
+    expect(reviewerActionForKey(key("e"), "linux")).toBe("editNote");
+    expect(reviewerActionForKey(key("i"), "linux")).toBe("openCardInfo");
+    expect(reviewerActionForKey(key("r"), "linux")).toBe("replayAudio");
+    expect(reviewerActionForKey(key("1", { ctrl: true }), "linux")).toBe("flagRed");
+    expect(reviewerActionForKey(key("7", { meta: true }), "mac")).toBe("flagPurple");
+    expect(reviewerActionForKey(key("Backspace", { meta: true }), "mac")).toBe("deleteNote");
+    expect(reviewerActionForKey(key("z"), "linux")).toBe("undo");
+    expect(reviewerActionForKey(key("Z", { shift: true }), "linux")).toBe("undo");
+    expect(reviewerActionForKey(key("F5"), "linux")).toBe("replayAudio");
+    // Window keys: only the reviewer's aliases (the app keyboard layer maps the rest).
+    expect(reviewerActionForKey(key("-"), "linux", true)).toBeNull();
+    expect(reviewerActionForKey(key("z"), "linux", true)).toBe("undo");
+  });
+});
+
+describe("runCardAction over the mock backend", () => {
+  let store: MockStore;
+  beforeEach(() => {
+    store = installMockIpc("?dataset=typical");
+  });
+  afterEach(() => {
+    clearMocks();
+  });
+
+  const target = () => {
+    const card = store.cards.find((c) => c.queue === "review");
+    if (!card) throw new Error("fixture has review cards");
+    return { cardId: card.id, noteId: card.noteId, flags: card.flags, card };
+  };
+
+  it("buries and suspends through scheduler_bury_or_suspend", async () => {
+    const t = target();
+    expect(await runCardAction(ipcReviewerActions, "buryCard", t)).toMatchObject({
+      reload: true,
+      undoable: true,
+      message: "Card buried until tomorrow",
+    });
+    expect(t.card.queue).toBe("userBuried");
+    await runCardAction(ipcReviewerActions, "suspendNote", t);
+    expect(t.card.queue).toBe("suspended");
+  });
+
+  it("flags, then clears the same flag", async () => {
+    const t = target();
+    await runCardAction(ipcReviewerActions, "flagGreen", t);
+    expect(flagOf(t.card.flags)).toBe("green");
+    const out = await runCardAction(ipcReviewerActions, "flagGreen", { ...t, flags: t.card.flags });
+    expect(out?.message).toBe("Flag removed");
+    expect(flagOf(t.card.flags)).toBe("none");
+  });
+
+  it("deletes the note and undo reports the op", async () => {
+    const t = target();
+    await runCardAction(ipcReviewerActions, "deleteNote", t);
+    expect(store.notes.some((n) => n.id === t.noteId)).toBe(false);
+    expect((await runUndo(ipcReviewerActions, "undo")).message).toBe("Undid Delete Note");
+  });
+
+  it("surfaces backend errors", async () => {
+    const api = {
+      ...commands,
+      schedulerBuryOrSuspend: () =>
+        Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "x" } }),
+    };
+    await expect(runCardAction(api, "buryCard", target())).rejects.toThrow("x");
+  });
+});
