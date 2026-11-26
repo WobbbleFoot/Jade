@@ -1,0 +1,20 @@
+baseline-no-index
+QUERY PLAN
+|--SCAN c USING COVERING INDEX ix_cards_nid
+|--SEARCH n USING INTEGER PRIMARY KEY (rowid=?)
+`--USE TEMP B-TREE FOR ORDER BY
+200000
+Run Time: real 15.417455 user 0.456583 sys 0.029493
+with-index
+QUERY PLAN
+|--SCAN n USING COVERING INDEX ix_notes_sfld_nocase
+`--SEARCH c USING COVERING INDEX ix_cards_nid (nid=?)
+QUERY PLAN
+|--SCAN n USING COVERING INDEX ix_notes_sfld_nocase
+`--SEARCH c USING COVERING INDEX ix_cards_nid (nid=?)
+200000
+Run Time: real 0.736918 user 0.305215 sys 0.122292
+200000
+Run Time: real 0.553866 user 0.315452 sys 0.102449
+200000
+Run Time: real 0.476453 user 0.305062 sys 0.111193

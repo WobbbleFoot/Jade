@@ -68,6 +68,11 @@ fn browser_first_page(c: &mut Criterion) {
         }
     }
     db.execute_batch("COMMIT").unwrap();
+    // Experiment switch for the STORAGE-PERF request: `ATHENA_BENCH_SFLD_INDEX=1` adds the index.
+    if std::env::var_os("ATHENA_BENCH_SFLD_INDEX").is_some() {
+        db.execute_batch("CREATE INDEX ix_notes_sfld_nocase ON notes (sfld COLLATE NOCASE)")
+            .unwrap();
+    }
     drop(db);
 
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
@@ -77,6 +82,17 @@ fn browser_first_page(c: &mut Criterion) {
         BrowserColumn::Due,
         BrowserColumn::Deck,
     ];
+    {
+        let t = std::time::Instant::now();
+        let ids = col
+            .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
+            .unwrap();
+        let t_search = t.elapsed();
+        let t = std::time::Instant::now();
+        col.browser_rows(&ids[..50], BrowserMode::Cards, &columns)
+            .unwrap();
+        eprintln!("split: search {t_search:?}, rows {:?}", t.elapsed());
+    }
     c.bench_function(
         "browser first page: 200k cards sorted by sort field + 50 rows",
         |b| {
@@ -90,7 +106,11 @@ fn browser_first_page(c: &mut Criterion) {
         },
     );
     col.close(false).unwrap();
-    let _ = std::fs::remove_file(&path);
+    if std::env::var_os("ATHENA_BENCH_KEEP").is_none() {
+        let _ = std::fs::remove_file(&path);
+    } else {
+        eprintln!("kept {}", path.display());
+    }
 }
 
 criterion_group! {
