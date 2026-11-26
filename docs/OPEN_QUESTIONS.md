@@ -71,3 +71,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **P06.03 (master, 2026-11-26) — owner:** Browser cell markers ((new), (learning), (filtered), New #n, and the d/mo/y units) are produced in core as untranslated text. Translating them needs a CCR to give each table cell a kind and a value. Decide whether that's needed before i18n (P15.05).
 
   - **Answered → A-P06.03** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P13.06 (master, 2026-11-27) — exception to a hard rule, owner please review:** after each sync the client copies the server's `col.mod` with one direct `UPDATE col` instead of going through `transact`, because every transaction resets `col.mod = now` and would undo the copy. The write is sync bookkeeping only (no user data, nothing to undo), as in Anki's client. It's confined to one storage function with a comment pointing to this entry.
