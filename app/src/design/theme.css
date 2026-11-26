@@ -316,6 +316,11 @@
   animation: chart-grow var(--spring-smooth-duration) var(--spring-smooth-easing) both;
 }
 
+/* Diagonal hatch over suspended/buried card-map tiles (token: --insights-inactive-hatch). */
+@utility insights-hatch {
+  background-image: var(--insights-inactive-hatch);
+}
+
 @keyframes chart-grow {
   from {
     scale: 1 0;
