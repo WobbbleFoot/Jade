@@ -9,5 +9,11 @@ publish.workspace = true
 
 [dependencies]
 
+# Parity replay (P05.06b): integration tests in tests/parity.rs. Workspace crates only.
+[dev-dependencies]
+athena-core = { path = "../core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

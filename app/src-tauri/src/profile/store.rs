@@ -1,0 +1,392 @@
+//! Profile folders under the app-data dir (P09.01).
+//!
+//! Layout: `<root>/profiles/<name>/collection.db` (+ `collection.media/`, `collection.lock`,
+//! `backups/`) and `<root>/profiles.json` holding the last-used profile and open stamps.
+//! Pure filesystem logic; no Tauri types, so it is unit-tested with temp dirs.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use athena_core::AppError;
+use serde::{Deserialize, Serialize};
+
+use crate::commands::profiles::ProfileInfo;
+
+/// Collection file name inside a profile folder.
+pub const COLLECTION_FILE: &str = "collection.db";
+/// Backup folder name inside a profile folder.
+pub const BACKUP_DIR: &str = "backups";
+/// Index file name in the root.
+pub const INDEX_FILE: &str = "profiles.json";
+/// Longest accepted profile name, in characters.
+const MAX_NAME_CHARS: usize = 64;
+
+/// `profiles.json`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Index {
+    last_used: Option<String>,
+    /// Profile name → last opened (seconds since the epoch).
+    last_opened: BTreeMap<String, i64>,
+}
+
+/// Profiles rooted at one directory (the OS app-data dir in the app, a temp dir in tests).
+#[derive(Debug, Clone)]
+pub struct ProfileStore {
+    root: PathBuf,
+}
+
+impl ProfileStore {
+    /// A store under `root`; creates `root/profiles` if missing.
+    pub fn new(root: impl Into<PathBuf>) -> Result<Self, AppError> {
+        let store = Self { root: root.into() };
+        fs::create_dir_all(store.profiles_dir())?;
+        Ok(store)
+    }
+
+    fn profiles_dir(&self) -> PathBuf {
+        self.root.join("profiles")
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.root.join(INDEX_FILE)
+    }
+
+    /// Folder of profile `name` (validated).
+    pub fn dir(&self, name: &str) -> Result<PathBuf, AppError> {
+        Ok(self.profiles_dir().join(validate_name(name)?))
+    }
+
+    /// `collection.db` of profile `name`.
+    pub fn collection_path(&self, name: &str) -> Result<PathBuf, AppError> {
+        Ok(self.dir(name)?.join(COLLECTION_FILE))
+    }
+
+    /// Backup folder of profile `name`.
+    pub fn backup_dir(&self, name: &str) -> Result<PathBuf, AppError> {
+        Ok(self.dir(name)?.join(BACKUP_DIR))
+    }
+
+    fn read_index(&self) -> Index {
+        // A missing or corrupt index only loses "last used"; never block startup on it.
+        fs::read(self.index_path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_index(&self, index: &Index) -> Result<(), AppError> {
+        let tmp = self.root.join(format!("{INDEX_FILE}.tmp"));
+        fs::write(&tmp, serde_json::to_vec_pretty(index)?)?;
+        fs::rename(tmp, self.index_path())?;
+        Ok(())
+    }
+
+    fn names(&self) -> Result<Vec<String>, AppError> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(self.profiles_dir())? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Some(name) = entry.file_name().to_str()
+                && validate_name(name).is_ok()
+            {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(names)
+    }
+
+    fn find(&self, name: &str) -> Result<Option<String>, AppError> {
+        let wanted = name.to_lowercase();
+        Ok(self
+            .names()?
+            .into_iter()
+            .find(|n| n.to_lowercase() == wanted))
+    }
+
+    fn require(&self, name: &str) -> Result<(), AppError> {
+        validate_name(name)?;
+        if self.names()?.iter().any(|n| n == name) {
+            Ok(())
+        } else {
+            Err(AppError::not_found(format!("no profile named \"{name}\""))
+                .with_details(serde_json::json!({ "profile": name })))
+        }
+    }
+
+    /// All profiles, last used first, then most recently opened, then by name.
+    pub fn list(&self) -> Result<Vec<ProfileInfo>, AppError> {
+        let index = self.read_index();
+        let mut out: Vec<ProfileInfo> = self
+            .names()?
+            .into_iter()
+            .map(|name| ProfileInfo {
+                last_opened: index.last_opened.get(&name).copied(),
+                name,
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            let a_last = index.last_used.as_deref() == Some(a.name.as_str());
+            let b_last = index.last_used.as_deref() == Some(b.name.as_str());
+            b_last
+                .cmp(&a_last)
+                .then(b.last_opened.cmp(&a.last_opened))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(out)
+    }
+
+    /// The profile to open on launch: last used if it still exists, else the first one.
+    pub fn last_used(&self) -> Result<Option<String>, AppError> {
+        Ok(self.list()?.into_iter().next().map(|p| p.name))
+    }
+
+    /// Creates an empty profile folder. Names are unique case-insensitively.
+    pub fn create(&self, name: &str) -> Result<(), AppError> {
+        let name = validate_name(name)?;
+        if self.find(name)?.is_some() {
+            return Err(already_exists(name));
+        }
+        fs::create_dir_all(self.profiles_dir().join(name))?;
+        Ok(())
+    }
+
+    /// Renames a profile folder and its index entries. The caller ensures it is not open.
+    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        self.require(old)?;
+        let new = validate_name(new)?;
+        if old == new {
+            return Ok(());
+        }
+        // A case-only rename of the same profile is allowed.
+        if let Some(existing) = self.find(new)?
+            && existing != old
+        {
+            return Err(already_exists(new));
+        }
+        let from = self.profiles_dir().join(old);
+        let to = self.profiles_dir().join(new);
+        if existing_case_only(old, new) {
+            // Case-insensitive filesystems: go through a temporary name.
+            let tmp = self
+                .profiles_dir()
+                .join(format!(".rename-{}", std::process::id()));
+            fs::rename(&from, &tmp)?;
+            fs::rename(&tmp, &to)?;
+        } else {
+            fs::rename(&from, &to)?;
+        }
+        let mut index = self.read_index();
+        if index.last_used.as_deref() == Some(old) {
+            index.last_used = Some(new.to_owned());
+        }
+        if let Some(stamp) = index.last_opened.remove(old) {
+            index.last_opened.insert(new.to_owned(), stamp);
+        }
+        self.write_index(&index)
+    }
+
+    /// Deletes a profile and all its data. The caller ensures it is not open.
+    pub fn remove(&self, name: &str) -> Result<(), AppError> {
+        self.require(name)?;
+        fs::remove_dir_all(self.profiles_dir().join(name))?;
+        let mut index = self.read_index();
+        if index.last_used.as_deref() == Some(name) {
+            index.last_used = None;
+        }
+        index.last_opened.remove(name);
+        self.write_index(&index)
+    }
+
+    /// Records `name` as last used, opened at `now_secs`.
+    pub fn mark_opened(&self, name: &str, now_secs: i64) -> Result<(), AppError> {
+        self.require(name)?;
+        let mut index = self.read_index();
+        index.last_used = Some(name.to_owned());
+        index.last_opened.insert(name.to_owned(), now_secs);
+        self.write_index(&index)
+    }
+}
+
+fn existing_case_only(old: &str, new: &str) -> bool {
+    old != new && old.to_lowercase() == new.to_lowercase()
+}
+
+fn already_exists(name: &str) -> AppError {
+    AppError::conflict(format!("a profile named \"{name}\" already exists"))
+        .with_details(serde_json::json!({ "profile": name }))
+}
+
+/// Profile names become folder names: reject anything that could escape `profiles/` or is
+/// invalid on any desktop OS (Windows is the strictest).
+pub fn validate_name(name: &str) -> Result<&str, AppError> {
+    let invalid = |why: &str| {
+        Err(
+            AppError::invalid_input(format!("invalid profile name: {why}"))
+                .with_details(serde_json::json!({ "field": "name" })),
+        )
+    };
+    if name.trim().is_empty() {
+        return invalid("empty");
+    }
+    if name != name.trim() {
+        return invalid("leading or trailing spaces");
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return invalid("too long");
+    }
+    if name.starts_with('.') || name.ends_with('.') {
+        return invalid("starts or ends with a dot");
+    }
+    if name.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return invalid("contains a reserved character");
+    }
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+    let numbered = (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && stem.as_bytes()[3].is_ascii_digit();
+    if RESERVED.contains(&stem.as_str()) || numbered {
+        return invalid("reserved by the operating system");
+    }
+    Ok(name)
+}
+
+/// Whether `path` lies inside `root` lexically.
+#[cfg(test)]
+pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
+    path.starts_with(root)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use athena_core::AppErrorKind;
+    use std::path::Path;
+
+    /// A self-deleting temp dir (no extra dev-dependency).
+    pub(crate) struct TempDir(PathBuf);
+
+    impl TempDir {
+        pub(crate) fn new(tag: &str) -> Self {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "athena-{tag}-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+        pub(crate) fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn names(store: &ProfileStore) -> Vec<String> {
+        store.list().unwrap().into_iter().map(|p| p.name).collect()
+    }
+
+    #[test]
+    fn create_list_and_last_used_order() {
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert!(store.list().unwrap().is_empty());
+        assert_eq!(store.last_used().unwrap(), None);
+        store.create("User 1").unwrap();
+        store.create("bob").unwrap();
+        store.create("Alice").unwrap();
+        assert_eq!(names(&store), ["Alice", "bob", "User 1"]);
+        store.mark_opened("bob", 100).unwrap();
+        store.mark_opened("User 1", 50).unwrap();
+        assert_eq!(names(&store), ["User 1", "bob", "Alice"]);
+        assert_eq!(store.last_used().unwrap().as_deref(), Some("User 1"));
+        assert_eq!(store.list().unwrap()[1].last_opened, Some(100));
+    }
+
+    #[test]
+    fn duplicates_are_case_insensitive() {
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        store.create("User 1").unwrap();
+        let err = store.create("user 1").unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Conflict);
+    }
+
+    #[test]
+    fn rename_moves_folder_and_index() {
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        store.create("a").unwrap();
+        store.create("b").unwrap();
+        fs::write(store.collection_path("a").unwrap(), b"x").unwrap();
+        store.mark_opened("a", 7).unwrap();
+        assert_eq!(
+            store.rename("a", "b").unwrap_err().kind,
+            AppErrorKind::Conflict
+        );
+        store.rename("a", "c").unwrap();
+        assert!(store.collection_path("c").unwrap().exists());
+        assert_eq!(store.last_used().unwrap().as_deref(), Some("c"));
+        assert_eq!(store.list().unwrap()[0].last_opened, Some(7));
+        store.rename("c", "C").unwrap();
+        assert_eq!(names(&store), ["C", "b"]);
+        assert_eq!(
+            store.rename("missing", "x").unwrap_err().kind,
+            AppErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn remove_deletes_data_and_index() {
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        store.create("a").unwrap();
+        store.mark_opened("a", 1).unwrap();
+        store.remove("a").unwrap();
+        assert!(!store.dir("a").unwrap().exists());
+        assert!(store.list().unwrap().is_empty());
+        assert_eq!(store.remove("a").unwrap_err().kind, AppErrorKind::NotFound);
+    }
+
+    #[test]
+    fn corrupt_index_is_ignored() {
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        store.create("a").unwrap();
+        fs::write(dir.path().join(INDEX_FILE), b"{not json").unwrap();
+        assert_eq!(names(&store), ["a"]);
+        store.mark_opened("a", 3).unwrap();
+        assert_eq!(store.list().unwrap()[0].last_opened, Some(3));
+    }
+
+    #[test]
+    fn names_cannot_escape_or_be_reserved() {
+        for bad in [
+            "", " ", " a", "a ", "..", ".", ".hidden", "a.", "a/b", "a\\b", "../x", "C:", "a*",
+            "con", "NUL.txt", "com1", "LPT9", "a\u{0}b",
+        ] {
+            let err = validate_name(bad).unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::InvalidInput, "{bad:?}");
+        }
+        for good in ["User 1", "Ünïcødé", "a.b", "console", "com10"] {
+            assert!(validate_name(good).is_ok(), "{good:?}");
+        }
+        assert!(validate_name(&"x".repeat(65)).is_err());
+        let dir = TempDir::new("store");
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert!(store.create("../evil").is_err());
+        assert!(is_inside(dir.path(), &store.dir("ok").unwrap()));
+    }
+}

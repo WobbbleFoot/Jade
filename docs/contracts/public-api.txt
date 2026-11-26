@@ -597,12 +597,12 @@ app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_remove( id: athena_core::ids::NotetypeId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_change( request: athena_core::notetype::ChangeNotetypeRequest, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list() -> Result<Vec<ProfileInfo>, AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current() -> Result<Option<String>, AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename(old_name: String, new_name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<String>, AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open(state: State<'_, AppState>, name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(state: State<'_, AppState>, name: String) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename( state: State<'_, AppState>, old_name: String, new_name: String, ) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( card_id: athena_core::ids::CardId, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( note: athena_core::notes::Note, template_idx: u16, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: athena_core::template::TypeAnswerOptions, ) -> Result<Vec<athena_core::template::DiffToken>, AppError>

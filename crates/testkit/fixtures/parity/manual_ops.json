@@ -1,0 +1,541 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "manual_ops",
+ "scenarios": [
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "set_due_date_0/review",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 0,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "set_due_date_0/new",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 0,
+    "factor": 2500,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 1,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 0,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "set_due_date_5/review",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 5,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "set_due_date_5/new",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 5,
+    "factor": 2500,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 5,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 0,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "set_due_date_5_bang/review",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 5,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 5,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "set_due_date_5_bang/new",
+   "output": {
+    "deck": "Default",
+    "dueDaysFromToday": 5,
+    "factor": 2500,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 5,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 0,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "forget/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 4,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 6,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "forget/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 4,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "forget_restore_reset/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 4,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "forget_restore_reset/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 2,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "suspend/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": -2,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": -1,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "suspend/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 2,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": -1,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "bury/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": -2,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": -3,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "bury/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 2,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": -3,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "bury_then_unbury/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": -2,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "bury_then_unbury/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 2,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100200
+   },
+   "name": "suspend_then_unsuspend/review",
+   "output": {
+    "deck": "Default",
+    "dueRaw": -2,
+    "factor": 2400,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 12,
+    "lapses": 1,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 2,
+    "reps": 6,
+    "type": 2
+   }
+  },
+  {
+   "input": {
+    "card": "new pos 2",
+    "cardId": 100200
+   },
+   "name": "suspend_then_unsuspend/new",
+   "output": {
+    "deck": "Default",
+    "dueRaw": 2,
+    "factor": 0,
+    "flags": 0,
+    "id": 100200,
+    "ivl": 0,
+    "lapses": 0,
+    "left": 0,
+    "odeck": null,
+    "ord": 0,
+    "queue": 0,
+    "reps": 0,
+    "type": 0
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     100400,
+     100500
+    ],
+    "start": 2,
+    "step": 1
+   },
+   "name": "reposition/shift=False",
+   "output": [
+    {
+     "due": 1,
+     "id": 100100
+    },
+    {
+     "due": 2,
+     "id": 100200
+    },
+    {
+     "due": 3,
+     "id": 100300
+    },
+    {
+     "due": 2,
+     "id": 100400
+    },
+    {
+     "due": 3,
+     "id": 100500
+    }
+   ]
+  },
+  {
+   "input": {
+    "cards": [
+     100400,
+     100500
+    ],
+    "start": 2,
+    "step": 1
+   },
+   "name": "reposition/shift=True",
+   "output": [
+    {
+     "due": 1,
+     "id": 100100
+    },
+    {
+     "due": 4,
+     "id": 100200
+    },
+    {
+     "due": 5,
+     "id": 100300
+    },
+    {
+     "due": 2,
+     "id": 100400
+    },
+    {
+     "due": 3,
+     "id": 100500
+    }
+   ]
+  }
+ ]
+}
