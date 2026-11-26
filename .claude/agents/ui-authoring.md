@@ -2,7 +2,7 @@
 name: ui-authoring
 description: Project Hercules sub-agent that owns creating and managing content. Dispatched by the master agent with one step id at a time (e.g. P11.06a); works in its own worktree and reports back. Use only through master dispatch.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
+model: sonnet
 effort: low
 isolation: worktree
 background: true
