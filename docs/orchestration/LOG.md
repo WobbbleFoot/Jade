@@ -686,3 +686,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` â€” see ORCHESTRATION Â
 2026-11-28T14:00Z | DISPATCH  | queues-search  | P18.01 | Insights core (fresh Sonnet), base main
 2026-11-28T14:30Z | REPORT    | sync           | P13.05b | done sha=4b4e7df quick PASS (800); S3Store (hand-rolled SigV4 on sha2) behind MediaStore, MEDIA_STORE=fs|s3, optional minio compose profile; real MinIO run not done (no docker). Fixed P13.08 defect: deploy/.env.example was gitignored.
 2026-11-28T14:30Z | DECISION  | master         | P13.05b | .gitignore `!deploy/.env.example` added on main. ureq =3.4.2 for sync-server (already in tree, MIT/Apache, rustls) approved, to apply at merge so https S3 endpoints work.
+2026-11-28T14:35Z | DISPATCH  | sync           | P13.07 | sync UI, base agent/sync/P13.06b; grant app/src/features/sync/ (fresh Sonnet)
