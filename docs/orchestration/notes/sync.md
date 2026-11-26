@@ -22,3 +22,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P13.08: TRUST_PROXY / X-Forwarded-For for per-IP limits behind Caddy.
 - P13.03: session store keyed by session_id with TTL; abort releases per-user mutex.
 - P13.03: core `sync_client::engine` is the shared data side (server + P13.06 client). USN: session usn S=max(col.usn,1); finish → server col.usn=S+1, returns new_usn=S; client stamps S, last_sync_usn=S. Sanity graves always 0. Server session = thread running col.transact(SkipUndo) loop over an mpsc channel; tests/sync.rs has a protocol driver to reuse for P13.06.
+- P13.04: per-user file lock in `Sessions` (session thread holds it; `exclusive(user)` aborts + waits). Integrity check must use core's connection (unicase collation) → `sync_integrity_ok`. Upload restamps with U=max(usn,1), col.usn=U+1, bumps scm.
