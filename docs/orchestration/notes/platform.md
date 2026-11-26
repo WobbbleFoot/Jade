@@ -63,3 +63,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - export_bindings needs `--features dev-tools` (kept out of installers).
 - Local bundling: /tmp tmpfs is near quota → TMPDIR=$PWD/target/tmp. Release build ~15–25 min.
 - Every report needs "Owner answers applied: A-…" (docs/ANSWERS_FOR_OPEN_QUESTIONS.md, ranks above the plan).
+## PLATFORM-WIRE-1
+- WindowKind::About added (9 kinds). Adding a WindowKind needs: commands/windows.rs ALL, shell/windows.rs label/spec, actions.json `windows`, secondary.json, bindings regen, TS LABELS.
+- Menu-driven window opens go through the focused window's TS bus (WINDOW_ACTIONS), not Rust, whenever a window is focused.
+- Main capability uses explicit dialog/opener permissions; never `*:default`.
+- `profile/state.rs` + `periodic.rs` NotImplemented backup arms: remove once core P08.05 lands.

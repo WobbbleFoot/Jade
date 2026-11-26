@@ -8,8 +8,9 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "opener:default",
-    "dialog:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "opener:allow-reveal-item-in-dir",
     "fs:default",
     "window-state:default"
   ]

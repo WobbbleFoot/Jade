@@ -151,7 +151,8 @@ impl AppState {
         let backups = self.0.store.backup_dir(&open.name)?;
         std::fs::create_dir_all(&backups)?;
         match open.col.maybe_backup(&backups, false) {
-            // Backups land in P08.05; until then closing must still work.
+            // TODO(P08.05): core `maybe_backup` is still a stub on this base. Once the real backup
+            // is merged, delete the NotImplemented arm below (and in periodic.rs).
             Ok(_) => {}
             Err(err) if err.kind == AppErrorKind::NotImplemented => {}
             Err(err) => return Err(err),
