@@ -89,3 +89,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `fsrs/memory_state.rs`: `reviews_for_fsrs(entries, next_day_at, training, ignore_ms)` (training mode ready for P04.03), `single_card_revlog_to_item`, `Collection::compute_memory_state`, `Fsrs::{memory_state, memory_state_from_sm2}`, `ignore_revlogs_before_ms`.
 - Parity replay `fsrs/parity_tests.rs` over `fsrs/testdata/*.json` (copies of P05.06a). Fixtures are UNFUZZED (ANKI_TEST_MODE honoured) → replay with FuzzMode::Off.
 - Anki stores s 4 dp, d 3 dp (`answering::round_to_places`). Relearn Hard keeps elapsed_secs; leaving relearning keeps review elapsed_days.
+
+## Optimizer (P04.03)
+- `fsrs/params.rs`: `fsrs_training_set` (reviews_for_fsrs training mode + card ids), compute via `fsrs::compute_parameters` on a scoped thread (50 ms poll, want_abort on cancel), evaluate via `FSRS::evaluate`. Defaults returned → `not_enough_data`.
+- Handoffs (protocol §2a): docs/orchestration/handoffs/<STEP>.md, deleted in the final commit.

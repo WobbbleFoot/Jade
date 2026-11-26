@@ -4,6 +4,7 @@
 
 pub(crate) mod memory_state;
 pub(crate) mod model;
+pub(crate) mod params;
 #[cfg(test)]
 mod parity_tests;
 
@@ -231,7 +232,7 @@ impl Collection {
         ignore_before: Option<String>,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        crate::stub!("P04.03", scope, ignore_before, job)
+        self.compute_fsrs_params_inner(&scope, ignore_before.as_deref(), job)
     }
 
     /// Log loss and RMSE of `params` on the scope's history.
@@ -241,7 +242,7 @@ impl Collection {
         params: Vec<f32>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        crate::stub!("P04.03", scope, params, job)
+        self.evaluate_fsrs_params_inner(&scope, &params, job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).
