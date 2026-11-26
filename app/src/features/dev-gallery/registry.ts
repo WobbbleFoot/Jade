@@ -7,6 +7,7 @@ import { INPUT_SECTIONS } from "./sections-inputs";
 import { OVERLAY_SECTIONS } from "./sections-overlays";
 import { STRUCTURE_SECTIONS } from "./sections-structure";
 import { MAINTENANCE_SECTIONS } from "../maintenance/gallery";
+import { STUDY_GALLERY_SECTIONS } from "../study/gallery";
 
 /** Every gallery entry, in display order. Playwright screenshots each one in every theme. */
 export const GALLERY_SECTIONS: readonly GallerySection[] = [
@@ -16,6 +17,7 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...STRUCTURE_SECTIONS,
   ...CHART_SECTIONS,
   ...FRAME_SECTIONS,
+  ...STUDY_GALLERY_SECTIONS,
   ...MOTION_SECTIONS,
   ...MAINTENANCE_SECTIONS,
 ];
