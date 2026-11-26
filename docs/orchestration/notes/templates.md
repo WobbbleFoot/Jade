@@ -47,3 +47,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P02.09 follow-ups: "front of card is empty" message not emitted; tts `cloze_blank=` and `[...]` speech handling not ported; render_card/preview IPC commands still stubs (await P09.02 collection helper).
 
 - Stock types (P02.06): `notetype/stock.rs` + `stock_tests.rs`. New collections get 6 types in `CollectionBuilder::build` (ids now_ms-6..-1, generator untouched). Tests needing an empty notetype table call `col.remove_all_notetypes_for_test()` (cfg(test)). IO field 0 is "Occlusion" (Anki), not "Occlusions". find_duplicates now honours search (FIX-P06.04).
+
+- IO (P12.03a): `image_occlusion/format.rs` (writer, floatToDisplay port) + mod.rs ops; tests in `image_occlusion/tests.rs`. Branch was based on P02.06 (stock IO notetype). IPC still stubbed (P09.02 helper). Writer <br> separator / polygon left,top unverified against Anki TS.
