@@ -457,3 +457,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T16:00Z | DISPATCH  | ui-authoring   | P11.10 | bulk actions UI, from P11.09 head agent_id=af56b3cd9bec5b57b
 2026-11-26T16:30Z | DECISION  | human→master   | P16.08 | Owner: the app must build for anyone who forks the repo. New step P16.08 "Fork-ready build from source" (platform, needs P16.01) added to plan + PROGRESS; P16.07 now needs P16.08. Master running a fresh-clone production build now (.claude/forktest, log .claude/forktest.log) to find real gaps.
 2026-11-26T16:50Z | DECISION  | human→master   | —      | Sub-agent handoff procedure added: SUBAGENT_PROTOCOL §2a (triggers, wip commit, handoffs/<STEP>.md template, honest verified-state, resume steps); ORCHESTRATION file table + companion list updated.
+2026-11-26T17:40Z | REPORT    | scheduler      | P04.03 | done sha=d90aa5d quick PASS (655); optimizer compute/evaluate w/ progress+cancel; first step to follow §2a handoff rule
+2026-11-26T17:40Z | DISPATCH  | core-storage   | HOOK-FSRS | recompute hooks in config set_bool(Fsrs) + deckconfig update (owner core-storage), from P04.02 head agent_id=a27776f54f4b3577e
+2026-11-26T17:40Z | DISPATCH  | scheduler      | P04.04 | from P04.03 head agent_id=a2b2285d2b918ce18
