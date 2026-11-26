@@ -6,6 +6,8 @@
 //! remapped otherwise. Behaviour was checked against Anki 26.09.4 importing the same fixtures.
 
 #[cfg(test)]
+mod answers_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};
@@ -13,7 +15,9 @@ use std::path::Path;
 
 use super::foreign::ImportSet;
 use super::package::PackageReader;
-use super::{ImportAnkiPackageOptions, ImportLog, LogNote, UpdateCondition};
+use super::{
+        ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition,
+    };
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
@@ -152,6 +156,8 @@ fn log_note(id: NoteId, fields: &[String]) -> LogNote {
 
 struct Merger<'a> {
     set: &'a ImportSet,
+    /// Values fixed while reading and merging (A-P08.02), reported in the log.
+    fixes: std::collections::BTreeMap<ImportFixKind, u32>,
     options: ImportAnkiPackageOptions,
     renamed: HashMap<String, String>,
     /// Review-day shift: our `days_elapsed` minus the source's at the same instant.
@@ -194,7 +200,13 @@ impl<'a> Merger<'a> {
             cards: HashMap::new(),
             note_positions: HashMap::new(),
             log: ImportLog::default(),
+            fixes: set.fixes.clone(),
         })
+    }
+
+    fn fix(&mut self, kind: ImportFixKind) {
+        let n = self.fixes.entry(kind).or_default();
+        *n = n.saturating_add(1);
     }
 
     fn run(mut self, col: &mut Collection, job: &JobContext) -> Result<ImportLog> {
@@ -211,6 +223,7 @@ impl<'a> Merger<'a> {
             self.import_revlog(col)?;
         }
         self.log.found_notes = u32::try_from(self.set.notes.len()).unwrap_or(u32::MAX);
+        self.log.add_fixes(&self.fixes);
         Ok(self.log)
     }
 
@@ -278,6 +291,10 @@ impl<'a> Merger<'a> {
             let name = NativeDeckName::from_human_name(&foreign.name)
                 .or_else(|_| NativeDeckName::from_human_name("Imported"))?;
             let human = name.human_name();
+            // A-Q20: `A::::B` becomes `A::B` (empty parts dropped, parts trimmed).
+            if human != foreign.name {
+                self.fix(ImportFixKind::DeckNameNormalized);
+            }
             let want_filtered = foreign.is_filtered() && self.options.with_scheduling;
             if let Some(existing) = col.get_deck_by_name(&human)?
                 && existing.is_filtered() == want_filtered
@@ -378,7 +395,19 @@ impl<'a> Merger<'a> {
             };
             note.notetype_id = notetype_id;
             if let Some(nt) = col.get_notetype(notetype_id)? {
-                note.fields.resize(nt.fields.len().max(1), String::new());
+                let wanted = nt.fields.len().max(1);
+                if note.fields.len() != wanted {
+                    self.fix(ImportFixKind::NoteFieldCountFixed);
+                }
+                // Like Anki's `fix_field_count`: extra fields are appended to the last one.
+                while note.fields.len() > wanted {
+                    if let Some(extra) = note.fields.pop()
+                        && let Some(last) = note.fields.last_mut()
+                    {
+                        last.push_str(&extra);
+                    }
+                }
+                note.fields.resize(wanted, String::new());
             }
             match col.note_id_by_guid(&note.guid)? {
                 Some(existing_id) => {

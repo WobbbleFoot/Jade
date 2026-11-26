@@ -34,6 +34,7 @@ use crate::storage::{card_queue_from_i64, card_type_from_i64};
 use crate::time::TimestampSecs;
 
 mod extras;
+pub(crate) mod validate;
 pub(crate) mod proto;
 pub(crate) use extras::CollectionExtras;
 
@@ -65,6 +66,19 @@ pub(crate) struct ImportSet {
     pub media: Vec<PackageMediaEntry>,
     /// Rows outside our model; only `.colpkg` restore uses them.
     pub extras: CollectionExtras,
+    /// Values the reader fixed, by kind (A-P08.02).
+    pub fixes: std::collections::BTreeMap<crate::import_export::ImportFixKind, u32>,
+}
+
+impl ImportSet {
+    /// Counts `n` fixes of `kind` (zero is ignored).
+    pub(crate) fn add_fix(&mut self, kind: crate::import_export::ImportFixKind, n: u32) {
+        if n > 0 {
+            let entry = self.fixes.entry(kind).or_default();
+            *entry = entry.saturating_add(n);
+        }
+    }
+
 }
 
 impl ImportSet {
@@ -94,6 +108,7 @@ impl ImportSet {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .map_err(sql)?;
+        validate::prescan(&db, ver)?;
         let mut set = match ver {
             11 => schema11::read(&db)?,
             18 => schema18::read(&db)?,
@@ -110,6 +125,8 @@ impl ImportSet {
         set.cards = read_cards(&db)?;
         set.revlog = read_revlog(&db)?;
         set.extras = extras::read(&db, ver)?;
+        validate::check_ranges(&set)?;
+        validate::count_fixes(&db, ver, &mut set)?;
         Ok(set)
     }
 }

@@ -28,6 +28,8 @@ use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use parse::{Header, MatchScope};
 
+use super::foreign::validate::in_range;
+
 /// Rows shown in the import preview.
 const PREVIEW_ROWS: usize = 5;
 /// Characters of the first field kept in an import-log preview.
@@ -167,7 +169,11 @@ impl Collection {
             return Ok(Some(nt));
         }
         match value.parse::<i64>() {
-            Ok(id) => self.get_notetype(NotetypeId(id)),
+            Ok(id) => {
+                // A-Q6: an id the UI can't hold exactly is an error, not a silent miss.
+                in_range(|| format!("note type {value:?} in the CSV"), "id", id)?;
+                self.get_notetype(NotetypeId(id))
+            }
             Err(_) => Ok(None),
         }
     }
@@ -177,7 +183,10 @@ impl Collection {
             return Ok(Some(deck.id));
         }
         match value.parse::<i64>() {
-            Ok(id) => Ok(self.get_deck(DeckId(id))?.map(|d| d.id)),
+            Ok(id) => {
+                in_range(|| format!("deck {value:?} in the CSV"), "id", id)?;
+                Ok(self.get_deck(DeckId(id))?.map(|d| d.id))
+            }
             Err(_) => Ok(None),
         }
     }
@@ -294,6 +303,7 @@ impl Collection {
                 added: HashSet::new(),
                 notetypes: HashMap::new(),
                 decks: HashMap::new(),
+                renamed_decks: 0,
                 log: ImportLog::default(),
             };
             let total = u32::try_from(records.len()).unwrap_or(u32::MAX);
@@ -307,6 +317,7 @@ impl Collection {
                 importer.import_record(col, record)?;
             }
             importer.log.found_notes = total;
+            importer.log.fixed_values = importer.renamed_decks;
             Ok(importer.log)
         })
     }
@@ -315,6 +326,7 @@ impl Collection {
         &mut self,
         out_path: &Path,
         options: &ExportNoteCsvOptions,
+        job: &JobContext,
     ) -> Result<u32> {
         let note_ids = self.note_ids_in_scope(&options.scope)?;
         let mut notes = Vec::with_capacity(note_ids.len());
@@ -348,7 +360,14 @@ impl Collection {
         if options.with_tags {
             out.push_str(&format!("#tags column:{}\n", column + max_fields + 1));
         }
-        for note in &notes {
+        let total = u32::try_from(notes.len()).unwrap_or(u32::MAX);
+        for (i, note) in notes.iter().enumerate() {
+            job.check_cancelled()?;
+            job.report(
+                "exporting.notes",
+                u32::try_from(i).unwrap_or(u32::MAX),
+                Some(total),
+            );
             let mut row = Vec::new();
             if options.with_guid {
                 row.push(note.guid.clone());
@@ -485,6 +504,8 @@ struct CsvImporter<'a> {
     added: HashSet<NoteId>,
     notetypes: HashMap<String, Option<Notetype>>,
     decks: HashMap<String, DeckId>,
+    /// Deck names cleaned up on creation (A-Q20, reported per A-P08.02).
+    renamed_decks: u32,
     log: ImportLog,
 }
 
@@ -519,7 +540,14 @@ impl CsvImporter<'_> {
         }
         let id = match col.deck_id_by_name_or_id(&name)? {
             Some(id) => id,
-            None => col.get_or_create_normal_deck(&name)?,
+            None => {
+                // A-Q20: `A::::B` is created as `A::B`; report the cleanup.
+                let created = col.get_or_create_normal_deck(&name)?;
+                if crate::decks::NativeDeckName::from_human_name(&name)?.human_name() != name {
+                    self.renamed_decks = self.renamed_decks.saturating_add(1);
+                }
+                created
+            }
         };
         self.decks.insert(name, id);
         Ok(id)

@@ -86,6 +86,44 @@ pub struct ImportLog {
     pub missing_notetype: Vec<LogNote>,
     pub empty_first_field: Vec<LogNote>,
     pub found_notes: u32,
+    /// Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
+    /// negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+    /// field counts fixed.
+    pub fixed_values: u32,
+    /// Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17).
+    pub dropped_other: u32,
+    /// The backup taken before this import (CCR-17). Core can't take it (no backup folder in
+    /// the import API); the app layer runs `maybe_backup(.., true)` first and fills this in.
+    pub backup_path: Option<String>,
+}
+
+/// A kind of value the importer fixed or dropped (counted into [`ImportLog`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ImportFixKind {
+    /// A negative interval, ease, review/lapse count, step count or answer time set to 0.
+    NegativeValueClamped,
+    /// An Easy Days list without 7 entries reset to all 100%.
+    EasyDaysReset,
+    /// A deck name with empty `::` parts or extra spaces cleaned up (A-Q20).
+    DeckNameNormalized,
+    /// A note's field count adjusted to its note type.
+    NoteFieldCountFixed,
+    /// Add-on data (`other`) over the 64 KiB cap dropped (A-P08.04).
+    AddonDataDropped,
+}
+
+impl ImportLog {
+    /// Adds per-kind fix counts to `fixed_values` / `dropped_other`.
+    pub(crate) fn add_fixes<'a>(&mut self, fixes: impl IntoIterator<Item = (&'a ImportFixKind, &'a u32)>) {
+        for (kind, &n) in fixes {
+            let total = if *kind == ImportFixKind::AddonDataDropped {
+                &mut self.dropped_other
+            } else {
+                &mut self.fixed_values
+            };
+            *total = total.saturating_add(n);
+        }
+    }
 }
 
 /// Export scope.
@@ -253,12 +291,16 @@ impl Collection {
     }
 
     /// Exports notes as TSV with Anki's header lines; returns notes written.
+    ///
+    /// Reports progress and honours cancellation through `job` (CCR-17); pass
+    /// [`JobContext::none`] when there is no job.
     pub fn export_note_csv(
         &mut self,
         out_path: &Path,
         options: ExportNoteCsvOptions,
+        job: &JobContext,
     ) -> Result<u32> {
-        self.export_notes_csv(out_path, &options)
+        self.export_notes_csv(out_path, &options, job)
     }
 }
 

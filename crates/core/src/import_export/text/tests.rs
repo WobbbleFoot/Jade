@@ -465,7 +465,9 @@ fn add_basic(col: &mut Collection, front: &str, back: &str, tags: &[&str]) -> No
 
 fn export(col: &mut Collection, options: ExportNoteCsvOptions) -> (u32, String) {
     let f = file("");
-    let n = col.export_note_csv(&f.0, options).unwrap();
+    let n = col
+        .export_note_csv(&f.0, options, &JobContext::none())
+        .unwrap();
     (n, std::fs::read_to_string(&f.0).unwrap())
 }
 
@@ -545,4 +547,54 @@ fn export_scope_deck_includes_children() {
     let (n, out) = export(&mut col, opts);
     assert_eq!(n, 1);
     assert!(out.ends_with("child\tx\n"));
+}
+
+// --- owner answers (FIX-IMPORT-ANS) ---
+
+#[test]
+fn a_q6_numeric_ids_out_of_range_are_errors() {
+    let mut col = col();
+    let too_big = (1i64 << 53) + 1;
+    let f = file(&format!(
+        "#separator:tab\n#notetype column:1\n{too_big}\tq\ta\n"
+    ));
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let err = col.import_csv(&f.0, meta, &JobContext::none()).unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::ImportFailed);
+    let details = err.details.unwrap();
+    assert_eq!(details["reason"], "idOutOfRange");
+    assert!(details["object"].as_str().unwrap().starts_with("note type"));
+    let f = file(&format!("#deck:{too_big}\nq\ta\n"));
+    assert!(col.get_csv_metadata(&f.0, None, None).is_err());
+}
+
+#[test]
+fn a_q20_csv_deck_names_drop_empty_parts() {
+    let mut col = col();
+    let log = import(
+        &mut col,
+        "#separator:tab\n#deck column:1\nA::::B\tq\ta\n",
+        |_| {},
+    );
+    assert_eq!(log.new.len(), 1);
+    assert!(col.get_deck_by_name("A::B").unwrap().is_some());
+    assert_eq!(log.fixed_values, 1);
+}
+
+#[test]
+fn export_reports_progress_and_can_be_cancelled() {
+    let mut col = col();
+    add_basic(&mut col, "q", "a", &[]);
+    let token = crate::progress::CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    let f = file("");
+    assert!(col.export_note_csv(&f.0, options(true, false), &job).is_err());
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counter = seen.clone();
+    let job = JobContext::new(crate::progress::CancellationToken::new(), move |_| {
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert_eq!(col.export_note_csv(&f.0, options(true, false), &job).unwrap(), 1);
+    assert!(seen.load(std::sync::atomic::Ordering::Relaxed) > 0);
 }

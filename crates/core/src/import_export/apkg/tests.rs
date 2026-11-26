@@ -13,14 +13,14 @@ use crate::time::FixedClock;
 const FIXTURE_CRT: i64 = 1_795_597_200;
 const DAY: i64 = 86_400;
 
-fn fixture(name: &str) -> PathBuf {
+pub(super) fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../testkit/fixtures/apkg")
         .join(name)
 }
 
 /// A file-backed collection (media needs a folder) whose `crt` is `FIXTURE_CRT - shift days`.
-fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
+pub(super) fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
     let col = CollectionBuilder::new(dir.file("col.anki2"))
         .clock(Arc::new(FixedClock::at_secs(FIXTURE_CRT + 6 * 3600)))
         .build()
