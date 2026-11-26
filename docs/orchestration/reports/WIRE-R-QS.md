@@ -24,6 +24,12 @@
 - **Tests:** `cargo nextest run -p athena-core search:: browser:: stats:: scheduler::queue scheduler::fsrs` passes 117 of 117.
 - **Gates:** `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (750s)` (G1 rust 722), run on 2b24f0c, which has all the code. The final commit only adds this report and deletes the handoff. Log: `target/wire-gates.log`.
 
+## Follow-up: FSRS filtered-deck orders (commit 6de4e6f, master request)
+- When FSRS is on, the retrievability ascending / descending orders sort by `extract_fsrs_retrievability(...)` with bound timing parameters, and relative overdueness sorts by `(1/R − 1) / (1/DR − 1)` descending.
+- DR is the card's own `dr`, or else the default preset's desired retention (bound).
+- Cards without a memory state sort last, by id. Under SM-2 the existing overdueness fallback is kept.
+- New test `search::sqlwriter_tests::fsrs_filtered_orders`. It covers ascending and descending, a case where relative overdueness reverses the ascending-R order, ties ordered by id, and the SM-2 fallback.
+- Gates: `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (617s)` (G1 rust 723), run on 6de4e6f. Log: `target/wire2-gates.log`.
+
 ## Notes
-- The FSRS filtered-deck orders in `sqlwriter::filtered_order` (retrievability asc/desc, relative overdueness) still use the SM-2 overdueness fallback. They could now use `extract_fsrs_retrievability` too, but that was not in this dispatch. Say if you want it.
 - CCRs: none. Dependencies: none.
