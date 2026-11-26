@@ -10,6 +10,7 @@ import {
   IconButton,
   Menu,
   MenuCheckboxItem,
+  MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
@@ -38,6 +39,8 @@ import {
   termOf,
   toggleColumn,
 } from "./model";
+import { formatCell } from "./cells";
+import { commandBus, currentWindowKind } from "../../platform";
 import { columnLabel, FLAG_NAMES, STRINGS } from "./strings";
 import { SlidersHorizontal } from "lucide-react";
 
@@ -84,12 +87,15 @@ export function Browser({
   initialSearch = "",
   initialMode = "cards",
   onExport,
+  onOpenNewWindow = () => commandBus.dispatch("openBrowse", "program"),
 }: {
   api?: BrowserApi;
   initialSearch?: string;
   initialMode?: BrowserMode;
   /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
   onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
+  /** "Open in New Window" (A-Q24): dispatches the existing `openBrowse` window action. */
+  onOpenNewWindow?: () => void;
 }) {
   const t = useBrowserTable(api, {
     text: initialSearch,
@@ -158,10 +164,14 @@ export function Browser({
     sortable: infoFor(c)?.sortable ?? false,
     width: c === "sortField" ? 280 : undefined,
     cell: (row) => {
-      const cell = row.cells[index];
+      const raw = row.cells[index];
+      const cell = formatCell(raw);
       const body = (
-        <span className="min-w-0 truncate" dir={cell?.isRtl ? "rtl" : undefined}>
-          {cell?.text ?? ""}
+        <span
+          className={`min-w-0 truncate ${cell.dim ? "text-label-2" : ""}`}
+          dir={raw?.isRtl ? "rtl" : undefined}
+        >
+          {cell.text}
         </span>
       );
       return index === 0 ? (
@@ -354,6 +364,12 @@ export function Browser({
           </MenuRadioGroup>
           <MenuSeparator />
           {columnsMenu}
+          {currentWindowKind() !== "browse" && (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={onOpenNewWindow}>{STRINGS.view.openNewWindow}</MenuItem>
+            </>
+          )}
         </Menu>
       </div>
       {t.search.state === "error" && t.search.invalid && (

@@ -562,6 +562,9 @@ export function FieldEditor({
             <Code aria-hidden />
           </IconButton>
         )}
+        {onStickyChange && sticky && (
+          <span className="shrink-0 text-footnote text-label-2">{s.pinnedNote}</span>
+        )}
         {onStickyChange && (
           <IconButton
             label={s.pin(name)}

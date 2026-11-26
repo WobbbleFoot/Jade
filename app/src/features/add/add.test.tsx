@@ -7,7 +7,14 @@ import { renderThemed } from "../../design/testing";
 import { commands, type Note, type Notetype } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { AddWindow, previewOrdinals } from "./AddWindow";
-import { type AddApi, pickDeck, plainLabel } from "./api";
+import {
+  type AddApi,
+  pickDeck,
+  plainLabel,
+  STICKY_KEY,
+  type StickyMemory,
+  stickyMemory,
+} from "./api";
 
 // jsdom has no layout: ProseMirror's scroll-into-view asks for rects.
 beforeAll(() => {
@@ -64,6 +71,7 @@ describe("helpers", () => {
       curDeck: 2,
       curNotetype: null,
       lastDecks: { "7": 3 },
+      sticky: {},
     };
     expect(pickDeck(base, 7)).toBe(2);
     expect(pickDeck({ ...base, addToCurrent: false }, 7)).toBe(3);
@@ -123,6 +131,66 @@ describe("Add window", { timeout: 30_000 }, () => {
     // History lists the note.
     await userEvent.click(screen.getByRole("button", { name: "History" }));
     expect(await screen.findByRole("menuitem", { name: "la casa" })).toBeInTheDocument();
+  });
+
+  it("shows a visible pinned note on sticky fields and unpins on click (A-Q25)", async () => {
+    renderAdd();
+    await findField("Front");
+    expect(screen.queryByText(/Pinned: stays filled/)).not.toBeInTheDocument();
+    const pin = screen.getByRole("button", { name: "Keep Back after adding" });
+    await userEvent.click(pin);
+    expect(screen.getByText("Pinned: stays filled after adding")).toBeVisible();
+    expect(pin).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(pin);
+    expect(screen.queryByText(/Pinned: stays filled/)).not.toBeInTheDocument();
+  });
+
+  it("persists sticky pins and values to config and restores them after a restart", async () => {
+    const store = new Map<string, unknown>();
+    const api = withApi({
+      configGetJson: (key) =>
+        Promise.resolve({ status: "ok", data: (store.get(key) ?? null) as never }),
+      configSetJson: (key, value) => {
+        store.set(key, value);
+        return commands.configSetJson(key, value);
+      },
+    });
+    const first = renderAdd({ api });
+    await findField("Front");
+    await userEvent.click(screen.getByRole("button", { name: "Keep Back after adding" }));
+    await typeInto("Front", "la casa");
+    await typeInto("Back", "the house");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => {
+      expect(store.get(STICKY_KEY)).toBeDefined();
+    });
+    const saved = Object.values(store.get(STICKY_KEY) as Record<string, StickyMemory>)[0];
+    expect(saved?.sticky).toEqual([false, true]);
+    // Only pinned values are stored.
+    expect(saved?.values).toEqual(["", "the house"]);
+    first.unmount();
+
+    renderAdd({ api });
+    await findField("Front");
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Back" }).textContent).toBe("the house");
+    });
+    expect(screen.getByRole("textbox", { name: "Front" }).textContent).toBe("");
+    expect(screen.getByRole("button", { name: "Keep Back after adding" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("ignores malformed stored sticky memory", () => {
+    expect(stickyMemory(null)).toEqual({});
+    expect(stickyMemory({ "1": { sticky: [true], values: [1] } })).toEqual({});
+    expect(stickyMemory({ "1": { sticky: [true], values: ["x"] } })).toEqual({
+      "1": { sticky: [true], values: ["x"] },
+    });
   });
 
   it("warns about duplicates with Show Duplicates", async () => {

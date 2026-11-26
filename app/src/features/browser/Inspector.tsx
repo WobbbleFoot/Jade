@@ -3,6 +3,7 @@
  * until in-context editing lands (P11.08); Preview renders the card through core inside the
  * sandboxed card frame (ADR-0006).
  */
+import { formatCell } from "./cells";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { useAppearance } from "../../design/theme";
 import { EmptyState, Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
@@ -78,7 +79,9 @@ export function Inspector({
             {columns.map((label, i) => (
               <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-footnote text-label-2">{label}</dt>
-                <dd className="text-body break-words text-label">{row?.cells[i]?.text ?? ""}</dd>
+                <dd className="text-body break-words text-label">
+                  {formatCell(row?.cells[i]).text}
+                </dd>
               </div>
             ))}
           </dl>

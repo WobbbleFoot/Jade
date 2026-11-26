@@ -22,12 +22,21 @@ export const hugeApi: BrowserApi = {
       data: ids.map((id) => ({
         id,
         cells: columns.map((c) => ({
-          text:
+          value:
             c === "sortField"
-              ? `Card ${id.toLocaleString("en")} — a deliberately long front field that must truncate cleanly 日本語`
+              ? {
+                  kind: "text",
+                  value: `Card ${id.toLocaleString("en")} — a deliberately long front field that must truncate cleanly 日本語`,
+                }
               : c === "deck"
-                ? "Medicine::Pharmacology::Antibiotics::Beta-lactams"
-                : `${c} ${String(id % 97)}`,
+                ? { kind: "text", value: "Medicine::Pharmacology::Antibiotics::Beta-lactams" }
+                : c === "due"
+                  ? id % 5 === 0
+                    ? { kind: "new", value: { position: id } }
+                    : { kind: "due", value: { date: "2026-12-01", hidden: id % 11 === 0 } }
+                  : c === "interval"
+                    ? { kind: "interval", value: { days: id % 97 } }
+                    : { kind: "text", value: `${c} ${String(id % 97)}` },
           isRtl: false,
         })),
         state:

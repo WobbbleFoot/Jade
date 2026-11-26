@@ -6,6 +6,7 @@
  * Mocks may simplify, but they must return the real contract shapes (`docs/contracts/ipc.md`).
  */
 import type {
+  CellValue,
   AppError,
   AppErrorKind,
   Card,
@@ -799,28 +800,31 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
             : store.cards.find((c) => c.noteId === id);
         const note = findNote(card?.noteId ?? id);
         const deck = store.decks.find((d) => d.id === card?.deckId);
-        const cell = (column: (typeof columns)[number]) => {
+        const text = (value: string): CellValue => ({ kind: "text", value });
+        const cell = (column: (typeof columns)[number]): CellValue => {
           switch (column) {
             case "sortField":
             case "question":
-              return note?.fields[0] ?? "";
+              return text(note?.fields[0] ?? "");
             case "answer":
-              return note?.fields[1] ?? "";
+              return text(note?.fields[1] ?? "");
             case "deck":
-              return deck?.name ?? "";
+              return text(deck?.name ?? "");
             case "interval":
-              return card && card.interval > 0 ? `${String(card.interval)} days` : "(new)";
+              return card && card.interval > 0
+                ? { kind: "interval", value: { days: card.interval } }
+                : { kind: "notStudied" };
             case "tags":
-              return note?.tags.join(" ") ?? "";
+              return text(note?.tags.join(" ") ?? "");
             case "reps":
-              return String(card?.reps ?? 0);
+              return { kind: "number", value: card?.reps ?? 0 };
             default:
-              return "";
+              return { kind: "empty" };
           }
         };
         return {
           id,
-          cells: columns.map((c) => ({ text: cell(c), isRtl: false })),
+          cells: columns.map((c) => ({ value: cell(c), isRtl: false })),
           state:
             card?.queue === "suspended"
               ? "suspended"

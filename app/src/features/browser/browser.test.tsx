@@ -223,7 +223,10 @@ describe("Browser", { timeout: 20_000 }, () => {
         status: "ok" as const,
         data: want.map((id) => ({
           id,
-          cells: cols.map((c) => ({ text: `${c} ${String(id)}`, isRtl: false })),
+          cells: cols.map((c) => ({
+            value: { kind: "text", value: `${c} ${String(id)}` },
+            isRtl: false,
+          })),
           state: "default" as const,
         })),
       }),
@@ -273,7 +276,10 @@ describe("Browser", { timeout: 20_000 }, () => {
           status: "ok" as const,
           data: want.map((id) => ({
             id,
-            cells: cols.map((c) => ({ text: `${c}-${String(id)}`, isRtl: false })),
+            cells: cols.map((c) => ({
+              value: { kind: "text", value: `${c}-${String(id)}` },
+              isRtl: false,
+            })),
             state: "default" as const,
           })),
         };

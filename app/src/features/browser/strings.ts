@@ -92,6 +92,17 @@ export const STRINGS = {
     regular: "Regular",
     compact: "Compact",
     columns: "Columns",
+    openNewWindow: "Open in New Window",
+  },
+  cells: {
+    new: (position: number) => `New #${fmt(position)}`,
+    notStudied: "New",
+    learning: "Learning",
+    filtered: "Filtered",
+    dueHidden: (date: string) => `(${date})`,
+    days: (n: number) => `${fmt(n)} ${plural(n, "day", "days")}`,
+    percent: (n: number) => `${fmt(n)}%`,
+    decks: (n: number) => `${fmt(n)} decks`,
   },
   table: {
     cards: "Cards",

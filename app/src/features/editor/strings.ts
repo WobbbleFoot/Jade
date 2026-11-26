@@ -7,6 +7,7 @@ export const STRINGS = {
   fields: "Fields",
   field: {
     pin: (name: string) => `Keep ${name} after adding`,
+    pinnedNote: "Pinned: stays filled after adding",
     collapse: (name: string) => `Collapse ${name}`,
     expand: (name: string) => `Expand ${name}`,
     html: (name: string) => `Edit HTML of ${name}`,
