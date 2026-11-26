@@ -12,7 +12,8 @@ bundle="${1:-${CARGO_TARGET_DIR:-$root/target}/release/bundle}"
 fails=0
 checked=0
 # Extract next to the bundle, not in /tmp (often a small tmpfs; a full extract is ~100 MB).
-work="$(mktemp -d "$bundle/../smoke.XXXXXX")"
+if [ ! -d "$bundle" ]; then echo "linux smoke: bundle dir $bundle does not exist (build first)"; exit 1; fi
+work="$(mktemp -d "$(dirname "$bundle")/smoke.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 pass() { printf '  ok    %s\n' "$1"; }

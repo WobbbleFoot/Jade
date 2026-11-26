@@ -95,7 +95,7 @@ tools/build-release.sh --bundles deb,appimage  # extra args go to `tauri build`
 
 Plain `pnpm -C app tauri build` also works and is unsigned too.
 
-**Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `ATHENA_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk.
+**Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `ATHENA_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk. The bundlers stage packages in the temp directory; if `/tmp` is a small tmpfs and bundling fails with "Disk quota exceeded" or "No space left", run with `TMPDIR=$PWD/target/tmp` (create it first).
 
 **Network.** `pnpm install` and the first `cargo` build download dependencies from the npm registry and crates.io. On Linux, **AppImage** bundling also downloads `linuxdeploy`, its AppImage plugin and `AppRun` from their public GitHub releases at build time. Tauri does not let you pin those tool versions, and it reuses the copies cached under `~/.cache/tauri/` on later builds. For an offline or reproducible build, skip the AppImage:
 
