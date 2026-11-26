@@ -535,3 +535,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T05:40Z | DECISION  | master         | P09.06 | CCR-14 appTakeDeepLinks + CCR-15 ProfileSwitchedEvent approved; dep tauri-plugin-deep-link 2.x approved → platform adds on P09.06 branch
 2026-11-27T06:10Z | REPORT    | scheduler      | P04.05 | r2+r3 3b5e132: port per source, lifecycle (only after queues built), 13/13 PARITY-LB scenarios match; found+fixed filtered-resched review unwrapping bug; fixture copies deleted
 2026-11-27T06:10Z | REVIEW    | master         | P04.05 | CHANGES_REQUESTED r4 (small, final) — master read Anki get_all_cards_due_in_range: counts ALL cards by due in [today,today+99) w/o queue filter (incl. suspended/buried/new-position quirk), grouped by current did→preset; siblings multiply (port already correct). Facts appended to notes/anki-load-balancer-source.md
+2026-11-27T06:50Z | REPORT    | queues-search  | P05.04 | done sha=eb91f93 quick PASS (748); session engine incremental (answer→next 0.31ms release), 30-answer scripted session, undo/rebuild triggers; SchedulerSlot hook for LB
+2026-11-27T06:50Z | DISPATCH  | core-storage   | WIRE-SQ | set OpChanges.study_queues for config/preset/deck-limit edits agent_id=a27776f54f4b3577e
+2026-11-27T06:50Z | DISPATCH  | interop-parity | PARITY-Q | queue_order + deck_counts REPLAYED, from P05.06b + P05.04 agent_id=a441daac4b2445d7d
+2026-11-27T06:50Z | NOTE      | master         | P04.05 | r4 extended: hold LoadBalancer in P05.04 SchedulerSlot, update per answer
