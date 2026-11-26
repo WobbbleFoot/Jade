@@ -368,3 +368,13 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T16:10Z | REVIEW    | master         | P02.09 | APPROVE — render pipeline, AV markers match card-frame parser, difflib SequenceMatcher port incl autojunk, typeans escaping; master wrote report file + removed unused html-escape. CCR-4 (typeans in RenderedCard) accepted for P11.05 timeframe — templates to add.
 2026-11-25T16:10Z | MERGE     | master         | P02.09 | main@f01134f unblocked: P06.03, P12.03a, P12.04, P02.06 render tests · post-merge GATES quick: PASS
 2026-11-25T16:20Z | DECISION  | human→master   | —      | Run all 10 sub-agents concurrently (no master-side throttling for usage limits). ORCHESTRATION §12 updated.
+2026-11-25T16:25Z | REPORT    | sync           | P07.03 | done sha=fd1c983 quick PASS (625); media.db tracking incl. size column (SYNC_PROTOCOL §5 to add size)
+2026-11-25T16:30Z | DISPATCH  | templates      | P02.06 | base=main@5282268 (+FIX-P06.04 find_duplicates search) agent_id=a42fdc7dc0a6321e6
+2026-11-25T16:30Z | DISPATCH  | interop-parity | P08.06 | base=main@5282268 agent_id=a441daac4b2445d7d
+2026-11-25T16:30Z | DISPATCH  | platform       | P16.01 | base=main@5282268 (no rename/publish/signing) agent_id=a6875ab6aa22a8d3d
+2026-11-25T16:30Z | DISPATCH  | ui-study       | P11.01 | base=main@5282268 mock IPC agent_id=a019b402a006f5995
+2026-11-25T16:35Z | REPORT    | queues-search  | P05.02 | done sha=4037c10 quick PASS (631); gather port, 13 review orders, fnvhash sqlfunc; checked vs P05.06a queue_order fixtures
+2026-11-25T16:35Z | REPORT    | ui-authoring   | P11.06a | done sha=faffaf8 quick PASS (vitest 488); headless PM engine, 50-snippet round trip, cloze, paste cleaning, safeAttrs (ADR-0006)
+2026-11-25T16:40Z | DISPATCH  | queues-search  | P05.05 | from P05.02 head (resumed agent) agent_id=a44cbbcf55705ab86
+2026-11-25T16:40Z | DISPATCH  | ui-authoring   | P11.15 | base=main (theme UI via adapter if P14.03 unmerged) agent_id=af56b3cd9bec5b57b
+2026-11-25T16:40Z | NOTE      | master         | P04.01 | integ merge conflict Cargo.lock (fsrs add vs html-escape removal) → regenerated lockfile (master integration fix); merge gates re-running
