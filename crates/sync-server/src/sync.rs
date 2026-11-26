@@ -21,9 +21,9 @@ use athena_core::{AppError, AppErrorKind, Collection, Op};
 use athena_sync_types::conflict::Side;
 use athena_sync_types::{
     AbortRequest, ApiError, Chunk, ChunkQuery, ChunkUpload, Empty, ErrorKind, FinishRequest,
-    FinishResponse, FullSyncReason, Graves, GravesRequest, MetaRequest, MetaResponse,
-    SanityCounts, SanityRequest, SanityResponse, SmallChanges, SmallRequest, SmallResponse,
-    StartRequest, StartResponse, SyncDecision,
+    FinishResponse, FullSyncReason, Graves, GravesRequest, MetaRequest, MetaResponse, SanityCounts,
+    SanityRequest, SanityResponse, SmallChanges, SmallRequest, SmallResponse, StartRequest,
+    StartResponse, SyncDecision,
 };
 use axum::body::Bytes;
 use axum::extract::{Query, State};
@@ -94,7 +94,10 @@ fn from_core(err: AppError) -> ServerError {
 
 impl Sessions {
     fn sender(&self, user: i64, session_id: &str) -> Result<mpsc::Sender<Cmd>> {
-        let map = self.by_user.lock().map_err(|_| ServerError::internal("lock"))?;
+        let map = self
+            .by_user
+            .lock()
+            .map_err(|_| ServerError::internal("lock"))?;
         match map.get(&user) {
             Some(h) if h.session_id == session_id => Ok(h.tx.clone()),
             _ => Err(conflict("unknown or expired sync session")),
@@ -112,7 +115,9 @@ impl Sessions {
 
     /// Whether `user` has a session (its thread removes the handle when it ends).
     fn busy(&self, user: i64) -> bool {
-        self.by_user.lock().map_or(true, |map| map.contains_key(&user))
+        self.by_user
+            .lock()
+            .map_or(true, |map| map.contains_key(&user))
     }
 
     async fn call<T: Send + 'static>(
@@ -127,7 +132,9 @@ impl Sessions {
             self.remove(user, session_id);
             return Err(conflict("sync session expired"));
         }
-        let result = rx.await.unwrap_or_else(|_| Err(conflict("sync session ended")));
+        let result = rx
+            .await
+            .unwrap_or_else(|_| Err(conflict("sync session ended")));
         if result.is_err() {
             // Any error ends the session (the thread has rolled back).
             self.remove(user, session_id);
@@ -160,11 +167,10 @@ pub async fn meta(
     }
     let path = collection_path(&state, user);
     let marker = state.user_dir(user).join(SANITY_FAILED_MARKER);
-    let meta = tokio::task::spawn_blocking(move || {
-        open_collection(&path).and_then(|col| col.sync_meta())
-    })
-    .await?
-    .map_err(from_core)?;
+    let meta =
+        tokio::task::spawn_blocking(move || open_collection(&path).and_then(|col| col.sync_meta()))
+            .await?
+            .map_err(from_core)?;
     let decision = if marker.exists() {
         SyncDecision::FullSyncRequired {
             reason: FullSyncReason::SanityFailed,
@@ -209,12 +215,19 @@ pub async fn start(
 ) -> Result<Wire<StartResponse>> {
     let req: StartRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
     if req.last_sync_usn <= 0 {
-        return Err(full_sync(FullSyncReason::FirstSync, "first sync must be a full sync"));
+        return Err(full_sync(
+            FullSyncReason::FirstSync,
+            "first sync must be a full sync",
+        ));
     }
     let session_id = password::new_token();
     let (tx, rx) = mpsc::channel::<Cmd>();
     {
-        let mut map = state.sessions.by_user.lock().map_err(|_| ServerError::internal("lock"))?;
+        let mut map = state
+            .sessions
+            .by_user
+            .lock()
+            .map_err(|_| ServerError::internal("lock"))?;
         if map.contains_key(&user) {
             return Err(conflict("a sync is already running for this account"));
         }
@@ -236,9 +249,11 @@ pub async fn start(
     let spawned = std::thread::Builder::new()
         .name(format!("sync-{user}"))
         .spawn(move || {
-            run_session(&path, &marker, last, idle, rx, ready_tx);
-            // The lock is released whenever the thread ends: commit, rollback or timeout.
-            sessions.remove(user, &sid);
+            // The lock is released whenever the session ends (commit, rollback or timeout),
+            // before the finish reply, so the client can sync again right away.
+            run_session(&path, &marker, last, idle, rx, ready_tx, || {
+                sessions.remove(user, &sid);
+            });
         });
     if let Err(err) = spawned {
         state.sessions.remove(user, &session_id);
@@ -298,10 +313,12 @@ fn run_session(
     idle: Duration,
     rx: mpsc::Receiver<Cmd>,
     ready: oneshot::Sender<Result<Graves>>,
+    release: impl FnOnce(),
 ) {
     let mut col = match open_collection(path) {
         Ok(col) => col,
         Err(err) => {
+            release();
             let _ = ready.send(Err(from_core(err)));
             return;
         }
@@ -342,6 +359,8 @@ fn run_session(
             }
         }
     });
+    drop(col);
+    release();
     match result {
         Ok(_) => {
             if let Some((reply, response)) = finish_reply {
@@ -361,7 +380,9 @@ fn handle(col: &mut Collection, s: &mut Session, marker: &Path, cmd: Cmd) -> Opt
     // Each arm replies; a failed apply ends the session and rolls everything back.
     match cmd {
         Cmd::Graves(graves, reply) => {
-            let r = col.sync_apply_graves(&graves, Some(s.usn)).map(|()| Empty {});
+            let r = col
+                .sync_apply_graves(&graves, Some(s.usn))
+                .map(|()| Empty {});
             finish_step(reply, r)
         }
         Cmd::Small(changes, reply) => {
@@ -455,7 +476,9 @@ pub async fn graves(
     let req: GravesRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
     let r = state
         .sessions
-        .call(user, &req.session_id, |reply| Cmd::Graves(req.graves.clone(), reply))
+        .call(user, &req.session_id, |reply| {
+            Cmd::Graves(req.graves.clone(), reply)
+        })
         .await?;
     Ok(Wire(r))
 }
@@ -470,7 +493,9 @@ pub async fn small(
     let req: SmallRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
     let r = state
         .sessions
-        .call(user, &req.session_id, |reply| Cmd::Small(req.changes.clone(), reply))
+        .call(user, &req.session_id, |reply| {
+            Cmd::Small(req.changes.clone(), reply)
+        })
         .await?;
     Ok(Wire(r))
 }
@@ -501,7 +526,9 @@ pub async fn put_chunk(
     }
     let r = state
         .sessions
-        .call(user, &req.session_id, |reply| Cmd::PutChunk(req.chunk.clone(), reply))
+        .call(user, &req.session_id, |reply| {
+            Cmd::PutChunk(req.chunk.clone(), reply)
+        })
         .await?;
     Ok(Wire(r))
 }
@@ -516,7 +543,9 @@ pub async fn sanity(
     let req: SanityRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
     let r = state
         .sessions
-        .call(user, &req.session_id, |reply| Cmd::Sanity(req.counts, reply))
+        .call(user, &req.session_id, |reply| {
+            Cmd::Sanity(req.counts, reply)
+        })
         .await?;
     if matches!(r, SanityResponse::Mismatch { .. }) {
         state.sessions.remove(user, &req.session_id);

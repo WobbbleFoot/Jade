@@ -16,7 +16,6 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
-use crate::{accounts, sync};
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
 use crate::db::{DbError, Store};
@@ -24,6 +23,7 @@ use crate::limiter::{IP_LOCKOUT_FACTOR, Lockout, RateLimiter};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
+use crate::{accounts, sync};
 
 /// Shared state of every handler.
 #[derive(Debug)]

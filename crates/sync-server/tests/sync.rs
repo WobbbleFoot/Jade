@@ -1,0 +1,529 @@
+//! Incremental sync against a real server on 127.0.0.1:0 (P13.03, SYNC_PROTOCOL §4.1–§4.2).
+//!
+//! Clients are `athena-core` collections driven through the protocol by a small test driver
+//! (the real client engine is P13.06). The server collection is seeded the way a full sync
+//! would leave it: built on the server, then copied to each device.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use athena_core::Collection;
+use athena_core::collection::CollectionBuilder;
+use athena_core::ids::{DeckId, NoteId, NotetypeId};
+use athena_core::notetype::{
+    CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
+};
+use athena_core::sync_client::engine::Changed;
+use athena_core::time::FixedClock;
+use athena_sync_server::app::AppState;
+use athena_sync_server::{Config, serve};
+use athena_sync_types::codec::{DEFAULT_MAX_JSON_BYTES, decode_json};
+use athena_sync_types::endpoints as ep;
+use athena_sync_types::{
+    Chunk, ErrorResponse, FinishResponse, FullSyncReason, MetaResponse, SanityResponse,
+    SmallResponse, StartResponse, SyncDecision, VERSION_HEADER,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const T0: i64 = 1_710_000_000;
+const PASSWORD: &str = "correct horse battery";
+
+fn scratch() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "sync-it-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Reply {
+    status: u16,
+    body: Vec<u8>,
+    zstd: bool,
+}
+
+impl Reply {
+    fn parse<T: DeserializeOwned>(&self) -> T {
+        assert!(
+            self.status == 200,
+            "status {}: {}",
+            self.status,
+            String::from_utf8_lossy(&self.body)
+        );
+        decode_json(
+            &self.body,
+            self.zstd.then_some("zstd"),
+            DEFAULT_MAX_JSON_BYTES,
+        )
+        .unwrap()
+    }
+    fn error(&self) -> ErrorResponse {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+}
+
+/// A one-request-per-connection HTTP/1.1 client (no extra dependencies).
+#[derive(Clone)]
+struct Http {
+    addr: std::net::SocketAddr,
+    token: Option<String>,
+}
+
+impl Http {
+    async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        let body = body.map(|b| b.to_string()).unwrap_or_default();
+        let mut head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{VERSION_HEADER}: 1\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        );
+        if let Some(token) = &self.token {
+            head.push_str(&format!("Authorization: Bearer {token}\r\n"));
+        }
+        head.push_str("\r\n");
+        let mut stream = tokio::net::TcpStream::connect(self.addr).await.unwrap();
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(body.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let headers = String::from_utf8_lossy(&raw[..split]).to_lowercase();
+        let status = headers[9..12].parse().unwrap();
+        assert!(!headers.contains("transfer-encoding: chunked"), "{headers}");
+        Reply {
+            status,
+            body: raw[split + 4..].to_vec(),
+            zstd: headers.contains("content-encoding: zstd"),
+        }
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Reply {
+        self.send("POST", path, Some(&body)).await
+    }
+}
+
+struct Server {
+    http: Http,
+    data_dir: PathBuf,
+    _stop: tokio::sync::oneshot::Sender<()>,
+}
+
+impl Server {
+    async fn start(idle: Duration) -> Self {
+        let data_dir = scratch();
+        let mut config = Config::for_tests(data_dir.clone());
+        config.sync_idle_timeout = idle;
+        let state = AppState::with_system_clock(config).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(serve(state, listener, async {
+            let _ = stopped.await;
+        }));
+        let mut http = Http { addr, token: None };
+        let tokens: Value = http
+            .post(
+                ep::AUTH_REGISTER,
+                json!({"email": "a@b.c", "password": PASSWORD}),
+            )
+            .await
+            .parse();
+        http.token = Some(tokens["access_token"].as_str().unwrap().to_owned());
+        Server {
+            http,
+            data_dir,
+            _stop: stop,
+        }
+    }
+
+    fn collection_path(&self) -> PathBuf {
+        self.data_dir.join("users/1/collection.db")
+    }
+
+    fn open(&self) -> Collection {
+        CollectionBuilder::new(self.collection_path())
+            .build()
+            .unwrap()
+    }
+}
+
+fn add_basic(col: &mut Collection) -> NotetypeId {
+    let nt = Notetype {
+        name: "Basic".into(),
+        config: NotetypeConfig {
+            kind: NotetypeKind::Normal,
+            ..NotetypeConfig::default()
+        },
+        fields: ["Front", "Back"]
+            .iter()
+            .map(|&name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            config: CardTemplateConfig {
+                q_format: "{{Front}}".into(),
+                a_format: "{{Back}}".into(),
+                ..CardTemplateConfig::default()
+            },
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.add_notetype(nt).unwrap().output
+}
+
+fn add_note(col: &mut Collection, nt: NotetypeId, front: &str) -> NoteId {
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec![front.into(), "back".into()];
+    col.add_note(&mut note, DeckId(1)).unwrap().output
+}
+
+fn front(col: &Collection, id: NoteId) -> Option<String> {
+    col.get_note(id).unwrap().map(|n| n.fields[0].clone())
+}
+
+struct Device {
+    col: Collection,
+    clock: FixedClock,
+    last_sync_usn: i32,
+}
+
+/// Seeds the server collection (as a full upload would) and returns the notetype; devices are
+/// copies of it (as a full download would leave them).
+fn seed(server: &Server) -> NotetypeId {
+    let path = server.collection_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut col = CollectionBuilder::new(&path).build().unwrap();
+    let nt = add_basic(&mut col);
+    col.sync_stamp_pending(1).unwrap();
+    col.sync_finish_server(2).unwrap();
+    col.close(false).unwrap();
+    nt
+}
+
+fn device(server: &Server, name: &str) -> Device {
+    let path = server.data_dir.join(format!("{name}.db"));
+    std::fs::copy(server.collection_path(), &path).unwrap();
+    let clock = FixedClock::at_secs(T0);
+    Device {
+        col: CollectionBuilder::new(&path)
+            .clock(Arc::new(clock.clone()))
+            .build()
+            .unwrap(),
+        clock,
+        last_sync_usn: 1,
+    }
+}
+
+fn meta_body(dev: &Device) -> Value {
+    let m = dev.col.sync_meta().unwrap();
+    json!({
+        "client_version": "test",
+        "scm": m.schema_modified,
+        "mod": m.modified,
+        "last_sync_usn": dev.last_sync_usn,
+        "empty": m.empty,
+        "pending_changes": true,
+    })
+}
+
+/// One incremental sync over HTTP. Returns the sanity response.
+async fn sync(dev: &mut Device, http: &Http) -> SanityResponse {
+    let meta: MetaResponse = http.post(ep::SYNC_META, meta_body(dev)).await.parse();
+    assert_eq!(meta.decision, SyncDecision::Incremental);
+    let start: StartResponse = http
+        .post(ep::SYNC_START, json!({"last_sync_usn": dev.last_sync_usn}))
+        .await
+        .parse();
+    let sid = start.session_id.clone();
+    let cli = athena_core::sync_client::engine::ApplyContext {
+        side: athena_sync_types::conflict::Side::Client,
+        last_sync_usn: dev.last_sync_usn,
+        stamp: None,
+    };
+    let col = &mut dev.col;
+    col.sync_apply_graves(&start.server_graves, None).unwrap();
+    let graves = col.sync_graves(Changed::Pending).unwrap();
+    let _: Value = http
+        .post(
+            ep::SYNC_GRAVES,
+            json!({"session_id": sid, "graves": graves}),
+        )
+        .await
+        .parse();
+    let small = col.sync_small_changes(Changed::Pending).unwrap();
+    let server_small: SmallResponse = http
+        .post(ep::SYNC_SMALL, json!({"session_id": sid, "changes": small}))
+        .await
+        .parse();
+    col.sync_apply_small(&server_small.changes, &cli).unwrap();
+    let mine = col.sync_changed_ids(Changed::Pending).unwrap();
+    let mut seq = 0;
+    loop {
+        let chunk: Chunk = http
+            .send(
+                "GET",
+                &format!("{}?session_id={sid}&seq={seq}", ep::SYNC_CHUNK),
+                None,
+            )
+            .await
+            .parse();
+        col.sync_apply_chunk(&chunk, &cli).unwrap();
+        if chunk.done {
+            break;
+        }
+        seq += 1;
+    }
+    for seq in 0..mine.chunk_count() {
+        let chunk = col.sync_chunk(&mine, seq).unwrap();
+        let _: Value = http
+            .post(ep::SYNC_CHUNK, json!({"session_id": sid, "chunk": chunk}))
+            .await
+            .parse();
+    }
+    let counts = col.sync_sanity_counts().unwrap();
+    let sanity: SanityResponse = http
+        .post(
+            ep::SYNC_SANITY,
+            json!({"session_id": sid, "counts": counts}),
+        )
+        .await
+        .parse();
+    if sanity != SanityResponse::Ok {
+        return sanity;
+    }
+    let fin: FinishResponse = http
+        .post(ep::SYNC_FINISH, json!({"session_id": sid}))
+        .await
+        .parse();
+    col.sync_stamp_pending(fin.new_usn).unwrap();
+    dev.last_sync_usn = fin.new_usn;
+    sanity
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_clients_converge_on_different_and_same_objects() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    let mut b = device(&server, "b");
+    let http = server.http.clone();
+
+    let na = add_note(&mut a.col, nt, "from a");
+    // Ids come from the clock; real devices never share one.
+    b.clock.advance_secs(1);
+    let nb = add_note(&mut b.col, nt, "from b");
+    sync(&mut a, &http).await;
+    sync(&mut b, &http).await;
+    sync(&mut a, &http).await;
+    for col in [&a.col, &b.col, &server.open()] {
+        assert_eq!(front(col, na).as_deref(), Some("from a"));
+        assert_eq!(front(col, nb).as_deref(), Some("from b"));
+    }
+
+    // Same note edited on both: the newer mtime wins everywhere.
+    a.clock.advance_secs(100);
+    let mut note = a.col.get_note(na).unwrap().unwrap();
+    note.fields[0] = "a edit".into();
+    a.col.update_note(&mut note).unwrap();
+    b.clock.advance_secs(200);
+    let mut note = b.col.get_note(na).unwrap().unwrap();
+    note.fields[0] = "b edit (newer)".into();
+    b.col.update_note(&mut note).unwrap();
+    sync(&mut a, &http).await;
+    sync(&mut b, &http).await;
+    sync(&mut a, &http).await;
+    for col in [&a.col, &b.col, &server.open()] {
+        assert_eq!(front(col, na).as_deref(), Some("b edit (newer)"));
+    }
+
+    // Deletions travel as graves.
+    b.col.remove_notes(&[nb]).unwrap();
+    sync(&mut b, &http).await;
+    sync(&mut a, &http).await;
+    assert_eq!(front(&a.col, nb), None);
+    assert_eq!(front(&server.open(), nb), None);
+    assert_eq!(
+        a.col.sync_sanity_counts().unwrap(),
+        b.col.sync_sanity_counts().unwrap()
+    );
+}
+
+async fn start_session(http: &Http, last: i32) -> String {
+    let start: StartResponse = http
+        .post(ep::SYNC_START, json!({"last_sync_usn": last}))
+        .await
+        .parse();
+    start.session_id
+}
+
+fn one_note_chunk(dev: &Device) -> Chunk {
+    let ids = dev.col.sync_changed_ids(Changed::Pending).unwrap();
+    dev.col.sync_chunk(&ids, 0).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn abort_leaves_the_server_unchanged_and_releases_the_lock() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    add_note(&mut a.col, nt, "never lands");
+    let before = server.open().sync_sanity_counts().unwrap();
+    let http = server.http.clone();
+
+    let sid = start_session(&http, 1).await;
+    // A second session for the same user is refused while one runs.
+    let busy = http.post(ep::SYNC_START, json!({"last_sync_usn": 1})).await;
+    assert_eq!(
+        (busy.status, busy.error().error.kind.as_str()),
+        (409, "conflict")
+    );
+    let meta = http.post(ep::SYNC_META, meta_body(&a)).await;
+    assert_eq!(meta.status, 409);
+
+    let r = http
+        .post(
+            ep::SYNC_CHUNK,
+            json!({"session_id": sid, "chunk": one_note_chunk(&a)}),
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    let r = http.post(ep::SYNC_ABORT, json!({"session_id": sid})).await;
+    assert_eq!(r.status, 200);
+    // Abort is idempotent; the session is gone.
+    assert_eq!(
+        http.post(ep::SYNC_ABORT, json!({"session_id": sid}))
+            .await
+            .status,
+        200
+    );
+    let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
+    assert_eq!(r.status, 409);
+
+    // Rolled back, and the lock is free again.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(server.open().sync_sanity_counts().unwrap(), before);
+    sync(&mut a, &http).await;
+    assert_eq!(
+        server.open().sync_sanity_counts().unwrap().notes,
+        before.notes + 1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sanity_mismatch_requires_a_full_sync() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    let http = server.http.clone();
+    let before = server.open().sync_sanity_counts().unwrap();
+
+    let sid = start_session(&http, 1).await;
+    // The client "applied" a note the server never got.
+    add_note(&mut a.col, nt, "only on the client");
+    let counts = a.col.sync_sanity_counts().unwrap();
+    let r: SanityResponse = http
+        .post(
+            ep::SYNC_SANITY,
+            json!({"session_id": sid, "counts": counts}),
+        )
+        .await
+        .parse();
+    assert!(matches!(r, SanityResponse::Mismatch { server } if server == before));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let meta: MetaResponse = http.post(ep::SYNC_META, meta_body(&a)).await.parse();
+    assert_eq!(
+        meta.decision,
+        SyncDecision::FullSyncRequired {
+            reason: FullSyncReason::SanityFailed
+        }
+    );
+    assert_eq!(server.open().sync_sanity_counts().unwrap(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn out_of_order_chunks_end_the_session() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    add_note(&mut a.col, nt, "x");
+    let http = server.http.clone();
+    let sid = start_session(&http, 1).await;
+    let mut chunk = one_note_chunk(&a);
+    chunk.seq = 3;
+    let r = http
+        .post(ep::SYNC_CHUNK, json!({"session_id": sid, "chunk": chunk}))
+        .await;
+    assert_eq!(r.status, 409);
+    let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
+    assert_eq!(r.status, 409);
+    // A retried chunk is harmless.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let sid = start_session(&http, 1).await;
+    let chunk = one_note_chunk(&a);
+    for _ in 0..2 {
+        let r = http
+            .post(ep::SYNC_CHUNK, json!({"session_id": sid, "chunk": chunk}))
+            .await;
+        assert_eq!(r.status, 200);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn idle_sessions_roll_back_and_unlock() {
+    let server = Server::start(Duration::from_millis(200)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    add_note(&mut a.col, nt, "x");
+    let before = server.open().sync_sanity_counts().unwrap();
+    let http = server.http.clone();
+    let sid = start_session(&http, 1).await;
+    let r = http
+        .post(
+            ep::SYNC_CHUNK,
+            json!({"session_id": sid, "chunk": one_note_chunk(&a)}),
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
+    assert_eq!(r.status, 409);
+    assert_eq!(server.open().sync_sanity_counts().unwrap(), before);
+    start_session(&http, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn first_sync_and_auth_rules() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let http = server.http.clone();
+    let mut anon = http.clone();
+    anon.token = None;
+    let r = anon.post(ep::SYNC_START, json!({"last_sync_usn": 1})).await;
+    assert_eq!(r.status, 401);
+    let r = http.post(ep::SYNC_START, json!({"last_sync_usn": 0})).await;
+    assert_eq!(r.error().error.reason, Some(FullSyncReason::FirstSync));
+    // An empty client and an empty server have nothing to do.
+    let meta: MetaResponse = http
+        .post(
+            ep::SYNC_META,
+            json!({"client_version": "t", "scm": 0, "mod": 0, "last_sync_usn": 0,
+                   "empty": true, "pending_changes": false}),
+        )
+        .await
+        .parse();
+    assert_eq!(meta.decision, SyncDecision::NoChanges);
+    assert!(meta.empty);
+}
