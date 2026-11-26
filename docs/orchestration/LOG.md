@@ -495,3 +495,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T22:40Z | NOTE      | master         | P16.08 | r1 gaps sent to platform (queued after P09.03)
 2026-11-26T23:00Z | REPORT    | interop-parity | P08.06 | r1 e9a360d: CCR-6 CsvMatchScope + deck_name; only bindings test fails (master regenerates at merge)
 2026-11-26T23:00Z | DISPATCH  | interop-parity | P05.06b | parity replay → activates G2; from P05.06a head agent_id=a441daac4b2445d7d
+2026-11-26T23:20Z | REPORT    | interop-parity | P05.06b | BLOCKED (master-owned: testkit manifest, justfile parity, g02-parity.sh); README fuzz claim fixed
+2026-11-26T23:20Z | DECISION  | master         | P05.06b | Granted interop-parity those 3 paths on its branch; P05.06a moved to front of merge queue (after current P01.11 gates).
