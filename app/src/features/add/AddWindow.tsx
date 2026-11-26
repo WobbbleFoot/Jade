@@ -281,7 +281,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             {warningKey && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-fill-3 px-3 py-2 text-callout text-warning-text"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-content px-3 py-2 text-callout text-warning-text ring-1 ring-separator"
               >
                 <span>{STRINGS.warnings[warningKey]}</span>
                 {a.check === "duplicate" && onShowDuplicates && (
