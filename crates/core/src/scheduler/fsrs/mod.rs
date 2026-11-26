@@ -252,7 +252,19 @@ impl Collection {
         params: Vec<f32>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, job)
+        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
+    }
+
+    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
+    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
+    pub fn evaluate_fsrs_params_with_cutoff(
+        &mut self,
+        scope: FsrsScope,
+        params: Vec<f32>,
+        ignore_before: Option<String>,
+        job: &JobContext,
+    ) -> Result<FsrsEvaluation> {
+        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).

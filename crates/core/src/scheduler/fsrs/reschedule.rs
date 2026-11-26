@@ -12,7 +12,7 @@ use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
-use crate::deckconfig::DeckConfigInner;
+use crate::deckconfig::{DeckConfigInner, LeechAction, ReviewCardOrder};
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
@@ -196,12 +196,12 @@ impl Collection {
             relearning_step_count: config.relearn_steps.len(),
             // Anki: from the collection setting (the crate default is `true`).
             new_cards_ignore_review_limit: self.get_bool(BoolKey::NewCardsIgnoreReviewLimit)?,
+            // Anki: the UI passes the leech threshold when leeches are suspended.
+            suspend_after_lapses: (config.leech_action == LeechAction::Suspend)
+                .then_some(config.leech_threshold),
             ..SimulatorConfig::default()
         }
-        // Anki 26.09.4's default review order simulates lowest retrievability first (the crate's
-        // own default is lowest difficulty first and misses Anki's numbers by 15 % when the
-        // review limit binds).
-        .with_review_priority(|card: &fsrs::Card| (card.retrievability() * 1000.0) as i32);
+        .with_review_priority(review_priority_fn(config.review_order));
         let total = u32::try_from(request.desired_retentions.len()).unwrap_or(u32::MAX);
         let mut points = Vec::new();
         for (done, &desired_retention) in request.desired_retentions.iter().enumerate() {
@@ -242,6 +242,32 @@ impl Collection {
             });
         }
         Ok(points)
+    }
+}
+
+/// Anki's `review_order` → the simulator's review priority (lower is reviewed first; ties on
+/// due day only). ANALYSIS §8.3, measured against Anki 26.09.4: Day / DayThenDeck / DeckThenDay
+/// behave as lowest retrievability first; Ease / Interval / Retrievability orders map to the
+/// matching card field; the other orders (Random, Added, ReverseAdded, RelativeOverdueness) give
+/// the crate's own default (lowest difficulty first) in Anki's simulator, i.e. the same as
+/// EaseDescending.
+fn review_priority_fn(order: ReviewCardOrder) -> impl Fn(&fsrs::Card) -> i32 + Sync + Send {
+    move |card: &fsrs::Card| match order {
+        ReviewCardOrder::Day
+        | ReviewCardOrder::DayThenDeck
+        | ReviewCardOrder::DeckThenDay
+        | ReviewCardOrder::RetrievabilityAscending => (card.retrievability() * 1000.0) as i32,
+        ReviewCardOrder::RetrievabilityDescending => {
+            ((card.retrievability() * 1000.0) as i32).saturating_neg()
+        }
+        ReviewCardOrder::IntervalsAscending => card.interval as i32,
+        ReviewCardOrder::IntervalsDescending => (card.interval as i32).saturating_neg(),
+        ReviewCardOrder::EaseAscending => ((card.difficulty * 100.0) as i32).saturating_neg(),
+        ReviewCardOrder::EaseDescending
+        | ReviewCardOrder::RelativeOverdueness
+        | ReviewCardOrder::Random
+        | ReviewCardOrder::Added
+        | ReviewCardOrder::ReverseAdded => (card.difficulty * 100.0) as i32,
     }
 }
 

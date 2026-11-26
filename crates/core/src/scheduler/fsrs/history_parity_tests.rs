@@ -28,6 +28,8 @@ const MEMORY: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_memo
 const RESCHEDULE: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_reschedule.json");
 const TRAINING: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_training.json");
 const WORKLOAD: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_workload.json");
+const OPTIMIZER: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_optimizer.json");
+const SIMULATE: &str = include_str!("../../../../testkit/fixtures/parity/fsrs_simulate.json");
 
 /// 2024-03-10 15:30 UTC (04:00 rollover, UTC offset 0).
 const NOW: i64 = 1_710_084_600;
@@ -125,10 +127,22 @@ fn kind(n: i64) -> RevlogReviewKind {
 /// Rows exactly as the generator wrote them: id = (next_day_at − daysAgo·86400 − offSecs)·1000
 /// + idx·10 + j.
 fn insert_entries(col: &mut Collection, card: CardId, idx: usize, entries: &Value) {
+    insert_entries_stride(col, card, idx, entries, 10);
+}
+
+/// `insert_entries` with the generator's per-card id stride (1000 for the optimizer set).
+fn insert_entries_stride(
+    col: &mut Collection,
+    card: CardId,
+    idx: usize,
+    entries: &Value,
+    stride: i64,
+) {
     let nda = next_day_at(col);
     for (j, e) in entries.as_array().unwrap().iter().enumerate() {
-        let id =
-            (nda - int(e, "daysAgo") * DAY - int(e, "offSecs")) * 1000 + idx as i64 * 10 + j as i64;
+        let id = (nda - int(e, "daysAgo") * DAY - int(e, "offSecs")) * 1000
+            + idx as i64 * stride
+            + j as i64;
         let mut entry = RevlogEntry {
             id: RevlogId(id),
             card_id: card,
@@ -542,6 +556,202 @@ fn workload_matches_anki() {
                     p.memorized,
                     p.reviews_per_day * days,
                     p.minutes_per_day * 60.0 * days
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// PARITY-FSRS3: optimizer parameters, evaluate with a cutoff override, simulator request mapping
+
+/// The optimizer fixture's collection: one card per history (stride 1000 ids).
+fn optimizer_collection(sc: &Value) -> Collection {
+    let hist = sc["input"]["histories"].as_array().unwrap();
+    let mut col = collection();
+    let ids = add_cards(&mut col, hist.len());
+    for (i, entries) in hist.iter().enumerate() {
+        craft(
+            &mut col,
+            ids[i],
+            &serde_json::json!({"type": 2, "ivl": 20, "factor": 2500}),
+        );
+        insert_entries_stride(&mut col, ids[i], i, entries, 1000);
+    }
+    col
+}
+
+fn cutoff_of(col: &Collection, v: &Value) -> Option<String> {
+    v.as_i64().map(|k| cutoff_date(col, k))
+}
+
+/// ANALYSIS §8.3 (optimizer): the trained parameters equal Anki's (same `fsrs` crate; the
+/// tolerance is 1e-3 relative per parameter), "not enough data" is Anki's empty parameter list,
+/// and the request's relearning-step count and cutoff reach the trainer.
+#[test]
+fn optimizer_params_match_anki() {
+    let doc = fixture(OPTIMIZER);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let mut col = optimizer_collection(sc);
+        edit_preset(&mut col, |c| {
+            c.relearn_steps =
+                vec![10.0; usize::try_from(int(&sc["input"], "relearnSteps")).unwrap()];
+        });
+        let cutoff = cutoff_of(&col, &sc["input"]["cutoffDaysAgo"]);
+        let got = col
+            .compute_fsrs_params(
+                FsrsScope::Search(String::new()),
+                cutoff,
+                &JobContext::none(),
+            )
+            .unwrap();
+        let expected = f32s(&sc["output"]["params"]);
+        if i64::from(got.fsrs_items) != int(&sc["output"], "fsrsItems") {
+            failures.push(format!(
+                "{name}: items {} vs {}",
+                got.fsrs_items, sc["output"]["fsrsItems"]
+            ));
+        }
+        if expected.is_empty() {
+            if !got.not_enough_data {
+                failures.push(format!("{name}: Anki has too little data, we trained"));
+            }
+            continue;
+        }
+        if got.params.len() != expected.len() {
+            failures.push(format!(
+                "{name}: {} params vs {}",
+                got.params.len(),
+                expected.len()
+            ));
+            continue;
+        }
+        for (i, (a, b)) in got.params.iter().zip(&expected).enumerate() {
+            if (a - b).abs() > 1e-3 * b.abs().max(1.0) {
+                failures.push(format!("{name}: w[{i}] {a} vs Anki {b}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §8.3 (evaluate): `evaluate_fsrs_params` honours the cutoff override like Anki's
+/// `ignore_revlogs_before_ms` (log loss and RMSE equal Anki's legacy evaluate to 1e-4); too
+/// little data after the cutoff is an error in both.
+#[test]
+fn evaluate_honours_cutoff_like_anki() {
+    let doc = fixture(OPTIMIZER);
+    let mut failures = Vec::new();
+    let sc = &doc["scenarios"][0];
+    let mut col = optimizer_collection(sc);
+    for (key, expected) in sc["output"]["evaluateLegacy"].as_object().unwrap() {
+        let (label, cut) = key.split_once('_').unwrap();
+        let params = if label == "trained" {
+            f32s(&sc["output"]["params"])
+        } else {
+            f32s(&sc["input"]["evaluateParams"]["preset"])
+        };
+        let cutoff = cut.parse::<i64>().ok().map(|k| cutoff_date(&col, k));
+        let got = col.evaluate_fsrs_params_with_cutoff(
+            FsrsScope::Search(String::new()),
+            params,
+            cutoff,
+            &JobContext::none(),
+        );
+        match (got, expected.get("logLoss")) {
+            (Ok(e), Some(ll)) => {
+                let rm = expected["rmseBins"].as_f64().unwrap() as f32;
+                if (e.log_loss - ll.as_f64().unwrap() as f32).abs() > 1e-4
+                    || (e.rmse_bins - rm).abs() > 1e-4
+                {
+                    failures.push(format!("{key}: {e:?} vs {expected}"));
+                }
+            }
+            (Err(_), None) => {}
+            (got, _) => failures.push(format!("{key}: {got:?} vs {expected}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn review_order_from(n: i64) -> crate::deckconfig::ReviewCardOrder {
+    use crate::deckconfig::ReviewCardOrder as O;
+    match n {
+        0 => O::Day,
+        1 => O::DayThenDeck,
+        2 => O::DeckThenDay,
+        3 => O::IntervalsAscending,
+        4 => O::IntervalsDescending,
+        5 => O::EaseAscending,
+        6 => O::EaseDescending,
+        7 => O::RetrievabilityAscending,
+        8 => O::Random,
+        9 => O::Added,
+        10 => O::ReverseAdded,
+        11 => O::RetrievabilityDescending,
+        _ => O::RelativeOverdueness,
+    }
+}
+
+/// ANALYSIS §8.3 (simulator): the preset's review order, leech-suspend threshold and easy days
+/// map onto Anki's simulate request (`review_order`, `suspend_after_lapse_count`,
+/// `easy_days_percentages`). Statistical comparison (Anki's seed is not exposed): memorised
+/// within 6 %, reviews and cost within 15 %.
+#[test]
+fn simulator_request_mapping_matches_anki() {
+    use crate::deckconfig::LeechAction;
+    let doc = fixture(SIMULATE);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let i = &sc["input"];
+        let mut col = collection();
+        edit_preset(&mut col, |c| {
+            c.new_per_day = u32::try_from(int(i, "new_limit")).unwrap();
+            c.reviews_per_day = u32::try_from(int(i, "review_limit")).unwrap();
+            c.maximum_review_interval = u32::try_from(int(i, "max_interval")).unwrap();
+            c.learn_steps = vec![1.0; usize::try_from(int(i, "learning_step_count")).unwrap()];
+            c.relearn_steps = vec![10.0; usize::try_from(int(i, "relearning_step_count")).unwrap()];
+            c.easy_days_percentages = f32s(&i["easy_days_percentages"]);
+            c.review_order = review_order_from(i["review_order"].as_i64().unwrap_or(0));
+            if let Some(n) = i["suspend_after_lapse_count"].as_u64() {
+                c.leech_action = LeechAction::Suspend;
+                c.leech_threshold = u32::try_from(n).unwrap();
+            }
+        });
+        add_cards(&mut col, usize::try_from(int(i, "deck_size")).unwrap());
+        let days = int(i, "days_to_simulate") as f32;
+        let out = col
+            .simulate_workload(
+                SimulateWorkloadRequest {
+                    preset_id: DeckConfigId::DEFAULT,
+                    params: f32s(&i["params"]),
+                    desired_retentions: vec![0.7, 0.8, 0.9, 0.99],
+                    days_to_simulate: u32::try_from(int(i, "days_to_simulate")).unwrap(),
+                },
+                &JobContext::none(),
+            )
+            .unwrap();
+        for p in out {
+            let key = ((p.desired_retention * 100.0).round() as i64).to_string();
+            let o = &sc["output"];
+            let (cost, memorized, reviews) = (
+                o["cost"][&key].as_f64().unwrap() as f32,
+                o["memorized"][&key].as_f64().unwrap() as f32,
+                o["reviewCount"][&key].as_f64().unwrap() as f32,
+            );
+            let close = |a: f32, b: f32, tol: f32| (a - b).abs() <= tol * b.abs().max(1.0);
+            let (r, c) = (p.reviews_per_day * days, p.minutes_per_day * 60.0 * days);
+            if !close(p.memorized, memorized, 0.06)
+                || !close(r, reviews, 0.15)
+                || !close(c, cost, 0.15)
+            {
+                failures.push(format!(
+                    "{name} dr {key}: memorized {} vs {memorized}, reviews {r} vs {reviews}, cost {c} vs {cost}",
+                    p.memorized
                 ));
             }
         }

@@ -17,6 +17,9 @@ use crate::error::{AppError, Result};
 use crate::progress::JobContext;
 
 /// How often the training thread's progress is polled.
+/// Anki 26.09.4 trains for 8 epochs (the crate's default is 5): with 8 the parameters equal
+/// Anki's to 1e-3 on every parity history, with 5 they are off by about 1 %.
+const ANKI_NUM_EPOCHS: usize = 8;
 const POLL: Duration = Duration::from_millis(50);
 
 /// Training items with the card each came from.
@@ -69,6 +72,7 @@ impl Collection {
             items: Vec::new(),
             card_ids: Vec::new(),
         };
+        let mut rows: Vec<(i64, i64, FSRSItem)> = Vec::new();
         for (done, id) in ids.into_iter().enumerate() {
             job.check_cancelled()?;
             job.report(
@@ -78,10 +82,21 @@ impl Collection {
             );
             let entries = self.get_revlog_for_card(id)?;
             if let Some(reviews) = reviews_for_fsrs(&entries, next_day_at, true, ignore_before) {
-                set.card_ids
-                    .extend(std::iter::repeat_n(id.0, reviews.items.len()));
-                set.items.extend(reviews.items);
+                rows.extend(
+                    reviews
+                        .item_times
+                        .into_iter()
+                        .zip(reviews.items)
+                        .map(|(time, item)| (time, id.0, item)),
+                );
             }
+        }
+        // Anki sorts the set by review time (the crate weights items by recency); the sort is
+        // stable, so a card's items stay in order.
+        rows.sort_by_key(|r| r.0);
+        for (_, id, item) in rows {
+            set.card_ids.push(id);
+            set.items.push(item);
         }
         Ok(set)
     }
@@ -111,7 +126,10 @@ impl Collection {
             progress: Some(Arc::clone(&progress)),
             enable_short_term: true,
             num_relearning_steps: Some(config.relearn_steps.len()),
-            training_config: None,
+            training_config: Some(fsrs::TrainingConfig {
+                num_epochs: ANKI_NUM_EPOCHS,
+                ..fsrs::TrainingConfig::default()
+            }),
         };
         let params = run_with_progress(&progress, job, move || {
             fsrs::compute_parameters(input).map_err(map_fsrs_error)
@@ -129,10 +147,12 @@ impl Collection {
         &mut self,
         scope: &FsrsScope,
         params: &[f32],
+        ignore_before: Option<&str>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
         let fsrs = Fsrs::new(params)?;
-        let config = self.scope_config(scope)?;
+        // Anki's evaluate takes `ignore_revlogs_before_ms` from the request, like compute.
+        let config = cutoff_config(&self.scope_config(scope)?, ignore_before);
         let set = self.fsrs_training_set(scope, &config, job)?;
         if set.items.is_empty() {
             return Err(AppError::invalid_input(

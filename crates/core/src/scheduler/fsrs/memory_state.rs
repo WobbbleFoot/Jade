@@ -16,6 +16,9 @@ use crate::time::TimestampSecs;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReviewsForFsrs {
     pub items: Vec<FSRSItem>,
+    /// Revlog id (ms) of each item's last review, parallel to `items` (Anki sorts the training
+    /// set by it: the optimizer weights items by recency).
+    pub item_times: Vec<i64>,
     pub revlogs_complete: bool,
     /// Index in the entries of the first review of the history (after any reset / cutoff).
     pub start: usize,
@@ -124,17 +127,23 @@ pub(crate) fn reviews_for_fsrs(
         })
         .collect();
     let skip = usize::from(training);
-    let items: Vec<FSRSItem> = (skip..reviews.len())
-        .map(|end| FSRSItem {
-            reviews: reviews[..=end].to_vec(),
+    let (items, item_times): (Vec<FSRSItem>, Vec<i64>) = (skip..reviews.len())
+        .map(|end| {
+            (
+                FSRSItem {
+                    reviews: reviews[..=end].to_vec(),
+                },
+                kept[end].id.0,
+            )
         })
-        .filter(|item| !training || item.reviews.last().is_some_and(|r| r.delta_t > 0))
-        .collect();
+        .filter(|(item, _)| !training || item.reviews.last().is_some_and(|r| r.delta_t > 0))
+        .unzip();
     if items.is_empty() {
         None
     } else {
         Some(ReviewsForFsrs {
             items,
+            item_times,
             revlogs_complete,
             start,
         })
@@ -154,6 +163,7 @@ pub(crate) fn single_card_revlog_to_item(
         mut items,
         revlogs_complete,
         start,
+        ..
     }) = reviews_for_fsrs(entries, next_day_at, false, ignore_before_ms)
     else {
         return Ok(None);
