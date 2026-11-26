@@ -539,3 +539,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T06:50Z | DISPATCH  | core-storage   | WIRE-SQ | set OpChanges.study_queues for config/preset/deck-limit edits agent_id=a27776f54f4b3577e
 2026-11-27T06:50Z | DISPATCH  | interop-parity | PARITY-Q | queue_order + deck_counts REPLAYED, from P05.06b + P05.04 agent_id=a441daac4b2445d7d
 2026-11-27T06:50Z | NOTE      | master         | P04.05 | r4 extended: hold LoadBalancer in P05.04 SchedulerSlot, update per answer
+2026-11-27T07:40Z | GATE      | master         | P04.02 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (1334s)
+2026-11-27T07:40Z | REVIEW    | master         | P04.02 | APPROVE — revlog→FSRS items port, SM-2 start, recompute op w/ cancel; 57 parity scenarios exact; 1 assertion changed to match Anki fixture (documented); s/d rounding as Anki stores
+2026-11-27T07:40Z | MERGE     | master         | P04.02 | main@202566c unblocked: P05.06b (next), P04.03 chain
