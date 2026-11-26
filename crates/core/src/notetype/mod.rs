@@ -158,7 +158,7 @@ impl Collection {
 
     /// A note type by name (unicase).
     pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>> {
-        let name = crate::text::normalize_to_nfc(name.trim());
+        let name = crate::text::normalize_to_nfc(name);
         match self.storage.get_notetype_id(&name)? {
             Some(id) => self.storage.get_notetype(id),
             None => Ok(None),

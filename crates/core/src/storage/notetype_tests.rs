@@ -395,3 +395,13 @@ fn remove_notetype_deletes_all_its_rows() {
     assert_eq!(count(&col, "SELECT count() FROM fields"), 2);
     assert_eq!(col.get_notetype(keep.id).unwrap().unwrap(), keep);
 }
+
+#[test]
+fn lookup_by_name_is_exact_with_edge_spaces() {
+    let mut col = col();
+    let nt = add(&mut col, basic("  Spaced  "));
+    assert_eq!(nt.name, "  Spaced  ");
+    let found = col.get_notetype_by_name("  Spaced  ").unwrap().unwrap();
+    assert_eq!(found.id, nt.id);
+    assert!(col.get_notetype_by_name("Spaced").unwrap().is_none());
+}
