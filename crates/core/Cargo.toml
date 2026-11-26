@@ -29,5 +29,12 @@ sha1.workspace = true
 rand.workspace = true
 fsrs.workspace = true
 
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "deck_tree"
+harness = false
+
 [lints]
 workspace = true

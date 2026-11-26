@@ -1,0 +1,3034 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "queue_order",
+ "scenarios": [
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {},
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "default",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newGatherPriority": 1
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 1,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newGatherPriority=1",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newGatherPriority": 2
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 2,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newGatherPriority=2",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newSortOrder": 1
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 1,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newSortOrder=1",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newSortOrder": 4
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 4,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newSortOrder=4",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newMix": 1
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 1,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newMix=1",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "newMix": 2
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 2,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "newMix=2",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "interdayLearningMix": 1
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 1,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "interdayLearningMix=1",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "interdayLearningMix": 2
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 2,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "interdayLearningMix=2",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 1
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 1,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=1",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 2
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 2,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=2",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 3
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 3,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=3",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 4
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 4,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=4",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 5
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 5,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=5",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "reviewOrder": 6
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 6,
+     "reviewsPerDay": 200
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "reviewOrder=6",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 4,
+     "review": 4
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100700,
+      "queue": 2
+     },
+     {
+      "id": 100100,
+      "queue": 0
+     },
+     {
+      "id": 100500,
+      "queue": 2
+     },
+     {
+      "id": 100300,
+      "queue": 0
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     },
+     {
+      "id": 100200,
+      "queue": 0
+     },
+     {
+      "id": 100800,
+      "queue": 2
+     },
+     {
+      "id": 100400,
+      "queue": 0
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100100
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100200
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::A",
+      "id": 100300
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "deck": "Q::B",
+      "id": 100400
+     },
+     {
+      "card": {
+       "daysOverdue": 0,
+       "factor": 2500,
+       "ivl": 5,
+       "queue": 2,
+       "reps": 3,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100500
+     },
+     {
+      "card": {
+       "daysOverdue": 4,
+       "factor": 2100,
+       "ivl": 30,
+       "queue": 2,
+       "reps": 7,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100600
+     },
+     {
+      "card": {
+       "daysOverdue": 2,
+       "factor": 2600,
+       "ivl": 2,
+       "queue": 2,
+       "reps": 2,
+       "type": 2
+      },
+      "deck": "Q::A",
+      "id": 100700
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "factor": 2300,
+       "ivl": 100,
+       "queue": 2,
+       "reps": 9,
+       "type": 2
+      },
+      "deck": "Q::B",
+      "id": 100800
+     },
+     {
+      "card": {
+       "daysOverdue": 1,
+       "left": 1,
+       "queue": 3,
+       "reps": 2,
+       "type": 1
+      },
+      "deck": "Q::A",
+      "id": 100900
+     },
+     {
+      "card": {
+       "dueSecs": -300,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "deck": "Q::B",
+      "id": 101000
+     }
+    ],
+    "options": {
+     "new__perDay": 1,
+     "rev__perDay": 2
+    },
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 1,
+     "newSortOrder": 0,
+     "relearnSteps": [
+      10.0
+     ],
+     "reviewOrder": 0,
+     "reviewsPerDay": 2
+    },
+    "selectedDeck": "Q"
+   },
+   "name": "new__perDay=1,rev__perDay=2",
+   "output": {
+    "counts": {
+     "learning": 2,
+     "new": 0,
+     "review": 1
+    },
+    "order": [
+     {
+      "id": 101000,
+      "queue": 1
+     },
+     {
+      "id": 100600,
+      "queue": 2
+     },
+     {
+      "id": 100900,
+      "queue": 1
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -44,7 +44,6 @@ pub(crate) enum Table {
 
 impl Table {
     /// Every table, for schema checks.
-    #[allow(dead_code)] // Used by tests now; Check Database (P12.07a) will iterate it.
     pub(crate) const ALL: [Table; 12] = [
         Table::Col,
         Table::Notes,

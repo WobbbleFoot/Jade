@@ -28,4 +28,7 @@ tests/corpus/*.colpkg
 *.swp
 .idea/
 .claude/integ/
-.claude/gates-*.log
+.claude/*.log
+.claude/forktest/
+.claude/settings.local.json
+!deploy/.env.example

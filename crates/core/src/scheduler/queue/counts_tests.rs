@@ -1,0 +1,438 @@
+//! Deck-tree counts (ANALYSIS §9.2 RULE, §9.6). The three scenarios mirror the parity fixture
+//! `deck_counts` (Anki 26.09.4): decks P, P::C1, P::C2, P::C2::G; 6 Basic notes in P::C1 (the
+//! first three cards are reviews 0/1/2 days overdue), 4 reversed notes in P::C2::G (the second
+//! card of the first note is in intraday learning, due a minute ago). P uses the "parent"
+//! preset, P::C1 the "child" preset, P::C2 and P::C2::G the default preset.
+
+use std::time::Instant;
+
+use crate::cards::{Card, CardQueue, CardType};
+use crate::collection::Collection;
+use crate::config::BoolKey;
+use crate::deckconfig::DeckConfigInner;
+use crate::decks::DeckKind;
+use crate::ids::{DeckId, NotetypeId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::ops::Op;
+use crate::scheduler::queue::DeckTreeNodeWithCounts;
+use crate::time::FixedClock;
+
+const NOW: i64 = 1_710_084_600;
+
+struct Fixture {
+    col: Collection,
+    p: DeckId,
+    c1: DeckId,
+    c2: DeckId,
+    g: DeckId,
+}
+
+fn notetype(col: &mut Collection, templates: usize) -> NotetypeId {
+    let mut nt = Notetype {
+        name: format!("nt{templates}"),
+        fields: vec![NoteField {
+            name: "F".into(),
+            ..NoteField::default()
+        }],
+        templates: (0..templates)
+            .map(|i| CardTemplate {
+                name: format!("C{i}"),
+                ..CardTemplate::default()
+            })
+            .collect(),
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt.id
+}
+
+/// Adds a note with one card per `(queue, due, ivl)`.
+fn note(col: &mut Collection, nt: NotetypeId, deck: DeckId, cards: &[(CardQueue, i32, u32)]) {
+    let mut note = Note {
+        notetype_id: nt,
+        fields: vec!["x".into()],
+        ..Note::default()
+    };
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        for (ord, &(queue, due, ivl)) in cards.iter().enumerate() {
+            let ctype = match queue {
+                CardQueue::New => CardType::New,
+                CardQueue::Review => CardType::Review,
+                _ => CardType::Learn,
+            };
+            let mut card = Card {
+                note_id: note.id,
+                deck_id: deck,
+                template_idx: u16::try_from(ord).unwrap(),
+                ctype,
+                queue,
+                due,
+                interval: ivl,
+                ease_factor: if ivl > 0 { 2500 } else { 0 },
+                reps: u32::from(queue != CardQueue::New),
+                ..Card::default()
+            };
+            col.add_card(&mut card)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn set_preset(col: &mut Collection, deck: DeckId, name: &str, new: u32, review: u32) {
+    let inner = DeckConfigInner {
+        new_per_day: new,
+        reviews_per_day: review,
+        ..DeckConfigInner::default()
+    };
+    let id = col.add_deck_config(name, Some(inner)).unwrap().output;
+    let mut d = col.get_deck(deck).unwrap().unwrap();
+    if let DeckKind::Normal(normal) = &mut d.kind {
+        normal.config_id = id;
+    }
+    col.update_deck(d).unwrap();
+}
+
+impl Fixture {
+    fn new(parent: Option<(u32, u32)>, child: (u32, u32)) -> Self {
+        let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+        let p = col.add_deck("P").unwrap().output;
+        let c1 = col.add_deck("P::C1").unwrap().output;
+        let c2 = col.add_deck("P::C2").unwrap().output;
+        let g = col.add_deck("P::C2::G").unwrap().output;
+        if let Some((new, review)) = parent {
+            set_preset(&mut col, p, "parent", new, review);
+        }
+        set_preset(&mut col, c1, "child", child.0, child.1);
+        let basic = notetype(&mut col, 1);
+        let reversed = notetype(&mut col, 2);
+        let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+        for i in 0..6 {
+            let card = if i < 3 {
+                (CardQueue::Review, today - i, 4)
+            } else {
+                (CardQueue::New, i, 0)
+            };
+            note(&mut col, basic, c1, &[card]);
+        }
+        let learning = (CardQueue::Learn, i32::try_from(NOW - 60).unwrap(), 0);
+        for i in 0..4 {
+            let first = (CardQueue::New, 10 + i, 0);
+            let second = if i == 0 {
+                learning
+            } else {
+                (CardQueue::New, 10 + i, 0)
+            };
+            note(&mut col, reversed, g, &[first, second]);
+        }
+        Self { col, p, c1, c2, g }
+    }
+
+    fn tree(&mut self) -> DeckTreeNodeWithCounts {
+        self.col.deck_tree_with_counts().unwrap()
+    }
+}
+
+/// `(name, new, learn, review)` for the root and each deck in tree order.
+fn flatten(node: &DeckTreeNodeWithCounts, out: &mut Vec<(String, u32, u32, u32)>) {
+    out.push((
+        node.name.clone(),
+        node.new_count,
+        node.learn_count,
+        node.review_count,
+    ));
+    for child in &node.children {
+        flatten(child, out);
+    }
+}
+
+fn counts(tree: &DeckTreeNodeWithCounts) -> Vec<(String, u32, u32, u32)> {
+    let mut out = Vec::new();
+    flatten(tree, &mut out);
+    out.retain(|(name, ..)| name != "Default");
+    out
+}
+
+fn row(name: &str, new: u32, learn: u32, review: u32) -> (String, u32, u32, u32) {
+    (name.into(), new, learn, review)
+}
+
+#[test]
+fn parity_child_limits_below_parent() {
+    let mut f = Fixture::new(Some((10, 10)), (3, 2));
+    assert_eq!(
+        counts(&f.tree()),
+        [
+            row("", 7, 1, 2),
+            row("P", 7, 1, 2),
+            row("C1", 0, 0, 2),
+            row("C2", 7, 1, 0),
+            row("G", 7, 1, 0),
+        ]
+    );
+}
+
+#[test]
+fn parity_parent_limits_cap_children() {
+    let mut f = Fixture::new(Some((1, 1)), (20, 20));
+    assert_eq!(
+        counts(&f.tree()),
+        [
+            row("", 0, 1, 1),
+            row("P", 0, 1, 1),
+            row("C1", 3, 0, 3),
+            row("C2", 7, 1, 0),
+            row("G", 7, 1, 0),
+        ]
+    );
+}
+
+#[test]
+fn parity_review_limit_zero_caps_new() {
+    let mut f = Fixture::new(None, (5, 0));
+    assert_eq!(
+        counts(&f.tree()),
+        [
+            row("", 7, 1, 0),
+            row("P", 7, 1, 0),
+            row("C1", 0, 0, 0),
+            row("C2", 7, 1, 0),
+            row("G", 7, 1, 0),
+        ]
+    );
+    // With "new cards ignore review limit", C1's new cards show.
+    f.col
+        .set_bool(BoolKey::NewCardsIgnoreReviewLimit, true)
+        .unwrap();
+    let tree = f.tree();
+    assert_eq!(counts(&tree)[2], row("C1", 3, 0, 0));
+}
+
+/// Finds a deck's node.
+fn find(node: &DeckTreeNodeWithCounts, id: DeckId) -> Option<&DeckTreeNodeWithCounts> {
+    if node.deck_id == id {
+        return Some(node);
+    }
+    node.children.iter().find_map(|c| find(c, id))
+}
+
+#[test]
+fn counts_equal_the_gathered_queue_for_each_deck() {
+    let scenarios = [
+        (Some((10, 10)), (3, 2)),
+        (Some((1, 1)), (20, 20)),
+        (None, (5, 0)),
+        (Some((4, 2)), (1, 50)),
+    ];
+    for (parent, child) in scenarios {
+        let mut f = Fixture::new(parent, child);
+        let tree = f.tree();
+        for deck in [f.p, f.c1, f.c2, f.g] {
+            let node = find(&tree, deck).unwrap();
+            let g = f.col.gather_cards(deck).unwrap();
+            // All intraday learning in the fixture is due now (within the learn-ahead cutoff).
+            let learn = u32::try_from(g.intraday_learning.len() + g.day_learning.len()).unwrap();
+            assert_eq!(
+                (node.new_count, node.learn_count, node.review_count),
+                (
+                    u32::try_from(g.new.len()).unwrap(),
+                    learn,
+                    u32::try_from(g.review.len()).unwrap()
+                ),
+                "{parent:?} {child:?} deck {}",
+                node.name
+            );
+        }
+    }
+}
+
+#[test]
+fn intraday_learning_counts_only_within_learn_ahead() {
+    let mut f = Fixture::new(None, (20, 200));
+    let basic = notetype(&mut f.col, 1);
+    let ahead = f.col.learn_ahead_secs().unwrap();
+    let c2 = f.c2;
+    // Within the cutoff, then just after it.
+    let soon = i32::try_from(NOW + i64::from(ahead) - 1).unwrap();
+    let later = i32::try_from(NOW + i64::from(ahead) + 1).unwrap();
+    note(&mut f.col, basic, c2, &[(CardQueue::Learn, soon, 0)]);
+    note(&mut f.col, basic, c2, &[(CardQueue::Learn, later, 0)]);
+    let tree = f.tree();
+    assert_eq!(find(&tree, c2).unwrap().learn_count, 2);
+}
+
+#[test]
+fn interday_learning_counts_as_learning_and_uses_the_review_limit() {
+    let mut f = Fixture::new(None, (20, 2));
+    let basic = notetype(&mut f.col, 1);
+    let today = i32::try_from(f.col.timing_today().unwrap().days_elapsed).unwrap();
+    let c1 = f.c1;
+    note(&mut f.col, basic, c1, &[(CardQueue::DayLearn, today, 0)]);
+    let tree = f.tree();
+    let node = find(&tree, c1).unwrap();
+    // Limit 2: one interday learning card, then one review, no new.
+    assert_eq!(
+        (node.new_count, node.learn_count, node.review_count),
+        (0, 1, 1)
+    );
+}
+
+#[test]
+fn tree_shape_and_flags() {
+    let mut f = Fixture::new(None, (20, 200));
+    let filtered = f.col.add_deck("Filtered").unwrap().output;
+    let tree = f.tree();
+    assert_eq!(tree.deck_id, DeckId(0));
+    let p = find(&tree, f.p).unwrap();
+    assert_eq!((p.level, p.children.len()), (0, 2));
+    assert_eq!(find(&tree, f.g).unwrap().level, 2);
+    assert!(find(&tree, filtered).is_some());
+}
+
+#[test]
+fn estimate_uses_recent_answer_times() {
+    let mut f = Fixture::new(None, (20, 200));
+    // A-P05.05: no answers in the last 30 days → no estimate (not "0 min").
+    assert_eq!(find(&f.tree(), f.c1).unwrap().estimated_secs, None);
+    // Recent history: reviews take 30 s, learning answers 10 s.
+    let db = f.col.storage.db();
+    for (i, (kind, ms)) in [(1, 30_000), (1, 30_000), (0, 10_000)].iter().enumerate() {
+        db.execute(
+            "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+             VALUES (?1, 1, 0, 3, 1, 1, 2500, ?2, ?3)",
+            rusqlite::params![(NOW - 3600) * 1000 + i64::try_from(i).unwrap(), ms, kind],
+        )
+        .unwrap();
+    }
+    // Old history is ignored.
+    db.execute(
+        "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+         VALUES (?1, 1, 0, 3, 1, 1, 2500, 999000, 1)",
+        [(NOW - 90 * 86_400) * 1000],
+    )
+    .unwrap();
+    let tree = f.tree();
+    // C1: 3 new × 10 s + 3 reviews × 30 s = 120 s.
+    assert_eq!(find(&tree, f.c1).unwrap().estimated_secs, Some(120));
+    // G: 7 new × 10 s + 1 learning × 10 s = 80 s.
+    assert_eq!(find(&tree, f.g).unwrap().estimated_secs, Some(80));
+    // Old history alone counts as no history.
+    f.col
+        .storage
+        .db()
+        .execute("DELETE FROM revlog WHERE id > ?1", [(NOW - 86_400) * 1000])
+        .unwrap();
+    assert_eq!(find(&f.tree(), f.c1).unwrap().estimated_secs, None);
+}
+
+#[test]
+fn estimate_below_a_minute_and_nothing_due() {
+    // A-P05.05: below a minute stays in seconds (the UI shows "< 1 min"); a deck with
+    // nothing due has no estimate.
+    let mut f = Fixture::new(None, (20, 200));
+    f.col
+        .storage
+        .db()
+        .execute(
+            "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+             VALUES (?1, 1, 0, 3, 1, 1, 2500, 2000, 1)",
+            [(NOW - 60) * 1000],
+        )
+        .unwrap();
+    let empty = f.col.add_deck("Empty").unwrap().output;
+    let tree = f.tree();
+    // C1: 6 cards × 2 s = 12 s.
+    assert_eq!(find(&tree, f.c1).unwrap().estimated_secs, Some(12));
+    assert!(find(&tree, f.c1).unwrap().estimated_secs.unwrap() < 60);
+    assert_eq!(find(&tree, empty).unwrap().estimated_secs, None);
+}
+
+#[test]
+fn congrats_info_for_the_current_deck() {
+    let mut f = Fixture::new(Some((0, 0)), (0, 0));
+    let p = f.p;
+    f.col.set_current_deck(p).unwrap();
+    let info = f.col.congrats_info().unwrap();
+    assert_eq!(info.learn_remaining, 1);
+    assert_eq!(info.secs_until_next_learn, 0);
+    assert!(info.review_remaining && info.new_remaining);
+    assert!(!info.have_sched_buried && !info.have_user_buried && !info.is_filtered_deck);
+    assert_eq!(info.next_day_at, f.col.timing_today().unwrap().next_day_at);
+
+    // A buried card and a later learning card.
+    let basic = notetype(&mut f.col, 1);
+    let c2 = f.c2;
+    note(&mut f.col, basic, c2, &[(CardQueue::UserBuried, 0, 0)]);
+    let c1 = f.c1;
+    f.col.set_current_deck(c1).unwrap();
+    note(
+        &mut f.col,
+        basic,
+        c1,
+        &[(CardQueue::Learn, i32::try_from(NOW + 600).unwrap(), 0)],
+    );
+    let info = f.col.congrats_info().unwrap();
+    assert_eq!((info.learn_remaining, info.secs_until_next_learn), (1, 600));
+    assert!(!info.have_user_buried);
+    f.col.set_current_deck(p).unwrap();
+    assert!(f.col.congrats_info().unwrap().have_user_buried);
+}
+
+/// Budget (ARCHITECTURE §7): < 100 ms for 500 decks / 200k cards. Measure in release:
+/// `cargo test -p athena-core --release deck_tree_budget`. The time is only asserted in
+/// release builds (debug SQLite/Rust is several times slower); debug still checks the result.
+#[test]
+fn deck_tree_budget() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let mut decks = Vec::new();
+    for i in 0..50 {
+        let top = col.add_deck(&format!("Top{i}")).unwrap().output;
+        decks.push(top);
+        for j in 0..9 {
+            decks.push(col.add_deck(&format!("Top{i}::Sub{j}")).unwrap().output);
+        }
+    }
+    let nt = notetype(&mut col, 1);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    {
+        let db = col.storage.db();
+        db.execute_batch("BEGIN").unwrap();
+        db.execute(
+            "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+             VALUES (1, 'g', ?1, 0, 0, '', 'x', 'x', 0, 0, '')",
+            [nt.0],
+        )
+        .unwrap();
+        let mut stmt = db
+            .prepare(
+                "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+                 reps, lapses, left, odue, odid, flags, data) \
+                 VALUES (?1, 1, ?2, 0, 0, 0, ?3, ?3, ?4, ?5, 2500, 1, 0, 0, 0, 0, 0, '')",
+            )
+            .unwrap();
+        for i in 0..200_000i64 {
+            let deck = decks[usize::try_from(i).unwrap() % decks.len()];
+            let (queue, due, ivl) = match i % 4 {
+                0 => (0, i, 0),
+                1 => (2, today - (i % 30), 10),
+                2 => (2, today + (i % 30), 10),
+                _ => (1, NOW - 60, 0),
+            };
+            stmt.execute(rusqlite::params![i + 1, deck.0, queue, due, ivl])
+                .unwrap();
+        }
+        db.execute_batch("COMMIT").unwrap();
+    }
+    col.deck_tree_with_counts().unwrap();
+    let start = Instant::now();
+    let tree = col.deck_tree_with_counts().unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(tree.children.len(), 51);
+    eprintln!("deck_tree_with_counts: {elapsed:?}");
+    if !cfg!(debug_assertions) {
+        assert!(elapsed.as_millis() < 100, "deck tree took {elapsed:?}");
+    }
+}

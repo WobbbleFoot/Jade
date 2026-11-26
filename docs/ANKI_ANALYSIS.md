@@ -388,7 +388,7 @@ if lower == upper && 2 < upper < max: upper = lower + 1
 result = floor(lower + fuzz_factor × (1 + upper − lower))
 ```
 
-`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (optional, Anki ≥ 24.11) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
+`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (Anki ≥ 24.11; `loadBalancerEnabled`, missing key reads as **true**: verified on 26.09.4) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
 
 Worked check values from Anki's tests: ivl 2.5 → range 2–4; ivl 7 → 5–9; ivl 17 → 14–20.
 

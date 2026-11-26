@@ -61,3 +61,9 @@
 **Do:** Parse header directives (`#separator`, `#html`, `#notetype`, `#deck`, `#tags`, `#columns`, `#notetype column`, `#deck column`, `#tags column`, `#guid column`, `#match scope`, `#if matches`), auto-detect separator, preview first rows, field mapping, duplicate resolution (update / preserve / duplicate), HTML on/off. Export notes or cards as TSV with chosen columns.
 **Tests:** directive parsing; quoting edge cases; duplicate modes.
 **Commit:** `feat(io): CSV/TSV (P08.06)`
+
+### P08.07 — Keep unknown legacy keys
+**Read:** ANSWERS A-P08.04
+**Do:** Store protobuf/JSON `other` per notetype/deck/preset as opaque blobs (≤64 KiB, oversize dropped with a summary warning) and write them back on export.
+**Tests:** Round trip through real Anki keeps add-on keys.
+**Commit:** `feat(io): keep unknown legacy keys (P08.07)`

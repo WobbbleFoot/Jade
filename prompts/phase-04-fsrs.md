@@ -28,6 +28,6 @@
 
 ### P04.05 — Easy Days and load balancer
 **Read:** ANALYSIS §7 (load balancer), §3.6 (easy days).
-**Do:** Behind config `loadBalancerEnabled` (default off for parity): when choosing within the fuzz range, weight candidate days inversely by their existing due counts (per preset), and scale by `easy_days_percentages[weekday]` (0 = avoid the day, 1 = normal). Cache due counts per day for the session; update incrementally after each answer.
+**Do:** Behind config `loadBalancerEnabled` (default **on**: Anki 26.09.4 reads a missing key as true, see OPEN_QUESTIONS Q14; update `config/mod.rs`, the dbcheck default and the config tests): when choosing within the fuzz range, weight candidate days inversely by their existing due counts (per preset), and scale by `easy_days_percentages[weekday]` (0 = avoid the day, 1 = normal). Cache due counts per day for the session; update incrementally after each answer.
 **Tests:** with Sunday at 0 %, no review lands on Sunday when another day in range exists; distribution flattens a synthetic spike.
 **Commit:** `feat(fsrs): easy days and load balancer (P04.05)`

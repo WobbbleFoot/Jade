@@ -52,3 +52,15 @@
 ### P15.07 — Parity regression sweep
 **Do:** Extend parity fixtures (filtered decks, FSRS with real optimised params, every review/new order, templates and search on a large mixed fixture) and round-trip a corpus of public shared decks (the developer supplies the files in `tests/corpus/`). Fix or document every difference.
 **Commit:** `test(parity): regression sweep (P15.07)`
+
+### P14.01b — Plugin install, permissions, settings, hooks
+**Read:** docs/PLUGINS.md
+**Do:** Split from P14.01: .athenaplugin install with byte caps, permission prompt, Plugins settings tab, hook wiring, real method handlers.
+**Tests:** Threat-model tests incl. extraction caps.
+**Commit:** `feat(plugins): install and permissions (P14.01b)`
+
+### P14.02b — Custom scheduling script runner
+**Read:** notes/anki-load-balancer-source.md (scheduler.proto, answering.ts)
+**Do:** Frontend half of P14.02: sandboxed worker runner with Anki's script contract; A-P11.04 grading guard.
+**Tests:** Security spec + golden proto-JSON tests.
+**Commit:** `feat(study): custom scheduling runner (P14.02b)`
