@@ -62,6 +62,21 @@ function themeFor(classes: readonly string[]) {
 /** Surfaces the card map can sit on. */
 const SURFACES = ["--bg-window", "--bg-content", "--bg-grouped", "--bg-grouped-row"] as const;
 
+const themeCss = readFileSync(new URL("../theme.css", import.meta.url), "utf8");
+
+describe("insights tokens: Tailwind utilities", () => {
+  // The tile classes (bg-insights-right-bg …) exist only if theme.css maps the token.
+  it.each(["right-bg", "right-fg", "wrong-bg", "wrong-fg", "unseen-bg", "unseen-border"])(
+    "theme.css maps --insights-%s to a colour utility",
+    (name) => {
+      expect(themeCss).toContain(`--color-insights-${name}: var(--insights-${name});`);
+    },
+  );
+  it("theme.css has the hatch utility", () => {
+    expect(themeCss).toContain("@utility insights-hatch");
+  });
+});
+
 describe("insights tokens: presence", () => {
   it("defines the ten tokens in every mode with the exact names", () => {
     for (const mode of MODES) {
@@ -212,10 +227,14 @@ const toSrgb = (v: number) => {
   return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
 };
 
-function simulate(matrix: typeof PROTANOPIA, c: Rgba): Rgba {
+type Matrix = readonly (readonly number[])[];
+
+function simulate(matrix: Matrix, c: Rgba): Rgba {
   const lin = [toLin(c.r), toLin(c.g), toLin(c.b)];
   const out = matrix.map((row) =>
-    toSrgb(row[0] * (lin[0] ?? 0) + row[1] * (lin[1] ?? 0) + row[2] * (lin[2] ?? 0)),
+    toSrgb(
+      (row[0] ?? 0) * (lin[0] ?? 0) + (row[1] ?? 0) * (lin[1] ?? 0) + (row[2] ?? 0) * (lin[2] ?? 0),
+    ),
   );
   return { r: out[0] ?? 0, g: out[1] ?? 0, b: out[2] ?? 0, a: 1 };
 }

@@ -140,7 +140,7 @@ describe("Sparkline", () => {
 });
 
 describe("KpiCard", () => {
-  it("is a labelled region with the value, status and delta", () => {
+  it("is a labelled group (not a landmark) with the value, status and delta", () => {
     renderThemed(
       <KpiCard
         label="True retention"
@@ -151,7 +151,7 @@ describe("KpiCard", () => {
         help="Share of review answers that were not Again. Learning steps are excluded."
       />,
     );
-    const card = screen.getByRole("region", { name: "True retention" });
+    const card = screen.getByRole("group", { name: "True retention" });
     expect(
       within(card).getByRole("heading", { level: 3, name: "True retention" }),
     ).toBeInTheDocument();
@@ -163,11 +163,17 @@ describe("KpiCard", () => {
     ).toBeInTheDocument();
   });
 
-  it("loading hides the value and marks the region busy", () => {
+  it("loading hides the value and marks the group busy", () => {
     renderThemed(<KpiCard label="Speed" value="12 s" loading />);
-    const card = screen.getByRole("region", { name: "Speed" });
+    const card = screen.getByRole("group", { name: "Speed" });
     expect(card).toHaveAttribute("aria-busy", "true");
     expect(within(card).queryByText("12 s")).toBeNull();
+  });
+
+  it("shows the unit after the value in smaller text", () => {
+    renderThemed(<KpiCard label="Consistency" value="5" unit="of 7 days" />);
+    expect(screen.getByText("of 7 days")).toHaveClass("text-label-2");
+    expect(screen.getByText("5", { exact: false })).toHaveTextContent("5of 7 days");
   });
 
   it("heading level follows the prop", () => {
@@ -273,7 +279,7 @@ describe("TileGrid", () => {
     });
     await user.keyboard("{ArrowRight}{ArrowRight}{Enter}");
     await user.keyboard(" ");
-    await user.click(within(grid).getAllByRole("gridcell")[5] as HTMLElement);
+    await user.click(within(grid).getAllByRole("gridcell")[5]!);
     expect(opened).toEqual([2, 2, 5]);
   });
 
@@ -282,6 +288,13 @@ describe("TileGrid", () => {
     const grid = screen.getByRole("grid");
     expect(grid).toHaveAttribute("aria-rowcount", "5000");
     expect(within(grid).getAllByRole("gridcell").length).toBeLessThan(400);
+  });
+
+  it("className replaces the default height instead of fighting it", () => {
+    renderGrid(25, { className: "h-40" });
+    const grid = screen.getByRole("grid");
+    expect(grid).toHaveClass("h-40");
+    expect(grid).not.toHaveClass("h-96");
   });
 
   it("an empty grid has no cells and no tab stop", () => {

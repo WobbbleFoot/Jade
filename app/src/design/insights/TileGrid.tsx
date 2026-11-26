@@ -11,7 +11,8 @@
  *   <TileGrid label="Card map" count={cards.length} getTile={(i) => cards[i]} onOpen={open} />
  *
  * `getTile` may return undefined for a tile whose data has not arrived (a placeholder tile).
- * The grid fills the width and needs a height (give it via `className`, default 24 rem).
+ * The grid fills the width and needs a height: `className` replaces the default `h-96` (give it
+ * an `h-*`, plus any surface classes).
  */
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { cx } from "../primitives/cx";
@@ -59,7 +60,9 @@ export interface TileGridProps {
   className?: string | undefined;
 }
 
-export const TILE_GRID_SCROLLER = "relative h-96 overflow-y-auto rounded-lg p-2";
+export const TILE_GRID_SCROLLER = "relative overflow-y-auto rounded-lg p-2";
+/** Height when the caller gives none (`className` must set its own `h-*`: classes do not override). */
+export const TILE_GRID_HEIGHT = "h-96";
 /** Sizes used before the first measurement (and in jsdom, which has no layout). */
 export const FALLBACK_TILE_PX = 24;
 export const FALLBACK_GAP_PX = 4;
@@ -201,7 +204,7 @@ export function TileGrid({
         if (event.target === event.currentTarget && count > 0) goTo(active);
       }}
       onKeyDown={onKeyDown}
-      className={cx(TILE_GRID_SCROLLER, className)}
+      className={cx(TILE_GRID_SCROLLER, className ?? TILE_GRID_HEIGHT)}
     >
       <div
         ref={contentRef}

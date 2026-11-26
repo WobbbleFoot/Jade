@@ -268,7 +268,7 @@
   --insights-inactive-opacity: 0.55;
   --insights-inactive-hatch: repeating-linear-gradient(
     135deg,
-    color-mix(in srgb, var(--label) 38%, transparent) 0 1px,
+    color-mix(in srgb, var(--label) 28%, transparent) 0 1px,
     transparent 1px 4px
   );
   /* 24 px and 4 px on the 4-pt spacing scale. */

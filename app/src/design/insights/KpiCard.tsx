@@ -23,6 +23,8 @@ export interface KpiCardProps {
   label: string;
   /** The headline number, already formatted. */
   value: ReactNode;
+  /** Smaller text after the value ("of 7 days", "s"). */
+  unit?: string | undefined;
   /** Plain status text under the value ("Above target"). */
   status?: ReactNode;
   /** Typically a <DeltaBadge>. */
@@ -44,6 +46,7 @@ export const KPI_CARD =
 export function KpiCard({
   label,
   value,
+  unit,
   status,
   delta,
   sparkline,
@@ -56,7 +59,8 @@ export function KpiCard({
   const headingId = useId();
   const Heading = `h${String(headingLevel)}` as "h2" | "h3" | "h4";
   return (
-    <section
+    <div
+      role="group"
       aria-labelledby={headingId}
       aria-busy={loading || undefined}
       className={cx(KPI_CARD, className)}
@@ -79,8 +83,11 @@ export function KpiCard({
       ) : (
         <>
           <div className="flex items-end justify-between gap-3">
-            <p className="text-numeral-xl tabular-nums" data-part="value">
+            <p className="min-w-0 text-numeral-xl tabular-nums" data-part="value">
               {value}
+              {unit ? (
+                <span className="ms-1.5 text-body font-normal text-label-2">{unit}</span>
+              ) : null}
             </p>
             {sparkline ? <div className="shrink-0 pb-1">{sparkline}</div> : null}
           </div>
@@ -93,6 +100,6 @@ export function KpiCard({
           {footer ? <div className="text-footnote text-label-2">{footer}</div> : null}
         </>
       )}
-    </section>
+    </div>
   );
 }

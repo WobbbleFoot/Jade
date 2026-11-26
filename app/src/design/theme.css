@@ -104,6 +104,14 @@
   --color-chart-grid: var(--chart-grid);
   --color-chart-label: var(--chart-label);
   --color-chart-crosshair: var(--chart-crosshair);
+
+  /* Insights tiles: bg-insights-right-bg, text-insights-right-fg, border-insights-unseen-border */
+  --color-insights-right-bg: var(--insights-right-bg);
+  --color-insights-right-fg: var(--insights-right-fg);
+  --color-insights-wrong-bg: var(--insights-wrong-bg);
+  --color-insights-wrong-fg: var(--insights-wrong-fg);
+  --color-insights-unseen-bg: var(--insights-unseen-bg);
+  --color-insights-unseen-border: var(--insights-unseen-border);
   --color-flag-1: var(--flag-1);
   --color-flag-2: var(--flag-2);
   --color-flag-3: var(--flag-3);

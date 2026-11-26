@@ -57,7 +57,8 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
               />
               <KpiCard
                 label="Avg per card"
-                value="7.6 s"
+                value="7.6"
+                unit="s"
                 status="Median 6.1 s"
                 delta={<DeltaBadge delta={-0.8} unit="s" better="down" />}
                 sparkline={
@@ -66,7 +67,8 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
               />
               <KpiCard
                 label="Consistency"
-                value="5 of 7 days"
+                value="5"
+                unit="of 7 days"
                 status="38 reviews per active day"
                 sparkline={
                   <Sparkline
