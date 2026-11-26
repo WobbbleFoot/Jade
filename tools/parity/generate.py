@@ -1,0 +1,895 @@
+"""Parity fixture generator (P05.06a, ARCHITECTURE §8.3).
+
+Drives the official `anki` package (pinned in requirements.txt) and writes JSON fixtures
+(input -> Anki's output) to `crates/testkit/fixtures/parity/`. See README.md.
+
+Determinism: every scenario builds a fresh collection, gives notes fixed GUIDs and renumbers
+note/card ids to fixed small values (fuzz is seeded by card id + reps, so fixed ids make fuzzed
+intervals stable). Anything that depends on the wall clock is written relative to "today" (days)
+or to the moment of the operation (seconds). Random gather/review orders and date-range
+`set_due_date` are left out because Anki seeds them with the current day.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+
+os.environ.setdefault("ANKI_TEST_MODE", "1")
+
+from google.protobuf.json_format import MessageToDict  # noqa: E402
+
+from anki.buildinfo import version as anki_version  # noqa: E402
+from anki.collection import Collection, ExportAnkiPackageOptions  # noqa: E402
+from anki.decks import DeckId  # noqa: E402
+from anki.import_export_pb2 import ExportLimit  # noqa: E402
+from anki.scheduler.v3 import CardAnswer  # noqa: E402
+from anki.scheduler_pb2 import CustomStudyRequest  # noqa: E402
+
+PINNED = "26.09.4"
+RATINGS = {"again": CardAnswer.AGAIN, "hard": CardAnswer.HARD, "good": CardAnswer.GOOD, "easy": CardAnswer.EASY}
+FSRS_PARAMS = [
+    0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796,
+    1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
+]
+
+
+# ---------------------------------------------------------------------------------------------
+# helpers
+
+
+class Ctx:
+    """A fresh collection in a temp dir with fixed-id helpers."""
+
+    def __init__(self, tmp: str, name: str):
+        self.col = Collection(os.path.join(tmp, f"{name}.anki2"))
+        # Load balancer picks among equal-cost days using review counts; off for replayability.
+        # (Private setter: no public API in 26.09.4; documented in README.)
+        self.col._set_load_balancer_enabled(False)
+        self.guid_n = 0
+
+    def deck(self, name: str) -> int:
+        return int(self.col.decks.id(name))
+
+    def add(self, notetype: str, fields, deck: str = "Default", tags=()):
+        col = self.col
+        note = col.new_note(col.models.by_name(notetype))
+        for i, v in enumerate(fields):
+            note.fields[i] = v
+        note.tags = list(tags)
+        self.guid_n += 1
+        note.guid = f"guid{self.guid_n:04d}"
+        col.add_note(note, DeckId(self.deck(deck)))
+        return note
+
+    def renumber(self) -> None:
+        """Note ids -> 1001.., card ids -> nid*100 + ord. Uses raw SQL (no public API)."""
+        db = self.col.db
+        nids = db.list("select id from notes order by id")
+        for i, old in enumerate(nids):
+            new = -(1001 + i)  # negative temp ids avoid collisions
+            db.execute("update notes set id=? where id=?", new, old)
+            db.execute("update cards set nid=? where nid=?", new, old)
+        db.execute("update notes set id=-id")
+        db.execute("update cards set nid=-nid")
+        for cid, nid, ord_ in db.all("select id, nid, ord from cards"):
+            db.execute("update cards set id=? where id=?", -(nid * 100 + ord_), cid)
+            db.execute("update revlog set cid=? where cid=?", -(nid * 100 + ord_), cid)
+        db.execute("update cards set id=-id")
+        db.execute("update revlog set cid=-cid where cid<0")
+
+    def cid(self, guid: str, ord_: int = 0) -> int:
+        nid = self.col.db.scalar("select id from notes where guid=?", guid)
+        return nid * 100 + ord_
+
+    def close(self):
+        self.col.close()
+
+
+def preset(ctx: Ctx, deck: str, name: str, **changes) -> dict:
+    col = ctx.col
+    conf_id = col.decks.add_config_returning_id(name)
+    cfg = col.decks.get_config(conf_id)
+    for path, value in changes.items():
+        target = cfg
+        keys = path.split("__")
+        for k in keys[:-1]:
+            target = target[k]
+        target[keys[-1]] = value
+    col.decks.update_config(cfg)
+    d = col.decks.get(ctx.deck(deck))
+    d["conf"] = conf_id
+    col.decks.save(d)
+    return cfg
+
+
+def preset_summary(cfg: dict) -> dict:
+    return {
+        "learnSteps": cfg["new"]["delays"],
+        "graduatingIvl": cfg["new"]["ints"][0],
+        "easyIvl": cfg["new"]["ints"][1],
+        "initialEase": cfg["new"]["initialFactor"],
+        "relearnSteps": cfg["lapse"]["delays"],
+        "lapseMult": cfg["lapse"]["mult"],
+        "minLapseIvl": cfg["lapse"]["minInt"],
+        "leechThreshold": cfg["lapse"]["leechFails"],
+        "leechAction": cfg["lapse"]["leechAction"],
+        "easyBonus": cfg["rev"]["ease4"],
+        "ivlMod": cfg["rev"]["ivlFct"],
+        "hardFactor": cfg["rev"]["hardFactor"],
+        "maxIvl": cfg["rev"]["maxIvl"],
+        "newPerDay": cfg["new"]["perDay"],
+        "reviewsPerDay": cfg["rev"]["perDay"],
+        "newGatherPriority": cfg["newGatherPriority"],
+        "newSortOrder": cfg["newSortOrder"],
+        "reviewOrder": cfg["reviewOrder"],
+        "newMix": cfg["newMix"],
+        "interdayLearningMix": cfg["interdayLearningMix"],
+        "desiredRetention": cfg["desiredRetention"],
+        "fsrsParams": cfg["fsrsParams6"],
+    }
+
+
+def card_state(ctx: Ctx, cid: int, now: int | None = None) -> dict:
+    """Card fields with clock-dependent dues made relative."""
+    col = ctx.col
+    c = col.get_card(cid)
+    today = col.sched.today
+    out = {
+        "id": cid,
+        "ord": c.ord,
+        "deck": col.decks.name(c.did),
+        "type": c.type,
+        "queue": c.queue,
+        "ivl": c.ivl,
+        "factor": c.factor,
+        "reps": c.reps,
+        "lapses": c.lapses,
+        "left": c.left,
+        "flags": c.flags,
+        "odeck": col.decks.name(c.odid) if c.odid else None,
+    }
+    now = now if now is not None else int(time.time())
+    out.update(relative_due("due", c.due, c.type, today, now))
+    if c.odue:
+        out.update(relative_due("odue", c.odue, c.type, today, now))
+    if c.memory_state:
+        out["memory"] = {
+            "stability": round(c.memory_state.stability, 4),
+            "difficulty": round(c.memory_state.difficulty, 4),
+        }
+    return out
+
+
+def relative_due(key: str, due: int, ctype: int, today: int, now: int) -> dict:
+    """Classify a due/odue value: epoch secs (intraday learning), negative filtered-deck
+    positions, new-card positions, or day numbers (written relative to today)."""
+    if due > 1_000_000_000:
+        return {f"{key}SecsFromNow": due - now}
+    if due < 0 or ctype == 0:
+        return {f"{key}Raw": due}
+    return {f"{key}DaysFromToday": due - today}
+
+
+def craft(ctx: Ctx, cid: int, st: dict) -> None:
+    """Apply a crafted state: {type, queue, ivl, factor, reps, lapses, left, daysOverdue | dueSecs}."""
+    col = ctx.col
+    c = col.get_card(cid)
+    c.type = st["type"]
+    c.queue = st["queue"]
+    c.ivl = st.get("ivl", 0)
+    c.factor = st.get("factor", 0)
+    c.reps = st.get("reps", 0)
+    c.lapses = st.get("lapses", 0)
+    c.left = st.get("left", 0)
+    if "daysOverdue" in st:
+        c.due = col.sched.today - st["daysOverdue"]
+    elif "dueSecs" in st:
+        c.due = int(time.time()) + st["dueSecs"]
+    if "memory" in st:
+        from anki.cards import FSRSMemoryState
+
+        c.memory_state = FSRSMemoryState(
+            stability=st["memory"]["stability"], difficulty=st["memory"]["difficulty"]
+        )
+    col.update_card(c, skip_undo_entry=True)
+
+
+def states_dict(ctx: Ctx, cid: int) -> dict:
+    s = ctx.col._backend.get_scheduling_states(cid)  # used by Anki's own reviewer
+    return MessageToDict(s, preserving_proto_field_name=False)
+
+
+def answer(ctx: Ctx, cid: int, rating: str) -> None:
+    col = ctx.col
+    card = col.get_card(cid)
+    card.start_timer()
+    states = col._backend.get_scheduling_states(cid)
+    col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=RATINGS[rating]))
+
+
+def shift(ctx: Ctx, cid: int, days: int = 0, secs: int = 0) -> None:
+    """Pretend time passed: move the card's due (and last-review revlog) into the past."""
+    col = ctx.col
+    c = col.get_card(cid)
+    if days:
+        if c.queue in (2, 3):
+            c.due -= days
+        col.db.execute("update revlog set id=id-? where cid=?", days * 86_400_000, cid)
+    if secs:
+        if c.queue in (1, 4):
+            c.due -= secs
+        col.db.execute("update revlog set id=id-? where cid=?", secs * 1000, cid)
+    col.update_card(c, skip_undo_entry=True)
+
+
+def revlog(ctx: Ctx, cid: int) -> list:
+    rows = ctx.col.db.all(
+        "select ease, ivl, lastIvl, factor, type from revlog where cid=? order by id", cid
+    )
+    return [dict(zip(("ease", "ivl", "lastIvl", "factor", "type"), r)) for r in rows]
+
+
+def use_fsrs(ctx: Ctx, deck: str, name: str, retention: float = 0.9) -> dict:
+    ctx.col.set_config("fsrs", True)
+    return preset(ctx, deck, name, fsrsParams6=FSRS_PARAMS, desiredRetention=retention)
+
+
+# ---------------------------------------------------------------------------------------------
+# (1) next states
+
+CRAFTED = {
+    "new": {"type": 0, "queue": 0},
+    "learning_step0": {"type": 1, "queue": 1, "left": 2, "dueSecs": 0, "reps": 1},
+    "learning_last_step": {"type": 1, "queue": 1, "left": 1, "dueSecs": 0, "reps": 2},
+    "review_due_today": {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": 0},
+    "review_overdue_7": {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": 7},
+    "review_early_3": {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": -3},
+    "review_low_ease": {"type": 2, "queue": 2, "ivl": 3, "factor": 1300, "reps": 9, "lapses": 4, "daysOverdue": 1},
+    "review_long": {"type": 2, "queue": 2, "ivl": 400, "factor": 2700, "reps": 12, "daysOverdue": 20},
+    "relearning": {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "reps": 6, "lapses": 1, "left": 1, "dueSecs": 0},
+}
+FSRS_MEM = {"stability": 12.5, "difficulty": 5.2}
+
+
+def scenario_next_states(tmp: str) -> list:
+    presets = {
+        "sm2_default": {},
+        "sm2_custom": {
+            "new__delays": [2.0, 15.0, 60.0, 1440.0],
+            "new__ints": [3, 6, 0],
+            "lapse__delays": [5.0, 30.0],
+            "lapse__mult": 0.5,
+            "lapse__minInt": 2,
+            "rev__ease4": 1.5,
+            "rev__hardFactor": 1.4,
+            "rev__ivlFct": 0.8,
+            "rev__maxIvl": 300,
+        },
+        "sm2_no_steps": {"new__delays": [], "lapse__delays": []},
+    }
+    out = []
+    for pname, changes in list(presets.items()) + [("fsrs_default", None), ("fsrs_r95", None)]:
+        ctx = Ctx(tmp, f"ns_{pname}")
+        if changes is None:
+            cfg = use_fsrs(ctx, "Default", pname, 0.95 if pname == "fsrs_r95" else 0.9)
+        else:
+            cfg = preset(ctx, "Default", pname, **changes)
+        for i, sname in enumerate(CRAFTED):
+            ctx.add("Basic", [f"{pname}-{sname}", "b"])
+        ctx.renumber()
+        for i, (sname, st) in enumerate(CRAFTED.items()):
+            st = dict(st)
+            if changes is None and st["type"] != 0:
+                st["memory"] = FSRS_MEM
+            cid = ctx.cid(f"guid{i + 1:04d}")
+            craft(ctx, cid, st)
+            out.append(
+                {
+                    "name": f"{pname}/{sname}",
+                    "input": {"cardId": cid, "fsrs": changes is None, "preset": preset_summary(cfg), "card": st},
+                    "output": states_dict(ctx, cid),
+                }
+            )
+        ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (2) answer sequences with explicit elapsed time
+
+SEQUENCES = {
+    "graduate_good": [("good", 0, 0), ("good", 0, 600), ("good", 1, 0), ("good", 3, 0)],
+    "easy_from_new": [("easy", 0, 0), ("good", 4, 0)],
+    "lapse_and_relearn": [("good", 0, 0), ("good", 0, 600), ("good", 1, 0), ("again", 3, 0), ("good", 0, 600), ("good", 2, 0)],
+    "hard_hard_hard": [("hard", 0, 0), ("hard", 0, 60), ("good", 0, 600), ("hard", 1, 0), ("hard", 2, 0)],
+    "late_review": [("easy", 0, 0), ("good", 30, 0), ("easy", 90, 0)],
+    "leech": [("easy", 0, 0)] + [("again", 1, 0), ("good", 0, 600)] * 8,
+}
+
+
+def scenario_answers(tmp: str) -> list:
+    out = []
+    for mode in ("sm2", "fsrs"):
+        ctx = Ctx(tmp, f"ans_{mode}")
+        cfg = use_fsrs(ctx, "Default", "fsrs") if mode == "fsrs" else preset(ctx, "Default", "sm2")
+        for name in SEQUENCES:
+            ctx.add("Basic", [f"{mode}-{name}", "b"])
+        ctx.renumber()
+        for i, (name, steps) in enumerate(SEQUENCES.items()):
+            cid = ctx.cid(f"guid{i + 1:04d}")
+            after = []
+            for rating, days, secs in steps:
+                shift(ctx, cid, days, secs)
+                now = int(time.time())
+                answer(ctx, cid, rating)
+                after.append({"rating": rating, "elapsedDays": days, "elapsedSecs": secs, "card": card_state(ctx, cid, now)})
+            out.append(
+                {
+                    "name": f"{mode}/{name}",
+                    "input": {"cardId": cid, "fsrs": mode == "fsrs", "preset": preset_summary(cfg),
+                              "steps": [{"rating": r, "elapsedDays": d, "elapsedSecs": s} for r, d, s in steps]},
+                    "output": {"after": after, "revlog": revlog(ctx, cid)},
+                }
+            )
+        ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (3) queue order
+
+QUEUE_CARDS = [
+    # (deck, state)
+    ("Q::A", {"type": 0, "queue": 0}),
+    ("Q::B", {"type": 0, "queue": 0}),
+    ("Q::A", {"type": 0, "queue": 0}),
+    ("Q::B", {"type": 0, "queue": 0}),
+    ("Q::A", {"type": 2, "queue": 2, "ivl": 5, "factor": 2500, "reps": 3, "daysOverdue": 0}),
+    ("Q::B", {"type": 2, "queue": 2, "ivl": 30, "factor": 2100, "reps": 7, "daysOverdue": 4}),
+    ("Q::A", {"type": 2, "queue": 2, "ivl": 2, "factor": 2600, "reps": 2, "daysOverdue": 2}),
+    ("Q::B", {"type": 2, "queue": 2, "ivl": 100, "factor": 2300, "reps": 9, "daysOverdue": 1}),
+    ("Q::A", {"type": 1, "queue": 3, "left": 1, "reps": 2, "daysOverdue": 1}),
+    ("Q::B", {"type": 1, "queue": 1, "left": 2, "reps": 1, "dueSecs": -300}),
+]
+
+QUEUE_OPTIONS = [
+    {},
+    {"newGatherPriority": 1},  # ascending position
+    {"newGatherPriority": 2},  # descending position
+    {"newSortOrder": 1},  # template
+    {"newSortOrder": 4},  # gathered
+    {"newMix": 1},  # new after reviews
+    {"newMix": 2},  # new before reviews
+    {"interdayLearningMix": 1},
+    {"interdayLearningMix": 2},
+    {"reviewOrder": 1},  # due then deck
+    {"reviewOrder": 2},  # deck then due
+    {"reviewOrder": 3},  # ascending intervals
+    {"reviewOrder": 4},  # descending intervals
+    {"reviewOrder": 5},  # ascending ease
+    {"reviewOrder": 6},  # descending ease
+    # reviewOrder 7 (relative overdueness) and the random orders are omitted: their result depends
+    # on the wall clock / day seed and was not stable across runs.
+    {"new__perDay": 1, "rev__perDay": 2},
+]
+
+
+def scenario_queues(tmp: str) -> list:
+    out = []
+    for i, opts in enumerate(QUEUE_OPTIONS):
+        ctx = Ctx(tmp, f"q{i}")
+        for n, (deck, _) in enumerate(QUEUE_CARDS):
+            ctx.add("Basic", [f"q{n}", "b"], deck)
+        cfg = preset(ctx, "Q", "qp", **opts)
+        for sub in ("Q::A", "Q::B"):
+            d = ctx.col.decks.get(ctx.deck(sub))
+            d["conf"] = cfg["id"]
+            ctx.col.decks.save(d)
+        ctx.renumber()
+        cards = []
+        for n, (deck, st) in enumerate(QUEUE_CARDS):
+            cid = ctx.cid(f"guid{n + 1:04d}")
+            craft(ctx, cid, st)
+            cards.append({"id": cid, "deck": deck, "card": st})
+        ctx.col.decks.select(DeckId(ctx.deck("Q")))
+        q = ctx.col.sched.get_queued_cards(fetch_limit=100)
+        out.append(
+            {
+                "name": "default" if not opts else ",".join(f"{k}={v}" for k, v in opts.items()),
+                "input": {"selectedDeck": "Q", "options": opts, "preset": preset_summary(ctx.col.decks.get_config(cfg["id"])), "cards": cards},
+                "output": {
+                    "order": [{"id": c.card.id, "queue": int(c.queue)} for c in q.cards],
+                    "counts": {"new": q.new_count, "learning": q.learning_count, "review": q.review_count},
+                },
+            }
+        )
+        ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (4) deck counts
+
+
+def tree(node) -> dict:
+    return {
+        "name": node.name,
+        "new": node.new_count,
+        "learn": node.learn_count,
+        "review": node.review_count,
+        "children": [tree(c) for c in node.children],
+    }
+
+
+def scenario_counts(tmp: str) -> list:
+    out = []
+    variants = {
+        "child_limits_below_parent": ({"new__perDay": 3, "rev__perDay": 2}, {"new__perDay": 10, "rev__perDay": 10}),
+        "parent_limits_cap_children": ({"new__perDay": 20, "rev__perDay": 20}, {"new__perDay": 1, "rev__perDay": 1}),
+        "new_ignores_review_limit_zero": ({"new__perDay": 5, "rev__perDay": 0}, {}),
+    }
+    for name, (child_opts, parent_opts) in variants.items():
+        ctx = Ctx(tmp, f"dc_{name}")
+        for n in range(6):
+            ctx.add("Basic", [f"a{n}", "b"], "P::C1")
+        for n in range(4):
+            ctx.add("Basic (and reversed card)", [f"r{n}", "b"], "P::C2::G")
+        preset(ctx, "P", "parent", **parent_opts)
+        preset(ctx, "P::C1", "child", **child_opts)
+        ctx.renumber()
+        crafted = []
+        for n in range(3):
+            cid = ctx.cid(f"guid{n + 1:04d}")
+            st = {"type": 2, "queue": 2, "ivl": 4, "factor": 2500, "reps": 3, "daysOverdue": n}
+            craft(ctx, cid, st)
+            crafted.append({"id": cid, "card": st})
+        cid = ctx.cid("guid0007", 1)
+        st = {"type": 1, "queue": 1, "left": 1, "reps": 1, "dueSecs": -60}
+        craft(ctx, cid, st)
+        crafted.append({"id": cid, "card": st})
+        out.append(
+            {
+                "name": name,
+                "input": {"childPreset": child_opts, "parentPreset": parent_opts, "crafted": crafted,
+                          "notes": "6 Basic in P::C1, 4 reversed in P::C2::G"},
+                "output": tree(ctx.col.sched.deck_due_tree()),
+            }
+        )
+        ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (5) template and cloze renders
+
+
+def scenario_renders(tmp: str) -> list:
+    ctx = Ctx(tmp, "render")
+    col = ctx.col
+    basic = col.models.by_name("Basic")
+    custom = col.models.copy(basic, add=False)
+    custom["name"] = "Filters"
+    for f in ("Hint", "Reading", "Extra"):
+        col.models.add_field(custom, col.models.new_field(f))
+    t = custom["tmpls"][0]
+    t["qfmt"] = (
+        "{{Front}}{{#Extra}}<i>{{Extra}}</i>{{/Extra}}{{^Extra}}no-extra{{/Extra}}"
+        "<br>{{hint:Hint}}<br>{{furigana:Reading}}|{{kana:Reading}}|{{kanji:Reading}}"
+        "<br>{{text:Back}}<br>{{type:Back}}"
+    )
+    t["afmt"] = "{{FrontSide}}<hr id=answer>{{Back}}<br>{{Tags}}|{{Deck}}|{{Subdeck}}|{{Card}}|{{Type}}"
+    col.models.add_dict(custom)
+    cases = [
+        ("Basic", ["front <b>bold</b>", "back &amp; more"], "Default", []),
+        ("Basic (and reversed card)", ["猫", "cat"], "Default", []),
+        ("Cloze", ["{{c1::Paris}} is the capital of {{c2::France::country}}", "extra"], "Default", []),
+        ("Cloze", ["{{c1::a}} {{c1::b}} {{c2::c}} {{c3::d::hint}}", ""], "Default", []),
+        ("Cloze", ["nested {{c1::outer {{c2::inner}} text}}", ""], "Default", []),
+        ("Filters", ["q", "<b>answer</b>", "a hint", "日本[にほん]語[ご]", "more"], "Lang::JP", ["t1", "t2"]),
+        ("Filters", ["q2", "ans", "", "漢字[かんじ]", ""], "Lang", []),
+        ("Basic (type in the answer)", ["capital of France?", "Paris"], "Default", []),
+    ]
+    for nt, fields, deck, tags in cases:
+        ctx.add(nt, fields, deck, tags)
+    ctx.renumber()
+    out = []
+    for i, (nt, fields, deck, tags) in enumerate(cases):
+        nid = col.db.scalar("select id from notes where guid=?", f"guid{i + 1:04d}")
+        model = col.models.by_name(nt)
+        for cid in sorted(col.card_ids_of_note(nid)):
+            card = col.get_card(cid)
+            r = card.render_output(reload=True)
+            out.append(
+                {
+                    "name": f"{nt}/{i + 1}/ord{card.ord}",
+                    "input": {"notetype": nt, "fields": dict(zip([f["name"] for f in model["flds"]], fields)),
+                              "deck": deck, "tags": tags, "ord": card.ord,
+                              "qfmt": model["tmpls"][min(card.ord, len(model["tmpls"]) - 1)]["qfmt"],
+                              "afmt": model["tmpls"][min(card.ord, len(model["tmpls"]) - 1)]["afmt"]},
+                    "output": {"question": r.question_text, "answer": r.answer_text, "css": r.css},
+                }
+            )
+    ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (6) search
+
+
+SEARCH_NOTES = [
+    ("Basic", ["dog", "Hund"], "Lang::DE", ["animal", "lang::de"]),
+    ("Basic", ["cat", "Katze"], "Lang::DE", ["animal"]),
+    ("Basic", ["Dogma", "belief"], "Misc", ["philosophy"]),
+    ("Basic (and reversed card)", ["über", "over"], "Lang::DE", ["prep"]),
+    ("Cloze", ["{{c1::Berlin}} is in {{c2::Germany}}", "geo"], "Geo", ["place"]),
+    ("Basic", ["<b>bold</b> text", "html_field"], "Misc", []),
+    ("Basic", ["café", "coffee shop"], "Lang::FR", ["lang::fr", "food"]),
+    ("Basic", ["a_b*c", "special"], "Misc", ["Odd-Tag"]),
+]
+SEARCHES = [
+    "", "dog", "dog*", "*og*", "Dog", "front:dog", "back:K*", "\"is in\"", "-animal",
+    "tag:animal", "tag:lang", "tag:lang::*", "tag:odd*", "tag:none", "deck:Lang", "deck:Lang::DE",
+    "-deck:Lang*", "deck:Geo or tag:food", "(dog or cat) tag:animal", "note:Cloze", "note:Basic*",
+    "card:1", "card:2", "card:Card 2", "is:new", "is:review", "is:due", "is:learn", "is:suspended",
+    "is:buried", "flag:1", "flag:0", "prop:ivl>=5", "prop:due=1", "prop:reps>2", "prop:ease>2.4",
+    "re:^d", "re:(?i)DOG", "nc:cafe", "cafe", "w:dog", "back:", "front:_*", "a_b\\*c", "bold",
+    "\"front:<b>*\"", "nid:1001", "cid:100100", "added:1", "rated:1", "rated:1:3", "introduced:1",
+    "dupe:{mid},dog",
+]
+
+
+def scenario_search(tmp: str) -> list:
+    ctx = Ctx(tmp, "search")
+    col = ctx.col
+    for nt, fields, deck, tags in SEARCH_NOTES:
+        ctx.add(nt, fields, deck, tags)
+    ctx.renumber()
+    craft(ctx, ctx.cid("guid0001"), {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 4, "daysOverdue": -1})
+    craft(ctx, ctx.cid("guid0002"), {"type": 2, "queue": 2, "ivl": 3, "factor": 2300, "reps": 2, "daysOverdue": 0})
+    craft(ctx, ctx.cid("guid0003"), {"type": 1, "queue": 1, "left": 1, "reps": 1, "dueSecs": 60})
+    col.sched.suspend_cards([ctx.cid("guid0006")])
+    col.sched.bury_cards([ctx.cid("guid0007")])
+    col.set_user_flag_for_cards(1, [ctx.cid("guid0004", 1)])
+    answer(ctx, ctx.cid("guid0002"), "hard")
+    mid = col.models.by_name("Basic")["id"]
+    out = []
+    for q in SEARCHES:
+        query = q.replace("{mid}", str(mid))
+        try:
+            res = {"cards": sorted(col.find_cards(query)), "notes": sorted(col.find_notes(query))}
+        except Exception as e:  # invalid searches are fixtures too
+            res = {"error": type(e).__name__}
+        out.append({"name": q or "<empty>", "input": {"query": q.replace("{mid}", "<Basic notetype id>")}, "output": res})
+    ctx.close()
+    return [{"name": "corpus", "input": {"notes": [
+        {"notetype": n, "fields": f, "deck": d, "tags": t} for n, f, d, t in SEARCH_NOTES],
+        "setup": "guid0001 review ivl10 due tomorrow; guid0002 review ivl3 due today then answered hard; "
+                 "guid0003 learning due in 60s; guid0006 suspended; guid0007 buried; guid0004 ord1 flag 1"},
+        "output": None}] + out
+
+
+# ---------------------------------------------------------------------------------------------
+# seeded from OPEN_QUESTIONS: cardgen (P02.05), manual ops (P03.08), filtered/custom study (P12.01)
+
+
+def scenario_cardgen(tmp: str) -> list:
+    ctx = Ctx(tmp, "cardgen")
+    col = ctx.col
+    cases = [
+        ("Basic", ["a", ""]),
+        ("Basic (and reversed card)", ["a", ""]),
+        ("Basic (and reversed card)", ["a", "b"]),
+        ("Basic (optional reversed card)", ["a", "b", ""]),
+        ("Basic (optional reversed card)", ["a", "b", "y"]),
+        ("Cloze", ["{{c1::x}} {{c3::y}}", ""]),
+        ("Cloze", ["{{c2::x}} {{c2::y}}", ""]),
+        ("Cloze", ["{{c0::zero}} {{c500::big}}", ""]),
+    ]
+    out = []
+    next_pos_before = col.get_config("nextPos", None)
+    for nt, fields in cases:
+        ctx.add(nt, fields)
+    ctx.renumber()
+    for i, (nt, fields) in enumerate(cases):
+        nid = col.db.scalar("select id from notes where guid=?", f"guid{i + 1:04d}")
+        cards = [{"ord": o, "due": d} for o, d in col.db.all("select ord, due from cards where nid=? order by ord", nid)]
+        out.append({"name": f"add/{i + 1}/{nt}", "input": {"notetype": nt, "fields": fields}, "output": {"cards": cards}})
+    # Edit: filling the optional reverse field generates the extra card.
+    note = col.get_note(col.db.scalar("select id from notes where guid='guid0004'"))
+    note["Add Reverse"] = "y"
+    col.update_note(note)
+    cards = [{"ord": o, "due": d, "type": t} for o, d, t in col.db.all("select ord, due, type from cards where nid=? order by ord", note.id)]
+    out.append({"name": "edit/fill_add_reverse", "input": {"guid": "guid0004", "set": {"Add Reverse": "y"}}, "output": {"cards": cards}})
+    out.append({"name": "nextPos", "input": {"newCollection": True, "notesAdded": len(cases)},
+                "output": {"before": next_pos_before, "after": col.get_config("nextPos", None)}})
+    ctx.close()
+    return out
+
+
+def scenario_manual_ops(tmp: str) -> list:
+    out = []
+    review = {"type": 2, "queue": 2, "ivl": 12, "factor": 2400, "reps": 6, "lapses": 1, "daysOverdue": 2}
+    ops = {
+        "set_due_date_0": lambda c, ids: c.sched.set_due_date(ids, "0"),
+        "set_due_date_5": lambda c, ids: c.sched.set_due_date(ids, "5"),
+        "set_due_date_5_bang": lambda c, ids: c.sched.set_due_date(ids, "5!"),
+        "forget": lambda c, ids: c.sched.schedule_cards_as_new(ids),
+        "forget_restore_reset": lambda c, ids: c.sched.schedule_cards_as_new(ids, restore_position=True, reset_counts=True),
+        "suspend": lambda c, ids: c.sched.suspend_cards(ids),
+        "bury": lambda c, ids: c.sched.bury_cards(ids),
+        "bury_then_unbury": lambda c, ids: (c.sched.bury_cards(ids), c.sched.unbury_cards(ids)),
+        "suspend_then_unsuspend": lambda c, ids: (c.sched.suspend_cards(ids), c.sched.unsuspend_cards(ids)),
+    }
+    for name, op in ops.items():
+        for start in ("review", "new"):
+            ctx = Ctx(tmp, f"op_{name}_{start}")
+            for n in range(3):
+                ctx.add("Basic", [f"o{n}", "b"])
+            ctx.renumber()
+            cid = ctx.cid("guid0002")
+            if start == "review":
+                craft(ctx, cid, review)
+            op(ctx.col, [cid])
+            out.append({"name": f"{name}/{start}", "input": {"cardId": cid, "card": review if start == "review" else "new pos 2"},
+                        "output": card_state(ctx, cid)})
+            ctx.close()
+    # Reposition new cards.
+    for shift_existing in (False, True):
+        ctx = Ctx(tmp, f"repos_{shift_existing}")
+        for n in range(5):
+            ctx.add("Basic", [f"r{n}", "b"])
+        ctx.renumber()
+        ids = [ctx.cid("guid0004"), ctx.cid("guid0005")]
+        ctx.col.sched.reposition_new_cards(ids, starting_from=2, step_size=1, randomize=False, shift_existing=shift_existing)
+        dues = ctx.col.db.all("select id, due from cards order by id")
+        out.append({"name": f"reposition/shift={shift_existing}", "input": {"cards": ids, "start": 2, "step": 1},
+                    "output": [{"id": i, "due": d} for i, d in dues]})
+        ctx.close()
+    return out
+
+
+def scenario_filtered(tmp: str) -> list:
+    out = []
+    # Filtered orders (Anki DYN_*): 3 decreasing intervals, 4 most lapses, 5 order added, 6 due.
+    # 1 (random) is omitted: it is seeded per day.
+    setups = {
+        "resched_due_order": {"terms": [["deck:Src", 100, 6]], "resched": True},  # DYN_DUE
+        "no_resched_added_order": {"terms": [["deck:Src", 100, 5]], "resched": False},
+        "limit_2_ivl_desc": {"terms": [["deck:Src", 2, 3]], "resched": True},
+        "two_terms": {"terms": [["is:new", 1, 5], ["is:review", 1, 3]], "resched": True},
+        "empty_search": {"terms": [["tag:nomatch", 100, 6]], "resched": True},
+    }
+    for name, s in setups.items():
+        ctx = Ctx(tmp, f"f_{name}")
+        col = ctx.col
+        for n in range(6):
+            ctx.add("Basic", [f"f{n}", "b"], "Src")
+        ctx.renumber()
+        crafted = {
+            ctx.cid("guid0003"): {"type": 2, "queue": 2, "ivl": 7, "factor": 2500, "reps": 3, "daysOverdue": 1},
+            ctx.cid("guid0004"): {"type": 2, "queue": 2, "ivl": 20, "factor": 2500, "reps": 5, "daysOverdue": -3},
+            ctx.cid("guid0005"): {"type": 1, "queue": 1, "left": 1, "reps": 1, "dueSecs": 120},
+        }
+        for cid, st in crafted.items():
+            craft(ctx, cid, st)
+        did = col.decks.new_filtered("Cram")
+        deck = col.decks.get(did)
+        deck["terms"] = s["terms"]
+        deck["resched"] = s["resched"]
+        result = {}
+        try:
+            col.decks.save(deck)
+            result["rebuildCount"] = col.sched.rebuild_filtered_deck(did).count
+        except Exception as e:
+            result["error"] = type(e).__name__
+        now = int(time.time())
+        result["cards"] = [card_state(ctx, cid, now) for cid in col.db.list("select id from cards order by id")]
+        out.append({"name": f"build/{name}", "input": {**s, "crafted": {str(k): v for k, v in crafted.items()}}, "output": result})
+        # Empty then rebuild again.
+        if "error" not in result:
+            col.sched.empty_filtered_deck(did)
+            result2 = [card_state(ctx, cid, now) for cid in col.db.list("select id from cards order by id")]
+            out.append({"name": f"empty/{name}", "input": {"after": f"build/{name}"}, "output": result2})
+        ctx.close()
+    # Defaults of a new filtered deck.
+    ctx = Ctx(tmp, "f_defaults")
+    d = ctx.col.sched.get_or_create_filtered_deck(DeckId(0))
+    # Saving through the deck-options path (add_or_update_filtered_deck) with a search that matches
+    # nothing: P12.01 assumed this errors, unlike a plain rebuild.
+    d.config.search_terms[0].search = "tag:nomatch"
+    try:
+        res = {"count": ctx.col.sched.add_or_update_filtered_deck(d).count}
+    except Exception as e:
+        res = {"error": type(e).__name__, "message": str(e)}
+    out.append({"name": "save_empty_via_options", "input": {"search": "tag:nomatch"}, "output": res})
+    d = ctx.col.sched.get_or_create_filtered_deck(DeckId(0))
+    out.append({"name": "new_filtered_defaults", "input": {},
+                "output": {"name": d.name, "config": MessageToDict(d.config, preserving_proto_field_name=False)}})
+    ctx.close()
+    # Custom study: extend limits reaches parents and children.
+    ctx = Ctx(tmp, "custom_study")
+    col = ctx.col
+    for n in range(30):
+        ctx.add("Basic", [f"c{n}", "b"], "CS::Child" if n % 2 else "CS")
+    preset(ctx, "CS", "cs", new__perDay=5)
+    preset(ctx, "CS::Child", "cs-child", new__perDay=5)
+    ctx.renumber()
+    parent = ctx.deck("CS")
+    before = tree(col.sched.deck_due_tree(DeckId(parent)))
+    defaults = MessageToDict(col.sched.custom_study_defaults(DeckId(parent)), preserving_proto_field_name=False)
+    col.decks.select(DeckId(parent))
+    col.sched.custom_study(CustomStudyRequest(deck_id=parent, new_limit_delta=7))
+    after = tree(col.sched.deck_due_tree(DeckId(parent)))
+    out.append({"name": "custom_study/extend_new", "input": {"deck": "CS", "newLimitDelta": 7},
+                "output": {"defaults": defaults, "before": before, "after": after}})
+    col.sched.custom_study(CustomStudyRequest(deck_id=parent, cram=CustomStudyRequest.Cram(
+        kind=CustomStudyRequest.Cram.CRAM_KIND_NEW, card_limit=4)))
+    cs_did = col.decks.id_for_name("Custom Study Session")
+    cs = col.decks.get(cs_did)
+    out.append({"name": "custom_study/cram_new", "input": {"deck": "CS", "kind": "new", "cardLimit": 4},
+                "output": {"deck": cs["name"], "terms": cs["terms"], "resched": cs["resched"],
+                           "cards": sorted(col.find_cards('deck:"Custom Study Session"'))}})
+    ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# (7) packages (absorbs tools/parity/import_fixtures.py from P08.02)
+
+
+def build_package_source(ctx: Ctx) -> None:
+    col = ctx.col
+    preset(ctx, "Lang::Japanese Vocab", "Fixture Preset", new__perDay=33, new__delays=[2.0, 15.0, 60.0],
+           rev__perDay=444, lapse__delays=[5.0], lapse__leechFails=6, lapse__leechAction=0)
+    d = col.decks.get(ctx.deck("Lang::Japanese Vocab"))
+    d["desc"] = "Child <b>description</b>"
+    col.decks.save(d)
+    ctx.deck("Lang")
+    basic = col.models.by_name("Basic")
+    custom = col.models.copy(basic, add=False)
+    custom["name"] = "Custom Vocab"
+    col.models.add_field(custom, col.models.new_field("Notes"))
+    custom["flds"][0]["sticky"] = True
+    custom["flds"][1]["rtl"] = True
+    custom["flds"][2]["description"] = "Extra notes"
+    custom["flds"][2]["plainText"] = True
+    custom["css"] = ".card { color: teal; }"
+    custom["sortf"] = 1
+    custom["tmpls"][0]["qfmt"] = "{{Front}}<br>{{Notes}}"
+    col.models.add_dict(custom)
+    ctx.add("Basic", ["hello", "world"], "Lang", ["greeting", "Lang::en"])
+    ctx.add("Basic (and reversed card)", ["猫", "cat"], "Lang::Japanese Vocab", ["kanji"])
+    ctx.add("Cloze", ["{{c1::Paris}} is the capital of {{c2::France}}", "geo"], "Lang")
+    ctx.add("Custom Vocab", ["犬", "dog", "pet"], "Lang::Japanese Vocab", ["kanji", "animal"])
+    media = col.media.write_data("fixture.png", b"\x89PNG fixture bytes")
+    ctx.add("Basic", [f'<img src="{media}">', "a picture [sound:missing.mp3]"], "Lang")
+    ctx.renumber()
+    for rating, days in (("good", 0), ("good", 0), ("good", 1), ("easy", 2)):
+        shift(ctx, ctx.cid("guid0001"), days)
+        answer(ctx, ctx.cid("guid0001"), rating)
+    answer(ctx, ctx.cid("guid0003", 0), "again")
+    cid = ctx.cid("guid0002", 1)
+    col.sched.suspend_cards([cid])
+    col.set_user_flag_for_cards(3, [cid])
+    did = col.decks.new_filtered("Cram")
+    f = col.decks.get(did)
+    f["terms"] = [["note:Cloze", 50, 5]]
+    f["resched"] = False
+    col.decks.save(f)
+    col.sched.rebuild_filtered_deck(did)
+
+
+def package_expected(ctx: Ctx) -> dict:
+    col = ctx.col
+    used = {col.get_note(n).mid for n in col.find_notes("")}
+    notes = []
+    for nid in sorted(col.find_notes("")):
+        n = col.get_note(nid)
+        notes.append({"id": nid, "guid": n.guid, "notetype": n.note_type()["name"], "fields": list(n.fields), "tags": list(n.tags)})
+    cards = []
+    for cid in sorted(col.find_cards("")):
+        s = card_state(ctx, cid)
+        s.pop("dueSecsFromNow", None)
+        s.pop("odueSecsFromNow", None)  # absolute in the file; compare against the package itself
+        s["guid"] = col.get_card(cid).note().guid
+        cards.append(s)
+    notetypes = [
+        {"name": nt["name"], "kind": nt["type"], "sortf": nt["sortf"], "css": nt["css"],
+         "fields": [{"name": f["name"], "sticky": f["sticky"], "rtl": f["rtl"], "description": f.get("description", ""),
+                     "plainText": f.get("plainText", False)} for f in nt["flds"]],
+         "templates": [{"name": t["name"], "qfmt": t["qfmt"], "afmt": t["afmt"]} for t in nt["tmpls"]]}
+        for nt in col.models.all() if nt["id"] in used
+    ]
+    decks = []
+    for d in col.decks.all():
+        e = {"name": d["name"], "filtered": bool(d["dyn"])}
+        if d["dyn"]:
+            e.update(terms=d["terms"], resched=d["resched"])
+        else:
+            e.update(preset=col.decks.get_config(d["conf"])["name"], desc=d.get("desc", ""))
+        decks.append(e)
+    presets = [preset_summary(c) | {"name": c["name"]} for c in col.decks.all_config()]
+    return {
+        "notes": notes,
+        "cards": cards,
+        "notetypes": sorted(notetypes, key=lambda n: n["name"]),
+        "decks": sorted(decks, key=lambda d: d["name"]),
+        "presets": sorted(presets, key=lambda p: p["name"]),
+        "revlog": [dict(zip(("cid", "ease", "ivl", "lastIvl", "factor", "type"), r))
+                   for r in col.db.all("select cid, ease, ivl, lastIvl, factor, type from revlog order by id")],
+        "media": sorted(os.listdir(col.media.dir())),
+    }
+
+
+def scenario_packages(tmp: str, out_dir: str) -> list:
+    pkg_dir = os.path.join(out_dir, "packages")
+    os.makedirs(pkg_dir, exist_ok=True)
+    ctx = Ctx(tmp, "package_src")
+    build_package_source(ctx)
+    col = ctx.col
+    files = []
+    for legacy, name in ((False, "latest.apkg"), (True, "legacy.apkg")):
+        col.export_anki_package(
+            out_path=os.path.join(pkg_dir, name),
+            options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=legacy),
+            limit=ExportLimit(),
+        )
+        files.append({"file": f"packages/{name}", "meta": "v3 schema18 zstd" if not legacy else "v2 schema11 anki21"})
+    col.export_anki_package(
+        out_path=os.path.join(pkg_dir, "latest-noscheduling.apkg"),
+        options=ExportAnkiPackageOptions(with_scheduling=False, with_deck_configs=False, with_media=True, legacy=False),
+        limit=ExportLimit(),
+    )
+    files.append({"file": "packages/latest-noscheduling.apkg", "meta": "v3, scheduling stripped"})
+    expected = package_expected(ctx)
+    for legacy, name in ((False, "latest.colpkg"), (True, "legacy.colpkg")):
+        col.export_collection_package(os.path.join(pkg_dir, name), include_media=True, legacy=legacy)
+        col.reopen()  # the backend closes the collection while writing a colpkg
+        files.append({"file": f"packages/{name}", "meta": "colpkg " + ("legacy" if legacy else "latest")})
+    # export_collection_package closes the collection.
+    return [{"name": "fixture_collection", "input": {"files": files}, "output": expected}]
+
+
+# ---------------------------------------------------------------------------------------------
+
+KINDS = [
+    ("next_states", scenario_next_states),
+    ("answer_sequences", scenario_answers),
+    ("queue_order", scenario_queues),
+    ("deck_counts", scenario_counts),
+    ("renders", scenario_renders),
+    ("search", scenario_search),
+    ("cardgen", scenario_cardgen),
+    ("manual_ops", scenario_manual_ops),
+    ("filtered_custom_study", scenario_filtered),
+]
+
+
+def write(out_dir: str, kind: str, scenarios: list) -> None:
+    doc = {"kind": kind, "ankiVersion": anki_version, "generator": "tools/parity/generate.py", "scenarios": scenarios}
+    with open(os.path.join(out_dir, f"{kind}.json"), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        fh.write("\n")
+
+
+def main() -> None:
+    if anki_version != PINNED:
+        sys.exit(f"anki {anki_version} installed; fixtures must come from {PINNED} (pip install -r requirements.txt)")
+    out_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "crates/testkit/fixtures/parity")
+    only = set(sys.argv[2:])
+    os.makedirs(out_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        for kind, fn in KINDS:
+            if not only or kind in only:
+                write(out_dir, kind, fn(tmp))
+                print(f"wrote {kind}.json")
+        if not only or "packages" in only:
+            write(out_dir, "packages", scenario_packages(tmp, out_dir))
+            print("wrote packages.json")
+
+
+if __name__ == "__main__":
+    main()

@@ -155,7 +155,15 @@ fn full_walk_new_learning_review_relearning_review() {
         outcomes(&s),
         [
             relearn(1, 600, review(1, 0, 2.3, 1)),
-            relearn(1, 900, review(1, 0, 2.3, 1)),
+            // Hard keeps the current step's elapsed 600 s, as Anki 26.09.4 does (P05.06a
+            // next_states fixture `sm2_default/relearning`).
+            {
+                let mut hard = relearn(1, 900, review(1, 0, 2.3, 1));
+                if let CardState::Normal(NormalState::Relearning(r)) = &mut hard {
+                    r.learning.elapsed_secs = 600;
+                }
+                hard
+            },
             review_card_state(review(1, 0, 2.3, 1)),
             review_card_state(review(2, 0, 2.3, 1)),
         ]

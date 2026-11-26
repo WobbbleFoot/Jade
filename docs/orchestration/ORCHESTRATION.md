@@ -209,4 +209,6 @@ Escalations use a short brief: situation, options (with a recommendation), impac
 
 Ten concurrent agents use many times the tokens of one. The master never invents work to keep agents busy: an idle agent costs nothing. Early on, often only 4–7 agents have ready work, and that's expected. The human can cap concurrency ("max 4 agents") at any time, and the master obeys it.
 
+**Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above 85 % (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
+
 **Standing policy (human, 2026-11-25):** run all 10 sub-agents concurrently. The master dispatches every idle agent that has ready work, does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. All agents report back to the master as usual.

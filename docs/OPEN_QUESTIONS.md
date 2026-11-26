@@ -47,3 +47,5 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **P08.02 (master, 2026-11-26):** Import reader normalisations: negative counters are clamped to 0, an Easy Days list that isn't 7 long becomes [1.0;7], and schema-11 templates get mtime/usn 0. Not kept: protobuf `other` bytes, field/template ids and notetype `reqs`; P08.04 export decides on round-tripping `other`.
 
 - **P08.04 (master, 2026-11-26) — owner:** Exports don't carry unknown legacy keys (protobuf `other`), so data that add-ons stored in note types, decks or presets is lost on export. Keeping it would need a contract change.
+
+- **P06.03 (master, 2026-11-26) — owner:** Browser cell markers ((new), (learning), (filtered), New #n, and the d/mo/y units) are produced in core as untranslated text. Translating them needs a CCR to give each table cell a kind and a value. Decide whether that's needed before i18n (P15.05).

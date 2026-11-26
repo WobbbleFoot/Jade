@@ -472,3 +472,79 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T19:20Z | DECISION  | master         | P11.05 | Split accepted: P11.05 = actions (as delivered), P11.05b = modes (new PROGRESS row). CCR-12 approved → scheduler.
 2026-11-26T19:20Z | REPORT    | platform       | P09.04 | done sha=cae15a1 (+wip to squash) quick PASS; athena-media + athena-card protocols, 13 threats each tested, app CSP tightened; needs ui-study CardFrame.tsx edit to use cardFrameUrl()/mediaBase()
 2026-11-26T19:20Z | REPORT    | scheduler      | P04.04 | done sha=0ac5171 quick PASS (664); retrievability_at shared fn, SQL fn, reschedule (kind-5 revlog), simulator (crate default costs — risk); wiring requests → queues-search (sqlwriter prop:r + 2 curve call sites), core-storage (register_sql_functions)
+2026-11-26T19:25Z | DISPATCH  | ui-study       | FIX-CARDFRAME-PROTO | from P09.04 head, then P11.05b agent_id=a019b402a006f5995
+2026-11-26T19:25Z | DISPATCH  | scheduler      | CCR-12 | leech flag from answer_card agent_id=a2b2285d2b918ce18
+2026-11-26T19:25Z | DISPATCH  | platform       | P16.08 | fork-ready build; ci.yml granted for fork-build job agent_id=a6875ab6aa22a8d3d
+2026-11-26T19:25Z | NOTE      | master         | P04.04 | queued wiring: WIRE-R-QS (queues-search: sqlwriter prop:r, gather.rs + stats/graphs.rs → retrievability_at) after P06.03; WIRE-R-CS (core-storage: register_sql_functions on open) after HOOK-FSRS
+2026-11-26T19:45Z | REPORT    | core-storage   | HOOK-FSRS | done sha=9ade6bf; hooks in set_bool(Fsrs) + deckconfig update, same undo entry (nested transact); 1 scheduler test expectation changes by design
+2026-11-26T19:45Z | DECISION  | master         | HOOK-FSRS | Granted core-storage the 1 test edit in scheduler/fsrs/memory_state/tests.rs (behaviour change by design; adds a stronger None assertion — not a weakening). RISK → P15.01: FSRS-on recompute synchronous/uncancellable on large collections.
+2026-11-26T19:45Z | DISPATCH  | core-storage   | WIRE-R-CS | register_sql_functions on open, from P04.04 head agent_id=a27776f54f4b3577e
+2026-11-26T20:00Z | REPORT    | queues-search  | P06.03 | done sha=98d3ad7 quick PASS (672); browser table backend; first page 426ms release under load avg 33-40 vs 150ms budget (unverified idle) → perf RISK with P05.05/P11.09; untranslated cell markers → OPEN_QUESTIONS (CCR for typed cells)
+2026-11-26T20:00Z | DISPATCH  | queues-search  | WIRE-R-QS | retrievability_at in gather/stats/browser + sqlwriter prop:r, from P04.04 head (+merge P06.03/P06.05 heads) agent_id=a44cbbcf55705ab86
+2026-11-26T20:30Z | REPORT    | interop-parity | P08.05 | r1 fix a2e8c2e: colpkg round-trips all config/tags/graves/note flags+data/col counters/usns; full-table equality test (only app_meta migration stamps excluded, named); quick PASS (690)
+2026-11-26T20:32Z | DISPATCH  | interop-parity | P08.06-r1 | CCR-6 CsvMetadata fields agent_id=a441daac4b2445d7d
+2026-11-26T21:00Z | REPORT    | platform       | P16.08 | PARTIAL sha=d4bf60d (+2 wip to squash): BUILDING.md, doctor.sh/.ps1, no-secrets release switches (tested), sync-server Dockerfile, fork-build CI job (no secrets, pull_request); not yet run: fork-build CI, doctor.ps1, docker, full tauri build; justfile/README edits outside paths (approve at merge)
+2026-11-26T21:02Z | DISPATCH  | platform       | P09.03 | from P09.02b head agent_id=a6875ab6aa22a8d3d
+2026-11-26T21:30Z | REPORT    | ui-authoring   | P11.10 | done sha=1fd83e6 quick PASS (vitest 426); all bulk actions, useBulkOp shim (swap for useMutationOp at P09.02b merge); perf 3.3→9.0 fps fast scroll (dev, noisy); known bug: inspector blank if active row's cells not loaded → fix requested
+2026-11-26T22:30Z | GATE      | master         | main   | post P13.02 merge + vitest testTimeout 15s: GATES quick PASS G0 G1 G8 (1767s, load avg ~30)
+2026-11-26T22:30Z | NOTE      | master         | P16.08 | FRESH-CLONE BUILD (Linux, no secrets, README steps only): pnpm install --frozen-lockfile OK; `pnpm -C app tauri build` → .deb 10.2MB, .rpm 10.2MB, AppImage 109.7MB in 36 min (loaded machine); release binary launched and ran 15 s without crashing. Gaps for P16.08 r1: (1) AppImage bundling downloads linuxdeploy/AppRun from GitHub at build time (needs network; document or pin); (2) README Corepack line should say `corepack enable` (no custom dir); (3) build time/disk (~10 GB) should be stated in BUILDING.md.
+2026-11-26T22:30Z | RISK      | master         | disk   | /home hit 100 % again (agents' per-worktree caches). Human chose clean + auto-prune: cleaned 6 idle worktree target/ + root target/ + fork-test clone → 80 % then more. Disk policy added to ORCHESTRATION §12.
+2026-11-26T22:30Z | REPORT    | sync           | P13.02b | done sha=05d8b43; AccountStore trait, SQLite + Postgres (sqlx postgres-only, never run: no Postgres here); G1 playwright timeouts + G5 disk-full (not code) → rerun at merge; requests sqlx dep approval + Postgres CI service
+2026-11-26T22:40Z | DECISION  | master         | P13.02b | dep sqlx 0.8 (postgres, runtime-tokio only; MIT/Apache) approved; Postgres CI service added at merge (master ci.yml)
+2026-11-26T22:40Z | DISPATCH  | sync           | P13.03 | base=main (P13.02 merged) agent_id=ae42f0f9724616956
+2026-11-26T22:40Z | NOTE      | master         | P16.08 | r1 gaps sent to platform (queued after P09.03)
+2026-11-26T23:00Z | REPORT    | interop-parity | P08.06 | r1 e9a360d: CCR-6 CsvMatchScope + deck_name; only bindings test fails (master regenerates at merge)
+2026-11-26T23:00Z | DISPATCH  | interop-parity | P05.06b | parity replay → activates G2; from P05.06a head agent_id=a441daac4b2445d7d
+2026-11-26T23:20Z | REPORT    | interop-parity | P05.06b | BLOCKED (master-owned: testkit manifest, justfile parity, g02-parity.sh); README fuzz claim fixed
+2026-11-26T23:20Z | DECISION  | master         | P05.06b | Granted interop-parity those 3 paths on its branch; P05.06a moved to front of merge queue (after current P01.11 gates).
+2026-11-26T23:40Z | REPORT    | core-storage   | HOOK-FSRS | r1 d2d058d: granted test edit, 656/656
+2026-11-26T23:40Z | REPORT    | core-storage   | WIRE-R-CS | done sha=09414b6; register_sql_functions on every connection open; 665/665
+2026-11-27T00:00Z | REPORT    | scheduler      | CCR-12 | done sha=3211760; answer_card → OpOutput<AnswerResult{leeched}>; only bindings test red (master regen at merge); mock answerCard should return {leeched:false} → ui-study P11.05b
+2026-11-27T00:02Z | DISPATCH  | scheduler      | P04.05 | from CCR-12 head agent_id=a2b2285d2b918ce18
+2026-11-27T00:20Z | REPORT    | queues-search  | WIRE-R-QS | done sha=7a517b3 quick PASS (722); 3 curve copies → shared fn, prop:r implemented w/ bound+CAST params; filtered FSRS orders still SM-2 fallback
+2026-11-27T00:20Z | DISPATCH  | queues-search  | WIRE-R-QS+P05.03 | filtered FSRS orders, then P05.03 from WIRE-R-QS head agent_id=a44cbbcf55705ab86
+2026-11-27T00:40Z | REPORT    | ui-study       | FIX-CARDFRAME-PROTO | done sha=3919b16 (read from branch; agent's second hand-back undelivered) quick PASS; protocol URLs + encoded media names; merge after P09.04. P11.05b at be83cc3 (report pending)
+2026-11-27T01:20Z | REPORT    | platform       | P09.03 | done sha=2dd9425 (+2 wip) quick PASS; JobRegistry, throttled progress, with_col_job/mutate_job, jobs_cancel; cancel test on real check_database leaves collection unchanged; WIRE-JOB-<owner> follow-ups
+2026-11-27T01:20Z | REPORT    | platform       | P16.08 | r1 69a4537: AppImage network + offline option, build time/disk, corepack, doctor 15GB check; still PARTIAL until fork-build CI runs on 3 OSes
+2026-11-27T01:20Z | DISPATCH  | platform       | P09.07 then P09.06 | from P09.03 head agent_id=a6875ab6aa22a8d3d
+2026-11-27T01:50Z | GATE      | master         | P01.11 | merge: PASS G0 G1 G3 G4 G8 · G5 PASS after CCR-5 snapshot regen (additions only)
+2026-11-27T01:50Z | REVIEW    | master         | P01.11 | APPROVE — CLI is a thin adapter; inspect_query refuses non-read-only statements via SQLite readonly check; table names allow-listed (Table::ALL)
+2026-11-27T01:50Z | MERGE     | master         | P01.11 | main@005f514
+2026-11-27T02:30Z | REPORT    | scheduler      | P04.05 | PARTIAL sha=dc83957; ported from memory; only bindings test red
+2026-11-27T02:30Z | REVIEW    | master         | P04.05 | CHANGES_REQUESTED r1 — master read Anki load_balancer.rs: weight exponents 2.15 / interval^3 (not 2 / 1), graded sibling modifier ±5 days, Easy Days Reduced→Normal/Minimum resolution differ from port. Facts in notes/anki-load-balancer-source.md. PARITY-LB fixtures dispatched to interop-parity.
+2026-11-27T02:30Z | REPORT    | interop-parity | P05.06b | done sha=3dcacc8; G2 PASS — 3 kinds replayed (45+12+20 all exact), 7 pending w/ step; gate never skips silently. lib.sh core_changed dir-match gotcha → master fix
+2026-11-27T02:30Z | DISPATCH  | interop-parity | PARITY-LB | load balancer fixtures from real anki agent_id=a441daac4b2445d7d
+2026-11-27T02:40Z | NOTE      | master         | gates  | lib.sh paths_match: bare directories (crates/testkit) now match dir patterns (was: G2 skipped as 'no core paths changed'); tested dir/file/negative.
+2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.10 | r1 21d20e2: inspector fills when cells arrive (red→green test); quick PASS
+2026-11-27T03:00Z | REPORT    | ui-authoring   | P11.06b | done sha=3e885b7 quick PASS (vitest 502); field editor UI, axe 9/9; requests CodeMirror deps
+2026-11-27T03:00Z | DECISION  | master         | P11.06b | deps @codemirror/view, /state, /lang-html (MIT) approved, lazy-loaded; then P11.07 from P11.06b head agent_id=af56b3cd9bec5b57b
+2026-11-27T03:30Z | REPORT    | interop-parity | PARITY-LB | done sha=306b982; 13 LB scenarios from real anki (fuzz on for this kind only); finding: balancer only active after queues built → forwarded to scheduler P04.05 r1
+2026-11-27T04:00Z | REPORT    | queues-search  | WIRE-R-QS | follow-up 6de4e6f: FSRS filtered-deck orders via SQL fn; quick PASS (723)
+2026-11-27T04:00Z | REPORT    | queues-search  | P05.03 | done sha=2e752ff quick PASS (739); intersperser/mix/sort orders; all 16 queue_order parity scenarios reproduce Anki; merged P05.05 into branch (Cargo conflict resolved)
+2026-11-27T04:00Z | DISPATCH  | queues-search  | P05.04 | session engine from P05.03 head; expose LB hook agent_id=a44cbbcf55705ab86
+2026-11-27T04:00Z | NOTE      | master         | queue  | Stacked branches (merge in order): P05.02 → P05.05 → P06.05/P06.03 → (P04.02→P04.03→P04.04) → WIRE-R-QS → P05.03 → P05.04. Merge scheduler chain P04.02..P04.05 and queues chain together carefully.
+2026-11-27T04:30Z | GATE      | master         | P05.06a | merge: PASS G0 G3 G4 G5 G8 · FAIL G1 playwright (load flake; change is python/fixtures only). Gate fix: pw_workers() → --workers=1 when load>16 in g01/g06 (committed on main). Re-running G1.
+2026-11-27T04:50Z | GATE      | master         | P05.06a | G1 rerun with --workers=1: PASS (rust 702, vitest 401, e2e 127). All merge gates PASS.
+2026-11-27T04:50Z | REVIEW    | master         | P05.06a | APPROVE — official anki 26.09.4 generator, deterministic JSON, private APIs documented; fuzz note corrected on P05.06b branch
+2026-11-27T04:50Z | MERGE     | master         | P05.06a | main@1cbb77f unblocked: P05.06b (G2 activation), PARITY-LB
+2026-11-27T05:20Z | REPORT    | sync           | P13.03 | done sha=17a4976; server incremental sync + shared core engine; GATES merge PASS except G5 (new public API) 
+2026-11-27T05:20Z | DECISION  | master         | P13.03 | CCR-13 approved (sync_client::engine API, additive); manifest path deps approved (core→sync-types, sync-server→core); SYNC_PROTOCOL §4.2 usn/sanity clarifications granted to sync on its branch
+2026-11-27T05:20Z | DISPATCH  | sync           | P13.04 | from P13.03 head agent_id=ae42f0f9724616956
+2026-11-27T05:40Z | REPORT    | platform       | P09.07 | done sha=879e3e7 (+wip) quick PASS; rollover watcher (Clock-based, 1 event per crossing), periodic maybe_backup, day-rollover + profile-switch query invalidation
+2026-11-27T05:40Z | REPORT    | platform       | P09.06 | done sha=39f1ac2 (+wip) quick PASS; file assoc/drag-drop/links → validated deep_link (external import?file rejected), startup queue + app_take_deep_links
+2026-11-27T05:40Z | DECISION  | master         | P09.06 | CCR-14 appTakeDeepLinks + CCR-15 ProfileSwitchedEvent approved; dep tauri-plugin-deep-link 2.x approved → platform adds on P09.06 branch
+2026-11-27T06:10Z | REPORT    | scheduler      | P04.05 | r2+r3 3b5e132: port per source, lifecycle (only after queues built), 13/13 PARITY-LB scenarios match; found+fixed filtered-resched review unwrapping bug; fixture copies deleted
+2026-11-27T06:10Z | REVIEW    | master         | P04.05 | CHANGES_REQUESTED r4 (small, final) — master read Anki get_all_cards_due_in_range: counts ALL cards by due in [today,today+99) w/o queue filter (incl. suspended/buried/new-position quirk), grouped by current did→preset; siblings multiply (port already correct). Facts appended to notes/anki-load-balancer-source.md
+2026-11-27T06:50Z | REPORT    | queues-search  | P05.04 | done sha=eb91f93 quick PASS (748); session engine incremental (answer→next 0.31ms release), 30-answer scripted session, undo/rebuild triggers; SchedulerSlot hook for LB
+2026-11-27T06:50Z | DISPATCH  | core-storage   | WIRE-SQ | set OpChanges.study_queues for config/preset/deck-limit edits agent_id=a27776f54f4b3577e
+2026-11-27T06:50Z | DISPATCH  | interop-parity | PARITY-Q | queue_order + deck_counts REPLAYED, from P05.06b + P05.04 agent_id=a441daac4b2445d7d
+2026-11-27T06:50Z | NOTE      | master         | P04.05 | r4 extended: hold LoadBalancer in P05.04 SchedulerSlot, update per answer
+2026-11-27T07:40Z | GATE      | master         | P04.02 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (1334s)
+2026-11-27T07:40Z | REVIEW    | master         | P04.02 | APPROVE — revlog→FSRS items port, SM-2 start, recompute op w/ cancel; 57 parity scenarios exact; 1 assertion changed to match Anki fixture (documented); s/d rounding as Anki stores
+2026-11-27T07:40Z | MERGE     | master         | P04.02 | main@202566c unblocked: P05.06b (next), P04.03 chain
+2026-11-27T08:10Z | REPORT    | platform       | P09.06 | r1 89f9dc0: tauri-plugin-deep-link =2.6.3 (deny ok), athena scheme on 3 OSes, ProfileSwitchedEvent to all windows + cache clear; fixed unhandled-rejection on listener removal; quick PASS
+2026-11-27T08:10Z | DISPATCH  | platform       | P16.02 | packaging (unsigned) from P09.06 + P16.08 + P16.01 heads agent_id=a6875ab6aa22a8d3d
+2026-11-27T08:30Z | REPORT    | sync           | P13.03 | grant items: no dep cycle confirmed; SYNC_PROTOCOL §4.2 usn/sanity clarifications (46033a8)
+2026-11-27T08:30Z | REPORT    | sync           | P13.04 | done sha=ac00df4; full upload/download w/ integrity check, restamp, scm bump, atomic swap+prev.db, session abort lock; G1 playwright load timeouts, G5 additive
+2026-11-27T08:30Z | DECISION  | master         | P13.04 | manifest (zstd, http-body-util→deps) approved; CCR-16 sync_integrity_ok approved
+2026-11-27T08:30Z | DISPATCH  | sync           | P13.05 | from P13.04 head agent_id=ae42f0f9724616956
