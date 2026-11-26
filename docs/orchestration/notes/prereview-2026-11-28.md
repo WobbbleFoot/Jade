@@ -17,3 +17,18 @@ Merge order: FIX-TTS → FIX-NT-LOOKUP (⊃P02.10) → P12.03a (⊃P02.06) → P
 
 ## P11.05b (master check)
 - A-Q18 finding: on macOS the View menu's PredefinedMenuItem::fullscreen already owns ⌃⌘F (shell/menu.rs:163,312). Reviewer full screen must reuse the menu item / window fullscreen rather than bind ⌃⌘F window-locally. CHANGES_REQUESTED at merge.
+
+## UI chain
+Merge order: P11.04 via master/P11.04-integ → P11.04-r1 → P12.05 → P11.05 → P11.05b → P11.01 → P11.02 → P12.02 → P11.17 → P11.11 → (P04.04 on main) → P11.12; independent: P11.09, P11.14, P11.15, P11.18 (P11.15 + P11.01 before FRAME-WIRE-1).
+- P11.04-r1: perf samples 40→20 + 15 s timeout — loosened; restore 40 samples or accept explicitly (decide at merge).
+- master/P11.04-integ: confirm vite cors limited to dev server.
+- P11.05: contains P12.05 merge + 3 wip commits — merge P12.05 first.
+- P11.05b: 2 raw <button> need accessible names; ⌃⌘F clash (A-Q18).
+- P11.01: "about N min" casing vs owner "About N min"; hover transition reduced-motion check; step stays partial until P06.06 (A-P11.01).
+- P11.17: raw choice buttons labels/focus; setTimeout(50) in test → waitFor.
+- P11.09: CHANGES_REQUESTED — A-Q24 "Open in New Window" missing (needs platform detached-window + Window menu).
+- P11.11: retention warning computed in UI (consider core).
+- P11.14: CHANGES_REQUESTED — model.ts:37-45 strings outside strings module; confirm binDays is display-only.
+- P11.18: squash wip.
+- Outstanding: A-Q25 P11.07 sticky pin toggle.
+WIRE list: P11.04/05 (+200k perf), P11.01/02/P12.02/P11.17, P11.09 (+A-Q24 window), P11.11/12, P11.14/18, P11.15, FRAME-WIRE-1 — all after P09.02.

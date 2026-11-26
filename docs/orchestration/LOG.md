@@ -673,3 +673,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T12:30Z | REPORT    | ui-study       | P14.02b | BLOCKED: already done on existing branch (2bae802, rounds 1–2) in worktree agent-afbfa360f2813b06d; dispatched in error (same mismatch as P11.05b)
 2026-11-28T12:30Z | REVIEW    | master         | P11.05b | finding A-Q18: macOS ⌃⌘F already the View-menu fullscreen accelerator; fix at merge round
 2026-11-28T12:30Z | NOTE      | master         | ui-study | no ready ui-study step (P17 needs P16.05; P18.05 blocked on P09.02/P11.14/P11.18/P18.03/04) → idle
+2026-11-28T12:50Z | REPORT    | master         | PREREVIEW | UI pre-review back (notes/prereview-2026-11-28.md): CHANGES_REQUESTED P11.09 (A-Q24 Open in New Window), P11.14 (strings outside module); notes on P11.04-r1 perf samples, P11.05 stacking
+2026-11-28T12:50Z | DISPATCH  | ui-study       | FIX-UI-1 | fix round: P11.14 strings, P11.05b ⌃⌘F (A-Q18) + button names, P11.17 labels/test wait, P11.04-r1 restore 40 perf samples (fresh Sonnet)
