@@ -423,7 +423,7 @@ Recall (G≥2)       S' = S·(e^w8 · (11−D) · S^(−w9) · (e^(w10·(1−R))
 Forget (G=1)       S'f = w11 · D^(−w12) · ((S+1)^w13 − 1) · e^(w14·(1−R))
                    S' = min(S'f, S / e^(w17·w18))
 Same-day review    S' = S · e^(w17·(G−3+w18)) · S^(−w19)   (never < S when G≥2)
-Clamps             S ∈ [0.0001, 36500], D ∈ [1, 10]; t rounded to whole days
+Clamps             S ∈ [0.001, 36500] (fsrs 6.6.2 S_MIN = 0.001), D ∈ [1, 10]; t rounded to whole days. The model does not clamp the interval; the scheduler caps it at maximum interval.
 ```
 
 FSRS-6 default parameters:

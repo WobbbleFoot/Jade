@@ -450,6 +450,8 @@ fn stored_card(col: &mut Collection, ctype: CardType, queue: CardQueue, due: i32
 #[test]
 fn get_scheduling_states_for_stored_cards() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
     let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
 
     let new = stored_card(&mut col, CardType::New, CardQueue::New, 5);
@@ -484,6 +486,8 @@ fn get_scheduling_states_for_stored_cards() {
 #[test]
 fn answer_button_intervals_follow_study_day_rules() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
     let until_rollover = col.timing_today().unwrap().secs_until_rollover();
     assert!(
         until_rollover > 600,

@@ -7,10 +7,33 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Protos are hand-written prost structs (`package/proto.rs`); `crates/core/proto/anki_interop.proto` is the reference copy. No prost-build (would need build.rs + protoc + manifest change).
 - Test package writer lives in `package/test_writer.rs` (cfg(test)); move to testkit when P08.04 needs a real writer.
 
+- Foreign collection reader: `import_export/foreign/` → `ImportSet::read_package(&mut reader)` (foreign ids, foreign crt). Enum int mappers shared in `foreign/mod.rs` (schema-11 ints == proto numbers, except legacy `new.order`).
+- Real Anki is installed system-wide: `python3 -I` can import `anki` (26.09.4). Dump descriptors for field numbers instead of guessing (P08.02 used `target/p0802/dump.py`, recreate if needed). Fixtures: `python3 -I tools/parity/import_fixtures.py crates/testkit/fixtures/apkg` (regenerate all 3 files together).
+- Gates: write the log to `target/`, read the WHOLE file; never pipe through tail (P08.01 miss).
+
 ## Gotchas
+- Anki's exporter omits note types without notes; whole-collection export still includes all decks/presets.
+- The worktree sandbox rejects `cd /tmp/... && python` compound commands; keep scripts under `target/`.
 - Media map name check in the reader is safety-only (no separators, `.`, `..`, NUL). P08.03 must still run `media::files::normalize_filename` (NFD names from macOS exports) and rewrite references for renamed files.
 - `legacy_zip_filename` (tag 255) overrides the zip entry index for Latest media.
 
 ## Ideas for later steps
 - P08.02: add Notetype.Config / Field.Config / Template.Config / Deck.Common / KindContainer / DeckConfig.Config to proto.rs + reference proto, golden bytes from the P05.06a harness.
 - P05.06 fixtures should include real Anki-exported .apkg of all 3 versions to replace hand-crafted test packages.
+
+## P08.03 (apkg merge)
+- Code: `import_export/apkg/` (Merger: notetypes → presets → decks → notes → cards → revlog in one Import op; media copied before the transaction).
+- Anki 26.09.4 facts (probe: target/p0803/probe.py): new-card dues kept as-is with scheduling; without scheduling due = note's 1-based index, filtered deck → normal deck keeping cards; filtered review dues are rebased too.
+- Pending: backup before import (P08.05), merge_notetypes (needs P02.08), CCR-6 fields for P08.06 fix round.
+
+## P08.04 (apkg export)
+- Code: `import_export/export/` (`encode.rs` = model → proto blobs / schema-11 JSON via inverted P08.02 enum tables).
+- Must write config `schedVer=2` (+sched2021 etc.) or Anki treats the package as v1 and resets filtered learning cards.
+- Anki cross-check: `tools/parity/check_export.py` (see the P08.04 report for the commands).
+- `other` protobuf bytes are not round-tripped (decision in the report).
+
+## P08.05 (colpkg, backups)
+- `export_colpkg` = gather_export + full-collection extras + `write_package`; restore = `import_export/colpkg.rs` (temp collection beside target, rename over).
+- Backups: `backup/mod.rs`, UTC file names, thinning 12/10/9 with today kept; `maybe_backup_with(limits)`.
+- Pending: Tauri colpkg/backup commands + pre-import backup call (need P09.02 helper), close(downgrade) body in collection/ (not my path).
+- Gates: never wrap run.sh in `timeout 600` — the quick level takes ~400–500 s and got killed once (exit 124).

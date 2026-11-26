@@ -78,3 +78,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).
 - G8 (JS licences) failed env-wide at P03.01 time ("Unknown" licences from pnpm). Not ours; report it, don't fix.
 - Gate output: don't pipe `run.sh` through `tail`, because G1 details get cut. Use `--only G1` and read `target/gates/g1-nextest.log`.
+
+## FSRS (P04.01, done)
+- `fsrs = "=6.6.2"` in workspace + core manifests. `fsrs/model.rs`: `Fsrs { w, inner: fsrs::FSRS }`; `next_states` → crate (returns `Result`). Scalar port (`port_next_states`, `retrievability`, `next_interval`, `step`) is `#[cfg(test)]` only, the oracle in `fsrs/model/tests.rs`.
+- Crate facts: S_MIN 0.001; interval NOT clamped (max_ivl caps it); `FSRS::new` clips params; last S/D clamped before step.
+- ctx: `fsrs_item/fsrs_memory/fsrs_short_term`; `CardSchedulingInputs.fsrs: Option<FsrsCardInputs>`. Config `fsrs` defaults ON (Q10) → SM-2 collection fixtures set `BoolKey::Fsrs=false` (answering, filtered, states tests).
+- Gates: `--paths` is one space-separated quoted string.

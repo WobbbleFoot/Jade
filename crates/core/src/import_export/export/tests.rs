@@ -1,0 +1,349 @@
+//! P08.04 tests: export → import round trips, scopes and package layout. The source data is
+//! the real-Anki fixture (`crates/testkit/fixtures/apkg/latest.apkg`) imported with P08.03.
+//! Real Anki 26.09.4 importing our output is checked by `tools/parity/check_export.py`.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::*;
+use crate::collection::CollectionBuilder;
+use crate::import_export::package::test_writer::TestDir;
+use crate::import_export::{ImportAnkiPackageOptions, PackageVersion};
+use crate::time::FixedClock;
+
+const FIXTURE_CRT: i64 = 1_795_597_200;
+
+fn fixture() -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/apkg/latest.apkg")
+}
+
+fn new_col(dir: &TestDir, name: &str) -> Collection {
+    let col = CollectionBuilder::new(dir.file(name))
+        .clock(Arc::new(FixedClock::at_secs(FIXTURE_CRT + 6 * 3600)))
+        .build()
+        .unwrap();
+    col.storage
+        .db()
+        .execute("UPDATE col SET crt = ?1", [FIXTURE_CRT])
+        .unwrap();
+    col
+}
+
+fn source(dir: &TestDir) -> Collection {
+    let mut col = new_col(dir, "src.anki2");
+    col.import_apkg(
+        &fixture(),
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    col
+}
+
+fn options(scope: ExportScope, legacy: bool) -> ExportAnkiPackageOptions {
+    ExportAnkiPackageOptions {
+        scope,
+        with_scheduling: true,
+        with_deck_configs: true,
+        with_media: true,
+        legacy,
+    }
+}
+
+/// deck, type, queue, due, ivl, factor, reps, lapses, flags, data.
+type CardRow = (String, i64, i64, i32, u32, u16, u32, u32, u8, String);
+
+/// A comparable snapshot keyed by GUID (ids may differ between collections).
+#[derive(Debug, PartialEq)]
+struct Snapshot {
+    notes: BTreeMap<String, (String, Vec<String>, Vec<String>)>,
+    cards: BTreeMap<(String, u16), CardRow>,
+    revlog: Vec<(i64, u8, i32)>,
+    decks: Vec<(String, bool)>,
+    presets: Vec<String>,
+}
+
+fn snapshot(col: &Collection) -> Snapshot {
+    let db = col.storage.db();
+    let note_ids: Vec<i64> = db
+        .prepare("SELECT id FROM notes")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut notes = BTreeMap::new();
+    let mut cards = BTreeMap::new();
+    let mut guid_of = HashMap::new();
+    for id in note_ids {
+        let n = col.get_note(NoteId(id)).unwrap().unwrap();
+        let nt = col.get_notetype(n.notetype_id).unwrap().unwrap();
+        guid_of.insert(n.id, n.guid.clone());
+        notes.insert(n.guid.clone(), (nt.name, n.fields, n.tags));
+    }
+    let mut card_guid = HashMap::new();
+    for (nid, guid) in &guid_of {
+        for c in col.get_cards_of_note(*nid).unwrap() {
+            card_guid.insert(c.id, (guid.clone(), c.template_idx));
+            let deck = col.get_deck(c.deck_id).unwrap().unwrap().name;
+            cards.insert(
+                (guid.clone(), c.template_idx),
+                (
+                    deck,
+                    c.ctype as i64,
+                    c.queue as i64,
+                    c.due,
+                    c.interval,
+                    c.ease_factor,
+                    c.reps,
+                    c.lapses,
+                    c.flags,
+                    c.data.to_json(),
+                ),
+            );
+        }
+    }
+    let mut revlog: Vec<(i64, u8, i32)> = db
+        .prepare("SELECT id, ease, ivl FROM revlog")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    revlog.sort();
+    let mut decks: Vec<(String, bool)> = col
+        .get_all_decks()
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.name.clone(), d.is_filtered()))
+        .collect();
+    decks.sort();
+    let mut presets: Vec<String> = col
+        .get_deck_configs()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.config.name)
+        .collect();
+    presets.sort();
+    Snapshot {
+        notes,
+        cards,
+        revlog,
+        decks,
+        presets,
+    }
+}
+
+fn round_trip(legacy: bool) {
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    let out = dir.file("out.apkg");
+    let n = src
+        .export_apkg(
+            &out,
+            options(ExportScope::WholeCollection, legacy),
+            &JobContext::none(),
+        )
+        .unwrap();
+    assert_eq!(n, 5);
+    let version = Collection::inspect_package(&out).unwrap();
+    assert_eq!(
+        version,
+        if legacy {
+            PackageVersion::Legacy2
+        } else {
+            PackageVersion::Latest
+        }
+    );
+    let mut dst = new_col(&dir, "dst.anki2");
+    let log = dst
+        .import_apkg(
+            &out,
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap()
+        .output;
+    assert_eq!(log.new.len(), 5);
+    assert_eq!(snapshot(&dst), snapshot(&src));
+    assert_eq!(
+        std::fs::read(dir.path().join("dst.media/fixture.png")).unwrap(),
+        std::fs::read(dir.path().join("src.media/fixture.png")).unwrap()
+    );
+    // Note types, fields, templates and presets survive exactly.
+    let src_nts = src.get_notetype_names().unwrap();
+    for named in src_nts {
+        let a = src.get_notetype(named.id).unwrap().unwrap();
+        let b = dst.get_notetype_by_name(&a.name).unwrap().unwrap();
+        assert_eq!(a.config, b.config, "{}", a.name);
+        assert_eq!(a.fields, b.fields, "{}", a.name);
+        let strip = |nt: &Notetype| -> Vec<_> {
+            nt.templates
+                .iter()
+                .map(|t| (t.name.clone(), t.config.clone()))
+                .collect()
+        };
+        assert_eq!(strip(&a), strip(&b), "{}", a.name);
+    }
+    let preset = |col: &Collection| {
+        col.get_deck_configs()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.config.name == "Fixture Preset")
+            .unwrap()
+            .config
+            .inner
+    };
+    assert_eq!(preset(&src), preset(&dst));
+}
+
+#[test]
+fn latest_round_trips() {
+    round_trip(false);
+}
+
+#[test]
+fn legacy_round_trips() {
+    round_trip(true);
+}
+
+#[test]
+fn latest_layout_matches_anki() {
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    let out = dir.file("out.apkg");
+    src.export_apkg(
+        &out,
+        options(ExportScope::WholeCollection, false),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    for name in [
+        "meta",
+        "collection.anki21b",
+        "collection.anki2",
+        "media",
+        "0",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    let mut meta = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name("meta").unwrap(), &mut meta).unwrap();
+    assert_eq!(meta, [0x08, 0x03]);
+    let col = zip.by_name("collection.anki21b").unwrap();
+    assert_eq!(col.compression(), CompressionMethod::Stored);
+}
+
+#[test]
+fn scopes_select_notes() {
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    let vocab = src
+        .get_deck_by_name("Lang::Japanese Vocab")
+        .unwrap()
+        .unwrap();
+    let out = dir.file("deck.apkg");
+    let n = src
+        .export_apkg(
+            &out,
+            options(ExportScope::Deck(vocab.id), false),
+            &JobContext::none(),
+        )
+        .unwrap();
+    assert_eq!(n, 2);
+
+    let one = src.note_id_by_guid("Q+RA$3?B~(").unwrap().unwrap();
+    let out = dir.file("notes.apkg");
+    let n = src
+        .export_apkg(
+            &out,
+            options(ExportScope::Notes(vec![one]), false),
+            &JobContext::none(),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    let mut dst = new_col(&dir, "dst.anki2");
+    dst.import_apkg(
+        &out,
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let snap = snapshot(&dst);
+    assert_eq!(snap.notes.len(), 1);
+    // The card's deck and its parent come along; the Default deck always does.
+    assert!(snap.decks.contains(&("Lang".to_owned(), false)));
+    assert!(snap.decks.contains(&("Default".to_owned(), false)));
+}
+
+#[test]
+fn without_scheduling_cards_are_new_and_revlog_is_dropped() {
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    let out = dir.file("plain.apkg");
+    let mut opts = options(ExportScope::WholeCollection, false);
+    opts.with_scheduling = false;
+    opts.with_deck_configs = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    let mut dst = new_col(&dir, "dst.anki2");
+    dst.import_apkg(
+        &out,
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let snap = snapshot(&dst);
+    assert!(snap.revlog.is_empty());
+    assert!(snap.cards.values().all(|c| c.1 == 0 && c.2 == 0));
+    assert!(snap.decks.iter().all(|(_, filtered)| !filtered));
+    // The filtered card went home.
+    assert_eq!(snap.cards[&("C8^j:rrKSh".to_owned(), 0)].0, "Lang");
+    assert_eq!(snap.presets, vec!["Default".to_owned()]);
+}
+
+#[test]
+fn preset_blob_decodes_to_the_same_options() {
+    use super::super::foreign::proto::DeckConfigProto;
+    use crate::deckconfig::{DeckConfigInner, LeechAction, NewCardInsertOrder, ReviewCardOrder};
+    let preset = DeckConfig {
+        id: DeckConfigId(5),
+        name: "P".into(),
+        mtime: crate::time::TimestampSecs(1),
+        usn: crate::ids::Usn(0),
+        inner: DeckConfigInner {
+            review_order: ReviewCardOrder::RetrievabilityDescending,
+            leech_action: LeechAction::TagOnly,
+            new_card_insert_order: NewCardInsertOrder::Random,
+            ..DeckConfigInner::default()
+        },
+    };
+    let blob = encode::preset_config(&preset);
+    let back = super::super::foreign::schema18_preset_inner(
+        DeckConfigProto::decode(blob.as_slice()).unwrap(),
+    );
+    assert_eq!(back, preset.inner);
+}
+
+/// Writes both formats; with `ATHENA_EXPORT_DIR` set they are kept there for
+/// `tools/parity/check_export.py` (real Anki must import them).
+#[test]
+fn exports_for_the_anki_cross_check() {
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    for (legacy, name) in [(false, "athena-latest.apkg"), (true, "athena-legacy.apkg")] {
+        let out = dir.file(name);
+        src.export_apkg(
+            &out,
+            options(ExportScope::WholeCollection, legacy),
+            &JobContext::none(),
+        )
+        .unwrap();
+        assert!(Collection::inspect_package(&out).is_ok());
+        if let Some(keep) = std::env::var_os("ATHENA_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+}

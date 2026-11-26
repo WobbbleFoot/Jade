@@ -15,7 +15,10 @@ use crate::time::FixedClock;
 const NOW: i64 = 1_710_084_600;
 
 fn col() -> Collection {
-    Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    col
 }
 
 fn today(col: &Collection) -> i32 {

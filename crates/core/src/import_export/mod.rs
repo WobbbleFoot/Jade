@@ -12,7 +12,11 @@ use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::ops::OpOutput;
 use crate::progress::JobContext;
 
-mod package;
+mod apkg;
+mod colpkg;
+mod export;
+mod foreign;
+pub(crate) mod package;
 
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -182,7 +186,7 @@ impl Collection {
         options: ImportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
-        crate::stub!("P08.03", path, options, job)
+        self.import_apkg_file(path, options, job)
     }
 
     /// Exports an `.apkg`; returns notes exported.
@@ -192,7 +196,7 @@ impl Collection {
         options: ExportAnkiPackageOptions,
         job: &JobContext,
     ) -> Result<u32> {
-        crate::stub!("P08.04", out_path, options, job)
+        self.export_apkg_file(out_path, &options, job)
     }
 
     /// Exports the whole collection (+ media) as `.colpkg`.
@@ -203,7 +207,7 @@ impl Collection {
         legacy: bool,
         job: &JobContext,
     ) -> Result<()> {
-        crate::stub!("P08.05", out_path, include_media, legacy, job)
+        self.export_colpkg_file(out_path, include_media, legacy, job)
     }
 
     /// Reads a CSV's header and preview and proposes a mapping.
@@ -244,5 +248,5 @@ pub fn import_colpkg(
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    crate::stub!("P08.05", colpkg, col_path, media_folder, job)
+    colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
 }
