@@ -11,6 +11,7 @@
  *   .platform-mac | -win | -linux     platform adaptation (§6)
  *   [data-accent]                     blue | purple | pink | red | orange | yellow | green | graphite
  *   [data-text-size]                  small | default | large | xlarge (§2.2)
+ *   [data-theme]                      default | graphite | paper | user:<id> (P14.03)
  *
  * Colour rules (enforced by design/tokens.test.ts, DESIGN_SYSTEM §7):
  *   - label, label-2, label-3, *-text, count-* are text colours: ≥ 4.5:1 on every surface
@@ -450,6 +451,102 @@
   --chart-6: var(--system-teal);
   --chart-7: var(--system-yellow);
   --chart-8: var(--system-graphite);
+}
+
+/* ──────────────────────── Built-in extra themes (P14.03) ───────────────────── */
+/* A theme re-declares scheme tokens for both schemes. These come before Increased contrast, which
+   has the same specificity and therefore still wins where it overrides (labels, hairlines). User
+   themes are injected at runtime by ThemeProvider (design/theme/themes.ts). */
+
+/* Graphite: cool, low-chroma slate surfaces. */
+[data-theme="graphite"].theme-light {
+  --bg-window: #eceef1;
+  --bg-content: #f9fafb;
+  --bg-elevated: #ffffff;
+  --bg-grouped: #e9ebef;
+  --bg-grouped-row: #f9fafb;
+  --bg-sidebar-translucent: rgba(230, 233, 237, 0.82);
+  --bg-sidebar-opaque: #e6e9ed;
+
+  --fill-1: rgba(100, 110, 125, 0.2);
+  --fill-2: rgba(100, 110, 125, 0.15);
+  --fill-3: rgba(100, 110, 125, 0.11);
+
+  --label: rgba(14, 18, 26, 0.92);
+  --label-2: rgba(36, 42, 54, 0.86);
+  --label-3: rgba(36, 42, 54, 0.8);
+  --label-disabled: rgba(36, 42, 54, 0.36);
+  --separator: rgba(40, 50, 66, 0.15);
+  --separator-opaque: #d2d6dc;
+  --control-border: rgba(40, 48, 62, 0.62);
+}
+
+[data-theme="graphite"].theme-dark {
+  --bg-window: #16181b;
+  --bg-content: #1c1f23;
+  --bg-elevated: #25292e;
+  --bg-grouped: #16181b;
+  --bg-grouped-row: #25292e;
+  --bg-sidebar-translucent: rgba(24, 27, 31, 0.72);
+  --bg-sidebar-opaque: #191c20;
+
+  --fill-1: rgba(118, 128, 142, 0.36);
+  --fill-2: rgba(118, 128, 142, 0.3);
+  --fill-3: rgba(118, 128, 142, 0.22);
+
+  --label: rgba(244, 247, 252, 0.93);
+  --label-2: rgba(222, 228, 238, 0.76);
+  --label-3: rgba(222, 228, 238, 0.68);
+  --label-disabled: rgba(222, 228, 238, 0.3);
+  --separator: rgba(86, 94, 106, 0.55);
+  --separator-opaque: #383d45;
+  --control-border: rgba(222, 228, 238, 0.44);
+}
+
+/* Paper: warm, low-glare reading surfaces with ink-brown labels. */
+[data-theme="paper"].theme-light {
+  --bg-window: #f2ede3;
+  --bg-content: #fbf8f1;
+  --bg-elevated: #fffdf8;
+  --bg-grouped: #efe9dd;
+  --bg-grouped-row: #fbf8f1;
+  --bg-sidebar-translucent: rgba(238, 232, 220, 0.82);
+  --bg-sidebar-opaque: #eee8dc;
+
+  --fill-1: rgba(120, 102, 74, 0.2);
+  --fill-2: rgba(120, 102, 74, 0.15);
+  --fill-3: rgba(120, 102, 74, 0.11);
+
+  --label: rgba(36, 28, 18, 0.93);
+  --label-2: rgba(66, 54, 38, 0.88);
+  --label-3: rgba(66, 54, 38, 0.82);
+  --label-disabled: rgba(66, 54, 38, 0.38);
+  --separator: rgba(92, 72, 42, 0.16);
+  --separator-opaque: #d9d0bf;
+  --control-border: rgba(78, 62, 40, 0.62);
+}
+
+[data-theme="paper"].theme-dark {
+  --bg-window: #1e1b17;
+  --bg-content: #25221d;
+  --bg-elevated: #2f2b25;
+  --bg-grouped: #1e1b17;
+  --bg-grouped-row: #2f2b25;
+  --bg-sidebar-translucent: rgba(34, 30, 25, 0.72);
+  --bg-sidebar-opaque: #221f1a;
+
+  --fill-1: rgba(130, 118, 100, 0.36);
+  --fill-2: rgba(130, 118, 100, 0.3);
+  --fill-3: rgba(130, 118, 100, 0.22);
+
+  --label: rgba(255, 249, 238, 0.92);
+  --label-2: rgba(240, 230, 212, 0.76);
+  --label-3: rgba(240, 230, 212, 0.68);
+  --label-disabled: rgba(240, 230, 212, 0.3);
+  --separator: rgba(102, 92, 78, 0.55);
+  --separator-opaque: #45403a;
+  --control-border: rgba(240, 230, 212, 0.44);
+  --control-knob: #f0e9dc;
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
