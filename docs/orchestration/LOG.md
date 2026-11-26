@@ -418,3 +418,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T08:30Z | GATE      | master         | P08.02 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (749s)
 2026-11-26T08:30Z | REVIEW    | master         | P08.02 | APPROVE — ImportSet reader for schema 11 JSON + schema 18 tables/protobufs; protobuf numbers from real anki descriptors; tests judged against Anki-generated expected.json; decisions → OPEN_QUESTIONS. import_fixtures.py to be removed when P05.06a merges (generate.py packages supersedes)
 2026-11-26T08:30Z | MERGE     | master         | P08.02 | main@3e43226 unblocked: P08.03 (import apply) · CHECKPOINT CP-04 due (8 merges since CP-03)
+2026-11-26T08:40Z | CHECKPOINT| master         | CP-04  | 57/134, 9 merges since CP-03, 20 in review queue (bottleneck) → checkpoints/CP-04.md
+2026-11-26T08:40Z | DISPATCH  | interop-parity | P08.03 | base=main@3e43226 agent_id=a441daac4b2445d7d
