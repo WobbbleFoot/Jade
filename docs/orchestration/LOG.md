@@ -650,3 +650,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-28T08:20Z | GATE      | master         | P04.03+P04.04 | merge: PASS G0 G1 G2 G3 G4 G5 G8 · SKIP G6 · G7 "regression" +751% at load avg 37 vs quiet baseline = noise (P04.04 doesn't touch deck_tree path) → G7 now defers bench comparison to checkpoint when load>16; RISK: perf re-verify at CP-05 (quiet)
 2026-11-28T08:20Z | REVIEW    | master         | P04.03+P04.04 | APPROVE — optimizer via fsrs crate w/ cancel; shared retrievability fn; reschedule kind-5 revlog; simulator (crate default costs, risk logged); from-memory items under verification in PARITY-FSRS2
 2026-11-28T08:20Z | MERGE     | master         | P04.03+P04.04 | main@396a5f4
+2026-11-28T08:50Z | REPORT    | ui-study       | P12.02 | done sha=cde025c quick PASS (vitest 458); filtered deck sheet + custom study dialog, all logic in core; migrated home/deck to estimatedSecs (CCR-18); 1 deck.test assertion changed by design (Custom Study opens dialog). Risk: does custom_study make the built deck current? → verify in WIRE step. Optional CCR search_count → queues-search later.
+2026-11-28T08:50Z | DISPATCH  | design-system  | FRAME-WIRE-4 | filtered sheet/custom study actions + gallery, from FRAME-WIRE-3
+2026-11-28T08:50Z | DISPATCH  | ui-study       | P11.17 | onboarding + sample deck, from P12.02
