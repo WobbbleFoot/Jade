@@ -1,5 +1,5 @@
 //! P08.04 tests: export → import round trips, scopes and package layout. The source data is
-//! the real-Anki fixture (`crates/testkit/fixtures/apkg/latest.apkg`) imported with P08.03.
+//! the real-Anki fixture (`crates/testkit/fixtures/parity/packages/latest.apkg`) imported with P08.03.
 //! Real Anki 26.09.4 importing our output is checked by `tools/parity/check_export.py`.
 
 use std::collections::BTreeMap;
@@ -15,7 +15,7 @@ use crate::time::FixedClock;
 const FIXTURE_CRT: i64 = 1_795_597_200;
 
 fn fixture() -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/apkg/latest.apkg")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
 }
 
 fn new_col(dir: &TestDir, name: &str) -> Collection {
@@ -255,7 +255,7 @@ fn scopes_select_notes() {
         .unwrap();
     assert_eq!(n, 2);
 
-    let one = src.note_id_by_guid("Q+RA$3?B~(").unwrap().unwrap();
+    let one = src.note_id_by_guid("guid0001").unwrap().unwrap();
     let out = dir.file("notes.apkg");
     let n = src
         .export_apkg(

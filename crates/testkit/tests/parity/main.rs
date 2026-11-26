@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod manual;
+mod packages;
 mod queues;
 mod scheduler;
 mod support;
@@ -93,9 +94,5 @@ fn filtered_custom_study() {
 
 #[test]
 fn packages() {
-    support::pending(
-        "packages",
-        "P08.03",
-        "comparing a package with its source collection needs the apkg import (in review)",
-    );
+    packages::packages();
 }

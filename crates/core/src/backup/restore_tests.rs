@@ -16,7 +16,7 @@ use crate::time::FixedClock;
 const NOW: i64 = 1_795_694_400;
 
 fn fixture() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/apkg/latest.apkg")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testkit/fixtures/parity/packages/latest.apkg")
 }
 
 /// Every table, every row and column as SQLite values, rows in a stable order.
@@ -105,7 +105,7 @@ fn restored_backup_equals_the_original() {
             .unwrap();
     }
     // A deleted note (graves), tag state, note flags/data and the col counters.
-    let doomed = note_id(&col, "s7ZZr}Z|dv");
+    let doomed = note_id(&col, "guid0004");
     col.remove_notes(&[doomed]).unwrap();
     let db = col.storage.db();
     let changed = db
@@ -116,7 +116,7 @@ fn restored_backup_equals_the_original() {
         .unwrap();
     assert_eq!(changed, 1);
     db.execute(
-        "UPDATE notes SET flags = 2, data = 'note data' WHERE guid = 'Q+RA$3?B~('",
+        "UPDATE notes SET flags = 2, data = 'note data' WHERE guid = 'guid0001'",
         [],
     )
     .unwrap();

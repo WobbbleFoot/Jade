@@ -70,7 +70,7 @@ fn a_q6_out_of_range_values_fail_with_the_object_named() {
     for (name, sql, object, field) in [
         (
             "note",
-            format!("UPDATE notes SET id = {too_big} WHERE guid = 'Q+RA$3?B~('"),
+            format!("UPDATE notes SET id = {too_big} WHERE guid = 'guid0001'"),
             format!("note {too_big}"),
             "id",
         ),
@@ -160,7 +160,7 @@ fn a_p08_02_fixed_values_are_counted() {
         db.execute_batch(
             "UPDATE cards SET ivl = -3, factor = -1 WHERE id = (SELECT min(id) FROM cards); \
              UPDATE revlog SET time = -5 WHERE id = (SELECT min(id) FROM revlog); \
-             UPDATE notes SET flds = flds || char(31) || 'extra' WHERE guid = 'Q+RA$3?B~(';",
+             UPDATE notes SET flds = flds || char(31) || 'extra' WHERE guid = 'guid0001';",
         )
         .unwrap();
         // One preset with a 3-entry Easy Days list.

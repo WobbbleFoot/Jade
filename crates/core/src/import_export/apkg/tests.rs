@@ -1,5 +1,6 @@
-//! P08.03 tests. Expected outcomes come from Anki 26.09.4 importing the same fixtures
-//! (`crates/testkit/fixtures/apkg`, written by `tools/parity/import_fixtures.py`).
+//! P08.03 tests. The packages are the parity fixtures written by the official `anki` 26.09.4
+//! (`crates/testkit/fixtures/parity/packages`, `tools/parity/generate.py`); the expected values
+//! are what that Anki reported for the source collection (`packages.json`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,13 +10,13 @@ use crate::collection::CollectionBuilder;
 use crate::import_export::package::test_writer::TestDir;
 use crate::time::FixedClock;
 
-/// The fixtures' `col.crt` (expected.json).
+/// The fixtures' `col.crt` (package files; the source collection's "today" is day 0).
 const FIXTURE_CRT: i64 = 1_795_597_200;
 const DAY: i64 = 86_400;
 
 pub(super) fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../testkit/fixtures/apkg")
+        .join("../testkit/fixtures/parity/packages")
         .join(name)
 }
 
@@ -68,28 +69,27 @@ fn imports_latest_like_anki() {
     assert_eq!(log.found_notes, 5);
     assert_eq!(count(&col, "notes"), 5);
     assert_eq!(count(&col, "cards"), 7);
-    assert_eq!(count(&col, "revlog"), 4);
+    assert_eq!(count(&col, "revlog"), 5);
 
-    // Values Anki 26.09.4 shows after importing into a collection with the same crt.
-    let review = card(&col, "Kg+w+Fwb$:", 0);
+    // Values Anki 26.09.4 reported for the source (today = day 0, same crt).
+    let review = card(&col, "guid0001", 0);
     assert_eq!(
         (review.queue, review.due, review.interval),
-        (CardQueue::Review, 5, 5)
+        (CardQueue::Review, 10, 10)
     );
-    assert_eq!(deck_name(&col, review.deck_id), "Lang::Japanese Vocab");
-    let suspended = card(&col, "Kg+w+Fwb$:", 1);
+    assert_eq!(deck_name(&col, review.deck_id), "Lang");
+    let suspended = card(&col, "guid0002", 1);
     assert_eq!(
         (suspended.queue, suspended.due, suspended.flags),
         (CardQueue::Suspended, 2, 3)
     );
-    let learning = card(&col, "Q+RA$3?B~(", 0);
+    let filtered = card(&col, "guid0003", 0);
     assert_eq!(
-        (learning.queue, learning.due),
-        (CardQueue::Learn, 1_795_619_388)
+        (filtered.ctype, filtered.queue, filtered.remaining_steps),
+        (CardType::Learn, CardQueue::Review, 2)
     );
-    let filtered = card(&col, "C8^j:rrKSh", 0);
     assert_eq!(filtered.due, -100_000);
-    assert_eq!(filtered.original_due, 1_795_619_353);
+    assert_eq!(filtered.original_due, 1_795_652_315);
     assert_eq!(deck_name(&col, filtered.deck_id), "Cram");
     assert!(
         col.get_deck(filtered.deck_id)
@@ -100,7 +100,8 @@ fn imports_latest_like_anki() {
     assert_eq!(deck_name(&col, filtered.original_deck_id), "Lang");
 
     // The child deck keeps its imported preset.
-    let vocab = col.get_deck(review.deck_id).unwrap().unwrap();
+    let vocab_card = card(&col, "guid0002", 0);
+    let vocab = col.get_deck(vocab_card.deck_id).unwrap().unwrap();
     let DeckKind::Normal(normal) = &vocab.kind else {
         panic!("normal deck expected")
     };
@@ -118,7 +119,7 @@ fn legacy_package_imports_the_same_notes() {
     let log = import(&mut col, "legacy.apkg", ImportAnkiPackageOptions::default());
     assert_eq!(log.new.len(), 5);
     assert_eq!(count(&col, "cards"), 7);
-    assert_eq!(card(&col, "Kg+w+Fwb$:", 0).due, 5);
+    assert_eq!(card(&col, "guid0001", 0).due, 10);
 }
 
 #[test]
@@ -134,22 +135,23 @@ fn importing_twice_is_idempotent() {
     );
     assert_eq!(count(&col, "notes"), 5);
     assert_eq!(count(&col, "cards"), 7);
-    assert_eq!(count(&col, "revlog"), 4);
+    assert_eq!(count(&col, "revlog"), 5);
     assert_eq!(count(&col, "notetypes"), 4);
     assert_eq!(count(&col, "decks"), 4);
 }
 
 #[test]
 fn due_days_rebase_onto_our_crt() {
-    // Our collection is 10 days older: Anki moves day dues by +10 (5 → 15, -100000 → -99990).
+    // Our collection is 10 days older: Anki moves day dues by +10 (10 → 20, -100000 → -99990).
     let dir = TestDir::new();
     let mut col = col_in(&dir, 10);
     import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
-    assert_eq!(card(&col, "Kg+w+Fwb$:", 0).due, 15);
-    assert_eq!(card(&col, "Kg+w+Fwb$:", 1).due, 2);
-    assert_eq!(card(&col, "C8^j:rrKSh", 0).due, -99_990);
-    assert_eq!(card(&col, "Q+RA$3?B~(", 0).due, 1_795_619_388);
-    assert_eq!(card(&col, "s7ZZr}Z|dv", 0).due, 4);
+    assert_eq!(card(&col, "guid0001", 0).due, 20);
+    assert_eq!(card(&col, "guid0002", 1).due, 2);
+    assert_eq!(card(&col, "guid0003", 0).due, -99_990);
+    // Epoch-second dues (the filtered card's original due) are absolute.
+    assert_eq!(card(&col, "guid0003", 0).original_due, 1_795_652_315);
+    assert_eq!(card(&col, "guid0004", 0).due, 4);
 }
 
 #[test]
@@ -157,7 +159,7 @@ fn update_if_newer_always_never() {
     let dir = TestDir::new();
     let mut col = col_in(&dir, 0);
     import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
-    let nid = col.note_id_by_guid("Q+RA$3?B~(").unwrap().unwrap();
+    let nid = col.note_id_by_guid("guid0001").unwrap().unwrap();
     let mut note = col.get_note(nid).unwrap().unwrap();
     note.fields[1] = "edited".into();
     // Our edit is newer than the package copy.
@@ -236,13 +238,13 @@ fn without_scheduling_cards_are_new() {
     assert!(all.iter().all(|c| c.original_deck_id.0 == 0));
     // Anki: both cards of a note share the note's 1-based position.
     assert_eq!(
-        card(&col, "Kg+w+Fwb$:", 0).due,
-        card(&col, "Kg+w+Fwb$:", 1).due
+        card(&col, "guid0002", 0).due,
+        card(&col, "guid0002", 1).due
     );
     // The filtered deck becomes a normal deck that keeps its cards.
     let cram = col.get_deck_by_name("Cram").unwrap().unwrap();
     assert!(!cram.is_filtered());
-    assert_eq!(card(&col, "C8^j:rrKSh", 0).deck_id, cram.id);
+    assert_eq!(card(&col, "guid0003", 0).deck_id, cram.id);
 }
 
 #[test]

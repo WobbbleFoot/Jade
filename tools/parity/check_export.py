@@ -2,11 +2,11 @@
 
 Usage:
   ATHENA_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p athena-core exports_for_the_anki_cross_check
-  python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/apkg/expected.json
+  python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json
 
 For each `athena-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
-flags) and revlog count with expected.json (what Anki reported for the original fixture).
+flags) and revlog count with packages.json (what Anki reported for the source collection; its today is day 0).
 Exits non-zero on any mismatch.
 """
 
@@ -18,11 +18,23 @@ import tempfile
 from anki.collection import Collection, ImportAnkiPackageOptions, ImportAnkiPackageRequest
 
 
+# col.crt of the fixture packages; the source collection's "today" is day 0.
+SOURCE_CRT = 1_795_597_200
+
+
+def expected_due(card):
+    """Raw due (new-card positions, filtered positions) or day number; None for epoch secs."""
+    for key in ("dueRaw", "dueDaysFromToday"):
+        if key in card:
+            return card[key]
+    return None
+
+
 def check(path, expected):
     tmp = tempfile.mkdtemp()
     col = Collection(os.path.join(tmp, "c.anki2"))
     # Same crt as the fixture so review dues are comparable.
-    col.db.execute("update col set crt = ?", expected["crt"])
+    col.db.execute("update col set crt = ?", SOURCE_CRT)
     col.close()
     col = Collection(os.path.join(tmp, "c.anki2"))
     out = col.import_anki_package(
@@ -76,11 +88,11 @@ def check(path, expected):
             if got[key] != e[key]:
                 problems.append(f"card {e['guid']}/{e['ord']} {key}: {got[key]} != {e[key]}")
         # Filtered-deck dues are rewritten by Anki's import; compare the rest.
-        if e["odeck"] is None and got["due"] != e["due"]:
-            problems.append(f"card {e['guid']}/{e['ord']} due: {got['due']} != {e['due']}")
+        if e["odeck"] is None and got["due"] != expected_due(e):
+            problems.append(f"card {e['guid']}/{e['ord']} due: {got['due']} != {expected_due(e)}")
     revlog = col.db.scalar("select count() from revlog")
-    if revlog != expected["revlogCount"]:
-        problems.append(f"revlog {revlog} != {expected['revlogCount']}")
+    if revlog != len(expected["revlog"]):
+        problems.append(f"revlog {revlog} != {len(expected['revlog'])}")
     media = sorted(os.listdir(col.media.dir()))
     if media != sorted(expected["media"]):
         problems.append(f"media {media} != {expected['media']}")
@@ -91,7 +103,7 @@ def check(path, expected):
 def main():
     directory, expected_path = sys.argv[1], sys.argv[2]
     with open(expected_path) as f:
-        expected = json.load(f)
+        expected = json.load(f)["scenarios"][0]["output"]
     failed = False
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("athena-") and name.endswith(".apkg")):
