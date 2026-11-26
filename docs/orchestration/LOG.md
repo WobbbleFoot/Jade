@@ -527,3 +527,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T04:50Z | GATE      | master         | P05.06a | G1 rerun with --workers=1: PASS (rust 702, vitest 401, e2e 127). All merge gates PASS.
 2026-11-27T04:50Z | REVIEW    | master         | P05.06a | APPROVE — official anki 26.09.4 generator, deterministic JSON, private APIs documented; fuzz note corrected on P05.06b branch
 2026-11-27T04:50Z | MERGE     | master         | P05.06a | main@1cbb77f unblocked: P05.06b (G2 activation), PARITY-LB
+2026-11-27T05:20Z | REPORT    | sync           | P13.03 | done sha=17a4976; server incremental sync + shared core engine; GATES merge PASS except G5 (new public API) 
+2026-11-27T05:20Z | DECISION  | master         | P13.03 | CCR-13 approved (sync_client::engine API, additive); manifest path deps approved (core→sync-types, sync-server→core); SYNC_PROTOCOL §4.2 usn/sanity clarifications granted to sync on its branch
+2026-11-27T05:20Z | DISPATCH  | sync           | P13.04 | from P13.03 head agent_id=ae42f0f9724616956
