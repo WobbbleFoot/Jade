@@ -1,0 +1,234 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderThemed } from "../../design/testing";
+import { commands, type AppError, type Deck, type DeckConfig } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { OptionsApi } from "./api";
+import { DeckOptions } from "./DeckOptions";
+import {
+  formatStep,
+  formatSteps,
+  parseSteps,
+  stepExceedsGraduating,
+  subdecksOf,
+  uniquePresetName,
+} from "./logic";
+
+const ERR: AppError = { kind: "Db", message: "boom" };
+const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
+const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
+/** Matches an accessible name that contains `text` verbatim. */
+const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const TODAY = () => Promise.resolve(400);
+
+/** The mock's first normal deck. */
+async function firstDeck(): Promise<Deck> {
+  const r = await commands.decksGetAll();
+  if (r.status !== "ok") throw new Error("mock");
+  const deck = r.data.find((d) => "normal" in d.kind);
+  if (!deck) throw new Error("no deck");
+  return deck;
+}
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("logic", () => {
+  it("parses and formats steps", () => {
+    expect(parseSteps("1m 10m 1h 1d")).toEqual({ ok: true, minutes: [1, 10, 60, 1440] });
+    expect(parseSteps(" 30s  5 ")).toEqual({ ok: true, minutes: [0.5, 5] });
+    expect(parseSteps("")).toEqual({ ok: true, minutes: [] });
+    expect(parseSteps("1m 0m")).toEqual({ ok: false, bad: "0m" });
+    expect(parseSteps("1x")).toEqual({ ok: false, bad: "1x" });
+    expect(formatStep(0.5)).toBe("30s");
+    expect(formatStep(90)).toBe("90m");
+    expect(formatStep(2880)).toBe("2d");
+    expect(formatSteps([1, null, 60])).toBe("1m 1h");
+  });
+
+  it("warns when a step outlasts the graduating interval", () => {
+    expect(stepExceedsGraduating([1, 10], 1)).toBe(false);
+    expect(stepExceedsGraduating([1, 1440], 1)).toBe(true);
+  });
+
+  it("finds subdecks and unique names", () => {
+    const d = (id: number, name: string) =>
+      ({ id, name, kind: { normal: { configId: 1 } } }) as unknown as Deck;
+    const parent = d(1, "Lang");
+    expect(
+      subdecksOf(parent, [parent, d(2, "Lang::ES"), d(3, "Language"), d(4, "Lang::ES::A")]).map(
+        (x) => x.id,
+      ),
+    ).toEqual([2, 4]);
+    const p = (name: string) => ({ name }) as DeckConfig;
+    expect(uniquePresetName("New", [p("new"), p("New 2")])).toBe("New 3");
+  });
+});
+
+// The full options form is large; under the parallel gate run a render takes several seconds.
+describe("Deck options", { timeout: 20_000 }, () => {
+  it("loads the deck's preset with its use count and every section", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} />);
+    expect(await screen.findByText(/^Used by \d+ decks?$/)).toBeInTheDocument();
+    for (const name of [
+      "Daily Limits",
+      "New Cards",
+      "Lapses",
+      "Display Order",
+      "FSRS",
+      "Burying",
+      "Audio",
+      "Timers",
+      "Auto Advance",
+      "Easy Days",
+      "Advanced",
+    ]) {
+      expect(screen.getByRole("group", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "About Learning steps" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows loading, then an error with retry", async () => {
+    let calls = 0;
+    const api = withApi({
+      decksConfigAll: () => (++calls === 1 ? fail() : commands.decksConfigAll()),
+    });
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} api={api} />);
+    expect(screen.getByText("Loading options…")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
+    expect(await screen.findByRole("group", { name: "New Cards" })).toBeInTheDocument();
+  });
+
+  it("edits learning steps with inline validation and saves with ⌘S", async () => {
+    const update = vi.fn(commands.decksConfigUpdate);
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: update })} />);
+    const field = await screen.findByRole("textbox", { name: "Learning steps" });
+    expect(field).toHaveValue("1m 10m");
+    expect(screen.getByText("1m 10m → graduates to 1 day")).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "1m 0m");
+    expect(screen.getByText(/“0m” isn’t a valid step/)).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "2m 1h 1d{Enter}");
+    expect(
+      screen.getByText("A learning step is longer than the graduating interval."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inner: expect.objectContaining({ learnSteps: [2, 60, 1440] }) as unknown,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps edits and explains a failed save", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: fail })} />);
+    await userEvent.click(await screen.findByRole("switch", { name: /Bury new siblings/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+  });
+
+  it("this-deck and today-only limit overrides", async () => {
+    const decksUpdate = vi.fn(commands.decksUpdate);
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} today={TODAY} api={withApi({ decksUpdate })} />);
+    await userEvent.click(await screen.findByRole("radio", { name: "Today only" }));
+    const toggle = screen.getByRole("switch", { name: "Override: Today only" });
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "Increase New cards/day" }));
+    await userEvent.click(screen.getByRole("radio", { name: "This deck" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Override: This deck" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(decksUpdate).toHaveBeenCalled();
+    });
+    const saved = decksUpdate.mock.calls[0]?.[0];
+    const normal = saved && "normal" in saved.kind ? saved.kind.normal : null;
+    expect(normal?.newLimitToday).toEqual({ limit: 21, today: 400 });
+    expect(normal?.newLimit).toBe(20);
+  });
+
+  it("today-only is unavailable without a day number", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} />);
+    expect(await screen.findByRole("radio", { name: "Today only" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("adds, renames and deletes presets", async () => {
+    const add = vi.fn(commands.decksConfigAdd);
+    const remove = vi.fn(commands.decksConfigRemove);
+    const deck = await firstDeck();
+    renderThemed(
+      <DeckOptions
+        deckId={deck.id}
+        api={withApi({ decksConfigAdd: add, decksConfigRemove: remove })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Preset actions" }));
+    expect(screen.getByRole("menuitem", { name: "Delete Preset…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add Preset…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+    const name = within(dialog).getByRole("textbox", { name: "Preset name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Exam");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(add).toHaveBeenCalledWith("Exam");
+    });
+    expect(await screen.findByRole("combobox", { name: "Preset" })).toHaveTextContent("Exam");
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete Preset…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Preset" }));
+    await waitFor(() => {
+      expect(remove).toHaveBeenCalled();
+    });
+  });
+
+  it("guards unsaved changes on close", async () => {
+    const onClose = vi.fn();
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} onClose={onClose} />);
+    await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Save changes to these options?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Don’t Save" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("every accessible name contains the visible text of its control", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} today={TODAY} />);
+    await screen.findByRole("group", { name: "Advanced" });
+    for (const el of screen.getAllByRole("radio")) {
+      const visible = el.textContent.trim();
+      if (visible !== "") expect(el).toHaveAccessibleName(containing(visible));
+    }
+    for (const el of screen.getAllByRole("button")) {
+      const visible = el.textContent.trim();
+      if (visible !== "") expect(el).toHaveAccessibleName(containing(visible));
+    }
+  });
+});

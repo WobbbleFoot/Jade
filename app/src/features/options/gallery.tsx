@@ -1,0 +1,69 @@
+/**
+ * Gallery entries for deck options (P11.11). Registration in `dev-gallery/registry.ts` is
+ * master-owned: add `...OPTIONS_SECTIONS` there. Uses the mock backend (deck 1 = Default);
+ * error, slow and worst-case variants inject a custom api.
+ */
+import type { ReactNode } from "react";
+import type { GallerySection } from "../dev-gallery/layout";
+import { commands } from "../../ipc/bindings";
+import type { OptionsApi } from "./api";
+import { DeckOptions } from "./DeckOptions";
+
+const failing: OptionsApi = new Proxy<OptionsApi>(commands, {
+  get: () => () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
+});
+
+const never: OptionsApi = new Proxy<OptionsApi>(commands, {
+  get: () => () => new Promise(() => undefined),
+});
+
+/** Many presets with very long names, one used by thousands of decks. */
+const worstCase: OptionsApi = {
+  ...commands,
+  decksConfigAll: async () => {
+    const r = await commands.decksConfigAll();
+    if (r.status === "error") return r;
+    const base = r.data[0];
+    if (!base) return r;
+    const extra = Array.from({ length: 40 }, (_, i) => ({
+      config: {
+        ...base.config,
+        id: 10_000 + i,
+        name: `An exceptionally long preset name for medical school block ${String(i)}`,
+      },
+      useCount: i,
+    }));
+    return { status: "ok", data: [{ ...base, useCount: 12_345 }, ...extra] };
+  },
+};
+
+const today = () => Promise.resolve(400);
+
+const frame = (node: ReactNode) => (
+  <div className="flex h-[40rem] w-full max-w-3xl overflow-hidden rounded-lg border border-separator">
+    {node}
+  </div>
+);
+
+const section = (id: string, title: string, render: () => ReactNode): GallerySection => ({
+  id,
+  title,
+  group: "Frame",
+  covers: [],
+  render,
+});
+
+export const OPTIONS_SECTIONS: GallerySection[] = [
+  section("deck-options", "Deck options", () =>
+    frame(<DeckOptions deckId={1} today={today} onClose={() => undefined} />),
+  ),
+  section("deck-options-worst", "Deck options — worst case", () =>
+    frame(<DeckOptions deckId={1} api={worstCase} today={today} />),
+  ),
+  section("deck-options-loading", "Deck options — loading", () =>
+    frame(<DeckOptions deckId={1} api={never} />),
+  ),
+  section("deck-options-error", "Deck options — error", () =>
+    frame(<DeckOptions deckId={1} api={failing} />),
+  ),
+];

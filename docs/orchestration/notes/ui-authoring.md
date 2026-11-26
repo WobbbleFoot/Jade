@@ -20,6 +20,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - eslint `no-confusing-void-expression`: no `onX={() => setY(...)}` shorthand returning void; use braces.
 - Compound git commands are refused in the worktree; run `git` as plain separate commands.
 
+- P11.11: options in `features/options/` (drafts until Save, `TodaySource` prop for today-only limits;
+  CCR `scheduler_today` pending). Screenshots/axe of unregistered gallery sections: temp-add to
+  registry + temp spec, run `PW_PORT=<free> pnpm exec playwright test <spec> --workers=2
+  --timeout=120000` (port 1430 is often taken), then revert. Big forms need describe timeout 20s.
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
