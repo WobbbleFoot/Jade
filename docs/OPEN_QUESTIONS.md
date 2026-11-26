@@ -71,3 +71,9 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **P06.03 (master, 2026-11-26) — owner:** Browser cell markers ((new), (learning), (filtered), New #n, and the d/mo/y units) are produced in core as untranslated text. Translating them needs a CCR to give each table cell a kind and a value. Decide whether that's needed before i18n (P15.05).
 
   - **Answered → A-P06.03** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
+
+- **P13.06 (master, 2026-11-27) — exception to a hard rule, owner please review:** after each sync the client copies the server's `col.mod` with one direct `UPDATE col` instead of going through `transact`, because every transaction resets `col.mod = now` and would undo the copy. The write is sync bookkeeping only (no user data, nothing to undo), as in Anki's client. It's confined to one storage function with a comment pointing to this entry.
+
+- **Insights (P18, 2026-11-28) — owner may veto:** Insights planning session decisions D1 to D16 (prompts/phase-18-insights.md section 4), decided on the owner's delegation: Hard counts as right; never-answered includes unseen new cards; suspended/buried shown as inactive; filtered-deck cards counted under home deck; parent target retention is card-weighted mean; mastery is retrievability with FSRS else mature share; streak is secondary and off by default; Insights prefs use the undoable config path (never Op::SkipUndo); CSP hardening split into a non-blocking step (P18.10).
+
+- **HOOK-FSRS (2026-11-29):** enabling FSRS recomputes memory states for the whole collection inside the config op without progress reporting or cancel (JobContext::none()); fine for typical sizes, may stall large collections. Proposed: run it as a job with progress after P09.02.

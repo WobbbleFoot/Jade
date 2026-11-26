@@ -123,7 +123,8 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 ## 7. Senior review checklist (every merge)
 
 1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
-2. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
+2. **Owner answers:** the report has `Owner answers applied: A-…` (or `none`), and every action in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` indexed for the step (and "all") is done. Answers outrank plan text. An unapplied answer is `CHANGES_REQUESTED`.
+2b. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
 3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
 4. **Architecture:** logic in the core; ops through `transact`; time via `Clock`; no UI business logic; card HTML only in the iframe; tokens only in the UI.
 5. **Contracts:** no unapproved public API change; IPC types match `docs/contracts/ipc.md`.
@@ -212,6 +213,14 @@ Escalations use a short brief: situation, options (with a recommendation), impac
 
 Ten concurrent agents use many times the tokens of one. The master never invents work to keep agents busy: an idle agent costs nothing. Early on, often only 4–7 agents have ready work, and that's expected. The human can cap concurrency ("max 4 agents") at any time, and the master obeys it.
 
-**Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above 85 % (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
+**Model policy (human, 2026-11-27):** sub-agents run on **Sonnet 5.5, effort low** (`.claude/agents/*.md` frontmatter), because Opus 5.5 costs 2× Sonnet 5.5 per token. Tasks already running finish on their current model. Every **new** task is dispatched as a fresh agent (Agent tool, not a SendMessage resume), so it picks up the new model; fix rounds on an in-flight step may still resume the same agent. The master stays on its own model.
 
-**Standing policy (human, 2026-11-25):** run all 10 sub-agents concurrently. The master dispatches every idle agent that has ready work, does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. All agents report back to the master as usual.
+**Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above 95 % (owner, 2026-11-28; was 85 %) (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
+
+**Standing policy (human, 2026-11-26, replaces the 2026-11-25 "all 10" policy):** run **at most 4 sub-agents concurrently**, to prioritise compile speed. At load average ~33 on this 8-core machine, ten parallel Rust builds starved each other, and gates took minutes. The master dispatches idle agents with ready work only while fewer than 4 are active. Agents already running when this policy landed finish their current step; no new dispatch happens until the active count is below 4. When choosing among ready steps, prefer the critical path (merge queue blockers such as P09.02 first). Builds use the machine-local `.cargo/config.toml` at the repo root (untracked; sccache, mold, `jobs = 2`, reduced debug info), which every worktree inherits because cargo reads parent-directory config. The master does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. All agents report back to the master as usual.
+
+**Merge-speed policy (human, 2026-11-28):**
+1. *Path-filtered merge gates.* At merge level G1 runs only the suites the diff can affect: Rust paths → nextest; `app/` paths → Vitest + Playwright. Benchmarks (G7) run only at checkpoint level, on a quiet machine. Checkpoints run everything unfiltered, so nothing goes untested for long.
+2. *Stacked branches merge as one.* When a branch contains earlier queued branches (e.g. FIX-IMPORT-ANS ⊃ P08.03–P08.07), review each layer's own commits but gate and merge only the tip, once; the lower branches are closed as superseded and logged.
+3. *Shared build cache.* The integration checkout `.claude/integ` sits under the repo root, so it inherits the machine-local `.cargo/config.toml` (sccache, mold); its `target/` is kept between merges (never pruned while the queue is non-empty).
+4. *Merges have priority.* While a merge gate is running the master dispatches no new agent work; agents already running continue.

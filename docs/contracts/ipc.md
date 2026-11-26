@@ -157,7 +157,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `scheduler_answer_card` | answer: CardAnswer | `OpOutput<()>` | P03.07 | Answers a card. |
+| `scheduler_answer_card` | answer: CardAnswer | `OpOutput<AnswerResult>` | P03.07, CCR-12 | Answers a card; `leeched` drives the leech toast. |
 | `scheduler_states` | card_id: CardId | `SchedulingStates` | P03.06 | Current state and outcomes. |
 | `scheduler_bury_or_suspend` | card_ids: Vec<CardId>, mode: BuryOrSuspendMode | `OpOutput<u32>` | P03.08 | Bury or suspend cards. |
 | `scheduler_bury_notes` | note_ids: Vec<NoteId> | `OpOutput<u32>` | P03.08 | Bury notes. |
@@ -220,6 +220,13 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). |
 | `stats_card` | card_id: CardId | `CardStats` | P06.05 | Card Info. |
+| `stats_insights_tree` | period: InsightsPeriod | `InsightsTree` | P18.01 | Insights dashboard tree (phase 18). |
+| `stats_insights_deck` | deck_id: DeckId, period: InsightsPeriod, include_streak: bool | `DeckInsights` | P18.01 | Insights deck screen KPIs + series. |
+| `stats_trouble_spots` | deck_id: DeckId | `TroubleSpots` | P18.02 | Leeches, hardest cards, hardest tags (with Browser search strings). |
+| `stats_deck_map` | deck_id: DeckId | `DeckMap` | P18.02 | Columnar card map (right/wrong/last result/state/due). |
+| `stats_card_insights` | card_id: CardId | `CardInsights` | P18.02 | Per-card right/wrong tally, streak, last answered, avg time. |
+
+Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by owner via master; exact field lists in `prompts/phase-18-insights.md` §6): `InsightsPeriod {Week, Month}`, `MasteryMethod {Fsrs, Maturity}`, `LastResult {None, Wrong, Right}`, `CardState {Active, Suspended, Buried}`, `RetentionKpi`, `InsightsNode`, `InsightsTree`, `DailySeries`, `DeckInsights`, `TroubleItem`, `TroubleSpots`, `DeckMap` (columnar, equal-length vecs), `CardInsights`. Ids use `CardId`/`DeckId` newtypes (VERIFY-5). Bodies stay stubs until P09.02 + P18.03.
 
 ### `import_*` — `commands/import.rs` — owner: interop-parity
 

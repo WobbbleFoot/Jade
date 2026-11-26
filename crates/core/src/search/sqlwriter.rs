@@ -58,7 +58,20 @@ pub(crate) fn build_query(
     if mode == SearchMode::Notes {
         sql.push_str(" GROUP BY n.id");
     }
-    let order_sql = order_clause(order, mode, writer.timing.days_elapsed);
+    let ranks = name_ranks(col, order)?;
+    let order_sql = match order {
+        SearchOrder::Filtered(filtered)
+            if mode == SearchMode::Cards
+                && is_fsrs_filtered_order(*filtered)
+                && col.get_preferences()?.fsrs =>
+        {
+            let default_dr = col
+                .get_deck_config(crate::ids::DeckConfigId::DEFAULT)?
+                .map_or(0.9, |c| c.inner.desired_retention);
+            fsrs_filtered_order(&mut writer, *filtered, default_dr)
+        }
+        _ => order_clause(order, mode, writer.timing.days_elapsed, ranks.as_deref()),
+    };
     if !order_sql.is_empty() {
         sql.push_str(" ORDER BY ");
         sql.push_str(&order_sql);
@@ -591,8 +604,20 @@ impl<'a> SqlWriter<'a> {
                 let stored = d * 9.0 + 1.0;
                 write!(self.sql, "{} {o} {stored}", data_expr("d")).ok();
             }
-            PropertyKind::Retrievability(_) => {
-                return Err(AppError::not_implemented("P04.04"));
+            PropertyKind::Retrievability(r) => {
+                // Anki: `extract_fsrs_retrievability(...)`; NULL (no memory state) never matches.
+                let days = self.arg(self.timing.days_elapsed.to_string());
+                let next_day_at = self.arg(self.timing.next_day_at.0.to_string());
+                let now = self.arg(self.timing.now.0.to_string());
+                let value = self.arg(r.to_string());
+                write!(
+                    self.sql,
+                    "extract_fsrs_retrievability(c.data, \
+                     CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, \
+                     CAST({days} AS INTEGER), CAST({next_day_at} AS INTEGER), \
+                     CAST({now} AS INTEGER)) {o} CAST({value} AS REAL)"
+                )
+                .ok();
             }
             PropertyKind::CustomDataNumber { key, value } => {
                 let k = self.arg(json_key_path(key));
@@ -713,11 +738,11 @@ fn case_insensitive_regex(body: &str) -> Regex {
 }
 
 /// The `ORDER BY` body for `order` (empty: database order).
-fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32) -> String {
+fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32, rank: Option<&str>) -> String {
     match order {
         SearchOrder::None => String::new(),
         SearchOrder::Column { column, reverse } => {
-            let terms = column_order_terms(*column, mode);
+            let terms = column_order_terms(*column, mode, rank);
             let dir = if *reverse { " DESC" } else { " ASC" };
             terms
                 .iter()
@@ -733,7 +758,44 @@ fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32) -> String {
 }
 
 /// Per-column sort terms (cards mode as Anki; notes mode aggregates card columns).
-fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
+/// For the Deck / Notetype columns: a `CASE id WHEN … THEN rank` expression ranking ids by
+/// unicase name, computed once in Rust (a per-row `COLLATE unicase` subquery made a 200k-card
+/// sort take seconds). Ids are integers from the collection, so inlining them is safe.
+fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
+    let SearchOrder::Column { column, .. } = order else {
+        return Ok(None);
+    };
+    let (key, mut named): (&str, Vec<(i64, String)>) = match column {
+        BrowserColumn::Deck => (
+            "c.did",
+            col.get_all_decks()?
+                .into_iter()
+                .map(|d| (d.id.0, d.name))
+                .collect(),
+        ),
+        BrowserColumn::Notetype => (
+            "n.mid",
+            col.get_notetype_names()?
+                .into_iter()
+                .map(|n| (n.id.0, n.name))
+                .collect(),
+        ),
+        _ => return Ok(None),
+    };
+    named.sort_by(|a, b| {
+        unicase::UniCase::new(&a.1)
+            .cmp(&unicase::UniCase::new(&b.1))
+            .then(a.0.cmp(&b.0))
+    });
+    let mut case = format!("(CASE {key}");
+    for (rank, (id, _)) in named.iter().enumerate() {
+        case.push_str(&format!(" WHEN {id} THEN {rank}"));
+    }
+    case.push_str(&format!(" ELSE {} END)", named.len()));
+    Ok(Some(case))
+}
+
+fn column_order_terms(column: BrowserColumn, mode: SearchMode, rank: Option<&str>) -> Vec<String> {
     let card = |expr: &str| -> String {
         match mode {
             SearchMode::Cards => expr.to_string(),
@@ -741,11 +803,10 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
         }
     };
     let terms: Vec<String> = match column {
-        BrowserColumn::SortField => vec!["n.sfld COLLATE unicase".into(), card("c.ord")],
+        // Anki's browser sorts the sort field `collate nocase` (ASCII case folding).
+        BrowserColumn::SortField => vec!["n.sfld COLLATE NOCASE".into(), card("c.ord")],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
-        BrowserColumn::Deck => vec![card(
-            "(SELECT name FROM decks WHERE id = c.did) COLLATE unicase",
-        )],
+        BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
         BrowserColumn::Due => vec![card("c.type"), card("c.due")],
         BrowserColumn::Interval => vec![card("c.ivl")],
         BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
@@ -756,9 +817,7 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
         BrowserColumn::CardCreated => vec!["n.id".into(), card("c.ord")],
         BrowserColumn::CardModified => vec![card("c.mod")],
         BrowserColumn::NoteModified => vec!["n.mod".into()],
-        BrowserColumn::Notetype => {
-            vec!["(SELECT name FROM notetypes WHERE id = n.mid) COLLATE unicase".into()]
-        }
+        BrowserColumn::Notetype => vec![rank.unwrap_or("n.mid").to_string()],
         BrowserColumn::Template => vec!["n.mid".into(), card("c.ord")],
         BrowserColumn::Tags => vec!["n.tags".into()],
         BrowserColumn::Position => vec![card("(c.type != 0)"), card("c.due")],
@@ -778,8 +837,51 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode) -> Vec<String> {
     terms
 }
 
-/// Filtered-deck orders (Anki `FilteredSearchOrder` SQL). The FSRS orders fall back to their
-/// SM-2 forms until P04.04 registers `fsrs_r`.
+fn is_fsrs_filtered_order(order: FilteredSearchOrder) -> bool {
+    matches!(
+        order,
+        FilteredSearchOrder::RetrievabilityAscending
+            | FilteredSearchOrder::RetrievabilityDescending
+            | FilteredSearchOrder::RelativeOverdueness
+    )
+}
+
+/// The FSRS filtered-deck orders (Anki: `extract_fsrs_retrievability` /
+/// relative retrievability). Cards without a memory state (NULL) sort last. Relative
+/// overdueness sorts by `(1/R − 1) / (1/DR − 1)` descending, with DR the card's own desired
+/// retention or the default preset's. Timing values are bound parameters.
+fn fsrs_filtered_order(
+    writer: &mut SqlWriter<'_>,
+    order: FilteredSearchOrder,
+    default_dr: f32,
+) -> String {
+    let days = writer.arg(writer.timing.days_elapsed.to_string());
+    let next_day_at = writer.arg(writer.timing.next_day_at.0.to_string());
+    let now = writer.arg(writer.timing.now.0.to_string());
+    let r = format!(
+        "extract_fsrs_retrievability(c.data, \
+         CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, CAST({days} AS INTEGER), \
+         CAST({next_day_at} AS INTEGER), CAST({now} AS INTEGER))"
+    );
+    match order {
+        FilteredSearchOrder::RetrievabilityDescending => {
+            format!("({r} IS NULL), {r} DESC, c.id")
+        }
+        FilteredSearchOrder::RelativeOverdueness => {
+            let dr_default = writer.arg(default_dr.to_string());
+            let dr = format!(
+                "COALESCE(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.dr') END, \
+                 CAST({dr_default} AS REAL))"
+            );
+            let key = format!("((1.0 / {r} - 1.0) / (1.0 / {dr} - 1.0))");
+            format!("({key} IS NULL), {key} DESC, c.id")
+        }
+        _ => format!("({r} IS NULL), {r} ASC, c.id"),
+    }
+}
+
+/// Filtered-deck orders. The retrievability orders here are Anki's SM-2 fallback (overdue
+/// relative to the interval); with FSRS on, `fsrs_filtered_order` is used instead.
 fn filtered_order(order: FilteredSearchOrder, today: u32) -> String {
     let overdue = format!(
         "(CASE WHEN c.queue = {QUEUE_REVIEW} \

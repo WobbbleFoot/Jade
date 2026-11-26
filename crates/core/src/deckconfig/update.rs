@@ -116,11 +116,19 @@ impl Collection {
         if original.name == name && original.inner == inner {
             return Ok(false);
         }
+        let recompute = fsrs_inputs_changed(&original.inner, &inner);
         self.write_deck_config(DeckConfig {
             name,
             inner,
             ..original.clone()
         })?;
+        if recompute {
+            // Nested transact: the card rows join the caller's op and undo entry.
+            self.recompute_memory_states(
+                crate::scheduler::fsrs::FsrsScope::Preset(original.id),
+                &crate::progress::JobContext::none(),
+            )?;
+        }
         Ok(true)
     }
 
@@ -139,4 +147,14 @@ impl Collection {
         config.usn = Usn::PENDING;
         self.storage.put_deck_config(&config)
     }
+}
+
+/// True if a change between `old` and `new` affects FSRS memory states (parameters or
+/// retention), so the preset's cards must be recomputed.
+fn fsrs_inputs_changed(old: &DeckConfigInner, new: &DeckConfigInner) -> bool {
+    old.fsrs_params_4 != new.fsrs_params_4
+        || old.fsrs_params_5 != new.fsrs_params_5
+        || old.fsrs_params_6 != new.fsrs_params_6
+        || old.desired_retention != new.desired_retention
+        || old.historical_retention != new.historical_retention
 }

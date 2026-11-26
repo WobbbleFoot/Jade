@@ -42,6 +42,7 @@ Client and server collections each have: `usn` (server's counter), `scm` (schema
 - `no_changes` — client has no `usn=-1` rows and `server_usn == last_sync_usn`.
 - `incremental`
 - `full_sync_required { reason: schema_changed | first_sync | sanity_failed | server_reset }` — if *both* sides have content, the user must choose upload or download; if one side is empty the other wins automatically.
+- Optional (additive, no version bump; CCR-27): request field `want_counts` (default `false`); when `true` the response adds `counts: { notes, cards, revlog }` so the client can show what a full sync would replace. Servers compute counts only when asked.
 
 ### 4.2 Incremental sync (one session, all steps idempotent by `session_id` + `seq`)
 1. `POST /v1/sync/start { last_sync_usn }` → `{ session_id, server_graves }` (graves with `usn > last_sync_usn`). Client applies deletions.

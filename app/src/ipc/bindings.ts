@@ -155,7 +155,7 @@ export const commands = {
 	/**  Type-in answer diff. (core step P02.09) */
 	renderCompareAnswer: (expected: string, provided: string, options: TypeAnswerOptions, _options?: InvokeOptions) => typedError<DiffToken[], AppError>(__TAURI_INVOKE("render_compare_answer", { expected, provided, options }, _options)),
 	/**  Answers a card. (core step P03.07) */
-	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
+	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<AnswerResult>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
 	/**  Current state and outcomes. (core step P03.06) */
 	schedulerStates: (cardId: CardId, options?: InvokeOptions) => typedError<SchedulingStates, AppError>(__TAURI_INVOKE("scheduler_states", { cardId }, options)),
 	/**  Bury or suspend cards. (core step P03.08) */
@@ -296,6 +296,15 @@ export const APP_NAME = "Athena" as const;
 /**  Auto-advance action after the answer timeout. */
 export type AnswerAction = "buryCard" | "answerAgain" | "answerGood" | "answerHard" | "showReminder";
 
+/**  What the reviewer needs to know after an answer (CCR-12). */
+export type AnswerResult = {
+	/**
+	 *  This answer made the card a leech (ANALYSIS §6.4): the note was tagged `leech` and, with
+	 *  the Suspend action, the card suspended. Drives the reviewer's leech toast.
+	 */
+	leeched: boolean,
+};
+
 /**  The error returned by every fallible core function and Tauri command. */
 export type AppError = {
 	/**  Category the UI switches on. */
@@ -391,7 +400,7 @@ export type BoolKey =
 "newCardsIgnoreReviewLimit" | 
 /**  `applyAllParentLimits`. Default false. */
 "applyAllParentLimits" | 
-/**  `loadBalancerEnabled` (P04.05). Default false (parity). */
+/**  `loadBalancerEnabled` (P04.05). Default true (A-Q14: Anki 26.09.4 reads a missing key as true). */
 "loadBalancerEnabled" | 
 /**  `fsrsShortTermWithStepsEnabled`. Default false. */
 "fsrsShortTermWithStepsEnabled" | 
@@ -840,8 +849,12 @@ export type DeckTreeNodeWithCounts = {
 	newCount: number,
 	learnCount: number,
 	reviewCount: number,
-	/**  Estimated minutes to finish today's cards (recent average answer times). */
-	estimatedMinutes: number,
+	/**
+	 *  Estimated seconds to finish today's cards, from the average answer times of the last
+	 *  30 days. `None` when there is no answer history or nothing is due (the UI shows
+	 *  nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+	 */
+	estimatedSecs: number | null,
 	children: DeckTreeNodeWithCounts[],
 };
 
@@ -1787,7 +1800,7 @@ export type MockCommandHandlers = {
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderCompareAnswer: (args: { expected: string; provided: string; options: TypeAnswerOptions }) => DiffToken[] | Promise<DiffToken[]>,
-    schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<null> | Promise<OpOutput<null>>,
+    schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<AnswerResult> | Promise<OpOutput<AnswerResult>>,
     schedulerStates: (args: { cardId: CardId }) => SchedulingStates | Promise<SchedulingStates>,
     schedulerBuryOrSuspend: (args: { cardIds: CardId[]; mode: BuryOrSuspendMode }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerBuryNotes: (args: { noteIds: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,

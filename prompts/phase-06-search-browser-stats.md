@@ -31,3 +31,15 @@
 **Do:** `graphs(search, days) -> GraphsData` in one call: today summary, future due (with backlog), calendar (reviews per day), reviews (count/time by kind per day), card counts (new/learning/relearning/young/mature/suspended/buried), intervals histogram, ease histogram or FSRS difficulty/stability/retrievability histograms, hourly breakdown (by hour of answer, local time, success rate), answer buttons by kind, added per day, true retention table (young/mature × today/yesterday/week/month/year/all), plus `card_stats(card_id)` (card info with revlog). All computed with SQL aggregates, respecting rollover.
 **Tests:** fixtures with known revlogs → snapshot of GraphsData.
 **Commit:** `feat(stats): statistics backend (P06.05)`
+
+### P06.06 — Collection-wide study queue
+**Read:** ANSWERS A-P11.01
+**Do:** One queue over all top-level decks, each keeping its own limits, no extra limit on top (owner answer A-P11.01).
+**Tests:** Per-deck limits respected; incremental session over the whole collection.
+**Commit:** `feat(queue): collection-wide queue (P06.06)`
+
+### P06.07 — Typed browser cells
+**Read:** ANSWERS A-P06.03
+**Do:** Browser cells become {kind, value} so the UI formats them through i18n (CCR, owner answer A-P06.03).
+**Tests:** Typed values per column; wire format pinned.
+**Commit:** `feat(browser): typed cells (P06.07)`

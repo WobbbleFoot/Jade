@@ -43,7 +43,7 @@ pub(super) fn render(
     note: &Note,
     info: CardInfo,
     options: RenderOptions,
-) -> Result<RenderedCard> {
+) -> Result<(RenderedCard, Vec<String>)> {
     let template_pos = if notetype.is_cloze() {
         0
     } else {
@@ -100,7 +100,13 @@ pub(super) fn render(
         (replace_type_placeholders(&html, &ctx, true), tags)
     };
 
-    Ok(RenderedCard {
+    // LaTeX tags become image links (P12.04); the caller checks the files exist.
+    let svg = notetype.config.latex_svg;
+    let (question_html, mut latex) = latex_links(question_html, svg);
+    let (answer_html, answer_latex) = latex_links(answer_html, svg);
+    latex.extend(answer_latex);
+
+    let card = RenderedCard {
         question_html,
         answer_html,
         css: notetype.config.css.clone(),
@@ -110,7 +116,19 @@ pub(super) fn render(
         ord: info.template_idx,
         template_name: template.name.clone(),
         latex_missing: false,
-    })
+    };
+    Ok((card, latex))
+}
+
+fn latex_links(html: String, svg: bool) -> (String, Vec<String>) {
+    if !crate::latex::contains_latex(&html) {
+        return (html, Vec::new());
+    }
+    let (text, extracted) = crate::latex::extract_latex(&html, svg);
+    (
+        text.into_owned(),
+        extracted.into_iter().map(|e| e.fname).collect(),
+    )
 }
 
 fn replace_type_placeholders(html: &str, ctx: &RenderContext, answer: bool) -> String {

@@ -16,7 +16,12 @@ import sys
 import tempfile
 import time
 
-os.environ.setdefault("ANKI_TEST_MODE", "1")
+# Fixtures are unfuzzed (ANKI_TEST_MODE). The load_balancer kind needs fuzz, so main() runs it
+# in child processes with PARITY_FUZZ_ON=1 and without ANKI_TEST_MODE (see scenario_load_balancer).
+if os.environ.get("PARITY_FUZZ_ON") == "1":
+    os.environ.pop("ANKI_TEST_MODE", None)
+else:
+    os.environ.setdefault("ANKI_TEST_MODE", "1")
 
 from google.protobuf.json_format import MessageToDict  # noqa: E402
 
@@ -868,6 +873,130 @@ KINDS = [
 ]
 
 
+# ---------------------------------------------------------------------------------------------
+# (11) load balancer + Easy Days (P04.05). Runs with fuzz ON (the balancer picks among the fuzz
+# range), in child processes: one per time zone, so "today" falls on different weekdays.
+
+LB_REVIEW = {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": 0}
+EASY_DAYS = [1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0]  # Mon..Sun
+# Time zones putting the local date on three different weekdays at any instant.
+LB_TIME_ZONES = ["Etc/GMT+11", "UTC", "Etc/GMT-13"]
+
+
+def lb_load(spread: dict) -> list:
+    """{days_from_today: count} -> list of due offsets, one per load card."""
+    return [d for d, n in sorted(spread.items()) for _ in range(n)]
+
+
+def lb_run(tmp: str, name: str, *, target=None, load=(), easy_days=None, sibling_day=None,
+           filtered=False, rollover=None) -> dict:
+    """One balancer scenario: a target review card plus same-preset load cards due on given
+    days; records the four next states and the card after answering Good."""
+    target = target or LB_REVIEW
+    ctx = Ctx(tmp, "lb_" + name.replace("/", "_"))
+    col = ctx.col
+    col._set_load_balancer_enabled(True)
+    if easy_days is not None:
+        preset(ctx, "Default", "Easy", easyDaysPercentages=easy_days)
+    notetype = "Basic (and reversed card)" if sibling_day is not None else "Basic"
+    ctx.add(notetype, ["target", "t"])
+    for n in range(len(load)):
+        ctx.add("Basic", [f"load{n}", "b"])
+    ctx.renumber()
+    cid = ctx.cid("guid0001")
+    craft(ctx, cid, target)
+    if sibling_day is not None:
+        craft(ctx, ctx.cid("guid0001", 1), {**LB_REVIEW, "daysOverdue": -sibling_day})
+    for n, day in enumerate(load):
+        craft(ctx, ctx.cid(f"guid{n + 2:04d}"),
+              {"type": 2, "queue": 2, "ivl": 20, "factor": 2500, "reps": 3, "daysOverdue": -day})
+    if filtered:
+        did = col.decks.new_filtered("Cram")
+        deck = col.decks.get(did)
+        deck["terms"] = [[f"cid:{cid}", 10, 6]]
+        deck["resched"] = True
+        col.decks.save(deck)
+        col.sched.rebuild_filtered_deck(did)
+    if rollover is not None:
+        col.set_config("rollover", rollover)
+    # The balancer lives in the queue state: build the queues first, like the reviewer does.
+    col.sched.get_queued_cards(fetch_limit=1)
+    reps = col.get_card(cid).reps
+    now = int(time.time())
+    states = states_dict(ctx, cid)
+    answer(ctx, cid, "good")
+    after = card_state(ctx, cid, now)
+    # Local weekday of today's study day (Mon=0), as the balancer sees it.
+    weekday = time.localtime(now - col.get_config("rollover", 4) * 3600).tm_wday
+    out = {
+        "name": name,
+        "input": {
+            "cardId": cid,
+            "card": target,
+            "fuzzSeed": {"cardId": cid, "reps": reps},
+            "loadDaysFromToday": list(load),
+            "easyDays": easy_days,
+            "siblingDueDaysFromToday": sibling_day,
+            "filteredResched": filtered,
+            "timeZone": os.environ.get("TZ", "UTC"),
+            "utcOffsetMins": -time.localtime(now).tm_gmtoff // 60,
+            "todayWeekday": weekday,
+            "rollover": col.get_config("rollover", 4),
+        },
+        "output": {
+            "states": states,
+            "afterGood": after,
+            "chosenDueDaysFromToday": after.get("dueDaysFromToday"),
+        },
+    }
+    ctx.close()
+    return out
+
+
+def lb_scenarios_for_zone(tmp: str) -> list:
+    zone = os.environ.get("TZ", "UTC")
+    out = []
+    # Good = 25 days unfuzzed; the fuzz range is about 22-28. Loads cover 20-30.
+    spread5 = {21: 1, 22: 1, 24: 1, 26: 1, 28: 1}
+    spike50 = {20: 3, 21: 3, 22: 3, 23: 3, 24: 4, 25: 20, 26: 3, 27: 3, 28: 3, 29: 3, 30: 2}
+    if zone == "UTC":
+        out.append(lb_run(tmp, "load_0"))
+        out.append(lb_run(tmp, "load_5", load=lb_load(spread5)))
+        out.append(lb_run(tmp, "load_50_spike_day25", load=lb_load(spike50)))
+        out.append(lb_run(tmp, "sibling_on_day25", load=lb_load(spread5), sibling_day=25))
+        # Good = ivl x ease: 36 x 2.5 = 90 and 36 x 2.528 = 91 days (unfuzzed).
+        for factor, good in ((2500, 90), (2528, 91)):
+            out.append(lb_run(tmp, f"good_{good}_days",
+                              target={**LB_REVIEW, "ivl": 36, "factor": factor},
+                              load=lb_load({84: 2, 88: 3, 90: 3, 91: 3, 94: 2, 97: 2})))
+        out.append(lb_run(tmp, "filtered_resched", load=lb_load(spread5), filtered=True))
+    tag = zone.replace("/", "_")
+    out.append(lb_run(tmp, f"easy_days/{tag}", load=lb_load(spread5), easy_days=EASY_DAYS))
+    # A late rollover moves the study day back a calendar day: another weekday.
+    out.append(lb_run(tmp, f"easy_days/{tag}_rollover23", load=lb_load(spread5),
+                      easy_days=EASY_DAYS, rollover=23))
+    return out
+
+
+def scenario_load_balancer(tmp: str) -> list:
+    """Parent: one fuzz-on child per time zone (fuzz and TZ are per-process settings)."""
+    import subprocess
+
+    out = []
+    for zone in LB_TIME_ZONES:
+        env = {k: v for k, v in os.environ.items() if k != "ANKI_TEST_MODE"}
+        env.update({"PARITY_FUZZ_ON": "1", "TZ": zone})
+        child = subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), "--lb-child"],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        out.extend(json.loads(child.stdout))
+    return out
+
+
+KINDS.append(("load_balancer", scenario_load_balancer))
+
+
 def write(out_dir: str, kind: str, scenarios: list) -> None:
     doc = {"kind": kind, "ankiVersion": anki_version, "generator": "tools/parity/generate.py", "scenarios": scenarios}
     with open(os.path.join(out_dir, f"{kind}.json"), "w", encoding="utf-8") as fh:
@@ -876,6 +1005,11 @@ def write(out_dir: str, kind: str, scenarios: list) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--lb-child"]:
+        assert "ANKI_TEST_MODE" not in os.environ, "load balancer scenarios need fuzz on"
+        with tempfile.TemporaryDirectory() as tmp:
+            print(json.dumps(lb_scenarios_for_zone(tmp)))
+        return
     if anki_version != PINNED:
         sys.exit(f"anki {anki_version} installed; fixtures must come from {PINNED} (pip install -r requirements.txt)")
     out_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "crates/testkit/fixtures/parity")

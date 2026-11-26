@@ -89,3 +89,28 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `fsrs/memory_state.rs`: `reviews_for_fsrs(entries, next_day_at, training, ignore_ms)` (training mode ready for P04.03), `single_card_revlog_to_item`, `Collection::compute_memory_state`, `Fsrs::{memory_state, memory_state_from_sm2}`, `ignore_revlogs_before_ms`.
 - Parity replay `fsrs/parity_tests.rs` over `fsrs/testdata/*.json` (copies of P05.06a). Fixtures are UNFUZZED (ANKI_TEST_MODE honoured) → replay with FuzzMode::Off.
 - Anki stores s 4 dp, d 3 dp (`answering::round_to_places`). Relearn Hard keeps elapsed_secs; leaving relearning keeps review elapsed_days.
+
+## Optimizer (P04.03)
+- `fsrs/params.rs`: `fsrs_training_set` (reviews_for_fsrs training mode + card ids), compute via `fsrs::compute_parameters` on a scoped thread (50 ms poll, want_abort on cancel), evaluate via `FSRS::evaluate`. Defaults returned → `not_enough_data`.
+- Handoffs (protocol §2a): docs/orchestration/handoffs/<STEP>.md, deleted in the final commit.
+
+## Retrievability / reschedule / simulator (P04.04)
+- `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
+- `fsrs/reschedule.rs`: `card_desired_retention`, reschedule (kind 5, Op::RescheduleCards), `simulate_workload` (seed 42, crate default costs).
+
+## FSRS parity vs Anki 26.09.4 (PARITY-FSRS2) — verified facts
+- Generator `tools/parity/generate_fsrs_history.py` (system `anki` 26.9.4 works: `TZ=UTC ANKI_TEST_MODE=1 python3 -I ...`), fixtures in `crates/core/src/scheduler/fsrs/testdata/fsrs_{memory,reschedule,training,workload}.json`, replay `fsrs/history_parity_tests.rs`. Revlog rows are relative to next rollover (`daysAgo`/`offSecs`).
+- Stored memory state: replay of the revlog only. `compute_memory_state` has NO SM-2 fallback and recompute leaves new cards stateless; the SM-2 fallback (`memory_state_with_sm2_fallback`) is for scheduling only.
+- SM-2 start = first review of the USABLE history (`ReviewsForFsrs.start`), not of the whole revlog.
+- Reschedule: review-type, not suspended (buried ok), has a revlog item; days from the last graded row (button 1-4, not manual/resched/cram; filtered with factor != 0 counts), never `lrt`; no clamp.
+- Simulator: `new_cards_ignore_review_limit` from the collection bool; review priority = lowest retrievability first; results are Monte Carlo (Anki's seed unknown), test tolerance 6 % / 15 %.
+- Simulator review order / leech-suspend threshold are now mapped from the preset (PARITY-FSRS3); Anki's simulate ignores easy days (measured), so do we.
+- Optimizer output now compared with Anki (PARITY-FSRS3): 8 epochs (`ANKI_NUM_EPOCHS`), training and evaluation sets sorted by each item's last-review revlog time (`ReviewsForFsrs.item_times`), card_ids passed; parameters equal to 1e-3. `evaluate_fsrs_params_with_cutoff` is the cutoff-aware entry (Tauri command not updated, CCR suggested).
+- Generator `tools/parity/generate_fsrs_parity3.py` (fixtures `fsrs_optimizer.json`, `fsrs_simulate.json`); on a loaded machine it took up to 15 min wall.
+- Anki's `compute_fsrs_params` takes about 2 s per call, so run the `training` fixture kind alone.
+- Harness: heredocs with `cat >>` and complex pipelines are refused by the worktree guard; use python3 -I - or the Write tool.
+
+## Load balancer (P04.05)
+- `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (rebuilt per get_scheduling_states; off by default; none in filtered decks). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz. FORMULAS FROM MEMORY: verify vs Anki / LB fixtures.
+- r3: LB acts only when `state.card_queues` is Some (Anki lifecycle). PARITY-LB replay in fsrs/parity_tests.rs (fuzz ON, clock at recorded weekday/offset/rollover) passes 13/13. Rescheduling filtered decks wrap only (re)learning outcomes. Parity fixtures now read from crates/testkit/fixtures/parity.
+- r4/r5: counting = exact Anki due-range SQL (no queue/type/odid filter). Session balancer = Mutex<SessionLoadBalancer> in CardQueues.scheduler_slot (P05.04), built on first use, updated after each answer; testkit load_balancer REPLAYED 13/13 via get_queued_cards.

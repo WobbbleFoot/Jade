@@ -321,7 +321,8 @@ crates/core/src/revlog/mod.rs: pub fn last_interval_secs(&self) -> i64
 crates/core/src/revlog/mod.rs: pub fn add_revlog_entry(&mut self, entry: &mut RevlogEntry) -> Result<RevlogId>
 crates/core/src/revlog/mod.rs: pub fn get_revlog_for_card(&self, card_id: CardId) -> Result<Vec<RevlogEntry>>
 crates/core/src/scheduler/answering.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardAnswer { pub card_id: CardId, pub current_state: CardState, pub new_state: CardState, pub rating: Rating, pub answered_at: TimestampMillis, pub milliseconds_taken: u32, pub custom_data: Option<String>, }
-crates/core/src/scheduler/answering.rs: pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<()>>
+crates/core/src/scheduler/answering.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct AnswerResult { pub leeched: bool, }
+crates/core/src/scheduler/answering.rs: pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>>
 crates/core/src/scheduler/custom.rs: pub fn custom_scheduling_script(&self) -> Result<String>
 crates/core/src/scheduler/custom.rs: pub fn set_custom_scheduling_script(&mut self, script: &str) -> Result<OpOutput<()>>
 crates/core/src/scheduler/filtered/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FilteredDeckForUpdate { pub id: DeckId, pub name: String, pub config: FilteredDeck, }
@@ -346,6 +347,7 @@ crates/core/src/scheduler/fsrs/mod.rs: pub fn current_retrievability(&self, card
 crates/core/src/scheduler/fsrs/mod.rs: pub fn recompute_memory_states( &mut self, scope: FsrsScope, job: &JobContext, ) -> Result<OpOutput<u32>>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn compute_fsrs_params( &mut self, scope: FsrsScope, ignore_before: Option<String>, job: &JobContext, ) -> Result<ComputeParamsResponse>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params( &mut self, scope: FsrsScope, params: Vec<f32>, job: &JobContext, ) -> Result<FsrsEvaluation>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params_with_cutoff( &mut self, scope: FsrsScope, params: Vec<f32>, ignore_before: Option<String>, job: &JobContext, ) -> Result<FsrsEvaluation>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn reschedule_cards_on_change( &mut self, preset_id: DeckConfigId, job: &JobContext, ) -> Result<OpOutput<u32>>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn simulate_workload( &mut self, request: SimulateWorkloadRequest, job: &JobContext, ) -> Result<Vec<WorkloadPoint>>
 crates/core/src/scheduler/fuzz.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)] pub enum FuzzMode { #[default] On, Off, }
@@ -367,6 +369,7 @@ crates/core/src/scheduler/mod.rs: pub mod custom;
 crates/core/src/scheduler/mod.rs: pub mod filtered;
 crates/core/src/scheduler/mod.rs: pub mod fsrs;
 crates/core/src/scheduler/mod.rs: pub mod fuzz;
+crates/core/src/scheduler/mod.rs: pub mod load_balancer;
 crates/core/src/scheduler/mod.rs: pub mod manual;
 crates/core/src/scheduler/mod.rs: pub mod queue;
 crates/core/src/scheduler/mod.rs: pub mod states;
@@ -375,8 +378,8 @@ crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, 
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueueCounts { pub new: u32, pub learning: u32, pub review: u32, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCard { pub card: Card, pub kind: QueueEntryKind, pub states: SchedulingStates, pub button_intervals_secs: [u32; 4], }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCards { pub cards: Vec<QueuedCard>, pub counts: QueueCounts, }
-crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Default)] pub struct CardQueues { }
-crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckTreeNodeWithCounts { pub deck_id: DeckId, pub name: String, pub level: u32, pub collapsed: bool, pub filtered: bool, pub new_count: u32, pub learn_count: u32, pub review_count: u32, pub estimated_minutes: u32, pub children: Vec<DeckTreeNodeWithCounts>, }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Default, PartialEq)] pub struct CardQueues { }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckTreeNodeWithCounts { pub deck_id: DeckId, pub name: String, pub level: u32, pub collapsed: bool, pub filtered: bool, pub new_count: u32, pub learn_count: u32, pub review_count: u32, pub estimated_secs: Option<u32>, pub children: Vec<DeckTreeNodeWithCounts>, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CongratsInfo { pub learn_remaining: u32, pub secs_until_next_learn: u32, pub review_remaining: bool, pub new_remaining: bool, pub have_sched_buried: bool, pub have_user_buried: bool, pub is_filtered_deck: bool, pub next_day_at: TimestampSecs, }
 crates/core/src/scheduler/queue/mod.rs: pub fn get_queued_cards( &mut self, fetch_limit: u32, intraday_learning_only: bool, ) -> Result<QueuedCards>
 crates/core/src/scheduler/queue/mod.rs: pub fn queue_counts(&mut self) -> Result<QueueCounts>
@@ -611,7 +614,7 @@ app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub 
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( card_id: athena_core::ids::CardId, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( note: athena_core::notes::Note, template_idx: u16, options: athena_core::template::RenderOptions, ) -> Result<athena_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: athena_core::template::TypeAnswerOptions, ) -> Result<Vec<athena_core::template::DiffToken>, AppError>
-app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( answer: athena_core::scheduler::answering::CardAnswer, ) -> Result<athena_core::ops::OpOutput<athena_core::scheduler::answering::AnswerResult>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( card_id: athena_core::ids::CardId, ) -> Result<athena_core::scheduler::states::SchedulingStates, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_or_suspend( card_ids: Vec<athena_core::ids::CardId>, mode: athena_core::scheduler::manual::BuryOrSuspendMode, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_notes( note_ids: Vec<athena_core::ids::NoteId>, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>

@@ -96,3 +96,9 @@
 ### P11.18 — Card Info
 **Do:** Window/popover: added, first/latest review, interval, due, ease or D/S/R, reps, lapses, average/total time, position, note type, deck, ids; interval-over-time chart; revlog table; quick actions (Browse, Edit).
 **Commit:** `feat(ui): card info (P11.18)`
+
+### P11.05b — Reviewer II-b: modes
+**Read:** DESIGN_SYSTEM §5.3
+**Do:** Split from P11.05: time-limit sheet, auto-advance, two-button mode, full screen, leech toast.
+**Tests:** Tests per mode.
+**Commit:** `feat(ui): reviewer modes (P11.05b)`

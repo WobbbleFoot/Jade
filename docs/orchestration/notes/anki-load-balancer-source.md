@@ -24,3 +24,15 @@ Source: ankitects/anki `rslib/src/scheduler/states/load_balancer.rs` (main branc
   → includes suspended & buried cards and even new cards whose `due` (a position) falls in [today, today+99).
   Grouped by current `did` → did_to_dcid map; filtered-deck cards are dropped unless the map contains the filtered deck id.
   Range: lower inclusive, upper exclusive (99 days). Returns (cid, nid, did) per day.
+
+## Custom scheduling JS contract (ts/reviewer/answering.ts, read 2026-11-27)
+- `type StateMutatorFn = (states: JsonValue, customData: CustomDataStates, ctx: SchedulingContext) => Promise<void>`
+- states = `SchedulingStates.toJson({ emitDefaultValues: true })` (protobuf-es JSON: plain objects, camelCase, defaults present); converted back with `fromJson` after the script mutates it.
+- customData = {again,hard,good,easy} each JSON.parse(current.customData) (fallback {}), packed back via JSON.stringify.
+- ctx = SchedulingContext (deckName, seed). Script mutates in place; nothing returned.
+
+## scheduler.proto (read 2026-11-27)
+- SchedulingState { oneof kind {Normal normal=1; Filtered filtered=2}; optional string custom_data=3 } — custom_data on each of the 5 states (current/again/hard/good/easy); backend doesn't populate it in GetQueuedCards (front-end sets it).
+- Normal oneof: new{position} | learning{remaining_steps, scheduled_secs, elapsed_secs, optional memory_state} | review{scheduled_days, elapsed_days, float ease_factor, lapses, bool leeched, optional memory_state} | relearning{review, learning}.
+- Filtered oneof: preview{scheduled_secs, finished} | rescheduling{original_state: Normal}.
+- SchedulingContext { string deck_name=1; uint64 seed=2; optional float decay=3; optional float desired_retention=4 }.

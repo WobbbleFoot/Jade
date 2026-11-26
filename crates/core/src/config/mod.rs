@@ -82,7 +82,7 @@ pub enum BoolKey {
     NewCardsIgnoreReviewLimit,
     /// `applyAllParentLimits`. Default false.
     ApplyAllParentLimits,
-    /// `loadBalancerEnabled` (P04.05). Default false (parity).
+    /// `loadBalancerEnabled` (P04.05). Default true (A-Q14: Anki 26.09.4 reads a missing key as true).
     LoadBalancerEnabled,
     /// `fsrsShortTermWithStepsEnabled`. Default false.
     FsrsShortTermWithStepsEnabled,
@@ -229,6 +229,14 @@ impl Collection {
     pub fn set_bool(&mut self, key: BoolKey, value: bool) -> Result<OpOutput<()>> {
         self.config_op(move |col| {
             let changed = col.put_config_json_if_changed(key.as_str(), &value.into())?;
+            if changed && key == BoolKey::Fsrs {
+                // Toggling FSRS fills or clears every card's memory state. Nested transact:
+                // the card rows join this op's transaction and undo entry.
+                col.recompute_memory_states(
+                    crate::scheduler::fsrs::FsrsScope::Search(String::new()),
+                    &crate::progress::JobContext::none(),
+                )?;
+            }
             Ok(config_changes(changed, affects_study_queues(key.as_str())))
         })
     }
@@ -419,10 +427,10 @@ impl BoolKey {
             | Self::Sched2021
             | Self::AddToCurrentDeck
             | Self::FsrsHealthCheck
-            | Self::InterruptAudioWhenAnswering => true,
+            | Self::InterruptAudioWhenAnswering
+            | Self::LoadBalancerEnabled => true,
             Self::NewCardsIgnoreReviewLimit
             | Self::ApplyAllParentLimits
-            | Self::LoadBalancerEnabled
             | Self::FsrsShortTermWithStepsEnabled
             | Self::BrowserNotesMode
             | Self::HideAudioPlayButtons

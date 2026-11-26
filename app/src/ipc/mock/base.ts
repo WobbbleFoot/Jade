@@ -145,7 +145,7 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
       newCount,
       learnCount: 0,
       reviewCount,
-      estimatedMinutes: Math.ceil((newCount * 20 + reviewCount * 8) / 60),
+      estimatedSecs: newCount + reviewCount > 0 ? newCount * 20 + reviewCount * 8 : null,
       children,
     };
   };
@@ -164,7 +164,9 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
     newCount: sum("newCount"),
     learnCount: sum("learnCount"),
     reviewCount: sum("reviewCount"),
-    estimatedMinutes: children.reduce((n, c) => n + c.estimatedMinutes, 0),
+    estimatedSecs: children.some((c) => c.estimatedSecs !== null)
+      ? children.reduce((n, c) => n + (c.estimatedSecs ?? 0), 0)
+      : null,
     children,
   };
 }
@@ -604,7 +606,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       card.queue = "review";
       card.ctype = "review";
       card.due = TODAY + 1;
-      return op(store, "answerCard", null, "cards", "studyQueues");
+      return op(store, "answerCard", { leeched: false }, "cards", "studyQueues");
     },
     schedulerStates: ({ cardId }) => statesFor(findCard(cardId)),
     schedulerBuryOrSuspend: ({ cardIds, mode }) => {

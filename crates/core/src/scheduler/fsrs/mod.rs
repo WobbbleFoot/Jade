@@ -2,10 +2,15 @@
 //!
 //! Owner: scheduler (P04.01–P04.05). Contract: master.
 
+#[cfg(test)]
+mod history_parity_tests;
 pub(crate) mod memory_state;
 pub(crate) mod model;
+pub(crate) mod params;
 #[cfg(test)]
 mod parity_tests;
+pub(crate) mod reschedule;
+pub(crate) mod retrievability;
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +19,7 @@ use std::collections::hash_map::Entry;
 
 use model::Fsrs;
 
-use crate::cards::{Card, FsrsMemoryState};
+use crate::cards::{Card, CardType, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
@@ -92,7 +97,13 @@ impl Collection {
                         e.insert((config, fsrs))
                     }
                 };
-                let state = self.compute_memory_state(&card, &config.inner, fsrs)?;
+                // Anki's update path leaves new cards stateless, even with revlog history
+                // (e.g. a forgotten card; parity-checked against 26.09.4).
+                let state = if card.ctype == CardType::New {
+                    None
+                } else {
+                    self.compute_memory_state(&card, &config.inner, fsrs)?
+                };
                 card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
                 card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
                 card.data.fsrs_decay = state.map(|_| fsrs.decay());
@@ -205,12 +216,12 @@ impl Collection {
         }
         let config = self.home_config(card)?;
         let fsrs = Fsrs::new(Fsrs::preset_params(&config.inner))?;
-        self.compute_memory_state(card, &config.inner, &fsrs)
+        self.memory_state_with_sm2_fallback(card, &config.inner, &fsrs)
     }
 
     /// Probability of recall now (FSRS cards only).
     pub fn current_retrievability(&self, card: &Card) -> Result<Option<f32>> {
-        crate::stub!("P04.04", card)
+        self.card_retrievability(card)
     }
 
     /// Recomputes memory states for the scope (after enabling FSRS or changing params).
@@ -231,7 +242,7 @@ impl Collection {
         ignore_before: Option<String>,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        crate::stub!("P04.03", scope, ignore_before, job)
+        self.compute_fsrs_params_inner(&scope, ignore_before.as_deref(), job)
     }
 
     /// Log loss and RMSE of `params` on the scope's history.
@@ -241,7 +252,19 @@ impl Collection {
         params: Vec<f32>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        crate::stub!("P04.03", scope, params, job)
+        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
+    }
+
+    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
+    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
+    pub fn evaluate_fsrs_params_with_cutoff(
+        &mut self,
+        scope: FsrsScope,
+        params: Vec<f32>,
+        ignore_before: Option<String>,
+        job: &JobContext,
+    ) -> Result<FsrsEvaluation> {
+        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).
@@ -250,7 +273,9 @@ impl Collection {
         preset_id: DeckConfigId,
         job: &JobContext,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P04.04", preset_id, job)
+        self.transact(Op::RescheduleCards, |col| {
+            col.reschedule_cards_on_change_inner(preset_id, job)
+        })
     }
 
     /// Workload simulation for the options screen.
@@ -259,6 +284,6 @@ impl Collection {
         request: SimulateWorkloadRequest,
         job: &JobContext,
     ) -> Result<Vec<WorkloadPoint>> {
-        crate::stub!("P04.04", request, job)
+        self.simulate_workload_inner(&request, job)
     }
 }
