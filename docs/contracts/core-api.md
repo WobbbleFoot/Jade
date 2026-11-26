@@ -22,7 +22,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 |---|---|---|
 | `backup` | interop-parity | `BackupInfo`, `maybe_backup()` P08.05, `list_backups()` P08.05 |
 | `brand` | master | `APP_NAME`, `APP_ID`, `PROJECT_NAME` |
-| `browser` | queues-search | `BrowserMode`, `BrowserColumn`, `BrowserColumnInfo`, `RowState`, `BrowserCell`, `BrowserRow`, `FindReplaceRequest`, `browser_columns()` P06.03, `browser_search()` P06.03, `browser_rows()` P06.03, `set_deck()` P06.04, `add_tags_to_notes()` P06.04, `remove_tags_from_notes()` P06.04, `clear_note_tags()` P06.04, `find_and_replace_tag()` P06.04, `toggle_mark_notes()` P06.04, `find_and_replace()` P06.04 |
+| `browser` | queues-search | `BrowserMode`, `BrowserColumn`, `BrowserColumnInfo`, `RowState`, `CellValue` (A-P06.03), `BrowserCell`, `BrowserRow`, `FindReplaceRequest`, `browser_columns()` P06.03, `browser_search()` P06.03, `browser_rows()` P06.03, `set_deck()` P06.04, `add_tags_to_notes()` P06.04, `remove_tags_from_notes()` P06.04, `clear_note_tags()` P06.04, `find_and_replace_tag()` P06.04, `toggle_mark_notes()` P06.04, `find_and_replace()` P06.04 |
 | `cardgen` | templates | `CardToGenerate`, `cards_required()` P02.05, `generate_cards_for_note()` P02.05 |
 | `cards` | core-storage | `CardType`, `CardQueue`, `Flag`, `FsrsMemoryState`, `CardData`, `from_json()` P01.07, `to_json()` P01.07, `memory_state()`, `Card`, `flag()`, `home_deck_id()`, `get_card()` P01.07, `get_cards_of_note()` P01.07, `add_card()` P01.07, `update_card()` P01.07, `remove_cards()` P01.09 |
 | `cloze` | templates | `cloze_ordinals()` P02.04, `render_cloze_question()` P02.04, `render_cloze_answer()` P02.04, `cloze_only()` P02.04 |
