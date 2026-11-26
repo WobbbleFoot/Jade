@@ -504,3 +504,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T00:20Z | REPORT    | queues-search  | WIRE-R-QS | done sha=7a517b3 quick PASS (722); 3 curve copies → shared fn, prop:r implemented w/ bound+CAST params; filtered FSRS orders still SM-2 fallback
 2026-11-27T00:20Z | DISPATCH  | queues-search  | WIRE-R-QS+P05.03 | filtered FSRS orders, then P05.03 from WIRE-R-QS head agent_id=a44cbbcf55705ab86
 2026-11-27T00:40Z | REPORT    | ui-study       | FIX-CARDFRAME-PROTO | done sha=3919b16 (read from branch; agent's second hand-back undelivered) quick PASS; protocol URLs + encoded media names; merge after P09.04. P11.05b at be83cc3 (report pending)
+2026-11-27T01:20Z | REPORT    | platform       | P09.03 | done sha=2dd9425 (+2 wip) quick PASS; JobRegistry, throttled progress, with_col_job/mutate_job, jobs_cancel; cancel test on real check_database leaves collection unchanged; WIRE-JOB-<owner> follow-ups
+2026-11-27T01:20Z | REPORT    | platform       | P16.08 | r1 69a4537: AppImage network + offline option, build time/disk, corepack, doctor 15GB check; still PARTIAL until fork-build CI runs on 3 OSes
+2026-11-27T01:20Z | DISPATCH  | platform       | P09.07 then P09.06 | from P09.03 head agent_id=a6875ab6aa22a8d3d
