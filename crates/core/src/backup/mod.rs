@@ -19,6 +19,8 @@ use crate::time::TimestampSecs;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod restore_tests;
 
 /// Anki's minimum time between periodic backups (30 minutes).
 pub const MINIMUM_BACKUP_INTERVAL_SECS: i64 = 30 * 60;

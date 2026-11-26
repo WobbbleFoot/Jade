@@ -33,7 +33,14 @@ use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::storage::{card_queue_from_i64, card_type_from_i64};
 use crate::time::TimestampSecs;
 
+mod extras;
 pub(crate) mod proto;
+pub(crate) use extras::CollectionExtras;
+
+/// Our own collection's extras (schema 18 layout), for `.colpkg` export.
+pub(crate) fn read_own_extras(db: &Connection) -> Result<CollectionExtras> {
+    extras::read(db, 18)
+}
 mod schema11;
 mod schema18;
 #[cfg(test)]
@@ -56,6 +63,8 @@ pub(crate) struct ImportSet {
     pub cards: Vec<Card>,
     pub revlog: Vec<RevlogEntry>,
     pub media: Vec<PackageMediaEntry>,
+    /// Rows outside our model; only `.colpkg` restore uses them.
+    pub extras: CollectionExtras,
 }
 
 impl ImportSet {
@@ -100,6 +109,7 @@ impl ImportSet {
         set.notes = read_notes(&db)?;
         set.cards = read_cards(&db)?;
         set.revlog = read_revlog(&db)?;
+        set.extras = extras::read(&db, ver)?;
         Ok(set)
     }
 }

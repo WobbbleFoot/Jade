@@ -8,13 +8,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::foreign::ImportSet;
+use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::Result;
-use crate::ids::Usn;
 use crate::progress::JobContext;
 use crate::time::SystemClock;
 
@@ -83,15 +82,20 @@ fn build_collection(
         if set.decks.iter().all(|d| d.id.0 != 1) {
             col.storage.ensure_default_deck(col.now_secs())?;
         }
+        let extras = &set.extras;
         for (i, note) in set.notes.iter().enumerate() {
             if i % 256 == 0 {
                 job.check_cancelled()?;
             }
-            let mut note = note.clone();
-            let usn = note.usn;
-            note.tags = col.register_tags(&note.tags)?;
-            note.usn = usn;
-            col.storage.put_note(&note)?;
+            if extras.tags.is_empty() {
+                // A package without a tag list: rebuild it from the notes.
+                let mut note = note.clone();
+                note.tags = col.register_tags(&note.tags)?;
+                note.usn = set.notes[i].usn;
+                col.storage.put_note(&note)?;
+            } else {
+                col.storage.put_note(note)?;
+            }
         }
         for card in &set.cards {
             col.storage.put_card(card)?;
@@ -99,13 +103,59 @@ fn build_collection(
         for entry in &set.revlog {
             col.storage.put_revlog(entry)?;
         }
-        // Tags registered above are local changes; a restored collection starts clean.
-        col.storage
-            .db()
-            .execute("UPDATE tags SET usn = ?1", [Usn(0).0])?;
         Ok(())
     })?;
+    // Rows outside the model, written raw after the transaction so nothing (e.g. `col.mod`
+    // bumping) overwrites them.
+    restore_extras(&col, &set.extras)?;
     col.close(false)
+}
+
+fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {
+    let db = col.storage.db();
+    let tx = db.unchecked_transaction()?;
+    if !extras.config.is_empty() {
+        tx.execute("DELETE FROM config", [])?;
+        for (key, usn, mtime, value) in &extras.config {
+            tx.execute(
+                "INSERT INTO config VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![key, usn, mtime, value],
+            )?;
+        }
+    }
+    if !extras.tags.is_empty() {
+        tx.execute("DELETE FROM tags", [])?;
+        for (tag, usn, collapsed, config) in &extras.tags {
+            tx.execute(
+                "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![tag, usn, collapsed, config],
+            )?;
+        }
+    } else {
+        // Tags rebuilt from notes are not local changes in a restored collection.
+        tx.execute("UPDATE tags SET usn = 0", [])?;
+    }
+    tx.execute("DELETE FROM graves", [])?;
+    for (oid, kind, usn) in &extras.graves {
+        tx.execute(
+            "INSERT INTO graves VALUES (?1, ?2, ?3)",
+            rusqlite::params![oid, kind, usn],
+        )?;
+    }
+    for (id, flags, data) in &extras.note_extras {
+        tx.execute(
+            "UPDATE notes SET flags = ?2, data = ?3 WHERE id = ?1",
+            rusqlite::params![id, flags, data],
+        )?;
+    }
+    if let Some([modified, scm, dty, usn, ls]) = extras.col_row {
+        tx.execute(
+            "UPDATE col SET mod = ?1, scm = ?2, dty = ?3, usn = ?4, ls = ?5",
+            rusqlite::params![modified, scm, dty, usn, ls],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 fn restore_media(

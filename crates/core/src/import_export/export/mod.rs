@@ -24,6 +24,7 @@ use zip::write::{SimpleFileOptions, ZipWriter};
 
 use super::package::proto::{MediaEntries, MediaEntry, PackageMetadata, package_metadata};
 use super::package::tempfile::TempFile;
+use super::foreign::CollectionExtras;
 use super::{ExportAnkiPackageOptions, ExportScope};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
@@ -69,6 +70,8 @@ CREATE INDEX ix_notes_csum ON notes (csum);
 /// What goes into the package, already in export form.
 struct ExportSet {
     crt: i64,
+    /// Full-collection data (`.colpkg` only; `None` for `.apkg`, like Anki).
+    extras: Option<CollectionExtras>,
     /// Collection config written with the package (Anki treats a collection without
     /// `schedVer = 2` as a v1 collection and resets learning cards in filtered decks).
     config: Vec<(&'static str, serde_json::Value)>,
@@ -125,6 +128,7 @@ impl Collection {
             .map(|p| p.config)
             .collect();
         set.revlog = self.all_revlog()?;
+        set.extras = Some(super::foreign::read_own_extras(self.storage.db())?);
         if include_media {
             set.media = self.all_media_names()?;
         }
@@ -303,6 +307,7 @@ impl Collection {
             let media = self.export_media_names(options.with_media, &notes, &notetypes)?;
             return Ok(ExportSet {
                 crt: self.creation_stamp()?.0,
+                extras: None,
                 config: self.export_config()?,
                 notetypes,
                 decks,
@@ -328,6 +333,7 @@ impl Collection {
         let media = self.export_media_names(options.with_media, &notes, &notetypes)?;
         Ok(ExportSet {
             crt: self.creation_stamp()?.0,
+            extras: None,
             config: self.export_config()?,
             notetypes,
             decks,
@@ -592,6 +598,17 @@ fn write_dummy(path: &Path, crt: i64) -> Result<()> {
 fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
     let mut db = open_new_db(path)?;
     let tx = db.transaction().map_err(sqlite_err)?;
+    // `.colpkg` keeps sync state (usn) and the `col` counters; `.apkg` zeroes them like Anki.
+    let extras = set.extras.as_ref();
+    let usn = |value: i32| -> i64 {
+        if extras.is_some() {
+            i64::from(value)
+        } else {
+            0
+        }
+    };
+    let [col_mod, col_scm, col_dty, col_usn, col_ls] =
+        extras.and_then(|e| e.col_row).unwrap_or([0; 5]);
     if legacy {
         tx.execute_batch(SCHEMA_11).map_err(sqlite_err)?;
         let models: serde_json::Map<String, serde_json::Value> = set
@@ -609,40 +626,107 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
             .iter()
             .map(|p| (p.id.0.to_string(), encode::preset_json(p)))
             .collect();
-        let conf: serde_json::Map<String, serde_json::Value> = set
-            .config
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), v.clone()))
-            .collect();
+        let conf: serde_json::Map<String, serde_json::Value> = match extras {
+            Some(e) => e
+                .config
+                .iter()
+                .map(|(k, _, _, v)| {
+                    let value = serde_json::from_str(v)
+                        .unwrap_or_else(|_| serde_json::Value::String(v.clone()));
+                    (k.clone(), value)
+                })
+                .collect(),
+            None => set
+                .config
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        };
+        // Schema 11 keeps tags as `{tag: usn}`; collapsed state has no place there.
+        let tags: serde_json::Map<String, serde_json::Value> = extras
+            .map(|e| {
+                e.tags
+                    .iter()
+                    .map(|(tag, usn, _, _)| (tag.clone(), serde_json::json!(usn)))
+                    .collect()
+            })
+            .unwrap_or_default();
         tx.execute(
-            "INSERT INTO col VALUES (1, ?1, 0, 0, 11, 0, 0, 0, ?5, ?2, ?3, ?4, '{}')",
+            "INSERT INTO col VALUES (1, ?1, ?6, ?7, 11, ?8, ?9, ?10, ?5, ?2, ?3, ?4, ?11)",
             params![
                 set.crt,
                 serde_json::Value::Object(models).to_string(),
                 serde_json::Value::Object(decks).to_string(),
                 serde_json::Value::Object(dconf).to_string(),
                 serde_json::Value::Object(conf).to_string(),
+                col_mod,
+                col_scm,
+                col_dty,
+                col_usn,
+                col_ls,
+                serde_json::Value::Object(tags).to_string(),
             ],
         )
         .map_err(sqlite_err)?;
-    } else {
-        tx.execute_batch(SCHEMA_18).map_err(sqlite_err)?;
-        tx.execute(
-            "INSERT INTO col VALUES (1, ?1, 0, 0, 18, 0, 0, 0, '', '', '', '', '')",
-            [set.crt],
-        )
-        .map_err(sqlite_err)?;
-        for (key, value) in &set.config {
+        for (oid, kind, grave_usn) in extras.map(|e| e.graves.as_slice()).unwrap_or_default() {
             tx.execute(
-                "INSERT INTO config VALUES (?1, 0, 0, ?2)",
-                params![key, serde_json::to_vec(value)?],
+                "INSERT INTO graves VALUES (?1, ?2, ?3)",
+                params![grave_usn, oid, kind],
             )
             .map_err(sqlite_err)?;
         }
+    } else {
+        tx.execute_batch(SCHEMA_18).map_err(sqlite_err)?;
+        tx.execute(
+            "INSERT INTO col VALUES (1, ?1, ?2, ?3, 18, ?4, ?5, ?6, '', '', '', '', '')",
+            params![set.crt, col_mod, col_scm, col_dty, col_usn, col_ls],
+        )
+        .map_err(sqlite_err)?;
+        match extras {
+            Some(e) => {
+                // Anki stores config values as JSON blobs.
+                for (key, key_usn, mtime, value) in &e.config {
+                    tx.execute(
+                        "INSERT INTO config VALUES (?1, ?2, ?3, ?4)",
+                        params![key, key_usn, mtime, value.as_bytes()],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+                for (tag, tag_usn, collapsed, config) in &e.tags {
+                    tx.execute(
+                        "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
+                        params![tag, tag_usn, collapsed, config],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+                for (oid, kind, grave_usn) in &e.graves {
+                    tx.execute(
+                        "INSERT INTO graves VALUES (?1, ?2, ?3)",
+                        params![oid, kind, grave_usn],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+            }
+            None => {
+                for (key, value) in &set.config {
+                    tx.execute(
+                        "INSERT INTO config VALUES (?1, 0, 0, ?2)",
+                        params![key, serde_json::to_vec(value)?],
+                    )
+                    .map_err(sqlite_err)?;
+                }
+            }
+        }
         for nt in &set.notetypes {
             tx.execute(
-                "INSERT INTO notetypes VALUES (?1, ?2, ?3, 0, ?4)",
-                params![nt.id.0, nt.name, nt.mtime.0, encode::notetype_config(nt)],
+                "INSERT INTO notetypes VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    nt.id.0,
+                    nt.name,
+                    nt.mtime.0,
+                    usn(nt.usn.0),
+                    encode::notetype_config(nt)
+                ],
             )
             .map_err(sqlite_err)?;
             for (ord, f) in nt.fields.iter().enumerate() {
@@ -654,13 +738,14 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
             }
             for (ord, t) in nt.templates.iter().enumerate() {
                 tx.execute(
-                    "INSERT INTO templates VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+                    "INSERT INTO templates VALUES (?1, ?2, ?3, ?4, ?6, ?5)",
                     params![
                         nt.id.0,
                         ord as i64,
                         t.name,
                         t.mtime.0,
-                        encode::template_config(t)
+                        encode::template_config(t),
+                        usn(t.usn.0)
                     ],
                 )
                 .map_err(sqlite_err)?;
@@ -669,33 +754,44 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
         for deck in &set.decks {
             let native = NativeDeckName::from_human_name(&deck.name)?;
             tx.execute(
-                "INSERT INTO decks VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+                "INSERT INTO decks VALUES (?1, ?2, ?3, ?6, ?4, ?5)",
                 params![
                     deck.id.0,
                     native.0,
                     deck.mtime.0,
                     encode::deck_common(deck),
-                    encode::deck_kind(deck)
+                    encode::deck_kind(deck),
+                    usn(deck.usn.0)
                 ],
             )
             .map_err(sqlite_err)?;
         }
         for preset in &set.presets {
             tx.execute(
-                "INSERT INTO deck_config VALUES (?1, ?2, ?3, 0, ?4)",
+                "INSERT INTO deck_config VALUES (?1, ?2, ?3, ?5, ?4)",
                 params![
                     preset.id.0,
                     preset.name,
                     preset.mtime.0,
-                    encode::preset_config(preset)
+                    encode::preset_config(preset),
+                    usn(preset.usn.0)
                 ],
             )
             .map_err(sqlite_err)?;
         }
     }
+    let note_extras: HashMap<i64, (i64, &str)> = extras
+        .map(|e| {
+            e.note_extras
+                .iter()
+                .map(|(id, flags, data)| (*id, (*flags, data.as_str())))
+                .collect()
+        })
+        .unwrap_or_default();
     for n in &set.notes {
+        let (flags, data) = note_extras.get(&n.id.0).copied().unwrap_or((0, ""));
         tx.execute(
-            "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, 0, '')",
+            "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, ?9, ?5, ?6, ?7, ?8, ?10, ?11)",
             params![
                 n.id.0,
                 n.guid,
@@ -705,13 +801,16 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                 join_fields(&n.fields),
                 n.sort_field.clone().unwrap_or_default(),
                 i64::from(n.checksum.unwrap_or(0)),
+                usn(n.usn.0),
+                flags,
+                data,
             ],
         )
         .map_err(sqlite_err)?;
     }
     for c in &set.cards {
         tx.execute(
-            "INSERT INTO cards VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
+            "INSERT INTO cards VALUES (?1, ?2, ?3, ?4, ?5, ?18, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
              ?14, ?15, ?16, ?17)",
             params![
                 c.id.0,
@@ -731,13 +830,14 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                 c.original_deck_id.0,
                 c.flags,
                 c.data.to_json(),
+                usn(c.usn.0),
             ],
         )
         .map_err(sqlite_err)?;
     }
     for r in &set.revlog {
         tx.execute(
-            "INSERT INTO revlog VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO revlog VALUES (?1, ?2, ?9, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 r.id.0,
                 r.card_id.0,
@@ -747,6 +847,7 @@ fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
                 r.ease_factor,
                 r.taken_millis,
                 revlog_kind_number(r),
+                usn(r.usn.0),
             ],
         )
         .map_err(sqlite_err)?;
