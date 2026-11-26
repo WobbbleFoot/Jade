@@ -2,10 +2,15 @@
 //!
 //! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
 
+pub(crate) mod client;
 pub mod engine;
 #[cfg(test)]
 mod engine_tests;
+pub mod session;
+pub mod transport;
 mod wire;
+
+pub use transport::{HttpTransport, SyncRequest, SyncResponse, SyncTransport};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,11 +19,20 @@ use crate::error::Result;
 use crate::progress::JobContext;
 
 /// Server endpoint and tokens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncAuth {
     pub endpoint: String,
     pub access_token: String,
     pub refresh_token: String,
+}
+
+/// Tokens are secrets: `Debug` shows only the endpoint.
+impl std::fmt::Debug for SyncAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncAuth")
+            .field("endpoint", &self.endpoint)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Toolbar sync state (SYNC_PROTOCOL §6).
@@ -64,7 +78,8 @@ pub enum FullSyncDirection {
 impl Collection {
     /// Incremental sync (one transaction; rollback on error).
     pub fn sync_collection(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<SyncOutcome> {
-        crate::stub!("P13.06", auth, job)
+        let transport = HttpTransport::new(&auth.endpoint)?;
+        self.sync_collection_with(&transport, auth, job)
     }
 
     /// One-way full sync (backup first).
@@ -74,11 +89,13 @@ impl Collection {
         direction: FullSyncDirection,
         job: &JobContext,
     ) -> Result<()> {
-        crate::stub!("P13.06", auth, direction, job)
+        let transport = HttpTransport::new(&auth.endpoint)?;
+        self.full_sync_with(&transport, auth, direction, job)
     }
 
     /// Media sync using the media tracking DB.
     pub fn sync_media(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<()> {
-        crate::stub!("P13.06", auth, job)
+        let transport = HttpTransport::new(&auth.endpoint)?;
+        self.sync_media_with(&transport, auth, job)
     }
 }

@@ -10,6 +10,7 @@
 //! collection usns.
 
 mod db;
+mod sync;
 
 use std::collections::HashSet;
 use std::time::UNIX_EPOCH;
@@ -20,7 +21,6 @@ use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::progress::JobContext;
 
-#[cfg_attr(not(test), allow(unused_imports, reason = "used by P13.06"))]
 pub(crate) use db::{MediaDb, MediaEntry};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

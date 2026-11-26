@@ -49,13 +49,6 @@ pub(crate) struct MediaDb {
     conn: Connection,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "sync accessors used by the client sync engine (P13.06)"
-    )
-)]
 impl MediaDb {
     /// Opens (creating and migrating if needed) the database at `path`.
     pub fn open(path: &Path) -> Result<Self> {
@@ -131,6 +124,40 @@ impl MediaDb {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Inserts or replaces one entry.
+    pub fn put(&self, e: &MediaEntry) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT OR REPLACE INTO media (fname, sha1, mtime, size, dirty) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![e.fname, e.sha1, e.mtime, e.size, e.dirty])?;
+        Ok(())
+    }
+
+    /// Forgets an entry.
+    pub fn remove(&self, fname: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM media WHERE fname = ?1", [fname])?;
+        Ok(())
+    }
+
+    /// Marks every present file dirty (after a media sanity mismatch: re-offer everything).
+    pub fn mark_all_present_dirty(&self) -> Result<()> {
+        self.conn
+            .execute("UPDATE media SET dirty = 1 WHERE sha1 IS NOT NULL", [])?;
+        Ok(())
+    }
+
+    /// Number of files present locally.
+    pub fn present_count(&self) -> Result<u64> {
+        let n: i64 = self.conn.query_row(
+            "SELECT count(*) FROM media WHERE sha1 IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(n).unwrap_or(0))
     }
 
     pub fn last_media_usn(&self) -> Result<i32> {

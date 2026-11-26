@@ -519,6 +519,57 @@ impl Collection {
         })
     }
 
+    /// Client: whether any row or grave is waiting to be sent (`usn = -1`).
+    pub fn sync_has_pending(&self) -> Result<bool> {
+        for table in [
+            "notes",
+            "cards",
+            "revlog",
+            "decks",
+            "deck_config",
+            "config",
+            "tags",
+            "notetypes",
+            "templates",
+            "graves",
+        ] {
+            if self.sync_count(&format!("SELECT count(*) FROM {table} WHERE usn = -1"))? > 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Client bookkeeping after a sync: `col.usn = last_sync_usn`, `col.mod` (the server's, so
+    /// the next meta can answer `no_changes`), optionally `col.scm`, and `col.ls = now`.
+    ///
+    /// Only the `col` row changes, which an op doesn't count as a change, so `col.mod` keeps the
+    /// value written here.
+    pub(crate) fn sync_set_client_state(
+        &mut self,
+        last_sync_usn: i32,
+        modified: i64,
+        schema_modified: Option<i64>,
+    ) -> Result<()> {
+        let now = self.clock().now_millis().0;
+        self.transact_no_undo(|col| {
+            let mut row = col.col_row()?;
+            wire::set_usn(&mut row, 6, last_sync_usn);
+            let mut set = |index: usize, value: i64| {
+                if let Some(slot) = row.get_mut(index) {
+                    *slot = Value::Integer(value);
+                }
+            };
+            set(2, modified);
+            if let Some(scm) = schema_modified {
+                set(3, scm);
+            }
+            set(7, now);
+            col.storage.put_row(Table::Col, &row)?;
+            Ok(())
+        })
+    }
+
     /// `PRAGMA integrity_check` on this collection's connection (which has the collations the
     /// indexes need), for checking full-sync uploads. `true` when SQLite reports `ok`.
     pub fn sync_integrity_ok(&self) -> Result<bool> {
