@@ -1,7 +1,7 @@
 /**
  * Adapter between our `SchedulingStates` contract and the JSON a custom scheduling script sees
  * in the reference: `SchedulingStates.toJson({ emitDefaultValues: true })` of the protobuf-es
- * message `anki.scheduler.SchedulingStates` (proto/anki/scheduler.proto, `SchedulingState`).
+ * message `scheduler.SchedulingStates` (the reference's scheduler.proto, `SchedulingState`).
  *
  * Proto JSON rules applied: camelCase field names; every non-optional scalar present with its
  * default (0 / false); oneofs as the name of the set field (`normal.review`, never
