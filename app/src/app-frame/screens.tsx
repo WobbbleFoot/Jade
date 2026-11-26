@@ -86,6 +86,8 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/import/ImportSheet.tsx",
   "../features/import/ExportSheet.tsx",
   "../features/card-info/CardInfo.tsx",
+  "../features/filtered/FilteredDeckSheet.tsx",
+  "../features/filtered/CustomStudyDialog.tsx",
 ]);
 
 function feature<P>(path: string, exportName: string): ComponentType<P> | null {
@@ -140,8 +142,14 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
 export interface OverlayProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The deck of the current route (`deck/<id>`), when there is one. */
+  deckId?: number | undefined;
+  /** Opens a deck screen (after a filtered deck was saved). */
+  onOpenDeck?: ((id: number) => void) | undefined;
+  /** Goes to Study (after custom study built a deck). */
+  onStudy?: (() => void) | undefined;
 }
-export type OverlayId = "import" | "export" | "cardInfo";
+export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
 
 const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
@@ -150,11 +158,49 @@ const CardInfo = feature<{ cardId: number | null }>(
   "../features/card-info/CardInfo.tsx",
   "CardInfo",
 );
+const FilteredDeckSheet = feature<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deckId: number;
+  initialSearch?: string | undefined;
+  onSaved?: (deckId: number) => void;
+}>("../features/filtered/FilteredDeckSheet.tsx", "FilteredDeckSheet");
+const CustomStudyDialog = feature<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deckId: number;
+  onApplied?: (builtDeck: boolean) => void;
+}>("../features/filtered/CustomStudyDialog.tsx", "CustomStudyDialog");
 
 /** The overlays found in the tree. Card Info shows the "no card" state until a card is selected. */
 export const DEFAULT_OVERLAYS: OverlayRegistry = {
   ...(ImportSheet && { import: ImportSheet }),
   ...(ExportSheet && { export: ExportSheet }),
+  // deckId 0 creates; the Browser has no search hook yet, so no initialSearch is passed.
+  ...(FilteredDeckSheet && {
+    newFilteredDeck: ({ open, onOpenChange, onOpenDeck }: OverlayProps) => (
+      <FilteredDeckSheet
+        open={open}
+        onOpenChange={onOpenChange}
+        deckId={0}
+        onSaved={(id) => {
+          onOpenDeck?.(id);
+        }}
+      />
+    ),
+  }),
+  ...(CustomStudyDialog && {
+    customStudy: ({ open, onOpenChange, deckId, onStudy }: OverlayProps) => (
+      <CustomStudyDialog
+        open={open && deckId !== undefined}
+        onOpenChange={onOpenChange}
+        deckId={deckId ?? 0}
+        onApplied={(built) => {
+          if (built) onStudy?.();
+        }}
+      />
+    ),
+  }),
   ...(CardInfo && {
     cardInfo: ({ open, onOpenChange }: OverlayProps) => (
       <Sheet

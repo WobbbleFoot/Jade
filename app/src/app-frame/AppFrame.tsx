@@ -219,6 +219,18 @@ export function AppFrame({
         setOverlay("export");
       },
     }),
+    ...(overlayRegistry.newFilteredDeck && {
+      newFilteredDeck: () => {
+        setOverlay("newFilteredDeck");
+      },
+    }),
+    // Custom study applies to the open deck; elsewhere it says to open one.
+    ...(overlayRegistry.customStudy && {
+      customStudy: () => {
+        if (route.screen === "deck") setOverlay("customStudy");
+        else toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+      },
+    }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
         setOverlay("cardInfo");
@@ -421,6 +433,13 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
+            deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            onOpenDeck={(id) => {
+              go("deck", String(id));
+            }}
+            onStudy={() => {
+              go("study");
+            }}
             onOpenChange={(open) => {
               if (!open) setOverlay(null);
             }}

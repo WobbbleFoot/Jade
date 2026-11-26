@@ -344,6 +344,10 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
     import: ({ open }) => (open ? <p>fake import sheet</p> : null),
     export: ({ open }) => (open ? <p>fake export sheet</p> : null),
     cardInfo: ({ open }) => (open ? <p>fake card info</p> : null),
+    newFilteredDeck: ({ open, deckId }) =>
+      open ? <p>{`fake filtered ${String(deckId)}`}</p> : null,
+    customStudy: ({ open, deckId }) =>
+      open ? <p>{`fake custom study ${String(deckId)}`}</p> : null,
   };
 
   it("opens a deck from Today and goes back", async () => {
@@ -385,6 +389,31 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
       bus.dispatch("openCardInfo", "menu");
     });
     expect(await screen.findByText("fake card info")).toBeInTheDocument();
+  });
+
+  it("opens the filtered deck sheet, and custom study only on a deck", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("newFilteredDeck", "menu");
+    });
+    expect(await screen.findByText("fake filtered undefined")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("customStudy", "menu");
+    });
+    expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+  });
+
+  it("opens custom study for the current deck", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      opens.at(-1)?.(42);
+    });
+    await screen.findByText("fake deck 42");
+    act(() => {
+      bus.dispatch("customStudy", "menu");
+    });
+    expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
   });
 
   it("leaves the actions unhandled when the modules are missing", () => {

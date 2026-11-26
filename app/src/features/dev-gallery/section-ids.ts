@@ -154,4 +154,16 @@ export const FEATURE_GALLERIES = [
       "import-sheet",
     ],
   },
+  {
+    dir: "filtered",
+    exportName: "FILTERED_SECTIONS",
+    ids: [
+      "filtered-create",
+      "filtered-edit-preview",
+      "filtered-loading",
+      "filtered-error",
+      "custom-study",
+      "custom-study-error",
+    ],
+  },
 ] as const;

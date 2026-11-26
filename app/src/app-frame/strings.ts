@@ -57,6 +57,7 @@ export const STRINGS = {
   toast: {
     region: "Notifications",
     close: "Dismiss",
+    openDeckFirst: "Open a deck to use Custom Study.",
     unavailable: (title: string) => `${title} isn't available yet.`,
   },
   window: {
