@@ -11,6 +11,7 @@ use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::queue::StudyScope;
 use crate::scheduler::states::Rating;
 use crate::time::FixedClock;
 
@@ -371,4 +372,143 @@ fn answer_to_next_card_is_fast() {
     if !cfg!(debug_assertions) {
         assert!(elapsed.as_millis() < 50, "took {elapsed:?}");
     }
+}
+
+// --- Collection-wide scope (P06.06, A-P11.01) -------------------------------------------
+
+/// Adds `count` new cards to `deck` (one note each) with a fresh one-template note type.
+fn add_new_cards(col: &mut Collection, deck: DeckId, count: usize) -> Vec<CardId> {
+    let mut nt = Notetype {
+        name: format!("NT{}", deck.0),
+        fields: vec![NoteField {
+            name: "F".into(),
+            ..NoteField::default()
+        }],
+        templates: vec![CardTemplate {
+            name: "C".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    let mut ids = Vec::new();
+    for i in 0..count {
+        let mut note = Note {
+            notetype_id: nt.id,
+            fields: vec![format!("{i}")],
+            ..Note::default()
+        };
+        col.transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            let mut card = Card {
+                note_id: note.id,
+                deck_id: deck,
+                due: i32::try_from(i + 1).unwrap(),
+                ..Card::default()
+            };
+            col.add_card(&mut card)?;
+            ids.push(card.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+    ids
+}
+
+/// A deck with its own preset (`new` per day).
+fn deck_with_limit(col: &mut Collection, name: &str, new: u32) -> DeckId {
+    let deck = col.add_deck(name).unwrap().output;
+    let inner = DeckConfigInner {
+        new_per_day: new,
+        ..DeckConfigInner::default()
+    };
+    let preset = col
+        .add_deck_config(&format!("p-{name}"), Some(inner))
+        .unwrap()
+        .output;
+    let mut d = col.get_deck(deck).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(normal) = &mut d.kind {
+        normal.config_id = preset;
+    }
+    col.update_deck(d).unwrap();
+    deck
+}
+
+#[test]
+fn collection_scope_spans_every_top_level_deck_with_its_own_limits() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let a = deck_with_limit(&mut col, "A", 2);
+    let b = deck_with_limit(&mut col, "B", 3);
+    let child = deck_with_limit(&mut col, "B::C", 1);
+    let a_cards = add_new_cards(&mut col, a, 5);
+    add_new_cards(&mut col, b, 5);
+    let c_cards = add_new_cards(&mut col, child, 5);
+    col.set_current_deck(a).unwrap();
+
+    // The current deck alone.
+    assert_eq!(col.queue_counts().unwrap().new, 2);
+    // The whole collection: A's 2 + B's 3 (of which at most 1 from B::C); no limit on top.
+    let all = col
+        .get_queued_cards_in(StudyScope::Collection, 100, false)
+        .unwrap();
+    assert_eq!(all.counts.new, 5);
+    assert_eq!(all.cards.len(), 5);
+    let from_a = all
+        .cards
+        .iter()
+        .filter(|c| a_cards.contains(&c.card.id))
+        .count();
+    let from_c = all
+        .cards
+        .iter()
+        .filter(|c| c_cards.contains(&c.card.id))
+        .count();
+    // Deck-order gathering fills B (limit 3) from B itself before reaching B::C.
+    assert_eq!((from_a, from_c), (2, 0));
+    assert_eq!(col.queue_counts_in(StudyScope::Collection).unwrap().new, 5);
+    // Switching back rebuilds for the current deck.
+    assert_eq!(col.queue_counts().unwrap().new, 2);
+}
+
+#[test]
+fn collection_scope_is_not_capped_by_the_default_preset() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // The default preset allows 20 new a day; two decks with 15 each give 30 in total.
+    let a = deck_with_limit(&mut col, "A", 15);
+    let b = deck_with_limit(&mut col, "B", 15);
+    add_new_cards(&mut col, a, 20);
+    add_new_cards(&mut col, b, 20);
+    assert_eq!(col.queue_counts_in(StudyScope::Collection).unwrap().new, 30);
+}
+
+#[test]
+fn collection_session_updates_incrementally() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    let a = deck_with_limit(&mut col, "A", 5);
+    let b = deck_with_limit(&mut col, "B", 5);
+    add_new_cards(&mut col, a, 2);
+    add_new_cards(&mut col, b, 2);
+    let first = col
+        .get_queued_cards_in(StudyScope::Collection, 1, false)
+        .unwrap()
+        .cards
+        .remove(0);
+    col.answer_card(&CardAnswer {
+        card_id: first.card.id,
+        current_state: first.states.current,
+        new_state: first.states.easy,
+        rating: Rating::Easy,
+        answered_at: col.now_millis(),
+        milliseconds_taken: 1000,
+        custom_data: None,
+    })
+    .unwrap();
+    let counts = col.queue_counts_in(StudyScope::Collection).unwrap();
+    assert_eq!(counts.new, 3);
+    let next = col
+        .get_queued_cards_in(StudyScope::Collection, 1, false)
+        .unwrap();
+    assert_ne!(next.cards[0].card.id, first.card.id);
 }

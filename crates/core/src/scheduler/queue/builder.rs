@@ -218,6 +218,10 @@ impl Collection {
         let timing = self.timing_today()?;
         let learn_ahead_secs = i64::from(self.learn_ahead_secs()?);
         let options = match self.get_deck(deck)?.map(|d| d.kind) {
+            None if deck == super::limits::COLLECTION_ROOT => self
+                .get_deck_config(DeckConfigId::DEFAULT)?
+                .map(|c| c.inner)
+                .unwrap_or_default(),
             Some(DeckKind::Normal(normal)) => self
                 .get_deck_config(normal.config_id)?
                 .or(self.get_deck_config(DeckConfigId::DEFAULT)?)
