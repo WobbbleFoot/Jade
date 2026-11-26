@@ -302,6 +302,61 @@ fn due_range_counting_matches_anki_quirks() {
     assert_eq!(lb.sibling_days, vec![10]);
 }
 
+/// The session balancer lives in the queues' scheduler slot: built on first use, then kept
+/// current after each answer (the card leaves its old day and joins day `interval`); no
+/// queues → plain fuzz and nothing stored.
+#[test]
+fn session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers() {
+    let mut col = col();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    let mut card = Card {
+        deck_id: DeckId(1),
+        ctype: CardType::Review,
+        queue: CardQueue::Review,
+        due: today,
+        interval: 10,
+        ease_factor: 2500,
+        reps: 4,
+        ..Card::default()
+    };
+    col.add_card(&mut card).unwrap();
+    assert!(col.session_load_balancer().unwrap().is_none());
+
+    col.state.card_queues = Some(CardQueues::default());
+    let states = col.get_scheduling_states(card.id).unwrap();
+    let slot = col
+        .session_queues_mut()
+        .unwrap()
+        .scheduler_slot
+        .get::<Mutex<SessionLoadBalancer>>()
+        .unwrap();
+    let preset = DeckConfigId::DEFAULT;
+    let counts = |slot: &Mutex<SessionLoadBalancer>| {
+        slot.lock().unwrap().days_by_preset[&preset]
+            .iter()
+            .map(Vec::len)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts(&slot)[0], 1);
+
+    let answer = crate::scheduler::answering::CardAnswer {
+        card_id: card.id,
+        current_state: states.current,
+        new_state: states.good,
+        rating: crate::scheduler::states::Rating::Good,
+        answered_at: col.now_millis(),
+        milliseconds_taken: 1_000,
+        custom_data: None,
+    };
+    col.answer_card(&answer).unwrap();
+    let interval = col.get_card(card.id).unwrap().unwrap().interval as usize;
+    // Same slot (queues not rebuilt by the answer), card moved from day 0 to its interval.
+    let after = counts(&slot);
+    assert_eq!(after[0], 0);
+    assert_eq!(after[interval], 1);
+}
+
 /// With the balancer on, `get_scheduling_states` uses it for review outcomes (and the result
 /// stays inside the fuzz range); the card type is unaffected.
 #[test]

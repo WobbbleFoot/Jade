@@ -137,6 +137,8 @@ impl Collection {
         )?;
         let buried = self.bury_siblings(&original, config)?;
         self.update_card(&card)?;
+        // Anki keeps the session load balancer current after each answer (P04.05).
+        self.update_load_balancer_after_answer(&card)?;
         let leeched = answer.new_state.leeched();
         if leeched {
             self.add_leech_tag(card.note_id)?;
