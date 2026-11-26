@@ -3,8 +3,10 @@
 //! Owner: queues-search (P05.01–P05.05). Contract: master. Internal types (`LimitTreeMap`,
 //! `Intersperser`, gatherers) are the owner's to design.
 
-// Consumed by sorting/mixing and the session (P05.03/P05.04); unused outside tests until then.
 mod counts;
+// Consumed by the session engine (P05.04); unused outside tests until then.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod builder;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod gather;
 pub(crate) mod limits;
@@ -60,9 +62,18 @@ pub struct QueuedCards {
 }
 
 /// The built queues for the current deck and day (P05.03). Cached on the collection.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CardQueues {
-    _private: (),
+    /// Interday learning, reviews and new cards, mixed (ANALYSIS §9.4).
+    pub(crate) main: std::collections::VecDeque<builder::MainQueueEntry>,
+    /// Intraday learning sorted by `(reps == 0, due)`; shown when due or within learn-ahead.
+    pub(crate) intraday_learning: std::collections::VecDeque<builder::LearningQueueEntry>,
+    pub(crate) counts: QueueCounts,
+    pub(crate) learn_ahead_secs: i64,
+    /// The study day the queues were built for (rebuild when it changes).
+    pub(crate) current_day: u32,
+    pub(crate) build_time: TimestampSecs,
+    pub(crate) selected_deck: DeckId,
 }
 
 /// A deck-list row with counts (P05.05).
