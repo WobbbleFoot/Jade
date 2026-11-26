@@ -8,7 +8,7 @@ mod shell;
 use std::path::Path;
 use std::sync::Arc;
 
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, ErrorHandlingMode};

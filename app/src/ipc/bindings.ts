@@ -12,6 +12,11 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  Returns static information about the running app. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**
+	 *  Deep links that arrived before the UI was listening (first-launch file arguments), and
+	 *  marks the UI ready so later links arrive as `deep_link` events (P09.06). Call once on start.
+	 */
+	appTakeDeepLinks: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("app_take_deep_links", undefined, options),
 	/**  Licence and credits for the About window. */
 	appLegal: (options?: InvokeOptions) => __TAURI_INVOKE<LegalInfo>("app_legal", undefined, options),
 	/**  All profiles, last used first. (core step P09.01) */
@@ -1746,6 +1751,7 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     appInfo: () => AppInfo | Promise<AppInfo>,
+    appTakeDeepLinks: () => string[] | Promise<string[]>,
     appLegal: () => LegalInfo | Promise<LegalInfo>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
@@ -1905,6 +1911,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "app_info": return mockCommandHandler(mockHandlers.appInfo, "app_info", args);
+            case "app_take_deep_links": return mockCommandHandler(mockHandlers.appTakeDeepLinks, "app_take_deep_links", args);
             case "app_legal": return mockCommandHandler(mockHandlers.appLegal, "app_legal", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);

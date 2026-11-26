@@ -42,3 +42,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Jobs (P09.03)
 - `profile/jobs.rs`: JobRegistry (managed), with_col_job / mutate_job / run_job; caller-chosen job_id; progress throttled 100 ms (final always). Owners wire job commands.
 - Disk can fill up (ENOSPC): build with CARGO_INCREMENTAL=0; only ever clean your own target/.
+
+## Opens / deep links (P09.06)
+- `shell/open.rs`: all OS opens/drops/links → validated `deep_link` to main; internal `athena://import?file=`, external only `athena://study/<deck>`. Queue drained by `app_take_deep_links`. TS: `platform/deeplinks.ts` (installDeepLinks).
+- OS registration of athena:// waits on tauri-plugin-deep-link (requested).

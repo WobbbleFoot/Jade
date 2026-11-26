@@ -161,7 +161,10 @@ mod tests {
         std::fs::write(&colpkg, b"x").unwrap();
         let args = vec![
             colpkg.to_string_lossy().into_owned(),
-            dir.path().join("missing.apkg").to_string_lossy().into_owned(),
+            dir.path()
+                .join("missing.apkg")
+                .to_string_lossy()
+                .into_owned(),
             "--flag".into(),
             "athena://study/Spanish".into(),
             "athena://import?file=/etc/passwd".into(),
@@ -190,7 +193,10 @@ mod tests {
         ] {
             assert_eq!(accept_external(bad), None, "{bad}");
         }
-        assert_eq!(accept_external(&format!("athena://study/{}", "a".repeat(3000))), None);
+        assert_eq!(
+            accept_external(&format!("athena://study/{}", "a".repeat(3000))),
+            None
+        );
     }
 
     #[test]

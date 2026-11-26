@@ -314,6 +314,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
   return {
     appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+    // Deep links (platform, P09.06): the browser mock never has queued file opens.
+    appTakeDeepLinks: () => [],
     appLegal: () => ({
       licenseSpdx: "AGPL-3.0-or-later",
       sourceOffer:
