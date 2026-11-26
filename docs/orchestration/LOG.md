@@ -367,3 +367,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-25T16:10Z | GATE      | master         | P02.09 | merge: PASS G0 G1 G3 G4 G5 G8 · SKIP G2 G6 G7 · FAIL — (373s)
 2026-11-25T16:10Z | REVIEW    | master         | P02.09 | APPROVE — render pipeline, AV markers match card-frame parser, difflib SequenceMatcher port incl autojunk, typeans escaping; master wrote report file + removed unused html-escape. CCR-4 (typeans in RenderedCard) accepted for P11.05 timeframe — templates to add.
 2026-11-25T16:10Z | MERGE     | master         | P02.09 | main@f01134f unblocked: P06.03, P12.03a, P12.04, P02.06 render tests · post-merge GATES quick: PASS
+2026-11-25T16:20Z | DECISION  | human→master   | —      | Run all 10 sub-agents concurrently (no master-side throttling for usage limits). ORCHESTRATION §12 updated.
