@@ -69,7 +69,7 @@ pub const fn window_for_action(action: MenuAction) -> Option<WindowKind> {
     match action {
         MenuAction::OpenMain => Some(WindowKind::Main),
         MenuAction::OpenAdd => Some(WindowKind::Add),
-        MenuAction::OpenBrowse => Some(WindowKind::Browse),
+        MenuAction::OpenBrowseWindow => Some(WindowKind::Browse),
         MenuAction::OpenNoteTypes => Some(WindowKind::NoteTypes),
         MenuAction::OpenSettings => Some(WindowKind::Settings),
         MenuAction::About => Some(WindowKind::About),
@@ -264,14 +264,38 @@ mod tests {
     #[test]
     fn only_open_actions_map_to_windows() {
         assert_eq!(
-            window_for_action(MenuAction::OpenBrowse),
+            window_for_action(MenuAction::OpenBrowseWindow),
             Some(WindowKind::Browse)
         );
+        // A-Q24: plain Browse (Mod+B) is an in-main navigation, never a window.
+        assert_eq!(window_for_action(MenuAction::OpenBrowse), None);
         assert_eq!(
             window_for_action(MenuAction::OpenSettings),
             Some(WindowKind::Settings)
         );
         assert_eq!(window_for_action(MenuAction::OpenCardInfo), None);
         assert_eq!(window_for_action(MenuAction::Undo), None);
+    }
+
+    /// A-Q24: the detached Browse window is a singleton (one label, so open-or-focus) with the
+    /// secondary (least-privilege) capability only, and loads the Browser root view.
+    #[test]
+    fn detached_browse_window_is_a_least_privilege_singleton() {
+        assert_eq!(label(WindowKind::Browse), "browse");
+        assert_eq!(url(WindowKind::Browse), "index.html?window=browse");
+        let secondary = conf("capabilities/secondary.json");
+        assert!(
+            secondary["windows"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("browse"))
+        );
+        let main = conf("capabilities/default.json");
+        assert!(
+            !main["windows"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("browse"))
+        );
     }
 }

@@ -1,0 +1,25 @@
+PASS [   0.257s] ( 33/714) athena-app protocols::plugin::tests::rejects_writes
+PASS [   0.393s] ( 34/714) athena-app protocols::plugin::tests::disk_lookup_stays_inside_the_plugin_folder
+PASS [   0.414s] ( 35/714) athena-app protocols::plugin::tests::frame_document_cannot_be_injected_through_the_manifest
+PASS [   0.618s] ( 39/714) athena-app protocols::plugin::tests::frame_carries_the_sandboxing_csp_in_both_url_forms
+PASS [   0.543s] ( 40/714) athena-app protocols::plugin::tests::serves_entry_and_sdk_as_javascript
+PASS [   0.532s] ( 41/714) athena-app protocols::plugin::tests::traversal_and_unknown_requests_are_404
+PASS [   0.418s] ( 43/714) athena-app protocols::plugin_store::tests::a_symlinked_plugin_folder_is_never_written_through
+PASS [   0.413s] ( 44/714) athena-app protocols::plugin_store::tests::corrupt_state_means_nothing_runs
+PASS [   0.485s] ( 45/714) athena-app protocols::plugin_store::tests::duplicate_case_insensitive_entries_are_rejected
+PASS [   0.401s] ( 47/714) athena-app protocols::plugin_store::tests::installs_extracts_and_enables
+PASS [   0.415s] ( 48/714) athena-app protocols::plugin_store::tests::manifest_changed_on_disk_without_approval_does_not_run
+PASS [   0.717s] ( 49/714) athena-app protocols::plugin_store::tests::enable_state_is_per_profile
+PASS [   0.336s] ( 50/714) athena-app protocols::plugin_store::tests::not_a_zip_missing_manifest_and_missing_entry_are_rejected
+PASS [   0.711s] ( 51/714) athena-app protocols::plugin_store::tests::install_requires_every_permission_to_be_approved
+PASS [   0.360s] ( 52/714) athena-app protocols::plugin_store::tests::read_capped_stops_an_endless_stream
+PASS [   0.405s] ( 53/714) athena-app protocols::plugin_store::tests::stale_approval_does_not_apply_to_a_reinstalled_plugin
+PASS [   0.405s] ( 54/714) athena-app protocols::plugin_store::tests::symlink_entries_are_rejected
+PASS [   0.425s] ( 55/714) athena-app protocols::plugin_store::tests::uninstall_removes_files_and_state
+PASS [   0.452s] ( 56/714) athena-app protocols::plugin_store::tests::update_that_adds_a_permission_reprompts_and_does_not_run
+PASS [   0.466s] ( 57/714) athena-app protocols::plugin_store::tests::zip_slip_does_not_escape_even_when_extracting
+PASS [   0.639s] ( 58/714) athena-app protocols::plugin_store::tests::zip_slip_entries_write_nothing
+PASS [   2.729s] ( 67/714) athena-app protocols::plugin_store::tests::highly_compressible_bomb_is_rejected_by_ratio
+PASS [   2.689s] ( 72/714) athena-app protocols::plugin_store::tests::oversized_and_too_many_files_are_rejected
+PASS [   4.484s] (128/714) athena-app protocols::plugin_store::tests::declared_size_that_lies_is_caught_while_reading
+PASS [   3.842s] (143/714) athena-app protocols::plugin_store::tests::total_size_cap_is_enforced_across_entries

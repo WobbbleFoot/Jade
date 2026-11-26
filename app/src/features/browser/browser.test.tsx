@@ -1,0 +1,262 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderThemed } from "../../design/testing";
+import {
+  type AppError,
+  type BrowserColumn,
+  type BrowserColumnInfo,
+  commands,
+  type DeckTreeNode,
+} from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { BrowserApi } from "./api";
+import { Browser } from "./Browser";
+import {
+  combineFor,
+  completions,
+  defaultColumns,
+  idsToFetch,
+  sidebarNodes,
+  termId,
+  termOf,
+  termsFor,
+  toggleColumn,
+} from "./model";
+import { columnLabel } from "./strings";
+
+const ERR = (kind: AppError["kind"]): AppError => ({ kind, message: "boom" });
+const withApi = (over: Partial<BrowserApi>): BrowserApi => ({ ...commands, ...over });
+const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("model", () => {
+  it("round-trips sidebar term ids", () => {
+    expect(termOf(termId({ deck: "A::B" }))).toEqual({ deck: "A::B" });
+    expect(termOf("section:decks")).toBeNull();
+    expect(termOf("term:{bad")).toBeNull();
+  });
+
+  it("combines sidebar clicks with modifiers", () => {
+    expect(combineFor({ altKey: true, metaKey: false, ctrlKey: false })).toBe("and");
+    expect(combineFor({ altKey: false, metaKey: true, ctrlKey: false })).toBe("or");
+    expect(combineFor({ altKey: false, metaKey: false, ctrlKey: false })).toBe("replace");
+    expect(termsFor("and", "dog", { tag: "x" })).toEqual([{ text: "dog" }, { tag: "x" }]);
+    expect(termsFor("and", " ", { tag: "x" })).toEqual([{ tag: "x" }]);
+    expect(termsFor("replace", "dog", { tag: "x" })).toEqual([{ tag: "x" }]);
+  });
+
+  it("builds sidebar sections with full deck names", () => {
+    const decks: DeckTreeNode = {
+      deckId: 0,
+      name: "",
+      level: 0,
+      collapsed: false,
+      filtered: false,
+      children: [
+        {
+          deckId: 2,
+          name: "Lang",
+          level: 1,
+          collapsed: false,
+          filtered: false,
+          children: [
+            { deckId: 3, name: "ES", level: 2, collapsed: false, filtered: false, children: [] },
+          ],
+        },
+      ],
+    };
+    const nodes = sidebarNodes({
+      saved: { Leeches: "tag:leech" },
+      decks,
+      notetypes: ["Basic"],
+      tags: [],
+    });
+    expect(nodes.map((n) => n.label)).toEqual([
+      "Saved Searches",
+      "Today",
+      "Flags",
+      "Card State",
+      "Decks",
+      "Note Types",
+      "Tags",
+    ]);
+    const deckSection = nodes.find((n) => n.id === "section:decks");
+    expect(termOf(deckSection?.children?.[0]?.children?.[0]?.id ?? "")).toEqual({
+      deck: "Lang::ES",
+    });
+  });
+
+  it("pages rows: whole pages, skipping cached ids, never the whole result", () => {
+    const ids = Array.from({ length: 200_000 }, (_, i) => i + 1);
+    const got = idsToFetch(ids, { start: 150_010, end: 150_050 }, () => false);
+    expect(got).toHaveLength(100);
+    expect(got[0]).toBe(150_001);
+    expect(idsToFetch(ids, { start: 0, end: 10 }, (id) => id <= 50)).toHaveLength(50);
+    expect(idsToFetch(ids, { start: 5, end: 5 }, () => false)).toEqual([]);
+  });
+
+  it("columns: defaults per mode and the last column stays", () => {
+    const info: BrowserColumnInfo[] = (
+      ["sortField", "deck", "due", "cardCount"] as BrowserColumn[]
+    ).map((column) => ({
+      column,
+      labelKey: `browser.column.${column}`,
+      sortable: true,
+      cardsMode: column !== "cardCount",
+      notesMode: column !== "due",
+    }));
+    expect(defaultColumns(info, "cards")).toEqual(["sortField", "deck", "due"]);
+    expect(defaultColumns(info, "notes")).toEqual(["sortField", "cardCount", "deck"]);
+    expect(toggleColumn(["deck"], "deck")).toEqual(["deck"]);
+    expect(toggleColumn(["deck"], "due")).toEqual(["deck", "due"]);
+    expect(columnLabel("browser.column.reps")).toBe("Reviews");
+    expect(columnLabel("browser.column.newThing")).toBe("newThing");
+  });
+
+  it("autocompletes deck, tag, note, is and flag tokens", () => {
+    const src = { decks: ["Spanish", "Spanish::Verbs"], tags: ["leech"], notetypes: ["Basic"] };
+    expect(completions("dog deck:spa", src).map((c) => c.value)).toEqual([
+      "dog deck:Spanish ",
+      'dog deck:"Spanish::Verbs" ',
+    ]);
+    expect(completions("-tag:le", src)[0]?.value).toBe("-tag:leech ");
+    expect(completions("is:su", src)[0]?.label).toBe("is:suspended");
+    expect(completions("plain", src)).toEqual([]);
+  });
+});
+
+describe("Browser", { timeout: 20_000 }, () => {
+  it("searches, shows rows from core and the status bar", async () => {
+    renderThemed(<Browser />);
+    const table = await screen.findByRole("grid", { name: "Cards" });
+    await waitFor(() => {
+      expect(within(table).getAllByRole("row").length).toBeGreaterThan(1);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/\d+ cards shown/);
+    expect(screen.getByRole("tree", { name: "Browser sidebar" })).toBeInTheDocument();
+  });
+
+  it("sidebar click builds the search through core; Option-click narrows with AND", async () => {
+    const build = vi.fn(commands.searchBuild);
+    const search = vi.fn(commands.browserSearch);
+    renderThemed(<Browser api={withApi({ searchBuild: build, browserSearch: search })} />);
+    const flag = await screen.findByRole("treeitem", { name: "Red" });
+    await userEvent.click(flag);
+    await waitFor(() => {
+      expect(build).toHaveBeenLastCalledWith([{ flag: "red" }], "and");
+    });
+    const box = screen.getByRole("combobox", { name: "Search cards" });
+    await waitFor(() => {
+      expect((box as HTMLInputElement).value).not.toBe("");
+    });
+    const current = (box as HTMLInputElement).value;
+    const state = screen.getByRole("treeitem", { name: "Suspended" });
+    fireEvent.pointerDown(state, { altKey: true });
+    fireEvent.click(state, { altKey: true });
+    await waitFor(() => {
+      expect(build).toHaveBeenLastCalledWith([{ text: current }, { state: "suspended" }], "and");
+    });
+    expect(search).toHaveBeenCalled();
+  });
+
+  it("sorts through core when a header is clicked", async () => {
+    const search = vi.fn(commands.browserSearch);
+    renderThemed(<Browser api={withApi({ browserSearch: search })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Deck" }));
+    await waitFor(() => {
+      expect(search).toHaveBeenLastCalledWith("", "cards", "deck", false);
+    });
+  });
+
+  it("switches to notes mode with ⌘⌥T", async () => {
+    const search = vi.fn(commands.browserSearch);
+    renderThemed(<Browser api={withApi({ browserSearch: search })} />);
+    await screen.findByRole("grid", { name: "Cards" });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search cards" }), {
+      key: "t",
+      code: "KeyT",
+      ctrlKey: true,
+      altKey: true,
+    });
+    expect(await screen.findByRole("grid", { name: "Notes" })).toBeInTheDocument();
+    expect(search).toHaveBeenLastCalledWith("", "notes", "sortField", false);
+  });
+
+  it("explains an invalid search inline", async () => {
+    const api = withApi({
+      browserSearch: (text, ...rest) =>
+        text.includes("(")
+          ? Promise.resolve({ status: "error" as const, error: ERR("InvalidInput") })
+          : commands.browserSearch(text, ...rest),
+    });
+    renderThemed(<Browser api={api} />);
+    const box = await screen.findByRole("combobox", { name: "Search cards" });
+    await userEvent.type(box, "(dog{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be understood");
+    await userEvent.click(screen.getByRole("button", { name: "Show All" }));
+    // Clearing the search focuses the field, which opens the recent-searches popup.
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByRole("grid", { name: "Cards" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state", async () => {
+    const api = withApi({
+      browserSearch: () => Promise.resolve({ status: "ok" as const, data: [] }),
+    });
+    renderThemed(<Browser api={api} initialSearch="zzz" />);
+    expect(await screen.findByText("Nothing matches")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("0 cards shown");
+  });
+
+  it("virtualises 200k rows: only visible pages are fetched and rendered", async () => {
+    const ids = Array.from({ length: 200_000 }, (_, i) => i + 1);
+    const rows = vi.fn((want: number[], _m: unknown, cols: BrowserColumn[]) =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: want.map((id) => ({
+          id,
+          cells: cols.map((c) => ({ text: `${c} ${String(id)}`, isRtl: false })),
+          state: "default" as const,
+        })),
+      }),
+    );
+    const api = withApi({
+      browserSearch: () => Promise.resolve({ status: "ok" as const, data: ids }),
+      browserRows: rows,
+    });
+    renderThemed(<Browser api={api} />);
+    expect(
+      await screen.findByText("sortField 1", undefined, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("200,000 cards shown");
+    const grid = screen.getByRole("grid", { name: "Cards" });
+    expect(within(grid).getAllByRole("row").length).toBeLessThan(80);
+    // The visible window plus one prefetched page either side: a few pages, never the result.
+    for (const call of rows.mock.calls) expect(call[0].length).toBeLessThanOrEqual(3 * 100);
+    expect(rows.mock.calls.flatMap((c) => c[0]).length).toBeLessThan(1000);
+  });
+
+  it("every accessible name contains the visible text of its control", async () => {
+    renderThemed(<Browser />);
+    await screen.findByRole("treeitem", { name: "Red" });
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("grid", { name: "Cards" })).getAllByRole("row").length,
+      ).toBeGreaterThan(1);
+    });
+    for (const role of ["button", "radio", "treeitem", "tab"] as const) {
+      for (const el of screen.queryAllByRole(role)) {
+        const visible = el.textContent.trim();
+        if (visible !== "") expect(el).toHaveAccessibleName(containing(visible));
+      }
+    }
+  });
+});

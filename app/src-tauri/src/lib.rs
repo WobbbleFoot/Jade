@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod events;
 pub mod profile;
+pub mod protocols;
 mod shell;
 
 use std::path::Path;
@@ -43,7 +44,7 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
-    let mut app = tauri::Builder::default();
+    let mut app = protocols::register(tauri::Builder::default());
 
     #[cfg(desktop)]
     {

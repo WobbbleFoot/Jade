@@ -32,7 +32,7 @@ export function currentWindowKind(search: string = window.location.search): Wind
 export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> = {
   openMain: "main",
   openAdd: "add",
-  openBrowse: "browse",
+  openBrowseWindow: "browse",
   openNoteTypes: "noteTypes",
   openSettings: "settings",
   openStats: "stats",
