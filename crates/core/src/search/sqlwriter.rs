@@ -592,8 +592,20 @@ impl<'a> SqlWriter<'a> {
                 let stored = d * 9.0 + 1.0;
                 write!(self.sql, "{} {o} {stored}", data_expr("d")).ok();
             }
-            PropertyKind::Retrievability(_) => {
-                return Err(AppError::not_implemented("P04.04"));
+            PropertyKind::Retrievability(r) => {
+                // Anki: `extract_fsrs_retrievability(...)`; NULL (no memory state) never matches.
+                let days = self.arg(self.timing.days_elapsed.to_string());
+                let next_day_at = self.arg(self.timing.next_day_at.0.to_string());
+                let now = self.arg(self.timing.now.0.to_string());
+                let value = self.arg(r.to_string());
+                write!(
+                    self.sql,
+                    "extract_fsrs_retrievability(c.data, \
+                     CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, \
+                     CAST({days} AS INTEGER), CAST({next_day_at} AS INTEGER), \
+                     CAST({now} AS INTEGER)) {o} CAST({value} AS REAL)"
+                )
+                .ok();
             }
             PropertyKind::CustomDataNumber { key, value } => {
                 let k = self.arg(json_key_path(key));

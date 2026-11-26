@@ -106,6 +106,8 @@ fn revlog(col: &mut Collection, id_ms: i64, cid: i64, ease: u8, kind: RevlogRevi
 
 fn fixture() -> Fx {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // Until core-storage registers it on open (WIRE-R-CS).
+    crate::scheduler::fsrs::retrievability::register_sql_functions(col.storage.db()).unwrap();
     let timing = col.timing_today().unwrap();
     let today = i32::try_from(timing.days_elapsed).unwrap();
     let next_day = timing.next_day_at.0;
@@ -523,11 +525,43 @@ fn properties() {
     assert_eq!(f.cards("prop:cds:s=abc"), vec![f.hola_rev]);
     assert_eq!(f.cards("has-cd:v"), vec![f.hola_rev]);
     assert_eq!(f.cards("has-cd:zz"), Vec::<i64>::new());
-    let err = f
-        .col
-        .search_cards("prop:r<0.9", SearchOrder::None)
-        .unwrap_err();
-    assert_eq!(err.kind, AppErrorKind::NotImplemented);
+}
+
+/// `prop:r` (P04.04 wiring): retrievability via `extract_fsrs_retrievability`; cards without
+/// a memory state never match; filtered cards use their original due.
+#[test]
+fn retrievability_property() {
+    let mut f = fixture();
+    // hola_rev: due today, interval 10 -> 10 days elapsed; stability 12.5 -> R about 0.92.
+    assert_eq!(f.cards("prop:r>0.9"), vec![f.hola_rev]);
+    assert_eq!(f.cards("prop:r<0.9"), Vec::<i64>::new());
+    assert_eq!(f.cards("prop:r<0.95"), vec![f.hola_rev]);
+    // Lower stability -> less likely to be recalled.
+    let set = |col: &Collection, id: i64, data: &str| {
+        col.storage
+            .db()
+            .execute(
+                "UPDATE cards SET data = ?1 WHERE id = ?2",
+                rusqlite::params![data, id],
+            )
+            .unwrap();
+    };
+    set(&f.col, f.hola_rev, r#"{"s":5.0,"d":5.5}"#);
+    // naive_filtered: original due 2 days ago, interval 3 -> 5 days elapsed; stability 1 -> R ~0.68
+    // (hola_rev: stability 5, 10 days -> R ~0.83).
+    set(&f.col, f.naive_filtered, r#"{"s":1.0,"d":5.0}"#);
+    assert_eq!(
+        f.cards("prop:r<0.9"),
+        sorted(&[f.hola_rev, f.naive_filtered])
+    );
+    assert_eq!(f.cards("prop:r<0.7"), vec![f.naive_filtered]);
+    assert_eq!(f.cards("prop:r>=0.9"), Vec::<i64>::new());
+    // A non-numeric value is a parse error; the value is bound, never spliced into SQL.
+    assert!(
+        f.col
+            .search_cards("prop:r<0.9x", SearchOrder::None)
+            .is_err()
+    );
 }
 
 #[test]
