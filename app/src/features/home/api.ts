@@ -15,6 +15,7 @@ export type HomeApi = Pick<
   | "decksSetCurrent"
   | "decksSetCollapsed"
   | "collectionUndo"
+  | "configGetJson"
 >;
 
 export const defaultApi: HomeApi = commands;

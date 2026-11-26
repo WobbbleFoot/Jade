@@ -48,7 +48,8 @@ describe("Today screen", () => {
     await tree();
     const summary = screen.getByRole("region", { name: "Today’s summary" });
     expect(within(summary).getByText(/to review/)).toBeInTheDocument();
-    expect(within(summary).getByRole("button", { name: "Study All" })).toBeInTheDocument();
+    // A-P11.01: names the deck it studies (the current deck, Default in the mock).
+    expect(within(summary).getByRole("button", { name: "Study Default" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
     expect(row("Japanese")).toHaveAccessibleName(/new, \d+ learning, \d+ to review/);
   });
@@ -155,12 +156,14 @@ describe("Today screen", () => {
     expect(store.currentDeckId).toBe(1004);
   });
 
-  it("Study All hands off with no deck", async () => {
+  it("the summary button studies the current deck and says so (A-P11.01)", async () => {
+    store.currentDeckId = 1002;
     const onStudy = vi.fn();
     const { user } = setup({ onStudy });
     await tree();
-    await user.click(screen.getByRole("button", { name: "Study All" }));
-    expect(onStudy).toHaveBeenCalledWith(null);
+    expect(screen.queryByRole("button", { name: /Study All/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Study Japanese::Vocab N5" }));
+    expect(onStudy).toHaveBeenCalledWith(1002);
   });
 
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {

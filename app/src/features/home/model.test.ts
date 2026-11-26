@@ -1,6 +1,7 @@
 import type { DeckTreeNodeWithCounts } from "../../ipc/bindings";
 import {
   dailyProgress,
+  estimateOf,
   expandedIds,
   heatmapDays,
   indexDecks,
@@ -10,6 +11,7 @@ import {
   summarize,
   timeOfDay,
 } from "./model";
+import { STRINGS } from "./strings";
 
 const node = (
   deckId: number,
@@ -94,6 +96,16 @@ describe("home model", () => {
     expect(
       parentForMove({ id: "1002", targetId: "1003", position: "before" }, index),
     ).toBeUndefined();
+  });
+
+  it("has no estimate rather than 0 min (A-P05.05)", () => {
+    expect(estimateOf(0)).toBeNull();
+    expect(estimateOf(null)).toBeNull();
+    expect(estimateOf(0.4)).toBe(0.4);
+    expect(estimateOf(14)).toBe(14);
+    expect(STRINGS.summary.aboutMinutes(null)).toBeNull();
+    expect(STRINGS.summary.aboutMinutes(0.4)).toBe("< 1 min");
+    expect(STRINGS.summary.aboutMinutes(14)).toBe("about 14 min");
   });
 
   it("renames only the leaf", () => {

@@ -111,6 +111,9 @@ export const homeScenario: Scenario = (store) => {
       save();
       return out;
     },
+    // `curDeck` mirrors the store's current deck (the base keeps config and current deck apart).
+    configGetJson: ({ key }) =>
+      key === "curDeck" ? store.currentDeckId : (store.config.get(key) ?? null),
     collectionUndo: () => {
       const depth = store.undo.length;
       const last = store.undo.pop() ?? fail("InvalidInput", "nothing to undo");

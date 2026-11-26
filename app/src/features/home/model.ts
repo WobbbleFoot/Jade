@@ -51,6 +51,15 @@ export interface Summary {
   done: boolean;
 }
 
+/**
+ * Core's estimate in minutes, or null when it has none (A-P05.05: no answers in the last
+ * 30 days). The contract field is a plain number today, so 0 means "no estimate"; a fractional
+ * value below 1 is "under a minute" (CCR in the P11.01 report: make it `number | null`).
+ */
+export function estimateOf(minutes: number | null | undefined): number | null {
+  return minutes === null || minutes === undefined || minutes <= 0 ? null : minutes;
+}
+
 /** Today's totals as the backend reports them on the root node. */
 export function summarize(root: DeckTreeNodeWithCounts): Summary {
   const { newCount, learnCount, reviewCount, estimatedMinutes } = root;

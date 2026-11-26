@@ -1,6 +1,6 @@
 /**
  * Today (home) and the deck list (DESIGN_SYSTEM §5.1, P11.01): greeting, the summary card with
- * Study All, the daily progress ring, a 12-week heatmap and the deck tree with its actions.
+ * the study button (A-P11.01: "Study <current deck>"), the daily progress ring, a 12-week heatmap and the deck tree with its actions.
  *
  * Counts and time estimates come from the backend (`study_deck_tree`); React only displays them.
  * Navigation goes out through props (the frame wires them) or the command bus: Study dispatches
@@ -31,6 +31,7 @@ import { defaultApi, type HomeApi } from "./api";
 import { DeckList } from "./DeckList";
 import {
   dailyProgress,
+  estimateOf,
   type DeckIndexEntry,
   heatmapDays,
   indexDecks,
@@ -47,7 +48,7 @@ export interface TodayScreenProps {
   api?: HomeApi | undefined;
   /** Open a deck (click / Space). Default: study it (the overview arrives in P11.02). */
   onOpenDeck?: ((id: DeckId) => void) | undefined;
-  /** Start studying. `null` = Study All. Default: dispatch `studyNow`. */
+  /** Start studying a deck (`null` = no deck known). Default: dispatch `studyNow`. */
   onStudy?: ((id: DeckId | null) => void) | undefined;
   /** "Try a Sample Deck" (P11.17). Default: dispatch `showOnboarding`. */
   onTrySample?: (() => void) | undefined;
@@ -58,7 +59,13 @@ export interface TodayScreenProps {
 type Load =
   | { state: "loading" }
   | { state: "error"; error: AppError }
-  | { state: "ok"; tree: DeckTreeNodeWithCounts; graphs: GraphsData | null };
+  | {
+      state: "ok";
+      tree: DeckTreeNodeWithCounts;
+      graphs: GraphsData | null;
+      /** The current deck (`curDeck`), which the study button studies (A-P11.01). */
+      currentDeck: DeckId | null;
+    };
 
 /** Days of review history the heatmap needs (12 weeks). */
 const HEATMAP_DAYS = 84;
@@ -82,13 +89,19 @@ export function TodayScreen({
   /** Loads the tree (and, best effort, today's stats for the ring and heatmap). */
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
-      const [tree, graphs] = await Promise.all([
+      const [tree, graphs, cur] = await Promise.all([
         api.studyDeckTree(),
         api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
+        api.configGetJson("curDeck").catch(() => null),
       ]);
       return tree.status === "error"
         ? { state: "error", error: tree.error }
-        : { state: "ok", tree: tree.data, graphs: graphs?.status === "ok" ? graphs.data : null };
+        : {
+            state: "ok",
+            tree: tree.data,
+            graphs: graphs?.status === "ok" ? graphs.data : null,
+            currentDeck: cur?.status === "ok" && typeof cur.data === "number" ? cur.data : null,
+          };
     } catch (e) {
       return { state: "error", error: { kind: "Internal", message: String(e) } };
     }
@@ -266,6 +279,12 @@ export function TodayScreen({
   } else {
     const summary = summarize(load.tree);
     const progress = dailyProgress(load.graphs?.today ?? null, summary);
+    const estimate = STRINGS.summary.aboutMinutes(estimateOf(summary.estimatedMinutes));
+    // A-P11.01: until the collection-wide queue exists, the button studies the current deck
+    // and says so.
+    const currentId =
+      load.currentDeck !== null && index.has(load.currentDeck) ? load.currentDeck : null;
+    const currentName = currentId === null ? null : (index.get(currentId)?.fullName ?? null);
     body = (
       <>
         <section
@@ -298,8 +317,12 @@ export function TodayScreen({
                   {summary.newCount}
                 </strong>{" "}
                 {STRINGS.summary.new}
-                {" · "}
-                {STRINGS.summary.aboutMinutes(summary.estimatedMinutes)}
+                {estimate !== null && (
+                  <>
+                    {" · "}
+                    {estimate}
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -320,10 +343,12 @@ export function TodayScreen({
               variant="primary"
               size="lg"
               onClick={() => {
-                void study(null);
+                void study(currentId);
               }}
             >
-              {STRINGS.summary.studyAll}
+              {currentName === null
+                ? STRINGS.summary.studyCurrent
+                : STRINGS.summary.studyDeck(currentName)}
             </Button>
           )}
         </section>

@@ -17,8 +17,12 @@ export const STRINGS = {
     toReview: "to review",
     learning: "learning",
     new: "new",
-    aboutMinutes: (n: number) => (n < 1 ? "under a minute" : `about ${String(n)} min`),
-    studyAll: "Study All",
+    /** A-P05.05: nothing when core has no estimate; "< 1 min" below a minute. */
+    aboutMinutes: (n: number | null) =>
+      n === null ? null : n < 1 ? "< 1 min" : `about ${String(Math.round(n))} min`,
+    /** A-P11.01: names the deck it really studies until the collection-wide queue (P06.xx). */
+    studyDeck: (name: string) => `Study ${name}`,
+    studyCurrent: "Study",
     allDone: "You’re done for today!",
     allDoneBody: "Nothing else is due. Come back tomorrow, or add new cards.",
   },
