@@ -33,7 +33,7 @@ const chips = () =>
 
 describe("splitTags", () => {
   it("splits on whitespace and commas, drops empties", () => {
-    expect(splitTags("  a b,c　d\n")).toEqual(["a", "b", "c", "d"]);
+    expect(splitTags("  a b,c\u3000d\n")).toEqual(["a", "b", "c", "d"]);
   });
 });
 
@@ -116,7 +116,7 @@ describe("TagInput", () => {
   it("takes its name from a surrounding FormField label", () => {
     renderThemed(
       <FormField label="Tags">
-        <TagInput tags={["x"]} onTagsChange={() => {}} removeLabel={(t) => `Remove ${t}`} />
+        <TagInput tags={["x"]} onTagsChange={() => undefined} removeLabel={(t) => `Remove ${t}`} />
       </FormField>,
     );
     expect(input()).toBeInTheDocument();

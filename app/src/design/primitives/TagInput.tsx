@@ -47,7 +47,7 @@ export interface TagInputProps {
 
 /** Splits typed or pasted text into tags (whitespace, including ideographic space, and commas). */
 export function splitTags(text: string): string[] {
-  return text.split(/[\s,　]+/u).filter((t) => t !== "");
+  return text.split(/[\s,\u3000]+/u).filter((t) => t !== "");
 }
 
 /** `tags` plus the new ones, skipping case-insensitive duplicates. */
@@ -63,7 +63,7 @@ function withTags(tags: readonly string[], added: readonly string[]): string[] {
   return next;
 }
 
-const SEPARATOR = /[\s,　]/u;
+const SEPARATOR = /[\s,\u3000]/u;
 
 interface Item {
   id: string;
@@ -136,7 +136,7 @@ export function TagInput({
           commit(next);
         } else if (!composing.current && SEPARATOR.test(next)) {
           // Everything up to the last separator becomes tags; the tail keeps being typed.
-          const cut = next.search(/[^\s,　]*$/u);
+          const cut = next.search(/[^\s,\u3000]*$/u);
           commit(next.slice(0, cut), next.slice(cut));
         } else {
           setText(next);
@@ -148,7 +148,8 @@ export function TagInput({
         className={cx(
           INPUT_FRAME,
           INPUT_SIZES[size],
-          "flex-wrap ps-1 [&_input]:min-w-16",
+          "flex-wrap [&_input]:min-w-16",
+          tags.length > 0 ? "ps-1" : "ps-2",
           className,
         )}
       >

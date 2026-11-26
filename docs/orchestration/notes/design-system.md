@@ -99,3 +99,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Acknowledgements screen should show the OFL notices from `design/fonts/*.txt`.
 - P15.06: Kbd subtle spacing off mac looks loose ("Ctrl+ Alt+ D").
 - Frame follow-ups: bus change event → grey out unhandled menu/toolbar items; Windows Alt-key menu access; real-window smoke of overlay title bar.
+
+## DS-3
+- TagInput primitive (no magnifier): Space/Enter/comma/blur commit, case-insensitive dedupe, IME-safe. Gallery `tag-input`.
+- Evidence logs now go under docs/orchestration/reports/assets/<step>/ (target/ gets cleaned).

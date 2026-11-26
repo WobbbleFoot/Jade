@@ -143,7 +143,7 @@ export const INPUT_SECTIONS: GallerySection[] = [
             <TagInput
               aria-label="Empty tags"
               tags={[]}
-              onTagsChange={() => {}}
+              onTagsChange={() => undefined}
               removeLabel={(tag) => `Remove ${tag}`}
               placeholder="Add tags"
             />
@@ -154,7 +154,7 @@ export const INPUT_SECTIONS: GallerySection[] = [
             <TagInput
               aria-label="Many tags"
               tags={[...TAGS, "a-very-long-tag-name-that-should-truncate::nested::deeply"]}
-              onTagsChange={() => {}}
+              onTagsChange={() => undefined}
               removeLabel={(tag) => `Remove ${tag}`}
             />
           </Column>
@@ -163,7 +163,7 @@ export const INPUT_SECTIONS: GallerySection[] = [
               aria-label="Disabled tags"
               disabled
               tags={["locked"]}
-              onTagsChange={() => {}}
+              onTagsChange={() => undefined}
               removeLabel={(tag) => `Remove ${tag}`}
             />
           </Column>
@@ -171,7 +171,7 @@ export const INPUT_SECTIONS: GallerySection[] = [
             <FormField label="Tags" description="Space or Enter adds a tag.">
               <TagInput
                 tags={["field"]}
-                onTagsChange={() => {}}
+                onTagsChange={() => undefined}
                 removeLabel={(t) => `Remove ${t}`}
               />
             </FormField>
