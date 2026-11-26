@@ -23,7 +23,7 @@ use crate::limiter::{IP_LOCKOUT_FACTOR, Lockout, RateLimiter};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
-use crate::{accounts, full, sync};
+use crate::{accounts, full, media, sync};
 
 /// Shared state of every handler.
 #[derive(Debug)]
@@ -37,6 +37,8 @@ pub struct AppState {
     pub ip_lockout: Lockout<IpAddr>,
     /// Verified against when a login names an unknown email (equal timing).
     pub dummy_hash: String,
+    /// Media blob store and per-user media locks.
+    pub media: Arc<crate::media::Media>,
     /// Open collection sync sessions (one per user).
     pub sessions: Arc<crate::sync::Sessions>,
 }
@@ -48,11 +50,14 @@ pub enum StartError {
     Db(#[from] DbError),
     #[error(transparent)]
     Hash(#[from] HashError),
+    #[error(transparent)]
+    Media(#[from] crate::media::StoreError),
 }
 
 impl AppState {
     pub fn new(config: Config, clock: Arc<dyn Clock>) -> Result<Arc<Self>, StartError> {
         let store = Arc::new(Store::open(&config.database)?);
+        let media_store = crate::media::FsStore::open(&config.data_dir.join("media"))?;
         let dummy_hash = password::dummy_hash(config.hash_cost)?;
         Ok(Arc::new(Self {
             auth_rate: RateLimiter::new(config.auth_rate_per_minute),
@@ -63,6 +68,7 @@ impl AppState {
             clock,
             dummy_hash,
             sessions: Arc::default(),
+            media: Arc::new(crate::media::Media::new(Arc::new(media_store))),
             config,
         }))
     }
@@ -118,6 +124,17 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(DefaultBodyLimit::max(
             usize::try_from(state.config.max_collection_bytes).unwrap_or(usize::MAX),
         ));
+    let media_routes = Router::new()
+        .route(ep::MEDIA_BEGIN, post(media::begin))
+        .route(ep::MEDIA_CHANGES, get(media::changes))
+        .route(ep::MEDIA_DOWNLOAD, post(media::download))
+        .route(ep::MEDIA_UPLOAD, post(media::upload))
+        .route(ep::MEDIA_SANITY, post(media::sanity))
+        // A batch holds up to 100 MiB of files plus zip overhead.
+        .layer(DefaultBodyLimit::max(
+            usize::try_from(athena_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX)
+                + 1024 * 1024,
+        ));
     let v1 = Router::new()
         .merge(auth_routes)
         .route(
@@ -127,6 +144,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::ACCOUNT_EXPORT, get(accounts::export))
         .merge(sync_routes)
         .merge(upload_route)
+        .merge(media_routes)
         .route_layer(middleware::from_fn(require_version));
     Router::new()
         .merge(v1)

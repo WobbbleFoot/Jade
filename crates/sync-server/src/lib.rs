@@ -11,6 +11,7 @@ pub mod config;
 pub mod db;
 pub mod full;
 pub mod limiter;
+pub mod media;
 pub mod metrics;
 pub mod password;
 pub mod sync;

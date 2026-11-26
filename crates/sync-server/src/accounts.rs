@@ -226,14 +226,16 @@ pub async fn account_info(
         .await?
         .ok_or_else(|| ServerError::auth("account no longer exists"))?;
     let collection = state.user_dir(user_id).join(COLLECTION_FILE);
+    let user_dir = state.user_dir(user_id);
+    let (media_files, media_bytes) =
+        tokio::task::spawn_blocking(move || crate::media::usage(&user_dir)).await?;
     Ok(Wire(AccountInfo {
         email: user.email,
         created_at: user.created_at,
         usage: AccountUsage {
             collection_bytes: file_len(&collection),
-            // Media accounting arrives with server media sync (P13.05).
-            media_bytes: 0,
-            media_files: 0,
+            media_bytes,
+            media_files,
             quota_bytes: state.config.quota_bytes,
         },
     }))
@@ -258,6 +260,11 @@ pub async fn delete_account(
     // A running sync is rolled back and its collection closed before the files go.
     let _files = state.sessions.exclusive(user_id).await;
     let dir = state.user_dir(user_id);
+    let media = state.media.clone();
+    let media_dir = dir.clone();
+    // Blobs only this account referenced are deleted; shared ones stay for their other owners.
+    tokio::task::spawn_blocking(move || crate::media::release_user(&media, user_id, &media_dir))
+        .await??;
     tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
         _ => Ok(()),
