@@ -226,6 +226,7 @@ dependencies = [
 name = "athena-core"
 version = "0.1.0"
 dependencies = [
+ "athena-sync-types",
  "fsrs",
  "jiff 1.0.1",
  "nom",

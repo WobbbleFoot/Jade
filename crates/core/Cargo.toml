@@ -12,6 +12,8 @@ publish.workspace = true
 specta = ["dep:specta"]
 
 [dependencies]
+# Wire types shared with the sync server (P13.03).
+athena-sync-types = { path = "../sync-types" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
