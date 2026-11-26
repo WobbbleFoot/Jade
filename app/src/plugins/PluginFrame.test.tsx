@@ -10,7 +10,7 @@ describe("PluginFrame (P14.01)", () => {
         pluginId="demo.plugin"
         permissions={[]}
         handlers={{}}
-        onDisable={() => {}}
+        onDisable={vi.fn()}
         title="p"
       />,
     );
@@ -31,7 +31,7 @@ describe("PluginFrame (P14.01)", () => {
         onSession={(s) => {
           session = s;
         }}
-        onDisable={() => {}}
+        onDisable={vi.fn()}
         title="p"
       />,
     );

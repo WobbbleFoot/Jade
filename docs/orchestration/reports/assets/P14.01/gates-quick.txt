@@ -1,0 +1,24 @@
+---- g0-eslint failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a6029637e532953ce/target/gates/g0-eslint.log) ----
+$ eslint . --max-warnings 0
+
+/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a6029637e532953ce/app/src/plugins/PluginFrame.test.tsx
+  13:26  error  Unexpected empty arrow function  @typescript-eslint/no-empty-function
+  34:26  error  Unexpected empty arrow function  @typescript-eslint/no-empty-function
+
+/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a6029637e532953ce/app/src/plugins/PluginFrame.tsx
+  46:27  error  This assertion is unnecessary since the receiver accepts the original type of the expression                        @typescript-eslint/no-unnecessary-type-assertion
+  51:30  error  Returning a void expression from an arrow function shorthand is forbidden. Please add braces to the arrow function  @typescript-eslint/no-confusing-void-expression
+
+✖ 4 problems (4 errors, 0 warnings)
+  2 errors and 0 warnings potentially fixable with the `--fix` option.
+
+[ELIFECYCLE] Command failed with exit code 1.
+G0 FAIL — eslint (230s)
+---- g1-vitest failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a6029637e532953ce/target/gates/g1-vitest.log) ----
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./vite.config" without a file extension (vitest.config.ts:2:24). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+JSON report written to /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a6029637e532953ce/target/gates/vitest.json
+G1 FAIL — vitest (131s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (13s)
+GATES quick: PASS G8 · SKIP — · FAIL G0 G1 (374s)

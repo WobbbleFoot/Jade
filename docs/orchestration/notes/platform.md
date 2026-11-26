@@ -31,3 +31,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - TS URLs: `app/src/platform/protocols.ts` (cardFrameUrl, mediaBase). CardFrame.tsx (ui-study) must adopt them (requested).
 - AppFrame navigation test can time out under gate load (flaky); rerun.
 - Handoff rule (§2a): write docs/orchestration/handoffs/<STEP>.md + wip commit before slow gates; delete it in the final commit.
+
+## Plugins (P14.01a)
+- Plugin Rust lives in `protocols/plugin*.rs` (lib.rs is master-owned). `athena-plugin://localhost/<id>/<path>`; frame doc generated at `/<id>/__frame.html`; SDK at `/__sdk.js` (`plugin_sdk.js`, include_str!).
+- TS in `app/src/plugins/`: `capabilities.ts` is the permission table (test-locked to the Rust `Permission` enum); `PluginSession` is the DOM-free broker; `PluginFrame` is the iframe wrapper.
+- P14.01b TODO: zip install (needs `zip` dep in athena-app), enable state, prompt, settings tab, hook wiring, real handlers.
+- `pnpm install --offline --frozen-lockfile` in app/ works in a fresh worktree. tsconfig has noPropertyAccessFromIndexSignature: use typed raw interfaces. Heredocs in bash trip the worktree sandbox check; use Write.

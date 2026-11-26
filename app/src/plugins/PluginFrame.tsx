@@ -43,12 +43,19 @@ export function PluginFrame({
       pluginId,
       permissions: new Set(permissionKey ? (permissionKey.split(",") as Permission[]) : []),
       // Late-bound so handler identity changes never recreate the sandbox.
-      handlers: new Proxy({} as MethodHandlers, {
-        get: (_t, key: string) => latest.current.handlers[key as keyof MethodHandlers],
-      }),
+      handlers: new Proxy<MethodHandlers>(
+        {},
+        {
+          get: (_t, key: string) => latest.current.handlers[key as keyof MethodHandlers],
+        },
+      ),
       // An opaque-origin frame can only be addressed with "*"; it is our own iframe element.
-      send: (m) => iframe.current?.contentWindow?.postMessage(m, "*"),
-      onDisable: (reason) => latest.current.onDisable(reason),
+      send: (m) => {
+        iframe.current?.contentWindow?.postMessage(m, "*");
+      },
+      onDisable: (reason) => {
+        latest.current.onDisable(reason);
+      },
     });
     const onMessage = (event: MessageEvent) => {
       const win = iframe.current?.contentWindow;
