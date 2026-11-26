@@ -64,6 +64,7 @@ describe("helpers", () => {
       curDeck: 2,
       curNotetype: null,
       lastDecks: { "7": 3 },
+      stickyMemory: {},
     };
     expect(pickDeck(base, 7)).toBe(2);
     expect(pickDeck({ ...base, addToCurrent: false }, 7)).toBe(3);
@@ -123,6 +124,35 @@ describe("Add window", { timeout: 30_000 }, () => {
     // History lists the note.
     await userEvent.click(screen.getByRole("button", { name: "History" }));
     expect(await screen.findByRole("menuitem", { name: "la casa" })).toBeInTheDocument();
+  });
+
+  it("keeps pinned fields and their values across restarts (A-Q25)", async () => {
+    const configSetJson = vi.fn(commands.configSetJson);
+    const first = renderAdd({ api: withApi({ configSetJson }) });
+    await findField("Front");
+    await userEvent.click(screen.getByRole("button", { name: "Keep Back after adding" }));
+    await waitFor(() => {
+      expect(configSetJson).toHaveBeenCalledWith("athenaAddSticky", expect.anything());
+    });
+    await typeInto("Front", "la casa");
+    await typeInto("Back", "the house");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Front" }).textContent).toBe("");
+    });
+    first.unmount();
+    renderAdd();
+    await findField("Back");
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Back" }).textContent).toBe("the house");
+    });
+    expect(screen.getByRole("button", { name: "Keep Back after adding" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("warns about duplicates with Show Duplicates", async () => {

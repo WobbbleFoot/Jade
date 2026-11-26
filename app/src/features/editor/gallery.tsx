@@ -4,6 +4,8 @@
  */
 import { type ReactNode, useState } from "react";
 import type { GallerySection } from "../dev-gallery/layout";
+import { commands } from "../../ipc/bindings";
+import { type EditNoteApi, EditNoteSheet } from "./EditNoteSheet";
 import { type FieldSpec, NoteEditor } from "./NoteEditor";
 
 const BASIC: FieldSpec[] = [
@@ -97,4 +99,26 @@ export const EDITOR_SECTIONS: GallerySection[] = [
   section("note-editor-empty", "Note editor — empty", () =>
     frame(<Demo fields={BASIC} initial={["", ""]} tags={[]} />),
   ),
+];
+
+const NOTE = 1_790_000_000_000;
+const editApi = (over: Partial<EditNoteApi> = {}): EditNoteApi => ({ ...commands, ...over });
+const never = () => new Promise<never>(() => undefined);
+const fail = () =>
+  Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "gallery" } });
+
+const isolated = (id: string, title: string, api: EditNoteApi): GallerySection => ({
+  id,
+  title,
+  group: "Overlays",
+  covers: [],
+  isolated: true,
+  render: () => <EditNoteSheet noteId={NOTE} api={api} onClose={() => undefined} />,
+});
+
+/** In-context editing sheet (P11.08). Register in `dev-gallery/registry.ts` (master-owned). */
+export const EDIT_NOTE_SECTIONS: GallerySection[] = [
+  isolated("edit-note-sheet", "Edit note sheet", editApi()),
+  isolated("edit-note-sheet-loading", "Edit note sheet — loading", editApi({ notesGet: never })),
+  isolated("edit-note-sheet-error", "Edit note sheet — error", editApi({ notesGet: fail })),
 ];

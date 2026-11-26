@@ -36,3 +36,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   (`editor.view` throws) — mount on a detached div in tests. Grow `__fixtures__/round-trip-snippets.json`
   on every editor bug. Field data with rgb()/px must live in JSON (token guard scans TS strings).
 - G8 scans source comments too: don't write "Anki" in .ts comments (use "reference editor"/"collections").
+
+- P11.08: `EditNoteSheet`/`useEditNoteSheet` in features/editor. Sheet makes the background inert: in tests
+  host must unmount it on close or toasts are unreachable. Reviewer keys come via CommandBus
+  (`bus.dispatch("editNote","keyboard")`), not keydown. Sticky pins persist in config `athenaAddSticky`.
+  Don't chain `cd && python - <<E` in one Bash call (worktree guard refuses); keep commands simple.
+  Playwright on cold Vite needs `--workers=1 --timeout=120000`.

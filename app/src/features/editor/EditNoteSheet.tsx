@@ -1,0 +1,255 @@
+/**
+ * Editing a note in context (P11.08, DESIGN_SYSTEM §5.3/§5.4): a sheet over the reviewer that
+ * edits the shown card's note with the same `NoteEditor` as the Add window. Save writes through
+ * `notes_update` (core checks the note's mtime, so a stale save is a Conflict, never an
+ * overwrite); the host then refreshes the card via `onSaved`. Undo in the toast reverts the
+ * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
+ * the result.
+ */
+import { type KeyboardEvent, useState } from "react";
+import { Alert, Button, Sheet, toast } from "../../design/primitives";
+import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
+import { type Result, useAsync } from "../maintenance/api";
+import { Loading } from "../maintenance/shared";
+import { EDIT_STRINGS as S } from "./edit-strings";
+import { NoteEditor } from "./NoteEditor";
+
+export type EditNoteApi = Pick<
+  typeof commands,
+  "notesGet" | "notetypesGet" | "notesUpdate" | "tagsAll" | "collectionUndo" | "mediaAddFile"
+>;
+
+export interface EditNoteSheetProps {
+  noteId: NoteId;
+  /** Called after a save or an undo of it (the reviewer re-renders the card). */
+  onSaved?: (() => void) | undefined;
+  onClose: () => void;
+  api?: EditNoteApi;
+}
+
+interface Loaded {
+  note: Note;
+  notetype: Notetype;
+  tags: string[];
+}
+
+async function load(api: EditNoteApi, id: NoteId): Promise<Result<Loaded>> {
+  const note = await api.notesGet(id);
+  if (note.status === "error") return note;
+  if (!note.data) return { status: "error", error: { kind: "NotFound", message: "note" } };
+  const [nt, tags] = await Promise.all([api.notetypesGet(note.data.notetypeId), api.tagsAll()]);
+  if (nt.status === "error") return nt;
+  if (!nt.data) return { status: "error", error: { kind: "NotFound", message: "note type" } };
+  return {
+    status: "ok",
+    data: {
+      note: note.data,
+      notetype: nt.data,
+      tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
+    },
+  };
+}
+
+export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: EditNoteSheetProps) {
+  const [loaded, reload] = useAsync(() => load(api, noteId), true);
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={S.title}
+      size="lg"
+    >
+      {loaded.state === "loading" && <Loading label={S.loading} />}
+      {loaded.state === "error" && (
+        <div role="alert" className="flex flex-col items-start gap-2 text-callout text-label-2">
+          <span>{S.loadFailed}</span>
+          <div className="flex gap-2">
+            <Button
+              onClick={() => {
+                void reload();
+              }}
+            >
+              {S.retry}
+            </Button>
+            <Button variant="plain" onClick={onClose}>
+              {S.cancel}
+            </Button>
+          </div>
+        </div>
+      )}
+      {loaded.state === "ok" && (
+        <Form
+          key={String(loaded.data.note.mtime)}
+          initial={loaded.data}
+          api={api}
+          onSaved={onSaved}
+          onClose={onClose}
+          onReload={() => {
+            void reload();
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+function Form({
+  initial,
+  api,
+  onSaved,
+  onClose,
+  onReload,
+}: {
+  initial: Loaded;
+  api: EditNoteApi;
+  onSaved: (() => void) | undefined;
+  onClose: () => void;
+  onReload: () => void;
+}) {
+  const [fields, setFields] = useState(initial.note.fields);
+  const [tags, setTags] = useState(initial.note.tags);
+  const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const dirty =
+    fields.some((f, i) => f !== initial.note.fields[i]) ||
+    tags.join(" ") !== initial.note.tags.join(" ");
+
+  const undo = async () => {
+    const r = await api.collectionUndo();
+    if (r.status === "ok") {
+      onSaved?.();
+      toast.show({ title: S.undone, kind: "success" });
+    } else {
+      toast.show({ title: S.undoFailed, kind: "error" });
+    }
+  };
+
+  const save = async () => {
+    if (status === "saving") return;
+    if (!dirty) {
+      onClose();
+      return;
+    }
+    setStatus("saving");
+    const r = await api.notesUpdate({ ...initial.note, fields, tags });
+    if (r.status === "error") {
+      setStatus(r.error.kind === "Conflict" ? "conflict" : "failed");
+      return;
+    }
+    onSaved?.();
+    toast.show({
+      id: "edit-note",
+      title: S.saved,
+      kind: "success",
+      action: {
+        label: S.undo,
+        onAction: () => {
+          void undo();
+        },
+      },
+    });
+    onClose();
+  };
+
+  const close = () => {
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void save();
+    }
+  };
+
+  return (
+    // ⌘↩ saves from anywhere in the sheet.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+      <NoteEditor
+        fields={initial.notetype.fields.map((f) => ({
+          name: f.name,
+          description: f.config.description === "" ? undefined : f.config.description,
+          plainText: f.config.plainText,
+          rtl: f.config.rtl,
+          font: f.config.fontName === "" ? undefined : f.config.fontName,
+          collapsed: f.config.collapsed,
+        }))}
+        values={fields}
+        onValuesChange={setFields}
+        tags={tags}
+        onTagsChange={setTags}
+        allTags={initial.tags}
+        mediaApi={api}
+      />
+      {status === "failed" && (
+        <p role="alert" className="text-callout text-danger-text">
+          {S.saveFailed}
+        </p>
+      )}
+      {status === "conflict" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-content px-3 py-2 text-callout text-warning-text ring-1 ring-separator"
+        >
+          <span>
+            <strong className="font-semibold">{S.conflictTitle}.</strong> {S.conflictBody}
+          </span>
+          <Button size="sm" onClick={onReload}>
+            {S.reload}
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <span role="status" className="text-footnote text-label-2">
+          {status === "saving" ? S.savingIndicator : dirty ? S.unsavedIndicator : ""}
+        </span>
+        <div className="flex gap-2">
+          <Button variant="plain" onClick={close}>
+            {S.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={status === "saving" || status === "conflict"}
+            onClick={() => {
+              void save();
+            }}
+          >
+            {S.save}
+          </Button>
+        </div>
+      </div>
+      <Alert
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        destructive
+        title={S.discardTitle}
+        message={S.discardBody}
+        confirmLabel={S.discard}
+        cancelLabel={S.keepEditing}
+        onConfirm={onClose}
+      />
+    </div>
+  );
+}
+
+/** For hosts: `const { open, sheet } = useEditNoteSheet({ onSaved })`; render `sheet`. */
+export function useEditNoteSheet(options: { onSaved?: () => void; api?: EditNoteApi }) {
+  const [noteId, setNoteId] = useState<NoteId | null>(null);
+  const sheet =
+    noteId === null ? null : (
+      <EditNoteSheet
+        noteId={noteId}
+        onSaved={options.onSaved}
+        {...(options.api ? { api: options.api } : {})}
+        onClose={() => {
+          setNoteId(null);
+        }}
+      />
+    );
+  return { open: setNoteId, sheet };
+}

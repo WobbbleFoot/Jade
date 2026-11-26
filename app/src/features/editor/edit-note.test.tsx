@@ -1,0 +1,179 @@
+// In-context note editing (P11.08).
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
+import { useState } from "react";
+import userEvent from "@testing-library/user-event";
+import { ToastViewport } from "../../design/primitives";
+import { renderThemed } from "../../design/testing";
+import { commands } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { createCommandBus } from "../../platform";
+import { Reviewer } from "../study/Reviewer";
+import { StudySession } from "../study/session";
+import { fakeApi } from "../study/test-fixtures";
+import { type EditNoteApi, EditNoteSheet, useEditNoteSheet } from "./EditNoteSheet";
+
+const NOTE_ID = 1_790_000_000_000;
+
+beforeAll(() => {
+  const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+  Range.prototype.getClientRects = empty;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+});
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+const withApi = (over: Partial<EditNoteApi>): EditNoteApi => ({ ...commands, ...over });
+
+function renderSheet(props: Partial<Parameters<typeof EditNoteSheet>[0]> = {}) {
+  const onClose = vi.fn();
+  const onSaved = vi.fn();
+  // Like a real host: closing unmounts the sheet (which also makes the toasts reachable).
+  function Host() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        {open && (
+          <EditNoteSheet
+            noteId={NOTE_ID}
+            onClose={() => {
+              onClose();
+              setOpen(false);
+            }}
+            onSaved={onSaved}
+            {...props}
+          />
+        )}
+        <ToastViewport label="Notifications" closeLabel="Dismiss" />
+      </>
+    );
+  }
+  renderThemed(<Host />);
+  return { onClose, onSaved };
+}
+
+async function typeInto(name: string, text: string) {
+  const box = await screen.findByRole("textbox", { name }, { timeout: 10_000 });
+  const editor = (box as HTMLElement & { editor?: Editor }).editor;
+  if (!editor) throw new Error("no editor");
+  await act(async () => {
+    editor.chain().focus().selectAll().insertContent(text).run();
+    await Promise.resolve();
+  });
+}
+
+describe("EditNoteSheet", { timeout: 30_000 }, () => {
+  it("loads the note, saves through notes_update, refreshes and offers Undo", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const { onClose, onSaved } = renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "edited");
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(notesUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: NOTE_ID,
+          fields: expect.arrayContaining(["edited"]) as unknown,
+        }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("asks before discarding changes and not when nothing changed", async () => {
+    const { onClose } = renderSheet();
+    await typeInto("Front", "x");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Discard Changes" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes straight away when unchanged", async () => {
+    const { onClose } = renderSheet();
+    await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("keeps the edits and offers Reload when the note changed elsewhere (Conflict)", async () => {
+    const notesUpdate = vi.fn(() =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Conflict" as const, message: "stale mtime" },
+      }),
+    );
+    const { onSaved } = renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/This note changed elsewhere/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
+  });
+
+  it("shows a retryable error when the note can't be loaded", async () => {
+    const notesGet = vi.fn(() =>
+      Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "x" } }),
+    );
+    renderSheet({ api: withApi({ notesGet }) });
+    expect(await screen.findByText("This note couldn’t be loaded.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    await waitFor(() => {
+      expect(notesGet).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe("in the reviewer", { timeout: 30_000 }, () => {
+  it("opens from the Edit action and re-shows the same card after saving", async () => {
+    const f = fakeApi(3);
+    const session = new StudySession(f.api);
+    const start = vi.spyOn(session, "start");
+    function Host() {
+      const { open, sheet } = useEditNoteSheet({
+        api: withApi({ notesGet: () => commands.notesGet(NOTE_ID) }),
+        onSaved: () => {
+          void session.start();
+        },
+      });
+      return (
+        <>
+          <Reviewer session={session} deckName="D" onEditNote={open} />
+          {sheet}
+        </>
+      );
+    }
+    const bus = createCommandBus();
+    renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <Host />
+      </CommandBusContext.Provider>,
+    );
+    await act(() => session.start());
+    start.mockClear();
+    const before = session.getSnapshot().current?.queued.card.id;
+    act(() => {
+      bus.dispatch("editNote", "keyboard");
+    });
+    await typeInto("Front", "changed");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(session.getSnapshot().current?.queued.card.id).toBe(before);
+    });
+  });
+});

@@ -41,6 +41,13 @@ export const defaultApi: AddApi = commands;
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
 export const LAST_DECKS_KEY = "athenaAddDecks";
+/** Per note type: which fields are pinned and their values, kept across restarts (A-Q25). */
+export const STICKY_KEY = "athenaAddSticky";
+
+export interface StickyMemory {
+  sticky: boolean[];
+  values: string[];
+}
 
 /** Most recent notes added in this window (newest first). */
 export const HISTORY_LIMIT = 30;
@@ -59,6 +66,25 @@ interface Base {
   curDeck: DeckId | null;
   curNotetype: NotetypeId | null;
   lastDecks: Record<string, number>;
+  stickyMemory: Record<string, StickyMemory>;
+}
+
+function stickyRecord(v: Value | null): Record<string, StickyMemory> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  const out: Record<string, StickyMemory> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x !== "object" || x === null || Array.isArray(x)) continue;
+    const { sticky, values } = x as Record<string, Value>;
+    if (
+      Array.isArray(sticky) &&
+      Array.isArray(values) &&
+      sticky.every((b) => typeof b === "boolean") &&
+      values.every((b) => typeof b === "string")
+    ) {
+      out[k] = { sticky, values };
+    }
+  }
+  return out;
 }
 
 const num = (v: Value | null): number | null => (typeof v === "number" ? v : null);
@@ -71,7 +97,7 @@ function record(v: Value | null): Record<string, number> {
 }
 
 async function loadBase(api: AddApi): Promise<Result<Base>> {
-  const [nts, decks, tags, prefs, cur, curNt, last] = await Promise.all([
+  const [nts, decks, tags, prefs, cur, curNt, last, stickyCfg] = await Promise.all([
     api.notetypesNames(),
     api.decksGetAll(),
     api.tagsAll(),
@@ -79,6 +105,7 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
     api.configGetJson(CUR_DECK_KEY),
     api.configGetJson(CUR_NOTETYPE_KEY),
     api.configGetJson(LAST_DECKS_KEY),
+    api.configGetJson(STICKY_KEY),
   ]);
   if (nts.status === "error") return nts;
   if (decks.status === "error") return decks;
@@ -92,6 +119,7 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
       curDeck: cur.status === "ok" ? num(cur.data) : null,
       curNotetype: curNt.status === "ok" ? num(curNt.data) : null,
       lastDecks: last.status === "ok" ? record(last.data) : {},
+      stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
     },
   };
 }
@@ -137,6 +165,7 @@ export function useAddNote(api: AddApi) {
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Decks remembered during this session (on top of the loaded config). */
   const lastDecksAdded = useRef<Record<string, number>>({});
+  const stickyMemory = useRef<Record<string, StickyMemory>>({});
 
   /** Starts a blank note of `notetypeId`, keeping sticky field values from `keep`. */
   const start = async (notetypeId: NotetypeId, keep?: Draft) => {
@@ -153,9 +182,21 @@ export function useAddNote(api: AddApi) {
       return;
     }
     const same = keep?.notetype.id === notetypeId ? keep : undefined;
-    const sticky = same ? same.sticky : nt.data.fields.map((f) => f.config.sticky);
+    const n = nt.data.fields.length;
+    const key = String(notetypeId);
+    const saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
+    const remembered = saved?.sticky.length === n ? saved : undefined;
+    const sticky = same
+      ? same.sticky
+      : (remembered?.sticky ?? nt.data.fields.map((f) => f.config.sticky));
     const fields = note.data.fields.map((f, i) =>
-      same && sticky[i] ? (same.note.fields[i] ?? f) : f,
+      same
+        ? sticky[i]
+          ? (same.note.fields[i] ?? f)
+          : f
+        : sticky[i] && remembered
+          ? (remembered.values[i] ?? f)
+          : f,
     );
     const tags = keep ? keep.note.tags : note.data.tags;
     const next: Draft = {
@@ -197,8 +238,22 @@ export function useAddNote(api: AddApi) {
   const setDeck = (deckId: DeckId) => {
     if (draft) setDraft({ ...draft, deckId });
   };
+  /** Pins and values survive restarts (A-Q25): written to config whenever they can change. */
+  const remember = (d: Draft) => {
+    if (base.state !== "ok") return;
+    const all = { ...base.data.stickyMemory, ...stickyMemory.current };
+    all[String(d.notetype.id)] = {
+      sticky: d.sticky,
+      values: d.note.fields.map((f, i) => (d.sticky[i] ? f : "")),
+    };
+    stickyMemory.current = all;
+    void api.configSetJson(STICKY_KEY, all as unknown as Value);
+  };
   const setSticky = (i: number, v: boolean) => {
-    if (draft) setDraft({ ...draft, sticky: draft.sticky.map((x, j) => (j === i ? v : x)) });
+    if (!draft) return;
+    const next = { ...draft, sticky: draft.sticky.map((x, j) => (j === i ? v : x)) };
+    setDraft(next);
+    remember(next);
   };
 
   /** Adds the note; on success starts the next one (sticky fields kept) and returns its id. */
@@ -222,6 +277,7 @@ export function useAddNote(api: AddApi) {
       lastDecksAdded.current = lastDecks;
       void api.configSetJson(LAST_DECKS_KEY, lastDecks);
     }
+    remember(draft);
     await start(draft.notetype.id, draft);
     return { status: "ok", data: id };
   };
