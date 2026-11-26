@@ -746,3 +746,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T01:20Z | REVIEW    | master         | HOOK-FSRS | APPROVE (FSRS recompute on enable/preset change as one undo entry; 2 stats tests reordered/scoped with owner approval; pin test added). OPEN_QUESTIONS: whole-collection recompute without progress.
 2026-11-29T01:20Z | MERGE     | master         | HOOK-FSRS | merged HOOK-FSRS-r1 --no-ff to main
 2026-11-29T01:20Z | DECISION  | human→master   | merge  | pause ALL new dispatches until merge queue is cleared; gate the UI chain as one stack; collapse every stack to its top branch wherever possible
+2026-11-29T01:50Z | DECISION  | human→master   | merge  | keep merging; resume build dispatches only after the merge queue is cleared, and notify (ping) the owner when build tasks start again
