@@ -114,7 +114,8 @@ fn int_at(row: &Row, index: usize) -> i64 {
 
 fn page(ids: &[i64], seq: u32) -> &[i64] {
     let start = (seq as usize).saturating_mul(MAX_CHUNK_ROWS);
-    ids.get(start..).map_or(&[], |rest| &rest[..rest.len().min(MAX_CHUNK_ROWS)])
+    ids.get(start..)
+        .map_or(&[], |rest| &rest[..rest.len().min(MAX_CHUNK_ROWS)])
 }
 
 /// A full-sync-required condition detected while applying (e.g. a notetype's fields differ).
@@ -144,10 +145,9 @@ impl Collection {
     }
 
     fn sync_ids(&self, table: &str, filter: &str) -> Result<Vec<i64>> {
-        let mut stmt = self
-            .storage
-            .db()
-            .prepare(&format!("SELECT id FROM {table} WHERE {filter} ORDER BY id"))?;
+        let mut stmt = self.storage.db().prepare(&format!(
+            "SELECT id FROM {table} WHERE {filter} ORDER BY id"
+        ))?;
         let ids = stmt
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<i64>>>()?;
@@ -206,18 +206,22 @@ impl Collection {
                 Ok(())
             };
             for &id in &graves.cards {
-                col.storage.delete_row(Table::Cards, &[Value::Integer(id)])?;
+                col.storage
+                    .delete_row(Table::Cards, &[Value::Integer(id)])?;
                 record(col, id, GraveKind::Card)?;
             }
             for &id in &graves.notes {
                 for card in col.storage.card_ids_of_note(NoteId(id))? {
-                    col.storage.delete_row(Table::Cards, &[Value::Integer(card.0)])?;
+                    col.storage
+                        .delete_row(Table::Cards, &[Value::Integer(card.0)])?;
                 }
-                col.storage.delete_row(Table::Notes, &[Value::Integer(id)])?;
+                col.storage
+                    .delete_row(Table::Notes, &[Value::Integer(id)])?;
                 record(col, id, GraveKind::Note)?;
             }
             for &id in &graves.decks {
-                col.storage.delete_row(Table::Decks, &[Value::Integer(id)])?;
+                col.storage
+                    .delete_row(Table::Decks, &[Value::Integer(id)])?;
                 record(col, id, GraveKind::Deck)?;
             }
             Ok(())
@@ -454,12 +458,15 @@ impl Collection {
     /// Whole-table totals for the sanity step.
     pub fn sync_sanity_counts(&self) -> Result<SanityCounts> {
         let count = |table: &str| self.sync_count(&format!("SELECT count(*) FROM {table}"));
-        let queue = |q: i32| self.sync_count(&format!("SELECT count(*) FROM cards WHERE queue = {q}"));
+        let queue =
+            |q: i32| self.sync_count(&format!("SELECT count(*) FROM cards WHERE queue = {q}"));
         Ok(SanityCounts {
             cards: count("cards")?,
             notes: count("notes")?,
             revlog: count("revlog")?,
-            graves: count("graves")?,
+            // Not comparable: the server keeps graves for other clients while a client drops
+            // its own at finish, so both sides report 0 (the wire field stays for compatibility).
+            graves: 0,
             decks: count("decks")?,
             deck_configs: count("deck_config")?,
             notetypes: count("notetypes")?,
@@ -477,7 +484,42 @@ impl Collection {
         })
     }
 
-    /// Server `finish`: `col.usn = new_usn`, `col.mod = now`. Returns the new `mod` (ms).
+    /// Client `finish`: stamps every pending (`usn = -1`) row with `usn`, through the row
+    /// helpers; pending graves were delivered, so they are deleted instead. Returns the number
+    /// of rows touched.
+    pub fn sync_stamp_pending(&mut self, usn: i32) -> Result<usize> {
+        const TABLES: [Table; 9] = [
+            Table::Notes,
+            Table::Cards,
+            Table::Revlog,
+            Table::Decks,
+            Table::DeckConfig,
+            Table::Config,
+            Table::Tags,
+            Table::Notetypes,
+            Table::Templates,
+        ];
+        self.transact_no_undo(|col| {
+            let mut stamped = 0;
+            for row in col.sync_query_rows(Table::Graves, "usn = -1")? {
+                col.storage.delete_row(Table::Graves, &row[..2])?;
+                stamped += 1;
+            }
+            for table in TABLES {
+                let Some(index) = table.columns().iter().position(|c| *c == "usn") else {
+                    continue;
+                };
+                for mut row in col.sync_query_rows(table, "usn = -1")? {
+                    wire::set_usn(&mut row, index, usn);
+                    col.storage.put_row(table, &row)?;
+                    stamped += 1;
+                }
+            }
+            Ok(stamped)
+        })
+    }
+
+    /// Server `finish`:`col.usn = new_usn`, `col.mod = now`. Returns the new `mod` (ms).
     pub fn sync_finish_server(&mut self, new_usn: i32) -> Result<i64> {
         let now = self.clock().now_millis().0;
         self.transact_no_undo(|col| {

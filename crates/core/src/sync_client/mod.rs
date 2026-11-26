@@ -3,9 +3,9 @@
 //! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
 
 pub mod engine;
-mod wire;
 #[cfg(test)]
 mod engine_tests;
+mod wire;
 
 use serde::{Deserialize, Serialize};
 
