@@ -34,12 +34,17 @@ function renderAdd(props: Parameters<typeof AddWindow>[0] = {}) {
   );
 }
 
+/** A field's editable box; the first load can be slow under the parallel gate run. */
+function findField(name: string) {
+  return screen.findByRole("textbox", { name }, { timeout: 10_000 });
+}
+
 /**
  * Replaces a rich-text field's content as typing would (jsdom can't drive contenteditable input):
  * through the editor TipTap attaches to its DOM node, so onChange fires as for a user.
  */
 async function typeInto(name: string, text: string) {
-  const box = await screen.findByRole("textbox", { name });
+  const box = await findField(name);
   const editor = (box as HTMLElement & { editor?: Editor }).editor;
   if (!editor) throw new Error(`no editor for ${name}`);
   await act(async () => {
@@ -84,7 +89,7 @@ describe("helpers", () => {
 describe("Add window", { timeout: 30_000 }, () => {
   it("loads note type, deck and the note type's fields", async () => {
     renderAdd();
-    expect(await screen.findByRole("textbox", { name: "Front" })).toBeInTheDocument();
+    expect(await findField("Front")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Back" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   });
@@ -93,7 +98,7 @@ describe("Add window", { timeout: 30_000 }, () => {
     const notesAdd = vi.fn(commands.notesAdd);
     const onEdit = vi.fn();
     renderAdd({ api: withApi({ notesAdd }), onEdit });
-    await screen.findByRole("textbox", { name: "Front" });
+    await findField("Front");
     await userEvent.click(screen.getByRole("button", { name: "Keep Back after adding" }));
     await typeInto("Front", "la casa");
     await typeInto("Back", "the house");
@@ -142,7 +147,7 @@ describe("Add window", { timeout: 30_000 }, () => {
 
   it("switching to Cloze explains a missing cloze", async () => {
     renderAdd();
-    await screen.findByRole("textbox", { name: "Front" });
+    await findField("Front");
     await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
     await typeInto("Text", "no cloze here");
@@ -182,12 +187,12 @@ describe("Add window", { timeout: 30_000 }, () => {
       }),
     });
     await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
-    expect(await screen.findByRole("textbox", { name: "Front" })).toBeInTheDocument();
+    expect(await findField("Front")).toBeInTheDocument();
   });
 
   it("every accessible name contains the visible text of its control", async () => {
     renderAdd();
-    await screen.findByRole("textbox", { name: "Front" });
+    await findField("Front");
     const containing = (t: string) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     for (const role of ["button", "combobox"] as const) {
       for (const el of screen.queryAllByRole(role)) {
