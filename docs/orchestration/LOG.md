@@ -476,3 +476,8 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-26T19:25Z | DISPATCH  | scheduler      | CCR-12 | leech flag from answer_card agent_id=a2b2285d2b918ce18
 2026-11-26T19:25Z | DISPATCH  | platform       | P16.08 | fork-ready build; ci.yml granted for fork-build job agent_id=a6875ab6aa22a8d3d
 2026-11-26T19:25Z | NOTE      | master         | P04.04 | queued wiring: WIRE-R-QS (queues-search: sqlwriter prop:r, gather.rs + stats/graphs.rs → retrievability_at) after P06.03; WIRE-R-CS (core-storage: register_sql_functions on open) after HOOK-FSRS
+2026-11-26T19:45Z | REPORT    | core-storage   | HOOK-FSRS | done sha=9ade6bf; hooks in set_bool(Fsrs) + deckconfig update, same undo entry (nested transact); 1 scheduler test expectation changes by design
+2026-11-26T19:45Z | DECISION  | master         | HOOK-FSRS | Granted core-storage the 1 test edit in scheduler/fsrs/memory_state/tests.rs (behaviour change by design; adds a stronger None assertion — not a weakening). RISK → P15.01: FSRS-on recompute synchronous/uncancellable on large collections.
+2026-11-26T19:45Z | DISPATCH  | core-storage   | WIRE-R-CS | register_sql_functions on open, from P04.04 head agent_id=a27776f54f4b3577e
+2026-11-26T20:00Z | REPORT    | queues-search  | P06.03 | done sha=98d3ad7 quick PASS (672); browser table backend; first page 426ms release under load avg 33-40 vs 150ms budget (unverified idle) → perf RISK with P05.05/P11.09; untranslated cell markers → OPEN_QUESTIONS (CCR for typed cells)
+2026-11-26T20:00Z | DISPATCH  | queues-search  | WIRE-R-QS | retrievability_at in gather/stats/browser + sqlwriter prop:r, from P04.04 head (+merge P06.03/P06.05 heads) agent_id=a44cbbcf55705ab86
