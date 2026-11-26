@@ -6,7 +6,6 @@ use std::time::Instant;
 use super::*;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
-use crate::search::SearchOrder;
 use crate::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
@@ -287,10 +286,7 @@ fn row_states_rtl_and_truncation() {
         )
         .unwrap();
     assert!(rows[0].cells[0].is_rtl);
-    assert_eq!(
-        rows[0].cells[1].text.chars().count(),
-        MAX_CELL_CHARS + 1
-    );
+    assert_eq!(rows[0].cells[1].text.chars().count(), MAX_CELL_CHARS + 1);
     assert!(rows[0].cells[1].text.ends_with('…'));
 }
 
@@ -349,7 +345,11 @@ fn browser_first_page_budget() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
     let nt = notetype(&mut col, "");
     // Full size in release (the budget); a tenth in debug, which only checks the result.
-    let n: i64 = if cfg!(debug_assertions) { 20_000 } else { 200_000 };
+    let n: i64 = if cfg!(debug_assertions) {
+        20_000
+    } else {
+        200_000
+    };
     {
         let db = col.storage.db();
         db.execute_batch("BEGIN").unwrap();
@@ -385,16 +385,10 @@ fn browser_first_page_budget() {
         BrowserColumn::Due,
         BrowserColumn::Deck,
     ];
-    for (label, order) in [("none", SearchOrder::None), ("reps", SearchOrder::Column { column: BrowserColumn::Reps, reverse: false }), ("sfld", SearchOrder::Column { column: BrowserColumn::SortField, reverse: false })] {
-        let t = Instant::now();
-        let n = col.search_cards("", order).unwrap().len();
-        eprintln!("PROBE {label}: {n} {:?}", t.elapsed());
-    }
     let start = Instant::now();
     let ids = col
         .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
         .unwrap();
-    eprintln!("search: {:?}", start.elapsed());
     let rows = col
         .browser_rows(&ids[..50], BrowserMode::Cards, &columns)
         .unwrap();
