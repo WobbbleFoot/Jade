@@ -10,6 +10,19 @@ setup:
     pnpm -C app install
     pnpm -C app exec lefthook install
 
+# Check build prerequisites and print the fix for anything missing (docs/BUILDING.md).
+[unix]
+doctor *args:
+    tools/doctor.sh {{args}}
+
+[windows]
+doctor *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/doctor.ps1 {{args}}
+
+# Unsigned release build; signing/updater only when their env vars are set (docs/BUILDING.md).
+release *args:
+    tools/build-release.sh {{args}}
+
 # Run the desktop app in development mode.
 dev:
     pnpm -C app tauri dev
