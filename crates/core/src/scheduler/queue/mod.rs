@@ -3,13 +3,11 @@
 //! Owner: queues-search (P05.01–P05.05). Contract: master. Internal types (`LimitTreeMap`,
 //! `Intersperser`, gatherers) are the owner's to design.
 
-mod counts;
-// Consumed by the session engine (P05.04); unused outside tests until then.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod builder;
-#[cfg_attr(not(test), allow(dead_code))]
+mod counts;
 pub(crate) mod gather;
 pub(crate) mod limits;
+mod session;
 
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +72,10 @@ pub struct CardQueues {
     pub(crate) current_day: u32,
     pub(crate) build_time: TimestampSecs,
     pub(crate) selected_deck: DeckId,
+    /// Preset/config modification stamp when built; a change rebuilds (session.rs).
+    pub(crate) settings_stamp: (i64, i64),
+    /// Scheduler-owned per-session data (e.g. the load balancer, P04.05).
+    pub(crate) scheduler_slot: session::SchedulerSlot,
 }
 
 /// A deck-list row with counts (P05.05).
@@ -120,12 +122,12 @@ impl Collection {
         fetch_limit: u32,
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
-        crate::stub!("P05.04", fetch_limit, intraday_learning_only)
+        self.get_queued_cards_inner(fetch_limit, intraday_learning_only)
     }
 
     /// Current counts without fetching cards.
     pub fn queue_counts(&mut self) -> Result<QueueCounts> {
-        crate::stub!("P05.04")
+        self.queue_counts_inner()
     }
 
     /// Drops the cached queues (day rollover, settings change, undo, sync).

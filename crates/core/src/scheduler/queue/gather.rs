@@ -51,6 +51,8 @@ pub(crate) struct GatheredCards {
     pub day_learning: Vec<GatheredCard>,
     pub review: Vec<GatheredCard>,
     pub new: Vec<GatheredCard>,
+    /// What is left of the limits after gathering (tests; deck counts use their own pass).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub limits: LimitTreeMap,
 }
 

@@ -189,6 +189,8 @@ pub(crate) struct MainQueueEntry {
     pub id: CardId,
     pub note_id: NoteId,
     pub kind: QueueEntryKind,
+    /// `reps` when queued: a different value means the card was answered since.
+    pub reps: u32,
 }
 
 /// An intraday learning card (due is a timestamp).
@@ -197,6 +199,8 @@ pub(crate) struct LearningQueueEntry {
     pub id: CardId,
     pub note_id: NoteId,
     pub due: TimestampSecs,
+    /// `reps` when queued (see `MainQueueEntry::reps`).
+    pub reps: u32,
 }
 
 fn main_entry(card: GatheredCard, kind: QueueEntryKind) -> MainQueueEntry {
@@ -204,6 +208,7 @@ fn main_entry(card: GatheredCard, kind: QueueEntryKind) -> MainQueueEntry {
         id: card.id,
         note_id: card.note_id,
         kind,
+        reps: card.reps,
     }
 }
 
@@ -237,7 +242,7 @@ impl Collection {
             learning: u32::try_from(
                 intraday_learning
                     .iter()
-                    .filter(|c| i64::from(c.due) < cutoff)
+                    .filter(|c| i64::from(c.due) <= cutoff)
                     .count()
                     + day_learning.len(),
             )
@@ -270,6 +275,7 @@ impl Collection {
                 .map(|c| LearningQueueEntry {
                     id: c.id,
                     note_id: c.note_id,
+                    reps: c.reps,
                     due: TimestampSecs(i64::from(c.due)),
                 })
                 .collect(),
@@ -278,6 +284,7 @@ impl Collection {
             current_day: timing.days_elapsed,
             build_time: timing.now,
             selected_deck: deck,
+            ..CardQueues::default()
         })
     }
 }
