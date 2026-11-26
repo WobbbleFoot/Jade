@@ -572,3 +572,7 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T12:50Z | NOTE      | master         | platform | queued for platform: handle `about` action → About window (app_legal); Window menu: remove OpenStats (A-Q24)
 2026-11-27T13:20Z | REPORT    | ui-authoring   | P11.16 | done sha=59bed08 quick PASS; import/export sheets w/ jobs, CSV mapping, owner-answer summary fields (mock), 21 screenshots saved in reports/assets
 2026-11-27T13:20Z | DECISION  | master         | P11.16 | CCR-17 approved → interop: ImportLog.fixedValues/droppedOther/backupPath, idOutOfRange error details, export_note_csv job id. Platform queue: dialog:allow-open/save + opener reveal capabilities.
+2026-11-27T13:50Z | REPORT    | scheduler      | P14.02 | PARTIAL sha=acf0cec; core storage of cardStateCustomizer (key confirmed vs Anki source), cd validation; runner = frontend → P14.02b
+2026-11-27T13:50Z | REVIEW    | master         | P14.02 | security design APPROVED (sandboxed iframe worker, CSP connect-src none, no IPC, 100ms kill, fallback, core validates)
+2026-11-27T13:50Z | NOTE      | master         | P04.05 | A-Q14 fix f72c525 fast-forwarded onto agent/scheduler/P04.05 (retired worktree agent-a2b2285d2b918ce18 removed)
+2026-11-27T13:50Z | DISPATCH  | ui-study       | P14.02b | FRESH agent, runner + A-P11.04 grading guard, from P11.05b head agent_id=$(echo pending)
