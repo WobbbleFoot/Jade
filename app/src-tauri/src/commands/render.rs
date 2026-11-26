@@ -33,5 +33,7 @@ pub async fn render_compare_answer(
     provided: String,
     options: athena_core::template::TypeAnswerOptions,
 ) -> Result<Vec<athena_core::template::DiffToken>, AppError> {
-    athena_core::stub!("P02.09", expected, provided, options)
+    Ok(athena_core::template::compare_typed_answer(
+        &expected, &provided, options,
+    ))
 }

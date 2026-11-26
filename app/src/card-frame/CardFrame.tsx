@@ -17,6 +17,14 @@ import {
   type RenderPayload,
   parseFrameMessage,
 } from "./protocol";
+import { createWebSpeechTts, type TtsEngine } from "./tts";
+
+let sharedTts: TtsEngine | null = null;
+/** The app-wide Web Speech engine (one voice at a time across frames). */
+export function defaultTts(): TtsEngine {
+  sharedTts ??= createWebSpeechTts();
+  return sharedTts;
+}
 
 /**
  * Where the frame document lives. Vite serves (and builds) it at this path. Integration point for
@@ -90,6 +98,11 @@ export interface CardFrameProps {
   onAudio?: (event: Extract<FrameToHost, { type: `audio:${string}` }>) => void;
   /** A key pressed inside the frame outside text fields (the host handles shortcuts). */
   onKey?: (key: FrameKey) => void;
+  /**
+   * Speaks `{{tts}}` items on the host (P12.05) and answers `ttsDone`. Default: the Web Speech
+   * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
+   */
+  tts?: TtsEngine | null;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -108,14 +121,16 @@ export function CardFrame({
   onLinkOpen,
   onAudio,
   onKey,
+  tts,
   ref,
 }: CardFrameProps) {
+  const engine = tts === undefined ? defaultTts() : tts;
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey });
+  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
   useEffect(() => {
-    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey };
+    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
   });
 
   const send = (msg: HostToFrame) => {
@@ -125,9 +140,11 @@ export function CardFrame({
 
   useImperativeHandle(ref, () => ({
     replayAudio: () => {
+      engine?.stop();
       send({ v: 1, type: "audio:replay" });
     },
     stopAudio: () => {
+      engine?.stop();
       send({ v: 1, type: "audio:stop" });
     },
     ttsDone: () => {
@@ -159,6 +176,19 @@ export function CardFrame({
         case "key":
           h.onKey?.(msg);
           break;
+        case "audio:tts": {
+          h.onAudio?.(msg);
+          const target = win;
+          h.engine?.speak(
+            { text: msg.text, lang: msg.lang, voices: msg.voices, speed: msg.speed },
+            () => {
+              // Only the frame that asked gets the answer (it may have been replaced).
+              if (iframe.current?.contentWindow === target)
+                target.postMessage({ v: 1, type: "audio:ttsDone" } satisfies HostToFrame, "*");
+            },
+          );
+          break;
+        }
         default:
           h.onAudio?.(msg);
       }
@@ -166,11 +196,14 @@ export function CardFrame({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
+      handlers.current.engine?.stop();
     };
   }, []);
 
   useEffect(() => {
     if (!ready) return;
+    // A new card or side silences the previous one's speech.
+    handlers.current.engine?.stop();
     const payload = buildRenderPayload(card, side, {
       theme,
       platform,

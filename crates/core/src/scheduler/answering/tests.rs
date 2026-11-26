@@ -16,7 +16,10 @@ const NOW: i64 = 1_710_084_600;
 const TAKEN: u32 = 5_000;
 
 fn col_at(clock: &FixedClock) -> Collection {
-    Collection::new_in_memory(clock.clone()).unwrap()
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    // SM-2 fixture: FSRS defaults to on for new collections (Q10).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    col
 }
 
 fn today(col: &Collection) -> i32 {

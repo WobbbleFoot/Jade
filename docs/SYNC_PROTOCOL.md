@@ -54,7 +54,7 @@ Client and server collections each have: `usn` (server's counter), `scm` (schema
 5. `POST /v1/sync/sanity { counts }` — client sends totals (cards, notes, revlog, graves, decks, deck configs, notetypes, tags, plus per-queue card counts). Mismatch → server marks `full_sync_required(sanity_failed)` and aborts.
 6. `POST /v1/sync/finish` → server sets `usn = server_usn + 1`, returns `{ new_usn, mod }`. Client stamps all its `usn=-1` rows with the sync's usn, sets `last_sync_usn = new_usn`, commits.
 
-Any failure before `finish` → client rolls back its local transaction; the server discards the session.
+Any failure before `finish` → client rolls back its local transaction; the server discards the session. A client that fails on its side sends `POST /v1/sync/abort { session_id }` so the server can release the session (and the per-user lock) immediately instead of waiting for its TTL.
 
 ### 4.3 Full sync
 - **Upload:** `POST /v1/sync/upload` streaming a zstd-compressed collection file. The server runs `PRAGMA integrity_check` and a schema/version check before atomically replacing the user's collection.
