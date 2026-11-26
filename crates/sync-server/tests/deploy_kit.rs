@@ -73,6 +73,12 @@ fn env_example_only_names_variables_the_server_or_compose_reads() {
         "TRUSTED_PROXIES",
         "BACKUP_DIR",
         "BACKUP_KEEP",
+        "MEDIA_STORE",
+        "S3_ENDPOINT",
+        "S3_BUCKET",
+        "S3_REGION",
+        "S3_ACCESS_KEY",
+        "S3_SECRET_KEY",
     ];
     let env = read(".env.example");
     for line in env
@@ -245,4 +251,14 @@ async fn healthcheck_flag_reports_server_state() {
             .await
             .unwrap()
     );
+}
+
+#[test]
+fn minio_is_optional_and_off_by_default() {
+    let c = read("docker-compose.yml");
+    let svc = c.split("  minio:").nth(1).expect("minio service");
+    let svc = svc.split("\n  # One-shot").next().unwrap();
+    assert!(svc.contains("profiles: [minio]"));
+    assert!(!svc.contains("ports:"), "MinIO must not be published");
+    assert!(read("../docs/self-hosting.md").contains("MEDIA_STORE"));
 }

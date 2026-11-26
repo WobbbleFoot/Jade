@@ -43,6 +43,21 @@ services:
       - caddy-config:/config
     networks: [internal]
 
+  # Optional S3-compatible media store (MEDIA_STORE=s3), off unless the profile is enabled:
+  #   docker compose --profile minio up -d
+  # then set MEDIA_STORE=s3 and the S3_* variables in .env (see docs/self-hosting.md).
+  minio:
+    profiles: [minio]
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-}
+    volumes:
+      - minio-data:/data
+    networks: [internal]
+
   # One-shot backup: `docker compose --profile backup run --rm backup`
   backup:
     profiles: [backup]
@@ -58,6 +73,7 @@ volumes:
   athena-data:
   caddy-data:
   caddy-config:
+  minio-data:
 
 networks:
   internal:

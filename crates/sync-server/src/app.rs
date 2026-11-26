@@ -57,7 +57,15 @@ pub enum StartError {
 impl AppState {
     pub fn new(config: Config, clock: Arc<dyn Clock>) -> Result<Arc<Self>, StartError> {
         let store = Arc::new(Store::open(&config.database)?);
-        let media_store = crate::media::FsStore::open(&config.data_dir.join("media"))?;
+        let media_root = config.data_dir.join("media");
+        let media_store: Arc<dyn crate::media::MediaStore> = match &config.media_store {
+            crate::config::MediaStoreConfig::Fs => {
+                Arc::new(crate::media::FsStore::open(&media_root)?)
+            }
+            crate::config::MediaStoreConfig::S3(s3) => {
+                Arc::new(crate::media::S3Store::open(s3.clone(), &media_root)?)
+            }
+        };
         let dummy_hash = password::dummy_hash(config.hash_cost)?;
         Ok(Arc::new(Self {
             auth_rate: RateLimiter::new(config.auth_rate_per_minute),
@@ -68,7 +76,7 @@ impl AppState {
             clock,
             dummy_hash,
             sessions: Arc::default(),
-            media: Arc::new(crate::media::Media::new(Arc::new(media_store))),
+            media: Arc::new(crate::media::Media::new(media_store)),
             config,
         }))
     }

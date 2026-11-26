@@ -51,6 +51,16 @@ pub struct Config {
     pub trust_proxy: bool,
     /// `TRUSTED_PROXIES`: comma-separated CIDRs (or bare IPs). Required when `TRUST_PROXY` is on.
     pub trusted_proxies: Vec<Cidr>,
+    /// `MEDIA_STORE`: `fs` (default) or `s3` (then `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`,
+    /// `S3_ACCESS_KEY`, `S3_SECRET_KEY`).
+    pub media_store: MediaStoreConfig,
+}
+
+/// Where media blobs live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaStoreConfig {
+    Fs,
+    S3(crate::media::S3Config),
 }
 
 /// An IP network such as `172.16.0.0/12`.
@@ -97,6 +107,44 @@ impl Cidr {
 pub enum DatabaseUrl {
     SqliteFile(PathBuf),
     SqliteMemory,
+}
+
+fn parse_media_store(
+    get: &impl Fn(&str) -> Option<String>,
+) -> Result<MediaStoreConfig, ConfigError> {
+    match get("MEDIA_STORE").as_deref().map(str::trim) {
+        None | Some("") | Some("fs") => Ok(MediaStoreConfig::Fs),
+        Some("s3") => {
+            let need = |var: &'static str| {
+                get(var)
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or_else(|| ConfigError {
+                        var,
+                        reason: "required when MEDIA_STORE=s3".into(),
+                    })
+            };
+            let endpoint = need("S3_ENDPOINT")?;
+            if !endpoint.starts_with("http://") {
+                return Err(ConfigError {
+                    var: "S3_ENDPOINT",
+                    reason: "expected http://host:port".into(),
+                });
+            }
+            Ok(MediaStoreConfig::S3(crate::media::S3Config {
+                endpoint,
+                bucket: need("S3_BUCKET")?,
+                region: get("S3_REGION")
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or_else(|| "us-east-1".to_owned()),
+                access_key: need("S3_ACCESS_KEY")?,
+                secret_key: need("S3_SECRET_KEY")?,
+            }))
+        }
+        Some(_) => Err(ConfigError {
+            var: "MEDIA_STORE",
+            reason: "expected fs or s3".into(),
+        }),
+    }
 }
 
 /// A configuration value that couldn't be parsed. Names the variable, never echoes the value.
@@ -147,7 +195,9 @@ impl Config {
                 reason: "required when TRUST_PROXY is on".into(),
             });
         }
+        let media_store = parse_media_store(&get)?;
         Ok(Self {
+            media_store,
             trust_proxy,
             trusted_proxies,
             bind_addr,
@@ -194,6 +244,7 @@ impl Config {
             hash_cost: HashCost::Test,
             trust_proxy: false,
             trusted_proxies: Vec::new(),
+            media_store: MediaStoreConfig::Fs,
         }
     }
 }

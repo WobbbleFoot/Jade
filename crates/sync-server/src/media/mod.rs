@@ -6,6 +6,7 @@
 //! accounts. Uploads and downloads are zips with a JSON manifest; real filenames never become
 //! zip paths.
 
+mod s3;
 pub mod store;
 
 use std::collections::{HashMap, HashSet};
@@ -33,6 +34,7 @@ use zip::{ZipArchive, ZipWriter};
 use crate::accounts::COLLECTION_FILE;
 use crate::app::{AppState, AuthUser};
 use crate::wire::{ServerError, Wire, decode_body};
+pub use s3::{S3Config, S3Store};
 pub use store::{FsStore, MediaStore, StoreError};
 
 /// Per-user media table file.

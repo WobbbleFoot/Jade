@@ -47,7 +47,24 @@ All configuration is environment variables.
 | `LOCKOUT_THRESHOLD` | `5` | Failed logins before an account is locked. |
 | `TRUST_PROXY` | **off** | Honour `X-Forwarded-For`. See below. |
 | `TRUSTED_PROXIES` | empty | Comma-separated CIDRs of your reverse proxies. Required if `TRUST_PROXY` is on. |
+| `MEDIA_STORE` | `fs` | Media blob store: `fs` (under `DATA_DIR`) or `s3`. |
+| `S3_ENDPOINT` | | With `s3`: `http://host:port` (plain HTTP; use the bundled MinIO or a private network). |
+| `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | | With `s3`: required. Create the bucket first. |
+| `S3_REGION` | `us-east-1` | With `s3`: signing region. |
 | `RUST_LOG` | `info` | Log level. Logs are JSON and never contain card content. |
+
+### Optional: S3-compatible media storage
+
+Media blobs are stored on the data volume by default. To keep them in MinIO (or any S3-compatible
+service reachable over plain HTTP) instead:
+
+1. Set `MEDIA_STORE=s3`, `S3_ENDPOINT=http://minio:9000`, `S3_BUCKET=athena`, `S3_ACCESS_KEY`,
+   `S3_SECRET_KEY` in `.env`.
+2. `docker compose --profile minio up -d`, then create the bucket (MinIO console or `mc mb`).
+
+Reference counts stay in `DATA_DIR/media/refs.db`, so back up the data volume as usual and back up
+the bucket separately. Existing blobs are not migrated when you switch stores. HTTPS endpoints are
+not supported yet. Developers: set `ATHENA_TEST_MINIO_ENDPOINT` to run the MinIO test.
 
 ### Proxy trust and per-IP limits
 
