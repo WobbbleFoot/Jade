@@ -557,3 +557,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T10:05Z | DISPATCH  | scheduler      | P14.02 | FRESH agent (old a2b2285d2b918ce18 context ~540k, retired) from P04.05 head agent_id=a650c2e5ee50e0dc4
 2026-11-27T10:30Z | REPORT    | ui-authoring   | P11.06b+P11.07 | read from branches (second hand-back refused): P11.06b r1 e1fd578 CodeMirror lazy; P11.07 Add window 3e28341, axe 9/9, 11 tests. Agent context ~578k → retire; next ui-authoring steps go to a fresh agent
 2026-11-27T10:35Z | DISPATCH  | ui-authoring   | P11.16 | FRESH agent (old af56b3cd9bec5b57b retired) base=main agent_id=a8211c9d1d660681d
+2026-11-27T11:00Z | REPORT    | sync           | P13.05 | done sha=d69a370; FS media store dedup by sha1 w/ refcounts, per-user media.db, all §5 endpoints, quota, no cross-user leak (tested); G5 only CCR-13/16 carry-over
+2026-11-27T11:00Z | DECISION  | master         | P13.05 | manifest zip+sha1 (workspace) approved; split P13.05b S3 store (new PROGRESS row; new crate needs licence review + MinIO). Sync agent ae42f0f9724616956 retired (context ~420k).
