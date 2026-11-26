@@ -551,3 +551,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-27T09:00Z | GATE      | master         | P05.06b | merge: PASS G0 G1 G2 G3 G4 G5 G8 · SKIP G6 G7 — G2 PASS "3 kinds replayed, 7 pending" (first real G2)
 2026-11-27T09:00Z | REVIEW    | master         | P05.06b | APPROVE — testkit replay through public API, path-level diffs, sanity test of the differ, gate never skips silently; granted manifest/justfile/g02 edits reviewed
 2026-11-27T09:00Z | MERGE     | master         | P05.06b | main@9492cb8 — G2 PARITY GATE NOW ACTIVE on every merge
+2026-11-27T09:10Z | REPORT    | core-storage   | WIRE-SQ | done sha=85d1e0e 710/710; study_queues set at changes_from_rows choke point (config sched keys, preset updates, deck rows except AnswerCard/collapse-only); 8 tests
