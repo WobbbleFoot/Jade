@@ -701,6 +701,71 @@ fn orders() {
     }
 }
 
+/// FSRS filtered-deck orders use `extract_fsrs_retrievability`; cards without a memory state
+/// come last (by id). Under SM-2 the overdueness fallback is used.
+#[test]
+fn fsrs_filtered_orders() {
+    let mut f = fixture();
+    let set = |col: &Collection, id: i64, data: &str| {
+        col.storage
+            .db()
+            .execute(
+                "UPDATE cards SET data = ?1 WHERE id = ?2",
+                rusqlite::params![data, id],
+            )
+            .unwrap();
+    };
+    // hola_rev: R ~0.83 with a high desired retention; naive_filtered: R ~0.68, low DR.
+    set(&f.col, f.hola_rev, r#"{"s":5.0,"d":5.5,"dr":0.99}"#);
+    set(&f.col, f.naive_filtered, r#"{"s":1.0,"d":5.0,"dr":0.5}"#);
+    f.col.set_bool(crate::config::BoolKey::Fsrs, true).unwrap();
+    let first_two = |f: &mut Fx, order| -> Vec<i64> {
+        let ids = f
+            .col
+            .search_cards("", SearchOrder::Filtered(order))
+            .unwrap();
+        assert_eq!(ids.len(), 6);
+        ids.into_iter().take(2).map(|id| id.0).collect()
+    };
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityAscending),
+        [f.naive_filtered, f.hola_rev]
+    );
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityDescending),
+        [f.hola_rev, f.naive_filtered]
+    );
+    // Relative to desired retention: (1/0.83-1)/(1/0.99-1) = ~20 vs (1/0.68-1)/(1/0.5-1) = ~0.47.
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RelativeOverdueness),
+        [f.hola_rev, f.naive_filtered]
+    );
+    // The rest (no memory state) follow by id.
+    let ids = f
+        .col
+        .search_cards(
+            "",
+            SearchOrder::Filtered(FilteredSearchOrder::RetrievabilityAscending),
+        )
+        .unwrap();
+    let rest: Vec<i64> = ids[2..].iter().map(|id| id.0).collect();
+    let mut sorted_rest = rest.clone();
+    sorted_rest.sort_unstable();
+    assert_eq!(rest, sorted_rest);
+
+    // SM-2: overdueness fallback (naive_filtered is 2 days overdue on a 3-day interval; hola_rev
+    // is due today).
+    f.col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RetrievabilityAscending)[0],
+        f.naive_filtered
+    );
+    assert_eq!(
+        first_two(&mut f, FilteredSearchOrder::RelativeOverdueness)[0],
+        f.naive_filtered
+    );
+}
+
 #[test]
 fn parse_errors_surface_as_search_errors() {
     let mut f = fixture();

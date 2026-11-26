@@ -59,7 +59,19 @@ pub(crate) fn build_query(
         sql.push_str(" GROUP BY n.id");
     }
     let ranks = name_ranks(col, order)?;
-    let order_sql = order_clause(order, mode, writer.timing.days_elapsed, ranks.as_deref());
+    let order_sql = match order {
+        SearchOrder::Filtered(filtered)
+            if mode == SearchMode::Cards
+                && is_fsrs_filtered_order(*filtered)
+                && col.get_preferences()?.fsrs =>
+        {
+            let default_dr = col
+                .get_deck_config(crate::ids::DeckConfigId::DEFAULT)?
+                .map_or(0.9, |c| c.inner.desired_retention);
+            fsrs_filtered_order(&mut writer, *filtered, default_dr)
+        }
+        _ => order_clause(order, mode, writer.timing.days_elapsed, ranks.as_deref()),
+    };
     if !order_sql.is_empty() {
         sql.push_str(" ORDER BY ");
         sql.push_str(&order_sql);
@@ -825,8 +837,51 @@ fn column_order_terms(column: BrowserColumn, mode: SearchMode, rank: Option<&str
     terms
 }
 
-/// Filtered-deck orders (Anki `FilteredSearchOrder` SQL). The FSRS orders fall back to their
-/// SM-2 forms until P04.04 registers `fsrs_r`.
+fn is_fsrs_filtered_order(order: FilteredSearchOrder) -> bool {
+    matches!(
+        order,
+        FilteredSearchOrder::RetrievabilityAscending
+            | FilteredSearchOrder::RetrievabilityDescending
+            | FilteredSearchOrder::RelativeOverdueness
+    )
+}
+
+/// The FSRS filtered-deck orders (Anki: `extract_fsrs_retrievability` /
+/// relative retrievability). Cards without a memory state (NULL) sort last. Relative
+/// overdueness sorts by `(1/R − 1) / (1/DR − 1)` descending, with DR the card's own desired
+/// retention or the default preset's. Timing values are bound parameters.
+fn fsrs_filtered_order(
+    writer: &mut SqlWriter<'_>,
+    order: FilteredSearchOrder,
+    default_dr: f32,
+) -> String {
+    let days = writer.arg(writer.timing.days_elapsed.to_string());
+    let next_day_at = writer.arg(writer.timing.next_day_at.0.to_string());
+    let now = writer.arg(writer.timing.now.0.to_string());
+    let r = format!(
+        "extract_fsrs_retrievability(c.data, \
+         CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, CAST({days} AS INTEGER), \
+         CAST({next_day_at} AS INTEGER), CAST({now} AS INTEGER))"
+    );
+    match order {
+        FilteredSearchOrder::RetrievabilityDescending => {
+            format!("({r} IS NULL), {r} DESC, c.id")
+        }
+        FilteredSearchOrder::RelativeOverdueness => {
+            let dr_default = writer.arg(default_dr.to_string());
+            let dr = format!(
+                "COALESCE(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.dr') END, \
+                 CAST({dr_default} AS REAL))"
+            );
+            let key = format!("((1.0 / {r} - 1.0) / (1.0 / {dr} - 1.0))");
+            format!("({key} IS NULL), {key} DESC, c.id")
+        }
+        _ => format!("({r} IS NULL), {r} ASC, c.id"),
+    }
+}
+
+/// Filtered-deck orders. The retrievability orders here are Anki's SM-2 fallback (overdue
+/// relative to the interval); with FSRS on, `fsrs_filtered_order` is used instead.
 fn filtered_order(order: FilteredSearchOrder, today: u32) -> String {
     let overdue = format!(
         "(CASE WHEN c.queue = {QUEUE_REVIEW} \
