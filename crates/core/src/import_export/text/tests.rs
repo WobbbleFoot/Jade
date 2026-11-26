@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use super::parse::{self, MatchScope};
-use crate::import_export::CsvMatchScope;
 use super::*;
+use crate::import_export::CsvMatchScope;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, NotetypeConfig, NotetypeKind};
 use crate::progress::CancellationToken;
 use crate::time::FixedClock;

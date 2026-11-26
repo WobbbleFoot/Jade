@@ -621,8 +621,7 @@ impl CsvImporter<'_> {
             return Ok(());
         }
 
-        let scope_deck =
-            (self.meta.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
+        let scope_deck = (self.meta.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
         let matched = col
             .first_field_matches(notetype.id, &stripped, scope_deck)?
             .into_iter()
