@@ -44,11 +44,10 @@ fn scratch() -> PathBuf {
     dir
 }
 
+/// The server runs on the system clock; devices start from it (skew check, §4.1).
 fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
+    use athena_core::time::Clock;
+    athena_core::time::SystemClock.now_secs().0
 }
 
 struct Server {

@@ -24,4 +24,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P13.03: core `sync_client::engine` is the shared data side (server + P13.06 client). USN: session usn S=max(col.usn,1); finish → server col.usn=S+1, returns new_usn=S; client stamps S, last_sync_usn=S. Sanity graves always 0. Server session = thread running col.transact(SkipUndo) loop over an mpsc channel; tests/sync.rs has a protocol driver to reuse for P13.06.
 - P13.04: per-user file lock in `Sessions` (session thread holds it; `exclusive(user)` aborts + waits). Integrity check must use core's connection (unicase collation) → `sync_integrity_ok`. Upload restamps with U=max(usn,1), col.usn=U+1, bumps scm.
 - P13.05: server media = per-user users/<id>/media.db + shared FsStore blobs (refcount in media/refs.db; release on delete/replace/account deletion). S3 pending P13.05b (needs crate + MinIO).
-- P07.03 media.db: core `media_sync::{MediaDb, MediaEntry}` (pub(crate)) with dirty_entries / mark_clean / last_media_usn / set_last_media_usn for P13.06; remove the dead_code allow on `impl MediaDb` once used. Table has extra `size` column.
+- P07.03 media.db: core `media_sync::{MediaDb, MediaEntry}` (pub(crate)); table has extra `size` column.
+- P13.06 client: `SyncTransport` trait (core, blocking); `HttpTransport` = std::net http:// only (TLS dep requested). E2E tests: sync-server/tests/client.rs (server on own tokio runtime, devices on test thread; FailOnce transport for interruption).
+- Client last_sync_usn = col.usn; after sync col.mod = server mod via direct UPDATE (`sync_set_client_state`) because every transact bumps mod. After download last = server col.usn - 1.
+- Test trap: note ids come from the clock; give devices clocks far apart or ids collide.
+- Disk: build with TMPDIR=target/tmp CARGO_INCREMENTAL=0 when /home or /tmp is full.
+- P13.07: UI maps progress labels in `sync_client::session::progress_labels`; FullSyncRequired outcome drives the choose-side dialog.
