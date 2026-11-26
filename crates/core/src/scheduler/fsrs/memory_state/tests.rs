@@ -1,0 +1,311 @@
+//! Revlog → FSRS items and memory states (P04.02). ANALYSIS §8.3 (RULE).
+
+use super::*;
+use crate::cards::CardQueue;
+use crate::config::BoolKey;
+use crate::error::AppErrorKind;
+use crate::ids::DeckConfigId;
+use crate::ids::{CardId, DeckId, RevlogId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::ops::Op;
+use crate::progress::CancellationToken;
+use crate::progress::JobContext;
+use crate::scheduler::fsrs::FsrsScope;
+use crate::scheduler::states::{CardState, NormalState};
+use crate::time::FixedClock;
+
+const DAY: i64 = 86_400;
+/// Next rollover: day 100 (seconds); entries are placed relative to it.
+const NEXT_DAY_AT: TimestampSecs = TimestampSecs(100 * DAY);
+
+/// An entry in the study day that ends `days_ago` days before the next rollover: one hour into
+/// that day, plus `secs`.
+fn entry(days_ago: i64, secs: i64, button: u8, kind: RevlogReviewKind, ivl: i32) -> RevlogEntry {
+    RevlogEntry {
+        id: RevlogId((NEXT_DAY_AT.0 - (days_ago + 1) * DAY + 3_600 + secs) * 1000),
+        button_chosen: button,
+        interval: ivl,
+        ease_factor: 2500,
+        review_kind: kind,
+        ..RevlogEntry::default()
+    }
+}
+
+fn learn(days_ago: i64, secs: i64, button: u8, ivl: i32) -> RevlogEntry {
+    entry(days_ago, secs, button, RevlogReviewKind::Learning, ivl)
+}
+
+fn review(days_ago: i64, button: u8, ivl: i32) -> RevlogEntry {
+    entry(days_ago, 0, button, RevlogReviewKind::Review, ivl)
+}
+
+fn reset(days_ago: i64) -> RevlogEntry {
+    RevlogEntry {
+        ease_factor: 0,
+        ..entry(days_ago, 0, 0, RevlogReviewKind::Manual, 0)
+    }
+}
+
+fn ratings(item: &FSRSItem) -> Vec<(u32, u32)> {
+    item.reviews.iter().map(|r| (r.rating, r.delta_t)).collect()
+}
+
+fn last(entries: &[RevlogEntry]) -> (Vec<(u32, u32)>, bool) {
+    let r = reviews_for_fsrs(entries, NEXT_DAY_AT, false, 0).unwrap();
+    (ratings(r.items.last().unwrap()), r.revlogs_complete)
+}
+
+/// ANALYSIS §8.3: same-day learning steps get `delta_t = 0`; later reviews count whole days.
+#[test]
+fn learning_steps_on_the_same_day_have_zero_delta() {
+    let entries = [
+        learn(10, 0, 3, -60),
+        learn(10, 60, 3, -600),
+        learn(10, 700, 3, 1),
+        review(9, 3, 3),
+        review(6, 4, 10),
+    ];
+    let r = reviews_for_fsrs(&entries, NEXT_DAY_AT, false, 0).unwrap();
+    assert!(r.revlogs_complete);
+    assert_eq!(r.items.len(), 5);
+    assert_eq!(
+        ratings(&r.items[4]),
+        vec![(3, 0), (3, 0), (3, 0), (3, 1), (4, 3)]
+    );
+    assert_eq!(ratings(&r.items[0]), vec![(3, 0)]);
+}
+
+/// ANALYSIS §8.3: cram reviews (filtered, no rescheduling: ease 0) are dropped; filtered reviews
+/// that reschedule are kept.
+#[test]
+fn cram_filtered_reviews_are_excluded() {
+    let cram = RevlogEntry {
+        ease_factor: 0,
+        ..entry(8, 0, 1, RevlogReviewKind::Filtered, -600)
+    };
+    let rescheduling = entry(7, 0, 3, RevlogReviewKind::Filtered, 4);
+    let entries = [learn(10, 0, 3, 1), review(9, 3, 3), cram, rescheduling];
+    assert_eq!(last(&entries), (vec![(3, 0), (3, 1), (3, 2)], true));
+}
+
+/// ANALYSIS §8.3: a Forget/reset discards earlier history once the card is learnt again.
+#[test]
+fn reset_drops_earlier_history() {
+    let entries = [
+        learn(30, 0, 3, 1),
+        review(29, 1, -600),
+        reset(20),
+        learn(10, 0, 4, 4),
+        review(6, 3, 9),
+    ];
+    assert_eq!(last(&entries), (vec![(4, 0), (3, 4)], true));
+}
+
+/// ANALYSIS §8.3: graded after a reset without a learning step → incomplete history starting at
+/// the first interday graded review; never graded since the reset → nothing.
+#[test]
+fn reset_without_relearning_is_incomplete_or_empty() {
+    let graded = [
+        learn(30, 0, 3, 1),
+        reset(20),
+        review(10, 3, 5),
+        review(5, 3, 12),
+    ];
+    assert_eq!(last(&graded), (vec![(3, 0), (3, 5)], false));
+    let ungraded = [learn(30, 0, 3, 1), review(25, 3, 5), reset(20)];
+    assert_eq!(reviews_for_fsrs(&ungraded, NEXT_DAY_AT, false, 0), None);
+}
+
+/// ANALYSIS §8.3: set-due-date (Manual with ease) and Rescheduled entries are skipped but do not
+/// cut the history.
+#[test]
+fn manual_and_rescheduled_entries_are_skipped() {
+    let set_due = entry(8, 0, 0, RevlogReviewKind::Manual, 20);
+    let rescheduled = entry(7, 0, 0, RevlogReviewKind::Rescheduled, 15);
+    let entries = [
+        learn(10, 0, 3, 1),
+        review(9, 3, 3),
+        set_due,
+        rescheduled,
+        review(5, 2, 6),
+    ];
+    assert_eq!(last(&entries), (vec![(3, 0), (3, 1), (2, 4)], true));
+}
+
+/// ANALYSIS §8.3: `ignore_revlogs_before_date` — learning before the cutoff makes the history
+/// incomplete when reviewing and drops the card when training.
+#[test]
+fn cutoff_before_learning() {
+    let entries = [learn(10, 0, 3, 1), review(9, 3, 3), review(6, 3, 8)];
+    // Between the learning step (day −10) and the first review (day −9).
+    let cutoff = (NEXT_DAY_AT.0 - 10 * DAY) * 1000;
+    let r = reviews_for_fsrs(&entries, NEXT_DAY_AT, false, cutoff).unwrap();
+    assert!(!r.revlogs_complete);
+    assert_eq!(ratings(r.items.last().unwrap()), vec![(3, 0), (3, 3)]);
+    assert_eq!(reviews_for_fsrs(&entries, NEXT_DAY_AT, true, cutoff), None);
+}
+
+/// ANALYSIS §8.3 (optimizer input): the first review yields no item, same-day last reviews
+/// yield none, and incomplete histories are dropped.
+#[test]
+fn training_items() {
+    let entries = [
+        learn(10, 0, 3, -600),
+        learn(10, 600, 3, 1),
+        review(9, 3, 3),
+        review(6, 3, 8),
+    ];
+    let r = reviews_for_fsrs(&entries, NEXT_DAY_AT, true, 0).unwrap();
+    let lens: Vec<usize> = r.items.iter().map(|i| i.reviews.len()).collect();
+    assert_eq!(lens, vec![3, 4]);
+    let incomplete = [review(9, 3, 3), review(6, 3, 8)];
+    assert_eq!(reviews_for_fsrs(&incomplete, NEXT_DAY_AT, true, 0), None);
+}
+
+/// ANALYSIS §8.3: an incomplete history starts from `memory_state_from_sm2(first review)`, and
+/// that first review is not replayed.
+#[test]
+fn incomplete_history_starts_from_sm2() {
+    let fsrs = Fsrs::new(&[]).unwrap();
+    let entries = [review(20, 3, 10), review(10, 3, 25)];
+    let item = single_card_revlog_to_item(&fsrs, &entries, NEXT_DAY_AT, 0.9, 0)
+        .unwrap()
+        .unwrap();
+    let start = fsrs.memory_state_from_sm2(2.5, 10.0, 0.9).unwrap();
+    assert_eq!(item.starting_state, Some(start));
+    assert_eq!(ratings(&item.item), vec![(3, 10)]);
+    let complete = [learn(20, 0, 3, 1), review(19, 3, 3)];
+    let item = single_card_revlog_to_item(&fsrs, &complete, NEXT_DAY_AT, 0.9, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(item.starting_state, None);
+    assert_eq!(item.item.reviews.len(), 2);
+}
+
+// ---- Collection ----
+
+const NOW: i64 = 1_710_084_600;
+
+fn col() -> Collection {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    col
+}
+
+/// A Basic note with one card in deck 1 (search needs the note).
+fn add_card(col: &mut Collection, ctype: CardType, queue: CardQueue) -> Card {
+    let mut nt = Notetype {
+        name: "Basic".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    let mut note = Note {
+        notetype_id: nt.id,
+        fields: vec!["front".into(), "back".into()],
+        ..Note::default()
+    };
+    let review = ctype == CardType::Review;
+    let mut card = Card {
+        deck_id: DeckId(1),
+        ctype,
+        queue,
+        interval: if review { 10 } else { 0 },
+        ease_factor: if review { 2500 } else { 0 },
+        ..Default::default()
+    };
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        card.note_id = note.id;
+        col.add_card(&mut card)
+    })
+    .unwrap();
+    card
+}
+
+fn stored(col: &Collection, id: CardId) -> Card {
+    col.get_card(id).unwrap().unwrap()
+}
+
+/// ANALYSIS §8.3 SM-2 → FSRS: a review card with no history gets its state from ease and
+/// interval; a new card has none; FSRS off → none.
+#[test]
+fn memory_state_for_card_falls_back_to_sm2() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    let fsrs = Fsrs::new(&[]).unwrap();
+    let expected = fsrs.memory_state_from_sm2(2.5, 10.0, 0.9).unwrap();
+    assert_eq!(col.memory_state_for_card(&card).unwrap(), Some(expected));
+    let new = add_card(&mut col, CardType::New, CardQueue::New);
+    assert_eq!(col.memory_state_for_card(&new).unwrap(), None);
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    assert_eq!(col.memory_state_for_card(&card).unwrap(), None);
+}
+
+/// ANALYSIS §8.3: a card reaching FSRS without a state is scheduled from the derived state
+/// (P04.01 decision 7 replaced).
+#[test]
+fn scheduling_uses_the_derived_state() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    let derived = col.memory_state_for_card(&card).unwrap().unwrap();
+    let states = col.get_scheduling_states(card.id).unwrap();
+    let CardState::Normal(NormalState::Review(good)) = states.good else {
+        panic!("good should stay in review: {:?}", states.good);
+    };
+    let fsrs = Fsrs::new(&[]).unwrap();
+    let days =
+        u32::try_from((col.timing_today().unwrap().next_day_at.0 - NOW).max(0) / DAY).unwrap();
+    let next = fsrs.next_states(Some(derived), 0.9, days).unwrap();
+    assert_eq!(good.memory_state, Some(next.good.memory));
+}
+
+/// ANALYSIS §8.3: recompute writes states (+ decay) for a preset's cards, leaves new cards
+/// alone, and clears states when FSRS is off.
+#[test]
+fn recompute_memory_states_for_preset() {
+    let mut col = col();
+    let review = add_card(&mut col, CardType::Review, CardQueue::Review);
+    let new = add_card(&mut col, CardType::New, CardQueue::New);
+    let out = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    let card = stored(&col, review.id);
+    assert!(card.data.memory_state().is_some());
+    assert_eq!(card.data.fsrs_decay, Some(Fsrs::new(&[]).unwrap().decay()));
+    assert_eq!(stored(&col, new.id).data.memory_state(), None);
+
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    let out = col
+        .recompute_memory_states(FsrsScope::Search(String::new()), &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    assert_eq!(stored(&col, review.id).data.memory_state(), None);
+}
+
+/// Long jobs observe cancellation; the transaction rolls back.
+#[test]
+fn recompute_memory_states_cancels() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    let token = CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    let err = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &job)
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+    assert_eq!(stored(&col, card.id).data.memory_state(), None);
+}
