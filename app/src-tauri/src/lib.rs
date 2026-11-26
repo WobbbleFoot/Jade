@@ -2,9 +2,13 @@
 
 pub mod commands;
 pub mod events;
+pub mod profile;
 mod shell;
 
 use std::path::Path;
+use std::sync::Arc;
+
+use tauri::{Emitter, Manager};
 
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, ErrorHandlingMode};
@@ -44,8 +48,14 @@ pub fn run() {
     #[cfg(desktop)]
     {
         app = app
-            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // A second launch focuses the first window and forwards its file arguments
+            // (`open_files`, untyped until P09.06 routes them to the Import sheet).
+            .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                 let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
+                let files: Vec<String> = argv.into_iter().skip(1).collect();
+                if !files.is_empty() {
+                    let _ = app.emit("open_files", files);
+                }
             }))
             // Size/position per window label (P09.05). VISIBLE is not restored so a window can
             // never come back hidden.
@@ -71,9 +81,30 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
+            let root = app.path().app_data_dir()?;
+            let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
+            let state = profile::AppState::new(store, Arc::new(athena_core::time::SystemClock));
+            // A failed open (e.g. locked by another process) leaves no collection open; the
+            // profile UI can still list, create and switch.
+            if let Err(err) = state.open_on_launch() {
+                eprintln!("could not open the last profile: {}", err.message);
+            }
+            app.manage(state);
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|handle, event| {
+                if let tauri::RunEvent::Exit = event {
+                    // Quit: checkpoint, back up and release the lock (ADR-0008).
+                    if let Some(state) = handle.try_state::<profile::AppState>()
+                        && let Err(err) = state.close()
+                    {
+                        eprintln!("failed to close the collection: {}", err.message);
+                    }
+                }
+            });
+        });
     if let Err(err) = result {
         // No logger yet (P09.x); stderr is the only channel before the window exists.
         eprintln!("failed to run {}: {err}", athena_core::brand::APP_NAME);

@@ -9,7 +9,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Window labels: main, add, browse, note-types, settings, card-info, deck-options, stats. Page = `index.html?window=<label>`. Capabilities: main → default.json, the rest → secondary.json (test-locked).
 - Frontend: `app/src/platform/` — `commandBus`, `installCommandBus()` (called in main.tsx), `openWindow`, `currentWindowKind`, `actionShortcutLabel` for tooltips/palette.
 
+- Profiles (P09.01): `app/src-tauri/src/profile/` — `store.rs` (pure fs: folders + profiles.json, name validation), `lock.rs` (std `File::try_lock` on `collection.lock`), `state.rs` (`AppState`, Arc-cloned, managed in setup; `run_blocking`, `with_col`). Feature commands take `state: State<'_, AppState>` (invisible to bindings) and call `with_col(&state, |col| ...)`. Close-on-quit is in `RunEvent::Exit`.
+- Single-instance forwards argv[1..] as untyped `open_files` event; P09.06 should type it.
+
 ## Gotchas
+- Never `pkill -f` with a pattern that also matches your own shell command line (exit 144, killed the edit).
 - Tauri events: a JS `listen()` with the default `Any` target receives events `emit_to`'d to OTHER windows. Always listen on `getCurrentWebviewWindow()` for per-window events (menu_action does).
 - macOS menu accelerators are global and win over webview keydown: window-local shortcuts must not reuse them.
 - GTK has no Quit/Close Window predefined items → `ShellItem` (`shell.quit`, `shell.closeWindow`) handled in Rust.
