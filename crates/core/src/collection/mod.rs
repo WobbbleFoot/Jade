@@ -140,6 +140,8 @@ pub(crate) struct CollectionState {
     pub(crate) fuzz: FuzzMode,
     /// Cached study queues (P05.04); invalidated by `OpChanges::study_queues`.
     pub(crate) card_queues: Option<crate::scheduler::queue::CardQueues>,
+    /// Insights aggregate cache (P18.01); keyed on revlog state, so undo/answers miss.
+    pub(crate) insights_cache: crate::stats::insights_tree::InsightsCache,
 }
 
 impl Collection {

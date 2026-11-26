@@ -4,7 +4,7 @@
 //! `Intersperser`, gatherers) are the owner's to design.
 
 pub(crate) mod builder;
-mod counts;
+pub(crate) mod counts;
 pub(crate) mod gather;
 pub(crate) mod limits;
 mod session;

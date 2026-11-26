@@ -682,3 +682,75 @@ fn file_collection_cache_hits_and_is_invalidated_by_new_answers() {
     col.close(false).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Seeds one review card (id 5) in a fresh in-memory collection.
+fn cache_fx() -> (Collection, i64) {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    let deck = col.add_deck("Cached").unwrap().output;
+    let today_start = col.timing_today().unwrap().next_day_at.0 - DAY;
+    col.storage
+        .db()
+        .execute(
+            "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+             reps, lapses, left, odue, odid, flags, data) \
+             VALUES (5, 1, ?1, 0, 0, 0, 2, 2, 100000, 30, 2500, 1, 0, 0, 0, 0, 0, '')",
+            [deck.0],
+        )
+        .unwrap();
+    (col, today_start)
+}
+
+/// One revlog row written inside an undoable op.
+fn answer_op(col: &mut Collection, id: i64) {
+    col.transact(crate::Op::AnswerCard, |c| {
+        let mut card = c.get_card(crate::ids::CardId(5))?.unwrap();
+        card.reps += 1;
+        c.update_card(&card)?;
+        c.storage.put_revlog(&crate::revlog::RevlogEntry {
+            id: crate::ids::RevlogId(id),
+            card_id: crate::ids::CardId(5),
+            usn: crate::ids::Usn(0),
+            button_chosen: 3,
+            interval: 1,
+            last_interval: 1,
+            ease_factor: 2500,
+            taken_millis: 1000,
+            review_kind: crate::revlog::RevlogReviewKind::Review,
+        })?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn total_ms(col: &Collection) -> u64 {
+    col.insights_tree(Week).unwrap().nodes[0].time_total_ms
+}
+
+#[test]
+fn cache_is_per_collection_hits_and_misses_after_answer_and_undo() {
+    let (mut col, start) = cache_fx();
+    answer_op(&mut col, (start + 10) * 1000);
+    assert_eq!(total_ms(&col), 1000);
+    assert!(col.state.insights_cache.is_filled());
+    // Hit: a change outside the key (a raw card update) is not seen.
+    col.storage
+        .db()
+        .execute("UPDATE cards SET ivl = 1 WHERE id = 5", [])
+        .unwrap();
+    let hit = col.insights_tree(Week).unwrap();
+    assert_eq!(hit.nodes[0].card_count, 1);
+    // Miss after an answer.
+    answer_op(&mut col, (start + 20) * 1000);
+    assert_eq!(total_ms(&col), 2000);
+    // Miss after undo, and after redo.
+    col.undo().unwrap();
+    assert_eq!(total_ms(&col), 1000);
+    col.redo().unwrap();
+    assert_eq!(total_ms(&col), 2000);
+    // A second collection never sees this one's cache.
+    let (other, _) = cache_fx();
+    assert!(!other.state.insights_cache.is_filled());
+    assert_eq!(total_ms(&other), 0);
+    assert_eq!(total_ms(&col), 2000);
+}

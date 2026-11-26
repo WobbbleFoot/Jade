@@ -6,8 +6,8 @@
 //! - Roll-ups add counts and sums, so a parent equals the direct union of its subtree.
 //! - All "now" values come from `timing_today()` (the injected clock).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use rusqlite::types::Value;
 
@@ -21,6 +21,7 @@ use crate::collection::Collection;
 use crate::decks::{DeckKind, DeckTreeNode};
 use crate::error::{AppError, Result};
 use crate::ids::DeckId;
+use crate::scheduler::queue::counts::SecsPerCard;
 use crate::scheduler::timing::SchedTimingToday;
 
 /// Study days -59..=0 (two month windows).
@@ -28,8 +29,6 @@ const WINDOW: usize = 60;
 const HOME_DECK: &str = "COALESCE(NULLIF(c.odid, 0), c.did)";
 /// Forecast slots: study days 1..=7 individually, then one slot for days 8..=30.
 const FORECAST_SLOTS: usize = 8;
-/// Answer-time history for the "about N min" estimate (A-P05.05).
-const ESTIMATE_HISTORY_DAYS: i64 = 30;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct DayAgg {
@@ -50,7 +49,7 @@ impl DayAgg {
 
 /// Raw sums for one deck (own home cards) or a whole subtree.
 #[derive(Debug, Clone)]
-struct Agg {
+pub(crate) struct Agg {
     cards: u32,
     learned: u32,
     mature: u32,
@@ -134,38 +133,38 @@ impl Agg {
     }
 }
 
-/// Seconds per answer kind over the last 30 days (A-P05.05; same rule as the deck list).
-#[derive(Debug, Clone, Copy)]
-struct SecsPerCard {
-    learn: f64,
-    review: f64,
-}
-
 /// Identity of one cached aggregate set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CacheKey {
-    path: String,
     modified: i64,
     max_revlog: i64,
+    revlog_rows: i64,
     days_elapsed: u32,
     fsrs: bool,
     hour: i64,
 }
 
 /// The last aggregate set computed for the whole collection (one entry: the dashboard).
-static CACHE: Mutex<Option<(CacheKey, HashMap<DeckId, Agg>)>> = Mutex::new(None);
+/// Lives in `CollectionState`, so collections never share it; any revlog change (an answer,
+/// undo or redo of one) alters the key's row count / newest id and so misses.
+#[derive(Debug, Default)]
+pub(crate) struct InsightsCache(RefCell<Option<(CacheKey, HashMap<DeckId, Agg>)>>);
 
-fn cache_get(key: &CacheKey) -> Option<HashMap<DeckId, Agg>> {
-    let guard = CACHE.lock().ok()?;
-    match guard.as_ref() {
-        Some((k, own)) if k == key => Some(own.clone()),
-        _ => None,
+impl InsightsCache {
+    fn get(&self, key: &CacheKey) -> Option<HashMap<DeckId, Agg>> {
+        match self.0.borrow().as_ref() {
+            Some((k, own)) if k == key => Some(own.clone()),
+            _ => None,
+        }
     }
-}
 
-fn cache_put(key: CacheKey, own: &HashMap<DeckId, Agg>) {
-    if let Ok(mut guard) = CACHE.lock() {
-        *guard = Some((key, own.clone()));
+    #[cfg(test)]
+    pub(crate) fn is_filled(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
+    fn put(&self, key: CacheKey, own: &HashMap<DeckId, Agg>) {
+        *self.0.borrow_mut() = Some((key, own.clone()));
     }
 }
 
@@ -212,7 +211,7 @@ impl Collection {
         let timing = self.timing_today()?;
         let fsrs = self.get_preferences()?.fsrs;
         let rolled = self.rolled_decks(&timing, fsrs, None)?;
-        let secs = self.insights_secs_per_card(&timing)?;
+        let secs = self.secs_per_card()?;
         let nodes = rolled
             .iter()
             .filter(|r| !(r.deck_id == DeckId::DEFAULT && r.agg.cards == 0 && !r.has_children))
@@ -257,7 +256,7 @@ impl Collection {
             })
             .collect();
         let rolled = self.rolled_decks(&timing, fsrs, Some(&subtree))?;
-        let secs = self.insights_secs_per_card(&timing)?;
+        let secs = self.secs_per_card()?;
         let me = rolled
             .iter()
             .find(|r| r.deck_id == deck_id)
@@ -327,7 +326,7 @@ impl Collection {
         } else {
             None
         };
-        let cached = key.as_ref().and_then(cache_get);
+        let cached = key.as_ref().and_then(|k| self.state.insights_cache.get(k));
         let own = match cached {
             Some(own) => own,
             None => {
@@ -337,7 +336,7 @@ impl Collection {
                     self.add_retrievability(scope, &mut own)?;
                 }
                 if let Some(key) = key {
-                    cache_put(key, &own);
+                    self.state.insights_cache.put(key, &own);
                 }
                 own
             }
@@ -353,15 +352,13 @@ impl Collection {
     /// newest revlog id, study day, FSRS flag and the hour (retrievability moves with time).
     /// `None` for in-memory collections, which have no stable identity.
     fn cache_key(&self, timing: &SchedTimingToday, fsrs: bool) -> Result<Option<CacheKey>> {
-        let db = self.storage.db();
-        let path = match db.path() {
-            Some(p) if !p.is_empty() => p.to_owned(),
-            _ => return Ok(None),
-        };
-        let max_revlog: i64 =
-            db.query_row("SELECT COALESCE(MAX(id), 0) FROM revlog", [], |r| r.get(0))?;
+        let (max_revlog, revlog_rows): (i64, i64) = self.storage.db().query_row(
+            "SELECT COALESCE(MAX(id), 0), COUNT(*) FROM revlog",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         Ok(Some(CacheKey {
-            path,
+            revlog_rows,
             modified: self.modified()?.0,
             max_revlog,
             days_elapsed: timing.days_elapsed,
@@ -536,41 +533,6 @@ impl Collection {
             }
         }
         Ok(())
-    }
-
-    /// Average answer seconds per kind over the last 30 days; `None` without any answer.
-    fn insights_secs_per_card(&self, timing: &SchedTimingToday) -> Result<Option<SecsPerCard>> {
-        let since_ms = (timing.next_day_at.0 - ESTIMATE_HISTORY_DAYS * DAY_SECS) * 1000;
-        let mut stmt = self.storage.db().prepare_cached(
-            "SELECT type, SUM(time), COUNT(*) FROM revlog \
-             WHERE id >= ?1 AND time > 0 AND ease > 0 GROUP BY type",
-        )?;
-        let mut totals: HashMap<i64, (f64, f64)> = HashMap::new();
-        let rows = stmt.query_map([since_ms], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, f64>(1)?,
-                row.get::<_, f64>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (kind, ms, count) = row?;
-            totals.insert(kind, (ms, count));
-        }
-        let avg = |kinds: &[i64]| -> Option<f64> {
-            let (ms, n) = kinds
-                .iter()
-                .filter_map(|k| totals.get(k))
-                .fold((0.0, 0.0), |(a, b), (ms, n)| (a + ms, b + n));
-            (n > 0.0).then(|| ms / n / 1000.0)
-        };
-        let Some(overall) = avg(&[0, 1, 2, 3]) else {
-            return Ok(None);
-        };
-        Ok(Some(SecsPerCard {
-            learn: avg(&[0, 2]).unwrap_or(overall),
-            review: avg(&[1]).unwrap_or(overall),
-        }))
     }
 
     /// M5: median `time` (ms to seconds) of the window's counted answers in `subtree`,

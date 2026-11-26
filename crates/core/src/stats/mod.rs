@@ -18,7 +18,7 @@ pub use insights::*;
 mod insights;
 #[cfg(test)]
 mod insights_tests;
-mod insights_tree;
+pub(crate) mod insights_tree;
 #[cfg(test)]
 mod tests;
 
