@@ -38,7 +38,6 @@ unicase = "2.10"
 regex = "1.13"
 unicode-normalization = "0.1.26"
 nom = "8.0"
-html-escape = "0.3"
 zip = { version = "9.7", default-features = false, features = ["deflate"] }
 zstd = "0.14"
 prost = "0.14"

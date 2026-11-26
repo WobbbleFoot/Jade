@@ -22,7 +22,6 @@ unicase.workspace = true
 regex.workspace = true
 unicode-normalization.workspace = true
 nom.workspace = true
-html-escape.workspace = true
 zip.workspace = true
 zstd.workspace = true
 prost.workspace = true
