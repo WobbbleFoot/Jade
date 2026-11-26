@@ -355,7 +355,7 @@ fn congrats_info_for_the_current_deck() {
     let mut f = Fixture::new(Some((0, 0)), (0, 0));
     let p = f.p;
     f.col.set_current_deck(p).unwrap();
-    let info = f.col.congrats_info().unwrap();
+    let info = f.col.congrats_info(None).unwrap();
     assert_eq!(info.learn_remaining, 1);
     assert_eq!(info.secs_until_next_learn, 0);
     assert!(info.review_remaining && info.new_remaining);
@@ -374,11 +374,46 @@ fn congrats_info_for_the_current_deck() {
         c1,
         &[(CardQueue::Learn, i32::try_from(NOW + 600).unwrap(), 0)],
     );
-    let info = f.col.congrats_info().unwrap();
+    let info = f.col.congrats_info(None).unwrap();
     assert_eq!((info.learn_remaining, info.secs_until_next_learn), (1, 600));
     assert!(!info.have_user_buried);
     f.col.set_current_deck(p).unwrap();
-    assert!(f.col.congrats_info().unwrap().have_user_buried);
+    assert!(f.col.congrats_info(None).unwrap().have_user_buried);
+}
+
+#[test]
+fn total_cards_counts_every_queue_in_the_subtree() {
+    let mut f = Fixture::new(Some((0, 0)), (0, 0));
+    let basic = notetype(&mut f.col, 1);
+    let c2 = f.c2;
+    note(
+        &mut f.col,
+        basic,
+        c2,
+        &[(CardQueue::Suspended, 0, 0), (CardQueue::UserBuried, 0, 0)],
+    );
+    let tree = f.tree();
+    // C1: 6 cards; G: 4 notes x 2 cards; C2 own: 2 suspended/buried.
+    assert_eq!(find(&tree, f.c1).unwrap().total_cards, 6);
+    assert_eq!(find(&tree, f.g).unwrap().total_cards, 8);
+    assert_eq!(find(&tree, f.c2).unwrap().total_cards, 10);
+    assert_eq!(find(&tree, f.p).unwrap().total_cards, 16);
+    assert_eq!(tree.total_cards, 16);
+}
+
+#[test]
+fn congrats_info_for_an_explicit_deck_keeps_the_current_deck() {
+    let mut f = Fixture::new(Some((0, 0)), (0, 0));
+    let (p, c1, g) = (f.p, f.c1, f.g);
+    f.col.set_current_deck(p).unwrap();
+    let info = f.col.congrats_info(Some(g)).unwrap();
+    assert_eq!(info.learn_remaining, 1);
+    assert!(!info.review_remaining && info.new_remaining);
+    let info = f.col.congrats_info(Some(c1)).unwrap();
+    assert_eq!(info.learn_remaining, 0);
+    assert!(info.review_remaining);
+    assert_eq!(f.col.current_deck_id().unwrap(), p);
+    assert!(f.col.congrats_info(Some(DeckId(987_654))).is_err());
 }
 
 /// Budget (ARCHITECTURE §7): < 100 ms for 500 decks / 200k cards. Measure in release:
