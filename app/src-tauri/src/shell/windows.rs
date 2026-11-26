@@ -237,4 +237,22 @@ mod tests {
         assert_eq!(window_for_action(MenuAction::OpenCardInfo), None);
         assert_eq!(window_for_action(MenuAction::Undo), None);
     }
+
+    /// A-Q24: the detached Browse window is a singleton (one label, so open-or-focus) with the
+    /// secondary (least-privilege) capability only, and loads the Browser root view.
+    #[test]
+    fn detached_browse_window_is_a_least_privilege_singleton() {
+        assert_eq!(label(WindowKind::Browse), "browse");
+        assert_eq!(url(WindowKind::Browse), "index.html?window=browse");
+        let secondary = conf("capabilities/secondary.json");
+        assert!(secondary["windows"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("browse")));
+        let main = conf("capabilities/default.json");
+        assert!(!main["windows"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("browse")));
+    }
 }

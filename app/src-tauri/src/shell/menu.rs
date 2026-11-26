@@ -180,6 +180,10 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
         A(GoToday),
         A(GoDecks),
         Sep,
+        A(OpenMain),
+        A(OpenNoteTypes),
+        A(OpenStats),
+        Sep,
         A(CommandPalette),
     ];
 
@@ -218,7 +222,9 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
     if mac {
         window.extend([R(Role::Minimize), R(Role::Zoom), Sep]);
     }
-    window.extend([A(OpenMain), A(OpenBrowse), A(OpenNoteTypes), A(OpenStats)]);
+    // A-Q24: Browse and Statistics open in the main window; the Window menu lists only the
+    // detached Browse window ("Open in New Window").
+    window.push(A(OpenBrowse));
     if mac {
         window.extend([Sep, R(Role::BringAllToFront)]);
     }
@@ -473,6 +479,21 @@ mod tests {
         assert!(flat(Os::Other).contains(&Item::Shell(ShellItem::Fullscreen)));
         assert!(flat(Os::Mac).contains(&Item::Role(Role::Fullscreen)));
         assert!(!flat(Os::Mac).contains(&Item::Shell(ShellItem::Fullscreen)));
+    }
+
+    /// A-Q24: the Window menu has exactly one app entry, the detached Browse window.
+    #[test]
+    fn window_menu_lists_only_the_detached_browse_window() {
+        for os in [Os::Mac, Os::Other] {
+            let bar = layout(os);
+            let (_, items) = bar
+                .iter()
+                .find(|(s, _)| *s == MenuSection::Window)
+                .unwrap();
+            let mut actions = Vec::new();
+            actions_in(items, &mut actions);
+            assert_eq!(actions, vec![MenuAction::OpenBrowse], "{os:?}");
+        }
     }
 
     #[test]

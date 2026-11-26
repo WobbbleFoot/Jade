@@ -39,7 +39,22 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
   },
   { menu: "edit", items: ["undo", "redo", "-", "find", "-", "openSettings"] },
   { menu: "view", items: ["toggleSidebar", "-", "zoomIn", "zoomOut", "zoomReset"] },
-  { menu: "go", items: ["goBack", "goForward", "-", "goToday", "goDecks", "-", "commandPalette"] },
+  {
+    menu: "go",
+    items: [
+      "goBack",
+      "goForward",
+      "-",
+      "goToday",
+      "goDecks",
+      "-",
+      "openMain",
+      "openNoteTypes",
+      "openStats",
+      "-",
+      "commandPalette",
+    ],
+  },
   {
     menu: "study",
     items: [
@@ -80,6 +95,6 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
       "deleteNote",
     ],
   },
-  { menu: "window", items: ["openMain", "openBrowse", "openNoteTypes", "openStats"] },
+  { menu: "window", items: ["openBrowse"] },
   { menu: "help", items: ["openHelp", "showShortcuts", "showOnboarding", "-", "about"] },
 ];
