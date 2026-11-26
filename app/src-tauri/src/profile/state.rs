@@ -1,0 +1,299 @@
+//! The open profile held in Tauri state (ADR-0007) and its lifecycle (ADR-0008).
+//!
+//! All methods block (SQLite, filesystem): commands call them through
+//! [`AppState::run_blocking`] / [`with_col`], which use `spawn_blocking`.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use athena_core::time::Clock;
+use athena_core::{AppError, AppErrorKind, Collection};
+
+use super::DEFAULT_PROFILE;
+use super::lock::CollectionLock;
+use super::store::ProfileStore;
+use crate::commands::profiles::ProfileInfo;
+
+/// An open profile: its collection plus the cross-process lock (dropped after the collection).
+#[derive(Debug)]
+pub struct OpenProfile {
+    name: String,
+    col: Collection,
+    // Field order matters: `col` closes before the lock is released.
+    _lock: CollectionLock,
+}
+
+#[derive(Debug)]
+struct Inner {
+    store: ProfileStore,
+    clock: Arc<dyn Clock>,
+    open: Mutex<Option<OpenProfile>>,
+}
+
+/// Tauri-managed state: `Mutex<Option<OpenProfile>>` plus the profile store. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct AppState(Arc<Inner>);
+
+impl AppState {
+    /// State over `store`; nothing is open yet.
+    pub fn new(store: ProfileStore, clock: Arc<dyn Clock>) -> Self {
+        Self(Arc::new(Inner {
+            store,
+            clock,
+            open: Mutex::new(None),
+        }))
+    }
+
+    fn slot(&self) -> Result<MutexGuard<'_, Option<OpenProfile>>, AppError> {
+        self.0
+            .open
+            .lock()
+            .map_err(|_| AppError::internal("collection lock poisoned by an earlier panic"))
+    }
+
+    /// Runs `f` on a blocking thread with a clone of this state.
+    pub async fn run_blocking<T, F>(&self, f: F) -> Result<T, AppError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,
+    {
+        let state = self.clone();
+        tauri::async_runtime::spawn_blocking(move || f(&state))
+            .await
+            .map_err(|err| AppError::internal(format!("blocking task failed: {err}")))?
+    }
+
+    /// Runs `f` against the open collection (same thread; see [`with_col`] for async).
+    pub fn with_col_blocking<T>(
+        &self,
+        f: impl FnOnce(&mut Collection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let mut slot = self.slot()?;
+        let open = slot
+            .as_mut()
+            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
+        f(&mut open.col)
+    }
+
+    /// Profiles, last used first.
+    pub fn list(&self) -> Result<Vec<ProfileInfo>, AppError> {
+        self.0.store.list()
+    }
+
+    /// Name of the open profile.
+    pub fn current(&self) -> Result<Option<String>, AppError> {
+        Ok(self.slot()?.as_ref().map(|p| p.name.clone()))
+    }
+
+    /// Launch: creates [`DEFAULT_PROFILE`] on first run, then opens the last used profile.
+    pub fn open_on_launch(&self) -> Result<String, AppError> {
+        let name = match self.0.store.last_used()? {
+            Some(name) => name,
+            None => {
+                self.0.store.create(DEFAULT_PROFILE)?;
+                DEFAULT_PROFILE.to_owned()
+            }
+        };
+        self.open(&name)?;
+        Ok(name)
+    }
+
+    /// Closes the current profile (with backup) and opens `name`. A no-op if already open.
+    pub fn open(&self, name: &str) -> Result<(), AppError> {
+        let mut slot = self.slot()?;
+        if slot.as_ref().is_some_and(|p| p.name == name) {
+            return Ok(());
+        }
+        // Validate and lock the target before closing the current one, so a failure leaves the
+        // current profile open.
+        let dir = self.0.store.dir(name)?;
+        if !dir.is_dir() {
+            return Err(AppError::not_found(format!("no profile named \"{name}\""))
+                .with_details(serde_json::json!({ "profile": name })));
+        }
+        let lock = CollectionLock::acquire(&dir)?;
+        if let Some(current) = slot.take() {
+            self.close_profile(current)?;
+        }
+        let col = Collection::open(self.0.store.collection_path(name)?, self.0.clock.clone())?;
+        self.0.store.mark_opened(name, self.0.clock.now_secs().0)?;
+        *slot = Some(OpenProfile {
+            name: name.to_owned(),
+            col,
+            _lock: lock,
+        });
+        Ok(())
+    }
+
+    /// Closes the open collection with a backup (quit / switch). A no-op if none is open.
+    pub fn close(&self) -> Result<(), AppError> {
+        let current = self.slot()?.take();
+        match current {
+            Some(open) => self.close_profile(open),
+            None => Ok(()),
+        }
+    }
+
+    fn close_profile(&self, mut open: OpenProfile) -> Result<(), AppError> {
+        let backups = self.0.store.backup_dir(&open.name)?;
+        std::fs::create_dir_all(&backups)?;
+        match open.col.maybe_backup(&backups, false) {
+            // Backups land in P08.05; until then closing must still work.
+            Ok(_) => {}
+            Err(err) if err.kind == AppErrorKind::NotImplemented => {}
+            Err(err) => return Err(err),
+        }
+        let OpenProfile { col, _lock, .. } = open;
+        col.close(false)
+        // `_lock` drops here, after the collection is closed.
+    }
+
+    /// Creates an empty profile (does not open it).
+    pub fn create(&self, name: &str) -> Result<(), AppError> {
+        self.0.store.create(name)
+    }
+
+    /// Renames a profile. Renaming the open profile closes and reopens it.
+    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        let was_open = self.current()?.as_deref() == Some(old);
+        if was_open {
+            self.close()?;
+        }
+        let renamed = self.0.store.rename(old, new);
+        if was_open {
+            let reopen = if renamed.is_ok() { new } else { old };
+            self.open(reopen)?;
+        }
+        renamed
+    }
+
+    /// Deletes a profile. The open profile cannot be removed (switch first).
+    pub fn remove(&self, name: &str) -> Result<(), AppError> {
+        if self.current()?.as_deref() == Some(name) {
+            return Err(
+                AppError::conflict("cannot remove the open profile; switch first")
+                    .with_details(serde_json::json!({ "profile": name })),
+            );
+        }
+        let dir = self.0.store.dir(name)?;
+        // Another process may have it open.
+        if dir.is_dir() {
+            drop(CollectionLock::acquire(&dir)?);
+        }
+        self.0.store.remove(name)
+    }
+}
+
+/// Runs `f` against the open collection on a blocking thread. The helper every feature
+/// command uses from P09.02 on.
+pub async fn with_col<T, F>(state: &AppState, f: F) -> Result<T, AppError>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Collection) -> Result<T, AppError> + Send + 'static,
+{
+    state.run_blocking(move |s| s.with_col_blocking(f)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::store::tests::TempDir;
+    use athena_core::time::FixedClock;
+
+    fn state(dir: &TempDir) -> AppState {
+        let store = ProfileStore::new(dir.path()).unwrap();
+        AppState::new(
+            store,
+            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+                1_700_000_000_000,
+            ))),
+        )
+    }
+
+    #[test]
+    fn first_launch_creates_and_opens_default() {
+        let dir = TempDir::new("state");
+        let st = state(&dir);
+        assert_eq!(st.current().unwrap(), None);
+        assert_eq!(st.open_on_launch().unwrap(), DEFAULT_PROFILE);
+        assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+        let list = st.list().unwrap();
+        assert_eq!(list[0].name, DEFAULT_PROFILE);
+        assert_eq!(list[0].last_opened, Some(1_700_000_000));
+        st.with_col_blocking(|col| col.creation_stamp().map(|_| ()))
+            .unwrap();
+        st.close().unwrap();
+        assert_eq!(st.current().unwrap(), None);
+        assert_eq!(
+            st.with_col_blocking(|_| Ok(())).unwrap_err().kind,
+            AppErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn relaunch_opens_last_used() {
+        let dir = TempDir::new("state");
+        {
+            let st = state(&dir);
+            st.open_on_launch().unwrap();
+            st.create("Second").unwrap();
+            st.open("Second").unwrap();
+            st.close().unwrap();
+        }
+        let st = state(&dir);
+        assert_eq!(st.open_on_launch().unwrap(), "Second");
+    }
+
+    #[test]
+    fn second_process_cannot_open_same_profile() {
+        let dir = TempDir::new("state");
+        let a = state(&dir);
+        let b = state(&dir);
+        a.open_on_launch().unwrap();
+        assert_eq!(
+            b.open(DEFAULT_PROFILE).unwrap_err().kind,
+            AppErrorKind::Conflict
+        );
+        assert_eq!(
+            b.remove(DEFAULT_PROFILE).unwrap_err().kind,
+            AppErrorKind::Conflict
+        );
+        a.close().unwrap();
+        b.open(DEFAULT_PROFILE).unwrap();
+    }
+
+    #[test]
+    fn switch_rename_and_remove() {
+        let dir = TempDir::new("state");
+        let st = state(&dir);
+        st.open_on_launch().unwrap();
+        st.create("Other").unwrap();
+        assert_eq!(
+            st.remove(DEFAULT_PROFILE).unwrap_err().kind,
+            AppErrorKind::Conflict
+        );
+        assert_eq!(st.open("Missing").unwrap_err().kind, AppErrorKind::NotFound);
+        assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+        st.rename(DEFAULT_PROFILE, "Main").unwrap();
+        assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+        assert_eq!(
+            st.rename("Main", "Other").unwrap_err().kind,
+            AppErrorKind::Conflict
+        );
+        assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+        st.open("Other").unwrap();
+        st.remove("Main").unwrap();
+        let names: Vec<_> = st.list().unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Other"]);
+    }
+
+    #[test]
+    fn with_col_runs_on_blocking_thread() {
+        let dir = TempDir::new("state");
+        let st = state(&dir);
+        st.open_on_launch().unwrap();
+        let crt =
+            tauri::async_runtime::block_on(with_col(&st, |col| col.creation_stamp().map(|s| s.0)))
+                .unwrap();
+        assert!(crt > 0);
+    }
+}

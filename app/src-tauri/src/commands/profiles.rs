@@ -1,8 +1,11 @@
-//! `profiles_*` commands. Owner: platform. Bodies are thin adapters over `athena-core`
-//! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
+//! `profiles_*` commands. Owner: platform. Thin adapters over [`crate::profile::AppState`]
+//! (P09.01); the managed state parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
 use athena_core::AppError;
+use tauri::State;
+
+use crate::profile::AppState;
 
 /// A profile on disk.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -17,41 +20,47 @@ pub struct ProfileInfo {
 /// All profiles, last used first. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_list() -> Result<Vec<ProfileInfo>, AppError> {
-    athena_core::stub!("P09.01")
+pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError> {
+    state.run_blocking(|s| s.list()).await
 }
 
 /// Name of the open profile. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_current() -> Result<Option<String>, AppError> {
-    athena_core::stub!("P09.01")
+pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
+    state.current()
 }
 
 /// Closes the current collection (with backup) and opens this profile. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_open(name: String) -> Result<(), AppError> {
-    athena_core::stub!("P09.01", name)
+pub async fn profiles_open(state: State<'_, AppState>, name: String) -> Result<(), AppError> {
+    state.run_blocking(move |s| s.open(&name)).await
 }
 
 /// Creates an empty profile. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_create(name: String) -> Result<(), AppError> {
-    athena_core::stub!("P09.01", name)
+pub async fn profiles_create(state: State<'_, AppState>, name: String) -> Result<(), AppError> {
+    state.run_blocking(move |s| s.create(&name)).await
 }
 
 /// Renames a profile. (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_rename(old_name: String, new_name: String) -> Result<(), AppError> {
-    athena_core::stub!("P09.01", old_name, new_name)
+pub async fn profiles_rename(
+    state: State<'_, AppState>,
+    old_name: String,
+    new_name: String,
+) -> Result<(), AppError> {
+    state
+        .run_blocking(move |s| s.rename(&old_name, &new_name))
+        .await
 }
 
 /// Deletes a profile and its data (UI confirms first). (core step P09.01)
 #[tauri::command]
 #[specta::specta]
-pub async fn profiles_remove(name: String) -> Result<(), AppError> {
-    athena_core::stub!("P09.01", name)
+pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError> {
+    state.run_blocking(move |s| s.remove(&name)).await
 }
