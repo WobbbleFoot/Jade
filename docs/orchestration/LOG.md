@@ -772,3 +772,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T07:40Z | GATE      | master         | IO-WRITE | merge: all PASS (rust 963, e2e 127)
 2026-11-29T07:40Z | REVIEW    | master         | IO-WRITE | APPROVE (image-occlusion write format matches Anki editor; bundle-derived goldens). Note: branch carried bindings.ts edits (master-owned) — regenerated, identical.
 2026-11-29T07:40Z | MERGE     | master         | IO-WRITE | merged f255a42: IO-WRITE, PARITY-IO
+2026-11-29T08:40Z | GATE      | master         | SYNC-STACK | merge: all PASS (rust 1045, vitest 431, e2e 127) after 1 integration round
+2026-11-29T08:40Z | REVIEW    | master         | SYNC-STACK | APPROVE. Integration fixes: duplicate [dev-dependencies] merged, 3 CCR-27 commands registered + ipc.md rows, bindings, mocks (signed out by default, A-P16.01), public-api snapshot, gitleaks allowlist for TLS test keys. Open: docker compose / MinIO real runs untested here; keychain SyncAuthStore impl pending; Tauri sync bodies still stubs until P09.02 wiring.
+2026-11-29T08:40Z | MERGE     | master         | SYNC-STACK | merged 5c7ad23: P13.03, P13.04, P13.05, P13.05b, P13.06, P13.06b, P13.07, P13.08, SYNC-API (P13.02b deferred, not merged)
