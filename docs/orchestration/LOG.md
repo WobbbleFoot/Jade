@@ -769,3 +769,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T07:10Z | GATE      | master         | IO-STACK | merge: all PASS (rust 960, vitest 401, e2e 127; parity 7 kinds replayed) — 9 min
 2026-11-29T07:10Z | REVIEW    | master         | IO-STACK | APPROVE: A-Q6/A-Q20/A-P08.02/A-P08.04 applied with tests (pre-review); notetype id-matching verified with real anki; STORAGE-PERF cache only; P18.01 cache per collection. OPEN: colpkg full restore uses transact_no_undo + raw DELETE (accepted exception for restore into a fresh collection); usn in (i32::MAX, 2^53) reports corrupt not idOutOfRange → OPEN_QUESTIONS.
 2026-11-29T07:10Z | MERGE     | master         | IO-STACK | merged 6a38b10: PARITY-PKG, PARITY-Q, FIX-IMPORT-ANS, P08.03–P08.07, STORAGE-PERF, P18.01 (P18.01 tree budget still missed cold → P18.01b after idle measurement)
+2026-11-29T07:40Z | GATE      | master         | IO-WRITE | merge: all PASS (rust 963, e2e 127)
+2026-11-29T07:40Z | REVIEW    | master         | IO-WRITE | APPROVE (image-occlusion write format matches Anki editor; bundle-derived goldens). Note: branch carried bindings.ts edits (master-owned) — regenerated, identical.
+2026-11-29T07:40Z | MERGE     | master         | IO-WRITE | merged f255a42: IO-WRITE, PARITY-IO
