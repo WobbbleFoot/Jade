@@ -236,10 +236,16 @@ impl Collection {
         Ok(out)
     }
 
-    /// The load balancer for `card`, or `None` when disabled, the card is in a filtered deck,
-    /// or the preset's Easy Days are malformed.
+    /// The load balancer for `card`, or `None` when disabled, the study queues are not built,
+    /// the card is in a filtered deck, or the preset's Easy Days are malformed.
+    ///
+    /// Lifecycle as Anki: the balancer lives in the queue state, so it only acts once the
+    /// session's queues exist (`get_queued_cards`); before that, plain fuzz (PARITY-LB).
     pub(crate) fn load_balancer_for(&mut self, card: &Card) -> Result<Option<LoadBalancer>> {
-        if !self.get_bool(BoolKey::LoadBalancerEnabled)? || card.original_deck_id.0 != 0 {
+        if !self.get_bool(BoolKey::LoadBalancerEnabled)?
+            || self.state.card_queues.is_none()
+            || card.original_deck_id.0 != 0
+        {
             return Ok(None);
         }
         let config = self.config_for_deck(card.deck_id)?;

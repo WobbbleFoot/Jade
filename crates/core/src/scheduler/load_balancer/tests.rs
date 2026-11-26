@@ -7,6 +7,7 @@ use super::*;
 use crate::cards::CardType;
 use crate::ids::DeckId;
 use crate::scheduler::fuzz::constrained_fuzz_bounds;
+use crate::scheduler::queue::CardQueues;
 use crate::scheduler::states::{CardState, NormalState};
 use crate::time::FixedClock;
 
@@ -189,6 +190,9 @@ fn load_balancer_is_opt_in() {
     };
     assert_eq!(col.load_balancer_for(&card).unwrap(), None);
     col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    // Enabled but no session queues yet → plain fuzz, as Anki (PARITY-LB lifecycle).
+    assert_eq!(col.load_balancer_for(&card).unwrap(), None);
+    col.state.card_queues = Some(CardQueues::default());
     let lb = col.load_balancer_for(&card).unwrap().unwrap();
     assert_eq!(lb.today_weekday, 6);
     assert!(lb.day_counts.iter().all(|&n| n == 0));
@@ -211,6 +215,7 @@ fn load_balancer_is_opt_in() {
 fn scheduling_states_use_the_balancer() {
     let mut col = col();
     col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    col.state.card_queues = Some(CardQueues::default());
     let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
     let mut card = Card {
         deck_id: DeckId(1),

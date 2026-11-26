@@ -104,14 +104,15 @@ impl ReschedulingFilterState {
         if !ctx.in_filtered_deck() {
             return normal;
         }
+        // Only outcomes that stay in (re)learning keep the filtered wrapper; a Review outcome
+        // takes the card home and is a plain normal state (Anki, PARITY-LB `filtered_resched`).
         let wrap = |state: CardState| match state.normal() {
-            Some(original_state) => {
+            Some(original_state @ (NormalState::Learning(_) | NormalState::Relearning(_))) => {
                 CardState::Filtered(FilteredState::Rescheduling(ReschedulingFilterState {
                     original_state,
                 }))
             }
-            // Normal next states never yield Preview; keep it unchanged if one ever does.
-            None => state,
+            _ => state,
         };
         SchedulingStates {
             current: CardState::Filtered(FilteredState::Rescheduling(self)),

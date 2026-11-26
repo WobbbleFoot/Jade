@@ -102,8 +102,10 @@ fn filtered_custom_study() {
 fn load_balancer() {
     support::pending(
         "load_balancer",
-        "P04.05",
-        "load balancer and Easy Days (fuzz on: replay with each card's id+reps seed)",
+        "P05.04",
+        "all 13 scenarios are replayed inside athena-core \
+         (scheduler::fsrs::parity_tests::load_balancer_matches_anki), which can mark the \
+         session queues as built; from outside, that needs `get_queued_cards` (P05.04 stub)",
     );
 }
 
