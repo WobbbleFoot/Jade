@@ -392,7 +392,7 @@ impl Collection {
         Ok(())
     }
 
-    fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
+    pub(crate) fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
         self.prepare_note_for_save(note)?;
         note.mtime = self.now_secs();
         note.usn = Usn::PENDING;
@@ -401,7 +401,7 @@ impl Collection {
         Ok(note.id)
     }
 
-    fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
+    pub(crate) fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
         let existing = self
             .get_note(note.id)?
             .ok_or_else(|| AppError::not_found(format!("note {} not found", note.id)))?;
