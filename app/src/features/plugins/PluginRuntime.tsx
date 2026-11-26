@@ -25,33 +25,25 @@ function RunningPlugin({
   commandsApi: HandlerApi;
 }) {
   const sessionRef = useRef<PluginSession | null>(null);
-  const [holder] = useState<{ sink: ReturnType<typeof pluginHost.register> | null }>(() => ({
-    sink: null,
-  }));
 
   const onSession = useCallback(
     (session: PluginSession | null) => {
       if (session) {
         sessionRef.current = session;
-        holder.sink = pluginHost.register(plugin.id, plugin.name, session);
+        pluginHost.register(plugin.id, plugin.name, session);
       } else {
         pluginHost.unregister(plugin.id, sessionRef.current ?? undefined);
         sessionRef.current = null;
-        holder.sink = null;
       }
     },
-    [plugin.id, plugin.name, holder],
+    [plugin.id, plugin.name],
   );
 
+  // The sink looks the plugin up by id on every call, so it works whether or not the session
+  // has registered yet and does nothing after the plugin is stopped.
   const handlers = useMemo(
-    () =>
-      createHandlers(commandsApi, {
-        setToolbarButtons: (i) => holder.sink?.setToolbarButtons(i),
-        setDeckMenuItems: (i) => holder.sink?.setDeckMenuItems(i),
-        setCardCss: (c) => holder.sink?.setCardCss(c),
-        setCardJs: (j) => holder.sink?.setCardJs(j),
-      }),
-    [commandsApi, holder],
+    () => createHandlers(commandsApi, pluginHost.sinkFor(plugin.id)),
+    [commandsApi, plugin.id],
   );
 
   return (

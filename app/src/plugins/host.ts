@@ -43,10 +43,18 @@ export class PluginHost {
   register(pluginId: string, name: string, session: PluginSession): ContributionSink {
     this.entries.set(pluginId, { name, session, toolbar: [], deck: [], css: "", js: "" });
     this.changed();
+    return this.sinkFor(pluginId, session);
+  }
+
+  /**
+   * A sink that writes to `pluginId`'s entry while it is registered (and to `session`'s entry
+   * only, if given). Once the plugin is unregistered it silently does nothing, so a late call
+   * can never resurrect contributions.
+   */
+  sinkFor(pluginId: string, session?: PluginSession): ContributionSink {
     const update = (apply: (e: Entry) => void) => {
       const e = this.entries.get(pluginId);
-      // A stale sink (plugin already unregistered or replaced) must not resurrect anything.
-      if (e?.session !== session) return;
+      if (!e || (session && e.session !== session)) return;
       apply(e);
       this.changed();
     };

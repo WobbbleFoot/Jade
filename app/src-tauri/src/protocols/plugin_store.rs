@@ -488,9 +488,23 @@ mod tests {
     }
 
     fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        zip_with(entries, zip::CompressionMethod::Deflated)
+    }
+
+    /// Uncompressed entries: fast to build for the big-noise tests (ratio 1, so only the size
+    /// caps are in play).
+    fn zip_stored(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        zip_with(entries, zip::CompressionMethod::Stored)
+    }
+
+    fn zip_with(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in entries {
-            w.start_file(*name, SimpleFileOptions::default()).unwrap();
+            w.start_file(
+                *name,
+                SimpleFileOptions::default().compression_method(method),
+            )
+            .unwrap();
             w.write_all(data).unwrap();
         }
         w.finish().unwrap().into_inner()
@@ -778,7 +792,7 @@ mod tests {
                 (seed >> 24) as u8
             })
             .collect();
-        let big = zip_of(&[("manifest.json", m.as_bytes()), ("main.js", &noise)]);
+        let big = zip_stored(&[("manifest.json", m.as_bytes()), ("main.js", &noise)]);
         assert!(rejected(&big));
 
         let names: Vec<String> = (0..501).map(|i| format!("f{i}.js")).collect();
@@ -810,7 +824,7 @@ mod tests {
                 .zip(&chunks)
                 .map(|(n, c)| (n.as_str(), c.as_slice())),
         );
-        assert!(rejected(&zip_of(&entries)));
+        assert!(rejected(&zip_stored(&entries)));
     }
 
     #[test]
