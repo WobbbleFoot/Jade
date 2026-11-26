@@ -46,17 +46,27 @@ pub struct CardAnswer {
     pub custom_data: Option<String>,
 }
 
+/// What the reviewer needs to know after an answer (CCR-12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerResult {
+    /// This answer made the card a leech (ANALYSIS §6.4): the note was tagged `leech` and, with
+    /// the Suspend action, the card suspended. Drives the reviewer's leech toast.
+    pub leeched: bool,
+}
+
 impl Collection {
     /// Writes the card, appends revlog, updates deck counters, handles leeches and sibling
     /// burying; one undoable "Answer Card" op.
-    pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<()>> {
+    pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>> {
         self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))
     }
 }
 
 impl Collection {
     /// Anki's `answer_card_inner`.
-    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<()> {
+    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<AnswerResult> {
         let original = self
             .get_card(answer.card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {} not found", answer.card_id)))?;
@@ -127,7 +137,8 @@ impl Collection {
         )?;
         let buried = self.bury_siblings(&original, config)?;
         self.update_card(&card)?;
-        if answer.new_state.leeched() {
+        let leeched = answer.new_state.leeched();
+        if leeched {
             self.add_leech_tag(card.note_id)?;
         }
         // The session engine updates its queue in place after an answer; only cards leaving
@@ -138,7 +149,7 @@ impl Collection {
                 ..OpChanges::none()
             });
         }
-        Ok(())
+        Ok(AnswerResult { leeched })
     }
 
     /// Buries (queue −2) the note's other new / review / interday-learning cards as the
