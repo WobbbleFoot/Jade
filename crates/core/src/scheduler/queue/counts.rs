@@ -29,6 +29,8 @@ struct RawCounts {
     review: u32,
     intraday_learning: u32,
     interday_learning: u32,
+    /// Every card (any queue).
+    total: u32,
 }
 
 /// Limited counts of a subtree.
@@ -38,6 +40,8 @@ struct Capped {
     review: u32,
     intraday_learning: u32,
     interday_learning: u32,
+    /// Every card in the subtree, unlimited.
+    total: u32,
 }
 
 /// Average answer seconds per queue kind, from recent history.
@@ -80,6 +84,7 @@ fn cap(sum: Capped, limits: RemainingLimits) -> Capped {
         review,
         intraday_learning: sum.intraday_learning,
         interday_learning,
+        total: sum.total,
     }
 }
 
@@ -98,6 +103,7 @@ impl Walk<'_> {
             review: own.review,
             intraday_learning: own.intraday_learning,
             interday_learning: own.interday_learning,
+            total: own.total,
         };
         let mut children = Vec::with_capacity(node.children.len());
         for child in &node.children {
@@ -110,6 +116,7 @@ impl Walk<'_> {
             sum.interday_learning = sum
                 .interday_learning
                 .saturating_add(capped.interday_learning);
+            sum.total = sum.total.saturating_add(capped.total);
             children.push(with_counts);
         }
         let limits = self
@@ -138,6 +145,7 @@ impl Walk<'_> {
             estimated_secs: self
                 .secs
                 .and_then(|s| s.secs(capped.new, learn, capped.review)),
+            total_cards: capped.total,
             children,
         };
         (out, capped)
@@ -195,7 +203,7 @@ impl Collection {
         // comparisons (measured ~2x faster than one SUM per kind grouped by did).
         let mut stmt = self.storage.db().prepare_cached(
             "SELECT did, queue, COUNT(*), SUM(due <= ?1), SUM(due < ?2) \
-             FROM cards WHERE queue >= 0 GROUP BY did, queue",
+             FROM cards GROUP BY did, queue",
         )?;
         let mut out: HashMap<DeckId, RawCounts> = HashMap::new();
         let mut rows = stmt.query(rusqlite::params![
@@ -207,6 +215,7 @@ impl Collection {
             let all = to_u32(row.get(2)?);
             let due_today = to_u32(row.get(3)?);
             let due_before_cutoff = to_u32(row.get(4)?);
+            entry.total = entry.total.saturating_add(all);
             match row.get::<_, i64>(1)? {
                 0 => entry.new += all,
                 1 | 4 => entry.intraday_learning += due_before_cutoff,
@@ -259,9 +268,12 @@ impl Collection {
         }))
     }
 
-    /// Congrats-screen info for the current deck and its children.
-    pub(crate) fn congrats_info_inner(&self) -> Result<CongratsInfo> {
-        let deck_id = self.current_deck_id()?;
+    /// Congrats-screen info for `deck_id` (default: the current deck) and its children.
+    pub(crate) fn congrats_info_inner(&self, deck_id: Option<DeckId>) -> Result<CongratsInfo> {
+        let deck_id = match deck_id {
+            Some(id) => id,
+            None => self.current_deck_id()?,
+        };
         let deck = self
             .get_deck(deck_id)?
             .ok_or_else(|| crate::error::AppError::not_found(format!("deck {deck_id}")))?;

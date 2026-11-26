@@ -1,12 +1,14 @@
 //! Browser table backend (P06.03, ANALYSIS §17): column metadata, SQL-sorted id search and
 //! rows for a visible slice of ids (the UI virtualises; only the visible page is built).
 //!
-//! Cell text is plain (HTML stripped, one line, truncated). Fixed markers follow Anki's
-//! browser: `(filtered)`, `(learning)`, `(new)`, `New #n`; dates are local `YYYY-MM-DD`.
+//! Cells are typed (`CellValue`, A-P06.03): the UI formats them through i18n. Dates are local
+//! `YYYY-MM-DD` study-day dates; text is HTML-stripped, one line and truncated.
 
 use std::collections::HashMap;
 
-use super::{BrowserCell, BrowserColumn, BrowserColumnInfo, BrowserMode, BrowserRow, RowState};
+use super::{
+    BrowserCell, BrowserColumn, BrowserColumnInfo, BrowserMode, BrowserRow, CellValue, RowState,
+};
 use crate::cards::{Card, CardQueue, CardType, Flag};
 use crate::collection::Collection;
 use crate::decks::Deck;
@@ -81,22 +83,42 @@ fn truncate(text: &str) -> String {
     }
 }
 
+/// A text cell; empty text is `Empty`.
 fn cell(text: impl AsRef<str>) -> BrowserCell {
+    let text = text.as_ref();
+    value(if text.is_empty() {
+        CellValue::Empty
+    } else {
+        CellValue::Text(truncate(text))
+    })
+}
+
+fn value(value: CellValue) -> BrowserCell {
     BrowserCell {
-        text: truncate(text.as_ref()),
+        value,
         is_rtl: false,
     }
 }
 
-/// Compact span for days: `12d`, `1.5mo`, `2.3y`.
-fn span(days: f32) -> String {
-    if days < 30.0 {
-        format!("{}d", days.round())
-    } else if days < 365.0 {
-        format!("{:.1}mo", days / 30.0)
+fn number(n: impl TryInto<u32>) -> BrowserCell {
+    value(CellValue::Number(n.try_into().unwrap_or(u32::MAX)))
+}
+
+fn date(text: String) -> BrowserCell {
+    value(if text.is_empty() {
+        CellValue::Empty
     } else {
-        format!("{:.1}y", days / 365.0)
-    }
+        CellValue::Date(text)
+    })
+}
+
+/// Rounds a non-negative float to `u32` (saturating).
+fn round_u32(x: f32) -> u32 {
+    x.round().clamp(0.0, u32::MAX as f32) as u32
+}
+
+fn difficulty_percent(d: f32) -> u32 {
+    round_u32((d - 1.0) / 9.0 * 100.0)
 }
 
 /// Everything a page of rows needs, loaded once.
@@ -136,42 +158,45 @@ impl PageContext {
         TimestampSecs(self.timing.next_day_at.0 + (ahead - 1) * DAY_SECS)
     }
 
-    fn due_text(&self, col: &Collection, card: &Card) -> String {
+    fn due_value(&self, col: &Collection, card: &Card) -> CellValue {
         if card.original_deck_id.0 != 0 {
-            return "(filtered)".into();
+            return CellValue::Filtered;
         }
-        let text = match (card.ctype, card.queue) {
-            (CardType::New, _) => format!("New #{}", card.due),
-            (_, CardQueue::Learn | CardQueue::PreviewRepeat) => "(learning)".into(),
-            _ => local_date(col, self.day_start(card.due)),
-        };
-        if (card.queue as i8) < 0 {
-            format!("({text})")
-        } else {
-            text
+        match (card.ctype, card.queue) {
+            (CardType::New, _) => CellValue::New { position: card.due },
+            (_, CardQueue::Learn | CardQueue::PreviewRepeat) => CellValue::Learning,
+            _ => CellValue::Due {
+                date: local_date(col, self.day_start(card.due)),
+                hidden: (card.queue as i8) < 0,
+            },
         }
     }
 
-    fn interval_text(card: &Card) -> String {
+    fn interval_value(card: &Card) -> CellValue {
         match card.ctype {
-            CardType::New => "(new)".into(),
-            CardType::Learn => "(learning)".into(),
-            _ => span(card.interval as f32),
+            CardType::New => CellValue::NotStudied,
+            CardType::Learn => CellValue::Learning,
+            _ => CellValue::Interval {
+                days: card.interval,
+            },
         }
     }
 
-    fn ease_text(&self, card: &Card) -> String {
+    fn ease_value(&self, card: &Card) -> CellValue {
         if card.ctype == CardType::New {
-            return "(new)".into();
+            return CellValue::NotStudied;
         }
         if self.fsrs {
             return card
                 .data
                 .fsrs_difficulty
-                .map(|d| format!("{}%", ((d - 1.0) / 9.0 * 100.0).round()))
-                .unwrap_or_default();
+                .map_or(CellValue::Empty, |d| CellValue::Difficulty {
+                    percent: difficulty_percent(d),
+                });
         }
-        format!("{}%", card.ease_factor / 10)
+        CellValue::Ease {
+            percent: u32::from(card.ease_factor / 10),
+        }
     }
 
     fn retrievability(&self, card: &Card) -> Option<f32> {
@@ -335,26 +360,29 @@ impl Collection {
                     cell(if column == C::Question { q } else { a })
                 }
                 C::Deck => cell(ctx.deck_name(&card)),
-                C::Due => cell(ctx.due_text(self, &card)),
-                C::Interval => cell(PageContext::interval_text(&card)),
-                C::Ease => cell(ctx.ease_text(&card)),
-                C::Stability => cell(
+                C::Due => value(ctx.due_value(self, &card)),
+                C::Interval => value(PageContext::interval_value(&card)),
+                C::Ease => value(ctx.ease_value(&card)),
+                C::Stability => value(
                     card.data
                         .fsrs_stability
                         .filter(|_| card.ctype != CardType::New)
-                        .map(span)
-                        .unwrap_or_default(),
+                        .map_or(CellValue::Empty, |s| CellValue::Stability {
+                            days: round_u32(s),
+                        }),
                 ),
-                C::Retrievability => cell(
-                    ctx.retrievability(&card)
-                        .map(|r| format!("{}%", (r * 100.0).round()))
-                        .unwrap_or_default(),
-                ),
-                C::Reps => cell(card.reps.to_string()),
-                C::Lapses => cell(card.lapses.to_string()),
-                C::CardCreated => cell(ms_date(self, note.id.0)),
-                C::CardModified => cell(local_date(self, card.mtime)),
-                C::NoteModified => cell(local_date(self, note.mtime)),
+                C::Retrievability => {
+                    value(ctx.retrievability(&card).map_or(CellValue::Empty, |r| {
+                        CellValue::Retrievability {
+                            percent: round_u32(r * 100.0),
+                        }
+                    }))
+                }
+                C::Reps => number(card.reps),
+                C::Lapses => number(card.lapses),
+                C::CardCreated => date(ms_date(self, note.id.0)),
+                C::CardModified => date(local_date(self, card.mtime)),
+                C::NoteModified => date(local_date(self, note.mtime)),
                 C::Notetype => cell(
                     self.page_notetype(ctx, note.notetype_id)?
                         .map(|nt| nt.name.clone())
@@ -373,22 +401,23 @@ impl Collection {
                         .unwrap_or_default(),
                 ),
                 C::Tags => cell(note.tags.join(" ")),
-                C::Position => cell(if card.ctype == CardType::New {
-                    PageContext::home_due(&card).to_string()
-                } else {
-                    String::new()
+                C::Position => {
+                    if card.ctype == CardType::New {
+                        number(PageContext::home_due(&card).max(0))
+                    } else {
+                        value(CellValue::Empty)
+                    }
+                }
+                C::Flag => value(match card.flag() {
+                    Flag::None => CellValue::Empty,
+                    flag => CellValue::Flag(flag),
                 }),
-                C::Flag => cell(match card.flag() {
-                    Flag::None => String::new(),
-                    flag => (flag as u8).to_string(),
-                }),
-                C::OriginalPosition => cell(
+                C::OriginalPosition => value(
                     card.data
                         .original_position
-                        .map(|p| p.to_string())
-                        .unwrap_or_default(),
+                        .map_or(CellValue::Empty, CellValue::Number),
                 ),
-                C::CardCount => cell(""),
+                C::CardCount => value(CellValue::Empty),
             };
             cells.push(c);
         }
@@ -444,12 +473,15 @@ impl Collection {
                 }
                 C::Deck => {
                     let mut names: Vec<String> = cards.iter().map(|c| ctx.deck_name(c)).collect();
+                    names.sort();
                     names.dedup();
-                    cell(if names.len() > 1 {
-                        format!("({})", names.len())
+                    if names.len() > 1 {
+                        value(CellValue::Decks {
+                            count: u32::try_from(names.len()).unwrap_or(u32::MAX),
+                        })
                     } else {
-                        names.pop().unwrap_or_default()
-                    })
+                        cell(names.pop().unwrap_or_default())
+                    }
                 }
                 C::Due => {
                     let earliest = cards
@@ -459,43 +491,47 @@ impl Collection {
                                 && matches!(c.queue, CardQueue::Review | CardQueue::DayLearn)
                         })
                         .min_by_key(|c| c.due);
-                    cell(ctx.due_text(self, earliest.unwrap_or(&first)))
+                    value(ctx.due_value(self, earliest.unwrap_or(&first)))
                 }
-                C::Interval => cell(if reviewed.is_empty() {
-                    "(new)".into()
+                C::Interval => value(if reviewed.is_empty() {
+                    CellValue::NotStudied
                 } else {
                     let total: f32 = reviewed.iter().map(|c| c.interval as f32).sum();
-                    span(total / reviewed.len() as f32)
+                    CellValue::Interval {
+                        days: round_u32(total / reviewed.len() as f32),
+                    }
                 }),
-                C::Ease => cell(if reviewed.is_empty() {
-                    "(new)".into()
+                C::Ease => value(if reviewed.is_empty() {
+                    CellValue::NotStudied
                 } else if ctx.fsrs {
                     let ds: Vec<f32> = reviewed
                         .iter()
                         .filter_map(|c| c.data.fsrs_difficulty)
                         .collect();
                     if ds.is_empty() {
-                        String::new()
+                        CellValue::Empty
                     } else {
-                        let avg = ds.iter().sum::<f32>() / ds.len() as f32;
-                        format!("{}%", ((avg - 1.0) / 9.0 * 100.0).round())
+                        CellValue::Difficulty {
+                            percent: difficulty_percent(ds.iter().sum::<f32>() / ds.len() as f32),
+                        }
                     }
                 } else {
                     let total: u32 = reviewed.iter().map(|c| u32::from(c.ease_factor)).sum();
-                    format!(
-                        "{}%",
-                        total / u32::try_from(reviewed.len()).unwrap_or(1) / 10
-                    )
+                    CellValue::Ease {
+                        percent: total / u32::try_from(reviewed.len()).unwrap_or(1) / 10,
+                    }
                 }),
                 C::Stability => {
                     let ss: Vec<f32> = reviewed
                         .iter()
                         .filter_map(|c| c.data.fsrs_stability)
                         .collect();
-                    cell(if ss.is_empty() {
-                        String::new()
+                    value(if ss.is_empty() {
+                        CellValue::Empty
                     } else {
-                        span(ss.iter().sum::<f32>() / ss.len() as f32)
+                        CellValue::Stability {
+                            days: round_u32(ss.iter().sum::<f32>() / ss.len() as f32),
+                        }
                     })
                 }
                 C::Retrievability => {
@@ -503,19 +539,18 @@ impl Collection {
                         .iter()
                         .filter_map(|c| ctx.retrievability(c))
                         .collect();
-                    cell(if rs.is_empty() {
-                        String::new()
+                    value(if rs.is_empty() {
+                        CellValue::Empty
                     } else {
-                        format!(
-                            "{}%",
-                            (rs.iter().sum::<f32>() / rs.len() as f32 * 100.0).round()
-                        )
+                        CellValue::Retrievability {
+                            percent: round_u32(rs.iter().sum::<f32>() / rs.len() as f32 * 100.0),
+                        }
                     })
                 }
-                C::Reps => cell(cards.iter().map(|c| c.reps).sum::<u32>().to_string()),
-                C::Lapses => cell(cards.iter().map(|c| c.lapses).sum::<u32>().to_string()),
-                C::CardCreated => cell(ms_date(self, note.id.0)),
-                C::CardModified => cell(
+                C::Reps => number(cards.iter().map(|c| c.reps).sum::<u32>()),
+                C::Lapses => number(cards.iter().map(|c| c.lapses).sum::<u32>()),
+                C::CardCreated => date(ms_date(self, note.id.0)),
+                C::CardModified => date(
                     cards
                         .iter()
                         .map(|c| c.mtime)
@@ -523,15 +558,17 @@ impl Collection {
                         .map(|t| local_date(self, t))
                         .unwrap_or_default(),
                 ),
-                C::NoteModified => cell(local_date(self, note.mtime)),
+                C::NoteModified => date(local_date(self, note.mtime)),
                 C::Notetype => cell(
                     self.page_notetype(ctx, note.notetype_id)?
                         .map(|nt| nt.name.clone())
                         .unwrap_or_default(),
                 ),
                 C::Tags => cell(note.tags.join(" ")),
-                C::CardCount => cell(cards.len().to_string()),
-                C::Template | C::Position | C::Flag | C::OriginalPosition => cell(""),
+                C::CardCount => number(cards.len()),
+                C::Template | C::Position | C::Flag | C::OriginalPosition => {
+                    value(CellValue::Empty)
+                }
             };
             cells.push(c);
         }

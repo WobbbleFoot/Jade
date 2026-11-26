@@ -418,8 +418,7 @@ export type BoolKey =
 "pasteStripsFormatting";
 
 export type BrowserCell = {
-	/**  Plain text (HTML stripped, truncated). */
-	text: string,
+	value: CellValue,
 	isRtl: boolean,
 };
 
@@ -605,6 +604,64 @@ export type CardTemplateConfig = {
 
 /**  `cards.type` (exact integer values). */
 export type CardType = "new" | "learn" | "review" | "relearn";
+
+/**
+ *  A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
+ *  `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+ */
+export type CellValue = 
+/**  Nothing to show. */
+{ kind: "empty" } | 
+/**
+ *  Plain text, HTML stripped, one line, truncated (sort field, question, answer, deck,
+ *  note type, template, tags).
+ */
+{ kind: "text"; value: string } | 
+/**  A count or position (reps, lapses, cards, position, original position). */
+{ kind: "number"; value: number } | 
+/**  A local calendar date `YYYY-MM-DD` (created, modified). */
+{ kind: "date"; value: string } | 
+/**  Due column of a new card: its new-queue position. */
+{ kind: "new"; value: {
+	position: number,
+} } | 
+/**  Interval / ease columns of a card that was never studied. */
+{ kind: "notStudied" } | 
+/**  In intraday learning (due and interval columns). */
+{ kind: "learning" } | 
+/**  Due column of a card in a filtered deck. */
+{ kind: "filtered" } | 
+/**  A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses). */
+{ kind: "due"; value: {
+	date: string,
+	hidden: boolean,
+} } | 
+/**  An interval in days (notes mode: the average, rounded). */
+{ kind: "interval"; value: {
+	days: number,
+} } | 
+/**  SM-2 ease in percent. */
+{ kind: "ease"; value: {
+	percent: number,
+} } | 
+/**  FSRS difficulty in percent (0–100). */
+{ kind: "difficulty"; value: {
+	percent: number,
+} } | 
+/**  FSRS stability in days. */
+{ kind: "stability"; value: {
+	days: number,
+} } | 
+/**  FSRS retrievability in percent. */
+{ kind: "retrievability"; value: {
+	percent: number,
+} } | 
+/**  A flag colour. */
+{ kind: "flag"; value: Flag } | 
+/**  Notes mode deck column: the cards are in this many decks. */
+{ kind: "decks"; value: {
+	count: number,
+} };
 
 /**  Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`. */
 export type ChangeNotetypeRequest = {

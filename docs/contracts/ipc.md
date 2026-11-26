@@ -187,8 +187,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `study_queued_cards` | fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards with states and counts. |
 | `study_counts` | — | `QueueCounts` | P05.04 | Counts for the current deck. |
-| `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts. |
-| `study_congrats_info` | — | `CongratsInfo` | P05.05 | Congrats screen info. |
+| `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
+| `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
 
 ### `search_*` — `commands/search.rs` — owner: queues-search
 

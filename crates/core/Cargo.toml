@@ -36,5 +36,13 @@ criterion.workspace = true
 name = "deck_tree"
 harness = false
 
+[[bench]]
+name = "browser_first_page"
+harness = false
+
+[[bench]]
+name = "session_answer"
+harness = false
+
 [lints]
 workspace = true

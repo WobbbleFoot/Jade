@@ -95,6 +95,8 @@ pub struct DeckTreeNodeWithCounts {
     /// 30 days. `None` when there is no answer history or nothing is due (the UI shows
     /// nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
     pub estimated_secs: Option<u32>,
+    /// Every card in the deck and its subtree, in any queue (suspended and buried included).
+    pub total_cards: u32,
     pub children: Vec<DeckTreeNodeWithCounts>,
 }
 
@@ -142,8 +144,9 @@ impl Collection {
         self.deck_tree_with_counts_inner()
     }
 
-    /// Congrats-screen info for the current deck.
-    pub fn congrats_info(&mut self) -> Result<CongratsInfo> {
-        self.congrats_info_inner()
+    /// Congrats-screen info for `deck_id`, or the current deck for `None`. Never changes the
+    /// current deck.
+    pub fn congrats_info(&mut self, deck_id: Option<DeckId>) -> Result<CongratsInfo> {
+        self.congrats_info_inner(deck_id)
     }
 }
