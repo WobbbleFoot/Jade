@@ -201,6 +201,7 @@ impl Collection {
     /// Deletes the objects named by the other side's graves. With `grave_usn` (server), each
     /// deletion is also recorded as a grave with that usn so other clients learn of it.
     pub fn sync_apply_graves(&mut self, graves: &Graves, grave_usn: Option<i32>) -> Result<()> {
+        super::session::check_graves(graves)?;
         self.transact_no_undo(|col| {
             let record = |col: &Collection, oid: i64, kind: GraveKind| -> Result<()> {
                 if let Some(usn) = grave_usn {
@@ -282,6 +283,7 @@ impl Collection {
 
     /// Applies the other side's small objects with the conflict rule of `athena-sync-types`.
     pub fn sync_apply_small(&mut self, changes: &SmallChanges, ctx: &ApplyContext) -> Result<()> {
+        super::session::check_small(changes)?;
         self.transact_no_undo(|col| {
             let st = &col.storage;
             for deck in &changes.decks {
@@ -407,6 +409,7 @@ impl Collection {
         if !chunk.within_limits() {
             return Err(AppError::invalid_input("sync chunk exceeds the row limit"));
         }
+        super::session::check_chunk(chunk)?;
         self.transact_no_undo(|col| {
             for note in &chunk.notes {
                 col.sync_apply_note(note, ctx)?;
