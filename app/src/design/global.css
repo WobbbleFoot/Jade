@@ -4,6 +4,10 @@
  */
 /* Class candidates are scanned from app/src only (not src-tauri, e2e or docs). */
 @import "tailwindcss" source("..");
+/* Tests and snapshots mention classes that no shipped component uses (SIZE-1). */
+@source not "../**/*.test.{ts,tsx}";
+@source not "../**/__snapshots__";
+@source not "../test";
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./theme.css";

@@ -8,7 +8,7 @@
  * Motion: the answered card exits up with opacity (180 ms), the next enters from 12 px below
  * (`spring.smooth`); Again uses the same motion. Reduce Motion turns both into a crossfade.
  */
-import { motion, type Transition } from "motion/react";
+import { m, type Transition } from "motion/react";
 import {
   type RefObject,
   useEffect,
@@ -268,7 +268,7 @@ function CardStage({
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
           return (
-            <motion.div
+            <m.div
               key={slot}
               data-slot-role={role}
               aria-hidden={role === "active" ? undefined : true}
@@ -299,7 +299,7 @@ function CardStage({
                     onAnswerTop(answerTop);
                 }}
               />
-            </motion.div>
+            </m.div>
           );
         })}
       </div>
