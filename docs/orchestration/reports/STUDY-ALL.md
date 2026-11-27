@@ -16,7 +16,7 @@ Owner answers applied: A-P11.01, A-P05.05 (estimate display unchanged), A-P16.01
 
 ## Gates and visuals
 - Targeted: vitest stats (17 pass), home/study/deck suites, `pnpm typecheck`, `pnpm lint` pass after the final edits. One earlier run had 1 failure, the new StudyScreen test hitting a wrong import (`STRINGS` vs `STUDY_STRINGS`); fixed, 2/2 pass.
-- MERGE-level gate: see the result line below.
+- MERGE-level gate (TMPDIR=.claude/tmp, PW_PORT=1503), incomplete: G0 PASS, G1 FAIL (13 timeouts/flakes under heavy machine load: home delete/undo passes alone 13/13; the rest are notetypes, options/FSRS, settings, not my paths), G2/G3 SKIP, G4 PASS, G5 PASS, G6 started (696 tests, 1 worker) and was too slow to finish; G6 axe failures seen were page.goto 30 s timeouts (incl. study-reviewer-answer, reproduced alone: load timeout, not an axe violation), G7/G8 not reached.
 - Baselines: no screenshot baseline files were edited by me. Today's button text and the Ease/Difficulty cards changed, so the stats and home gallery baselines may need master regeneration: `features/home` summary button, `features/stats` Difficulty/Ease card (new subtitle line).
 - break-ui: Study All label is fixed text (no data-driven overflow). The subtitle is a short fixed string; "All decks" replaces a possibly very long deck name. Empty/error states unchanged.
 - a11y/tokens: only existing token classes (`text-footnote text-label-2 mt-2`); no motion added.
