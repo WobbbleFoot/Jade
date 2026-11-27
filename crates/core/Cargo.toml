@@ -51,5 +51,15 @@ harness = false
 name = "session_answer"
 harness = false
 
+[[bench]]
+name = "deck_map"
+path = "benches/pending/deck_map.rs"
+harness = false
+
+[[bench]]
+name = "insights"
+path = "benches/pending/insights.rs"
+harness = false
+
 [lints]
 workspace = true
