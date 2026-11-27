@@ -79,7 +79,7 @@ jobs:
         run: pnpm -C app install --frozen-lockfile
 
       - name: Playwright browser
-        run: pnpm -C app exec playwright install --with-deps chromium
+        run: pnpm -C app exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       - name: just check
         run: just check
@@ -112,7 +112,7 @@ jobs:
           curl -sSLO "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz"
           curl -sSLO "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_checksums.txt"
           grep linux_x64.tar.gz "gitleaks_${V}_checksums.txt" | sha256sum -c -
-          tar xzf "gitleaks_${V}_linux_x64.tar.gz" gitleaks && install -m755 gitleaks "$RUNNER_TEMP/gitleaks" && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/bin" && tar xzf "gitleaks_${V}_linux_x64.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks && chmod 755 "$RUNNER_TEMP/bin/gitleaks" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: app/package.json
@@ -122,7 +122,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm -C app install --frozen-lockfile
-      - run: pnpm -C app exec playwright install --with-deps chromium
+      - run: pnpm -C app exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       - run: tools/gates/run.sh --level merge
         env:
           GATES_SKIP_VISUAL: "1"
@@ -132,9 +132,11 @@ jobs:
     runs-on: [self-hosted, linux, athena-local]
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # No Docker on the self-hosted runner: install cargo-deny directly instead of the container action.
+      - uses: taiki-e/install-action@v2
         with:
-          command: check
+          tool: cargo-deny
+      - run: cargo deny check
 
   bindings-drift:
     name: bindings drift
