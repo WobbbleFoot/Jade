@@ -144,6 +144,8 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         browser::browser_find_and_replace,
         stats::stats_graphs,
         stats::stats_card,
+        stats::stats_insights_tree,
+        stats::stats_insights_deck,
         import::import_inspect_package,
         import::import_apkg,
         import::import_csv_metadata,

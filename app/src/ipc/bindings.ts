@@ -213,10 +213,13 @@ export const commands = {
 	schedulerCustomScriptGet: (options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("scheduler_custom_script_get", undefined, options)),
 	/**  Saves the custom scheduling script. (core step P14.02) */
 	schedulerCustomScriptSet: (script: string, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_custom_script_set", { script }, options)),
-	/**  Next cards with states and counts. (core step P05.04) */
-	studyQueuedCards: (fetchLimit: number, intradayLearningOnly: boolean, options?: InvokeOptions) => typedError<QueuedCards, AppError>(__TAURI_INVOKE("study_queued_cards", { fetchLimit, intradayLearningOnly }, options)),
-	/**  Counts for the current deck. (core step P05.04) */
-	studyCounts: (options?: InvokeOptions) => typedError<QueueCounts, AppError>(__TAURI_INVOKE("study_counts", undefined, options)),
+	/**
+	 *  Next cards with states and counts; `scope` is the current deck or the whole collection
+	 *  ("Study All", A-P11.01, CCR-29). (core step P05.04)
+	 */
+	studyQueuedCards: (scope: StudyScope, fetchLimit: number, intradayLearningOnly: boolean, options?: InvokeOptions) => typedError<QueuedCards, AppError>(__TAURI_INVOKE("study_queued_cards", { scope, fetchLimit, intradayLearningOnly }, options)),
+	/**  Counts for the scope (CCR-29). (core step P05.04) */
+	studyCounts: (scope: StudyScope, options?: InvokeOptions) => typedError<QueueCounts, AppError>(__TAURI_INVOKE("study_counts", { scope }, options)),
 	/**  Deck list with counts. (core step P05.05) */
 	studyDeckTree: (options?: InvokeOptions) => typedError<DeckTreeNodeWithCounts, AppError>(__TAURI_INVOKE("study_deck_tree", undefined, options)),
 	/**  Congrats screen info. (core step P05.05) */
@@ -233,7 +236,10 @@ export const commands = {
 	browserColumns: (options?: InvokeOptions) => typedError<BrowserColumnInfo[], AppError>(__TAURI_INVOKE("browser_columns", undefined, options)),
 	/**  Sorted ids. (core step P06.03) */
 	browserSearch: (text: string, mode: BrowserMode, column: BrowserColumn, reverse: boolean, options?: InvokeOptions) => typedError<number[], AppError>(__TAURI_INVOKE("browser_search", { text, mode, column, reverse }, options)),
-	/**  Rows for visible ids. (core step P06.03) */
+	/**
+	 *  Rows for visible ids. Cells are typed `CellValue`s the UI formats through i18n
+	 *  (A-P06.03). (core step P06.03)
+	 */
 	browserRows: (ids: number[], mode: BrowserMode, columns: BrowserColumn[], options?: InvokeOptions) => typedError<BrowserRow[], AppError>(__TAURI_INVOKE("browser_rows", { ids, mode, columns }, options)),
 	/**  Change Deck. (core step P06.04) */
 	browserSetDeck: (cardIds: CardId[], deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("browser_set_deck", { cardIds, deckId }, options)),
@@ -253,6 +259,10 @@ export const commands = {
 	statsGraphs: (search: string, days: number, options?: InvokeOptions) => typedError<GraphsData, AppError>(__TAURI_INVOKE("stats_graphs", { search, days }, options)),
 	/**  Card Info. (core step P06.05) */
 	statsCard: (cardId: CardId, options?: InvokeOptions) => typedError<CardStats, AppError>(__TAURI_INVOKE("stats_card", { cardId }, options)),
+	/**  Insights dashboard tree (CCR-30). (core step P18.01) */
+	statsInsightsTree: (period: InsightsPeriod, options?: InvokeOptions) => typedError<InsightsTree, AppError>(__TAURI_INVOKE("stats_insights_tree", { period }, options)),
+	/**  Insights deck screen KPIs and series (CCR-30). (core step P18.01) */
+	statsInsightsDeck: (deckId: DeckId, period: InsightsPeriod, includeStreak: boolean, options?: InvokeOptions) => typedError<DeckInsights, AppError>(__TAURI_INVOKE("stats_insights_deck", { deckId, period, includeStreak }, options)),
 	/**  Detects package version. (core step P08.01) */
 	importInspectPackage: (path: string, options?: InvokeOptions) => typedError<PackageVersion, AppError>(__TAURI_INVOKE("import_inspect_package", { path }, options)),
 	/**  Imports an .apkg. (core step P08.03) */
@@ -803,6 +813,13 @@ export type CustomStudyRequest =
 /**  Study by card state or tag. */
 ({ cram: CustomStudyCram }) & { forgotDays?: never; newLimitDelta?: never; previewDays?: never; reviewAheadDays?: never; reviewLimitDelta?: never };
 
+/**  One value per study day `first_day ..= 0`; `None` for days without data. */
+export type DailySeries = {
+	/**  `-(L - 1)`. */
+	firstDay: number,
+	values: (number | null)[],
+};
+
 /**  Count for one relative day. */
 export type DayCount = {
 	day: number,
@@ -921,6 +938,24 @@ export type DeckConfigWithUse = {
 
 /**  `decks.id`. Id `1` is the Default deck. */
 export type DeckId = number;
+
+/**  The Deck screen's KPIs and series (M1–M8). */
+export type DeckInsights = {
+	node: InsightsNode,
+	medianSecs: number | null,
+	time7dMs: number,
+	time30dMs: number,
+	reviewsPerActiveDay: number | null,
+	forecast30: number,
+	/**  Length 7: study days 1..=7. */
+	forecastNext7: number[],
+	streakDays: number | null,
+	longestStreakDays: number | null,
+	retentionDaily: DailySeries,
+	reviewsDaily: DailySeries,
+	timeDailyMs: DailySeries,
+	avgSecsDaily: DailySeries,
+};
 
 /**  Normal or filtered. */
 export type DeckKind = ({ normal: NormalDeck }) & { filtered?: never } | ({ filtered: FilteredDeck }) & { normal?: never };
@@ -1182,6 +1217,44 @@ export type ImportLog = {
 	backupPath: string | null,
 };
 
+/**  One row of the Dashboard tree. */
+export type InsightsNode = {
+	deckId: DeckId,
+	/**  Last path segment. */
+	name: string,
+	/**  `Parent::Child`. */
+	fullName: string,
+	parentId: DeckId | null,
+	/**  0 for top level. */
+	depth: number,
+	/**  Cards in the whole subtree (by home deck). */
+	cardCount: number,
+	retention: RetentionKpi,
+	/**  0.0..=1.0. */
+	mastery: number | null,
+	dueToday: number,
+	overdue: number,
+	forecast7: number,
+	estMinutesToday: number | null,
+	avgSecs: number | null,
+	timeTodayMs: number,
+	timeTotalMs: number,
+	activeDays: number,
+	activeDaysPrevious: number,
+};
+
+/**  The selected window length: 7 or 30 study days. */
+export type InsightsPeriod = "week" | "month";
+
+/**  The Dashboard tree. */
+export type InsightsTree = {
+	period: InsightsPeriod,
+	fsrsEnabled: boolean,
+	masteryMethod: MasteryMethod,
+	/**  Depth-first, a parent always before its children. */
+	nodes: InsightsNode[],
+};
+
 export type LatexOutput = {
 	/**  Images generated. */
 	generated: number,
@@ -1221,6 +1294,9 @@ export type LogNote = {
 	id: NoteId,
 	preview: string,
 };
+
+/**  How `mastery` was computed. */
+export type MasteryMethod = "fsrs" | "maturity";
 
 /**  Media files changed on disk (P07.03). */
 export type MediaChangedEvent = {
@@ -1628,6 +1704,20 @@ export type RetentionCell = {
 	failed: number,
 };
 
+/**  True retention over review answers (M1) and the deck's target (M2). */
+export type RetentionKpi = {
+	/**  0.0..=1.0. */
+	current: number | null,
+	previous: number | null,
+	/**  `current - previous` in percentage points. */
+	deltaPp: number | null,
+	/**  0.0..=1.0. */
+	target: number | null,
+	targetIsMixed: boolean,
+	reviewsCurrent: number,
+	reviewsPrevious: number,
+};
+
 export type ReviewCardOrder = "day" | "dayThenDeck" | "deckThenDay" | "intervalsAscending" | "intervalsDescending" | "easeAscending" | "easeDescending" | "retrievabilityAscending" | "retrievabilityDescending" | "relativeOverdueness" | "random" | "added" | "reverseAdded";
 
 /**  Reviews on one day, by kind (counts and milliseconds). */
@@ -1752,6 +1842,13 @@ export type StateSearch = "new" | "learn" | "review" | "due" | "suspended" | "bu
 
 /**  Stock note types (ANALYSIS §11.4); kept in `original_stock_kind`. */
 export type StockNotetypeKind = "basic" | "basicAndReversed" | "basicOptionalReversed" | "basicTyping" | "cloze" | "imageOcclusion";
+
+/**  What a study session covers. */
+export type StudyScope = 
+/**  The current deck and its children (the default). */
+"currentDeck" | 
+/**  The whole collection ("Study All", A-P11.01): every top-level deck with its own limits. */
+"collection";
 
 /**  Who is signed in (never contains a secret). */
 export type SyncIdentity = {
@@ -2001,8 +2098,8 @@ export type MockCommandHandlers = {
     schedulerFsrsSimulate: (args: { request: SimulateWorkloadRequest; jobId: number }) => WorkloadPoint[] | Promise<WorkloadPoint[]>,
     schedulerCustomScriptGet: () => string | Promise<string>,
     schedulerCustomScriptSet: (args: { script: string }) => OpOutput<null> | Promise<OpOutput<null>>,
-    studyQueuedCards: (args: { fetchLimit: number; intradayLearningOnly: boolean }) => QueuedCards | Promise<QueuedCards>,
-    studyCounts: () => QueueCounts | Promise<QueueCounts>,
+    studyQueuedCards: (args: { scope: StudyScope; fetchLimit: number; intradayLearningOnly: boolean }) => QueuedCards | Promise<QueuedCards>,
+    studyCounts: (args: { scope: StudyScope }) => QueueCounts | Promise<QueueCounts>,
     studyDeckTree: () => DeckTreeNodeWithCounts | Promise<DeckTreeNodeWithCounts>,
     studyCongratsInfo: (args: { deckId: DeckId | null }) => CongratsInfo | Promise<CongratsInfo>,
     searchNormalize: (args: { text: string }) => string | Promise<string>,
@@ -2021,6 +2118,8 @@ export type MockCommandHandlers = {
     browserFindAndReplace: (args: { request: FindReplaceRequest }) => OpOutput<number> | Promise<OpOutput<number>>,
     statsGraphs: (args: { search: string; days: number }) => GraphsData | Promise<GraphsData>,
     statsCard: (args: { cardId: CardId }) => CardStats | Promise<CardStats>,
+    statsInsightsTree: (args: { period: InsightsPeriod }) => InsightsTree | Promise<InsightsTree>,
+    statsInsightsDeck: (args: { deckId: DeckId; period: InsightsPeriod; includeStreak: boolean }) => DeckInsights | Promise<DeckInsights>,
     importInspectPackage: (args: { path: string }) => PackageVersion | Promise<PackageVersion>,
     importApkg: (args: { path: string; options: ImportAnkiPackageOptions; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null }) => CsvMetadata | Promise<CsvMetadata>,
@@ -2185,6 +2284,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "browser_find_and_replace": return mockCommandHandler(mockHandlers.browserFindAndReplace, "browser_find_and_replace", args);
             case "stats_graphs": return mockCommandHandler(mockHandlers.statsGraphs, "stats_graphs", args);
             case "stats_card": return mockCommandHandler(mockHandlers.statsCard, "stats_card", args);
+            case "stats_insights_tree": return mockCommandHandler(mockHandlers.statsInsightsTree, "stats_insights_tree", args);
+            case "stats_insights_deck": return mockCommandHandler(mockHandlers.statsInsightsDeck, "stats_insights_deck", args);
             case "import_inspect_package": return mockCommandHandler(mockHandlers.importInspectPackage, "import_inspect_package", args);
             case "import_apkg": return mockCommandHandler(mockHandlers.importApkg, "import_apkg", args);
             case "import_csv_metadata": return mockCommandHandler(mockHandlers.importCsvMetadata, "import_csv_metadata", args);

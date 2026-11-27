@@ -15,6 +15,7 @@ import type {
   DeckTreeNode,
   DeckTreeNodeWithCounts,
   GraphsData,
+  InsightsNode,
   MockCommandHandlers,
   Note,
   Op,
@@ -216,6 +217,38 @@ function queued(card: Card): QueuedCard {
       days(states.good),
       days(states.easy),
     ],
+  };
+}
+
+/** An empty Insights node for a deck (the mock has no review history to roll up). */
+function insightsNode(deck: Deck): InsightsNode {
+  const parts = deck.name.split("::");
+  return {
+    deckId: deck.id,
+    name: parts[parts.length - 1] ?? deck.name,
+    fullName: deck.name,
+    parentId: null,
+    depth: parts.length - 1,
+    cardCount: 0,
+    retention: {
+      current: null,
+      previous: null,
+      deltaPp: null,
+      target: null,
+      targetIsMixed: false,
+      reviewsCurrent: 0,
+      reviewsPrevious: 0,
+    },
+    mastery: null,
+    dueToday: 0,
+    overdue: 0,
+    forecast7: 0,
+    estMinutesToday: null,
+    avgSecs: null,
+    timeTodayMs: 0,
+    timeTotalMs: 0,
+    activeDays: 0,
+    activeDaysPrevious: 0,
   };
 }
 
@@ -876,6 +909,31 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Stats
     statsGraphs: ({ days }) => graphs(store, days),
+    statsInsightsTree: ({ period }) => ({
+      period,
+      fsrsEnabled: false,
+      masteryMethod: "maturity",
+      nodes: store.decks.filter((d) => !("filtered" in d.kind)).map(insightsNode),
+    }),
+    statsInsightsDeck: ({ deckId, period }) => {
+      const len = period === "week" ? 7 : 30;
+      const series = { firstDay: 1 - len, values: Array.from({ length: len }, () => null) };
+      return {
+        node: insightsNode(requireDeck(store, deckId)),
+        medianSecs: null,
+        time7dMs: 0,
+        time30dMs: 0,
+        reviewsPerActiveDay: null,
+        forecast30: 0,
+        forecastNext7: [0, 0, 0, 0, 0, 0, 0],
+        streakDays: null,
+        longestStreakDays: null,
+        retentionDaily: series,
+        reviewsDaily: series,
+        timeDailyMs: series,
+        avgSecsDaily: series,
+      };
+    },
     statsCard: ({ cardId }) => {
       const card = findCard(cardId);
       const note = findNote(card.noteId);
