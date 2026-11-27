@@ -654,6 +654,30 @@ Two modes: **cards** (one row per card) or **notes** (one row per note). Configu
 - **Emptying** restores `did = odid`, `due = odue`, clears `odid/odue`.
 - **Custom Study** is a wizard producing filtered decks or temporary limit bumps: increase today's new/review limit, review forgotten cards (last n days), review ahead, preview new cards, study by state or tag.
 
+**Verified against anki 26.09.4 (P15.07, `filtered_custom_study` parity kind).**
+- Cards that enter a filtered deck get `due = position` (from −100 000, one running counter across terms) only when their `due > 0`; reviews due today or overdue and new cards at position ≤ 0 keep their due (`odue` holds the same value). Intraday learning cards (`due` = epoch seconds) are replaced too.
+- **Order "due"** (backend SQL): `CASE WHEN c.due > 1000000000 THEN c.due ELSE (c.due - today) * 86400 + now END, c.ord`. Learning cards and day dues are sorted on one time line (a learning card due in a minute sorts with, and before, a review due today; new positions count as day numbers). Ties beyond `ord` are unspecified; Athena adds `c.id`.
+- Filtered **build via `rebuild_filtered_deck`** with a search matching nothing succeeds with count 0; only saving through the deck-options path (`add_or_update_filtered_deck`) fails with "No cards matched the provided search…".
+- **Defaults of a new filtered deck:** name `Filtered Deck HH:MM` (local time; `+` is appended if taken), two terms: `<current deck> is:due` (100 cards, random) and `<current deck> is:new` (20 cards, due order), reschedule on, preview delays 60 s / 10 min / 0.
+- **Limit bump** (`new_limit_delta` / `review_limit_delta`) changes **only the target deck**: ancestors and subdecks keep their counts. A positive delta is remembered as the deck's `extendNew` / `extendReview` default; a negative one is not.
+- **Cram searches** (`Custom Study Session`, English name; import and restore must recognise it): the kind's own term(s) first, then `deck:<name>`, then tags: `is:new deck:D (tag:a OR tag:b) -tag:c`. Include tags are grouped only when there are two or more, exclude tags likewise (`(-tag:b -tag:c)`). Forgot `rated:N:1` (random, no reschedule), review ahead `prop:due<=N` (due order, reschedule), preview `is:new added:N` (added order, no reschedule), cram new `is:new` (added, reschedule), review `-is:new` (random, reschedule), all (random, no reschedule), due `is:due` (due, reschedule). A request that matches nothing is an error.
+
+### 18.1 Parity departures (intentional, owner-approved)
+
+Where Athena deliberately differs from Anki 26.09.4. Each is asserted by the parity replay (`crates/testkit/tests/parity/`) or a core test, never silently ignored. `.apkg` import and export stay compatible with Anki in every case (owner standing rule).
+
+| Area | Anki | Athena | Why | Where checked |
+|---|---|---|---|---|
+| Negative elapsed time of a learning card (A-Q22) | `(now - answered_at) as u32` wraps: `elapsedSecs` ≈ 4 294 966 296 (~136 years) | clamps to 0 | a wrapped value gives a nonsense interval | `next_states` kind: `*learning_answered_in_future` scenarios record the Anki value and assert ours is 0; every other field must still equal Anki's |
+| Stock note type CSS | Anki's plain `.card {font-family: arial; …}` | Athena's tokenised design CSS | app design (`notetype/stock.rs`) | `renders`: only the `.card {` rule's presence is checked; question/answer HTML must equal Anki's |
+| Type-in answer widget | `[[type:Field]]` left in the rendered text, the frontend replaces it | core writes the input / expected-answer element (React never renders card text) | all rendering logic lives in core | `renders`: widgets are normalised back to `[[type:Back]]` before comparing |
+| `{{hint:}}` element id | random per render | random per render (different value) | same | `renders`: ids normalised to `hintID` |
+| CSS `url()` in fields (A-Q12) | not a media reference (a file used only by `url('bg.png')` is reported unused) | counts as used | never risk deleting a file still in use | media check tests; parity must not "fix" it |
+| Deck names (A-Q20) | `A::::B` becomes `A::blank::B` | empty parts are dropped; imported names are normalised the same way | what the user meant; stored Anki names never have empty parts | deck tests (P01.04), import (P08.03) |
+| Custom study `available_new` | own cards (`availableNew`) and subdecks' (`availableNewInChildren`) reported apart | one `available_new` for the whole tree | the contract struct has one number, and a cram reaches the whole tree | `filtered_custom_study`: compared with the sum |
+| Custom study `extend_new` / `extend_review` defaults | 0 until a positive bump is stored (its own frontend picks what to show) | core returns 10 / 50 when none is stored | React must not compute defaults | `filtered_custom_study` does not compare these two numbers |
+| Fixture-only | `added:N` / `rated:N` read the card id as a creation time | same | — | the `search` replay gives cards the generator's small ids, so these queries behave as in the fixture |
+
 ---
 
 ## 19. Image Occlusion

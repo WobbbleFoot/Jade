@@ -74,3 +74,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Real anki 26.09.4 re-stamps revlog ids on import (unique, ascending); compare revlog by content and order, not id.
 - `cd` into the main checkout from a worktree session writes into main: always use the worktree absolute path. `pkill -f` can kill your own shell.
 - Command bodies use injected `State<AppState>` / `State<JobRegistry>` / `Window` (invisible to bindings, like `jobs_cancel`).
+## P15.07 (regression sweep)
+- ALL 11 kinds are replayed (no PENDING left). New replay files: `tests/parity/content.rs` (renders, cardgen, search), `filtered.rs`. `Report::departure(name, why, diffs)` records an intentional departure in the summary line (G2 counts it as REPLAYED); the departure itself is asserted in the test, only that field is dropped from the diff.
+- Departures live in ANKI_ANALYSIS §18.1 (A-Q22 clamp, stock CSS, type-in widget, hint id, A-Q12, A-Q20, custom-study `available_new`/defaults). Add a row there for any new one.
+- Reverse-engineering Anki's SQL: `strings -n 4 /usr/lib/python3.14/site-packages/anki/_rsbridge.so | grep ...` finds the exact ORDER BY / format fragments (that is how the DUE order was found), then confirm with a probe script on real anki.
+- Regenerating one kind: `python3 -I tools/parity/generate.py crates/testkit/fixtures/parity <kind>`; a full regeneration differs only in `todayWeekday`, the default filtered deck name (HH:MM) and `packages.json` (crt/mtimes, outputNoScheduling).
+- Sandbox: `cat > f <<EOF` or `python - <<EOF` followed by more commands is refused; use the Write tool for scripts and run them as one plain command. Never `sleep` in a foreground command; use `until ...; do sleep; done` with run_in_background.
+- Gate: `TMPDIR=$PWD/.claude/tmp PW_PORT=1511 tools/gates/run.sh --level merge --paths "..."` takes a long time; redirect to target/ and wait with a background until-loop.

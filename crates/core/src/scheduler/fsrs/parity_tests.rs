@@ -394,13 +394,15 @@ fn same(ours: &Value, anki: &Value, at: &str) {
     }
 }
 
-/// ANALYSIS §6 and §8.3: `get_scheduling_states` for 9 crafted card states x 5 presets (3 SM-2,
-/// 2 FSRS) equals Anki's, for every button and the current state.
+/// ANALYSIS §6 and §8.3: `get_scheduling_states` for 11 crafted card states x 5 presets (3 SM-2,
+/// 2 FSRS) equals Anki's, for every button and the current state. One departure (A-Q22,
+/// ANALYSIS §18.1): for a learning card answered "in the future" Anki's `elapsedSecs` wraps a
+/// negative value to about 2^32; Athena clamps it to 0.
 #[test]
 fn next_states_match_anki() {
     let fixture: Value = serde_json::from_str(NEXT_STATES).unwrap();
     let scenarios = fixture["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 45);
+    assert_eq!(scenarios.len(), 55);
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];
@@ -410,9 +412,28 @@ fn next_states_match_anki() {
         let id = add_new_card(&mut col, int(input, "cardId"));
         craft(&mut col, id, &input["card"]);
         let states = col.get_scheduling_states(id).unwrap();
-        let out = &scenario["output"];
+        let mut out = scenario["output"].clone();
+        let mut current = proto(&states.current);
+        let wrapped = out["current"]["normal"]["learning"]["elapsedSecs"]
+            .as_u64()
+            .is_some_and(|e| e > u64::from(u32::MAX) - 10_000_000);
+        if wrapped {
+            assert!(name.contains("answered_in_future"), "{name}");
+            assert_eq!(
+                current["normal"]["learning"]["elapsedSecs"]
+                    .as_u64()
+                    .unwrap_or(0),
+                0
+            );
+            for v in [&mut current, &mut out["current"]] {
+                v["normal"]["learning"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("elapsedSecs");
+            }
+        }
+        same(&current, &out["current"], &format!("{name}.current"));
         for (key, state) in [
-            ("current", &states.current),
             ("again", &states.again),
             ("hard", &states.hard),
             ("good", &states.good),

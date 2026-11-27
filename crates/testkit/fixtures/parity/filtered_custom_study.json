@@ -1210,7 +1210,7 @@
       }
      ]
     },
-    "name": "Filtered Deck 19:17"
+    "name": "Filtered Deck 04:52"
    }
   },
   {
@@ -1279,6 +1279,269 @@
       5
      ]
     ]
+   }
+  },
+  {
+   "input": {
+    "requests": [
+     {
+      "forgotDays": 3,
+      "name": "forgot3"
+     },
+     {
+      "forgotDays": 0,
+      "name": "forgot0"
+     },
+     {
+      "name": "ahead5",
+      "reviewAheadDays": 5
+     },
+     {
+      "name": "preview4",
+      "previewDays": 4
+     },
+     {
+      "cram": {
+       "kind": "new",
+       "limit": 7
+      },
+      "name": "cram_new"
+     },
+     {
+      "cram": {
+       "kind": "due",
+       "limit": 7
+      },
+      "name": "cram_due"
+     },
+     {
+      "cram": {
+       "kind": "review",
+       "limit": 7
+      },
+      "name": "cram_review"
+     },
+     {
+      "cram": {
+       "kind": "all",
+       "limit": 7
+      },
+      "name": "cram_all"
+     },
+     {
+      "cram": {
+       "exclude": [
+        "c"
+       ],
+       "include": [
+        "a",
+        "b"
+       ],
+       "kind": "new",
+       "limit": 7
+      },
+      "name": "cram_new_tags"
+     },
+     {
+      "cram": {
+       "exclude": [
+        "b",
+        "c"
+       ],
+       "include": [
+        "a"
+       ],
+       "kind": "all",
+       "limit": 7
+      },
+      "name": "cram_all_tags"
+     }
+    ]
+   },
+   "name": "custom_study/kinds",
+   "output": [
+    {
+     "name": "forgot3",
+     "resched": false,
+     "terms": [
+      [
+       "rated:3:1 deck:D",
+       99999,
+       1
+      ]
+     ]
+    },
+    {
+     "name": "forgot0",
+     "resched": false,
+     "terms": [
+      [
+       "rated:1:1 deck:D",
+       99999,
+       1
+      ]
+     ]
+    },
+    {
+     "name": "ahead5",
+     "resched": true,
+     "terms": [
+      [
+       "prop:due<=5 deck:D",
+       99999,
+       6
+      ]
+     ]
+    },
+    {
+     "error": "CustomStudyError",
+     "name": "preview4"
+    },
+    {
+     "name": "cram_new",
+     "resched": true,
+     "terms": [
+      [
+       "is:new deck:D",
+       7,
+       5
+      ]
+     ]
+    },
+    {
+     "error": "CustomStudyError",
+     "name": "cram_due"
+    },
+    {
+     "name": "cram_review",
+     "resched": true,
+     "terms": [
+      [
+       "-is:new deck:D",
+       7,
+       1
+      ]
+     ]
+    },
+    {
+     "name": "cram_all",
+     "resched": false,
+     "terms": [
+      [
+       "deck:D",
+       7,
+       1
+      ]
+     ]
+    },
+    {
+     "name": "cram_new_tags",
+     "resched": true,
+     "terms": [
+      [
+       "is:new deck:D (tag:a OR tag:b) -tag:c",
+       7,
+       5
+      ]
+     ]
+    },
+    {
+     "name": "cram_all_tags",
+     "resched": false,
+     "terms": [
+      [
+       "deck:D tag:a (-tag:b -tag:c)",
+       7,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": {
+    "deck": "A::B",
+    "deltas": [
+     2,
+     -3
+    ],
+    "limits": {
+     "A": 3,
+     "A::B": 4,
+     "A::B::C": 5
+    }
+   },
+   "name": "custom_study/extend_nested",
+   "output": {
+    "after+2": {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "learn": 0,
+         "name": "C",
+         "new": 5,
+         "review": 0
+        }
+       ],
+       "learn": 0,
+       "name": "B",
+       "new": 6,
+       "review": 0
+      }
+     ],
+     "learn": 0,
+     "name": "A",
+     "new": 3,
+     "review": 0
+    },
+    "after-3": {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "learn": 0,
+         "name": "C",
+         "new": 5,
+         "review": 0
+        }
+       ],
+       "learn": 0,
+       "name": "B",
+       "new": 3,
+       "review": 0
+      }
+     ],
+     "learn": 0,
+     "name": "A",
+     "new": 3,
+     "review": 0
+    },
+    "before": {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "learn": 0,
+         "name": "C",
+         "new": 5,
+         "review": 0
+        }
+       ],
+       "learn": 0,
+       "name": "B",
+       "new": 4,
+       "review": 0
+      }
+     ],
+     "learn": 0,
+     "name": "A",
+     "new": 3,
+     "review": 0
+    }
    }
   }
  ]

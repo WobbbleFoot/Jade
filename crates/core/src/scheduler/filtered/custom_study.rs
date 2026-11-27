@@ -117,28 +117,15 @@ impl Collection {
     }
 
     /// Raises today's limits of `deck_id` by lowering its studied counters (which may go
-    /// negative), for the deck, its ancestors and its descendants (Anki `extendLimits`).
-    /// A positive delta is remembered as the deck's next default.
+    /// negative). Only that deck changes: Anki's custom study leaves ancestors and subdecks
+    /// alone (checked against anki 26.09.4, P15.07). A positive delta is remembered as the
+    /// deck's next default.
     fn extend_limits(&mut self, deck_id: DeckId, new_delta: i32, review_delta: i32) -> Result<()> {
         let today = self.timing_today()?.days_elapsed;
-        let (name, _) = self
-            .storage
+        self.storage
             .get_deck(deck_id)?
             .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?;
-        let mut ids = vec![deck_id];
-        let mut parent = name.parent();
-        while let Some(parent_name) = parent {
-            parent = parent_name.parent();
-            if let Some(id) = self.storage.get_deck_id(&parent_name)? {
-                ids.push(id);
-            }
-        }
-        ids.extend(
-            self.storage
-                .child_decks(&name)?
-                .into_iter()
-                .map(|(_, d)| d.id),
-        );
+        let ids = [deck_id];
         for id in ids {
             let Some((native, mut deck)) = self.storage.get_deck(id)? else {
                 continue;
@@ -172,10 +159,21 @@ impl Collection {
     }
 }
 
+/// `a b` / `a OR b`, in parentheses when there are two or more terms.
+fn grouped(terms: &[SearchTerm], joiner: SearchJoiner) -> Result<String> {
+    let text = build_search(terms, joiner)?;
+    Ok(if terms.len() > 1 {
+        format!("({text})")
+    } else {
+        text
+    })
+}
+
 /// The filtered-deck settings of a Custom Study session on deck `deck_name`.
 fn session_config(deck_name: &str, request: CustomStudyRequest) -> Result<FilteredDeck> {
     let deck = SearchTerm::Deck(deck_name.to_string());
     let text = |s: String| SearchTerm::Text(s);
+    let mut tag_terms: Vec<SearchTerm> = Vec::new();
     let (terms, order, reschedule, limit) = match request {
         CustomStudyRequest::ForgotDays(days) => (
             vec![text(format!("rated:{}:1", days.max(1)))],
@@ -205,17 +203,25 @@ fn session_config(deck_name: &str, request: CustomStudyRequest) -> Result<Filter
                 CramKind::Review => (Some("-is:new"), FilteredSearchOrder::Random, true),
                 CramKind::All => (None, FilteredSearchOrder::Random, false),
             };
-            let mut terms: Vec<SearchTerm> = state.map(|s| text(s.into())).into_iter().collect();
+            let terms: Vec<SearchTerm> = state.map(|s| text(s.into())).into_iter().collect();
+            // Anki 26.09.4 (P15.07): the deck term follows the kind's own terms, then the tag
+            // terms: `is:new deck:D (tag:a OR tag:b) -tag:c`; groups only when there are two or
+            // more tags (`(-tag:b -tag:c)`).
             if !cram.tags_to_include.is_empty() {
                 let include: Vec<SearchTerm> = cram
                     .tags_to_include
                     .iter()
                     .map(|t| SearchTerm::Tag(t.clone()))
                     .collect();
-                terms.push(text(build_search(&include, SearchJoiner::Or)?));
+                tag_terms.push(text(grouped(&include, SearchJoiner::Or)?));
             }
-            for tag in &cram.tags_to_exclude {
-                terms.push(SearchTerm::Not(Box::new(SearchTerm::Tag(tag.clone()))));
+            if !cram.tags_to_exclude.is_empty() {
+                let exclude: Vec<SearchTerm> = cram
+                    .tags_to_exclude
+                    .iter()
+                    .map(|t| SearchTerm::Not(Box::new(SearchTerm::Tag(t.clone()))))
+                    .collect();
+                tag_terms.push(text(grouped(&exclude, SearchJoiner::And)?));
             }
             (terms, order, reschedule, cram.card_limit)
         }
@@ -225,8 +231,9 @@ fn session_config(deck_name: &str, request: CustomStudyRequest) -> Result<Filter
             ));
         }
     };
-    let mut all = vec![deck];
-    all.extend(terms);
+    let mut all = terms;
+    all.push(deck);
+    all.extend(tag_terms);
     Ok(FilteredDeck {
         reschedule,
         search_terms: vec![FilteredSearchTerm {

@@ -231,15 +231,17 @@ fn collection_tree_respects_custom_study_bumps_and_prefs() {
     let parent = col.get_deck_by_name("P").unwrap().unwrap().id;
     col.custom_study(parent, CustomStudyRequest::NewLimitDelta(15))
         .unwrap();
-    // Default preset: 20 new / 200 reviews; bump +15 on P and C.
+    // Default preset: 20 new / 200 reviews; the +15 bump changes P only (Anki 26.09.4, P15.07):
+    // C keeps its own 20 and is capped by its parent's 35.
     col.set_bool(BoolKey::NewCardsIgnoreReviewLimit, true)
         .unwrap();
     let t = col.limit_tree(child).unwrap();
-    assert_eq!(t.remaining(child, LimitKind::New), 35);
+    assert_eq!(t.remaining(child, LimitKind::New), 20);
     col.set_bool(BoolKey::NewCardsIgnoreReviewLimit, false)
         .unwrap();
     let t = col.limit_tree(parent).unwrap();
     // Reviews: 200 - (-15 new) = 215 when new cards count against reviews.
     assert_eq!(t.remaining(parent, LimitKind::Review), 215);
-    assert_eq!(t.remaining(child, LimitKind::New), 35);
+    assert_eq!(t.remaining(parent, LimitKind::New), 35);
+    assert_eq!(t.remaining(child, LimitKind::New), 20);
 }
