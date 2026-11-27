@@ -173,6 +173,8 @@ Goldens: `csum("test") = 2840236005`, `csum("今日") = 1464653051`, `csum('<img
 | `time` | Milliseconds taken to answer, capped by the preset's "maximum answer seconds" (default 60). |
 | `type` | 0 Learning, 1 Review, 2 Relearning, 3 Filtered/"early", 4 Manual, 5 Rescheduled. |
 
+**Athena departs from Anki (owner, 2026-11-29): statistics live and die with their card.** Anki keeps orphaned `revlog` rows after a card, note or deck is deleted (only a graves entry remains). Athena deletes a card's revlog rows in the same transaction as the card, on every path that removes cards (remove cards/notes/decks, Empty Cards, note type template removal, Check Database repairs, change-note-type drops). One undo restores card, grave and revlog together. Deck statistics are derived from `revlog` + `cards`, so a deck's numbers drop automatically; a new deck has none (zeros or `None`). Moving cards to another deck keeps their history. Consequences: (1) FSRS optimisation: history of deleted cards no longer trains parameters, so deleting many cards shrinks the training set (an empty set falls back to defaults, `not_enough_data`); (2) sync: revlog has no graves and is insert-or-ignore, so receivers must also drop revlog when applying card graves (see CCR in `docs/orchestration/reports/STATS-LIFECYCLE-a.md`); (3) importing an `.apkg` that carries a deleted card's history re-adds it only if the card is imported again.
+
 ### 3.5 Config keys (the `config` table)
 
 Values are JSON. Important keys and defaults [config/mod.rs, config/schema11.rs]:
