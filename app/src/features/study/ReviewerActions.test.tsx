@@ -152,6 +152,37 @@ describe("Reviewer actions", () => {
     });
   });
 
+  it("forged frame keys cannot undo, redo or delete (A-P11.04)", async () => {
+    const t = await mount();
+    const win = document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe')
+      ?.contentWindow;
+    if (!win) throw new Error("no frame");
+    const send = (key: string, ctrlKey = false) => {
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: win,
+            data: {
+              v: 1,
+              type: "key",
+              key,
+              ctrlKey,
+              metaKey: false,
+              altKey: false,
+              shiftKey: false,
+              repeat: false,
+            },
+          }),
+        );
+      });
+    };
+    send("z");
+    send("Backspace", true);
+    send("z", true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t.calls).toEqual([]);
+  });
+
   it("the ••• menu lists actions with shortcuts and runs them", async () => {
     const onCardInfo = vi.fn();
     const t = await mount({ onCardInfo });

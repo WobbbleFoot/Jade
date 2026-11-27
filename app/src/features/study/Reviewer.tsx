@@ -569,7 +569,7 @@ export function Reviewer({
                 tts={tts}
                 onKey={(k) => {
                   if (limit.open) return;
-                  if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform);
+                  if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform, false, true);
                 }}
               />
               {snap.phase === "loading" && (

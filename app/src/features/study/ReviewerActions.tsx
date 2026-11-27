@@ -19,6 +19,7 @@ import { shortcutToString } from "../../platform/shortcuts";
 import {
   type ActionKey,
   FLAG_ACTIONS,
+  frameActionForKey,
   flagOf,
   type ReviewerActionsApi,
   reviewerActionForKey,
@@ -142,8 +143,16 @@ export function useReviewerActions(o: ReviewerActionOptions) {
   useActionHandlers(handlers);
 
   /** Keys from the card frame (or window aliases): true when one ran an action. */
-  const run = (key: ActionKey, platform: Platform, aliasesOnly = false): boolean => {
-    const action = reviewerActionForKey(key, platform, aliasesOnly);
+  const run = (
+    key: ActionKey,
+    platform: Platform,
+    aliasesOnly = false,
+    fromFrame = false,
+  ): boolean => {
+    // Frame keys can be forged by card JS (A-P11.04): a restricted subset only.
+    const action = fromFrame
+      ? frameActionForKey(key, platform)
+      : reviewerActionForKey(key, platform, aliasesOnly);
     return action ? bus.dispatch(action, "keyboard") : false;
   };
   return Object.assign(run, { voiceDialog: voice.dialog });
