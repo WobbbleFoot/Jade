@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Suspense, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
+import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
 import { SplitView, type SplitViewStorage } from "../design/primitives/SplitView";
@@ -31,7 +32,7 @@ import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
-import { CommandPalette } from "./CommandPalette";
+import { commandPalette } from "./palette-chunk";
 import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
@@ -154,6 +155,8 @@ export function AppFrame({
   const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
   const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
+  const palette = useLazyModule(commandPalette);
   const route = currentRoute(nav);
 
   const go = (screen: ScreenId, param?: string) => {
@@ -208,6 +211,7 @@ export function AppFrame({
       changeCollapsed(!collapsed);
     },
     commandPalette: () => {
+      preload(commandPalette);
       setPaletteOpen((open) => !open);
     },
     // Screens that exist in this tree; a missing one leaves the action unhandled ("isn't available").
@@ -250,6 +254,7 @@ export function AppFrame({
     }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
     find: () => {
+      preload(commandPalette);
       setPaletteOpen(true);
     },
   });
@@ -443,12 +448,14 @@ export function AppFrame({
         end={main}
         className="h-full"
       />
-      <CommandPalette
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        getItems={getPaletteItems}
-        recentsStorage={store}
-      />
+      {palette && (
+        <palette.CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          getItems={getPaletteItems}
+          recentsStorage={store}
+        />
+      )}
       {Overlay && (
         <Suspense fallback={null}>
           <Overlay

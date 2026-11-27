@@ -23,16 +23,23 @@
  *          confirmLabel={t("deck.delete")} cancelLabel={t("cancel")} onConfirm={remove} />
  *
  * Every surface fades; movement (slide, scale) is dropped under Reduce Motion.
+ *
+ * This module is the gate (SIZE-2, see lazy-popup.ts): the Base UI surfaces live in
+ * `DialogPopup.tsx` and load after first paint, or at once when a dialog is asked to open. A
+ * closed dialog renders nothing until then; one with a `trigger` renders the trigger alone, and a
+ * click that comes first loads the code and opens the dialog.
  */
-import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from "react";
-import { useRef, useState } from "react";
-import { matchesShortcut, parseShortcut } from "../../platform/shortcuts";
-import { useOptionalAppearance } from "../theme/ThemeProvider";
-import { detectPlatform, type Platform } from "../theme/system";
-import { Button } from "./Button";
-import { cx } from "./cx";
+import {
+  cloneElement,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useState,
+} from "react";
+import type { Platform } from "../theme/system";
+import { lazyModule, useLazyTrigger } from "./lazy-popup";
 
 export type DialogSize = "sm" | "md" | "lg";
 export type SheetPlacement = "auto" | "attached" | "centered";
@@ -67,7 +74,7 @@ export const MODAL_TITLE = "text-headline text-label";
 export const MODAL_DESCRIPTION = "text-body text-label-2";
 export const MODAL_FOOTER = "flex flex-wrap items-center justify-end gap-2 pt-1";
 
-interface ModalCommonProps {
+export interface ModalCommonProps {
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
@@ -90,90 +97,13 @@ interface ModalCommonProps {
   className?: string | undefined;
 }
 
-function changeHandler(onOpenChange: ((open: boolean) => void) | undefined) {
-  return onOpenChange
-    ? (next: boolean) => {
-        onOpenChange(next);
-      }
-    : undefined;
-}
-
-function ModalSurface({
-  placement,
-  open,
-  defaultOpen,
-  onOpenChange,
-  trigger,
-  title,
-  description,
-  children,
-  footer,
-  size = "md",
-  initialFocus,
-  dismissible,
-  className,
-}: ModalCommonProps & { placement: "centered" | "attached"; dismissible: boolean }) {
-  return (
-    <BaseDialog.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={changeHandler(onOpenChange)}
-      disablePointerDismissal={!dismissible}
-    >
-      {trigger && <BaseDialog.Trigger render={trigger} />}
-      <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={MODAL_BACKDROP} />
-        <BaseDialog.Viewport
-          className={placement === "attached" ? MODAL_VIEWPORT_ATTACHED : MODAL_VIEWPORT_CENTERED}
-        >
-          <BaseDialog.Popup
-            className={cx(MODAL_POPUP[placement], MODAL_SIZES[size], className)}
-            data-placement={placement}
-            initialFocus={initialFocus}
-          >
-            <div className="flex flex-col gap-1">
-              <BaseDialog.Title className={MODAL_TITLE}>{title}</BaseDialog.Title>
-              {description && (
-                <BaseDialog.Description className={MODAL_DESCRIPTION}>
-                  {description}
-                </BaseDialog.Description>
-              )}
-            </div>
-            {children}
-            {footer && <div className={MODAL_FOOTER}>{footer}</div>}
-          </BaseDialog.Popup>
-        </BaseDialog.Viewport>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
-  );
-}
-
 export type DialogProps = ModalCommonProps;
-
-/** A centred modal. */
-export function Dialog({ dismissible = true, ...props }: DialogProps) {
-  return <ModalSurface {...props} placement="centered" dismissible={dismissible} />;
-}
 
 export interface SheetProps extends ModalCommonProps {
   /** `auto` (default): attached to the window top on macOS, centred elsewhere (§6). */
   placement?: SheetPlacement | undefined;
   /** Platform override for `auto`. Default: the ThemeProvider's platform, else detected. */
   platform?: Platform | undefined;
-}
-
-/** A modal task surface, attached to the window on macOS. */
-export function Sheet({ placement = "auto", platform, dismissible = false, ...props }: SheetProps) {
-  const appearance = useOptionalAppearance();
-  const resolvedPlatform = platform ?? appearance?.resolved.platform ?? detectPlatform();
-  const resolved =
-    placement === "auto" ? (resolvedPlatform === "mac" ? "attached" : "centered") : placement;
-  return <ModalSurface {...props} placement={resolved} dismissible={dismissible} />;
-}
-
-/** Wraps an element (e.g. a Cancel Button) so pressing it closes the surrounding Dialog/Sheet/Alert. */
-export function DialogClose({ children }: { children: ReactElement }) {
-  return <BaseDialog.Close render={children} />;
 }
 
 export interface AlertProps {
@@ -203,109 +133,90 @@ export interface AlertProps {
 
 export const ALERT_POPUP = `${POPUP_BASE} max-w-sm rounded-xl spring-smooth motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96`;
 
-export function Alert({
-  open: openProp,
-  defaultOpen = false,
-  onOpenChange,
-  trigger,
-  title,
-  message,
-  confirmLabel,
-  cancelLabel,
-  onConfirm,
-  onCancel,
-  destructive = false,
-  platform,
-}: AlertProps) {
-  const appearance = useOptionalAppearance();
-  const resolvedPlatform = platform ?? appearance?.resolved.platform ?? detectPlatform();
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const open = openProp ?? uncontrolledOpen;
-  const [busy, setBusy] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+/** The dialog code, in its own chunk. */
+export const dialogPopup = lazyModule(() => import("./DialogPopup"));
 
-  const setOpen = (next: boolean) => {
-    if (openProp === undefined) setUncontrolledOpen(next);
-    onOpenChange?.(next);
+interface GateProps {
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  trigger?: ReactElement | undefined;
+}
+
+interface TriggerProps {
+  onClick?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+  [attribute: `data-${string}` | `aria-${string}`]: unknown;
+}
+
+/**
+ * What every surface shares before its code is in: nothing for a closed dialog, the trigger alone
+ * (announced as opening a dialog) for one that has a trigger. Returns the props to render the real
+ * surface with once `impl` is set.
+ */
+function useDialogGate<P extends GateProps>(props: P) {
+  const { impl, marker, force } = useLazyTrigger(dialogPopup);
+  // The stand-in trigger was clicked: open the dialog when its code arrives.
+  const [clicked, setClicked] = useState(false);
+  const { open, defaultOpen, onOpenChange } = props;
+  const trigger = props.trigger as ReactElement<TriggerProps> | undefined;
+
+  // Asked to be open before the code is here: fetch it now.
+  const wantsOpen = open === true || defaultOpen === true;
+  useEffect(() => {
+    if (wantsOpen && impl === null) force();
+    // `force` only starts the load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsOpen, impl]);
+  // A controlled dialog whose trigger was clicked before the code arrived: tell its owner.
+  const controlled = open !== undefined;
+  const loaded = impl !== null;
+  useEffect(() => {
+    if (loaded && clicked && controlled) onOpenChange?.(true);
+    // Once, when the code arrives after an early click.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, clicked]);
+
+  const standIn =
+    trigger === undefined
+      ? null
+      : cloneElement(trigger, {
+          ...marker,
+          "aria-haspopup": "dialog",
+          "aria-expanded": false,
+          onClick: (event: MouseEvent<HTMLElement>) => {
+            trigger.props.onClick?.(event);
+            setClicked(true);
+            force();
+          },
+        });
+  const real: P = {
+    ...props,
+    trigger: trigger === undefined ? undefined : cloneElement(trigger, marker),
+    defaultOpen: clicked && !controlled ? true : defaultOpen,
   };
+  return { impl, standIn, real };
+}
 
-  const confirm = async () => {
-    if (busy) return;
-    const result = onConfirm();
-    if (result instanceof Promise) {
-      setBusy(true);
-      try {
-        await result;
-      } catch {
-        setBusy(false);
-        return;
-      }
-      setBusy(false);
-    }
-    setOpen(false);
-  };
+/** A centred modal. */
+export function Dialog(props: DialogProps) {
+  const { impl, standIn, real } = useDialogGate(props);
+  return impl === null ? standIn : <impl.Dialog {...real} />;
+}
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (
-      destructive &&
-      matchesShortcut(parseShortcut(DESTRUCTIVE_SHORTCUT), event.nativeEvent, resolvedPlatform)
-    ) {
-      event.preventDefault();
-      void confirm();
-    }
-  };
+/** A modal task surface, attached to the window on macOS. */
+export function Sheet(props: SheetProps) {
+  const { impl, standIn, real } = useDialogGate(props);
+  return impl === null ? standIn : <impl.Sheet {...real} />;
+}
 
-  return (
-    <BaseAlertDialog.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (busy) return;
-        if (!next) onCancel?.();
-        setOpen(next);
-      }}
-    >
-      {trigger && <BaseAlertDialog.Trigger render={trigger} />}
-      <BaseAlertDialog.Portal>
-        <BaseAlertDialog.Backdrop className={MODAL_BACKDROP} />
-        <BaseAlertDialog.Viewport className={MODAL_VIEWPORT_CENTERED}>
-          <BaseAlertDialog.Popup
-            className={ALERT_POPUP}
-            data-destructive={destructive || undefined}
-            onKeyDown={onKeyDown}
-            initialFocus={destructive ? cancelRef : confirmRef}
-          >
-            <div className="flex flex-col gap-1">
-              <BaseAlertDialog.Title className={MODAL_TITLE}>{title}</BaseAlertDialog.Title>
-              {message && (
-                <BaseAlertDialog.Description className={MODAL_DESCRIPTION}>
-                  {message}
-                </BaseAlertDialog.Description>
-              )}
-            </div>
-            <div className={MODAL_FOOTER}>
-              <BaseAlertDialog.Close render={<Button ref={cancelRef} disabled={busy} />}>
-                {cancelLabel}
-              </BaseAlertDialog.Close>
-              <Button
-                variant={destructive ? "destructive" : "primary"}
-                loading={busy}
-                ref={confirmRef}
-                aria-keyshortcuts={
-                  destructive
-                    ? resolvedPlatform === "mac"
-                      ? "Meta+Backspace"
-                      : "Control+Backspace"
-                    : undefined
-                }
-                onClick={() => void confirm()}
-              >
-                {confirmLabel}
-              </Button>
-            </div>
-          </BaseAlertDialog.Popup>
-        </BaseAlertDialog.Viewport>
-      </BaseAlertDialog.Portal>
-    </BaseAlertDialog.Root>
-  );
+export function Alert(props: AlertProps) {
+  const { impl, standIn, real } = useDialogGate(props);
+  return impl === null ? standIn : <impl.Alert {...real} />;
+}
+
+/** Wraps an element (e.g. a Cancel Button) so pressing it closes the surrounding Dialog/Sheet/Alert. */
+export function DialogClose({ children }: { children: ReactElement }) {
+  // Rendered inside an open surface, so the code is always in by then.
+  const impl = dialogPopup.get();
+  return impl === null ? children : <impl.DialogClose>{children}</impl.DialogClose>;
 }

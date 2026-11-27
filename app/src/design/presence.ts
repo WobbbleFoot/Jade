@@ -52,9 +52,12 @@ export function usePresenceList<T>(
 ): PresenceEntry<T>[] {
   const [state, setState] = useState(() => ({
     source: items,
-    entries: items.map(
-      (item): PresenceEntry<T> => ({ key: keyOf(item), item, present: true, appear: false }),
-    ),
+    entries: items.map((item): PresenceEntry<T> => ({
+      key: keyOf(item),
+      item,
+      present: true,
+      appear: false,
+    })),
   }));
   let entries = state.entries;
   if (state.source !== items) {
