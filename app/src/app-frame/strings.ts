@@ -19,6 +19,7 @@ export const STRINGS = {
     settings: "Settings",
   },
   cardInfo: { title: "Card Info" },
+  profiles: { title: "Profiles and Backups" },
   placeholders: {
     today: "Your reviews for today will appear here.",
     decks: "Your decks will appear here.",

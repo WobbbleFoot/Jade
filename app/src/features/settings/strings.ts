@@ -14,6 +14,7 @@ export const STRINGS = {
     appearance: "Appearance",
     sync: "Sync",
     backups: "Backups",
+    plugins: "Plugins",
     advanced: "Advanced",
   },
   common: {

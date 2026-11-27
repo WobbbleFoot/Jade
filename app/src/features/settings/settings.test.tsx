@@ -5,6 +5,7 @@ import { renderThemed } from "../../design/testing";
 import { useAppearance } from "../../design/theme";
 import { commands, type AppError, type Preferences } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import type { PluginsApi } from "../plugins/api";
 import type { SettingsApi } from "./api";
 import { CustomThemes } from "./AppearancePanel";
 import { DEFAULT_UI_PREFS, patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY } from "./model";
@@ -59,7 +60,7 @@ describe("model", () => {
 });
 
 describe("Settings window", () => {
-  it("shows all seven tabs and loads collection settings", async () => {
+  it("shows all eight tabs and loads collection settings", async () => {
     renderThemed(<SettingsWindow />);
     for (const name of [
       "General",
@@ -68,11 +69,22 @@ describe("Settings window", () => {
       "Appearance",
       "Sync",
       "Backups",
+      "Plugins",
       "Advanced",
     ]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument();
     }
     expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeChecked();
+  });
+
+  it("has a Plugins tab that lists installed plugins (SHELL-WIRE-1)", async () => {
+    const pluginsApi = {
+      pickPackage: () => Promise.resolve(null),
+      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+    } as unknown as PluginsApi;
+    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    await userEvent.click(screen.getByRole("tab", { name: "Plugins" }));
+    expect(await screen.findByText("No plugins installed")).toBeInTheDocument();
   });
 
   it("shows a loading state, then an error with retry", async () => {
