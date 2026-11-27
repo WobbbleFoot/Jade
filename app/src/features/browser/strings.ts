@@ -92,6 +92,7 @@ export const STRINGS = {
     regular: "Regular",
     compact: "Compact",
     columns: "Columns",
+    openNewWindow: "Open in New Window",
   },
   table: {
     cards: "Cards",
