@@ -2,6 +2,10 @@
 
 startup = the main entry chunk + every chunk it imports statically + the CSS index.html links.
 total   = every .js and .css file in the build.
+
+`bundle_budget.py <dist> --first-screen [Chunk]` (SIZE-2) prints `startup total first_screen`:
+first_screen = startup + the default screen's lazy chunk (default `TodayScreen`) and everything
+that chunk imports statically. It is what must load before the first screen is usable.
 """
 import os
 import re
@@ -36,4 +40,14 @@ css = {
     m.group(1)
     for m in re.finditer(r'<link[^>]+rel="stylesheet"[^>]+href="[^"]*assets/([^"]+\.css)"', html)
 }
-print(sum(size(f) for f in seen | css), total)
+startup = sum(size(f) for f in seen | css)
+if "--first-screen" in sys.argv:
+    at = sys.argv.index("--first-screen")
+    prefix = (sys.argv[at + 1] if len(sys.argv) > at + 1 else "TodayScreen") + "-"
+    screens = [f for f in os.listdir(assets) if f.startswith(prefix) and f.endswith(".js")]
+    if len(screens) != 1:
+        sys.exit(f"expected one {prefix}*.js chunk, found {len(screens)}")
+    walk(screens[0])
+    print(startup, total, sum(size(f) for f in seen | css))
+else:
+    print(startup, total)
