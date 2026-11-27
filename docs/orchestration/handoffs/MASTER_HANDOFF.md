@@ -1,77 +1,111 @@
-# Master handoff — start of the build wave (2026-11-30)
+# Master handoff: wave 2 in progress (2026-12-01)
 
-You are the new master. Read this file, then the last ~60 entries of `docs/orchestration/LOG.md` (from the `HANDOFF` of 2026-11-30T07:00Z on), then `ORCHESTRATION.md` §12 (all standing policies). Trust the repo for code and the LOG for intent.
+You are the new master. The previous master session was compacted once. The owner asked that it hand off to a fresh master instead of compacting again.
 
-## State
-- **Progress:** 132/154 steps merged (`docs/PROGRESS.md`). **Merge queue: empty.** Every `agent/*` branch is merged or closed: P02.02 and UI-ANS-1 superseded, P13.02b deferred until after 1.0 (never merge it; it uses sqlx).
-- **main:** green on the local merge gates. G7 (bundle) is measured but **not enforced** until SIZE-1 sets new budgets. Pushed to the private origin `WobbbleFoot/project-hercules`.
-- **No agents running.** 18 finished worktrees remain under `.claude/worktrees/` with their build caches deleted. 15 of them are locked by the harness; unlocking or force-removing them was denied by the permission classifier, so leave them for the owner.
-- **Disk:** /home 61% (76 GB free). Clean idle worktree `target/` only above 95% (owner).
+Read, in order:
+1. This file.
+2. The last ~80 entries of `docs/orchestration/LOG.md` (from `2026-12-01T02:15Z` on).
+3. `ORCHESTRATION.md` §12 (standing policies).
+4. `notes/wave2-dispatch.md` (queued briefs).
+5. `notes/preact-proof.md`.
 
-## CI (owner decisions, 2026-11-29)
-- Hosted Actions minutes are exhausted until **2026-12-01**.
-- **Self-hosted runner** `athena-thinkpad` (labels self-hosted/Linux/X64/athena-local):
-  - installed in `~/actions-runner` (v2.338.2, checksum-verified);
-  - runs as the systemd **user** service `actions-runner` (Nice 15, idle IO);
-  - has its own RUSTUP_HOME/CARGO_HOME in `~/actions-runner/.env`;
-  - runs only while the owner is logged in.
-- **Per push to main** (docs-only pushes skip CI): `check`, `safety gates`, `cargo deny` and `bindings drift`, all on the self-hosted runner, one job at a time.
-- **At the end only, by manual dispatch:** `gh workflow run ci.yml -f platforms=all` adds the macOS/Windows `check` and all three `fork-build` jobs.
-- Self-hosted guards: `tools/ci/free-disk.sh` refuses to run off GitHub-hosted runners, and the apt/sudo, Docker and `--with-deps` steps are skipped on self-hosted.
-- **Expected:** `safety gates` fails on G7 until SIZE-1. Everything else should pass. The last fix was the bulk.test toast timeout; confirm the run after commit "CI flake fix; handoff".
+Trust the repo for code and the LOG for intent.
+
+## State at handoff
+- **Progress:** 136/155 steps merged (`docs/PROGRESS.md`). P18.11 was added on 2026-12-01 (owner A-P18), so the total is now 155.
+- **main:** green and pushed. Merged this wave:
+  - UI batch;
+  - TEST-CMD-NOTES2;
+  - SIZE-2 + FRAME-H1 (startup 688→476 KB);
+  - P15.03;
+  - the Rust stack (SYNC-KEYCHAIN + FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02).
+- **G7 is LOCKED** at startup 475,509 B and total 1,904,972 B, with **+10%** tolerance (owner).
+- **The UI stack is gating now:** PLAIN-LANG + P12.03b-r1 + SETTINGS-PERSIST.
+  - Checkout: `.claude/integ` (branch `integ/P08.01`). Log: `.claude/gates-UIS.log`.
+  - The G8 allowlist for the Image Occlusion API is already committed in the stack.
+  - Merge checklist if the gate is green (re-run flaky tests alone first):
+    - merge `--no-ff`;
+    - tick PLAIN-LANG/P12.03b/SETTINGS-PERSIST via LOG; tick P12.03b in PROGRESS with `node tools/progress.ts --tick P12.03b ...`;
+    - push;
+    - apply PLAIN-LANG's term table (in `reports/PLAIN-LANG.md`) to DESIGN_SYSTEM §1 rule 10, including SM-2 band thresholds once SM2-BAND lands.
+- **Agents:**
+  - Only design-system **PREACT-PROOF part (a)** is still running (agent id in LOG 06:05Z). Its result is evaluation only: **never merge `agent/research/SIZE-2-preact`** without the owner.
+  - All other wave-2 agents have reported and been merged, or are part of the UI stack.
+- **Side session** `size-2-startup-reduction-plan` (the owner's research session, on this machine): it implemented SIZE-2 and SETTINGS-PERSIST. Review its branches like an agent's. It messages the master by session name.
+
+## Next actions (in order)
+1. Finish the UI-stack merge (above).
+2. Dispatch, all fresh, with skills first and the quick gate only (briefs in `notes/wave2-dispatch.md`):
+   - **queues-search:** P18.03.
+   - **ui-authoring:** P15.05 i18n (strings settled after PLAIN-LANG).
+   - **ui-study:** SM2-BAND (owner), then IO-FRAME-CHECK.
+   - **platform:**
+     - FRAME-NO-REVEAL (owner: key messages from card scripts can't reveal the answer; card buttons may reveal only after a real user click);
+     - SECURITY-MD (GitHub private advisories, no email);
+     - then PER-COMMAND-CAPS (F5).
+   - **sync:** SYNC-HARDEN (F8 lockout per email+IP, F9 prune + IPv4-mapped CIDRs, F10 Debug without hashes) and F11 token-storage recheck.
+   - **interop-parity:** IO-ROUNDTRIP (IO note → .apkg → re-import identical).
+   - **core-storage:** FSRS-RESUME-ON-OPEN (run a pending `fsrsRecomputePending` on profile open).
+   - **design-system:** PALETTE-BROWSE, then P15.04 (after PREACT-PROOF a).
+3. **Master small fixes:**
+   - DROP-PLUGIN-FS (F6: remove tauri-plugin-fs from lib.rs/Cargo);
+   - register `plugin_commands` (CCR-26) + bindings + ipc.md;
+   - IO mock fixture;
+   - mock onboardingDone seed;
+   - SyncButton default shortcut;
+   - `import_colpkg` → `announce_switched`.
+4. **UI follow-ups:** the FSRS job progress/cancel UI (job id `u32::MAX-1`), and Browser edit for IO notes.
+5. **Checkpoint (quiet machine):** benches including the new `deck_map` and `insights` (D16 < 200 ms @ 50k cards; if it misses → DeckMap cache CCR), G6 insights-grid axe recheck.
+6. **Dec 1 or later (minutes reset):** `gh workflow run ci.yml -f platforms=all`, plus the PREACT-PROOF CI jobs (Windows tauri-driver/WebView2, Linux tauri-driver, macOS Playwright WebKit). Then the owner decides on Preact.
+
+## Open owner items
+- Preact merge decision (after the proof plus Dec 1 CI).
+- In OPEN_QUESTIONS awaiting a possible veto:
+  - G8 allowlist for `anki.imageOcclusion`;
+  - schema-11 usn fallback;
+  - the FSRS recompute undo/cancel design.
+- SETTINGS-PERSIST leftovers: sync on close, Developer tools, Language.
+- A real-keychain sign-in check on a desktop session (SYNC-KEYCHAIN was tested only with a mock).
+
+## CI (owner decisions)
+- Hosted Actions minutes are exhausted until **2026-12-01**. Self-hosted runner `athena-thinkpad` (systemd user service `actions-runner`, `~/actions-runner`).
+- On push: check, safety gates, cargo deny and bindings drift, all on self-hosted Linux. Docs-only pushes skip.
+- **All large CI runs wait for Dec 1** (owner).
 
 ## Owner policies you must apply (all in LOG as DECISION; most are in ORCHESTRATION §12 or memory)
 - **Agents:**
-  - Run **all 10 sub-agents** concurrently, fresh agents only.
+  - Run all 10 sub-agents concurrently, fresh agents only.
   - Effort: **medium** for queues-search, platform, sync, design-system and ui-study; **low** for the others.
-  - A low-effort agent that needs a revision round for a missed rule is re-dispatched at medium.
+  - A low-effort agent that needs a revision round for a missed rule is re-dispatched **fresh at medium** (done for P12.03b).
+- **Load:** this is an 8-core T480 with 15 GB of RAM. Wave 2 hit load 35–50 and out-of-memory, which made G6 fail at the dev-server warm-up. Don't dispatch while a G6 merge gate runs, and merge before you build (owner merge-priority rule).
 - **Skills, verified:**
-  - Every dispatch starts with "Your first tool calls are Skill(...) for each listed skill".
-  - List only 2–3 skills, with the key rules written inline.
-  - Before accepting a report, run `grep -o '"name":"Skill","input":{[^}]*}' ~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/<session>/subagents/agent-<id>.jsonl`. If the claimed skills are missing, reject the report before review.
-- **Commits:** every commit ends with `Co-Authored-By: Claude <noreply@anthropic.com>`. This repo only; it overrides the owner's global default.
-- **Pushing:** pushing main is allowed (the owner asked). Never tags or releases, and never make the repo public (A-Q1).
-- **Testing:** keep MCP-based testing minimal; use the local runners (tools/gates) and Playwright.
-- **Anki compatibility, always both ways:** .apkg import, and decks made in Athena must export to .apkg that real Anki imports. Any regression is a merge blocker.
+  - Every dispatch starts with "Your first tool calls are Skill(...)", with 2–3 skills.
+  - Grep the transcript before accepting a report: `grep -o '"name":"Skill","input":{[^}]*}' ~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/<session>/subagents/agent-<id>.jsonl`.
+- **Commits:** every commit ends with `Co-Authored-By: Claude <noreply@anthropic.com>`. This repo only.
+- **Pushing:** main may be pushed. Never tags or releases, and never make the repo public (A-Q1).
+- **Testing:** keep MCP-based testing minimal.
+- **Anki compatibility, always both ways:** .apkg import, and Athena decks export to .apkg that real Anki imports. G2 checks this automatically. Any regression is a merge blocker.
 - **Deck stats lifecycle:**
   - Stats exist from deck creation.
-  - Deleting a deck deletes its revlog; warn, but only on whole-deck delete.
-  - Deleting cards or notes deletes those cards' revlog with no warning, and deck stats update.
-  - Undoable in one step.
-  - This is an intentional departure from Anki; record it in ANKI_ANALYSIS.
-- **Design:** DESIGN_SYSTEM §1 rules 9–10. All Anki core functions, uncluttered. Plain language for laypeople, with technical detail on demand (term table).
-- **Bundle:** targets are startup ≤ 330 KB and total ≤ 1.85 MB (plan: `notes/bundle-size-plan.md`; tool: `tools/gates/bundle_attrib.py`).
-- **Notify the owner** when the build wave starts.
+  - Whole-deck delete removes the revlog, with a warning.
+  - Card/note delete removes that card's revlog with no warning.
+  - Undoable.
+- **Design:** DESIGN_SYSTEM §1 rules 9–10. Plain language, with detail on demand. SM-2 also shows an Easy/Medium/Hard band (owner, 2026-12-01).
+- **Motion:** CSS springs, no animation library (owner, 2026-12-01; CLAUDE.md hard rule updated).
+- **Bundle:** G7 is locked at the SIZE-2 numbers with +10%. The 330 KB / 1.85 MB targets are met only by Preact, which is pending the owner's decision.
+- **Agent reports:**
+  - Agents often hand back while their gate is still running, or say "placeholder". Don't accept those.
+  - Ask for a real report, or read `reports/<STEP>.md` on the branch.
+  - Use **TaskStop** (not pkill) to stop leftover agent work.
 
 ## Merge procedure (learned the hard way)
-1. Integrate in `.claude/integ`: `git reset --hard main`, merge the branch (stack tips only), and auto-join `docs/orchestration/notes/*` conflicts.
-2. **Verify ancestry before gating:** `git merge-base --is-ancestor <branch> HEAD && git merge-base --is-ancestor main HEAD`. Two runs were wasted on a silently aborted or stale integration.
-3. Run `just bindings` if any Rust contract changed; fix `app/src/ipc/mock/*` and the fixtures for new fields; accept `docs/contracts/public-api.txt` only for approved CCRs.
-4. Run `PW_PORT=<unique> TMPDIR=.claude/tmp tools/gates/run.sh --level merge --paths <changed dirs>`. The merge level is path-filtered; the checkpoint level runs everything.
-5. Rerun a single failing test alone before calling it a flake, and log it.
-6. Merge `--no-ff` into main, tick with `node tools/progress.ts --tick <step> --commit <sha> --note "…"`, log GATE/REVIEW/MERGE, then push.
-7. Before declaring the queue empty, sweep: `for b in agent/*; git merge-base --is-ancestor $b main`.
-8. Never edit tests to pass without owner approval. The classifier blocks security-test or scope changes; ask the owner.
-
-## First build wave (dispatch in this order; all queued in LOG)
-1. **SIZE-1** (design-system lead, grant `features/**` imports): lazy rich-text editor, CodeMirror only in the template editor without the JS grammar, LazyMotion, Base UI per-component imports, startup trim, G7 two budgets + GATE-BUNDLE.
-2. **PARITY-EXPORT** (interop-parity): a deck built from scratch is exported and real Anki imports it; run check_export.py automatically in G2.
-3. **STATS-LIFECYCLE-a** (core-storage) and **-b** (ui-authoring) as above.
-4. **PLAIN-LANG** audit (ui-study, ui-authoring, design-system) against DESIGN_SYSTEM §1 rule 10.
-5. **STUDY-ALL** (ui-study): A-P11.01, "Study All" on the collection-wide queue. P11.01 is not complete until this lands.
-6. **WIRE-** steps: every screen still on mock IPC (list in `notes/prereview-2026-11-28.md`), now that P09.02 is merged. Mounts and registrations: OnboardingHost, ProfilesWindow, PluginRuntime and the Plugins tab, the sync button and ⌘Y, sync keychain store, `import_colpkg` command body, ProfileSwitchedEvent.
-7. Small fixes:
-   - **FRAME-H1** (design-system): each screen owns its h1; the frame title becomes a non-heading label.
-   - **STATS-KEY** (ui-study): duplicate "Ease" key; label Ease for SM-2 and Difficulty for FSRS.
-   - **GALLERY-OPEN** (ui-authoring): custom study, filtered and deck options render open in every state.
-   - **PALETTE-BROWSE** (design-system): the palette's "Open Browse in New Window" should dispatch openBrowseWindow; fix the test with it.
-   - **FLAKY-PLUGINS** (platform).
-   - **PLATFORM-WIRE-3** (platform): mic permissions on macOS/Linux, CSP blob: is already in.
-8. **P15.01b** (queues-search): CCR-25 paged browser search plus the NOCASE sfld index (handover in `reports/STORAGE-PERF.md` Revision 2). It needs a measured benefit.
-9. **P18.02, P18.03, P18.05–P18.09** (Insights), and **P18.01b** (rollup table) only after an idle bench at the checkpoint.
-10. Remaining plan steps: P12.03b, P15.02–P15.07, P16.03–P16.07, P17.x. Check `docs/PROGRESS.md` for unticked steps and their Needs.
-
-## Open items for the owner
-- The 15 locked finished worktrees, if the owner wants them removed.
-- On or after 2026-12-01: run the final `platforms=all` CI (macOS, Windows, fork-build).
-- Never run real deploys or MinIO/Docker steps here: this machine has no Docker.
+1. Integrate in `.claude/integ`: `git reset --hard main`, then merge the branches. Stacks of related branches are gated together (owner). Join append-only conflicts in `docs/OPEN_QUESTIONS.md` and `notes/*`.
+2. **Verify ancestry before gating:** `git merge-base --is-ancestor <branch> HEAD && git merge-base --is-ancestor main HEAD`.
+3. Run `just bindings` if Rust contracts changed. Accept `docs/contracts/public-api.txt` only for approved CCRs/answers: copy `target/gates/public-api.txt` and log why.
+4. Run `PW_PORT=<unique> TMPDIR=.claude/tmp tools/gates/run.sh --level merge --paths "<changed dirs>"` (`--only G0,G5` to re-run single gates). Visual baseline updates need `PW_VISUAL=1`.
+5. Re-run a failing test alone before calling it a flake. The known load flakes are:
+   - the insights-grid axe;
+   - the Reviewer 50 ms budget;
+   - a few vitest timing tests.
+6. Merge `--no-ff` into main, tick with `node tools/progress.ts --tick <step> --commit <sha> --note "…"` (plan steps only; follow-up steps are logged only), log GATE/REVIEW/MERGE, push, and delete finished agents' `target/`.
+7. Never edit tests to pass without owner approval.
