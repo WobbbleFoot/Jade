@@ -28,10 +28,11 @@ import type {
 import { AnswerTimer } from "./answer-timer";
 import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
+import type { StudyScope } from "./scope";
 
 /** What the session needs from the backend (`commands.*` in the app, fakes in tests). */
 export interface StudyApi {
-  queuedCards(limit: number): Promise<QueuedCards>;
+  queuedCards(limit: number, scope?: StudyScope): Promise<QueuedCards>;
   render(cardId: CardId): Promise<RenderedCard>;
   /** `leeched` (CCR-12) says the answer turned the card into a leech. */
   answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
