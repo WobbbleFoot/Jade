@@ -9,7 +9,8 @@
  */
 import { AlertCircle, Mic, MicOff, Play, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Button, Dialog } from "../../../design/primitives";
+import { Button } from "../../../design/primitives/Button";
+import { Dialog } from "../../../design/primitives/Dialog";
 import {
   browserRecorderEnv,
   type RecorderEnv,

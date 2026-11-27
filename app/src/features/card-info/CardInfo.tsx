@@ -8,8 +8,10 @@
 import { Pencil, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
-import { LineChart } from "../../design/charts";
-import { Button, EmptyState, Skeleton, useDelayedFlag } from "../../design/primitives";
+import { LineChart } from "../../design/charts/CartesianChart";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import {
   type AppError,
   type CardId,

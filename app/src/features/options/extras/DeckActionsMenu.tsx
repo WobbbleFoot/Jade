@@ -5,7 +5,8 @@
  */
 import { BarChart3, Download, Ellipsis, FileText, Play, Settings2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { IconButton, Menu, MenuItem, MenuSeparator } from "../../../design/primitives";
+import { IconButton } from "../../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator } from "../../../design/primitives/Menu";
 import { commands, type Deck, type DeckId } from "../../../ipc/bindings";
 import { type ExportApi, ExportDeckDialog } from "./ExportDeckDialog";
 import { EXTRAS } from "./strings";

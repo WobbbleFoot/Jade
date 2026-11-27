@@ -3,15 +3,12 @@
  * controller from `useSettings`; every control applies its change immediately.
  */
 import { type ReactNode, useId } from "react";
-import {
-  EmptyState,
-  FormRow,
-  FormSection,
-  SegmentedControl,
-  Select,
-  Stepper,
-  Toggle,
-} from "../../design/primitives";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormRow, FormSection } from "../../design/primitives/Field";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Select } from "../../design/primitives/Select";
+import { Stepper } from "../../design/primitives/Stepper";
+import { Toggle } from "../../design/primitives/Toggle";
 import type { PreferencesPatch, SettingsData } from "./api";
 import {
   type CardWidth,

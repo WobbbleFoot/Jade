@@ -10,17 +10,14 @@
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
-import { HeatmapCalendar } from "../../design/charts";
-import {
-  Alert,
-  Button,
-  EmptyState,
-  ProgressRing,
-  Skeleton,
-  toast,
-  type TreeMove,
-  useDelayedFlag,
-} from "../../design/primitives";
+import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
+import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { ProgressRing } from "../../design/primitives/Progress";
+import type { TreeMove } from "../../design/primitives/Sidebar";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { toast } from "../../design/primitives/toast-store";
 import type {
   AppError,
   DeckId,

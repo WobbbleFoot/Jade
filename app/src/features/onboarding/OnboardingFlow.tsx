@@ -7,7 +7,10 @@
 import { BookOpen, FileUp, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
-import { Button, Dialog, Spinner, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Dialog } from "../../design/primitives/Dialog";
+import { Spinner } from "../../design/primitives/Spinner";
+import { toast } from "../../design/primitives/toast-store";
 import { defaultApi, ONBOARDING_DONE_KEY, type OnboardingApi } from "./api";
 import { createSampleDecks } from "./sample";
 import { STRINGS } from "./strings";

@@ -4,7 +4,9 @@
  * what will be lost. Nothing is selected by default.
  */
 import { useEffect, useState } from "react";
-import { Alert, Button, Dialog, DialogClose, Radio, RadioGroup } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
+import { Radio, RadioGroup } from "../../design/primitives/Radio";
 import type { FullSyncDirection, FullSyncReason } from "../../ipc/bindings";
 import type { FullSyncSummary, SideCounts } from "./api";
 import { STRINGS } from "./strings";

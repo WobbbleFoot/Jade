@@ -1,6 +1,9 @@
 /**
- * Design-system primitives (DESIGN_SYSTEM §3). Import from here:
- *   import { Button, IconButton, Toggle } from "@/design/primitives";   (or a relative path)
+ * Design-system primitives (DESIGN_SYSTEM §3). App code imports the module, not this barrel:
+ *   import { Button } from "../../design/primitives/Button";
+ * A barrel import makes every primitive reachable from every lazy screen, so the bundler ships
+ * them all with the first screen (SIZE-2; ESLint `no-restricted-imports` enforces it). Tests and
+ * the dev gallery may import from here.
  * Props are a contract for the UI agents: additive changes only; breaking changes go via a CCR.
  */
 export * from "./Badge";

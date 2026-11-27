@@ -13,30 +13,26 @@ import { Search } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import {
-  BarChart,
   BUTTON_COLORS,
   buttonData,
   cardCountSlices,
   dayCountData,
-  DonutChart,
-  HeatmapCalendar,
-  Histogram,
   histogramData,
   hourData,
   REVIEW_COLORS,
   REVIEW_KINDS,
-  RetentionTable,
   reviewData,
   type SeriesDef,
-} from "../../design/charts";
-import {
-  Button,
-  EmptyState,
-  SegmentedControl,
-  Select,
-  Skeleton,
-  useDelayedFlag,
-} from "../../design/primitives";
+} from "../../design/charts/adapters";
+import { BarChart, Histogram } from "../../design/charts/CartesianChart";
+import { DonutChart } from "../../design/charts/DonutChart";
+import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
+import { RetentionTable } from "../../design/charts/RetentionTable";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Select } from "../../design/primitives/Select";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { type AppError, commands, type GraphsData, type HistogramBucket } from "../../ipc/bindings";
 import {
   binDays,

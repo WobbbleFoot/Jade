@@ -2,7 +2,7 @@
  * Profiles and backups window (P12.09): Profiles / Backups tabs. Also the dev profile switcher
  * (P09.01 follow-up). No account is ever required (A-P16.01).
  */
-import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { defaultApi, defaultReveal, type ProfilesApi, type Reveal } from "./api";
 import { BackupsPanel } from "./BackupsPanel";
 import { ProfilesPanel } from "./ProfilesPanel";

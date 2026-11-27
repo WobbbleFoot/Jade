@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  EmptyState,
-  ProgressBar,
-  Toggle,
-  toast,
-} from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { ProgressBar } from "../../design/primitives/Progress";
+import { toast } from "../../design/primitives/toast-store";
+import { Toggle } from "../../design/primitives/Toggle";
 import { defaultApi, notifyPluginsChanged, type PluginInfo, type PluginsApi } from "./api";
 import { PermissionPrompt, type PromptRequest } from "./PermissionPrompt";
 import { STRINGS } from "./strings";

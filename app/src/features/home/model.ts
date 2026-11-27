@@ -3,7 +3,7 @@
  * backend's `study_deck_tree` (P05.05); this module only reshapes it for display.
  */
 import type { DeckId, DeckTreeNodeWithCounts, ReviewDay, TodayStats } from "../../ipc/bindings";
-import type { TreeMove } from "../../design/primitives";
+import type { TreeMove } from "../../design/primitives/Sidebar";
 
 export type TimeOfDay = "morning" | "afternoon" | "evening";
 

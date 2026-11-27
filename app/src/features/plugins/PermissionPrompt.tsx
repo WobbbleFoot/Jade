@@ -1,4 +1,6 @@
-import { Badge, Button, Dialog } from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Dialog } from "../../design/primitives/Dialog";
 import { HIGH_RISK, type Permission } from "../../plugins/capabilities";
 import { PERMISSION_TEXT, STRINGS } from "./strings";
 

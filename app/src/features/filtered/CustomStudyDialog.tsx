@@ -4,22 +4,17 @@
  * (`scheduler_custom_study`); this builds the request from the form.
  */
 import { useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Checkbox,
-  DialogClose,
-  EmptyState,
-  FormField,
-  Radio,
-  RadioGroup,
-  Select,
-  Sheet,
-  Skeleton,
-  Stepper,
-  TextField,
-  toast,
-  useDelayedFlag,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Checkbox } from "../../design/primitives/Checkbox";
+import { DialogClose, Sheet } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormField } from "../../design/primitives/Field";
+import { Radio, RadioGroup } from "../../design/primitives/Radio";
+import { Select } from "../../design/primitives/Select";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Stepper } from "../../design/primitives/Stepper";
+import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
 import { amountRange, buildsDeck, requestOf, type CustomForm, type StudyKind } from "./model";

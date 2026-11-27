@@ -4,7 +4,8 @@
  * command (P06.04 ops) with an undo toast; the Browser re-runs its search afterwards.
  */
 import { type KeyboardEvent, type ReactNode, useState } from "react";
-import { Alert, MenuItem, MenuSeparator, Submenu } from "../../design/primitives";
+import { Alert } from "../../design/primitives/Dialog";
+import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
 import type { BrowserMode, Flag, Notetype, RowState } from "../../ipc/bindings";
 import { ACTIONS } from "./actions-strings";
 import {

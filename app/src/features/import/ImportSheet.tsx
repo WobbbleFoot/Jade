@@ -5,7 +5,10 @@
  */
 import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, EmptyState, Sheet } from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Sheet } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
 import type {
   AppError,
   CsvMetadata,

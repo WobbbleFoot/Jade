@@ -5,7 +5,9 @@
  */
 import { CircleCheck } from "lucide-react";
 import { useState } from "react";
-import { Button, RadioGroup, Radio, Sheet } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Sheet } from "../../design/primitives/Dialog";
+import { RadioGroup, Radio } from "../../design/primitives/Radio";
 import type {
   DeckId,
   ExportAnkiPackageOptions,

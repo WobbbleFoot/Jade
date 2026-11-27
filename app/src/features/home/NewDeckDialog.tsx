@@ -1,6 +1,8 @@
 /** New Deck (⌘⇧N): a name field; "::" nests it. Submits on Return. */
 import { useState } from "react";
-import { Button, Dialog, DialogClose, TextField } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Dialog, DialogClose } from "../../design/primitives/Dialog";
+import { TextField } from "../../design/primitives/TextField";
 import { STRINGS } from "./strings";
 
 export interface NewDeckDialogProps {

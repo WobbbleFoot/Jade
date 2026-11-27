@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { Alert, Badge, Button, Checkbox, EmptyState, toast } from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Checkbox } from "../../design/primitives/Checkbox";
+import { Alert } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { toast } from "../../design/primitives/toast-store";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
 import { emptyCardsSelection } from "./logic";
 import { ErrorView, ListBox, Loading, Panel } from "./shared";

@@ -4,20 +4,16 @@
  * "N cards match" line counts with `search_cards` (debounced), so it always agrees with core.
  */
 import { useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  DialogClose,
-  EmptyState,
-  FormField,
-  Select,
-  Sheet,
-  Skeleton,
-  Stepper,
-  TextField,
-  Toggle,
-  toast,
-  useDelayedFlag,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { DialogClose, Sheet } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormField } from "../../design/primitives/Field";
+import { Select } from "../../design/primitives/Select";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Stepper } from "../../design/primitives/Stepper";
+import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
+import { Toggle } from "../../design/primitives/Toggle";
 import type { AppError, DeckId, FilteredDeck, FilteredSearchTerm } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
 import {

@@ -5,18 +5,13 @@
  */
 import { lazy, Suspense, useEffect, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
-import {
-  Button,
-  Disclosure,
-  FormField,
-  SegmentedControl,
-  Select,
-  Tab,
-  TabList,
-  TabPanel,
-  Tabs,
-  TextField,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Disclosure } from "../../design/primitives/Disclosure";
+import { FormField } from "../../design/primitives/Field";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Select } from "../../design/primitives/Select";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
+import { TextField } from "../../design/primitives/TextField";
 import type { CardTemplateConfig, Deck, Note, Notetype, RenderedCard } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import type { NotetypesApi } from "./api";

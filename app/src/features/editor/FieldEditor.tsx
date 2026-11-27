@@ -35,15 +35,12 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Button,
-  cx,
-  Dialog,
-  IconButton,
-  Popover,
-  PopoverClose,
-  TextField,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { cx } from "../../design/primitives/cx";
+import { Dialog } from "../../design/primitives/Dialog";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Popover, PopoverClose } from "../../design/primitives/Popover";
+import { TextField } from "../../design/primitives/TextField";
 import {
   createFieldEditor,
   getFieldHtml,

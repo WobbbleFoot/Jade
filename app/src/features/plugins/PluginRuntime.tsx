@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import { commands } from "../../ipc/bindings";
 import { createHandlers, type HandlerApi } from "../../plugins/handlers";
 import { pluginHost } from "../../plugins/host";

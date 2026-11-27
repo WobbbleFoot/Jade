@@ -3,7 +3,7 @@
  * places in the template options; `null` means "use the current deck".
  */
 import { useId } from "react";
-import { Select } from "../../../design/primitives";
+import { Select } from "../../../design/primitives/Select";
 import type { Deck, DeckId } from "../../../ipc/bindings";
 import { normalOf } from "../logic";
 import { EXTRAS } from "./strings";

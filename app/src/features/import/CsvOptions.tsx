@@ -4,7 +4,10 @@
  * or note type asks core for fresh metadata (it re-guesses the mapping); other edits are local.
  */
 import { type ReactNode, useState } from "react";
-import { Button, EmptyState, Skeleton, TextField } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton } from "../../design/primitives/Skeleton";
+import { TextField } from "../../design/primitives/TextField";
 import type { CsvDelimiter, CsvDupeResolution, CsvMetadata, NotetypeId } from "../../ipc/bindings";
 import type { TransferApi } from "./api";
 import { Group, SelectRow, ToggleRow } from "./controls";

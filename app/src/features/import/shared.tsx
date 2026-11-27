@@ -1,5 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Button, EmptyState, MODAL_FOOTER, ProgressBar } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { MODAL_FOOTER } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { ProgressBar } from "../../design/primitives/Progress";
 import type { AppError, Progress } from "../../ipc/bindings";
 import type { Result } from "./api";
 import { fraction } from "./logic";

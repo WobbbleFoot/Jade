@@ -1,6 +1,8 @@
 /** Import results: four groups with counts and note previews, the backup, and next actions. */
 import { CircleCheck, TriangleAlert } from "lucide-react";
-import { Badge, Button, Disclosure, DisclosureGroup } from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Disclosure, DisclosureGroup } from "../../design/primitives/Disclosure";
 import type { BackupInfo, ImportLog, LogNote, NoteId } from "../../ipc/bindings";
 import type { FileBridge, TransferApi } from "./api";
 import type { ImportOutcome } from "./ImportSheet";
