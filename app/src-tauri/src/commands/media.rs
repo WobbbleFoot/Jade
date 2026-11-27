@@ -103,4 +103,112 @@ mod tests {
             );
         });
     }
+
+    use crate::profile::{JobRegistry, jobs::run_job};
+    use athena_core::notetype::StockNotetypeKind;
+
+    fn open(dir: &TempDir) -> AppState {
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
+        );
+        st.open_on_launch().unwrap();
+        st
+    }
+
+    /// Stock Basic note type id; sets its CSS when given.
+    async fn basic(st: &AppState, css: Option<&'static str>) -> athena_core::ids::NotetypeId {
+        with_col(st, move |col| {
+            let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+            let mut nt = col.get_notetype_by_name(&name)?.expect("stock Basic exists");
+            if let Some(css) = css {
+                nt.config.css = css.into();
+                col.update_notetype(nt.clone())?;
+            }
+            Ok(nt.id)
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn add_note(
+        st: &AppState,
+        nt: athena_core::ids::NotetypeId,
+        front: &'static str,
+    ) -> athena_core::ids::NoteId {
+        with_col(st, move |col| {
+            let mut n = col.new_note(nt)?;
+            n.fields = vec![front.into(), "b".into()];
+            let deck = col.add_deck("Media")?.output;
+            col.add_note(&mut n, deck)
+        })
+        .await
+        .unwrap()
+        .output
+    }
+
+    async fn check(st: &AppState, id: u32) -> athena_core::media::MediaCheckOutput {
+        run_job(st, &JobRegistry::new(), id, |_| {}, |col, job| col.check_media(job))
+            .await
+            .unwrap()
+    }
+
+    #[test]
+    fn check_reports_missing_unused_and_css_url_counts_as_used() {
+        let dir = TempDir::new("test-media-check");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            // A-Q12: bg.png is referenced only from CSS `url()`; it must not be unused.
+            let nt = basic(&st, Some(".card { background: url('bg.png'); }")).await;
+            add_note(&st, nt, "<img src=\"gone.png\">").await;
+            for (name, data) in [("bg.png", &b"bg"[..]), ("junk.jpg", b"junk")] {
+                with_col(&st, move |col| col.add_media_file(name, data))
+                    .await
+                    .unwrap();
+            }
+            let out = check(&st, 1).await;
+            assert_eq!(out.missing, vec!["gone.png".to_string()]);
+            assert_eq!(out.unused, vec!["junk.jpg".to_string()], "CSS url() file is used");
+            assert_eq!(out.missing_media_notes.len(), 1);
+            assert_eq!(out.trash_count, 0);
+        });
+    }
+
+    #[test]
+    fn trash_unused_then_restore_and_tag_missing() {
+        let dir = TempDir::new("test-media-trash");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            let nt = basic(&st, None).await;
+            let note = add_note(&st, nt, "<img src=\"gone.png\">").await;
+            with_col(&st, |col| col.add_media_file("junk.jpg", b"junk"))
+                .await
+                .unwrap();
+            let out = check(&st, 2).await;
+            let o = out.clone();
+            let n = with_col(&st, move |col| col.tag_missing_media(&o))
+                .await
+                .unwrap();
+            assert_eq!(n.output, 1);
+            let tags = with_col(&st, move |col| col.get_note(note))
+                .await
+                .unwrap()
+                .unwrap()
+                .tags;
+            assert_eq!(tags, vec!["missing-media".to_string()]);
+            let names = out.unused.clone();
+            let trashed = with_col(&st, move |col| col.trash_unused_media(&names))
+                .await
+                .unwrap();
+            assert_eq!(trashed.output, 1);
+            let after = check(&st, 3).await;
+            assert!(after.unused.is_empty());
+            assert_eq!(after.trash_count, 1);
+            assert_eq!(
+                with_col(&st, |col| col.restore_media_trash()).await.unwrap(),
+                1
+            );
+            assert_eq!(check(&st, 4).await.unused, vec!["junk.jpg".to_string()]);
+        });
+    }
 }
