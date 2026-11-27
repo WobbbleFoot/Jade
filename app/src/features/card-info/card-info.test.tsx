@@ -41,15 +41,21 @@ afterEach(() => {
 
 describe("Card Info", () => {
   it("shows the backend's figures, FSRS memory state and the review history", async () => {
-    setup();
+    const { user } = setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Card Info" })).toBeInTheDocument();
-    expect(term("Retrievability")).toBe("93%");
-    expect(term("Desired retention")).toBe("90%");
-    expect(term("Difficulty")).toBe("51%");
+    // Plain wording first (DESIGN_SYSTEM §1 rule 10).
+    expect(term("Chance you remember it now")).toBe("93%");
+    expect(term("How much you want to remember")).toBe("90%");
+    expect(term("Difficulty")).toBe("Medium");
+    expect(term("Times forgotten")).toBe("1");
+    // The technical names and raw values wait behind "Technical details".
+    expect(screen.queryByText("Retrievability (FSRS)")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Technical details" }));
+    expect(term("Retrievability (FSRS)")).toBe("93%");
+    expect(term("Difficulty (FSRS)")).toBe("51%");
     expect(term("Card ID")).toBe(String(REVIEW_CARD));
-    expect(term("Lapses")).toBe("1");
     // No SM-2 ease under FSRS; the history column is difficulty instead.
-    expect(screen.queryByText("Ease", { selector: "dt" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Ease (SM-2)", { selector: "dt" })).not.toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Review history" });
     expect(within(table).getByRole("columnheader", { name: "Difficulty" })).toBeInTheDocument();
     // Newest first: 10 rows, the lapse shows "Again".
@@ -60,18 +66,18 @@ describe("Card Info", () => {
 
   it("draws the interval chart with a data table fallback", async () => {
     setup();
-    const chart = await screen.findByRole("heading", { name: "Interval over time" });
+    const chart = await screen.findByRole("heading", { name: "Time between reviews" });
     expect(chart).toBeInTheDocument();
     expect(screen.getAllByRole("table").length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows position and no chart for a new card", async () => {
     setup({ cardId: NEW_CARD });
-    expect(await screen.findByText("Position", { selector: "dt" })).toBeInTheDocument();
-    expect(term("Interval")).toBe("New card");
+    expect(await screen.findByText("Place in the new cards", { selector: "dt" })).toBeInTheDocument();
+    expect(term("Time between reviews")).toBe("New card");
     expect(term("First review")).toBe("Never");
     expect(screen.getByText("No reviews yet")).toBeInTheDocument();
-    expect(screen.queryByText("Memory (FSRS)")).not.toBeInTheDocument();
+    expect(screen.queryByText("How well you know it")).not.toBeInTheDocument();
   });
 
   it("shows SM-2 ease when the card has no memory state", async () => {
@@ -83,9 +89,10 @@ describe("Card Info", () => {
         return { status: "ok", data };
       },
     };
-    setup({ api });
+    const { user } = setup({ api });
     await screen.findByRole("heading", { level: 1 });
-    expect(term("Ease")).toBe("250%");
+    await user.click(screen.getByRole("button", { name: "Technical details" }));
+    expect(term("Ease (SM-2)")).toBe("250%");
     expect(screen.getByRole("columnheader", { name: "Ease" })).toBeInTheDocument();
   });
 

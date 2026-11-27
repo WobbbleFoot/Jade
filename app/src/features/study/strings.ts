@@ -37,8 +37,8 @@ export const STUDY_STRINGS = {
     back: "Back to Decks",
   },
   error: {
-    title: "Couldn't load the next card",
-    retry: "Try Again",
+    title: "Couldn’t load the next card",
+    retry: "Try again",
   },
   end: "End",
   /** P11.05: the ••• menu, action toasts and the timer. */
@@ -101,15 +101,15 @@ export const STUDY_STRINGS = {
   timer: { label: "Time on this card" },
   /** P11.05b: modes. */
   modes: {
-    remindQuestion: "Still thinking? Show the answer when you're ready.",
+    remindQuestion: "Still thinking? Show the answer when you’re ready.",
     remindAnswer: "Choose how well you remembered this card.",
-    timeUpTitle: "Time's up",
+    timeUpTitle: "Time’s up",
     timeUpBody: (cards: number, minutes: number) =>
       `You studied ${n(cards)} ${cards === 1 ? "card" : "cards"} in ${n(minutes)} ${minutes === 1 ? "minute" : "minutes"}. Keep going or stop here.`,
     continue: "Continue",
     end: "End Session",
     leech:
-      "This card is a leech: you keep forgetting it. Consider rewording it or splitting it into simpler cards.",
+      "You keep forgetting this card. Try rewording it or splitting it into simpler cards.",
     autoAdvanceOn: "Auto-advance",
   },
   units: {
