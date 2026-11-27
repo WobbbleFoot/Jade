@@ -37,6 +37,16 @@ const worstCase: OptionsApi = {
   },
 };
 
+/** One preset, used only here: the emptiest realistic presets list. */
+const emptyPresets: OptionsApi = {
+  ...commands,
+  decksConfigAll: async () => {
+    const r = await commands.decksConfigAll();
+    if (r.status === "error") return r;
+    return { status: "ok", data: r.data.slice(0, 1).map((p) => ({ ...p, useCount: 1 })) };
+  },
+};
+
 /** The workload preview is unavailable and optimising finds too little data. */
 const fsrsDegraded: OptionsApi = {
   ...commands,
@@ -68,6 +78,9 @@ const section = (id: string, title: string, render: () => ReactNode): GallerySec
 export const OPTIONS_SECTIONS: GallerySection[] = [
   section("deck-options", "Deck options", () =>
     frame(<DeckOptions deckId={1} today={today} onClose={() => undefined} />),
+  ),
+  section("deck-options-empty", "Deck options — single preset", () =>
+    frame(<DeckOptions deckId={1} api={emptyPresets} today={today} />),
   ),
   section("deck-options-worst", "Deck options — worst case", () =>
     frame(<DeckOptions deckId={1} api={worstCase} today={today} />),

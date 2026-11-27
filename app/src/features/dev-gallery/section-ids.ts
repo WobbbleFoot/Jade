@@ -108,6 +108,7 @@ export const FEATURE_GALLERIES = [
     exportName: "OPTIONS_SECTIONS",
     ids: [
       "deck-options",
+      "deck-options-empty",
       "deck-options-worst",
       "deck-options-fsrs-degraded",
       "deck-options-loading",
@@ -170,9 +171,12 @@ export const FEATURE_GALLERIES = [
     ids: [
       "filtered-create",
       "filtered-edit-preview",
+      "filtered-worst",
       "filtered-loading",
       "filtered-error",
+      "custom-study-empty",
       "custom-study",
+      "custom-study-worst",
       "custom-study-error",
     ],
   },
