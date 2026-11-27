@@ -1,0 +1,130 @@
+/**
+ * Settings window (⌘,) — P11.15, DESIGN_SYSTEM §5.9. Tabs General / Study / Editing /
+ * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
+ * Appearance is per-device and applies live through ThemeProvider.
+ */
+import { Button, EmptyState, Spinner, Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
+import { Loading } from "../maintenance/shared";
+import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
+import { AppearancePanel } from "./AppearancePanel";
+import { BackupsPanel } from "./BackupsPanel";
+import { AdvancedPanel, EditingPanel, GeneralPanel, StudyPanel, SyncPanel } from "./panels";
+import { STRINGS } from "./strings";
+import type { ThemeAdapter } from "./themes";
+
+/** Every tab panel fills the window (see MaintenanceWindow). */
+export const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
+
+export type SettingsTab =
+  "general" | "study" | "editing" | "appearance" | "sync" | "backups" | "advanced";
+
+const TABS: readonly SettingsTab[] = [
+  "general",
+  "study",
+  "editing",
+  "appearance",
+  "sync",
+  "backups",
+  "advanced",
+];
+
+function SaveIndicator({ status }: { status: SaveStatus }) {
+  const s = STRINGS.common;
+  return (
+    <div className="flex min-h-6 items-center gap-2 text-footnote" aria-live="polite">
+      {status === "saving" && (
+        <>
+          <Spinner className="text-label-2" />
+          <span className="text-label-2">{s.saving}</span>
+        </>
+      )}
+      {status === "saved" && <span className="text-label-2">{s.saved}</span>}
+      {status === "error" && (
+        <span role="alert" className="text-danger-text">
+          {s.saveFailed}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function SettingsWindow({
+  api = defaultApi,
+  initialTab = "general",
+  themeAdapter,
+}: {
+  api?: SettingsApi;
+  initialTab?: SettingsTab;
+  /** Custom-theme backend; defaults to `useThemeAdapter()` (P14.03 integration point). */
+  themeAdapter?: ThemeAdapter;
+}) {
+  const { state, reload, status, setPrefs, setUi } = useSettings(api);
+
+  const body = (tab: SettingsTab) => {
+    // Appearance is device-local: it works even when the collection can't be read.
+    if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} />;
+    if (state.state === "error") {
+      return (
+        <div
+          role="alert"
+          data-error-kind={state.error.kind}
+          className="flex flex-1 flex-col justify-center"
+        >
+          <EmptyState
+            size="inline"
+            title={STRINGS.common.errorTitle}
+            description={STRINGS.common.errorBody}
+            action={
+              <Button
+                onClick={() => {
+                  void reload();
+                }}
+              >
+                {STRINGS.common.retry}
+              </Button>
+            }
+          />
+        </div>
+      );
+    }
+    if (state.state !== "ok") return <Loading label={STRINGS.common.loading} />;
+    const props = { data: state.data, setPrefs, setUi };
+    switch (tab) {
+      case "general":
+        return <GeneralPanel {...props} />;
+      case "study":
+        return <StudyPanel {...props} />;
+      case "editing":
+        return <EditingPanel {...props} />;
+      case "sync":
+        return <SyncPanel {...props} />;
+      case "backups":
+        return <BackupsPanel {...props} api={api} />;
+      case "advanced":
+        return <AdvancedPanel {...props} />;
+    }
+  };
+
+  return (
+    <Tabs
+      defaultValue={initialTab}
+      className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-separator px-5 pt-3">
+        <TabList label={STRINGS.window.tabs}>
+          {TABS.map((tab) => (
+            <Tab key={tab} value={tab}>
+              {STRINGS.tabs[tab]}
+            </Tab>
+          ))}
+        </TabList>
+        <SaveIndicator status={status} />
+      </div>
+      {TABS.map((tab) => (
+        <TabPanel key={tab} value={tab} className={PANEL}>
+          {body(tab)}
+        </TabPanel>
+      ))}
+    </Tabs>
+  );
+}

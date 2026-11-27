@@ -36,6 +36,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   --timeout=120000` (port 1430 is often taken), then revert. Big forms need describe timeout 20s.
 
 - P12.08: deck extras in `features/options/extras/` (description, template override picker, export dialog, actions menu); no deck list screen exists yet to host the menu. Tool quirks: `git`/compound commands in one Bash call are refused; use the Write tool for many files; eslint --fix can strip assertions tsc needs, rerun tsc after it. Run `TMPDIR=<worktree>/.tmp`.
+- FormRow (Base UI Field) relabels SegmentedControl radios with the row label: use `GroupRow`
+  from `features/settings/panels.tsx` for radio-group controls.
+- Settings (P11.15): UI-only prefs in config JSON key `athenaUiPrefs` (`features/settings/model.ts`);
+  `useSettings` does optimistic save + rollback. Custom themes via `themes.ts` adapter (P14.03).
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
@@ -63,3 +67,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Accessible name of a control inside `OptionRow` is the row label, not an aria-label on the control.
   Type-heavy option tests need `{ timeout: 20_000 }` on the describe. `git`/`cd` combined in one
   command is refused in the worktree: split commands. Edits by file hooks reformat long files.
+## P12.09 (profiles and backups)
+- Screenshots: no registry commit is allowed, so temporarily add `...X_SECTIONS` to `dev-gallery/registry.ts`,
+  run `VITE_IPC=mock pnpm exec vite --port N` in the background (first load takes ~60s for dep optimisation),
+  script `@playwright/test` (chromium is in ~/.cache/ms-playwright), then `git checkout` the registry.
+- Run commands as simple, separate Bash calls: `cd … && a; b` chains with `&` or `pkill` get refused in the worktree.
+- `eslint --fix` turns `x as T` into `x!`, which the config then forbids; write a throwing helper instead.
+- opener plugin exports function is `revealItemInDir`. `profiles/api.ts` has the injectable `Reveal`.
