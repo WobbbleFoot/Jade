@@ -46,7 +46,7 @@ Client and server collections each have: `usn` (server's counter), `scm` (schema
 
 ### 4.2 Incremental sync (one session, all steps idempotent by `session_id` + `seq`)
 1. `POST /v1/sync/start { last_sync_usn }` → `{ session_id, server_graves }` (graves with `usn > last_sync_usn`). Client applies deletions.
-2. `POST /v1/sync/graves { client_graves }` — client's pending graves; server applies.
+2. `POST /v1/sync/graves { client_graves }` — client's pending graves; server applies. **Graves also remove revlog:** applying a card grave (or a note grave, for each card of the note) deletes that card's revlog rows in the same transaction, and a revlog chunk row whose card has a grave is not inserted. The card grave is the tombstone for the review history, so no protocol field carries revlog graves; the server records a card grave for each card of a note grave.
 3. `POST /v1/sync/small { decks, deck_configs, notetypes (with fields & templates), tags, config }` (client rows with `usn=-1`) → server returns its small objects with `usn > last_sync_usn`. **Conflict rule: newer `mtime` wins per object**; a notetype schema conflict can't happen here because schema changes force full sync.
 4. Large objects in both directions, chunked (≤ 500 rows per table per chunk):
    - `GET /v1/sync/chunk?session_id&seq` → `{ revlog[], cards[], notes[], done }` (server rows with `usn > last_sync_usn`).

@@ -581,3 +581,53 @@ fn full_sync_summary_shows_both_sides() {
     let after_a = a.col.full_sync_summary(&server.auth).unwrap();
     assert!(after_a.local_last_sync.is_some());
 }
+
+// ---- WIRE-CMD-SYNC: the shell's command sequence over the file-backed session store ----
+
+#[test]
+fn shell_flow_register_login_sync_whoami_logout_clears_the_store() {
+    use athena_core::sync_client::FileAuthStore;
+    let server = Server::start();
+    let endpoint = &server.auth.endpoint;
+    let profile = server.dir.join("profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    let store = FileAuthStore::new(&profile);
+
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+    account::sync_register(&store, endpoint, "shell@user.io", PASSWORD).unwrap();
+    // Sign out and back in, as the UI would.
+    store.clear().unwrap();
+    account::sync_login(&store, endpoint, "shell@user.io", PASSWORD).unwrap();
+
+    let stored = store.load().unwrap().unwrap();
+    let mut dev = Device::new(&server, "shell");
+    let nt = basic(&mut dev.col);
+    add_note(&mut dev.col, nt, "synced from the shell");
+    let outcome = dev
+        .col
+        .sync_collection(&stored.auth, &JobContext::none())
+        .unwrap();
+    assert_eq!(outcome, SyncOutcome::Success);
+    dev.col
+        .sync_media(&stored.auth, &JobContext::none())
+        .unwrap();
+
+    let who = account::sync_whoami(&store).unwrap().unwrap();
+    assert_eq!(who.username, "shell@user.io");
+    let json = serde_json::to_string(&who).unwrap();
+    assert!(!json.contains(&stored.auth.access_token));
+    assert!(!json.contains(&stored.auth.refresh_token));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(store.path())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    store.clear().unwrap();
+    assert!(!store.path().exists());
+    assert_eq!(account::sync_whoami(&store).unwrap(), None);
+}

@@ -5,6 +5,7 @@ pub mod events;
 pub mod profile;
 pub mod protocols;
 mod shell;
+pub mod sync_auth;
 
 use std::path::Path;
 use std::sync::Arc;

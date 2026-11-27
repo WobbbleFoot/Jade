@@ -56,7 +56,7 @@ describe("mock backend", () => {
   it("study queue cards carry states and button intervals", async () => {
     installMockIpc();
     await commands.decksSetCurrent(1002);
-    const queued = await commands.studyQueuedCards(10, false);
+    const queued = await commands.studyQueuedCards("currentDeck", 10, false);
     expect(queued.status).toBe("ok");
     if (queued.status !== "ok") return;
     const first = queued.data.cards[0];

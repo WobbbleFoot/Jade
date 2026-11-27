@@ -7,6 +7,8 @@
 // Test code: a panic is the failure report (the workspace denies these in library code).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod content;
+mod filtered;
 mod manual;
 mod packages;
 mod queues;
@@ -58,38 +60,22 @@ fn deck_counts() {
 
 #[test]
 fn renders() {
-    support::pending(
-        "renders",
-        "P02.06",
-        "scenarios name stock note types (Basic, Cloze, reversed); `add_stock_notetypes` is a stub",
-    );
+    content::renders();
 }
 
 #[test]
 fn cardgen() {
-    support::pending(
-        "cardgen",
-        "P02.06",
-        "scenarios add notes of stock note types; `add_stock_notetypes` is a stub",
-    );
+    content::cardgen();
 }
 
 #[test]
 fn search() {
-    support::pending(
-        "search",
-        "P02.06",
-        "the corpus is built from stock note types; `add_stock_notetypes` is a stub",
-    );
+    content::search();
 }
 
 #[test]
 fn filtered_custom_study() {
-    support::pending(
-        "filtered_custom_study",
-        "P12.01",
-        "filtered deck build/empty and custom study are not on main",
-    );
+    filtered::filtered_custom_study();
 }
 
 #[test]

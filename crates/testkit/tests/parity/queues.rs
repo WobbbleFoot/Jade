@@ -83,7 +83,7 @@ fn apply_options(inner: &mut DeckConfigInner, options: &Value) {
     }
 }
 
-fn notetype(col: &mut Collection, templates: usize) -> Notetype {
+pub fn notetype(col: &mut Collection, templates: usize) -> Notetype {
     let mut nt = Notetype {
         name: format!("nt{templates}"),
         fields: vec![NoteField {
@@ -104,7 +104,7 @@ fn notetype(col: &mut Collection, templates: usize) -> Notetype {
 }
 
 /// A note `nid` with one new card per template (`nid*100 + ord`) in `deck` at `position`.
-fn add_note(col: &mut Collection, nt: &Notetype, nid: i64, deck: DeckId, position: i32) {
+pub fn add_note(col: &mut Collection, nt: &Notetype, nid: i64, deck: DeckId, position: i32) {
     let mut note = Note {
         id: NoteId(nid),
         notetype_id: nt.id,
@@ -128,7 +128,7 @@ fn add_note(col: &mut Collection, nt: &Notetype, nid: i64, deck: DeckId, positio
     .unwrap();
 }
 
-fn deck_id(col: &mut Collection, name: &str) -> DeckId {
+pub fn deck_id(col: &mut Collection, name: &str) -> DeckId {
     match col.get_deck_by_name(name).unwrap() {
         Some(deck) => deck.id,
         None => col.add_deck(name).unwrap().output,
@@ -190,7 +190,7 @@ pub fn queue_order() {
 }
 
 /// The generator's `preset(ctx, deck, name, **changes)`: a new preset with the changes.
-fn deck_preset(col: &mut Collection, deck: DeckId, name: &str, options: &Value) {
+pub fn deck_preset(col: &mut Collection, deck: DeckId, name: &str, options: &Value) {
     let mut inner = DeckConfigInner::default();
     apply_options(&mut inner, options);
     let id = col.add_deck_config(name, Some(inner)).unwrap().output;
@@ -202,7 +202,7 @@ fn deck_preset(col: &mut Collection, deck: DeckId, name: &str, options: &Value) 
 }
 
 /// The generator's `tree()`: name and counts, children in order.
-fn tree_json(node: &DeckTreeNodeWithCounts) -> Value {
+pub fn tree_json(node: &DeckTreeNodeWithCounts) -> Value {
     json!({
         "name": node.name,
         "new": node.new_count,

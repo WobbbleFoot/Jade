@@ -44,6 +44,7 @@ fn summary_path(kind: &str) -> PathBuf {
 }
 
 /// Records that a kind can't be replayed yet because its feature isn't on main.
+#[allow(dead_code)] // every kind is replayed now; kept for a future kind awaiting a feature
 pub fn pending(kind: &str, step: &str, why: &str) {
     let n = scenarios(&load(kind)).len();
     std::fs::write(
@@ -58,6 +59,9 @@ pub fn pending(kind: &str, step: &str, why: &str) {
 pub struct Report {
     total: usize,
     failures: Vec<String>,
+    /// Scenarios where Athena deliberately differs from Anki (owner answers; documented in
+    /// ANKI_ANALYSIS "Parity departures"): the differing field is asserted, never ignored.
+    departures: Vec<String>,
 }
 
 impl Report {
@@ -76,11 +80,27 @@ impl Report {
         }
     }
 
+    /// Records that `name` was compared with one deliberate departure (`why`, e.g. "A-Q22"). The
+    /// caller has already asserted the departure itself and removed it from the diff.
+    pub fn departure(&mut self, name: &str, why: &str, diffs: Vec<String>) {
+        self.departures.push(format!("{name} [{why}]"));
+        self.scenario(name, diffs);
+    }
+
     /// Writes the summary line and fails with every mismatch listed.
     pub fn finish(self, kind: &str) {
         let passed = self.total - self.failures.len();
         let line = if self.failures.is_empty() {
-            format!("{kind} REPLAYED {passed}/{}\n", self.total)
+            if self.departures.is_empty() {
+                format!("{kind} REPLAYED {passed}/{}\n", self.total)
+            } else {
+                format!(
+                    "{kind} REPLAYED {passed}/{} ({} with an intentional departure: {})\n",
+                    self.total,
+                    self.departures.len(),
+                    self.departures.join(", ")
+                )
+            }
         } else {
             format!("{kind} MISMATCH {passed}/{} (unnoted)\n", self.total)
         };

@@ -1,39 +1,97 @@
-//! `study_*` commands. Owner: queues-search. Bodies are thin adapters over `athena-core`
-//! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
+//! `study_*` commands. Owner: queues-search. Thin adapters over `athena-core`
+//! (ARCHITECTURE §5); the managed `State` parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
 use athena_core::AppError;
+use tauri::State;
 
-/// Next cards with states and counts. (core step P05.04)
+use crate::profile::{AppState, with_col};
+
+/// Next cards with states and counts; `scope` is the current deck or the whole collection
+/// ("Study All", A-P11.01, CCR-29). (core step P05.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn study_queued_cards(
+    state: State<'_, AppState>,
+    scope: athena_core::scheduler::queue::StudyScope,
     fetch_limit: u32,
     intraday_learning_only: bool,
 ) -> Result<athena_core::scheduler::queue::QueuedCards, AppError> {
-    athena_core::stub!("P05.04", fetch_limit, intraday_learning_only)
+    with_col(&state, move |col| {
+        col.get_queued_cards_in(scope, fetch_limit, intraday_learning_only)
+    })
+    .await
 }
 
-/// Counts for the current deck. (core step P05.04)
+/// Counts for the scope (CCR-29). (core step P05.04)
 #[tauri::command]
 #[specta::specta]
-pub async fn study_counts() -> Result<athena_core::scheduler::queue::QueueCounts, AppError> {
-    athena_core::stub!("P05.04")
+pub async fn study_counts(
+    state: State<'_, AppState>,
+    scope: athena_core::scheduler::queue::StudyScope,
+) -> Result<athena_core::scheduler::queue::QueueCounts, AppError> {
+    with_col(&state, move |col| col.queue_counts_in(scope)).await
 }
 
 /// Deck list with counts. (core step P05.05)
 #[tauri::command]
 #[specta::specta]
-pub async fn study_deck_tree()
--> Result<athena_core::scheduler::queue::DeckTreeNodeWithCounts, AppError> {
-    athena_core::stub!("P05.05")
+pub async fn study_deck_tree(
+    state: State<'_, AppState>,
+) -> Result<athena_core::scheduler::queue::DeckTreeNodeWithCounts, AppError> {
+    with_col(&state, |col| col.deck_tree_with_counts()).await
 }
 
 /// Congrats screen info. (core step P05.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn study_congrats_info(
+    state: State<'_, AppState>,
     deck_id: Option<athena_core::ids::DeckId>,
 ) -> Result<athena_core::scheduler::queue::CongratsInfo, AppError> {
-    athena_core::stub!("P05.05", deck_id)
+    with_col(&state, move |col| col.congrats_info(deck_id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::browser::test_support::{open_state, seed};
+    use athena_core::scheduler::queue::StudyScope;
+
+    #[test]
+    fn counts_queue_and_tree_reflect_new_cards() {
+        let (_dir, st) = open_state("cmd-study");
+        st.with_col_blocking(|col| {
+            seed(col);
+            Ok(())
+        })
+        .unwrap();
+        let counts = st
+            .with_col_blocking(|col| col.queue_counts_in(StudyScope::CurrentDeck))
+            .unwrap();
+        assert_eq!(counts.new, 3);
+        let queued = st
+            .with_col_blocking(|col| col.get_queued_cards_in(StudyScope::CurrentDeck, 2, false))
+            .unwrap();
+        assert_eq!(queued.cards.len(), 2);
+        let tree = st
+            .with_col_blocking(|col| col.deck_tree_with_counts())
+            .unwrap();
+        assert_eq!(tree.total_cards, 3);
+        let info = st.with_col_blocking(|col| col.congrats_info(None)).unwrap();
+        assert!(info.new_remaining);
+    }
+
+    #[test]
+    fn collection_scope_is_available_in_core() {
+        let (_dir, st) = open_state("cmd-study-all");
+        st.with_col_blocking(|col| {
+            seed(col);
+            Ok(())
+        })
+        .unwrap();
+        let all = st
+            .with_col_blocking(|col| col.queue_counts_in(StudyScope::Collection))
+            .unwrap();
+        assert_eq!(all.new, 3);
+    }
 }

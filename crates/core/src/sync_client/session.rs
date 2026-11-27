@@ -94,13 +94,13 @@ fn check_safe(what: &str, field: &str, value: i64) -> Result<()> {
         Ok(())
     } else {
         Err(AppError::invalid_input(format!(
-            "sync server sent a {what} with an out-of-range {field} ({value})"
+            "sync data contains a {what} with an out-of-range {field} ({value}); the limit is ±{JS_SAFE}"
         )))
     }
 }
 
-/// A-Q6: ids and mtimes from the server must fit ±(2^53−1) (usns are i32, always in range).
-fn check_graves(graves: &Graves) -> Result<()> {
+/// A-Q6: ids and mtimes from the other side (applied in `engine`, so the server enforces it too) must fit ±(2^53−1) (usns are i32, always in range).
+pub(super) fn check_graves(graves: &Graves) -> Result<()> {
     for (what, ids) in [
         ("card grave", &graves.cards),
         ("note grave", &graves.notes),
@@ -113,7 +113,7 @@ fn check_graves(graves: &Graves) -> Result<()> {
     Ok(())
 }
 
-fn check_small(small: &athena_sync_types::SmallChanges) -> Result<()> {
+pub(super) fn check_small(small: &athena_sync_types::SmallChanges) -> Result<()> {
     for d in &small.decks {
         check_safe("deck", "id", d.id)?;
         check_safe("deck", "mtime", d.mtime)?;
@@ -135,7 +135,7 @@ fn check_small(small: &athena_sync_types::SmallChanges) -> Result<()> {
     Ok(())
 }
 
-fn check_chunk(chunk: &athena_sync_types::Chunk) -> Result<()> {
+pub(super) fn check_chunk(chunk: &athena_sync_types::Chunk) -> Result<()> {
     for c in &chunk.cards {
         for (field, v) in [
             ("id", c.id),

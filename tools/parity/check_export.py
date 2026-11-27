@@ -1,4 +1,4 @@
-"""Cross-check (P08.04): the official `anki` package must import Athena's .apkg exports.
+"""Cross-check (P08.04, PARITY-EXPORT): the official `anki` package must import Athena's .apkg exports.
 
 Usage:
   ATHENA_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p athena-core exports_for_the_anki_cross_check
@@ -100,13 +100,122 @@ def check(path, expected):
     return problems
 
 
+def check_scratch(path, exp):
+    """A deck built from scratch in Athena (PARITY-EXPORT): notes, cards, scheduling, revlog,
+    media and note types as real Anki sees them after importing."""
+    tmp = tempfile.mkdtemp()
+    col = Collection(os.path.join(tmp, "c.anki2"))
+    col.db.execute("update col set crt = ?", exp["crt"])
+    col.close()
+    col = Collection(os.path.join(tmp, "c.anki2"))
+    out = col.import_anki_package(
+        ImportAnkiPackageRequest(
+            package_path=path,
+            options=ImportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True),
+        )
+    )
+    problems = []
+    if len(out.log.new) != len(exp["notes"]):
+        problems.append(f"new notes {len(out.log.new)} != {len(exp['notes'])}")
+    guid_ord = {}
+    notes = {}
+    for nid in col.find_notes(""):
+        n = col.get_note(nid)
+        notes[n.guid] = n
+    if len(notes) != len(exp["notes"]):
+        problems.append(f"notes {len(notes)} != {len(exp['notes'])}")
+    for e in exp["notes"]:
+        n = notes.get(e["guid"])
+        if n is None:
+            problems.append(f"missing note {e['guid']}")
+            continue
+        nt = n.note_type()
+        if list(n.fields) != e["fields"]:
+            problems.append(f"note {e['guid']} fields {list(n.fields)} != {e['fields']}")
+        if sorted(n.tags) != sorted(e["tags"]):
+            problems.append(f"note {e['guid']} tags {sorted(n.tags)} != {sorted(e['tags'])}")
+        # Anki may rename a clashing stock type ("Basic-xxxxx"); a custom one must match.
+        if not nt["name"].startswith(e["notetype"]):
+            problems.append(f"note {e['guid']} type {nt['name']} != {e['notetype']}")
+        names = [t["name"] for t in nt["tmpls"]]
+        if names != e["templates"]:
+            problems.append(f"note {e['guid']} templates {names} != {e['templates']}")
+    cards = {}
+    for cid in col.find_cards(""):
+        c = col.get_card(cid)
+        key = (c.note().guid, c.ord)
+        cards[key] = c
+        guid_ord[cid] = key
+    if len(cards) != len(exp["cards"]):
+        problems.append(f"cards {len(cards)} != {len(exp['cards'])}")
+    for e in exp["cards"]:
+        c = cards.get((e["guid"], e["ord"]))
+        tag = f"card {e['guid']}/{e['ord']}"
+        if c is None:
+            problems.append(f"missing {tag}")
+            continue
+        got = {"deck": col.decks.name(c.did), "type": int(c.type), "queue": int(c.queue),
+               "due": c.due, "ivl": c.ivl, "factor": c.factor, "reps": c.reps,
+               "lapses": c.lapses, "flags": c.flags}
+        for key, value in got.items():
+            if value != e[key]:
+                problems.append(f"{tag} {key}: {value} != {e[key]}")
+    rows = col.db.all("select id, cid, ease, ivl, lastIvl, factor from revlog order by id")
+    # Observed with anki 26.09.4: its importer re-stamps revlog ids with the import time (they
+    # stay unique and in answer order), so ids are checked for order only, not value.
+    got_ids = [r[0] for r in rows]
+    if got_ids != sorted(set(got_ids)):
+        problems.append(f"revlog ids not unique/ascending: {got_ids}")
+    got_rev = [
+        {"guid": guid_ord[r[1]][0], "ord": guid_ord[r[1]][1],
+         "ease": r[2], "ivl": r[3], "lastIvl": r[4], "factor": r[5]}
+        for r in rows if r[1] in guid_ord
+    ]
+    want_rev = [
+        {k: v for k, v in r.items() if k != "id"}
+        for r in sorted(exp["revlog"], key=lambda r: r["id"])
+    ]
+    if len(rows) != len(want_rev):
+        problems.append(f"revlog rows {len(rows)} != {len(want_rev)}")
+    if got_rev != want_rev:
+        problems.append(f"revlog {got_rev} != {want_rev}")
+    media_dir = col.media.dir()
+    media = sorted(os.listdir(media_dir))
+    if media != sorted(exp["media"]):
+        problems.append(f"media {media} != {sorted(exp['media'])}")
+    for name, hexbytes in exp["media"].items():
+        p = os.path.join(media_dir, name)
+        if not os.path.exists(p) or open(p, "rb").read().hex() != hexbytes:
+            problems.append(f"media {name} content differs or is missing")
+    col.close()
+    return problems
+
+
 def main():
     directory, expected_path = sys.argv[1], sys.argv[2]
+    failed = False
+    scratch = os.path.join(directory, "scratch-expected.json")
+    if os.path.exists(scratch):
+        with open(scratch) as f:
+            scratch_exp = json.load(f)
+        found = 0
+        for name in sorted(os.listdir(directory)):
+            if name.startswith("athena-scratch-") and name.endswith(".apkg"):
+                found += 1
+                problems = check_scratch(os.path.join(directory, name), scratch_exp)
+                print(f"{name}: {'OK' if not problems else 'FAIL'}")
+                for p in problems:
+                    print("  " + p)
+                failed |= bool(problems)
+        if found != 2:
+            print(f"scratch: expected 2 packages (latest, legacy), found {found}")
+            failed = True
+    if not os.path.exists(expected_path):
+        sys.exit(1 if failed else 0)
     with open(expected_path) as f:
         expected = json.load(f)["scenarios"][0]["output"]
-    failed = False
     for name in sorted(os.listdir(directory)):
-        if not (name.startswith("athena-") and name.endswith(".apkg")):
+        if not (name.startswith("athena-") and name.endswith(".apkg")) or name.startswith("athena-scratch-"):
             continue
         problems = check(os.path.join(directory, name), expected)
         print(f"{name}: {'OK' if not problems else 'FAIL'}")

@@ -93,6 +93,10 @@ fn full_sync(reason: FullSyncReason, message: &str) -> ServerError {
 fn from_core(err: AppError) -> ServerError {
     match err.kind {
         AppErrorKind::SyncConflict => full_sync(FullSyncReason::SchemaChanged, "schema differs"),
+        // A-Q6 range errors name the object and field only (never content): safe to show.
+        AppErrorKind::InvalidInput if err.message.starts_with("sync data contains a ") => {
+            ServerError::invalid(&err.message)
+        }
         AppErrorKind::InvalidInput => ServerError::invalid("invalid sync data"),
         _ => ServerError::internal(err),
     }
