@@ -258,7 +258,8 @@ mod tests {
         let mut seen = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            let cap: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             seen += 1;
             assert!(cap.get("remote").is_none(), "{path:?} has remote access");
             for w in cap["windows"].as_array().unwrap() {
