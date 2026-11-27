@@ -99,8 +99,24 @@ function feature<P>(path: string, exportName: string): ComponentType<P> | null {
   });
 }
 
-const Today = feature<FeatureProps["today"]>("../features/home/TodayScreen.tsx", "TodayScreen");
-const Study = feature<FeatureProps["study"]>("../features/study/StudyScreen.tsx", "StudyScreen");
+const PRELOADABLE = {
+  today: "../features/home/TodayScreen.tsx",
+  study: "../features/study/StudyScreen.tsx",
+} as const;
+
+/**
+ * Starts fetching a screen's code without rendering it (SIZE-2). `today` is requested before
+ * React starts, so the first screen's chunk loads alongside the frame instead of after its first
+ * render (index.html also carries `modulepreload` links for it; vite.config.ts). `study` is
+ * requested once the window is idle, so "Study All" opens without a loading state. A failure is
+ * ignored here: rendering the screen imports it again and reports the error.
+ */
+export function preloadScreen(screen: keyof typeof PRELOADABLE): void {
+  MODULES[PRELOADABLE[screen]]?.().catch(() => undefined);
+}
+
+const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
+const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
@@ -205,6 +221,13 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
   ...(CardInfo && { cardInfo: CardInfoOverlay }),
 };
 
+/**
+ * One h1 per page: the frame's title is a plain label, so each screen owns its h1. These render
+ * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
+ * gets a screen-reader-only h1 from `Screen`.
+ */
+const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set(["today", "stats", "deck"]);
+
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   return (
@@ -234,10 +257,17 @@ export function Screen({
   ...context
 }: ScreenContext & { screen: ScreenId; registry?: ScreenRegistry | undefined }) {
   const Component = registry[screen];
-  if (!Component) return <PlaceholderScreen screen={screen} />;
+  const ownsH1 = Component !== undefined && SCREENS_WITH_OWN_H1.has(screen);
   return (
-    <Suspense fallback={<Loading />}>
-      <Component {...context} />
-    </Suspense>
+    <>
+      {!ownsH1 && <h1 className="sr-only">{STRINGS.screens[screen]}</h1>}
+      {Component ? (
+        <Suspense fallback={<Loading />}>
+          <Component {...context} />
+        </Suspense>
+      ) : (
+        <PlaceholderScreen screen={screen} />
+      )}
+    </>
   );
 }

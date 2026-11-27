@@ -5,7 +5,11 @@
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { commandPalette } from "../../app-frame/palette-chunk";
 import "../../design/global.css";
+import { dialogPopup } from "../../design/primitives/Dialog";
+import { menuPopup } from "../../design/primitives/Menu";
+import { tooltipPopup } from "../../design/primitives/Tooltip";
 import { ThemeProvider, createMemoryAppearanceStorage } from "../../design/theme";
 import { installMockIpc } from "../../ipc/mock/install";
 import { installCommandBus } from "../../platform";
@@ -19,6 +23,17 @@ installCommandBus(undefined, { platform: "linux", tauri: false });
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Root element #root is missing");
+
+// The gallery shows components as they are once a window has settled: popup code is in before the
+// first render, as it is in the app by the time anyone can open a menu or a dialog (SIZE-2). An
+// entry that mounts a dialog already open would otherwise depend on how fast its chunk arrives.
+// The not-yet-loaded state is covered by lazy-popup.test.tsx and lazy-gates.test.tsx.
+await Promise.all([
+  tooltipPopup.load(),
+  menuPopup.load(),
+  dialogPopup.load(),
+  commandPalette.load(),
+]);
 
 createRoot(rootElement).render(
   <StrictMode>

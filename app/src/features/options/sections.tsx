@@ -1,6 +1,8 @@
 /** The option sections (DESIGN_SYSTEM §5.6, ANALYSIS §3.6), bound to the selected preset draft. */
 import { useState } from "react";
-import { FormRow, FormSection, SegmentedControl, Toggle } from "../../design/primitives";
+import { FormRow, FormSection } from "../../design/primitives/Field";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Toggle } from "../../design/primitives/Toggle";
 import type { DayLimit, DeckConfigInner, NormalDeck } from "../../ipc/bindings";
 import type { DeckOptionsController } from "./api";
 import { normalOf, stepExceedsGraduating } from "./logic";

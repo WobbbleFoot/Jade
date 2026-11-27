@@ -8,12 +8,11 @@
  *   setPreferences({ accent: "green" });           // validated, persisted, applied
  *   resolved.reduceMotion / resolved.scheme / …   // effective values after OS + overrides
  *
- * It also provides the app-wide behaviour that depends on appearance: Motion's `MotionConfig`
- * (Reduce Motion from the resolved preference, not just the OS) and the tooltip group (500 ms
- * delay, instant once one is open; §3).
+ * It also provides the app-wide behaviour that depends on appearance: the tooltip group (500 ms
+ * delay, instant once one is open; §3). Reduce Motion reaches CSS through the `reduce-motion`
+ * class on <html> and components through `useReducedMotion()` (design/motion.ts).
  */
 import { Tooltip } from "@base-ui/react/tooltip";
-import { LazyMotion, MotionConfig } from "motion/react";
 import {
   createContext,
   type ReactNode,
@@ -94,8 +93,6 @@ export interface ThemeProviderProps {
 
 /** Id of the <style> element that carries the active user theme. */
 export const USER_THEME_STYLE_ID = "athena-user-theme";
-
-const loadMotionFeatures = () => import("../motion-features").then((module) => module.default);
 
 export function ThemeProvider({
   children,
@@ -189,11 +186,7 @@ export function ThemeProvider({
 
   return (
     <AppearanceContext value={value}>
-      <MotionConfig reducedMotion={resolved.reduceMotion ? "always" : "never"}>
-        <LazyMotion features={loadMotionFeatures}>
-          <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
-        </LazyMotion>
-      </MotionConfig>
+      <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
     </AppearanceContext>
   );
 }

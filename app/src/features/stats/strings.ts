@@ -2,7 +2,7 @@
  * Every label the Statistics screen shows (P11.14). English only until i18n lands (P15.05);
  * keep the keys stable.
  */
-import type { CardCountKind, RetentionPeriod, ReviewKind } from "../../design/charts";
+import type { CardCountKind, RetentionPeriod, ReviewKind } from "../../design/charts/adapters";
 
 const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
 

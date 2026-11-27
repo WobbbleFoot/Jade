@@ -6,7 +6,7 @@
  * merges, swap the body for `useMutationOp` — the call sites stay the same.
  */
 import { useState } from "react";
-import { toast } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import {
   type AppError,
   type BrowserMode,

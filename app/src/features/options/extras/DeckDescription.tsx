@@ -3,7 +3,9 @@
  * until Save. Rendering the Markdown is the overview's job (core); the editor shows source.
  */
 import { useId, useState } from "react";
-import { Button, EmptyState, SegmentedControl } from "../../../design/primitives";
+import { Button } from "../../../design/primitives/Button";
+import { EmptyState } from "../../../design/primitives/EmptyState";
+import { SegmentedControl } from "../../../design/primitives/SegmentedControl";
 import { type AppError, commands, type Deck, type DeckId } from "../../../ipc/bindings";
 import { type Result, useAsync } from "../../maintenance/api";
 import { Loading } from "../../maintenance/shared";

@@ -9,6 +9,8 @@ import {
   crossfade,
   durationMs,
   presence,
+  presenceStyle,
+  SPRING_MS,
   SPRINGS,
   spring,
   springEasing,
@@ -129,5 +131,41 @@ describe("presence variants", () => {
         exit: { opacity: 0 },
       });
     }
+  });
+});
+
+describe("presence as CSS", () => {
+  it("SPRING_MS is each spring's settle time (what the exit timer waits for)", () => {
+    for (const name of ["snappy", "smooth", "gentle"] as const) {
+      expect(SPRING_MS[name]).toBe(springEasing(SPRINGS[name]).durationMs);
+    }
+  });
+
+  it("turns a state into opacity plus one transform", () => {
+    expect(presenceStyle(presence("rise", false).initial)).toEqual({
+      opacity: 0,
+      transform: "translateY(8%)",
+    });
+    expect(presenceStyle(presence("pop", false).exit)).toEqual({
+      opacity: 0,
+      transform: "scale(0.96)",
+    });
+    expect(presenceStyle({ opacity: 0, y: 12, scale: 0.5 })).toEqual({
+      opacity: 0,
+      transform: "translateY(12px) scale(0.5)",
+    });
+  });
+
+  it("the resting state has no transform, so it creates no stacking context", () => {
+    for (const kind of ["fade", "pop", "rise"] as const) {
+      expect(presenceStyle(presence(kind, false).animate)).toEqual({
+        opacity: 1,
+        transform: "none",
+      });
+    }
+    expect(presenceStyle(presence("rise", true).initial)).toEqual({
+      opacity: 0,
+      transform: "none",
+    });
   });
 });

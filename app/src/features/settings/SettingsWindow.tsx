@@ -3,7 +3,10 @@
  * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
  * Appearance is per-device and applies live through ThemeProvider.
  */
-import { Button, EmptyState, Spinner, Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Spinner } from "../../design/primitives/Spinner";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { Loading } from "../maintenance/shared";
 import type { PluginsApi } from "../plugins/api";
 import { PluginsSettings } from "../plugins/PluginsSettings";

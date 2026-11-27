@@ -1,5 +1,8 @@
 /** Options tab: sort field and LaTeX header/footer (ANALYSIS §11.3). */
-import { FormField, Select, TextArea, Toggle } from "../../design/primitives";
+import { FormField } from "../../design/primitives/Field";
+import { Select } from "../../design/primitives/Select";
+import { TextArea } from "../../design/primitives/TextField";
+import { Toggle } from "../../design/primitives/Toggle";
 import type { Notetype, NotetypeConfig } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 

@@ -40,6 +40,33 @@ export default defineConfig(
     },
   },
   {
+    // Startup size (SIZE-2): a barrel import makes every primitive reachable from every lazy
+    // screen, and the bundler then ships them all in one shared chunk. Import the module itself:
+    //   import { Button } from "../../design/primitives/Button";
+    // Tests and the dev gallery (not in the production build) may keep using the barrels.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/*.test.{ts,tsx}",
+      "src/test/**",
+      "src/features/dev-gallery/**",
+      "src/**/gallery.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(\\.\\.?/)+(design/)?(primitives|charts|insights)$",
+              message:
+                "Import from the module file (e.g. design/primitives/Button), not the barrel: barrels pull every component into the first screen.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Plain-JS config files: untyped third-party plugins, so skip type-aware rules.
     files: ["**/*.js"],
     extends: [tseslint.configs.disableTypeChecked],

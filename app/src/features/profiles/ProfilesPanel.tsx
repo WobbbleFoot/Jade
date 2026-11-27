@@ -1,15 +1,11 @@
 /** Profiles tab: list, open (switch), create, rename, delete. */
 import { useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  DialogClose,
-  EmptyState,
-  Sheet,
-  Skeleton,
-  TextField,
-} from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { Alert, DialogClose, Sheet } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton } from "../../design/primitives/Skeleton";
+import { TextField } from "../../design/primitives/TextField";
 import type { ProfileInfo } from "../../ipc/bindings";
 import { type ProfilesApi, useAsync } from "./api";
 import { validateName } from "./logic";

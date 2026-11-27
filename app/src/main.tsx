@@ -4,7 +4,18 @@ import App from "./App";
 import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
 import { IpcQueryProvider } from "./ipc/queries";
-import { installCommandBus } from "./platform";
+import { preloadScreen } from "./app-frame/screens";
+import { markStartup } from "./app-frame/startup-marks";
+import { afterPaint } from "./design/primitives/lazy-popup";
+import { currentWindowKind, installCommandBus } from "./platform";
+
+markStartup("boot");
+const MAIN_WINDOW = currentWindowKind() === "main";
+// The main window opens on Today: fetch its code now, alongside everything below (SIZE-2).
+if (MAIN_WINDOW) preloadScreen("today");
+
+/** How long after first paint the Study screen's code is fetched, so "Study All" opens at once. */
+const STUDY_PRELOAD_DELAY_MS = 1500;
 
 async function start() {
   if (import.meta.env.VITE_IPC === "mock") {
@@ -25,6 +36,13 @@ async function start() {
       </IpcQueryProvider>
     </StrictMode>,
   );
+  if (MAIN_WINDOW) {
+    afterPaint(() => {
+      setTimeout(() => {
+        preloadScreen("study");
+      }, STUDY_PRELOAD_DELAY_MS);
+    });
+  }
 }
 
 void start();

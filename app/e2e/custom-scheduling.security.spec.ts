@@ -99,7 +99,8 @@ async function run(page: import("@playwright/test").Page, script: string, timeou
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 });
 
 test("the script cannot reach the app, IPC, the DOM or the network @security", async ({ page }) => {

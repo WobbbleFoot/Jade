@@ -9,7 +9,7 @@ import {
   type TableColumn,
   type TableDensity,
   type TableSort,
-} from "../../design/primitives";
+} from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { type BrowserApi, useRowCache } from "./api";
 

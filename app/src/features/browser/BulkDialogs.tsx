@@ -1,6 +1,11 @@
 /** Dialogs for Browser bulk actions (P11.10). Each one collects input; `BulkActions` runs the op. */
 import { type ReactNode, useState } from "react";
-import { Button, Checkbox, Dialog, Select, Stepper, TextField } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Checkbox } from "../../design/primitives/Checkbox";
+import { Dialog } from "../../design/primitives/Dialog";
+import { Select } from "../../design/primitives/Select";
+import { Stepper } from "../../design/primitives/Stepper";
+import { TextField } from "../../design/primitives/TextField";
 import type { DuplicateGroup, Notetype, NotetypeId, RepositionOptions } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import { ACTIONS } from "./actions-strings";

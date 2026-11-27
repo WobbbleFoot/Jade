@@ -9,7 +9,10 @@
 import { Check, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
-import { Button, EmptyState, Skeleton, toast, useDelayedFlag } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { toast } from "../../design/primitives/toast-store";
 import type {
   AppError,
   CongratsInfo,

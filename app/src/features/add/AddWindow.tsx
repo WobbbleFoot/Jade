@@ -6,15 +6,12 @@
  */
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
-import {
-  Button,
-  Combobox,
-  EmptyState,
-  Menu,
-  MenuItem,
-  SegmentedControl,
-  toast,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Combobox } from "../../design/primitives/Combobox";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Menu, MenuItem } from "../../design/primitives/Menu";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";

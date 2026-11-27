@@ -35,7 +35,7 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - Every mutation goes through `col.transact(Op::…, |col| …)` → one SQLite transaction, an undo entry and `OpChanges`.
 - No `unwrap()`/`expect()` in non-test Rust code (except for proven invariants with a comment). Errors use `AppError` kinds.
 - Card HTML/JS **only** runs inside the sandboxed card iframe (ADR-0006). Never inject card HTML into the app DOM.
-- UI uses **design tokens only** (no raw hex/px outside `tokens.css`), Base UI primitives for a11y, Motion springs on transform/opacity, and honours Reduce Motion/Transparency.
+- UI uses **design tokens only** (no raw hex/px outside `tokens.css`), Base UI primitives for a11y, CSS springs (`design/motion.ts` tokens) on transform/opacity only — no animation library (owner, 2026-12-01) — and honours Reduce Motion/Transparency.
 - Every new user-facing string goes through i18n.
 - Don't weaken, skip or delete a failing test to make a step pass. Fix the code or record why in `OPEN_QUESTIONS.md`.
 - No new dependency without a one-line justification in the commit; must be AGPL-compatible (`cargo deny`, license check).

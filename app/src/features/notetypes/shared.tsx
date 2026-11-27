@@ -1,5 +1,7 @@
 /** Loading and error states for the note types manager. */
-import { Button, EmptyState, ProgressBar } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { ProgressBar } from "../../design/primitives/Progress";
 import type { AppError } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 

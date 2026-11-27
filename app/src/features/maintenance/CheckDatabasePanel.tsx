@@ -1,4 +1,5 @@
-import { Button, EmptyState } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
 import type { CheckDatabaseOutput } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, newJobId, useAsync } from "./api";
 import { ErrorView, ListBox, Loading, Panel } from "./shared";

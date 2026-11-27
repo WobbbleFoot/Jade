@@ -4,7 +4,9 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { Button, Sheet, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Sheet } from "../../design/primitives/Dialog";
+import { toast } from "../../design/primitives/toast-store";
 import type { Rating } from "../../ipc/bindings";
 import { type AutoAdvanceConfig, autoAdvanceStep, edgeReveal, timeLimitReached } from "./modes";
 import type { StudySession, StudySnapshot } from "./session";

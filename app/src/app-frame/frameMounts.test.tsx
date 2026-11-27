@@ -22,6 +22,20 @@ import { AppFrame, type FrameStorage } from "./AppFrame";
 import { announceRestore, type FrameMounts } from "./FrameMounts";
 import { CommandBusContext } from "./useActionHandlers";
 
+// The frame loads everything it hosts on demand (`React.lazy`). Import those modules once before
+// the tests, so each `findBy…` waits for a render and not for a cold module load: under load the
+// first import alone took longer than the 1 s wait (SIZE-2; the assertions are unchanged).
+beforeAll(async () => {
+  await Promise.all([
+    import("./HeadlessMounts"),
+    import("./SyncMount"),
+    import("./SyncDialogs"),
+    import("./ProfilesSheet"),
+    import("../features/onboarding/OnboardingHost"),
+    import("../features/plugins/PluginRuntime"),
+  ]);
+});
+
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const noop = () => undefined;
 

@@ -3,7 +3,7 @@
  * and the Tag Manager as tabs. Menu actions (`checkDatabase`, `checkMedia`, `emptyCards`) open it
  * on the matching tab via `initialTool`.
  */
-import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { CheckDatabasePanel } from "./CheckDatabasePanel";
 import { CheckMediaPanel } from "./CheckMediaPanel";

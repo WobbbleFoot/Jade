@@ -1,6 +1,7 @@
 /** Small labelled form rows shared by the import and export sheets. */
 import { type ReactNode, useId } from "react";
-import { Select, type SelectOption, Toggle } from "../../design/primitives";
+import { Select, type SelectOption } from "../../design/primitives/Select";
+import { Toggle } from "../../design/primitives/Toggle";
 
 /** A label on the left, a Select on the right; the Select is named by the visible label. */
 export function SelectRow<V extends string>({

@@ -13,7 +13,7 @@ import type {
   StateSearch,
   TagTreeNode,
 } from "../../ipc/bindings";
-import type { TreeNode } from "../../design/primitives";
+import type { TreeNode } from "../../design/primitives/Sidebar";
 import { FLAG_NAMES, STATE_NAMES, STRINGS } from "./strings";
 
 // ---------------------------------------------------------------------------------------------

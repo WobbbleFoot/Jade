@@ -18,13 +18,23 @@
  *
  * The items work in both. Shortcuts use the "Mod+Shift+K" grammar and only *display* the key: the
  * shortcut itself is bound by the command bus (app/src/platform). Labels are already translated.
+ *
+ * This module is the gate (SIZE-2, see lazy-popup.ts): the Base UI menus live in `MenuPopup.tsx`
+ * and load after first paint. Until then a menu's trigger renders alone, as a button that says it
+ * opens a menu; a click, ArrowDown/ArrowUp or right-click that comes first loads the code and then
+ * opens the menu. The trigger (or context-menu target) may be rebuilt once when the code arrives.
  */
-import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
-import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { Check, ChevronRight } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
-import { cx } from "./cx";
-import { Kbd } from "./Kbd";
+import {
+  cloneElement,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
+import { follow, lazyModule, pathWithin, useLazyModule, useLazyTrigger } from "./lazy-popup";
 
 export type MenuSide = "top" | "bottom" | "left" | "right";
 export type MenuAlign = "start" | "center" | "end";
@@ -42,9 +52,6 @@ export const MENU_ITEM =
 
 export const MENU_ITEM_DESTRUCTIVE =
   "text-danger-text data-highlighted:bg-danger-fill data-highlighted:text-danger-fg";
-
-/** The leading column every item reserves, so labels line up whether or not they're checked. */
-const CHECK_COLUMN = "flex w-4 shrink-0 items-center justify-center";
 
 export const MENU_SEPARATOR = "mx-1.5 my-1 h-px bg-separator";
 export const MENU_GROUP_LABEL = "px-1.5 pt-1.5 pb-0.5 ps-7 text-footnote text-label-2 select-none";
@@ -70,44 +77,6 @@ export interface MenuProps extends MenuRootProps {
   disabled?: boolean | undefined;
 }
 
-function openHandler(onOpenChange: ((open: boolean) => void) | undefined) {
-  return onOpenChange
-    ? (next: boolean) => {
-        onOpenChange(next);
-      }
-    : undefined;
-}
-
-export function Menu({
-  trigger,
-  children,
-  side = "bottom",
-  align = "start",
-  label,
-  disabled,
-  open,
-  defaultOpen,
-  onOpenChange,
-}: MenuProps) {
-  return (
-    <BaseMenu.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={openHandler(onOpenChange)}
-      disabled={disabled}
-    >
-      <BaseMenu.Trigger render={trigger} />
-      <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align={align} sideOffset={MENU_OFFSET} className="z-50">
-          <BaseMenu.Popup className={MENU_POPUP} aria-label={label}>
-            {children}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
-      </BaseMenu.Portal>
-    </BaseMenu.Root>
-  );
-}
-
 export interface ContextMenuProps extends MenuRootProps {
   /** The menu items (rendered when the menu opens). */
   content: ReactNode;
@@ -119,263 +88,183 @@ export interface ContextMenuProps extends MenuRootProps {
   disabled?: boolean | undefined;
 }
 
-export function ContextMenu({
-  content,
-  children,
-  label,
-  disabled,
-  open,
-  defaultOpen,
-  onOpenChange,
-}: ContextMenuProps) {
-  return (
-    <BaseContextMenu.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={openHandler(onOpenChange)}
-      disabled={disabled}
-    >
-      <BaseContextMenu.Trigger render={children} />
-      <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner className="z-50">
-          <BaseContextMenu.Popup className={MENU_POPUP} aria-label={label}>
-            {content}
-          </BaseContextMenu.Popup>
-        </BaseContextMenu.Positioner>
-      </BaseContextMenu.Portal>
-    </BaseContextMenu.Root>
-  );
-}
+export type {
+  MenuCheckboxItemProps,
+  MenuGroupProps,
+  MenuItemProps,
+  MenuRadioGroupProps,
+  MenuRadioItemProps,
+  SubmenuProps,
+} from "./MenuPopup";
+import type {
+  MenuCheckboxItemProps,
+  MenuGroupProps,
+  MenuItemProps,
+  MenuRadioGroupProps,
+  MenuRadioItemProps,
+  SubmenuProps,
+} from "./MenuPopup";
 
-interface ItemContentProps {
-  check: ReactNode;
-  icon: ReactNode;
-  children: ReactNode;
-  shortcut: string | undefined;
-  trailing?: ReactNode;
-}
+/** The menu code, in its own chunk. */
+export const menuPopup = lazyModule(() => import("./MenuPopup"));
 
-function ItemContent({ check, icon, children, shortcut, trailing }: ItemContentProps) {
-  return (
-    <>
-      <span className={CHECK_COLUMN}>{check}</span>
-      {icon}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {shortcut && <Kbd shortcut={shortcut} variant="subtle" className="ms-4" />}
-      {trailing}
-    </>
-  );
-}
-
-interface ItemCommonProps {
-  /** The label (already translated). */
-  children: ReactNode;
-  /** Leading icon (Lucide, 16 px). */
-  icon?: ReactNode | undefined;
-  /** Shortcut shown on the right ("Mod+N"); display only. */
-  shortcut?: string | undefined;
+/** What the gate reads and adds on a trigger element. */
+interface TriggerProps {
   disabled?: boolean | undefined;
-  /** Typeahead text when `children` isn't plain text. */
-  textValue?: string | undefined;
-  /** Close the menu when chosen. Default true for items, false for checkbox/radio items. */
-  closeOnClick?: boolean | undefined;
+  onClick?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+  onKeyDown?: ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
+  onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+  [attribute: `data-${string}` | `aria-${string}`]: unknown;
 }
 
-export interface MenuItemProps extends ItemCommonProps {
-  /** Called when the item is chosen (click, Enter or Space). */
-  onSelect?: (() => void) | undefined;
-  /** Danger styling for destructive commands (Delete…). */
-  destructive?: boolean | undefined;
-}
+export function Menu(props: MenuProps) {
+  const { impl, marker, force } = useLazyTrigger(menuPopup);
+  // The stand-in trigger was used (click, ArrowDown/ArrowUp): open the menu when its code arrives.
+  const [asked, setAsked] = useState(false);
+  const { open, defaultOpen, onOpenChange } = props;
+  const trigger = props.trigger as ReactElement<TriggerProps>;
 
-export function MenuItem({
-  children,
-  icon,
-  shortcut,
-  disabled,
-  textValue,
-  closeOnClick,
-  onSelect,
-  destructive,
-}: MenuItemProps) {
-  return (
-    <BaseMenu.Item
-      className={cx(MENU_ITEM, destructive && MENU_ITEM_DESTRUCTIVE)}
-      disabled={disabled}
-      label={textValue}
-      closeOnClick={closeOnClick}
-      onClick={() => onSelect?.()}
-    >
-      <ItemContent check={null} icon={icon} shortcut={shortcut}>
-        {children}
-      </ItemContent>
-    </BaseMenu.Item>
-  );
-}
+  // Asked to be open before the code is here: fetch it now.
+  const wantsOpen = open === true || defaultOpen === true;
+  useEffect(() => {
+    if (wantsOpen && impl === null) force();
+    // `force` only starts the load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsOpen, impl]);
+  // A controlled menu that the user opened before the code arrived: tell its owner.
+  const controlled = open !== undefined;
+  const loaded = impl !== null;
+  useEffect(() => {
+    if (loaded && asked && controlled) onOpenChange?.(true);
+    // Once, when the code arrives after an early interaction.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, asked]);
 
-export interface MenuCheckboxItemProps extends ItemCommonProps {
-  checked?: boolean | undefined;
-  defaultChecked?: boolean | undefined;
-  onCheckedChange?: ((checked: boolean) => void) | undefined;
-}
-
-export function MenuCheckboxItem({
-  children,
-  icon,
-  shortcut,
-  disabled,
-  textValue,
-  closeOnClick,
-  checked,
-  defaultChecked,
-  onCheckedChange,
-}: MenuCheckboxItemProps) {
-  return (
-    <BaseMenu.CheckboxItem
-      className={MENU_ITEM}
-      disabled={disabled}
-      label={textValue}
-      closeOnClick={closeOnClick}
-      checked={checked}
-      defaultChecked={defaultChecked}
-      onCheckedChange={
-        onCheckedChange
-          ? (next) => {
-              onCheckedChange(next);
-            }
-          : undefined
+  if (impl !== null) {
+    return (
+      <impl.Menu
+        {...props}
+        trigger={cloneElement(trigger, marker)}
+        defaultOpen={asked && !controlled ? true : defaultOpen}
+      />
+    );
+  }
+  // The stand-in: the trigger itself, announced as a (closed) menu button.
+  return cloneElement(trigger, {
+    ...marker,
+    "aria-haspopup": "menu",
+    "aria-expanded": false,
+    disabled: props.disabled === true ? true : trigger.props.disabled,
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      trigger.props.onClick?.(event);
+      setAsked(true);
+      force();
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      trigger.props.onKeyDown?.(event);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setAsked(true);
+        force();
       }
-    >
-      <ItemContent
-        check={
-          <BaseMenu.CheckboxItemIndicator>
-            <Check aria-hidden="true" strokeWidth={2} />
-          </BaseMenu.CheckboxItemIndicator>
-        }
-        icon={icon}
-        shortcut={shortcut}
-      >
-        {children}
-      </ItemContent>
-    </BaseMenu.CheckboxItem>
+    },
+  });
+}
+
+/**
+ * Right-clicks (or the keyboard's menu key) that came before the menu code, by trigger: where
+ * each happened (the point, and the element as a path under the trigger), so it can be replayed
+ * there once the code is in.
+ */
+const earlyContextMenus = new Map<string, { x: number; y: number; path: number[] }>();
+
+export function ContextMenu(props: ContextMenuProps) {
+  const { impl, marker, element, force } = useLazyTrigger(menuPopup);
+  const target = props.children as ReactElement<TriggerProps>;
+  const key = marker["data-lazy-popup"];
+  const loaded = impl !== null;
+  useLayoutEffect(() => {
+    const point = earlyContextMenus.get(key);
+    if (!loaded || point === undefined) return;
+    earlyContextMenus.delete(key);
+    const root = element();
+    if (!root) return;
+    // Replay it on the same element (the target was rebuilt), so the menu opens for it, there.
+    (follow(root, point.path) ?? root).dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: point.x,
+        clientY: point.y,
+      }),
+    );
+    // `element` only reads the DOM by id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, key]);
+  useEffect(
+    () => () => {
+      earlyContextMenus.delete(key);
+    },
+    [key],
   );
+
+  if (impl !== null) {
+    return <impl.ContextMenu {...props}>{cloneElement(target, marker)}</impl.ContextMenu>;
+  }
+  return cloneElement(target, {
+    ...marker,
+    onContextMenu: (event: MouseEvent<HTMLElement>) => {
+      target.props.onContextMenu?.(event);
+      // The native menu is suppressed either way.
+      event.preventDefault();
+      if (props.disabled === true) return;
+      earlyContextMenus.set(key, {
+        x: event.clientX,
+        y: event.clientY,
+        path:
+          event.target instanceof Element
+            ? (pathWithin(event.currentTarget, event.target) ?? [])
+            : [],
+      });
+      force();
+    },
+  });
 }
 
-export interface MenuRadioGroupProps {
-  value?: string | undefined;
-  defaultValue?: string | undefined;
-  onValueChange?: ((value: string) => void) | undefined;
-  /** Optional group heading. */
-  label?: string | undefined;
-  children: ReactNode;
+// The items render only inside an open menu, so the code has always loaded by then.
+
+export function MenuItem(props: MenuItemProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuItem {...props} />;
 }
 
-export function MenuRadioGroup({
-  value,
-  defaultValue,
-  onValueChange,
-  label,
-  children,
-}: MenuRadioGroupProps) {
-  return (
-    <BaseMenu.RadioGroup
-      value={value}
-      defaultValue={defaultValue}
-      onValueChange={
-        onValueChange
-          ? (next: unknown) => {
-              onValueChange(String(next));
-            }
-          : undefined
-      }
-    >
-      {label && <BaseMenu.GroupLabel className={MENU_GROUP_LABEL}>{label}</BaseMenu.GroupLabel>}
-      {children}
-    </BaseMenu.RadioGroup>
-  );
+export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuCheckboxItem {...props} />;
 }
 
-export interface MenuRadioItemProps extends ItemCommonProps {
-  value: string;
+export function MenuRadioGroup(props: MenuRadioGroupProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuRadioGroup {...props} />;
 }
 
-export function MenuRadioItem({
-  value,
-  children,
-  icon,
-  shortcut,
-  disabled,
-  textValue,
-  closeOnClick,
-}: MenuRadioItemProps) {
-  return (
-    <BaseMenu.RadioItem
-      className={MENU_ITEM}
-      value={value}
-      disabled={disabled}
-      label={textValue}
-      closeOnClick={closeOnClick}
-    >
-      <ItemContent
-        check={
-          <BaseMenu.RadioItemIndicator>
-            <span aria-hidden="true" className="block size-1.5 rounded-full bg-current" />
-          </BaseMenu.RadioItemIndicator>
-        }
-        icon={icon}
-        shortcut={shortcut}
-      >
-        {children}
-      </ItemContent>
-    </BaseMenu.RadioItem>
-  );
+export function MenuRadioItem(props: MenuRadioItemProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuRadioItem {...props} />;
 }
 
 export function MenuSeparator() {
-  return <BaseMenu.Separator className={MENU_SEPARATOR} />;
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuSeparator />;
 }
 
-export interface MenuGroupProps {
-  /** Group heading (already translated). */
-  label?: string | undefined;
-  children: ReactNode;
+export function MenuGroup(props: MenuGroupProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.MenuGroup {...props} />;
 }
 
-export function MenuGroup({ label, children }: MenuGroupProps) {
-  return (
-    <BaseMenu.Group>
-      {label && <BaseMenu.GroupLabel className={MENU_GROUP_LABEL}>{label}</BaseMenu.GroupLabel>}
-      {children}
-    </BaseMenu.Group>
-  );
-}
-
-export interface SubmenuProps {
-  /** The submenu's row label. */
-  label: ReactNode;
-  icon?: ReactNode | undefined;
-  disabled?: boolean | undefined;
-  children: ReactNode;
-}
-
-export function Submenu({ label, icon, disabled, children }: SubmenuProps) {
-  return (
-    <BaseMenu.SubmenuRoot disabled={disabled}>
-      <BaseMenu.SubmenuTrigger className={MENU_ITEM} disabled={disabled}>
-        <ItemContent
-          check={null}
-          icon={icon}
-          shortcut={undefined}
-          trailing={<ChevronRight aria-hidden="true" className="rtl:-scale-x-100" />}
-        >
-          {label}
-        </ItemContent>
-      </BaseMenu.SubmenuTrigger>
-      <BaseMenu.Portal>
-        <BaseMenu.Positioner alignOffset={-MENU_OFFSET} className="z-50">
-          <BaseMenu.Popup className={MENU_POPUP}>{children}</BaseMenu.Popup>
-        </BaseMenu.Positioner>
-      </BaseMenu.Portal>
-    </BaseMenu.SubmenuRoot>
-  );
+export function Submenu(props: SubmenuProps) {
+  const impl = useLazyModule(menuPopup);
+  return impl && <impl.Submenu {...props} />;
 }

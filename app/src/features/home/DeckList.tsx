@@ -8,16 +8,10 @@
  */
 import { Filter, MoreHorizontal, Play } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CountPill,
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  Sidebar,
-  type TreeMove,
-  type TreeNode,
-} from "../../design/primitives";
+import { CountPill } from "../../design/primitives/Badge";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
+import { Sidebar, type TreeMove, type TreeNode } from "../../design/primitives/Sidebar";
 import type { DeckId, DeckTreeNodeWithCounts } from "../../ipc/bindings";
 import { DEFAULT_DECK_ID, type DeckIndexEntry, expandedIds, indexDecks } from "./model";
 import { STRINGS } from "./strings";

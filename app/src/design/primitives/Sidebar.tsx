@@ -18,7 +18,6 @@
  * pointer-based (works in every webview); the keyboard path for moving is a "Move to…" command in
  * the caller's context menu. Rows are a flat list (`flattenVisible`), the virtualisation seam.
  */
-import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import { ChevronRight } from "lucide-react";
 import {
   type CSSProperties,
@@ -31,7 +30,7 @@ import {
   useState,
 } from "react";
 import { cx } from "./cx";
-import { MENU_POPUP } from "./Menu";
+import { ContextMenu } from "./Menu";
 import {
   dropPosition,
   type FlatTreeNode,
@@ -465,16 +464,9 @@ export function Sidebar({
   if (!contextMenu) return tree;
   const contextNode = contextId === null ? null : (byId.get(contextId)?.node ?? null);
   return (
-    <BaseContextMenu.Root>
-      <BaseContextMenu.Trigger render={tree} />
-      <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner className="z-50">
-          <BaseContextMenu.Popup className={MENU_POPUP} aria-label={contextMenuLabel}>
-            {contextMenu(contextNode)}
-          </BaseContextMenu.Popup>
-        </BaseContextMenu.Positioner>
-      </BaseContextMenu.Portal>
-    </BaseContextMenu.Root>
+    <ContextMenu content={contextMenu(contextNode)} label={contextMenuLabel}>
+      {tree}
+    </ContextMenu>
   );
 }
 

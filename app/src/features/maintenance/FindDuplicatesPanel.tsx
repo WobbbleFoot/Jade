@@ -1,5 +1,9 @@
 import { useEffect, useId, useState } from "react";
-import { Button, EmptyState, Select, TextField, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Select } from "../../design/primitives/Select";
+import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
 import type { DuplicateGroup } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
 import { ErrorView, ListBox, Loading, Panel } from "./shared";

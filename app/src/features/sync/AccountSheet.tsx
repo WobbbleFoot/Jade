@@ -3,14 +3,11 @@
  * their own server), username and password. The password is sent to core and never kept.
  */
 import { useState } from "react";
-import {
-  Button,
-  DialogClose,
-  FormField,
-  SegmentedControl,
-  Sheet,
-  TextField,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { DialogClose, Sheet } from "../../design/primitives/Dialog";
+import { FormField } from "../../design/primitives/Field";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { TextField } from "../../design/primitives/TextField";
 import type { AppError } from "../../ipc/bindings";
 import { checkServerUrl, classifyError } from "./logic";
 import { STRINGS } from "./strings";

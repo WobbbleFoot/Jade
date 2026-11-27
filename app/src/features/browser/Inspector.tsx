@@ -5,7 +5,8 @@
  */
 import { CardFrame } from "../../card-frame/CardFrame";
 import { useAppearance } from "../../design/theme";
-import { EmptyState, Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import type { BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";

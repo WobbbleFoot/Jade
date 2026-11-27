@@ -16,7 +16,6 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { createElement, useEffect, useState, type ReactNode } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { toast } from "../design/primitives/Toast";
 import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
 import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
@@ -282,32 +281,43 @@ export function useOpenProfile(): UseMutationResult<null, CommandError, string> 
   });
 }
 
-/** Refreshes this window when another window commits an op or the study day rolls over. */
+/**
+ * Refreshes this window when another window commits an op or the study day rolls over.
+ * The window API loads on demand (SIZE-2: a static import put ~18 KB in the startup chunk); the
+ * listeners were always registered asynchronously, so nothing can be missed that wasn't before.
+ */
 export function useOpChangesListener(client: QueryClient): void {
   useEffect(() => {
-    let current: string;
-    try {
-      current = getCurrentWebviewWindow().label;
-    } catch {
-      return; // not running inside Tauri (tests, plain browser)
-    }
-    const win = getCurrentWebviewWindow();
-    const pending = [
-      events.opChanges(win).listen((event) => {
-        if (shouldApplyBroadcast(event.payload.originWindow, current)) {
-          void applyChanges(client, event.payload.changes);
-        }
-      }),
-      // P09.07: a new study day makes counts, queues and due dates stale.
-      events.dayRolledOver(win).listen(() => {
-        void applyDayRollover(client);
-      }),
-      // CCR-15: another profile is open; nothing cached belongs to it.
-      events.profileSwitched(win).listen(() => {
-        applyProfileSwitch(client);
-      }),
-    ];
+    let cancelled = false;
+    const pending: Promise<() => void>[] = [];
+    void import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) => {
+      if (cancelled) return;
+      let win: ReturnType<typeof getCurrentWebviewWindow>;
+      let current: string;
+      try {
+        win = getCurrentWebviewWindow();
+        current = win.label;
+      } catch {
+        return; // not running inside Tauri (tests, plain browser)
+      }
+      pending.push(
+        events.opChanges(win).listen((event) => {
+          if (shouldApplyBroadcast(event.payload.originWindow, current)) {
+            void applyChanges(client, event.payload.changes);
+          }
+        }),
+        // P09.07: a new study day makes counts, queues and due dates stale.
+        events.dayRolledOver(win).listen(() => {
+          void applyDayRollover(client);
+        }),
+        // CCR-15: another profile is open; nothing cached belongs to it.
+        events.profileSwitched(win).listen(() => {
+          applyProfileSwitch(client);
+        }),
+      );
+    });
     return () => {
+      cancelled = true;
       for (const p of pending) {
         void p.then((unlisten) => {
           try {

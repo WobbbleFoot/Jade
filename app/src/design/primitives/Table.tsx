@@ -33,6 +33,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -256,6 +257,16 @@ export function Table<Row>({
   const colDragRef = useRef<ColumnDrag | null>(null);
   const suppressSortClick = useRef(false);
   const headerButtons = useRef(new Map<string, HTMLButtonElement>());
+  // A column moved with Alt+←/→ keeps keyboard focus. Reordering moves DOM nodes, and a focused
+  // node that is moved loses focus; which node moves is the renderer's choice (React happens to
+  // move the neighbour, Preact the header itself). So focus is put back after the commit.
+  const refocusHeader = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = refocusHeader.current;
+    if (id === null) return;
+    refocusHeader.current = null;
+    headerButtons.current.get(id)?.focus();
+  });
   const resize = useRef<{ id: string; pointer: number; x: number; width: number; sign: number }>(
     null,
   );
@@ -387,6 +398,7 @@ export function Table<Row>({
       reorder(index, index + step);
       setHeaderFocus(Math.min(visible.length - 1, Math.max(0, index + step)));
       headerButtons.current.get(column.id)?.focus();
+      refocusHeader.current = column.id;
     } else if (event.shiftKey) {
       resizeColumn(column, widthOf(column) + step * COLUMN_RESIZE_STEP);
     } else {

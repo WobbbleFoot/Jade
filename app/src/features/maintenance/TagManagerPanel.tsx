@@ -1,17 +1,11 @@
 import { useState } from "react";
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogClose,
-  EmptyState,
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  TextField,
-  toast,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
+import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
 import type { TagTreeNode } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
 import { allTagNames, canReparent, flattenTags, isValidTagName, type TagRow } from "./logic";

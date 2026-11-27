@@ -4,17 +4,13 @@
  * All maths (training, loss, simulation) runs in the core; this file only shows results.
  */
 import { useEffect, useState } from "react";
-import {
-  Button,
-  FormRow,
-  FormSection,
-  ProgressBar,
-  SegmentedControl,
-  Slider,
-  TextArea,
-  TextField,
-} from "../../design/primitives";
-import { LineChart } from "../../design/charts";
+import { Button } from "../../design/primitives/Button";
+import { FormRow, FormSection } from "../../design/primitives/Field";
+import { ProgressBar } from "../../design/primitives/Progress";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Slider } from "../../design/primitives/Slider";
+import { TextArea, TextField } from "../../design/primitives/TextField";
+import { LineChart } from "../../design/charts/CartesianChart";
 import type {
   ComputeParamsResponse,
   DeckConfigInner,

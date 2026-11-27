@@ -1,17 +1,14 @@
 /** Option rows for the deck options screen: label, footnote, control and an ⓘ popover. */
 import { Info } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import {
-  FormRow,
-  IconButton,
-  Popover,
-  Select,
-  type SelectOption,
-  Slider,
-  Stepper,
-  TextField,
-  Toggle,
-} from "../../design/primitives";
+import { FormRow } from "../../design/primitives/Field";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Popover } from "../../design/primitives/Popover";
+import { Select, type SelectOption } from "../../design/primitives/Select";
+import { Slider } from "../../design/primitives/Slider";
+import { Stepper } from "../../design/primitives/Stepper";
+import { TextField } from "../../design/primitives/TextField";
+import { Toggle } from "../../design/primitives/Toggle";
 import { formatSteps, parseSteps } from "./logic";
 import { type OptionText, STRINGS } from "./strings";
 

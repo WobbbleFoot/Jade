@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { Alert, Button, Disclosure, EmptyState, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
+import { Disclosure } from "../../design/primitives/Disclosure";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { toast } from "../../design/primitives/toast-store";
 import type { MediaCheckOutput } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, newJobId, useAsync } from "./api";
 import { ErrorView, ListBox, Loading, Panel } from "./shared";

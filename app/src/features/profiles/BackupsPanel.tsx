@@ -1,6 +1,10 @@
 /** Backups tab: list, back up now, restore (destructive, with a safety backup first), show in folder. */
 import { useState } from "react";
-import { Alert, Button, EmptyState, Skeleton, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton } from "../../design/primitives/Skeleton";
+import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
 import { formatBytes, formatDate, STRINGS } from "./strings";

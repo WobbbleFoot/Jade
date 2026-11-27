@@ -364,7 +364,7 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
       opens.at(-1)?.(42);
     });
     const deck = await screen.findByText("fake deck 42");
-    expect(title()).toHaveTextContent("Deck");
+    expect(screen.getByRole("main", { name: "Deck" })).toBeInTheDocument();
     act(() => {
       deck.click();
     });
@@ -428,5 +428,35 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
     renderFrame(memoryStorage(), {});
     expect(bus.dispatch("openSettings", "menu")).toBe(false);
     expect(bus.dispatch("import", "menu")).toBe(false);
+  });
+});
+
+describe("one h1 per page (FRAME-H1)", () => {
+  const routes = [
+    ["goDecks", "Decks"],
+    ["studyNow", "Study"],
+    ["openStats", "Statistics"],
+    ["goToday", "Today"],
+  ] as const;
+
+  it("shows the frame title as a label, not a heading, and keeps one h1 on every screen", () => {
+    renderFrame();
+    for (const [action, name] of routes) {
+      act(() => {
+        bus.dispatch(action, "menu");
+      });
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(name);
+      // The toolbar's title still names the main landmark without being a heading.
+      expect(screen.getByRole("main", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("lets a screen that owns its h1 be the only one", () => {
+    const Owner = () => <h1>Good morning</h1>;
+    renderFrame(memoryStorage(), { today: Owner });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Good morning");
+    expect(screen.getByRole("main", { name: "Today" })).toBeInTheDocument();
   });
 });

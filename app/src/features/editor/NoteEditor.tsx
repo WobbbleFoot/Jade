@@ -4,7 +4,7 @@
  * hierarchical suggestions. Used by the Add window (P11.07) and in-context editing (P11.08).
  */
 import { useState } from "react";
-import { SearchField } from "../../design/primitives";
+import { SearchField } from "../../design/primitives/SearchField";
 import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";

@@ -1,6 +1,9 @@
 /** Backups tab: schedule, retention counts, recent backups and "Back Up Now" (§5.9, ADR-0008). */
 import { useState } from "react";
-import { Button, EmptyState, FormSection, Skeleton } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormSection } from "../../design/primitives/Field";
+import { Skeleton } from "../../design/primitives/Skeleton";
 import { useAsync } from "../maintenance/api";
 import type { SettingsApi } from "./api";
 import { LIMITS } from "./model";

@@ -4,14 +4,11 @@
  * (P14.03 integration point, see `themes.ts`).
  */
 import { useRef, useState } from "react";
-import {
-  Button,
-  ColorPicker,
-  FormRow,
-  FormSection,
-  SegmentedControl,
-  Select,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { ColorPicker } from "../../design/primitives/ColorPicker";
+import { FormRow, FormSection } from "../../design/primitives/Field";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Select } from "../../design/primitives/Select";
 import {
   type ColorSchemePreference,
   type SystemToggle,

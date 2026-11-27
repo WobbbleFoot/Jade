@@ -5,23 +5,21 @@
  */
 import { formatCell } from "./cells";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { IconButton } from "../../design/primitives/IconButton";
 import {
-  Button,
-  EmptyState,
-  IconButton,
   Menu,
   MenuCheckboxItem,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
-  SearchField,
-  SegmentedControl,
-  Sidebar,
-  SplitView,
-  type TableColumn,
-  type TableDensity,
-  type TableSort,
-} from "../../design/primitives";
+} from "../../design/primitives/Menu";
+import { SearchField } from "../../design/primitives/SearchField";
+import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Sidebar } from "../../design/primitives/Sidebar";
+import { SplitView } from "../../design/primitives/SplitView";
+import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";

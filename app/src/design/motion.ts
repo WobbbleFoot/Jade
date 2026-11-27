@@ -1,20 +1,26 @@
 /**
  * Motion system (DESIGN_SYSTEM §2.5, ARCHITECTURE ADR-0011).
  *
- * One set of springs, used two ways:
- *   - Motion (`motion/react`): `spring.snappy` etc. are ready-made `Transition`s. Use
- *     `useSpring("smooth")` in components: it returns the 150 ms crossfade when Reduce Motion is
- *     on. `presence("pop", reduced)` gives enter/exit variants that drop movement when reduced.
- *   - CSS: `springEasing()` samples the same spring into a `linear()` easing. tokens.css carries
- *     the sampled curves as `--spring-*-easing` / `--spring-*-duration` (kept in sync by a test),
- *     and theme.css exposes them as the `spring-snappy|smooth|gentle` and `press` utilities.
+ * One set of springs, animated with CSS transitions only (SIZE-2: no animation library ships):
+ *   - `springEasing()` samples a spring into a CSS `linear()` easing. tokens.css carries the
+ *     sampled curves as `--spring-*-easing` / `--spring-*-duration` (kept in sync by a test), and
+ *     theme.css exposes them as the `spring-snappy|smooth|gentle` and `press` utilities. Under
+ *     Reduce Motion those tokens become the 150 ms crossfade, so a class needs no extra branch.
+ *   - `presence("rise", reduced)` gives the enter/exit states; `presenceStyle()` turns one into
+ *     an inline style, and `usePresenceList` (presence.ts) keeps a leaving item mounted for
+ *     `SPRING_MS[name]` (or the crossfade time).
+ *   - `spring.*`, `crossfade` and `useSpring()` describe the same motion as data, for code that
+ *     needs the numbers.
  *
  * Rules: animate transform and opacity only; every animation is interruptible; nothing blocks
  * input; with Reduce Motion every movement becomes a 150 ms crossfade.
  */
-import type { Transition } from "motion/react";
-import { useReducedMotion as useOsReducedMotion } from "motion/react";
+import { type CSSProperties, useSyncExternalStore } from "react";
 import { useOptionalAppearance } from "./theme/ThemeProvider";
+
+/** A spring, or a timed tween (`ease` is "linear" or a cubic-bezier tuple). */
+export type Transition =
+  ({ type: "spring" } & SpringSpec) | { duration: number; ease: "linear" | readonly number[] };
 
 export interface SpringSpec {
   stiffness: number;
@@ -34,7 +40,17 @@ export const SPRINGS: Readonly<Record<SpringName, SpringSpec>> = {
   gentle: { stiffness: 180, damping: 26, mass: 1 },
 };
 
-/** Motion transitions for the springs. */
+/**
+ * Settle time of each spring in milliseconds: the value of `--spring-*-duration` in tokens.css
+ * (a test keeps them equal to `springEasing(SPRINGS[name]).durationMs`).
+ */
+export const SPRING_MS: Readonly<Record<SpringName, number>> = {
+  snappy: 290,
+  smooth: 480,
+  gentle: 620,
+};
+
+/** The springs as data. */
 export const spring: Readonly<Record<SpringName, Transition>> = {
   snappy: { type: "spring", ...SPRINGS.snappy },
   smooth: { type: "spring", ...SPRINGS.smooth },
@@ -113,8 +129,27 @@ export function springEasing(spec: SpringSpec, samples = 20): CssSpring {
  */
 export function useReducedMotion(): boolean {
   const appearance = useOptionalAppearance();
-  const os = useOsReducedMotion() ?? false;
+  const os = useSyncExternalStore(subscribeOsReducedMotion, osReducedMotion, () => false);
   return appearance ? appearance.resolved.reduceMotion : os;
+}
+
+const OS_REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+function osReducedMotionQuery(): MediaQueryList | null {
+  // jsdom and old engines have no matchMedia.
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(OS_REDUCED_MOTION)
+    : null;
+}
+
+function osReducedMotion(): boolean {
+  return osReducedMotionQuery()?.matches ?? false;
+}
+
+function subscribeOsReducedMotion(onChange: () => void): () => void {
+  const query = osReducedMotionQuery();
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
 }
 
 /** The named spring, or the crossfade when Reduce Motion is on. */
@@ -131,7 +166,7 @@ export interface PresenceVariants {
 }
 
 /**
- * Enter/exit variants for `motion` elements (`<motion.div {...presence("pop", reduced)} />`).
+ * Enter/exit states for an element that appears and leaves (apply with `presenceStyle`).
  *   fade   opacity only
  *   pop    popovers, menus, tooltips: opacity + scale 0.96 → 1
  *   rise   toasts, sheets: opacity + 8 % of own height upwards
@@ -153,6 +188,24 @@ export function presence(kind: "fade" | "pop" | "rise", reduced: boolean): Prese
     animate: { opacity: 1, y: 0 },
     exit: { opacity: 0, y: "8%" },
   };
+}
+
+/**
+ * A presence state as an inline style: `opacity`, plus `y` and `scale` as one `transform`.
+ * Pair it with `transition-[opacity,transform]` and a `spring-*` utility on the element.
+ */
+export function presenceStyle(state: Record<string, number | string>): CSSProperties {
+  const transforms: string[] = [];
+  const y = state["y"];
+  if (y !== undefined && y !== 0) {
+    transforms.push(`translateY(${typeof y === "number" ? `${String(y)}px` : y})`);
+  }
+  const scale = state["scale"];
+  if (scale !== undefined && scale !== 1) transforms.push(`scale(${String(scale)})`);
+  const style: CSSProperties = { transform: transforms.length > 0 ? transforms.join(" ") : "none" };
+  const opacity = state["opacity"];
+  if (typeof opacity === "number") style.opacity = opacity;
+  return style;
 }
 
 /** Class of the press-feedback utility (scale 0.97 + `--fill-2` within one frame; theme.css). */

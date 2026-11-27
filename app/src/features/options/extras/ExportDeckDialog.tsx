@@ -3,7 +3,10 @@
  * `exportApkg`; there is no native save dialog command yet (CCR), so the path is typed.
  */
 import { useState } from "react";
-import { Button, Checkbox, Dialog, TextField } from "../../../design/primitives";
+import { Button } from "../../../design/primitives/Button";
+import { Checkbox } from "../../../design/primitives/Checkbox";
+import { Dialog } from "../../../design/primitives/Dialog";
+import { TextField } from "../../../design/primitives/TextField";
 import { type AppError, commands, type Deck } from "../../../ipc/bindings";
 import {
   DEFAULT_EXPORT,

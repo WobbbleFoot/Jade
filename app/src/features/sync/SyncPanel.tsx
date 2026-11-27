@@ -3,7 +3,10 @@
  * forward, and the full-sync choice. Pass a `controller` to share state with a toolbar button.
  */
 import { useState } from "react";
-import { Button, EmptyState, ProgressBar, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { ProgressBar } from "../../design/primitives/Progress";
+import { toast } from "../../design/primitives/toast-store";
 import { defaultApi, type SyncApi } from "./api";
 import { AccountSheet } from "./AccountSheet";
 import { FullSyncDialog } from "./FullSyncDialog";

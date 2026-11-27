@@ -10,7 +10,7 @@ import { cx } from "../primitives/cx";
 import { ChartFrame, DEFAULT_CHART_WIDTH } from "./ChartFrame";
 import { chartMessages, summarizeHeatmap, type ChartMessages } from "./messages";
 import { HEAT_BG, HEAT_FILL } from "./palette";
-import { calendarCells, heatLevel, type CalendarCell } from "./scales";
+import { calendarCells, heatLevel, type CalendarCell } from "./grid";
 
 /** Gap between day squares, in CSS px. */
 const CELL_GAP = 2;

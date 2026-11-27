@@ -3,7 +3,8 @@
  * up/down buttons (keyboard and assistive tech), inline rename with validation, delete.
  */
 import { type ReactNode, useState } from "react";
-import { IconButton, TextField } from "../../design/primitives";
+import { IconButton } from "../../design/primitives/IconButton";
+import { TextField } from "../../design/primitives/TextField";
 import type { NameProblem } from "./logic";
 import { STRINGS } from "./strings";
 

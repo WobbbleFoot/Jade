@@ -4,25 +4,16 @@
  * Save warns when the change needs a full sync (ANALYSIS §23) and when cards would be deleted.
  */
 import { useState } from "react";
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogClose,
-  EmptyState,
-  FormField,
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  Select,
-  Tab,
-  TabList,
-  TabPanel,
-  Tabs,
-  TextField,
-  toast,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormField } from "../../design/primitives/Field";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
+import { Select } from "../../design/primitives/Select";
+import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
+import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
 import type {
   Notetype,
   NotetypeId,

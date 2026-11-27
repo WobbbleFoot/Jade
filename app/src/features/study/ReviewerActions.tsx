@@ -9,7 +9,9 @@ import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "reac
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import type { CardFrameHandle } from "../../card-frame/CardFrame";
 import { toBcp47, createWebSpeechTts, type TtsEngine } from "../../card-frame/tts";
-import { IconButton, Menu, MenuItem, MenuSeparator, Submenu, toast } from "../../design/primitives";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
+import { toast } from "../../design/primitives/toast-store";
 import type { Platform } from "../../design/theme";
 import type { CardId, MenuAction, NoteId } from "../../ipc/bindings";
 import { actionShortcut } from "../../platform/catalogue";

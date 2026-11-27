@@ -6,9 +6,9 @@
  * the editor; Tab accepts the first one, clicking accepts any. (Uses `fieldCompletions` so the
  * behaviour is unit-tested without CodeMirror's autocomplete package.)
  */
-import { html as htmlLanguage } from "@codemirror/lang-html";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { htmlSupport } from "../editor/html-language";
 import { useEffect, useRef, useState } from "react";
 import { fieldCompletions } from "./logic";
 import { STRINGS } from "./strings";
@@ -112,8 +112,8 @@ export default function TemplateCodeEditor({
               },
             },
           ]),
-          // CSS highlighting needs @codemirror/lang-css (requested); plain text until then.
-          language === "css" ? [] : htmlLanguage(),
+          // Styling is plain text: without a highlight style a CSS grammar would show nothing.
+          language === "css" ? [] : htmlSupport(),
           EditorView.lineWrapping,
           theme,
           EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "false" }),

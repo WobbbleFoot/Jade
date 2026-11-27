@@ -5,18 +5,13 @@
  */
 import { Ellipsis } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
-import {
-  Alert,
-  Button,
-  Dialog,
-  EmptyState,
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  Select,
-  TextField,
-} from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert, Dialog } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { IconButton } from "../../design/primitives/IconButton";
+import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
+import { Select } from "../../design/primitives/Select";
+import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";
 import {

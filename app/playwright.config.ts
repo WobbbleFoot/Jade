@@ -7,6 +7,8 @@ const PORT = Number(process.env.PW_PORT ?? "1430");
 /** UI tests run in a plain browser against the mock IPC backend (P00.08). */
 export default defineConfig({
   testDir: "./e2e",
+  // Compiles the app on the dev server once, before the first test (see the file).
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: true,
   // Screenshot baselines are Linux/Chromium-only: @visual runs only when PW_VISUAL=1 (gate G6).

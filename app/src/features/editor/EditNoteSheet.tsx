@@ -7,7 +7,9 @@
  * the result.
  */
 import { type KeyboardEvent, useState } from "react";
-import { Alert, Button, Sheet, toast } from "../../design/primitives";
+import { Button } from "../../design/primitives/Button";
+import { Alert, Sheet } from "../../design/primitives/Dialog";
+import { toast } from "../../design/primitives/toast-store";
 import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";

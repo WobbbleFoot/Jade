@@ -10,11 +10,13 @@
  * Tooltips are a visual hint for sighted users: the trigger must carry its own accessible name
  * (IconButton's `label` does). The child must accept a ref and spread props (all primitives do).
  * The group delay comes from <ThemeProvider> (Base UI's Tooltip.Provider).
+ *
+ * This module is the gate (SIZE-2, see lazy-popup.ts): the Base UI tooltip lives in
+ * `TooltipPopup.tsx` and loads after first paint. Until then the child renders alone. The child
+ * may be rebuilt once when the tooltip code arrives, so it must not hold state of its own.
  */
-import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import type { ReactElement, ReactNode } from "react";
-import { TOOLTIP_DELAY_MS } from "../theme/ThemeProvider";
-import { Kbd } from "./Kbd";
+import { cloneElement, type ReactElement, type ReactNode, useEffect } from "react";
+import { lazyModule, useLazyTrigger } from "./lazy-popup";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
@@ -40,38 +42,19 @@ export const TOOLTIP_OFFSET = 6;
 export const TOOLTIP_POPUP =
   "flex max-w-64 items-center gap-2 rounded-sm bg-elevated px-2 py-1 text-footnote text-label shadow-popover origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 data-instant:transition-none motion-reduce:scale-100";
 
-export function Tooltip({
-  content,
-  shortcut,
-  children,
-  side = "bottom",
-  disabled,
-  open,
-  defaultOpen,
-  onOpenChange,
-}: TooltipProps) {
-  return (
-    <BaseTooltip.Root
-      disabled={disabled}
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={
-        onOpenChange
-          ? (next) => {
-              onOpenChange(next);
-            }
-          : undefined
-      }
-    >
-      <BaseTooltip.Trigger render={children} delay={TOOLTIP_DELAY_MS} />
-      <BaseTooltip.Portal>
-        <BaseTooltip.Positioner side={side} sideOffset={TOOLTIP_OFFSET} className="z-50">
-          <BaseTooltip.Popup className={TOOLTIP_POPUP}>
-            <span>{content}</span>
-            {shortcut && <Kbd shortcut={shortcut} variant="subtle" />}
-          </BaseTooltip.Popup>
-        </BaseTooltip.Positioner>
-      </BaseTooltip.Portal>
-    </BaseTooltip.Root>
-  );
+/** The tooltip code, in its own chunk. */
+export const tooltipPopup = lazyModule(() => import("./TooltipPopup"));
+
+export function Tooltip(props: TooltipProps) {
+  const { impl, marker, force } = useLazyTrigger(tooltipPopup);
+  // Asked to be open before the code is here: fetch it now.
+  const wantsOpen = props.open === true || props.defaultOpen === true;
+  useEffect(() => {
+    if (wantsOpen && impl === null) force();
+    // `force` is stable in effect (it only starts the load).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsOpen, impl]);
+  const child = cloneElement(props.children as ReactElement<Record<string, unknown>>, marker);
+  if (impl === null) return child;
+  return <impl.TooltipPopup {...props}>{child}</impl.TooltipPopup>;
 }

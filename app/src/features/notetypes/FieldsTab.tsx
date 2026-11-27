@@ -1,6 +1,11 @@
 /** Fields tab: reorder / rename / add / delete fields and edit the selected field's options. */
 import { useState } from "react";
-import { Badge, Button, FormField, Stepper, TextField, Toggle } from "../../design/primitives";
+import { Badge } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
+import { FormField } from "../../design/primitives/Field";
+import { Stepper } from "../../design/primitives/Stepper";
+import { TextField } from "../../design/primitives/TextField";
+import { Toggle } from "../../design/primitives/Toggle";
 import type { NoteFieldConfig, Notetype } from "../../ipc/bindings";
 import { ItemList } from "./ItemList";
 import { nameProblem, newField, removeField, reorderFields, uniqueName } from "./logic";

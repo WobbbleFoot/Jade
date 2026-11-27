@@ -4,7 +4,8 @@ import { modKey } from "./keys";
 // DESIGN_SYSTEM §4, §5.11: ⌘K opens the palette, Escape closes it and focus returns.
 test("command palette opens with ⌘K/Ctrl+K and closes with Escape", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
   await page.keyboard.press(`${await modKey(page)}+K`);
   const dialog = page.getByRole("dialog", { name: "Command Palette" });
