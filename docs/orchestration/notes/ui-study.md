@@ -23,7 +23,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Base mock deck ops only record the op; `scenarios/home.ts` applies them + snapshot-based undo.
 - Hover row actions: use opacity (not display:none), or the ••• menu loses its anchor.
 
+- P14.02b: `custom-scheduling/` (srcdoc sandbox iframe + blob Worker per run, ready handshake, 100 ms script limit, 1 s boot limit, host watchdog). Session `customizer` option runs at prepare time; `answerFromFrame` = A-P11.04 guard (frame grades ≥ 250 ms after reveal, one per card).
+
 ## Gotchas
+- /tmp quota (shared tmpfs) can fill up: Bash output is then lost. Export `TMPDIR=<worktree>/target/tmp`, redirect output to `target/*.txt` and Read it.
+- The worktree guard refuses heredoc+python edits; use Edit.
 - G8 flags the word "Anki" even in code comments; say "the reference" instead.
 - Bash heredocs/complex `python3 - <<EOF` get refused by the worktree guard: write scripts to the scratchpad and run them, or use Edit.
 - `pkill -f <pattern>` can kill your own shell if the pattern is in the command line.
