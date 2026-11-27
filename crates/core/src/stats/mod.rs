@@ -13,14 +13,19 @@ use crate::revlog::RevlogEntry;
 use crate::time::TimestampSecs;
 
 mod card;
+mod card_insights;
+mod deck_map;
 mod graphs;
 pub use insights::*;
 mod insights;
+#[cfg(test)]
+mod insights_core_tests;
 #[cfg(test)]
 mod insights_tests;
 pub(crate) mod insights_tree;
 #[cfg(test)]
 mod tests;
+mod trouble;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
