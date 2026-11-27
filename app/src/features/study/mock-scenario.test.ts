@@ -6,7 +6,11 @@ describe("study mock scenario", () => {
     const { handlers, store } = buildMockHandlers("typical");
     const due = store.cards.find((c) => c.queue === "review" || c.queue === "new");
     if (due) store.currentDeckId = due.deckId;
-    const first = await handlers.studyQueuedCards({ fetchLimit: 3, intradayLearningOnly: false });
+    const first = await handlers.studyQueuedCards({
+      scope: "currentDeck",
+      fetchLimit: 3,
+      intradayLearningOnly: false,
+    });
     const head = first.cards[0];
     if (!head) throw new Error("typical dataset has due cards");
     const total = first.counts.new + first.counts.review;
@@ -27,12 +31,12 @@ describe("study mock scenario", () => {
       });
 
     await answer("again");
-    const second = await handlers.studyCounts();
+    const second = await handlers.studyCounts({ scope: "currentDeck" });
     expect(second.learning).toBe(1);
     expect(second.new + second.review).toBe(total - 1);
 
     await answer("good");
-    const third = await handlers.studyCounts();
+    const third = await handlers.studyCounts({ scope: "currentDeck" });
     expect(third.learning).toBe(0);
     expect(third.new + third.review).toBe(total - 1);
   });
