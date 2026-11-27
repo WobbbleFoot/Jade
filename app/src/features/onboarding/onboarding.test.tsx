@@ -1,0 +1,160 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { toast, ToastViewport } from "../../design/primitives";
+import { renderThemed } from "../../design/testing";
+import { commands, type MenuAction } from "../../ipc/bindings";
+import type { MockStore } from "../../ipc/mock/base";
+import { installMockIpc } from "../../ipc/mock/install";
+import { createCommandBus } from "../../platform";
+import type { OnboardingApi } from "./api";
+import { OnboardingHost } from "./OnboardingHost";
+import { CAPITALS, GUIDE, SAMPLE_LICENCE } from "./sample";
+
+configure({ asyncUtilTimeout: 5000 });
+
+let store: MockStore;
+
+function setup(api: OnboardingApi = commands) {
+  const bus = createCommandBus();
+  const dispatched: MenuAction[] = [];
+  bus.subscribe((c) => dispatched.push(c.action));
+  const user = userEvent.setup();
+  renderThemed(
+    <CommandBusContext.Provider value={bus}>
+      <OnboardingHost api={api} />
+      <ToastViewport label="Notifications" closeLabel="Close" />
+    </CommandBusContext.Provider>,
+  );
+  return { bus, dispatched, user };
+}
+
+const toChoice = async (user: ReturnType<typeof userEvent.setup>) => {
+  await screen.findByRole("dialog", { name: "Remember more, review less" });
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("dialog", { name: "How would you like to start?" });
+};
+
+beforeEach(() => {
+  store = installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  act(() => {
+    toast.dismiss();
+  });
+  clearMocks();
+});
+
+describe("Onboarding", () => {
+  it("shows on first launch and steps through three slides", async () => {
+    const { user } = setup();
+    await screen.findByRole("dialog", { name: "Remember more, review less" });
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("dialog", { name: "Answer honestly" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("dialog", { name: "Remember more, review less" })).toBeInTheDocument();
+  });
+
+  it("does not show again once finished, but can be reopened from Help", async () => {
+    const { user, bus } = setup();
+    await toChoice(user);
+    await user.click(screen.getByRole("button", { name: /Start empty/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(store.config.get("onboardingDone")).toBe(true);
+    act(() => {
+      bus.dispatch("showOnboarding", "program");
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Remember more, review less" }),
+    ).toBeInTheDocument();
+  });
+
+  it("stays hidden when already completed", async () => {
+    store.config.set("onboardingDone", true);
+    let read: Promise<unknown> | undefined;
+    setup({
+      ...commands,
+      configGetJson: (key, options) => {
+        read = commands.configGetJson(key, options);
+        return read as ReturnType<typeof commands.configGetJson>;
+      },
+    });
+    await waitFor(() => {
+      expect(read).toBeDefined();
+    });
+    await act(async () => {
+      await read;
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("the three choices are a named group with roving focus", async () => {
+    const { user } = setup();
+    await toChoice(user);
+    const group = screen.getByRole("group", { name: "How would you like to start?" });
+    const buttons = ["Import a deck", "Try the sample deck", "Start empty"].map((name) =>
+      screen.getByRole("button", { name }),
+    );
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+    expect(buttons[0]).toHaveAccessibleDescription(/\.apkg/);
+    buttons[0]?.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(buttons[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(buttons[2]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(buttons[0]).toHaveFocus();
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it("Import opens the import sheet through the bus", async () => {
+    const { user, dispatched } = setup();
+    await toChoice(user);
+    await user.click(screen.getByRole("button", { name: /Import a deck/ }));
+    await waitFor(() => {
+      expect(dispatched).toContain("import");
+    });
+  });
+
+  it("creates the sample decks through core and goes to Today", async () => {
+    const { user, dispatched } = setup();
+    await toChoice(user);
+    await user.click(screen.getByRole("button", { name: /Try the sample deck/ }));
+    await waitFor(() => {
+      expect(dispatched).toContain("goToday");
+    });
+    const names = store.decks.map((d) => d.name);
+    expect(names).toContain("Sample::World capitals");
+    expect(names).toContain("Sample::Learn the app");
+    expect(store.notes.filter((n) => n.tags.includes("sample"))).toHaveLength(
+      CAPITALS.length + GUIDE.length,
+    );
+    expect(store.config.get("onboardingDone")).toBe(true);
+  });
+
+  it("reports a failure and lets the user retry", async () => {
+    const failing: OnboardingApi = {
+      ...commands,
+      decksAdd: () =>
+        Promise.resolve({ status: "error", error: { kind: "Internal", message: "boom" } }),
+    };
+    const { user } = setup(failing);
+    await toChoice(user);
+    await user.click(screen.getByRole("button", { name: /Try the sample deck/ }));
+    expect(await screen.findByText(/could not be created/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try the sample deck/ })).toBeEnabled();
+  });
+
+  it("sample content is original, licensed, and brand-clean", () => {
+    expect(SAMPLE_LICENCE).toBe("CC0-1.0");
+    const text = JSON.stringify([CAPITALS, GUIDE]);
+    expect(text.toLowerCase()).not.toContain("anki");
+  });
+});

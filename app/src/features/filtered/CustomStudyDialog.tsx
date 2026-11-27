@@ -1,0 +1,290 @@
+/**
+ * Custom Study (P12.02): increase today's limits, review forgotten / ahead, preview new cards,
+ * or study by card state and tags. Which limit changes or filtered deck result is core's
+ * (`scheduler_custom_study`); this builds the request from the form.
+ */
+import { useEffect, useMemo, useState } from "react";
+import {
+  Button,
+  Checkbox,
+  DialogClose,
+  EmptyState,
+  FormField,
+  Radio,
+  RadioGroup,
+  Select,
+  Sheet,
+  Skeleton,
+  Stepper,
+  TextField,
+  toast,
+  useDelayedFlag,
+} from "../../design/primitives";
+import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
+import { defaultApi, type FilteredApi } from "./api";
+import { amountRange, buildsDeck, requestOf, type CustomForm, type StudyKind } from "./model";
+import { STRINGS } from "./strings";
+
+const S = STRINGS.custom;
+const KINDS: StudyKind[] = ["newLimit", "reviewLimit", "forgot", "ahead", "preview", "cram"];
+const CRAM: CramKind[] = ["new", "due", "review", "all"];
+
+export interface CustomStudyDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deckId: DeckId;
+  api?: FilteredApi | undefined;
+  /** After core applied it; `builtDeck` is true when a filtered deck was made (go study it). */
+  onApplied?: ((builtDeck: boolean) => void) | undefined;
+}
+
+type Load =
+  | { state: "loading" }
+  | { state: "error"; error: AppError }
+  | { state: "ok"; defaults: CustomStudyDefaults };
+
+export function CustomStudyDialog(props: CustomStudyDialogProps) {
+  return props.open ? <Body {...props} /> : null;
+}
+
+const initialAmount = (kind: StudyKind, d: CustomStudyDefaults): number =>
+  kind === "newLimit"
+    ? d.extendNew || 10
+    : kind === "reviewLimit"
+      ? d.extendReview || 10
+      : kind === "cram"
+        ? 100
+        : 1;
+
+function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudyDialogProps) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [form, setForm] = useState<CustomForm | null>(null);
+  const showSkeleton = useDelayedFlag(load.state === "loading");
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void api
+      .schedulerCustomStudyDefaults(deckId)
+      .then((r) => {
+        if (!live) return;
+        if (r.status === "error") {
+          setLoad({ state: "error", error: r.error });
+          return;
+        }
+        setForm({
+          kind: "newLimit",
+          amount: initialAmount("newLimit", r.data),
+          cramKind: "due",
+          include: [],
+          exclude: [],
+        });
+        setLoad({ state: "ok", defaults: r.data });
+      })
+      .catch((e: unknown) => {
+        if (live) setLoad({ state: "error", error: { kind: "Internal", message: String(e) } });
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, deckId, attempt]);
+
+  const range = amountRange(form?.kind ?? "newLimit");
+  const valid =
+    form !== null &&
+    Number.isFinite(form.amount) &&
+    form.amount >= range.min &&
+    form.amount <= range.max &&
+    (form.kind === "newLimit" || form.kind === "reviewLimit" ? form.amount !== 0 : true);
+
+  const apply = async () => {
+    if (!form || !valid || busy) return;
+    setBusy(true);
+    try {
+      const r = await api.schedulerCustomStudy(deckId, requestOf(form));
+      if (r.status === "error") {
+        toast.show({ title: S.failed, description: r.error.message, kind: "error" });
+        return;
+      }
+      onOpenChange(false);
+      const built = buildsDeck(form.kind);
+      if (!built) toast.show({ title: S.done, kind: "success" });
+      onApplied?.(built);
+    } catch (e) {
+      toast.show({ title: S.failed, description: String(e), kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let body: React.ReactNode;
+  if (load.state === "error") {
+    body = (
+      <EmptyState
+        title={S.loadFailed}
+        description={load.error.message}
+        action={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setLoad({ state: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      />
+    );
+  } else if (load.state === "loading" || form === null) {
+    body = showSkeleton ? (
+      <div role="status" aria-label="Loading" className="flex flex-col gap-3">
+        <Skeleton className="h-6 w-full" />
+        <Skeleton className="h-6 w-full" />
+        <Skeleton className="h-6 w-full" />
+      </div>
+    ) : null;
+  } else {
+    const { defaults } = load;
+    const available = S.available(
+      form.kind,
+      form.kind === "newLimit" ? defaults.availableNew : defaults.availableReview,
+    );
+    body = (
+      <div className="flex flex-col gap-4">
+        <RadioGroup<StudyKind>
+          value={form.kind}
+          label={S.studyType}
+          onValueChange={(kind) => {
+            setForm((f) => (f ? { ...f, kind, amount: initialAmount(kind, defaults) } : f));
+          }}
+        >
+          {KINDS.map((k) => (
+            <Radio key={k} value={k} label={S.kinds[k]} />
+          ))}
+        </RadioGroup>
+        <FormField label={S.amount[form.kind]} description={available || undefined}>
+          <Stepper
+            value={Number.isNaN(form.amount) ? null : form.amount}
+            min={range.min}
+            max={range.max}
+            step={1}
+            largeStep={10}
+            unit={S.unit(form.kind, form.amount)}
+            decrementLabel={S.decrement}
+            incrementLabel={S.increment}
+            className="w-44"
+            aria-label={S.amount[form.kind]}
+            onValueChange={(v) => {
+              setForm((f) => (f ? { ...f, amount: v ?? Number.NaN } : f));
+            }}
+          />
+        </FormField>
+        {form.kind === "cram" && (
+          <>
+            <FormField label={S.cramKind}>
+              <Select
+                value={form.cramKind}
+                aria-label={S.cramKind}
+                options={CRAM.map((c) => ({ value: c, label: S.cramKinds[c] }))}
+                onValueChange={(cramKind) => {
+                  setForm((f) => (f ? { ...f, cramKind } : f));
+                }}
+              />
+            </FormField>
+            <TagPicker
+              label={S.include}
+              tags={defaults.tags}
+              selected={form.include}
+              onChange={(include) => {
+                setForm((f) => (f ? { ...f, include } : f));
+              }}
+            />
+            <TagPicker
+              label={S.exclude}
+              tags={defaults.tags}
+              selected={form.exclude}
+              onChange={(exclude) => {
+                setForm((f) => (f ? { ...f, exclude } : f));
+              }}
+            />
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <Sheet
+      open
+      onOpenChange={onOpenChange}
+      title={S.title}
+      description={S.description}
+      footer={
+        <>
+          <DialogClose>
+            <Button>{STRINGS.cancel}</Button>
+          </DialogClose>
+          {form !== null && load.state === "ok" && (
+            <Button variant="primary" disabled={!valid || busy} onClick={() => void apply()}>
+              {busy ? S.applying : S.apply}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {body}
+    </Sheet>
+  );
+}
+
+function TagPicker({
+  label,
+  tags,
+  selected,
+  onChange,
+}: {
+  label: string;
+  tags: readonly string[];
+  selected: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [q, setQ] = useState("");
+  const visible = useMemo(
+    () => tags.filter((t) => t.toLowerCase().includes(q.trim().toLowerCase())),
+    [tags, q],
+  );
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-lg border border-separator p-3">
+      <legend className="px-1 text-subheadline text-label-2">{label}</legend>
+      {tags.length === 0 ? (
+        <p className="text-callout text-label-2">{S.noTags}</p>
+      ) : (
+        <>
+          <TextField
+            size="sm"
+            value={q}
+            onValueChange={setQ}
+            placeholder={S.tagFilter}
+            aria-label={`${label}: ${S.tagFilter}`}
+            clearLabel="Clear"
+          />
+          <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+            {visible.length === 0 && <p className="text-callout text-label-2">{S.noTagMatch}</p>}
+            {visible.map((t) => (
+              <Checkbox
+                key={t}
+                label={<span className="[overflow-wrap:anywhere]">{t}</span>}
+                checked={selected.includes(t)}
+                onCheckedChange={(on) => {
+                  onChange(on ? [...selected, t] : selected.filter((x) => x !== t));
+                }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}

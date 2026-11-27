@@ -1,0 +1,178 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastViewport } from "../../design/primitives";
+import { renderThemed } from "../../design/testing";
+import { commands, type CustomStudyRequest, type FilteredDeckForUpdate } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { FilteredApi } from "./api";
+import { CustomStudyDialog } from "./CustomStudyDialog";
+import { FilteredDeckSheet } from "./FilteredDeckSheet";
+
+configure({ asyncUtilTimeout: 5000 });
+const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
+const op = <T,>(output: T) =>
+  ok({ output, changes: {} as never, op: "buildFilteredDeck" as const });
+
+beforeEach(() => {
+  installMockIpc();
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("FilteredDeckSheet", () => {
+  it("validates, counts matches, and saves what core asked for", async () => {
+    const saved: FilteredDeckForUpdate[] = [];
+    const api: FilteredApi = {
+      ...commands,
+      searchCards: () => ok([1, 2, 3]),
+      schedulerFilteredSave: (deck) => {
+        saved.push(deck);
+        return op(77);
+      },
+    };
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <FilteredDeckSheet
+          open
+          onOpenChange={() => undefined}
+          deckId={0}
+          api={api}
+          onSaved={onSaved}
+        />
+        <ToastViewport label="Notifications" closeLabel="Close" />
+      </>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Create Filtered Deck" });
+    const search = within(dialog).getByRole("textbox", { name: /^Search/ });
+    await user.clear(search);
+    await user.click(within(dialog).getByRole("button", { name: "Build" }));
+    expect(await within(dialog).findByText("Enter a search.")).toBeInTheDocument();
+    expect(saved).toEqual([]);
+
+    await user.type(search, "is:due");
+    expect(await within(dialog).findByText("3 cards match")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Build" }));
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(77);
+    });
+    expect(saved[0]?.config.searchTerms[0]?.search).toBe("is:due");
+    expect(saved[0]?.id).toBe(0);
+  });
+
+  it("shows the second filter and the preview delays only when asked", async () => {
+    const user = userEvent.setup();
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText("Second filter")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("switch", { name: "Enable second filter" }));
+    expect(within(dialog).getByText("Second filter")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Preview delays")).not.toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("switch", { name: /Reschedule cards based on my answers/ }),
+    );
+    expect(within(dialog).getByText("Preview delays")).toBeInTheDocument();
+  });
+
+  it("explains an invalid search and a failed load with a retry", async () => {
+    const bad: FilteredApi = {
+      ...commands,
+      searchCards: () =>
+        Promise.resolve({ status: "error", error: { kind: "SearchError", message: "x" } }),
+    };
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} api={bad} />);
+    expect(await screen.findByText("This search isn’t valid.")).toBeInTheDocument();
+
+    const failing: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: () =>
+        Promise.resolve({ status: "error", error: { kind: "Internal", message: "Busy" } }),
+    };
+    renderThemed(
+      <FilteredDeckSheet open onOpenChange={() => undefined} deckId={5} api={failing} />,
+    );
+    expect(await screen.findByText("Couldn’t load the filtered deck")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});
+
+describe("CustomStudyDialog", () => {
+  const setup = (api: Partial<FilteredApi> = {}) => {
+    const requests: CustomStudyRequest[] = [];
+    const onApplied = vi.fn();
+    const full: FilteredApi = {
+      ...commands,
+      schedulerCustomStudyDefaults: () =>
+        ok({
+          extendNew: 5,
+          extendReview: 0,
+          availableNew: 12,
+          availableReview: 40,
+          tags: ["verbs", "nouns"],
+        }),
+      schedulerCustomStudy: (_id, r) => {
+        requests.push(r);
+        return op(null);
+      },
+      ...api,
+    };
+    const user = userEvent.setup();
+    renderThemed(
+      <CustomStudyDialog
+        open
+        onOpenChange={() => undefined}
+        deckId={1}
+        api={full}
+        onApplied={onApplied}
+      />,
+    );
+    return { user, requests, onApplied };
+  };
+
+  it("increases today's new limit with core's default and reports no deck built", async () => {
+    const { user, requests, onApplied } = setup();
+    const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+    expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await waitFor(() => {
+      expect(onApplied).toHaveBeenCalledWith(false);
+    });
+    expect(requests).toEqual([{ newLimitDelta: 5 }]);
+  });
+
+  it("builds a tag-filtered study request and reports a deck was built", async () => {
+    const { user, requests, onApplied } = setup();
+    const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "Study by card state or tag" }),
+    );
+    const include = within(dialog).getByRole("group", {
+      name: "Include only cards with these tags",
+    });
+    await user.click(within(include).getByRole("checkbox", { name: "verbs" }));
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await waitFor(() => {
+      expect(onApplied).toHaveBeenCalledWith(true);
+    });
+    expect(requests).toEqual([
+      { cram: { kind: "due", cardLimit: 100, tagsToInclude: ["verbs"], tagsToExclude: [] } },
+    ]);
+  });
+
+  it("keeps the dialog usable when core refuses", async () => {
+    const { user, onApplied } = setup({
+      schedulerCustomStudy: () =>
+        Promise.resolve({ status: "error", error: { kind: "Internal", message: "No." } }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+    await user.click(await within(dialog).findByRole("button", { name: "OK" }));
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "OK" })).toBeEnabled();
+    });
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+});
