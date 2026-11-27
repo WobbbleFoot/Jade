@@ -5,6 +5,8 @@
  */
 import { Button, EmptyState, Spinner, Tab, TabList, TabPanel, Tabs } from "../../design/primitives";
 import { Loading } from "../maintenance/shared";
+import type { PluginsApi } from "../plugins/api";
+import { PluginsSettings } from "../plugins/PluginsSettings";
 import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
 import { AppearancePanel } from "./AppearancePanel";
 import { BackupsPanel } from "./BackupsPanel";
@@ -16,7 +18,7 @@ import type { ThemeAdapter } from "./themes";
 export const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
 
 export type SettingsTab =
-  "general" | "study" | "editing" | "appearance" | "sync" | "backups" | "advanced";
+  "general" | "study" | "editing" | "appearance" | "sync" | "backups" | "plugins" | "advanced";
 
 const TABS: readonly SettingsTab[] = [
   "general",
@@ -25,6 +27,7 @@ const TABS: readonly SettingsTab[] = [
   "appearance",
   "sync",
   "backups",
+  "plugins",
   "advanced",
 ];
 
@@ -52,17 +55,22 @@ export function SettingsWindow({
   api = defaultApi,
   initialTab = "general",
   themeAdapter,
+  pluginsApi,
 }: {
   api?: SettingsApi;
   initialTab?: SettingsTab;
   /** Custom-theme backend; defaults to `useThemeAdapter()` (P14.03 integration point). */
   themeAdapter?: ThemeAdapter;
+  /** Plugin commands (tests, gallery); defaults to the real ones. */
+  pluginsApi?: PluginsApi;
 }) {
   const { state, reload, status, setPrefs, setUi } = useSettings(api);
 
   const body = (tab: SettingsTab) => {
     // Appearance is device-local: it works even when the collection can't be read.
     if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} />;
+    // Plugins load through their own commands (P14.01b), not the collection config.
+    if (tab === "plugins") return <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />;
     if (state.state === "error") {
       return (
         <div

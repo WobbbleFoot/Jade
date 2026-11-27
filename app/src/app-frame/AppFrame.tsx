@@ -32,6 +32,7 @@ import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
 import { CommandPalette } from "./CommandPalette";
+import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
   type Route,
@@ -109,6 +110,8 @@ export interface AppFrameProps {
   screens?: ScreenRegistry | undefined;
   /** Sheets for import, export and card info (tests, gallery). Default: the modules in the tree. */
   overlays?: OverlayRegistry | undefined;
+  /** Welcome flow, plugin runtime, Profiles/Backups sheet, sync button. Default: all real, unless `screens` is given or `tauri` is false (tests, gallery). */
+  mounts?: FrameMounts | undefined;
 }
 
 function readCollapsed(storage: FrameStorage | null): boolean {
@@ -134,7 +137,10 @@ export function AppFrame({
   initialRoute,
   screens,
   overlays,
+  mounts,
 }: AppFrameProps) {
+  // An explicit `tauri={false}` (tests, the gallery) means no native-backed hosts either.
+  const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
@@ -313,15 +319,20 @@ export function AppFrame({
         run("openAdd");
       },
     },
-    {
-      id: "sync",
-      label: STRINGS.toolbar.sync,
-      icon: <RefreshCw />,
-      shortcut: shortcutOf("sync"),
-      onSelect: () => {
-        run("sync");
-      },
-    },
+    // With the sync mount the real button (state-aware) sits in the toolbar's trailing slot.
+    ...(frameMounts.sync
+      ? []
+      : [
+          {
+            id: "sync",
+            label: STRINGS.toolbar.sync,
+            icon: <RefreshCw />,
+            shortcut: shortcutOf("sync"),
+            onSelect: () => {
+              run("sync");
+            },
+          } satisfies ToolbarAction,
+        ]),
   ];
 
   const leading = (
@@ -385,6 +396,9 @@ export function AppFrame({
         overflowLabel={STRINGS.toolbar.overflow}
         leading={leading}
         actions={toolbarActions}
+        trailing={
+          frameMounts.sync && <SyncMount api={frameMounts.sync.api} shortcut={shortcutOf("sync")} />
+        }
         dragRegion={overlayTitleBar}
       />
       <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -452,6 +466,12 @@ export function AppFrame({
           />
         </Suspense>
       )}
+      <HeadlessMounts
+        mounts={frameMounts}
+        onSampleCreated={(deckId) => {
+          go("deck", String(deckId));
+        }}
+      />
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>
   );

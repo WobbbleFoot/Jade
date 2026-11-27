@@ -43,13 +43,19 @@ pub async fn profiles_open(
         .run_blocking(move |s| open_and_report(s, &name))
         .await?;
     if let Some(profile) = switched {
-        // Every window drops its cached queries (CCR-15).
-        use tauri_specta::Event;
-        if let Err(err) = (crate::events::ProfileSwitchedEvent { profile }).emit(&app) {
-            eprintln!("profile_switched emit failed: {err}");
-        }
+        announce_switched(&app, profile);
     }
     Ok(())
+}
+
+/// Tells every window that another profile, or a restored collection, is now open so each drops
+/// its cached queries (CCR-15). Emitted by `profiles_open` on a real change; the collection
+/// restore (`import_colpkg`, P08.05) calls it after it has reopened the collection.
+pub(crate) fn announce_switched(app: &tauri::AppHandle, profile: String) {
+    use tauri_specta::Event;
+    if let Err(err) = (crate::events::ProfileSwitchedEvent { profile }).emit(app) {
+        eprintln!("profile_switched emit failed: {err}");
+    }
 }
 
 /// Opens `name`; returns it if this actually changed the open profile (re-opening the current
