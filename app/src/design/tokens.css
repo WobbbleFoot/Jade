@@ -257,6 +257,23 @@
   --chart-grid: var(--separator);
   --chart-label: var(--label-2);
   --chart-crosshair: var(--label-3);
+
+  /* Insights (P18.04, plan §8.5). Card-map tiles: soft green/red fills carry a glyph, so colour is
+     never the only cue. Right/wrong fills + glyph colours are per scheme (below); the rest is
+     shared. The "ratio" map theme mixes the two -bg tokens with color-mix(in oklab). */
+  --insights-unseen-bg: var(--bg-content);
+  --insights-unseen-border: var(--control-border);
+  /* Suspended/buried tiles: the fill fades (glyph stays full strength) and a diagonal hatch sits
+     on top. */
+  --insights-inactive-opacity: 0.55;
+  --insights-inactive-hatch: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--label) 28%, transparent) 0 1px,
+    transparent 1px 4px
+  );
+  /* 24 px and 4 px on the 4-pt spacing scale. */
+  --insights-tile-size: calc(var(--space-unit) * 6);
+  --insights-tile-gap: var(--space-unit);
 }
 
 /* Body size is 13/18 on macOS, 14/20 elsewhere (§6). */
@@ -368,6 +385,12 @@
   --chart-6: var(--system-teal-text);
   --chart-7: var(--system-yellow-text);
   --chart-8: var(--system-graphite-text);
+
+  /* Insights tiles, OKLCH: right = hue 150, wrong = hue 25; fills L .92 / C .045–.06. */
+  --insights-right-bg: #c9f1d0;
+  --insights-right-fg: #0d4a22;
+  --insights-wrong-bg: #ffdad6;
+  --insights-wrong-fg: #751f1f;
 }
 
 /* ───────────────────────────────── Dark ────────────────────────────────── */
@@ -450,6 +473,12 @@
   --chart-6: var(--system-teal);
   --chart-7: var(--system-yellow);
   --chart-8: var(--system-graphite);
+
+  /* Insights tiles, OKLCH: fills L .34, glyphs L .92. */
+  --insights-right-bg: #194224;
+  --insights-right-fg: #bff4c9;
+  --insights-wrong-bg: #5a2522;
+  --insights-wrong-fg: #ffd8d4;
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
@@ -485,6 +514,10 @@
   --system-green-fill: #1a642d;
   --system-graphite-text: #515154;
   --system-graphite-fill: #57575a;
+  --insights-right-bg: #ceefd3;
+  --insights-right-fg: #0d371a;
+  --insights-wrong-bg: #ffdad6;
+  --insights-wrong-fg: #551112;
 }
 
 .theme-dark.contrast-more {
@@ -517,6 +550,10 @@
   --system-green-on-fill: #000000;
   --system-graphite-text: #b9b9bc;
   --system-graphite-fill: #57575a;
+  --insights-right-bg: #103a1c;
+  --insights-right-fg: #e3fde7;
+  --insights-wrong-bg: #521d1b;
+  --insights-wrong-fg: #fff1f0;
 }
 
 /* ──────────────────────────────── Accents ──────────────────────────────── */

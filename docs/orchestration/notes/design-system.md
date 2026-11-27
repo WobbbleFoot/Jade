@@ -64,6 +64,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - e2e reaches About via the palette (`ControlOrMeta+K`, fill "about", Enter). Run: `PW_PORT=<free> pnpm exec playwright test`.
 - G8 brand gate matches at word start (since P10.08 review).
 
+## Insights components (P18.04)
+- `design/insights/` (index.ts): KpiCard (`label value unit status delta sparkline footer help loading headingLevel`; a `role=group`, NOT a landmark: axe landmark-unique fires on repeated names), Sparkline (`values label color baseline min|zero`; reuses charts `yScale` for zero baseline), DeltaBadge (`delta unit better up|down digits`; plain coloured text + arrow + sr-only verdict), InsightsTile (`state right wrong inactive theme role gridcell|img name`), TileGrid (`label count getTile theme onOpen activeIndex columns className`), messages.ts (`InsightsMessages`, `tileName`), tile-logic.ts (pure: `tileLook`, `ratioBackground`, `columnsFor`, `moveIndex`).
+- Tokens: ten `--insights-*` (right/wrong -bg/-fg per scheme incl. increased contrast, hexes derived from OKLCH; unseen/inactive/tile-size/gap shared in the first :root block). Tailwind utilities need an explicit `--color-insights-*` line in theme.css (a missing line silently renders NO fill; tests now read theme.css). `oklab.ts` = OKLab/OKLCH maths for tests (`mixOklab` mirrors color-mix in oklab).
+- TileGrid: role=grid > rowgroup > rows > gridcells, roving tabindex, grid itself takes the tab stop when the active row is virtualised away; columns from ResizeObserver + probe spans measuring `--insights-tile-size/gap`; `className` REPLACES the default `h-96` (CSS order beats cx order).
+- Gallery group "Insights": sections `insights-kpi`, `insights-tiles`, `insights-grid`. e2e baselines for them live in app/e2e/__screenshots__ (generated; P18.08 owns further insights e2e).
+- Show-as-table fallback for the grid is the screen's job (P18.05): TileGrid takes `getTile` so the same data feeds a table.
+
 ## Gotchas
 - jsdom: Base UI focus guards redirect Tab asynchronously → `await waitFor` after each `user.tab()` in trap tests. Base UI dialogs don't set aria-modal (they inert the outside).
 - Motion exit animations never unmount in jsdom under fake timers → mark leaving items `inert`/`aria-hidden` (useIsPresent) and assert with role queries.
