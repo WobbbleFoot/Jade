@@ -43,8 +43,11 @@ pub fn card_frame_csp() -> String {
         format!("script-src 'unsafe-inline' 'unsafe-eval' {card} {media}"),
         "connect-src 'none'".to_owned(),
         "frame-src 'none'".to_owned(),
+        "object-src 'none'".to_owned(),
         "form-action 'none'".to_owned(),
         "base-uri 'none'".to_owned(),
+        // P15.03: sandboxed even if the document were navigated to outside the iframe.
+        "sandbox allow-scripts".to_owned(),
     ]
     .join("; ")
 }
@@ -256,6 +259,9 @@ mod tests {
         assert!(script.contains("athena-card:") && script.contains("http://athena-card.localhost"));
         assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
         assert!(!csp.contains("'self'"));
+        // P15.03: opaque origin even when loaded as a top-level document; no plugins.
+        assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
+        assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
     }
 
     #[test]

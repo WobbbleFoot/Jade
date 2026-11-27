@@ -250,6 +250,37 @@ mod tests {
         assert!(!secondary.contains("dialog:") && !secondary.contains("opener:"));
     }
 
+    /// P15.03: no capability may grant filesystem, shell or HTTP access, reach remote origins
+    /// (which is how a card or plugin frame could get IPC) or target every window.
+    #[test]
+    fn security_no_capability_grants_fs_shell_http_remote_or_wildcard_windows() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let cap: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            seen += 1;
+            assert!(cap.get("remote").is_none(), "{path:?} has remote access");
+            for w in cap["windows"].as_array().unwrap() {
+                let w = w.as_str().unwrap();
+                assert!(!w.contains('*'), "{path:?} targets a wildcard window");
+            }
+            for p in cap["permissions"].as_array().unwrap() {
+                let p = p.as_str().unwrap();
+                for banned in ["fs:", "shell:", "http:", "process:", "global-shortcut:"] {
+                    assert!(!p.starts_with(banned), "{path:?} grants {p}");
+                }
+                if p.ends_with(":default") {
+                    assert!(
+                        ["core:default", "window-state:default"].contains(&p),
+                        "{path:?}: {p} is too broad"
+                    );
+                }
+            }
+        }
+        assert!(seen >= 3, "capability files not found");
+    }
+
     #[test]
     fn about_has_its_own_window() {
         assert_eq!(label(WindowKind::About), "about");

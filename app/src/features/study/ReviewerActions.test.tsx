@@ -154,8 +154,9 @@ describe("Reviewer actions", () => {
 
   it("forged frame keys cannot undo, redo or delete (A-P11.04)", async () => {
     const t = await mount();
-    const win = document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe')
-      ?.contentWindow;
+    const win = document.querySelector<HTMLIFrameElement>(
+      '[data-slot-role="active"] iframe',
+    )?.contentWindow;
     if (!win) throw new Error("no frame");
     const send = (key: string, ctrlKey = false) => {
       act(() => {
