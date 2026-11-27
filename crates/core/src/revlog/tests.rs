@@ -271,10 +271,9 @@ fn remove_cards_graves_cards_and_orphaned_notes() {
     assert_eq!(int(&col, "SELECT count() FROM cards"), 1);
     assert_eq!(int(&col, "SELECT count() FROM notes WHERE id = 2"), 1);
     assert_eq!(int(&col, "SELECT count() FROM notes WHERE id = 1"), 0);
-    assert_eq!(
-        col.get_revlog_for_card(CardId(11)).unwrap(),
-        [review],
-        "revlog survives card deletion (Anki)"
+    assert!(
+        col.get_revlog_for_card(CardId(11)).unwrap().is_empty(),
+        "revlog is deleted with its card (STATS-LIFECYCLE-a; Anki keeps it)"
     );
 
     in_trx(&mut col, |col| col.remove_cards(&[CardId(21)]));

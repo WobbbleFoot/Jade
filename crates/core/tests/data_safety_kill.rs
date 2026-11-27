@@ -1,0 +1,285 @@
+//! P15.02 kill-during-write (gate G3). A child process (this test binary, re-executed) writes to
+//! a collection and prints `ACK n` after each committed operation; the parent SIGKILLs it at
+//! varied points, reopens the file and proves: SQLite integrity passes, Check Database finds
+//! nothing, every acknowledged write is durable, and an in-flight operation is all-or-nothing.
+//!
+//! Unix only: the kill is `Child::kill` (SIGKILL), the harshest thing a crash can do short of
+//! power loss. Power loss itself is covered by WAL + `synchronous` settings (ADR-0008).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use athena_core::Collection;
+use athena_core::collection::CollectionBuilder;
+use athena_core::import_export::ImportAnkiPackageOptions;
+use athena_core::notes::Note;
+use athena_core::progress::JobContext;
+use athena_core::scheduler::answering::CardAnswer;
+use athena_core::scheduler::states::Rating;
+
+const MODE_ENV: &str = "ATHENA_KILL_MODE";
+const PATH_ENV: &str = "ATHENA_KILL_PATH";
+const WORKER: &str = "data_safety_kill_worker";
+const SEED_NOTES: usize = 40;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages")
+        .join(name)
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("kill-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn open(path: &Path) -> Collection {
+    CollectionBuilder::new(path).build().unwrap()
+}
+
+fn add_basic_note(col: &mut Collection, i: usize) {
+    let nt = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let deck = col.current_deck_id().unwrap();
+    let mut note: Note = col.new_note(nt.id).unwrap();
+    note.fields = vec![format!("front {i}"), format!("back {i}")];
+    col.add_note(&mut note, deck).unwrap();
+}
+
+/// The child. Does nothing unless the parent set the environment, so a plain `cargo test` run
+/// passes it trivially.
+#[test]
+fn data_safety_kill_worker() {
+    let Ok(mode) = std::env::var(MODE_ENV) else {
+        return;
+    };
+    let path = PathBuf::from(std::env::var(PATH_ENV).unwrap());
+    let mut col = open(&path);
+    match mode.as_str() {
+        "add" => {
+            println!("READY");
+            let mut i = 0;
+            loop {
+                add_basic_note(&mut col, i);
+                i += 1;
+                println!("ACK {i}");
+            }
+        }
+        "answer" => {
+            println!("READY");
+            let mut n = 0;
+            loop {
+                let queued = col.get_queued_cards(1, false).unwrap();
+                let Some(q) = queued.cards.first() else {
+                    break;
+                };
+                let answer = CardAnswer {
+                    card_id: q.card.id,
+                    current_state: q.states.current,
+                    new_state: q.states.good,
+                    rating: Rating::Good,
+                    answered_at: col.now_millis(),
+                    milliseconds_taken: 1000,
+                    custom_data: None,
+                };
+                col.answer_card(&answer).unwrap();
+                n += 1;
+                println!("ACK {n}");
+            }
+            println!("DONE");
+        }
+        "import" => {
+            println!("READY");
+            col.import_apkg(
+                &fixture("latest.apkg"),
+                ImportAnkiPackageOptions::default(),
+                &JobContext::none(),
+            )
+            .unwrap();
+            println!("DONE");
+        }
+        other => panic!("unknown mode {other}"),
+    }
+}
+
+struct Run {
+    acked: usize,
+    finished: bool,
+}
+
+/// Spawns the worker, waits for `READY`, lets it run until `acks` acknowledgements plus
+/// `extra` of wall time, then kills it.
+fn run_and_kill(mode: &str, path: &Path, acks: usize, extra: Duration) -> Run {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", WORKER, "--nocapture", "--test-threads=1"])
+        .env(MODE_ENV, mode)
+        .env(PATH_ENV, path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let (mut acked, mut ready, mut finished) = (0, false, false);
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        if line.ends_with("READY") {
+            ready = true;
+            if acks == 0 {
+                break;
+            }
+        } else if let Some(n) = line.strip_prefix("ACK ") {
+            acked = n.parse().unwrap();
+            if acked >= acks {
+                break;
+            }
+        } else if line == "DONE" {
+            finished = true;
+            break;
+        }
+    }
+    assert!(ready, "worker never became ready");
+    std::thread::sleep(extra);
+    let _ = child.kill();
+    // Anything the child acknowledged between our last read and the kill still counts.
+    for line in lines.by_ref().map_while(Result::ok) {
+        if let Some(n) = line.strip_prefix("ACK ") {
+            acked = n.parse().unwrap();
+        } else if line == "DONE" {
+            finished = true;
+        }
+    }
+    child.wait().unwrap();
+    Run { acked, finished }
+}
+
+/// Counts through a plain second connection (no core collations needed for counts).
+fn count(path: &Path, sql: &str) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+
+/// Integrity as the app checks it at startup, plus Check Database finding nothing to repair.
+fn assert_healthy(path: &Path) -> &Path {
+    let mut col = open(path);
+    let out = col.check_database(&JobContext::none()).unwrap().output;
+    assert!(out.integrity_ok, "{:?}", out.problems);
+    assert!(
+        out.problems.is_empty(),
+        "unexpected repairs: {:?}",
+        out.problems
+    );
+    drop(col);
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn data_safety_kill_during_add_note_keeps_every_acknowledged_note() {
+    let dir = scratch("add");
+    for (round, (acks, extra_ms)) in [(0, 0), (1, 0), (3, 2), (10, 0), (25, 1), (60, 3)]
+        .into_iter()
+        .enumerate()
+    {
+        let path = dir.join(format!("c{round}.anki2"));
+        drop(open(&path));
+        let base = count(&path, "SELECT count() FROM notes");
+        let run = run_and_kill("add", &path, acks, Duration::from_millis(extra_ms));
+        let path_h = assert_healthy(&path);
+        let notes = count(path_h, "SELECT count() FROM notes") - base;
+        let cards = count(path_h, "SELECT count() FROM cards");
+        let acked = i64::try_from(run.acked).unwrap();
+        // Durable: nothing acknowledged is lost. Atomic: at most one write was in flight.
+        assert!(
+            notes >= acked,
+            "round {round}: lost writes ({notes} < {acked})"
+        );
+        assert!(notes <= acked + 1, "round {round}: implausible {notes}");
+        assert_eq!(
+            cards, notes,
+            "round {round}: a note without its card, or the reverse"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn data_safety_kill_during_answer_keeps_revlog_and_cards_consistent() {
+    let dir = scratch("answer");
+    for (round, (acks, extra_ms)) in [(0, 0), (1, 0), (5, 1), (20, 0)].into_iter().enumerate() {
+        let path = dir.join(format!("c{round}.anki2"));
+        {
+            let mut col = open(&path);
+            for i in 0..SEED_NOTES {
+                add_basic_note(&mut col, i);
+            }
+        }
+        let run = run_and_kill("answer", &path, acks, Duration::from_millis(extra_ms));
+        let path_h = assert_healthy(&path);
+        let revlog = count(path_h, "SELECT count() FROM revlog");
+        let reps = count(path_h, "SELECT coalesce(sum(reps), 0) FROM cards");
+        let acked = i64::try_from(run.acked).unwrap();
+        assert!(
+            revlog >= acked,
+            "round {round}: lost answers ({revlog} < {acked})"
+        );
+        // An answer writes the card and its revlog row in one transaction: they agree exactly.
+        assert_eq!(
+            revlog, reps,
+            "round {round}: revlog and card reps disagree after the kill"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn data_safety_kill_during_import_is_all_or_nothing() {
+    let dir = scratch("import");
+    // Reference: what a completed import leaves behind.
+    let full = {
+        let path = dir.join("full.anki2");
+        let mut col = open(&path);
+        let before = count(&path, "SELECT count() FROM notes");
+        col.import_apkg(
+            &fixture("latest.apkg"),
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap();
+        (before, count(&path, "SELECT count() FROM notes"))
+    };
+    assert!(full.1 > full.0, "fixture imports notes");
+    let mut saw_unfinished = false;
+    for (round, delay_ms) in [0u64, 1, 2, 4, 8, 16, 32, 64].into_iter().enumerate() {
+        let path = dir.join(format!("c{round}.anki2"));
+        drop(open(&path));
+        let run = run_and_kill("import", &path, 0, Duration::from_millis(delay_ms));
+        let path_h = assert_healthy(&path);
+        let notes = count(path_h, "SELECT count() FROM notes");
+        assert!(
+            notes == full.0 || notes == full.1,
+            "round {round}: half-imported collection ({notes} notes; empty {}, full {})",
+            full.0,
+            full.1
+        );
+        saw_unfinished |= !run.finished;
+        let cards = count(path_h, "SELECT count() FROM cards");
+        let orphans = count(
+            path_h,
+            "SELECT count() FROM cards WHERE nid NOT IN (SELECT id FROM notes)",
+        );
+        assert_eq!(
+            orphans, 0,
+            "round {round}: {cards} cards, orphans after kill"
+        );
+    }
+    // Not a hard requirement of the product, but the test is only meaningful if we really
+    // killed something mid-flight at least once on this machine.
+    eprintln!("import kill: interrupted at least once = {saw_unfinished}");
+}
