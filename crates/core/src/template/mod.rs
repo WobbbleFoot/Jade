@@ -230,7 +230,10 @@ impl Collection {
             flags: 0,
             card_id: 0,
         };
-        card::render(notetype, note, info, options)
+        // Same as the other previews: flag LaTeX images that still need generating (P12.04).
+        let (mut card, latex) = card::render(notetype, note, info, options)?;
+        card.latex_missing = self.latex_images_missing(&latex);
+        Ok(card)
     }
 
     fn require_notetype_for_render(

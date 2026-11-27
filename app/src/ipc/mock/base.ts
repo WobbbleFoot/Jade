@@ -618,6 +618,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return renderNote(store, note, card.templateIdx);
     },
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
+    // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
+    notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     renderCompareAnswer: ({ expected, provided }) =>
       expected === provided ? [{ good: provided }] : [{ bad: provided }, { missed: expected }],
 

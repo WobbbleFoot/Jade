@@ -163,6 +163,8 @@ export const commands = {
 	renderCard: (cardId: CardId, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_card", { cardId, options }, _options)),
 	/**  Renders an unsaved note. (core step P02.09) */
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
+	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
+	notetypesRenderPreview: (notetype: Notetype, note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("notetypes_render_preview", { notetype, note, templateIdx, options }, _options)),
 	/**  Type-in answer diff. (core step P02.09) */
 	renderCompareAnswer: (expected: string, provided: string, options: TypeAnswerOptions, _options?: InvokeOptions) => typedError<DiffToken[], AppError>(__TAURI_INVOKE("render_compare_answer", { expected, provided, options }, _options)),
 	/**  Answers a card. (core step P03.07) */
@@ -1974,6 +1976,7 @@ export type MockCommandHandlers = {
     notetypesChange: (args: { request: ChangeNotetypeRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
+    notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderCompareAnswer: (args: { expected: string; provided: string; options: TypeAnswerOptions }) => DiffToken[] | Promise<DiffToken[]>,
     schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<AnswerResult> | Promise<OpOutput<AnswerResult>>,
     schedulerStates: (args: { cardId: CardId }) => SchedulingStates | Promise<SchedulingStates>,
@@ -2137,6 +2140,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_change": return mockCommandHandler(mockHandlers.notetypesChange, "notetypes_change", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
+            case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);
             case "render_compare_answer": return mockCommandHandler(mockHandlers.renderCompareAnswer, "render_compare_answer", args);
             case "scheduler_answer_card": return mockCommandHandler(mockHandlers.schedulerAnswerCard, "scheduler_answer_card", args);
             case "scheduler_states": return mockCommandHandler(mockHandlers.schedulerStates, "scheduler_states", args);
