@@ -11,6 +11,8 @@
 
 mod encode;
 #[cfg(test)]
+mod scratch_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
