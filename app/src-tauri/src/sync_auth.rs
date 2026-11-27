@@ -53,7 +53,10 @@ impl ShellAuthStore {
     }
 
     /// Test hook: a store over a given keychain entry (a mock) or none.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    #[cfg(all(
+        test,
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     fn with_entry(entry: Option<keyring::Entry>, dir: &std::path::Path) -> Self {
         Self {
             entry,
@@ -127,12 +130,14 @@ impl SyncAuthStore for ShellAuthStore {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use athena_core::sync_client::SyncAuth;
-    use keyring::credential::CredentialBuilderApi;
     use keyring::mock::{MockCredential, default_credential_builder};
 
     fn sample(token: &str) -> StoredSyncAuth {
