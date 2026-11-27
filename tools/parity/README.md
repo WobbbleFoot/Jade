@@ -24,7 +24,7 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 
 | File | What Anki computed |
 |---|---|
-| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 9 crafted card states x 5 presets (3 SM-2, 2 FSRS) |
+| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 11 crafted card states x 5 presets (3 SM-2, 2 FSRS); the two `*_answered_in_future` states have negative elapsed time, where Anki's `elapsedSecs` wraps and Athena clamps (A-Q22, ANKI_ANALYSIS §18.1) |
 | `answer_sequences.json` | card after every answer + revlog rows, with explicit elapsed days/secs between answers (SM-2 and FSRS) |
 | `queue_order.json` | `get_queued_cards` order and counts for each gather/sort/mix/review-order option |
 | `deck_counts.json` | `deck_due_tree` with parent/child limits |
@@ -32,7 +32,7 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 | `search.json` | first scenario is the corpus; then query -> sorted card and note ids (or error kind) |
 | `cardgen.json` | generated ords and due positions, edit-time generation, `nextPos` (OPEN_QUESTIONS Q15, P02.05) |
 | `manual_ops.json` | set due date, forget, suspend/bury/unbury, reposition (P03.08) |
-| `filtered_custom_study.json` | filtered build/empty, empty-search save error, new filtered defaults, custom study (P12.01) |
+| `filtered_custom_study.json` | filtered build/empty, empty-search save error, new filtered defaults, custom study limit bump and cram, every custom study request kind (terms, order, reschedule), limit bump on a three-level tree (P12.01, P15.07). All 16 scenarios are replayed |
 | `load_balancer.json` | **fuzz on** (the balancer chooses within the fuzz range): next states and the card after Good for a review card (ivl 10, ease 2.5) with 0 / 5 / 50 same-preset cards due across its fuzz days (one spike day), Easy Days `[1,1,1,1,1,0.5,0]` on several weekdays (time zones `Etc/GMT+11`, `UTC`, `Etc/GMT-13`, each also with rollover 23), a sibling due on a candidate day, Good of 90 and 91 days, and a rescheduling filtered deck. Inputs record each card's fuzz seed (`cardId` + `reps`), the time zone, UTC offset, rollover and today's weekday (P04.05) |
 | `packages.json` + `packages/*` | `.apkg` latest / legacy / no-scheduling and `.colpkg` latest / legacy, with the source collection as `expected` (P08.01/P08.02) |
 
