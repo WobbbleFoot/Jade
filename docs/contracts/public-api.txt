@@ -96,6 +96,8 @@ crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize,
 crates/core/src/dbcheck/mod.rs: pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>>
 crates/core/src/dbcheck/mod.rs: pub fn empty_cards_report(&self) -> Result<Vec<EmptyCardsNote>>
 crates/core/src/dbcheck/mod.rs: pub fn remove_empty_cards(&mut self, card_ids: &[CardId]) -> Result<OpOutput<u32>>
+crates/core/src/deckconfig/fsrs_pending.rs: pub fn has_pending_fsrs_recompute(&self) -> Result<bool>
+crates/core/src/deckconfig/fsrs_pending.rs: pub fn run_pending_fsrs_recompute(&mut self, job: &JobContext) -> Result<OpOutput<u32>>
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardInsertOrder { Due, Random, }
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardGatherPriority { Deck, DeckThenRandomNotes, LowestPosition, HighestPosition, RandomNotes, RandomCards, }
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardSortOrder { Template, NoSort, TemplateThenRandom, RandomNoteThenTemplate, RandomCard, }
@@ -440,6 +442,8 @@ crates/core/src/search/mod.rs: pub fn normalize_search(text: &str) -> Result<Str
 crates/core/src/search/mod.rs: pub fn build_search(terms: &[SearchTerm], joiner: SearchJoiner) -> Result<String>
 crates/core/src/search/mod.rs: pub fn search_cards(&mut self, search: &str, order: SearchOrder) -> Result<Vec<CardId>>
 crates/core/src/search/mod.rs: pub fn search_notes(&mut self, search: &str, order: SearchOrder) -> Result<Vec<NoteId>>
+crates/core/src/stats/card_insights.rs: pub fn card_insights(&self, card_id: CardId) -> Result<CardInsights>
+crates/core/src/stats/deck_map.rs: pub fn deck_map(&self, deck_id: DeckId) -> Result<DeckMap>
 crates/core/src/stats/insights.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum InsightsPeriod { Week, Month, }
 crates/core/src/stats/insights.rs: pub fn days(self) -> usize
 crates/core/src/stats/insights.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum MasteryMethod { Fsrs, Maturity, }
@@ -471,6 +475,7 @@ crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deser
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardStats { pub card_id: CardId, pub note_id: NoteId, pub deck: String, pub notetype: String, pub template: String, pub added: TimestampSecs, pub first_review: Option<TimestampSecs>, pub latest_review: Option<TimestampSecs>, pub due_date: Option<TimestampSecs>, pub due_position: Option<u32>, pub interval_days: u32, pub ease: u32, pub reviews: u32, pub lapses: u32, pub average_millis: u32, pub total_millis: u32, pub memory_state: Option<FsrsMemoryState>, pub retrievability: Option<f32>, pub desired_retention: Option<f32>, pub custom_data: String, pub revlog: Vec<RevlogEntry>, }
 crates/core/src/stats/mod.rs: pub fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData>
 crates/core/src/stats/mod.rs: pub fn card_stats(&mut self, card_id: CardId) -> Result<CardStats>
+crates/core/src/stats/trouble.rs: pub fn trouble_spots(&self, deck_id: DeckId) -> Result<TroubleSpots>
 crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct CollectionInfo { pub schema_version: u8, pub app_schema_version: u32, pub crt: TimestampSecs, pub table_counts: Vec<(String, i64)>, }
 crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct QueryResult { pub columns: Vec<String>, pub rows: Vec<Vec<String>>, }
 crates/core/src/storage/inspect.rs: pub fn inspect_info(&self) -> Result<CollectionInfo>
@@ -642,10 +647,11 @@ app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub a
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo( window: tauri::Window, state: State<'_, AppState>, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_redo( window: tauri::Window, state: State<'_, AppState>, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo_status( state: State<'_, AppState>, ) -> Result<athena_core::ops::UndoStatus, AppError>
+app/src-tauri/src/commands/config.rs: pub const FSRS_RECOMPUTE_JOB_ID: u32 = u32::MAX - 1;
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_preferences( state: State<'_, AppState>, ) -> Result<athena_core::config::Preferences, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_preferences( window: tauri::Window, state: State<'_, AppState>, prefs: athena_core::config::Preferences, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_bool( state: State<'_, AppState>, key: athena_core::config::BoolKey, ) -> Result<bool, AppError>
-app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_bool( window: tauri::Window, state: State<'_, AppState>, key: athena_core::config::BoolKey, value: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_bool( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, key: athena_core::config::BoolKey, value: bool, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_json( state: State<'_, AppState>, key: String, ) -> Result<Option<serde_json::Value>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_json( window: tauri::Window, state: State<'_, AppState>, key: String, value: serde_json::Value, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get( state: State<'_, AppState>, id: athena_core::ids::DeckId, ) -> Result<Option<athena_core::decks::Deck>, AppError>
@@ -661,7 +667,7 @@ app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_all( state: State<'_, AppState>, ) -> Result<Vec<athena_core::deckconfig::DeckConfigWithUse>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_for_deck( state: State<'_, AppState>, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::deckconfig::DeckConfig, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_add( window: tauri::Window, state: State<'_, AppState>, name: String, ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckConfigId>, AppError>
-app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( window: tauri::Window, state: State<'_, AppState>, config: athena_core::deckconfig::DeckConfig, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, config: athena_core::deckconfig::DeckConfig, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_remove( window: tauri::Window, state: State<'_, AppState>, id: athena_core::ids::DeckConfigId, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_apkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, options: athena_core::import_export::ExportAnkiPackageOptions, job_id: u32, ) -> Result<u32, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_colpkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, include_media: bool, legacy: bool, job_id: u32, ) -> Result<(), AppError>
