@@ -306,7 +306,7 @@ function LinkDialog({
   editor: Editor;
 }) {
   const s = STRINGS.link;
-  const [url, setUrl] = useState("https://");
+  const [url, setUrl] = useState<string>(s.urlPrefill);
   const [invalid, setInvalid] = useState(false);
   const submit = () => {
     if (editor.chain().focus().setLink(url).run()) onClose();

@@ -119,8 +119,7 @@ export interface ImportLogExtras {
 
 /** Reads the A-P08.02/A-P08.04 counters from a log, 0 when absent. */
 export function logExtras(log: ImportLog): Required<ImportLogExtras> {
-  const x = log as ImportLog & ImportLogExtras;
-  return { fixedValues: x.fixedValues ?? 0, droppedOther: x.droppedOther ?? 0 };
+  return { fixedValues: log.fixedValues, droppedOther: log.droppedOther };
 }
 
 /**

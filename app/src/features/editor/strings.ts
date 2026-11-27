@@ -52,6 +52,8 @@ export const STRINGS = {
   link: {
     title: "Add Link",
     url: "Address",
+    /** Initial text in the address field. */
+    urlPrefill: "https://",
     invalid: "Enter a web address such as https://example.com.",
     confirm: "Add Link",
     remove: "Remove Link",

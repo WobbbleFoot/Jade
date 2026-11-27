@@ -243,9 +243,11 @@ describe("Export", () => {
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(files.pickSave).toHaveBeenCalledWith("Export to", "Spanish - Verbs.txt", "txt");
     await screen.findByText("Export complete");
+    // CCR-17: text export now carries a job id for progress and cancel.
     expect(exportNoteCsv).toHaveBeenCalledWith(
       "/out/Spanish.txt",
       expect.objectContaining({ scope: { deck: 5 }, withTags: false }),
+      expect.any(Number),
     );
   });
 
