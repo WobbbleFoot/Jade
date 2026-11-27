@@ -45,9 +45,15 @@ pub(super) fn prescan(db: &Connection, ver: i64) -> Result<()> {
     }
     for (table, label, columns) in checks {
         for column in columns {
+            // A usn is an i32 in our model: anything wider is reported here as out of range
+            // (A-FIX-IMPORT-2) instead of failing later as a generic `corrupt`.
+            let (hi, lo) = if *column == "usn" {
+                (i64::from(i32::MAX), i64::from(i32::MIN))
+            } else {
+                (MAX_SAFE_INTEGER, -MAX_SAFE_INTEGER)
+            };
             let sql_text = format!(
-                "SELECT id, {column} FROM {table} \
-                 WHERE {column} > {MAX_SAFE_INTEGER} OR {column} < -{MAX_SAFE_INTEGER} LIMIT 1"
+                "SELECT id, {column} FROM {table} WHERE {column} > {hi} OR {column} < {lo} LIMIT 1"
             );
             let hit: Option<(i64, i64)> =
                 rusqlite::OptionalExtension::optional(

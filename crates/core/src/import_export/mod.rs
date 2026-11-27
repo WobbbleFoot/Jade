@@ -14,6 +14,8 @@ use crate::progress::JobContext;
 
 mod apkg;
 mod colpkg;
+#[cfg(test)]
+mod colpkg_guard_tests;
 mod export;
 mod foreign;
 mod other_store;
@@ -309,12 +311,20 @@ impl Collection {
 }
 
 /// Replaces the collection at `col_path` with the `.colpkg` at `colpkg` (the caller closes the
-/// collection first and has backed it up). Returns the media files restored.
+/// collection first). Returns the media files restored.
+///
+/// A-FIX-IMPORT-1: refuses (`AppErrorKind::Conflict`, details `{reason: "noVerifiedBackup"}`)
+/// unless `backup` is the file the caller's forced backup just wrote: it must exist, open as a
+/// package and have been written at or after `not_before`. The existing collection is then left
+/// untouched. A `col_path` that does not exist yet has nothing to protect and skips the check.
 pub fn import_colpkg(
     colpkg: &Path,
     col_path: &Path,
     media_folder: &Path,
+    backup: &Path,
+    not_before: crate::time::TimestampSecs,
     job: &JobContext,
 ) -> Result<u32> {
+    colpkg::verify_fresh_backup(col_path, backup, not_before)?;
     colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
 }

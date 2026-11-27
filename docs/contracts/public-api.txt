@@ -198,7 +198,7 @@ crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path:
 crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, ) -> Result<CsvMetadata>
 crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path, metadata: CsvMetadata, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, job: &JobContext, ) -> Result<u32>
-crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, job: &JobContext, ) -> Result<u32>
+crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, backup: &Path, not_before: crate::time::TimestampSecs, job: &JobContext, ) -> Result<u32>
 crates/core/src/latex/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LatexOutput { pub generated: u32, pub toolchain_available: bool, pub errors: Vec<(NoteId, String)>, }
 crates/core/src/latex/mod.rs: pub fn generate_latex_images( &mut self, note_ids: &[NoteId], job: &JobContext, ) -> Result<LatexOutput>
 crates/core/src/lib.rs: pub mod brand;

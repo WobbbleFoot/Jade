@@ -13,9 +13,9 @@ use super::package::PackageReader;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::progress::JobContext;
-use crate::time::SystemClock;
+use crate::time::{SystemClock, TimestampSecs};
 
 /// Replaces `col_path` with the collection in `colpkg`; restores its media into
 /// `media_folder`. Returns the media files restored.
@@ -47,6 +47,36 @@ pub(crate) fn restore_colpkg(
     }
     std::fs::rename(temp.path(), col_path)?;
     Ok(restored)
+}
+
+/// A-FIX-IMPORT-1: `backup` must exist, open as a package and be written at or after
+/// `not_before` (an older file is not a backup of the current collection).
+pub(crate) fn verify_fresh_backup(
+    col_path: &Path,
+    backup: &Path,
+    not_before: TimestampSecs,
+) -> Result<()> {
+    if !col_path.exists() {
+        return Ok(());
+    }
+    let refuse = |why: String| {
+        AppError::conflict(format!(
+            "refusing to replace the collection: {why}; back it up first"
+        ))
+        .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
+    };
+    let written = std::fs::metadata(backup)
+        .and_then(|m| m.modified())
+        .map_err(|_| refuse("the backup was not written".into()))?;
+    let secs = written
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if secs < not_before.0 {
+        return Err(refuse("the backup is older than this restore".into()));
+    }
+    PackageReader::open(backup)
+        .map(|_| ())
+        .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
 fn build_collection(
