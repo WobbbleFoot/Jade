@@ -907,3 +907,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-12-01T01:55Z | NOTE      | master         | wave-2 | dispatch briefs written: notes/wave2-dispatch.md (SIZE-2, P18.02, P15.03, SYNC-KEYCHAIN+FUZZ, PLAIN-LANG, P12.03b; P15.05 held until PLAIN-LANG merges). Sent when TEST-CMD-NOTES2 (gate b86cuiul4) merges.
 2026-12-01T02:15Z | GATE      | master         | TEST-CMD-NOTES2 | merge level PASS G0 G1(rust 1221) G4 G5 G7 G8; SKIP G2 G3 G6 (paths). G0 fmt clean → rewrap concern closed.
 2026-12-01T02:16Z | MERGE     | master         | TEST-CMD-NOTES2 | merged 82116b6. Merge queue EMPTY → wave 2 dispatch (notes/wave2-dispatch.md).
+2026-12-01T02:20Z | DECISION  | human→master   | wave-2 | owner: PAUSE. Wave-2 dispatches (SIZE-2, P18.02, P15.03, SYNC-KEYCHAIN) were declined before launch; nothing dispatched. No agents running. Resume only on owner instruction; briefs in notes/wave2-dispatch.md.
