@@ -26,5 +26,5 @@ if grep -h "MISMATCH" "$SUMMARY"/*.txt | grep -qv "noted in OPEN_QUESTIONS"; the
 fi
 [ "$replay_ok" -eq 1 ] || fail "parity fixtures mismatch (see target/gates/g2-parity.log)"
 replayed=$(grep -l " REPLAYED " "$SUMMARY"/*.txt | wc -l)
-pending=$(grep -l " PENDING " "$SUMMARY"/*.txt | wc -l)
+pending=$(grep -l " PENDING " "$SUMMARY"/*.txt | wc -l || true)
 pass "parity: $replayed kinds replayed, $pending pending"
