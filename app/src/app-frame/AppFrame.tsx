@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { Suspense, useId, useState } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
@@ -56,6 +56,7 @@ import {
   Screen,
   type ScreenRegistry,
 } from "./screens";
+import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 import { WINDOWS_MENU, type MenuEntry } from "./windows-menu";
@@ -154,6 +155,9 @@ export function AppFrame({
   const [store] = useState(() => (storage === undefined ? defaultStorage() : storage));
   const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
   const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
+  useEffect(() => {
+    markStartup("frame");
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);

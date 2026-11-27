@@ -9,6 +9,7 @@
  */
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { markStartup } from "../../app-frame/startup-marks";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
 import { Button } from "../../design/primitives/Button";
@@ -109,7 +110,9 @@ export function TodayScreen({
   useEffect(() => {
     let live = true;
     void fetchLoad().then((next) => {
-      if (live) setLoad(next);
+      if (!live) return;
+      markStartup("first-screen");
+      setLoad(next);
     });
     return () => {
       live = false;

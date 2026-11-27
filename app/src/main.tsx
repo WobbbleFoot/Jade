@@ -5,9 +5,11 @@ import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
 import { IpcQueryProvider } from "./ipc/queries";
 import { preloadScreen } from "./app-frame/screens";
+import { markStartup } from "./app-frame/startup-marks";
 import { afterPaint } from "./design/primitives/lazy-popup";
 import { currentWindowKind, installCommandBus } from "./platform";
 
+markStartup("boot");
 const MAIN_WINDOW = currentWindowKind() === "main";
 // The main window opens on Today: fetch its code now, alongside everything below (SIZE-2).
 if (MAIN_WINDOW) preloadScreen("today");
