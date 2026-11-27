@@ -114,6 +114,20 @@ describe("welcome flow and plugin runtime", () => {
     });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("loads the welcome flow on demand when Help asks for it again", async () => {
+    const configGetJson = vi.fn(() => ok(true));
+    renderFrame({ onboarding: { api: { ...commands, configGetJson } as OnboardingApi } });
+    await waitFor(() => {
+      expect(configGetJson).toHaveBeenCalled();
+    });
+    act(() => {
+      bus.dispatch("showOnboarding", "program");
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Remember more, review less" }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Profiles and Backups sheet", () => {

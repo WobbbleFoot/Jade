@@ -4,26 +4,37 @@
  * through `FrameMounts` so frame tests (which pass their own `screens`) stay free of IPC; the
  * default is the real modules.
  *
+ * Startup size: only the sync button, the action handlers and the first-launch check are in the
+ * startup chunk. Every sheet, dialog and runtime loads on first need (`React.lazy` / `import()`).
+ *
  * Shortcuts (A-Q18): window-local shortcuts never reuse a menu accelerator, so the sync button
  * shows and uses the `sync` action's own accelerator (⌘⇧Y / Ctrl+Shift+Y), not ⌘Y / Ctrl+Y,
  * which is Redo on Windows and Linux.
  */
-import { useState } from "react";
-import { Sheet } from "../design/primitives/Dialog";
-import { events } from "../ipc/bindings";
-import { defaultApi as defaultProfilesApi, type ProfilesApi } from "../features/profiles/api";
-import { ProfilesWindow, type ProfilesTab } from "../features/profiles/ProfilesWindow";
-import { AccountSheet } from "../features/sync/AccountSheet";
-import { FullSyncDialog } from "../features/sync/FullSyncDialog";
+import { lazy, Suspense, useEffect, useState } from "react";
+import type { ProfilesTab } from "../features/profiles/ProfilesWindow";
+import type { ProfilesApi } from "../features/profiles/api";
+import {
+  defaultApi as defaultOnboardingApi,
+  ONBOARDING_DONE_KEY,
+  type OnboardingApi,
+} from "../features/onboarding/api";
+import type { PluginsApi } from "../features/plugins/api";
 import type { SyncApi } from "../features/sync/api";
 import { SyncButton, type SyncButtonState } from "../features/sync/SyncButton";
 import { useSync } from "../features/sync/useSync";
-import { OnboardingHost } from "../features/onboarding/OnboardingHost";
-import type { OnboardingApi } from "../features/onboarding/api";
-import { PluginRuntime } from "../features/plugins/PluginRuntime";
-import type { PluginsApi } from "../features/plugins/api";
-import { useActionHandlers } from "./useActionHandlers";
-import { STRINGS } from "./strings";
+import { useActionHandlers, useCommandBus } from "./useActionHandlers";
+
+export { announceRestore } from "./restore";
+
+const ProfilesSheet = lazy(() => import("./ProfilesSheet"));
+const SyncDialogs = lazy(() => import("./SyncDialogs"));
+const OnboardingHost = lazy(async () => ({
+  default: (await import("../features/onboarding/OnboardingHost")).OnboardingHost,
+}));
+const PluginRuntime = lazy(async () => ({
+  default: (await import("../features/plugins/PluginRuntime")).PluginRuntime,
+}));
 
 /** One entry per hosted feature; `{}` mounts it on its real API, absent leaves it out. */
 export interface FrameMounts {
@@ -52,7 +63,6 @@ export const DEFAULT_MOUNTS: FrameMounts = {
  */
 export function ProfilesSheetMount({ api }: { api: ProfilesApi | undefined }) {
   const [tab, setTab] = useState<ProfilesTab | null>(null);
-  const resolved = api ?? defaultProfilesApi;
   useActionHandlers({
     switchProfile: () => {
       setTab("profiles");
@@ -63,40 +73,19 @@ export function ProfilesSheetMount({ api }: { api: ProfilesApi | undefined }) {
   });
   if (tab === null) return null;
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) setTab(null);
-      }}
-      title={STRINGS.profiles.title}
-      size="lg"
-      dismissible
-    >
-      <div className="flex h-[70dvh] min-h-0 flex-col">
-        <ProfilesWindow
-          api={resolved}
-          initialTab={tab}
-          onRestored={() => {
-            void announceRestore(resolved);
-          }}
-        />
-      </div>
-    </Sheet>
+    <Suspense fallback={null}>
+      <ProfilesSheet
+        api={api}
+        tab={tab}
+        onClose={() => {
+          setTab(null);
+        }}
+      />
+    </Suspense>
   );
 }
 
-/**
- * A restore replaced the collection: tell every window to drop its caches, exactly as a profile
- * switch does (`profile_switched`, CCR-15). The restore command itself is the core's (P08.05).
- */
-export async function announceRestore(api: ProfilesApi): Promise<void> {
-  const current = await api.profilesCurrent();
-  if (current.status === "ok" && current.data) {
-    await events.profileSwitched.emit({ profile: current.data });
-  }
-}
-
-/** The toolbar's sync button, its ⌘⇧Y action, the sign-in sheet and the full-sync choice. */
+/** The toolbar's sync button and its ⌘⇧Y action; sign-in and full-sync dialogs load on need. */
 export function SyncMount({
   api,
   shortcut,
@@ -119,25 +108,74 @@ export function SyncMount({
   return (
     <>
       <SyncButton state={buttonState} onClick={run} {...(shortcut ? { shortcut } : {})} />
-      <AccountSheet
-        open={signIn}
-        onOpenChange={setSignIn}
-        onSignIn={sync.signIn}
-        onRegister={sync.register}
-      />
-      {state.fullReason && (
-        <FullSyncDialog
-          open={state.fullOpen}
-          reason={state.fullReason}
-          onOpenChange={(open) => {
-            if (!open) sync.dismissFull();
-          }}
-          onChoose={sync.chooseFull}
-          loadSummary={sync.loadSummary}
-        />
+      {(signIn || state.fullReason) && (
+        <Suspense fallback={null}>
+          <SyncDialogs sync={sync} signIn={signIn} onSignInChange={setSignIn} />
+        </Suspense>
       )}
     </>
   );
+}
+
+/**
+ * Loads the welcome flow only when it is needed: on first launch (no `onboardingDone` flag) or
+ * when Help → "Show welcome again" is chosen. Once loaded, the host owns the action.
+ */
+function OnboardingMount({
+  api,
+  onSampleCreated,
+}: {
+  api: OnboardingApi | undefined;
+  onSampleCreated: (deckId: number) => void;
+}) {
+  const bus = useCommandBus();
+  const [loaded, setLoaded] = useState(false);
+  const [replay, setReplay] = useState(false);
+  const resolved = api ?? defaultOnboardingApi;
+
+  useEffect(() => {
+    let live = true;
+    void resolved
+      .configGetJson(ONBOARDING_DONE_KEY)
+      .then((r) => {
+        if (live && r.status === "ok" && r.data !== true) setLoaded(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [resolved]);
+
+  useActionHandlers({
+    showOnboarding: () => {
+      setReplay(true);
+      setLoaded(true);
+    },
+  });
+
+  if (!loaded) return null;
+  return (
+    <Suspense fallback={null}>
+      <OnboardingHost api={resolved} onSampleCreated={onSampleCreated} />
+      {replay && (
+        <Replay
+          run={() => {
+            bus.dispatch("showOnboarding", "program");
+          }}
+        />
+      )}
+    </Suspense>
+  );
+}
+
+/** Fires once after its siblings (the freshly loaded host) have registered their handlers. */
+function Replay({ run }: { run: () => void }) {
+  useEffect(() => {
+    run();
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }
 
 /** Everything that mounts without UI of its own (welcome flow, plugin runtime, profiles sheet). */
@@ -151,13 +189,15 @@ export function HeadlessMounts({
   return (
     <>
       {mounts.onboarding && (
-        <OnboardingHost
-          {...(mounts.onboarding.api ? { api: mounts.onboarding.api } : {})}
+        <OnboardingMount
+          api={mounts.onboarding.api}
           onSampleCreated={mounts.onboarding.onSampleCreated ?? onSampleCreated}
         />
       )}
       {mounts.plugins && (
-        <PluginRuntime {...(mounts.plugins.api ? { api: mounts.plugins.api } : {})} />
+        <Suspense fallback={null}>
+          <PluginRuntime {...(mounts.plugins.api ? { api: mounts.plugins.api } : {})} />
+        </Suspense>
       )}
       {mounts.profiles && <ProfilesSheetMount api={mounts.profiles.api} />}
     </>
