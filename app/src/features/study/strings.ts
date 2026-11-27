@@ -108,8 +108,7 @@ export const STUDY_STRINGS = {
       `You studied ${n(cards)} ${cards === 1 ? "card" : "cards"} in ${n(minutes)} ${minutes === 1 ? "minute" : "minutes"}. Keep going or stop here.`,
     continue: "Continue",
     end: "End Session",
-    leech:
-      "You keep forgetting this card. Try rewording it or splitting it into simpler cards.",
+    leech: "You keep forgetting this card. Try rewording it or splitting it into simpler cards.",
     autoAdvanceOn: "Auto-advance",
   },
   units: {

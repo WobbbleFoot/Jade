@@ -73,7 +73,9 @@ describe("Card Info", () => {
 
   it("shows position and no chart for a new card", async () => {
     setup({ cardId: NEW_CARD });
-    expect(await screen.findByText("Place in the new cards", { selector: "dt" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Place in the new cards", { selector: "dt" }),
+    ).toBeInTheDocument();
     expect(term("Time between reviews")).toBe("New card");
     expect(term("First review")).toBe("Never");
     expect(screen.getByText("No reviews yet")).toBeInTheDocument();
