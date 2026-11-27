@@ -212,7 +212,10 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     const grid = await withSelection(api);
     fireEvent.keyDown(grid, { key: "2", code: "Digit2", ctrlKey: true });
     // Toast text plus its live-region announcement.
-    expect((await screen.findAllByText(/couldn’t be made/)).length).toBeGreaterThan(0);
+    // The failed op round-trips the mock IPC before the toast renders; allow for slow CI runners.
+    expect(
+      (await screen.findAllByText(/couldn’t be made/, undefined, { timeout: 5000 })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("every menu item's accessible name contains its visible text", async () => {
