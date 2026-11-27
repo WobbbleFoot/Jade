@@ -167,6 +167,8 @@ jobs:
   # Never reference `secrets.*` in this job; signing/updater are skipped by
   # tools/release-config.mjs when their variables are absent.
   fork-build:
+    # Release-time check (owner, 2026-11-29): runs only on a manual dispatch with platforms=all.
+    if: github.event_name == 'workflow_dispatch' && inputs.platforms == 'all'
     name: fork-build (${{ matrix.os }})
     strategy:
       fail-fast: false
