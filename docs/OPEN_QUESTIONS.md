@@ -79,3 +79,4 @@ Decisions taken during the build that the owner should review. Agents propose en
 - **HOOK-FSRS (2026-11-29):** enabling FSRS recomputes memory states for the whole collection inside the config op without progress reporting or cancel (JobContext::none()); fine for typical sizes, may stall large collections. Proposed: run it as a job with progress after P09.02.
 
 - **FIX-IMPORT-ANS (2026-11-29):** (1) colpkg full restore runs `transact_no_undo` with a raw DELETE batch into a fresh collection — accepted exception (restore replaces everything and makes a backup first). (2) A usn between i32::MAX and 2⁵³−1 fails as `corrupt`, not `idOutOfRange` (A-Q6 wording); harmless, could be unified.
+- PREACT-PROOF (2026-12-01): merge decision on agent/research/SIZE-2-preact pending local proof + Dec 1 platforms=all CI; see notes/preact-proof.md. Owner decides.
