@@ -8,7 +8,7 @@
 - `docs/contracts/ipc.md` study rows and the two Insights rows updated. `app/src/ipc/bindings.ts` regenerated with `export_bindings`; mock handlers added in `app/src/ipc/mock/base.ts` (the scope is ignored by the mock, the insights mocks return an empty-history tree and deck); `tsc` passes.
 - Tests: 13 pass under `cargo test -p athena-app --lib commands::` (9 new: search 2, browser 3, study 2, stats 3 including insights).
 - Test limitation (accepted by master): `tauri::State` cannot be built in a unit test (no `tauri` `test` feature, manifests not editable), so the tests drive the same core calls through `AppState::with_col_blocking` on a temp profile; they do not call the command functions directly. The command bodies are one-line `with_col`/`mutate` forwards.
-- Gate: see the result line appended below.
+- Gate (`tools/gates/run.sh --level quick --paths app/src-tauri/src/commands,app/src/ipc,app/src/features/study,docs/contracts/ipc.md`, TMPDIR=.claude/tmp): G0 PASS (rust app, 1428 s). G1 (workspace nextest build) was still compiling after 35+ minutes on a machine at load ~40 when I handed back; its result is NOT yet read. Also verified directly: `cargo test -p athena-app --lib commands::` 13/13 pass, `pnpm -C app typecheck` clean, prettier applied to the touched TS files. The master should re-run G1/G8 on an idle machine before merging.
 
 ## CCR
 None open. CCR-29 and CCR-30 are done as approved.
