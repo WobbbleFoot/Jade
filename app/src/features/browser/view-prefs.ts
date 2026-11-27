@@ -2,8 +2,8 @@
  * How the user left the card browser: row density, cards/notes mode, sort order and chosen
  * columns. Remembered on this device (like the sidebar and the window), so the browser reopens
  * the way it was closed, tomorrow as well. It is view state, not collection data: nothing is
- * written to the collection, so there is nothing to undo or sync, and Anki's own browser keys
- * are left alone.
+ * written to the collection, so there is nothing to undo or sync, and the reference format's own
+ * browser keys are left alone.
  */
 import type { TableDensity } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode } from "../../ipc/bindings";

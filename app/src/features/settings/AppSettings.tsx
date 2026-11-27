@@ -40,7 +40,7 @@ export const AppSettingsContext = createContext<AppSettings>({
   loaded: false,
 });
 
-/** Anki's config key for the current deck; the core keeps it up to date. */
+/** The collection's config key for the current deck (reference format); the core keeps it up to date. */
 const CURRENT_DECK_KEY = "curDeck";
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
