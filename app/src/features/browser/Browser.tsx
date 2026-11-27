@@ -18,7 +18,6 @@ import {
   SegmentedControl,
   Sidebar,
   SplitView,
-  Table,
   type TableColumn,
   type TableDensity,
   type TableSort,
@@ -26,7 +25,10 @@ import {
 import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
+import { ACTIONS } from "./actions-strings";
+import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
+import { ResultsTable } from "./ResultsTable";
 import {
   columnsForMode,
   combineFor,
@@ -76,14 +78,20 @@ function StateDot({ state }: { state: RowState }) {
   );
 }
 
+const NO_IDS: number[] = [];
+const NO_ACTIVE = { id: null, row: null } as const;
+
 export function Browser({
   api = defaultApi,
   initialSearch = "",
   initialMode = "cards",
+  onExport,
 }: {
   api?: BrowserApi;
   initialSearch?: string;
   initialMode?: BrowserMode;
+  /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
+  onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
 }) {
   const t = useBrowserTable(api, {
     text: initialSearch,
@@ -95,19 +103,32 @@ export function Browser({
   const [text, setText] = useState(initialSearch);
   const [density, setDensity] = useState<TableDensity>("regular");
   const [selection, setSelection] = useState<ReadonlySet<number | string>>(new Set());
-  const [active, setActive] = useState<number | null>(null);
+  const [active, setActive] = useState<{ id: number | null; row: BrowserRow | null }>(NO_ACTIVE);
   const [recents, setRecents] = useState<string[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
   /** Modifier keys of the last sidebar press (the Sidebar's onSelect has no event). */
   const modifiers = useRef({ altKey: false, metaKey: false, ctrlKey: false });
 
   const notes = t.query.mode === "notes";
-  const ids = t.search.state === "ok" ? t.search.ids : [];
+  const ids = t.search.state === "ok" ? t.search.ids : NO_IDS;
+  const selectedIds = [...selection].filter((k): k is number => typeof k === "number");
+
+  const bulk = useBulkActions({
+    api,
+    mode: t.query.mode,
+    selected: selectedIds,
+    activeState: active.row?.state ?? null,
+    onChanged: t.refresh,
+    onSearch: (next) => {
+      runText(next);
+    },
+    onExport,
+  });
 
   const runText = (next: string) => {
     setText(next);
     setSelection(new Set());
-    setActive(null);
+    setActive(NO_ACTIVE);
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
@@ -123,7 +144,7 @@ export function Browser({
 
   const setMode = (mode: BrowserMode) => {
     setSelection(new Set());
-    setActive(null);
+    setActive(NO_ACTIVE);
     t.apply({ ...t.query, mode });
   };
 
@@ -170,6 +191,7 @@ export function Browser({
     : [];
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (bulk.onKeyDown(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
@@ -222,19 +244,18 @@ export function Browser({
     );
   } else {
     tableBody = (
-      <Table<BrowserRow>
+      <ResultsTable
+        api={api}
         label={notes ? STRINGS.table.notes : STRINGS.table.cards}
-        columns={tableColumns}
-        rowCount={ids.length}
-        getRow={(i) => {
-          const id = ids[i];
-          return id === undefined ? undefined : t.rows.get(id);
-        }}
-        getRowKey={(i) => ids[i] ?? -i - 1}
+        ids={ids}
+        mode={t.query.mode}
+        columns={t.columns}
+        tableColumns={tableColumns}
+        generation={t.generation}
         selection={selection}
         onSelectionChange={setSelection}
-        onActiveIndexChange={(i) => {
-          setActive(ids[i] ?? null);
+        onActiveChange={(id, row) => {
+          setActive({ id, row });
         }}
         sort={sort}
         onSortChange={(next) => {
@@ -244,11 +265,9 @@ export function Browser({
             reverse: next.direction === "descending",
           });
         }}
-        onVisibleRangeChange={(range) => {
-          t.loadRange(range);
-        }}
         headerContextMenu={columnsMenu}
-        contextMenuLabel={STRINGS.table.rowMenu}
+        contextMenu={() => bulk.items}
+        contextMenuLabel={ACTIONS.contextMenu}
         density={density}
         emptyState={
           t.search.state === "loading" ? (
@@ -272,13 +291,11 @@ export function Browser({
             />
           )
         }
-        className="min-h-0 flex-1"
       />
     );
   }
 
-  const selectedIds = [...selection].filter((k): k is number => typeof k === "number");
-  const activeRow = active === null ? null : (t.rows.get(active) ?? null);
+  const activeRow = active.row;
 
   const center = (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-content">
@@ -320,6 +337,17 @@ export function Browser({
             <AppWindow aria-hidden />
           </IconButton>
         )}
+        <Menu
+          label={ACTIONS.menu}
+          align="end"
+          trigger={
+            <Button variant="secondary" size="sm" loading={bulk.busy}>
+              {ACTIONS.menu}
+            </Button>
+          }
+        >
+          {bulk.items}
+        </Menu>
         <Menu
           label={STRINGS.view.menu}
           align="end"
@@ -420,7 +448,7 @@ export function Browser({
                 api={api}
                 mode={t.query.mode}
                 selectedCount={selectedIds.length}
-                activeId={selectedIds.length <= 1 ? active : null}
+                activeId={selectedIds.length <= 1 ? active.id : null}
                 row={activeRow}
                 columns={t.columns.map((c) => columnLabel(infoFor(c)?.labelKey ?? c))}
               />
@@ -430,6 +458,7 @@ export function Browser({
         }
         className="h-full min-h-0 w-full flex-1"
       />
+      {bulk.dialogs}
     </div>
   );
 }

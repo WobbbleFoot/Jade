@@ -14,6 +14,7 @@ import {
   type SearchTerm,
 } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
+import type { BulkApi } from "./bulk";
 import { defaultColumns, idsToFetch, PAGE_SIZE, savedSearches, type SidebarData } from "./model";
 
 export type BrowserApi = Pick<
@@ -27,7 +28,8 @@ export type BrowserApi = Pick<
   | "notetypesNames"
   | "configGetJson"
   | "renderCard"
->;
+> &
+  BulkApi;
 
 export const defaultApi: BrowserApi = commands;
 
@@ -97,81 +99,98 @@ export function useBrowserTable(api: BrowserApi, initial: Query) {
           }
         : { state: "loading" };
 
-  /** Row cache, keyed by `${generation}`: a new search or column set starts a new generation. */
-  const [rows, setRows] = useState<ReadonlyMap<number, BrowserRow>>(new Map());
-  const generation = useRef(0);
-  const inflight = useRef(new Set<number>());
-  /** Last window the table showed; before the first report, assume the first page. */
-  const lastRange = useRef({ start: 0, end: 40 });
-
-  const reset = () => {
-    generation.current++;
-    inflight.current = new Set();
-    setRows(new Map());
-  };
+  /**
+   * Bumped by every new search, mode or column set: `ResultsTable` drops its row cache when it
+   * changes. The cache itself lives in `ResultsTable`, so incoming rows re-render only the table,
+   * not the sidebar, search bar or inspector.
+   */
+  const [generation, setGeneration] = useState(0);
 
   const apply = (next: Query) => {
     queryRef.current = next;
     setQuery(next);
-    reset();
+    setGeneration((g) => g + 1);
     void runSearch();
-  };
-
-  const loadRange = (
-    range: { start: number; end: number },
-    ids: readonly number[] = search.state === "ok" ? search.ids : [],
-    cols: readonly BrowserColumn[] = columns,
-    mode: BrowserMode = query.mode,
-  ) => {
-    lastRange.current = range;
-    const gen = generation.current;
-    // Prefetch one page either side so scrolling rarely waits for a fetch.
-    const padded = { start: Math.max(0, range.start - PAGE_SIZE), end: range.end + PAGE_SIZE };
-    const want = idsToFetch(ids, padded, (id) => rows.has(id) || inflight.current.has(id));
-    if (want.length === 0) return;
-    for (const id of want) inflight.current.add(id);
-    void api.browserRows(want, mode, [...cols]).then((r) => {
-      if (gen !== generation.current) return;
-      for (const id of want) inflight.current.delete(id);
-      if (r.status === "error") return;
-      setRows((m) => {
-        const n = new Map(m);
-        for (const row of r.data) n.set(row.id, row);
-        return n;
-      });
-    });
   };
 
   const setColumns = (next: BrowserColumn[]) => {
     setUserColumns((u) => ({ ...u, [query.mode]: next }));
-    reset();
+    setGeneration((g) => g + 1);
   };
-
-  // After a new search result or column set, fill the visible window. The ref always holds the
-  // latest `loadRange` (it reads the current cache).
-  const loadRef = useRef(loadRange);
-  useEffect(() => {
-    loadRef.current = loadRange;
-  });
-  const columnsKey = columns.join(",");
-  useEffect(() => {
-    if (searchState.state === "ok") loadRef.current(lastRange.current, searchState.data);
-  }, [searchState, columnsKey]);
 
   return {
     query,
     info,
     columns,
     search,
-    rows,
+    generation,
     apply,
-    retry: () => {
-      reset();
+    /** Re-runs the current search (after a bulk op or undo); cached rows are refetched. */
+    refresh: () => {
+      setGeneration((g) => g + 1);
       void runSearch();
     },
-    loadRange,
+    retry: () => {
+      setGeneration((g) => g + 1);
+      void runSearch();
+    },
     setColumns,
   };
+}
+
+const EMPTY_ROWS: ReadonlyMap<number, BrowserRow> = new Map();
+
+/**
+ * Paged row cache for one result set. `key` identifies the result set (search generation, mode,
+ * columns); rows from an older key are ignored, so no effect is needed to clear the cache.
+ */
+export function useRowCache(
+  api: Pick<BrowserApi, "browserRows">,
+  ids: readonly number[],
+  columns: readonly BrowserColumn[],
+  mode: BrowserMode,
+  key: string,
+) {
+  const [cache, setCache] = useState<{ key: string; rows: ReadonlyMap<number, BrowserRow> }>({
+    key,
+    rows: EMPTY_ROWS,
+  });
+  const rows = cache.key === key ? cache.rows : EMPTY_ROWS;
+  const inflight = useRef<{ key: string; ids: Set<number> }>({ key, ids: new Set() });
+  /** Last window the table showed; before the first report, assume the first page. */
+  const lastRange = useRef({ start: 0, end: 40 });
+
+  const loadRange = (range: { start: number; end: number }) => {
+    lastRange.current = range;
+    if (inflight.current.key !== key) inflight.current = { key, ids: new Set() };
+    const pending = inflight.current.ids;
+    // Prefetch one page either side so scrolling rarely waits for a fetch.
+    const padded = { start: Math.max(0, range.start - PAGE_SIZE), end: range.end + PAGE_SIZE };
+    const want = idsToFetch(ids, padded, (id) => rows.has(id) || pending.has(id));
+    if (want.length === 0) return;
+    for (const id of want) pending.add(id);
+    void api.browserRows(want, mode, [...columns]).then((r) => {
+      for (const id of want) pending.delete(id);
+      if (r.status === "error") return;
+      setCache((c) => {
+        const base = c.key === key ? c.rows : EMPTY_ROWS;
+        const n = new Map(base);
+        for (const row of r.data) n.set(row.id, row);
+        return { key, rows: n };
+      });
+    });
+  };
+
+  // A new result set fills the window the table is showing.
+  const loadRef = useRef(loadRange);
+  useEffect(() => {
+    loadRef.current = loadRange;
+  });
+  useEffect(() => {
+    if (ids.length > 0) loadRef.current(lastRange.current);
+  }, [key, ids]);
+
+  return { rows, loadRange };
 }
 
 export type BrowserTableController = ReturnType<typeof useBrowserTable>;

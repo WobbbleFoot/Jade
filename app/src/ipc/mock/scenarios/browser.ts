@@ -32,7 +32,41 @@ function termText(t: SearchTerm): string {
   return `-(${termText(t.not)})`;
 }
 
-export const browserScenario: Scenario = () => ({
+/** `cid:1,2` / `nid:3,4` → the listed ids (the bulk actions convert selections this way). */
+function idList(text: string, prefix: "cid" | "nid"): number[] | null {
+  const m = new RegExp(`^\\s*${prefix}:([\\d,]+)\\s*$`).exec(text);
+  return m?.[1] ? m[1].split(",").map(Number) : null;
+}
+
+export const browserScenario: Scenario = (store) => ({
+  searchCards: ({ text }) => {
+    const cids = idList(text, "cid");
+    if (cids) return store.cards.filter((c) => cids.includes(c.id)).map((c) => c.id);
+    const nids = idList(text, "nid");
+    if (nids) return store.cards.filter((c) => nids.includes(c.noteId)).map((c) => c.id);
+    const q = text.toLowerCase();
+    return store.cards
+      .filter((c) =>
+        (
+          store.notes
+            .find((n) => n.id === c.noteId)
+            ?.fields.join(" ")
+            .toLowerCase() ?? ""
+        ).includes(q),
+      )
+      .map((c) => c.id);
+  },
+  searchNotes: ({ text }) => {
+    const cids = idList(text, "cid");
+    if (cids) {
+      const nids = new Set(store.cards.filter((c) => cids.includes(c.id)).map((c) => c.noteId));
+      return [...nids];
+    }
+    const nids = idList(text, "nid");
+    if (nids) return store.notes.filter((n) => nids.includes(n.id)).map((n) => n.id);
+    const q = text.toLowerCase();
+    return store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q)).map((n) => n.id);
+  },
   searchBuild: ({ terms, joiner }) => {
     const parts = terms.map(termText).filter((s) => s.trim() !== "");
     const wrap = (s: string) => (parts.length > 1 && /\s/.test(s) ? `(${s})` : s);

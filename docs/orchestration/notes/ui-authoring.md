@@ -61,6 +61,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `useLoad(key, fn)` in `import/shared.tsx`: keyed loader, lint-clean, no stale overwrite.
 - `ExportFlow target={{kind:"notes", noteIds}}` is what Browser "Export Selection" should open.
 
+- P11.10: bulk ops in `browser/BulkActions.tsx` + `bulk.ts` (`useBulkOp` → swap for P09.02b
+  `useMutationOp`). Selection conversion via core `cid:`/`nid:` searches. Toasts need a
+  `<ToastViewport>` in tests. Row cache lives in `ResultsTable` (`useRowCache`). Protocol §2a:
+  handoff file + wip commit every ~40 calls; delete handoff in the final commit.
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.

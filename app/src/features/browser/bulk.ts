@@ -1,0 +1,129 @@
+/**
+ * Bulk-action plumbing (P11.10): selection → card/note ids (via core search), and `useBulkOp`,
+ * which runs a mutating command and shows an undo toast.
+ *
+ * `useBulkOp` mirrors P09.02b's `useMutationOp(run, { undoToast })` (not on main yet): when it
+ * merges, swap the body for `useMutationOp` — the call sites stay the same.
+ */
+import { useState } from "react";
+import { toast } from "../../design/primitives";
+import {
+  type AppError,
+  type BrowserMode,
+  type CardId,
+  commands,
+  type NoteId,
+  type OpOutput,
+} from "../../ipc/bindings";
+import type { Result } from "../maintenance/api";
+import { ACTIONS } from "./actions-strings";
+
+export type BulkApi = Pick<
+  typeof commands,
+  | "searchCards"
+  | "searchNotes"
+  | "collectionUndo"
+  | "decksTree"
+  | "browserSetDeck"
+  | "browserAddTags"
+  | "browserRemoveTags"
+  | "browserClearTags"
+  | "browserToggleMark"
+  | "browserFindAndReplace"
+  | "browserFindReplaceTag"
+  | "schedulerSetFlag"
+  | "schedulerBuryOrSuspend"
+  | "schedulerUnsuspend"
+  | "schedulerForget"
+  | "schedulerSetDueDate"
+  | "schedulerReposition"
+  | "notesRemove"
+  | "notesGet"
+  | "notetypesNames"
+  | "notetypesGet"
+  | "notetypesChange"
+  | "notesFindDuplicates"
+>;
+
+export const defaultBulkApi: BulkApi = commands;
+
+/**
+ * The selection as card ids or note ids. Core converts between them with `cid:`/`nid:`
+ * searches, so React never needs to know which cards belong to which note.
+ */
+export async function selectionIds(
+  api: BulkApi,
+  mode: BrowserMode,
+  ids: readonly number[],
+  want: "cards" | "notes",
+): Promise<Result<number[]>> {
+  if (ids.length === 0) return { status: "ok", data: [] };
+  if (want === mode) return { status: "ok", data: [...ids] };
+  const list = ids.join(",");
+  return want === "notes"
+    ? api.searchNotes(`cid:${list}`, "none")
+    : api.searchCards(`nid:${list}`, "none");
+}
+
+/** Light format check of a set-due-date string; core does the real parsing. */
+export function validDueDays(text: string): boolean {
+  return /^\s*\d+(\s*-\s*\d+)?\s*!?\s*$/.test(text);
+}
+
+/** Parses "tag1 tag2" input into a normalised space-separated list (no empties). */
+export function tagList(text: string): string {
+  return text
+    .split(/\s+/)
+    .filter((t) => t !== "")
+    .join(" ");
+}
+
+type OpResult = Promise<
+  { status: "ok"; data: OpOutput<unknown> } | { status: "error"; error: AppError }
+>;
+
+/**
+ * Runs one bulk op: busy flag, error state, undo toast (`collection_undo`), then `onDone` so the
+ * Browser can re-run its search. Returns true on success.
+ */
+export function useBulkOp(api: BulkApi, onDone: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<AppError | null>(null);
+
+  const run = async (op: () => OpResult, title: (count: number) => string) => {
+    setBusy(true);
+    setError(null);
+    let r: Awaited<OpResult>;
+    try {
+      r = await op();
+    } catch (e) {
+      r = { status: "error", error: { kind: "Internal", message: String(e) } };
+    }
+    setBusy(false);
+    if (r.status === "error") {
+      setError(r.error);
+      toast.show({ title: ACTIONS.failed, kind: "error" });
+      return false;
+    }
+    const output = r.data.output;
+    const count = typeof output === "number" ? output : 0;
+    toast.undoable(title(count), {
+      label: ACTIONS.undo,
+      onUndo: () => {
+        void api.collectionUndo().then(() => {
+          onDone();
+        });
+      },
+    });
+    onDone();
+    return true;
+  };
+
+  const clearError = () => {
+    setError(null);
+  };
+  return { busy, error, run, clearError };
+}
+
+export type BulkRunner = ReturnType<typeof useBulkOp>;
+export type { CardId, NoteId };
