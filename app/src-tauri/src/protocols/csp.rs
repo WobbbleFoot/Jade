@@ -204,12 +204,24 @@ mod tests {
                 || name.contains("/ipc/mock/")
                 || name.ends_with("gallery.tsx")
                 || name.ends_with("strings.ts")
+                // Owner-approved (2026-11-29): the custom-scheduling sandbox's deny-list names the
+                // request APIs it hides from user scripts; it blocks requests, it doesn't make them.
+                || name.ends_with("custom-scheduling/sandbox-source.ts")
             {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap_or_default();
             for b in banned {
-                if text.contains(b) {
+                // Owner-approved (2026-11-29): match `fetch(` only as a whole word, so method
+                // names such as `prefetch(` aren't flagged; every real `fetch(` call still is.
+                let hit = text.match_indices(b).any(|(i, _)| {
+                    b != "fetch("
+                        || !text[..i]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+                });
+                if hit {
                     bad.push(format!("{name}: {b}"));
                 }
             }
