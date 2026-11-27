@@ -90,3 +90,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `commands::profiles::announce_switched(app, name)` emits profile_switched; P08.05 `import_colpkg` should call it after reopening. Until then the UI emits it after a restore (`announceRestore`).
 - Shared scratchpad dir: use a unique script filename (another agent overwrote mine).
 - Heredoc python in Bash is refused for big scripts by the worktree guard: use Write for files.
+
+## Security review (P15.03)
+- Frame (card JS) keys go through `frameActionForKey` (no chords, never undo/redo/delete). New reviewer shortcuts must be checked against that list. Report: docs/orchestration/reports/P15.03.md (F1-F11, open: F4 reveal gap, F5 per-command capabilities, F8-F10 sync).
+- Capabilities test in shell/windows.rs bans fs/shell/http/remote/wildcards; add new plugin permissions deliberately.
+- Quick gate on a cold target takes ~40 min under load: run it in the background with CARGO_INCREMENTAL=0 and write to a file.
