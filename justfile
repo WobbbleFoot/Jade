@@ -49,7 +49,7 @@ fmt:
 
 # Rust tests (all crates).
 test-core:
-    cargo nextest run --workspace --no-tests=pass
+    cargo nextest run --workspace --no-tests=pass --no-fail-fast
 
 # App unit/component tests.
 test-app:

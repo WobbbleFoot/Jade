@@ -65,6 +65,7 @@ impl Drop for CollectionLock {
 mod tests {
     use super::*;
     use crate::profile::store::tests::TempDir;
+    use std::io::{Read, Seek, SeekFrom};
 
     #[test]
     fn second_lock_conflicts_until_first_dropped() {
@@ -75,7 +76,12 @@ mod tests {
         assert!(first.path().ends_with(LOCK_FILE));
         drop(first);
         let again = CollectionLock::acquire(dir.path()).unwrap();
-        let pid = std::fs::read_to_string(again.path()).unwrap();
+        // Read through the held handle: on Windows the lock is mandatory, so a second handle
+        // cannot read the locked region (the pid is for human diagnostics only).
+        let mut pid = String::new();
+        let mut held = &again.file;
+        held.seek(SeekFrom::Start(0)).unwrap();
+        held.read_to_string(&mut pid).unwrap();
         assert_eq!(pid, std::process::id().to_string());
     }
 }
