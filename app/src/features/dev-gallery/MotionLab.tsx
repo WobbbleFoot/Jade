@@ -1,10 +1,8 @@
-import { m } from "motion/react";
 import { useState } from "react";
 import {
   SPRINGS,
   type SpringName,
   type SpringSpec,
-  crossfade,
   springEasing,
   springSettleMs,
   useReducedMotion,
@@ -82,11 +80,22 @@ export function MotionLab() {
         </span>
       </div>
       <div className="h-12 w-80 rounded-full bg-fill-1 p-1">
-        <m.div
+        <div
           data-testid="motion-ball"
-          className="size-10 rounded-full bg-accent"
-          animate={reduced ? { opacity: moved ? 0.5 : 1 } : { x: moved ? "690%" : "0%" }}
-          transition={reduced ? crossfade : { type: "spring", ...spec }}
+          className={
+            reduced
+              ? "size-10 rounded-full bg-accent transition-opacity crossfade"
+              : "size-10 rounded-full bg-accent transition-transform"
+          }
+          style={
+            reduced
+              ? { opacity: moved ? 0.5 : 1 }
+              : {
+                  transform: moved ? "translateX(690%)" : "none",
+                  transitionDuration: `${String(css.durationMs)}ms`,
+                  transitionTimingFunction: css.easing,
+                }
+          }
         />
       </div>
       <code className="font-mono text-footnote break-all text-label-2">

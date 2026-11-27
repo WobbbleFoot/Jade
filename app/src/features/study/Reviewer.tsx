@@ -6,10 +6,11 @@
  * card frame are forwarded by the frame (protocol `key`).
  *
  * Motion: the answered card exits up with opacity (180 ms), the next enters from 12 px below
- * (`spring.smooth`); Again uses the same motion. Reduce Motion turns both into a crossfade.
+ * (the smooth spring); Again uses the same motion. Reduce Motion turns both into a crossfade.
+ * CSS transitions on opacity and transform only.
  */
-import { m, type Transition } from "motion/react";
 import {
+  type CSSProperties,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -20,7 +21,7 @@ import {
 import type { CardPlatform } from "../../card-frame/protocol";
 import { CardFrame, type CardFrameHandle } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
-import { crossfade, ease, spring, useReducedMotion } from "../../design/motion";
+import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -82,9 +83,42 @@ const BLANK_CARD: RenderedCard = {
 };
 
 /** Exit: 180 ms (DESIGN_SYSTEM §5.3). */
-const EXIT: Transition = { duration: 0.18, ease: ease.out };
-const INSTANT: Transition = { duration: 0 };
+const EXIT_MS = 180;
 const ENTER_OFFSET = 12;
+const SLOT_TRANSITION = "transition-[opacity,transform]";
+
+const offset = (y: number): string => (y === 0 ? "none" : `translateY(${String(y)}px)`);
+
+/**
+ * Where a slot sits and how it gets there. The active card springs in (the spring tokens become
+ * the crossfade under Reduce Motion); the answered one leaves in 180 ms; the prefetched one jumps
+ * below, unseen, with no transition.
+ */
+function slotMotion(role: SlotRole, reduced: boolean): { className: string; style: CSSProperties } {
+  if (role === "active") {
+    return {
+      className: cx(SLOT_TRANSITION, "spring-smooth"),
+      style: { opacity: 1, transform: "none" },
+    };
+  }
+  if (role === "next") {
+    return {
+      className: "transition-none",
+      style: { opacity: 0, transform: offset(reduced ? 0 : ENTER_OFFSET) },
+    };
+  }
+  return reduced
+    ? { className: cx(SLOT_TRANSITION, "crossfade"), style: { opacity: 0, transform: "none" } }
+    : {
+        className: SLOT_TRANSITION,
+        style: {
+          opacity: 0,
+          transform: offset(-ENTER_OFFSET),
+          transitionDuration: `${String(EXIT_MS)}ms`,
+          transitionTimingFunction: "var(--motion-ease-out)",
+        },
+      };
+}
 
 type SlotRole = "active" | "next" | "outgoing";
 
@@ -241,16 +275,6 @@ function CardStage({
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
 
-  const variants = {
-    active: { opacity: 1, y: 0, transition: reduced ? crossfade : spring.smooth },
-    next: { opacity: 0, y: reduced ? 0 : ENTER_OFFSET, transition: INSTANT },
-    outgoing: {
-      opacity: 0,
-      y: reduced ? 0 : -ENTER_OFFSET,
-      transition: reduced ? crossfade : EXIT,
-    },
-  };
-
   return (
     <div className="rounded-xl bg-content p-6 shadow-raised">
       <div
@@ -267,16 +291,19 @@ function CardStage({
           const card = snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
+          const motion = slotMotion(role, reduced);
           return (
-            <m.div
+            <div
               key={slot}
               data-slot-role={role}
               aria-hidden={role === "active" ? undefined : true}
               inert={role !== "active"}
-              initial={false}
-              animate={role}
-              variants={variants}
-              className={cx("absolute inset-x-0 top-0", role !== "active" && "pointer-events-none")}
+              style={motion.style}
+              className={cx(
+                "absolute inset-x-0 top-0",
+                motion.className,
+                role !== "active" && "pointer-events-none",
+              )}
             >
               <CardFrame
                 card={card?.rendered ?? BLANK_CARD}
@@ -299,7 +326,7 @@ function CardStage({
                     onAnswerTop(answerTop);
                 }}
               />
-            </m.div>
+            </div>
           );
         })}
       </div>

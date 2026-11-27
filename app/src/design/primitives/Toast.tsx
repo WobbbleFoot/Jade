@@ -9,12 +9,12 @@
  * Accessibility: the viewport is a labelled landmark; each new toast's text is announced through
  * live regions that are always mounted (polite; assertive for `error`). Escape on a focused toast
  * dismisses it. Toasts never take focus. Motion: a smooth spring rise, a crossfade under Reduce
- * Motion.
+ * Motion (CSS transitions; a leaving toast stays mounted, inert, until its exit has played).
  */
 import { CircleAlert, CircleCheck, X } from "lucide-react";
-import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { presence, useReducedMotion, useSpring } from "../motion";
+import { durationMs, presence, presenceStyle, SPRING_MS, useReducedMotion } from "../motion";
+import { usePresenceList } from "../presence";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { IconButton } from "./IconButton";
@@ -42,6 +42,8 @@ export const TOAST_LIST = "pointer-events-auto flex max-w-full flex-col items-ce
 export const TOAST =
   "material flex w-max max-w-md min-w-72 items-center gap-3 rounded-lg bg-material-popover py-2 ps-4 pe-2 text-body text-label shadow-popover";
 
+/** The rise and its exit: the smooth spring, or the crossfade under Reduce Motion (tokens). */
+export const TOAST_MOTION = "transition-[opacity,transform] spring-smooth";
 export const TOAST_ICON: Readonly<Record<ToastKind, string>> = {
   info: "",
   success: "text-success-text",
@@ -51,6 +53,11 @@ export const TOAST_ICON: Readonly<Record<ToastKind, string>> = {
 export function ToastViewport({ label, closeLabel, toaster = defaultToaster }: ToastViewportProps) {
   const toasts = useSyncExternalStore(toaster.subscribe, toaster.getVisible, toaster.getVisible);
   const reduced = useReducedMotion();
+  const entries = usePresenceList(
+    toasts,
+    (record) => record.id,
+    reduced ? durationMs.crossfade : SPRING_MS.smooth,
+  );
 
   // Pause while the pointer is over the toasts or focus is inside them.
   const [hovered, setHovered] = useState(false);
@@ -87,6 +94,23 @@ export function ToastViewport({ label, closeLabel, toaster = defaultToaster }: T
     if (shouldPause) toaster.pause();
     else toaster.resume();
   }, [shouldPause, toaster]);
+
+  // Escape on a focused control inside a toast dismisses that toast (and goes no further).
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Element)) return;
+      const id = event.target.closest<HTMLElement>("[data-toast-id]")?.dataset["toastId"];
+      if (id === undefined) return;
+      event.stopPropagation();
+      toaster.dismiss(id, "close");
+    };
+    list.addEventListener("keydown", keyDown);
+    return () => {
+      list.removeEventListener("keydown", keyDown);
+    };
+  }, [toaster]);
 
   // Announce each toast once per version, through always-mounted live regions.
   const [polite, setPolite] = useState("");
@@ -125,17 +149,17 @@ export function ToastViewport({ label, closeLabel, toaster = defaultToaster }: T
         {assertive}
       </div>
       <ol ref={listRef} className={TOAST_LIST}>
-        <AnimatePresence initial={false}>
-          {toasts.map((record) => (
-            <ToastItem
-              key={record.id}
-              record={record}
-              toaster={toaster}
-              closeLabel={closeLabel}
-              reduced={reduced}
-            />
-          ))}
-        </AnimatePresence>
+        {entries.map(({ key, item, present, appear }) => (
+          <ToastItem
+            key={key}
+            record={item}
+            toaster={toaster}
+            closeLabel={closeLabel}
+            reduced={reduced}
+            present={present}
+            appear={appear}
+          />
+        ))}
       </ol>
     </section>
   );
@@ -146,30 +170,35 @@ interface ToastItemProps {
   toaster: Toaster;
   closeLabel: string;
   reduced: boolean;
+  /** False while the toast plays its exit. */
+  present: boolean;
+  /** Whether it animates in (not for toasts that were there when the viewport mounted). */
+  appear: boolean;
 }
 
-function ToastItem({ record, toaster, closeLabel, reduced }: ToastItemProps) {
-  // While leaving, the toast is out of the accessibility tree and inert.
-  const present = useIsPresent();
-  const transition = useSpring("smooth");
+function ToastItem({ record, toaster, closeLabel, reduced, present, appear }: ToastItemProps) {
+  // Enter: paint the initial state once, then let the CSS transition run to the resting state.
+  const [entered, setEntered] = useState(!appear);
+  useEffect(() => {
+    if (entered) return undefined;
+    const frame = requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [entered]);
   const variants = presence("rise", reduced);
+  const state = !present ? variants.exit : entered ? variants.animate : variants.initial;
   return (
-    <m.li
-      layout={!reduced}
+    <li
+      // While leaving, the toast is out of the accessibility tree and inert.
       aria-hidden={present ? undefined : true}
       inert={!present}
-      initial={variants.initial}
-      animate={variants.animate}
-      exit={variants.exit}
-      transition={transition}
-      className={TOAST}
+      style={presenceStyle(state)}
+      className={cx(TOAST, TOAST_MOTION)}
       data-kind={record.kind}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          toaster.dismiss(record.id, "close");
-        }
-      }}
+      data-toast-id={record.id}
     >
       {record.kind === "success" && (
         <CircleCheck aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.success)} />
@@ -203,6 +232,6 @@ function ToastItem({ record, toaster, closeLabel, reduced }: ToastItemProps) {
       >
         <X aria-hidden="true" />
       </IconButton>
-    </m.li>
+    </li>
   );
 }
