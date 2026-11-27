@@ -35,6 +35,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   registry + temp spec, run `PW_PORT=<free> pnpm exec playwright test <spec> --workers=2
   --timeout=120000` (port 1430 is often taken), then revert. Big forms need describe timeout 20s.
 
+- P12.08: deck extras in `features/options/extras/` (description, template override picker, export dialog, actions menu); no deck list screen exists yet to host the menu. Tool quirks: `git`/compound commands in one Bash call are refused; use the Write tool for many files; eslint --fix can strip assertions tsc needs, rerun tsc after it. Run `TMPDIR=<worktree>/.tmp`.
+
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
