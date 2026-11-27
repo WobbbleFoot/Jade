@@ -130,7 +130,7 @@ function WorkloadChart({
   return (
     <div className="flex flex-col gap-2 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-headline text-label">{w.title}</h3>
+        <h2 className="text-headline text-label">{w.title}</h2>
         <SegmentedControl<Metric>
           size="sm"
           aria-label={w.metricLabel}
@@ -160,7 +160,7 @@ function WorkloadChart({
           xLabel={w.xLabel}
           area
           height={160}
-          headingLevel={4}
+          headingLevel={3}
           formatValue={metric === "memorised" ? w.reviewsValue : format}
           data={points.data.map((p) => ({
             key: String(p.desiredRetention),
@@ -476,7 +476,7 @@ export function FsrsOptions({
 
       {optimised && (
         <section aria-label={S.result.title} className="flex flex-col gap-2 px-3 py-2">
-          <h3 className="text-headline text-label">{S.result.title}</h3>
+          <h2 className="text-headline text-label">{S.result.title}</h2>
           {optimised.response.notEnoughData ? (
             <p className="text-callout text-label-2">{S.result.notEnough}</p>
           ) : (
@@ -506,7 +506,7 @@ export function FsrsOptions({
       )}
       {evaluation && (
         <section aria-label={S.evaluation.title} className="flex flex-col gap-2 px-3 py-2">
-          <h3 className="text-headline text-label">{S.evaluation.title}</h3>
+          <h2 className="text-headline text-label">{S.evaluation.title}</h2>
           <ResultTable before={evaluation} after={undefined} />
           <p className="text-footnote text-label-2">{S.result.lowerBetter}</p>
           <div>

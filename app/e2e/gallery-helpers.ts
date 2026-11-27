@@ -1,5 +1,16 @@
 import { type Page, expect } from "@playwright/test";
-import { SECTION_IDS as ALL_SECTION_IDS } from "../src/features/dev-gallery/section-ids";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  FEATURE_GALLERIES,
+  SECTION_IDS as BASE_SECTION_IDS,
+} from "../src/features/dev-gallery/section-ids";
+
+/** Feature galleries only exist once their branch is merged (FRAME-WIRE-3). */
+const FEATURE_IDS: string[] = FEATURE_GALLERIES.filter(({ dir }) =>
+  existsSync(fileURLToPath(new URL(`../src/features/${dir}/gallery.tsx`, import.meta.url))),
+).flatMap(({ ids }) => [...ids]);
+const ALL_SECTION_IDS: readonly string[] = [...BASE_SECTION_IDS, ...FEATURE_IDS];
 
 /** The dev gallery (P10.07), served by the Vite dev server only. */
 export const GALLERY_PATH = "/src/features/dev-gallery/index.html";
@@ -44,7 +55,7 @@ export async function openSection(
   if (reduceMotion) query.set("motion", "reduce");
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText("Today");
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
   }

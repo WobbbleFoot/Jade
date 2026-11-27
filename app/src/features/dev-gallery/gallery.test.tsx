@@ -1,11 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import * as charts from "../../design/charts";
+import * as insights from "../../design/insights";
 import * as primitives from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { Gallery } from "./Gallery";
 import { galleryAppearance, galleryHref, parseGalleryParams } from "./params";
 import { GALLERY_SECTIONS, findSection } from "./registry";
-import { SECTION_IDS } from "./section-ids";
+import { PRESENT_FEATURE_DIRS } from "./feature-sections";
+import { FEATURE_GALLERIES, SECTION_IDS } from "./section-ids";
 
 /** Exported React components: PascalCase functions (constants are UPPER_CASE, hooks useX). */
 function components(module: Record<string, unknown>): string[] {
@@ -25,10 +27,19 @@ describe("gallery coverage (P10.07: 100 % of design/primitives)", () => {
     expect(components(charts).filter((name) => !covered.has(name))).toEqual([]);
   });
 
+  it("covers every exported insights component", () => {
+    expect(components(insights).filter((name) => !covered.has(name))).toEqual([]);
+  });
+
   it("has unique section ids", () => {
     const ids = GALLERY_SECTIONS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(SECTION_IDS);
+    expect(ids).toEqual([
+      ...SECTION_IDS,
+      ...FEATURE_GALLERIES.filter(({ dir }) => PRESENT_FEATURE_DIRS.includes(dir)).flatMap(
+        ({ ids }) => ids,
+      ),
+    ]);
     expect(findSection("button")?.title).toBe("Button");
     expect(findSection(null)).toBeUndefined();
   });
@@ -42,6 +53,7 @@ describe("gallery params", () => {
       reduceTransparency: false,
       section: null,
       compare: false,
+      palette: "default",
     });
     const p = parseGalleryParams("?theme=dark-hc&motion=reduce&section=table&compare");
     expect(p).toMatchObject({
@@ -56,6 +68,7 @@ describe("gallery params", () => {
   it("maps to appearance preferences and back to a query string", () => {
     const p = parseGalleryParams("?theme=light-hc&motion=reduce");
     expect(galleryAppearance(p)).toEqual({
+      theme: "default",
       colorScheme: "light",
       increaseContrast: "on",
       reduceMotion: "on",
@@ -63,6 +76,14 @@ describe("gallery params", () => {
     });
     expect(galleryHref({ theme: "dark", section: "toggle" })).toBe("?theme=dark&section=toggle");
     expect(galleryHref({ theme: "light" })).toBe("?");
+  });
+
+  it("selects a built-in app theme with ?palette (P14.03)", () => {
+    const p = parseGalleryParams("?palette=paper&theme=dark");
+    expect(p.palette).toBe("paper");
+    expect(galleryAppearance(p).theme).toBe("paper");
+    expect(galleryHref(p)).toBe("?theme=dark&palette=paper");
+    expect(parseGalleryParams("?palette=neon").palette).toBe("default");
   });
 });
 

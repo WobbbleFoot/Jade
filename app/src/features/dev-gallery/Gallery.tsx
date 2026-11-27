@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { BUILT_IN_THEME_IDS } from "../../design/theme";
 import { type GallerySection } from "./layout";
 import { GALLERY_THEMES, type GalleryParams, galleryHref } from "./params";
 import { GALLERY_SECTIONS, findSection } from "./registry";
@@ -34,6 +35,17 @@ function ThemeLinks({ params }: { params: GalleryParams }) {
             href={galleryHref({ ...params, theme })}
           >
             {theme}
+          </a>
+        </li>
+      ))}
+      {BUILT_IN_THEME_IDS.map((palette) => (
+        <li key={palette}>
+          <a
+            className={LINK}
+            aria-current={palette === params.palette ? "page" : undefined}
+            href={galleryHref({ ...params, palette })}
+          >
+            {palette}
           </a>
         </li>
       ))}

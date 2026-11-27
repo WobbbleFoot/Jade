@@ -115,7 +115,12 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
     body = <EmptyState title={STRINGS.none.title} description={STRINGS.none.body} />;
   } else if (current.state === "loading") {
     body = showSkeleton ? (
-      <div aria-busy="true" aria-label={STRINGS.loading} className="flex flex-col gap-4">
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={STRINGS.loading}
+        className="flex flex-col gap-4"
+      >
         <Skeleton className="h-32 rounded-xl" />
         <Skeleton className="h-48 rounded-xl" />
       </div>

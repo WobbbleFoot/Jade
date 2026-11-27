@@ -138,6 +138,8 @@ export interface ChartFrameProps {
   /** Pointer x/y inside the plot → index (null = nothing under the pointer). */
   indexAt: (x: number, y: number, width: number) => number | null;
   legend?: LegendItem[] | undefined;
+  /** Click on a datum, or Enter/Space at the keyboard cursor (CCR-10). */
+  onActivate?: ((index: number) => void) | undefined;
   /** Show the data table visibly (it is always available to assistive tech). */
   showTable?: boolean | undefined;
   /** Heading level of the title. Default 3 (charts sit in cards under a screen title). */
@@ -157,6 +159,7 @@ export function ChartFrame({
   tooltipFor,
   indexAt,
   legend,
+  onActivate,
   showTable,
   headingLevel = 3,
   className,
@@ -204,7 +207,20 @@ export function ChartFrame({
         aria-label={title}
         aria-describedby={`${id}-hint`}
         tabIndex={count > 0 ? 0 : -1}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => {
+          if (onActivate && active !== null && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onActivate(active);
+            return;
+          }
+          onKeyDown(e);
+        }}
+        onClick={(e) => {
+          if (!onActivate) return;
+          const box = e.currentTarget.getBoundingClientRect();
+          const index = indexAt(e.clientX - box.left, e.clientY - box.top, width);
+          if (index !== null) onActivate(index);
+        }}
         onPointerMove={onPointerMove}
         onPointerLeave={() => {
           setActive(null);

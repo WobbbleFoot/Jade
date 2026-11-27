@@ -1,76 +1,225 @@
 /**
- * The main window's screens. Today, Decks, Browse and Stats are placeholders until their owners
- * (ui-study, ui-authoring) replace them; About shows what the core reports (the former start
- * page, P00.06).
+ * The main window's screens. Each one is a feature module (ui-study, ui-authoring) loaded lazily;
+ * a module that isn't in the tree yet falls back to a placeholder, so the frame never depends on
+ * an unmerged branch.
+ *
+ *   today  → features/home/TodayScreen      (P11.01)
+ *   study  → features/study/StudyScreen     (P11.04)
+ *   stats  → features/stats/StatsScreen     (P11.14, main window only: A-Q24)
+ *   browse → features/browser/Browser       (P11.09, also detachable: A-Q24)
+ *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
+ *   notetypes → features/notetypes/NotetypesManager (P11.13)
+ *   settings  → features/settings/SettingsWindow    (P11.15)
+ *   decks  → placeholder
+ *
+ * Sheets over the current screen (`DEFAULT_OVERLAYS`): import and export (P11.16), card info (P11.18).
+ *
+ * About is not a screen (A-Q8): the `about` action opens the About window (P16.01).
  */
-import { CalendarCheck, ChartColumn, Layers, Search } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { APP_NAME } from "../config/brand";
+import {
+  CalendarCheck,
+  ChartColumn,
+  GraduationCap,
+  Layers,
+  Search,
+  Settings,
+  SquareStack,
+} from "lucide-react";
+import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { Sheet } from "../design/primitives/Dialog";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { Spinner } from "../design/primitives/Spinner";
-import { type AppInfo, commands } from "../ipc/bindings";
 import type { ScreenId } from "./navigation";
 import { STRINGS } from "./strings";
 
-export const SCREEN_ICONS: Readonly<Record<Exclude<ScreenId, "about">, ReactNode>> = {
+export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   today: <CalendarCheck aria-hidden="true" />,
   decks: <Layers aria-hidden="true" />,
   browse: <Search aria-hidden="true" />,
   stats: <ChartColumn aria-hidden="true" />,
+  study: <GraduationCap aria-hidden="true" />,
+  deck: <Layers aria-hidden="true" />,
+  notetypes: <SquareStack aria-hidden="true" />,
+  settings: <Settings aria-hidden="true" />,
 };
 
-type InfoState =
-  { status: "loading" } | { status: "ok"; info: AppInfo } | { status: "error"; message: string };
-
-/** About / diagnostics: the app and core versions from `app_info`. */
-export function AboutView() {
-  const [state, setState] = useState<InfoState>({ status: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    commands.appInfo().then(
-      (info) => {
-        if (!cancelled) setState({ status: "ok", info });
-      },
-      (error: unknown) => {
-        if (!cancelled) setState({ status: "error", message: String(error) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <section className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
-      <h2 className="text-large-title text-label">{APP_NAME}</h2>
-      {state.status === "loading" && (
-        <p aria-busy="true" className="flex items-center gap-2 text-body text-label-2">
-          <Spinner />
-          {STRINGS.about.loading}
-        </p>
-      )}
-      {state.status === "error" && (
-        <p role="alert" className="text-body text-danger-text">
-          {STRINGS.about.error(state.message)}
-        </p>
-      )}
-      {state.status === "ok" && (
-        <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-body">
-          <dt className="text-end text-label-2">{STRINGS.about.version}</dt>
-          <dd className="text-start font-mono text-label">{state.info.version}</dd>
-          <dt className="text-end text-label-2">{STRINGS.about.core}</dt>
-          <dd className="text-start font-mono text-label">{state.info.coreVersion}</dd>
-          <dt className="text-end text-label-2">{STRINGS.about.platform}</dt>
-          <dd className="text-start font-mono text-label">{state.info.platform}</dd>
-        </dl>
-      )}
-    </section>
-  );
+/** What the frame hands each screen: its route parameter and the navigation it may need. */
+export interface ScreenContext {
+  /** The route parameter (a deck name for `study`, a search for `browse`). */
+  param?: string | undefined;
+  /** Leave the screen (Back). */
+  onExit: () => void;
+  /** Open Browse on a search, in this window. */
+  onBrowse: (search: string) => void;
+  /** Open a deck's overview (`deck/<id>`). */
+  onOpenDeck: (deckId: number) => void;
+  /** Start studying (the current deck). */
+  onStudy: () => void;
 }
 
-/** Stand-in for a screen its owner hasn't built yet. */
-export function PlaceholderScreen({ screen }: { screen: Exclude<ScreenId, "about"> }) {
+/** A screen component as the frame mounts it. */
+export type ScreenComponent = ComponentType<ScreenContext>;
+export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
+
+/** The props each feature module accepts (only what the frame passes). */
+interface FeatureProps {
+  today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
+  notetypes: Record<string, never>;
+  settings: Record<string, never>;
+  study: { deckName: string; onExit?: () => void };
+  stats: { onBrowse?: (search: string) => void };
+  browse: { initialSearch?: string };
+}
+
+type Loader = () => Promise<Record<string, unknown>>;
+
+// Globs resolve to `{}` when a file doesn't exist yet: no build or type error, just a placeholder.
+const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>>([
+  "../features/home/TodayScreen.tsx",
+  "../features/study/StudyScreen.tsx",
+  "../features/stats/StatsScreen.tsx",
+  "../features/browser/Browser.tsx",
+  "../features/deck/DeckOverview.tsx",
+  "../features/notetypes/NotetypesManager.tsx",
+  "../features/settings/SettingsWindow.tsx",
+  "../features/import/ImportSheet.tsx",
+  "../features/import/ExportSheet.tsx",
+  "../features/card-info/CardInfo.tsx",
+  "../features/filtered/FilteredDeckSheet.tsx",
+  "../features/filtered/CustomStudyDialog.tsx",
+]);
+
+function feature<P>(path: string, exportName: string): ComponentType<P> | null {
+  const load = MODULES[path];
+  if (!load) return null;
+  return lazy(async () => {
+    const component = (await load())[exportName] as ComponentType<P> | undefined;
+    if (!component) throw new Error(`${path} has no export ${exportName}`);
+    return { default: component };
+  });
+}
+
+const Today = feature<FeatureProps["today"]>("../features/home/TodayScreen.tsx", "TodayScreen");
+const Study = feature<FeatureProps["study"]>("../features/study/StudyScreen.tsx", "StudyScreen");
+const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
+const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
+
+const Deck = feature<FeatureProps["deck"]>("../features/deck/DeckOverview.tsx", "DeckOverview");
+const Notetypes = feature<FeatureProps["notetypes"]>(
+  "../features/notetypes/NotetypesManager.tsx",
+  "NotetypesManager",
+);
+const Settings_ = feature<FeatureProps["settings"]>(
+  "../features/settings/SettingsWindow.tsx",
+  "SettingsWindow",
+);
+
+/** The screens found in the tree, adapted to `ScreenContext`. */
+export const DEFAULT_SCREENS: ScreenRegistry = {
+  ...(Today && {
+    today: ({ onOpenDeck, onStudy }: ScreenContext) => (
+      <Today onOpenDeck={onOpenDeck} onStudy={onStudy} />
+    ),
+  }),
+  ...(Deck && {
+    deck: ({ param, onStudy, onExit }: ScreenContext) => (
+      <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} />
+    ),
+  }),
+  ...(Notetypes && { notetypes: () => <Notetypes /> }),
+  ...(Settings_ && { settings: () => <Settings_ /> }),
+  ...(Study && {
+    study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
+  }),
+  ...(Stats && { stats: ({ onBrowse }: ScreenContext) => <Stats onBrowse={onBrowse} /> }),
+  ...(Browse && {
+    browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
+  }),
+};
+
+/** A sheet the frame opens over the current screen. */
+export interface OverlayProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The deck of the current route (`deck/<id>`), when there is one. */
+  deckId?: number | undefined;
+  /** Opens a deck screen (after a filtered deck was saved). */
+  onOpenDeck?: ((id: number) => void) | undefined;
+  /** Goes to Study (after custom study built a deck). */
+  onStudy?: (() => void) | undefined;
+}
+export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
+export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
+
+const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
+const ExportSheet = feature<OverlayProps>("../features/import/ExportSheet.tsx", "ExportSheet");
+const CardInfo = feature<{ cardId: number | null }>(
+  "../features/card-info/CardInfo.tsx",
+  "CardInfo",
+);
+const FilteredDeckSheet = feature<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deckId: number;
+  initialSearch?: string | undefined;
+  onSaved?: (deckId: number) => void;
+}>("../features/filtered/FilteredDeckSheet.tsx", "FilteredDeckSheet");
+const CustomStudyDialog = feature<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deckId: number;
+  onApplied?: (builtDeck: boolean) => void;
+}>("../features/filtered/CustomStudyDialog.tsx", "CustomStudyDialog");
+
+/** The overlays found in the tree. Card Info shows the "no card" state until a card is selected. */
+export const DEFAULT_OVERLAYS: OverlayRegistry = {
+  ...(ImportSheet && { import: ImportSheet }),
+  ...(ExportSheet && { export: ExportSheet }),
+  // deckId 0 creates; the Browser has no search hook yet, so no initialSearch is passed.
+  ...(FilteredDeckSheet && {
+    newFilteredDeck: ({ open, onOpenChange, onOpenDeck }: OverlayProps) => (
+      <FilteredDeckSheet
+        open={open}
+        onOpenChange={onOpenChange}
+        deckId={0}
+        onSaved={(id) => {
+          onOpenDeck?.(id);
+        }}
+      />
+    ),
+  }),
+  ...(CustomStudyDialog && {
+    customStudy: ({ open, onOpenChange, deckId, onStudy }: OverlayProps) => (
+      <CustomStudyDialog
+        open={open && deckId !== undefined}
+        onOpenChange={onOpenChange}
+        deckId={deckId ?? 0}
+        onApplied={(built) => {
+          if (built) onStudy?.();
+        }}
+      />
+    ),
+  }),
+  ...(CardInfo && {
+    cardInfo: ({ open, onOpenChange }: OverlayProps) => (
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title={STRINGS.cardInfo.title}
+        size="lg"
+        dismissible
+      >
+        <Suspense fallback={<Loading />}>
+          <CardInfo cardId={null} />
+        </Suspense>
+      </Sheet>
+    ),
+  }),
+};
+
+/** Stand-in for a screen whose module isn't in the tree yet. */
+export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   return (
     <EmptyState
       icon={SCREEN_ICONS[screen]}
@@ -80,6 +229,28 @@ export function PlaceholderScreen({ screen }: { screen: Exclude<ScreenId, "about
   );
 }
 
-export function Screen({ screen }: { screen: ScreenId }) {
-  return screen === "about" ? <AboutView /> : <PlaceholderScreen screen={screen} />;
+function Loading() {
+  return (
+    <p
+      aria-busy="true"
+      className="flex min-h-full items-center justify-center gap-2 p-8 text-body text-label-2"
+    >
+      <Spinner />
+      {STRINGS.loading}
+    </p>
+  );
+}
+
+export function Screen({
+  screen,
+  registry = DEFAULT_SCREENS,
+  ...context
+}: ScreenContext & { screen: ScreenId; registry?: ScreenRegistry | undefined }) {
+  const Component = registry[screen];
+  if (!Component) return <PlaceholderScreen screen={screen} />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Component {...context} />
+    </Suspense>
+  );
 }

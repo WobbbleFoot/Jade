@@ -178,7 +178,7 @@ export function NotetypesManager({
         </Button>
       </nav>
 
-      <main className={PANEL}>
+      <div className={PANEL}>
         {selected === null ? (
           list.state === "ok" && (
             <EmptyState
@@ -195,7 +195,7 @@ export function NotetypesManager({
             onSaved={refresh}
           />
         )}
-      </main>
+      </div>
 
       {pending?.kind === "add" && (
         <AddDialog

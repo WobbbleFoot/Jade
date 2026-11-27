@@ -382,8 +382,8 @@ function ColpkgStep({ header, choose, onClose, onImport }: StepProps & { onImpor
     <div className="flex flex-col gap-4">
       {header}
       <div role="alert" className="flex flex-col gap-1 rounded-md bg-fill-3 p-3">
-        <p className="flex items-center gap-2 text-headline text-danger-text">
-          <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+        <p className="flex items-center gap-2 text-headline text-label">
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
           {S.replaceWarningTitle}
         </p>
         <p className="text-body text-label-2">{S.replaceWarning}</p>

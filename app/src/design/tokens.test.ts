@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { composite, contrastRatio, type Rgba } from "./color";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
+import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS } from "./theme/themes";
 import {
   computeCustomProperties,
   type ElementState,
@@ -86,8 +87,8 @@ const AA_TEXT = 4.5;
 const AAA_TEXT = 7;
 const NON_TEXT = 3;
 
-function themeFor(classes: readonly string[], accent: string) {
-  const state: ElementState = { classes, attrs: { "data-accent": accent } };
+function themeFor(classes: readonly string[], accent: string, theme = "default") {
+  const state: ElementState = { classes, attrs: { "data-accent": accent, "data-theme": theme } };
   const props = computeCustomProperties(rules, state);
   const color = (token: string): Rgba => evaluateColor(substitute(`var(${token})`, props));
   // Translucent surfaces are evaluated over the window background they sit on in-app.
@@ -107,59 +108,79 @@ function check(failures: Failure[], pair: string, fg: Rgba, bg: Rgba, min: numbe
   if (ratio < min) failures.push({ pair, ratio: Math.round(ratio * 100) / 100, min });
 }
 
-describe.each(MODES)("tokens.css contrast — $name", ({ classes: modeClasses, hc }) => {
-  it.each(ACCENT_COLORS)(
-    "meets WCAG 2.2 AA for every text/background pair (accent %s)",
-    (accent) => {
-      const failures: Failure[] = [];
-      for (const variant of VARIANTS) {
-        const classes = [...modeClasses, ...variant];
-        const { color, surface } = themeFor(classes, accent);
-        const tag = variant.length > 0 ? ` [${variant.join(" ")}]` : "";
+/** Every built-in theme × every mode (P14.03). */
+const THEMED_MODES = BUILT_IN_THEME_IDS.flatMap((theme) =>
+  MODES.map((m) => ({ ...m, theme, name: `${theme} · ${m.name}` })),
+);
 
-        for (const bgToken of SURFACES) {
-          const bg = surface(bgToken);
-          for (const fg of LABELS) {
-            const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
-            check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, min);
-          }
-          for (const fg of COLORED_TEXT) {
-            check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, hc ? AAA_TEXT : AA_TEXT);
-          }
-          check(failures, `--focus-ring vs ${bgToken}${tag}`, color("--focus-ring"), bg, NON_TEXT);
-          // Unfilled controls (checkbox, radio, switch track) are identified by this boundary.
-          check(
-            failures,
-            `--control-border vs ${bgToken}${tag}`,
-            color("--control-border"),
-            bg,
-            NON_TEXT,
-          );
-        }
+describe.each(THEMED_MODES)(
+  "tokens.css contrast — $name",
+  ({ classes: modeClasses, hc, theme }) => {
+    it.each(ACCENT_COLORS)(
+      "meets WCAG 2.2 AA for every text/background pair (accent %s)",
+      (accent) => {
+        const failures: Failure[] = [];
+        for (const variant of VARIANTS) {
+          const classes = [...modeClasses, ...variant];
+          const { color, surface } = themeFor(classes, accent, theme);
+          const tag = variant.length > 0 ? ` [${variant.join(" ")}]` : "";
 
-        for (const base of FILL_BASES) {
-          for (const fill of FILLS) {
-            const bg = composite(color(fill), surface(base));
+          for (const bgToken of SURFACES) {
+            const bg = surface(bgToken);
             for (const fg of LABELS) {
               const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
-              check(failures, `${fg} on ${fill} over ${base}${tag}`, color(fg), bg, min);
+              check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, min);
+            }
+            for (const fg of COLORED_TEXT) {
+              check(failures, `${fg} on ${bgToken}${tag}`, color(fg), bg, hc ? AAA_TEXT : AA_TEXT);
+            }
+            check(
+              failures,
+              `--focus-ring vs ${bgToken}${tag}`,
+              color("--focus-ring"),
+              bg,
+              NON_TEXT,
+            );
+            // Unfilled controls (checkbox, radio, switch track) are identified by this boundary.
+            check(
+              failures,
+              `--control-border vs ${bgToken}${tag}`,
+              color("--control-border"),
+              bg,
+              NON_TEXT,
+            );
+          }
+
+          for (const base of FILL_BASES) {
+            for (const fill of FILLS) {
+              const bg = composite(color(fill), surface(base));
+              for (const fg of LABELS) {
+                const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
+                check(failures, `${fg} on ${fill} over ${base}${tag}`, color(fg), bg, min);
+              }
             }
           }
-        }
 
-        for (const [fg, bg] of ON_FILL) {
-          check(failures, `${fg} on ${bg}${tag}`, color(fg), surface(bg), hc ? AAA_TEXT : AA_TEXT);
+          for (const [fg, bg] of ON_FILL) {
+            check(
+              failures,
+              `${fg} on ${bg}${tag}`,
+              color(fg),
+              surface(bg),
+              hc ? AAA_TEXT : AA_TEXT,
+            );
+          }
         }
-      }
-      expect(failures).toEqual([]);
-    },
-  );
-});
+        expect(failures).toEqual([]);
+      },
+    );
+  },
+);
 
-describe.each(MODES)("tokens.css chart marks — $name", ({ classes }) => {
+describe.each(THEMED_MODES)("tokens.css chart marks — $name", ({ classes, theme }) => {
   it("every chart mark is ≥ 3:1 against the surfaces charts sit on", () => {
     const failures: Failure[] = [];
-    const { color, surface } = themeFor(classes, "blue");
+    const { color, surface } = themeFor(classes, "blue", theme);
     for (const bgToken of CHART_SURFACES) {
       for (const fg of CHART_MARKS) {
         check(failures, `${fg} on ${bgToken}`, color(fg), surface(bgToken), NON_TEXT);
@@ -177,7 +198,7 @@ describe.each(MODES)("tokens.css chart marks — $name", ({ classes }) => {
   });
 
   it("the heatmap ramp gets strictly stronger", () => {
-    const { color, surface } = themeFor(classes, "blue");
+    const { color, surface } = themeFor(classes, "blue", theme);
     const bg = surface("--bg-grouped-row");
     const ratios = [0, 1, 2, 3, 4].map((n) =>
       contrastRatio(composite(color(`--chart-heat-${String(n)}`), bg), bg),
@@ -308,4 +329,20 @@ describe("tokens.css structure", () => {
     expect(props.get("--type-large-title-size")).toBe("calc(26px * var(--text-scale))");
     expect(props.get("--type-numeral-xl-tracking")).toBe("-0.5px");
   });
+});
+
+describe("tokens.css built-in themes (P14.03)", () => {
+  it.each(BUILT_IN_THEME_IDS.filter((id) => id !== "default"))(
+    "%s overrides only themeable tokens, for both schemes",
+    (id) => {
+      for (const scheme of ["light", "dark"]) {
+        const sel = `[data-theme="${id}"].theme-${scheme}`;
+        const decls = rules
+          .filter((r) => r.selectors.some((s) => s.join("") === sel))
+          .flatMap((r) => r.decls.map(([k]) => k));
+        expect(decls.length, sel).toBeGreaterThan(0);
+        for (const k of decls) expect(THEMEABLE_TOKENS as readonly string[], k).toContain(k);
+      }
+    },
+  );
 });

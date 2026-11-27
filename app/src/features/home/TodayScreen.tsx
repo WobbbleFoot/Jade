@@ -216,7 +216,12 @@ export function TodayScreen({
   let body;
   if (load.state === "loading") {
     body = showSkeleton ? (
-      <div aria-busy="true" aria-label={STRINGS.loading} className="flex flex-col gap-6">
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={STRINGS.loading}
+        className="flex flex-col gap-6"
+      >
         <Skeleton className="h-28 rounded-xl" />
         <Skeleton shape="text" lines={6} />
       </div>

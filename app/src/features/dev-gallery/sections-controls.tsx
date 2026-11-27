@@ -1,10 +1,12 @@
-import { Bold, Inbox, Plus, Star, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, Bold, Inbox, Plus, Star, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
   Checkbox,
   CountPill,
   EmptyState,
+  FormRow,
+  FormSection,
   IconButton,
   Kbd,
   ProgressBar,
@@ -202,6 +204,33 @@ export const CONTROL_SECTIONS: GallerySection[] = [
                 { value: "b", label: "Right" },
               ]}
             />
+          </Column>
+        </Variant>
+        <Variant label="inside FormRow: group named by the row, segments by their text">
+          <Column>
+            <FormSection header="Appearance">
+              <FormRow label="Theme" description="Follows the system when automatic.">
+                <SegmentedControl
+                  size="sm"
+                  defaultValue="auto"
+                  options={[
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                    { value: "auto", label: "Automatic" },
+                  ]}
+                />
+              </FormRow>
+              <FormRow label="Alignment">
+                <SegmentedControl
+                  size="sm"
+                  defaultValue="left"
+                  options={[
+                    { value: "left", icon: <AlignLeft />, "aria-label": "Left" },
+                    { value: "center", icon: <AlignCenter />, "aria-label": "Centre" },
+                  ]}
+                />
+              </FormRow>
+            </FormSection>
           </Column>
         </Variant>
       </>

@@ -21,7 +21,7 @@ export interface Margins {
   left: number;
 }
 
-export const MARGINS: Margins = { top: 8, right: 8, bottom: 22, left: 36 };
+export const MARGINS: Margins = { top: 8, right: 8, bottom: 26, left: 36 };
 /** Roughly how many y ticks to aim for (d3 picks round numbers near it). */
 export const Y_TICKS = 4;
 

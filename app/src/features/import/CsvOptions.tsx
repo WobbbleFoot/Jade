@@ -44,7 +44,7 @@ export function CsvOptions({
   if (loaded === null || loaded.state === "loading") {
     return (
       <>
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label={T.loading}>
+        <div role="status" className="flex flex-col gap-2" aria-busy="true" aria-label={T.loading}>
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-32 w-full" />
         </div>

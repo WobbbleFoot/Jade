@@ -105,6 +105,8 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
         ) : (
           <ul
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable list must be keyboard reachable (axe scrollable-region-focusable)
+            tabIndex={0}
             aria-label={s.sectionList}
             className="flex max-h-72 flex-col divide-y divide-separator overflow-y-auto rounded-md bg-grouped-row shadow-raised"
           >

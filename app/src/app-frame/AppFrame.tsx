@@ -5,7 +5,7 @@
  *
  * Every entry point (native menu, keyboard, palette, toolbar, Windows ••• menu) is a `MenuAction`
  * on the platform command bus; the frame registers the window-scope handlers (navigation, sidebar,
- * palette, About). Title bar per platform (§6): under the macOS overlay title bar the sidebar
+ * palette, studyNow/openStats routing). Title bar per platform (§6): under the macOS overlay title bar the sidebar
  * starts below the traffic lights and the toolbar drags the window; Windows gets the in-window
  * ••• menu; Linux uses its native decorations and menu bar.
  */
@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
@@ -45,7 +45,15 @@ import {
   navigate,
 } from "./navigation";
 import type { PaletteItem, RecentsStorage } from "./palette-model";
-import { SCREEN_ICONS, Screen } from "./screens";
+import {
+  DEFAULT_OVERLAYS,
+  DEFAULT_SCREENS,
+  type OverlayId,
+  type OverlayRegistry,
+  SCREEN_ICONS,
+  Screen,
+  type ScreenRegistry,
+} from "./screens";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 import { WINDOWS_MENU, type MenuEntry } from "./windows-menu";
@@ -56,7 +64,7 @@ export const SIDEBAR_MAX = 320;
 export const SIDEBAR_DEFAULT = 220;
 export const SIDEBAR_COLLAPSED_KEY = "athena.frame.sidebarCollapsed";
 
-type SidebarScreen = Exclude<ScreenId, "about">;
+type SidebarScreen = "today" | "decks" | "browse" | "stats";
 const SIDEBAR_SCREENS: readonly SidebarScreen[] = ["today", "decks", "browse", "stats"];
 
 /** Navigation shortcuts shown in the palette for the screens that have one. */
@@ -71,8 +79,21 @@ const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
   stats: ["statistics", "charts", "graphs"],
 };
 
-/** Actions the palette leaves out: itself, Find (opens it) and screens it lists as Go To. */
-const PALETTE_HIDDEN = new Set<MenuAction>(["commandPalette", "find", "goToday", "goDecks"]);
+/**
+ * Actions the palette leaves out: itself, Find (opens it), screens it lists as Go To, and the
+ * Browse window (listed as "Open Browse in New Window", so the generic entry would repeat its
+ * key). About is the native menu's: it opens its own window, there is no in-app page (A-Q8).
+ */
+const PALETTE_HIDDEN = new Set<MenuAction>([
+  "commandPalette",
+  "find",
+  "goToday",
+  "goDecks",
+  "openStats",
+  "openBrowse",
+  "openBrowseWindow",
+  "about",
+]);
 
 export type FrameStorage = SplitViewStorage & RecentsStorage;
 
@@ -84,6 +105,10 @@ export interface AppFrameProps {
   /** Persistence for the sidebar and palette recents (default localStorage). */
   storage?: FrameStorage | null | undefined;
   initialRoute?: Route | undefined;
+  /** Screen components (tests, gallery). Default: the feature modules in the tree. */
+  screens?: ScreenRegistry | undefined;
+  /** Sheets for import, export and card info (tests, gallery). Default: the modules in the tree. */
+  overlays?: OverlayRegistry | undefined;
 }
 
 function readCollapsed(storage: FrameStorage | null): boolean {
@@ -102,7 +127,17 @@ function defaultStorage(): FrameStorage | null {
   }
 }
 
-export function AppFrame({ platform, tauri, storage, initialRoute }: AppFrameProps) {
+export function AppFrame({
+  platform,
+  tauri,
+  storage,
+  initialRoute,
+  screens,
+  overlays,
+}: AppFrameProps) {
+  const screenRegistry = screens ?? DEFAULT_SCREENS;
+  const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
+  const [overlay, setOverlay] = useState<OverlayId | null>(null);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -115,8 +150,8 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
   const [paletteOpen, setPaletteOpen] = useState(false);
   const route = currentRoute(nav);
 
-  const go = (screen: ScreenId) => {
-    setNav((state) => navigate(state, { screen }));
+  const go = (screen: ScreenId, param?: string) => {
+    setNav((state) => navigate(state, { screen, param }));
   };
   const changeCollapsed = (next: boolean) => {
     setCollapsed(next);
@@ -156,8 +191,12 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
     openBrowse: () => {
       go("browse");
     },
-    about: () => {
-      go("about");
+    // Study and Statistics live in the main window (A-Q24); Browse also has its own window.
+    studyNow: () => {
+      go("study");
+    },
+    openStats: () => {
+      go("stats");
     },
     toggleSidebar: () => {
       changeCollapsed(!collapsed);
@@ -165,6 +204,44 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
     commandPalette: () => {
       setPaletteOpen((open) => !open);
     },
+    // Screens that exist in this tree; a missing one leaves the action unhandled ("isn't available").
+    ...(screenRegistry.notetypes && {
+      openNoteTypes: () => {
+        go("notetypes");
+      },
+    }),
+    ...(screenRegistry.settings && {
+      openSettings: () => {
+        go("settings");
+      },
+    }),
+    ...(overlayRegistry.import && {
+      import: () => {
+        setOverlay("import");
+      },
+    }),
+    ...(overlayRegistry.export && {
+      export: () => {
+        setOverlay("export");
+      },
+    }),
+    ...(overlayRegistry.newFilteredDeck && {
+      newFilteredDeck: () => {
+        setOverlay("newFilteredDeck");
+      },
+    }),
+    // Custom study applies to the open deck; elsewhere it says to open one.
+    ...(overlayRegistry.customStudy && {
+      customStudy: () => {
+        if (route.screen === "deck") setOverlay("customStudy");
+        else toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+      },
+    }),
+    ...(overlayRegistry.cardInfo && {
+      openCardInfo: () => {
+        setOverlay("cardInfo");
+      },
+    }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
     find: () => {
       setPaletteOpen(true);
@@ -185,6 +262,19 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
         },
       };
     }),
+    ...(bus.handles("openBrowse")
+      ? [
+          {
+            id: "action:openBrowseWindow",
+            title: STRINGS.palette.openBrowseWindow,
+            group: "actions",
+            keywords: ["detach", "window", "browser"],
+            run: () => {
+              bus.dispatch("openBrowse", "palette");
+            },
+          } satisfies PaletteItem,
+        ]
+      : []),
     ...MENU_ACTIONS.filter((action) => !PALETTE_HIDDEN.has(action) && bus.handles(action)).map(
       (action): PaletteItem => ({
         id: `action:${action}`,
@@ -279,7 +369,7 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={route.screen === "about" ? null : route.screen}
+        selectedId={SIDEBAR_SCREENS.includes(route.screen as SidebarScreen) ? route.screen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
         }}
@@ -297,11 +387,30 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
         actions={toolbarActions}
         dragRegion={overlayTitleBar}
       />
-      <main aria-labelledby={titleId} className="min-h-0 flex-1 overflow-auto">
-        <Screen key={`${route.screen}:${route.param ?? ""}`} screen={route.screen} />
+      <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <Screen
+          key={`${route.screen}:${route.param ?? ""}`}
+          screen={route.screen}
+          param={route.param}
+          registry={screenRegistry}
+          onExit={() => {
+            setNav(back);
+          }}
+          onBrowse={(search) => {
+            go("browse", search);
+          }}
+          onOpenDeck={(deckId) => {
+            go("deck", String(deckId));
+          }}
+          onStudy={() => {
+            go("study");
+          }}
+        />
       </main>
     </div>
   );
+
+  const Overlay = overlay ? overlayRegistry[overlay] : undefined;
 
   return (
     <div data-app-frame="" className="h-dvh w-full overflow-hidden bg-window text-label">
@@ -326,6 +435,23 @@ export function AppFrame({ platform, tauri, storage, initialRoute }: AppFramePro
         getItems={getPaletteItems}
         recentsStorage={store}
       />
+      {Overlay && (
+        <Suspense fallback={null}>
+          <Overlay
+            open
+            deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            onOpenDeck={(id) => {
+              go("deck", String(id));
+            }}
+            onStudy={() => {
+              go("study");
+            }}
+            onOpenChange={(open) => {
+              if (!open) setOverlay(null);
+            }}
+          />
+        </Suspense>
+      )}
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>
   );
