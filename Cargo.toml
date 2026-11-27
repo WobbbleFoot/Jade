@@ -8,6 +8,8 @@ members = [
     "crates/cli",
     "app/src-tauri",
 ]
+# Nightly-only cargo-fuzz harness (FUZZ-TARGETS); it has its own empty [workspace].
+exclude = ["crates/core/fuzz"]
 
 [workspace.package]
 version = "0.1.0"

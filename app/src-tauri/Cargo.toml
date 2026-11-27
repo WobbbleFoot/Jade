@@ -45,6 +45,14 @@ serde_json.workspace = true
 # .athenaplugin packages are zips (P14.01b); already in the workspace for .apkg import/export
 zip.workspace = true
 
+# OS keychain for the sync session (SYNC-KEYCHAIN). Exact pin; MIT OR Apache-2.0. Each OS gets its
+# native store; Linux uses the Secret Service over D-Bus (pure-Rust crypto, no OpenSSL). Where
+# there is no keychain (headless Linux, CI) `sync_auth` falls back to the owner-only file store.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
@@ -53,6 +61,7 @@ tauri-plugin-window-state = "2.5"
 # v2_8 exposes UserMediaPermissionRequest.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_8"] }
+keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [lints]
 workspace = true
