@@ -23,7 +23,22 @@ paths_match() {
 }
 
 rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^(clippy|rustfmt|deny)\.toml$'; }
-app_changed() { paths_match '^app/' ; }
+# `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
+# tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
+# webview can load. Generated bindings live under app/src, so contract changes still run the UI.
+app_changed() {
+  [ -z "$PATHS" ] && return 0
+  local p
+  for p in $PATHS; do
+    p="${p%/}"
+    case "$p" in
+      app/src-tauri/tauri.conf.json | app/src-tauri/capabilities | app/src-tauri/capabilities/*) return 0 ;;
+      app/src-tauri | app/src-tauri/*) ;;
+      app | app/*) return 0 ;;
+    esac
+  done
+  return 1
+}
 core_changed() { paths_match '^crates/core/' '^crates/testkit/' '^Cargo\.lock$'; }
 
 # Runs a command quietly; on failure prints the tail of its log. Usage: run_logged name cmd...
