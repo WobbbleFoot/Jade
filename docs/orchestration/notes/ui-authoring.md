@@ -30,6 +30,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P11.07: Add window in features/add; type into TipTap fields in tests via `(box as any).editor`
   (jsdom can't drive contenteditable). Card frame can't load in the dev gallery (CORS, origin null)
   until P09.04. Under gate load, first `findBy` after lazy chunks/initial loads needs ~10 s.
+- P11.11: options in `features/options/` (drafts until Save, `TodaySource` prop for today-only limits;
+  CCR `scheduler_today` pending). Screenshots/axe of unregistered gallery sections: temp-add to
+  registry + temp spec, run `PW_PORT=<free> pnpm exec playwright test <spec> --workers=2
+  --timeout=120000` (port 1430 is often taken), then revert. Big forms need describe timeout 20s.
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
@@ -50,3 +54,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Inject `RecorderEnv` for tests; button handlers on Cancel must release the mic directly (parents may keep `open`).
   Tooling: never chain `cd && python - <<E`/`cd && cmd` with heredocs (guard refuses) — use Write tool for files.
   Worktrees need `pnpm -C app install --offline --frozen-lockfile`; `/home` disk can hit 100% (ENOSPC) — clean `.tmp`, `test-results`.
+- P11.06a WIP lives on its own branch — paused.
+
+- P11.12: FSRS in `features/options/FsrsOptions.tsx` (+ `fsrsJob.ts` useJob: id, progress listener, cancel;
+  `fsrsLogic.ts`). Base UI Slider adds an empty `role=status` live region: query statuses by text.
+  Accessible name of a control inside `OptionRow` is the row label, not an aria-label on the control.
+  Type-heavy option tests need `{ timeout: 20_000 }` on the describe. `git`/`cd` combined in one
+  command is refused in the worktree: split commands. Edits by file hooks reformat long files.

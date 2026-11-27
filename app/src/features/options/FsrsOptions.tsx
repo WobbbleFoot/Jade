@@ -1,0 +1,547 @@
+/**
+ * FSRS options (P11.12, DESIGN_SYSTEM §5.6): global switch, desired retention with a workload
+ * preview, parameter optimisation / evaluation as cancellable core jobs, and rescheduling.
+ * All maths (training, loss, simulation) runs in the core; this file only shows results.
+ */
+import { useEffect, useState } from "react";
+import {
+  Button,
+  FormRow,
+  FormSection,
+  ProgressBar,
+  SegmentedControl,
+  Slider,
+  TextArea,
+  TextField,
+} from "../../design/primitives";
+import { LineChart } from "../../design/charts";
+import type {
+  ComputeParamsResponse,
+  DeckConfigInner,
+  FsrsEvaluation,
+  FsrsScope,
+  WorkloadPoint,
+} from "../../ipc/bindings";
+import { useAsync } from "../maintenance/api";
+import type { DeckOptionsController, OptionsApi } from "./api";
+import { FSRS_STRINGS as S } from "./fsrsStrings";
+import { useJob, type JobState } from "./fsrsJob";
+import {
+  formatParams,
+  isValidDate,
+  type Metric,
+  metricValue,
+  nearestPoint,
+  parseParams,
+  SIM_RETENTIONS,
+} from "./fsrsLogic";
+import { NumberOption, OptionRow, ToggleOption } from "./rows";
+import { normalOf } from "./logic";
+
+const DEFAULT_RETENTION = 0.9;
+
+function JobBar({ job, onCancel }: { job: JobState; onCancel?: (() => void) | undefined }) {
+  if (job.state === "running") {
+    const p = job.progress;
+    const label = S.progress(p?.label ?? null, p?.current ?? 0, p?.total ?? null);
+    return (
+      <div className="flex items-center gap-3 px-3 py-2" role="status">
+        <div className="min-w-0 flex-1">
+          <ProgressBar
+            label={label}
+            value={p?.total ? p.current : null}
+            max={p?.total ?? 100}
+            valueText={() => label}
+          />
+          <p className="mt-1 text-footnote text-label-2">{label}</p>
+        </div>
+        {onCancel && (
+          <Button size="sm" variant="secondary" onClick={onCancel} disabled={job.cancelling}>
+            {job.cancelling ? S.cancelling : S.cancel}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (job.state === "cancelled") {
+    return (
+      <p role="status" className="px-3 py-2 text-callout text-label-2">
+        {S.cancelled}
+      </p>
+    );
+  }
+  if (job.state === "error") {
+    return (
+      <p role="alert" className="px-3 py-2 text-callout text-danger-text">
+        {S.failed}
+      </p>
+    );
+  }
+  return null;
+}
+
+function WorkloadChart({
+  api,
+  c,
+  retention,
+  params,
+}: {
+  api: OptionsApi;
+  c: DeckOptionsController;
+  retention: number;
+  params: readonly (number | null)[];
+}) {
+  const presetId = c.preset?.id ?? 1;
+  const [metric, setMetric] = useState<Metric>("reviews");
+  const [points, setPoints] = useState<
+    { state: "loading" } | { state: "error" } | { state: "ok"; data: WorkloadPoint[] }
+  >({ state: "loading" });
+  const paramsKey = JSON.stringify(params);
+
+  useEffect(() => {
+    let stale = false;
+    // Debounce: the user may be dragging parameters; one simulation per pause.
+    const timer = setTimeout(() => {
+      void (async () => {
+        const r = await api
+          .schedulerFsrsSimulate(
+            {
+              presetId,
+              params: JSON.parse(paramsKey) as number[],
+              desiredRetentions: [...SIM_RETENTIONS],
+              daysToSimulate: 365,
+            },
+            0,
+          )
+          .catch(() => null);
+        if (stale) return;
+        setPoints(r?.status === "ok" ? { state: "ok", data: r.data } : { state: "error" });
+      })();
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [api, presetId, paramsKey]);
+
+  const w = S.workload;
+  const format = (n: number) => (metric === "minutes" ? w.minutesValue(n) : w.reviewsValue(n));
+  const here = points.state === "ok" ? nearestPoint(points.data, retention) : null;
+  return (
+    <div className="flex flex-col gap-2 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-headline text-label">{w.title}</h3>
+        <SegmentedControl<Metric>
+          size="sm"
+          aria-label={w.metricLabel}
+          value={metric}
+          onValueChange={setMetric}
+          options={[
+            { value: "reviews", label: w.metrics.reviews },
+            { value: "minutes", label: w.metrics.minutes },
+            { value: "memorised", label: w.metrics.memorised },
+          ]}
+        />
+      </div>
+      {points.state === "loading" && (
+        <p className="py-6 text-center text-callout text-label-2">{w.loading}</p>
+      )}
+      {points.state === "error" && (
+        <p role="alert" className="py-6 text-center text-callout text-label-2">
+          {w.failed}
+        </p>
+      )}
+      {points.state === "ok" && points.data.length === 0 && (
+        <p className="py-6 text-center text-callout text-label-2">{w.empty}</p>
+      )}
+      {points.state === "ok" && points.data.length > 0 && (
+        <LineChart
+          title={w.metrics[metric]}
+          xLabel={w.xLabel}
+          area
+          height={160}
+          headingLevel={4}
+          formatValue={metric === "memorised" ? w.reviewsValue : format}
+          data={points.data.map((p) => ({
+            key: String(p.desiredRetention),
+            label: S.retentionValue(p.desiredRetention ?? 0),
+            values: [metricValue(p, metric)],
+          }))}
+        />
+      )}
+      {here && (
+        <p className="text-footnote text-label-2" aria-live="polite">
+          {w.readout(
+            S.retentionValue(retention),
+            w.reviewsValue(here.reviewsPerDay ?? 0),
+            w.minutesValue(here.minutesPerDay ?? 0),
+          )}
+        </p>
+      )}
+      <p className="text-footnote text-label-3">{w.note}</p>
+    </div>
+  );
+}
+
+function ParamsText({
+  params,
+  onCommit,
+}: {
+  params: readonly (number | null)[];
+  onCommit: (p: number[]) => void;
+}) {
+  const [draft, setDraft] = useState(() => formatParams(params));
+  const parsed = parseParams(draft);
+  const error = parsed.ok
+    ? null
+    : parsed.reason === "count"
+      ? S.params.badCount
+      : S.params.badNumber;
+  return (
+    <OptionRow
+      text={{ label: S.params.label, note: S.params.note, info: S.params.info }}
+      error={error}
+    >
+      <TextArea
+        value={draft}
+        rows={3}
+        spellCheck={false}
+        invalid={!parsed.ok}
+        className="w-72 font-mono text-footnote"
+        onValueChange={setDraft}
+        onBlur={() => {
+          if (parsed.ok) {
+            onCommit(parsed.params);
+            setDraft(formatParams(parsed.params));
+          }
+        }}
+      />
+    </OptionRow>
+  );
+}
+
+interface Optimised {
+  response: ComputeParamsResponse;
+  before: FsrsEvaluation | null;
+  after: FsrsEvaluation | null;
+}
+
+function ResultTable({
+  before,
+  after,
+}: {
+  before: FsrsEvaluation | null;
+  after?: FsrsEvaluation | null | undefined;
+}) {
+  const r = S.result;
+  const rows: [string, number | null | undefined, number | null | undefined][] = [
+    [r.logLoss, before?.logLoss, after?.logLoss],
+    [r.rmse, before?.rmseBins, after?.rmseBins],
+  ];
+  return (
+    <table className="w-full text-callout tabular-nums">
+      <thead>
+        <tr className="text-start text-footnote text-label-2">
+          <th scope="col" className="py-1 text-start font-normal">
+            {r.metric}
+          </th>
+          <th scope="col" className="py-1 text-end font-normal">
+            {r.current}
+          </th>
+          {after !== undefined && (
+            <th scope="col" className="py-1 text-end font-normal">
+              {r.optimised}
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, a, b]) => (
+          <tr key={name}>
+            <th scope="row" className="py-1 text-start font-normal text-label">
+              {name}
+            </th>
+            <td className="py-1 text-end">
+              {a === undefined || a === null ? r.unavailable : S.num(a)}
+            </td>
+            {after !== undefined && (
+              <td className="py-1 text-end">
+                {b === undefined || b === null ? r.unavailable : S.num(b)}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function FsrsOptions({
+  api,
+  c,
+  inner,
+  edit,
+}: {
+  api: OptionsApi;
+  c: DeckOptionsController;
+  inner: DeckConfigInner;
+  edit: (patch: Partial<DeckConfigInner>) => void;
+}) {
+  const [enabled, setEnabledState] = useGlobalFsrs(api);
+  const recompute = useJob(api);
+  const optimise = useJob(api);
+  const [optimised, setOptimised] = useState<Optimised | null>(null);
+  const [evaluation, setEvaluation] = useState<FsrsEvaluation | null>(null);
+  const [toggleError, setToggleError] = useState(false);
+  const presetId = c.preset?.id ?? 1;
+  const normal = c.deck ? normalOf(c.deck) : null;
+  const retention = normal?.desiredRetention ?? inner.desiredRetention ?? DEFAULT_RETENTION;
+
+  const scope = (): FsrsScope =>
+    inner.paramSearch.trim() !== "" ? { search: inner.paramSearch.trim() } : { preset: presetId };
+  const ignoreBefore = inner.ignoreRevlogsBeforeDate === "" ? null : inner.ignoreRevlogsBeforeDate;
+  const dateOk = isValidDate(inner.ignoreRevlogsBeforeDate);
+
+  const toggle = async (on: boolean) => {
+    setToggleError(false);
+    const r = await api.configSetBool("fsrs", on).catch(() => null);
+    if (r?.status !== "ok") {
+      setToggleError(true);
+      return;
+    }
+    setEnabledState(on);
+    if (on) await recompute.run((id) => api.schedulerFsrsRecompute({ preset: presetId }, id));
+  };
+
+  const optimize = async () => {
+    setOptimised(null);
+    setEvaluation(null);
+    const response = await optimise.run((id) =>
+      api.schedulerFsrsComputeParams(scope(), ignoreBefore, id),
+    );
+    if (!response) return;
+    if (response.notEnoughData) {
+      setOptimised({ response, before: null, after: null });
+      return;
+    }
+    const before = await optimise.run((id) =>
+      api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id),
+    );
+    if (before === null) return;
+    const after = await optimise.run((id) =>
+      api.schedulerFsrsEvaluate(scope(), response.params, id),
+    );
+    if (after === null) return;
+    setOptimised({ response, before, after });
+  };
+
+  const evaluate = async () => {
+    setOptimised(null);
+    const r = await optimise.run((id) => api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id));
+    setEvaluation(r);
+  };
+
+  const apply = () => {
+    if (optimised) edit({ fsrsParams6: optimised.response.params });
+    setOptimised(null);
+  };
+
+  const header = (
+    <ToggleOption
+      text={S.enable}
+      checked={enabled ?? true}
+      disabled={enabled === null || recompute.running}
+      onChange={(v) => {
+        void toggle(v);
+      }}
+    />
+  );
+
+  if (enabled === false) {
+    return (
+      <FormSection header={S.section}>
+        {header}
+        <p className="px-3 py-2 text-callout text-label-2">{S.offNote}</p>
+        <JobBar job={recompute.job} />
+      </FormSection>
+    );
+  }
+
+  return (
+    <FormSection header={S.section}>
+      {header}
+      {toggleError && (
+        <p role="alert" className="px-3 py-2 text-callout text-danger-text">
+          {S.toggleFailed}
+        </p>
+      )}
+      <JobBar job={recompute.job} onCancel={recompute.cancel} />
+
+      <FormRow label={S.retention.label} description={S.retention.note}>
+        <Slider
+          aria-label={S.retention.label}
+          value={inner.desiredRetention ?? DEFAULT_RETENTION}
+          min={0.7}
+          max={0.99}
+          step={0.01}
+          largeStep={0.05}
+          formatValue={S.retentionValue}
+          className="w-56"
+          onValueCommitted={(v) => {
+            edit({ desiredRetention: Math.round(v * 100) / 100 });
+          }}
+        />
+      </FormRow>
+      <ToggleOption
+        text={S.deckRetention}
+        checked={normal?.desiredRetention != null}
+        onChange={(on) => {
+          c.editDeck({
+            desiredRetention: on ? (inner.desiredRetention ?? DEFAULT_RETENTION) : null,
+          });
+        }}
+      />
+      {normal?.desiredRetention != null && (
+        <NumberOption
+          text={S.deckRetentionValue}
+          value={normal.desiredRetention}
+          min={0.7}
+          max={0.99}
+          step={0.01}
+          decimals={2}
+          onChange={(v) => {
+            c.editDeck({ desiredRetention: v });
+          }}
+        />
+      )}
+      <WorkloadChart api={api} c={c} retention={retention} params={inner.fsrsParams6} />
+
+      <div key={JSON.stringify(inner.fsrsParams6)}>
+        <ParamsText
+          params={inner.fsrsParams6}
+          onCommit={(p) => {
+            if (JSON.stringify(p) !== JSON.stringify(inner.fsrsParams6)) edit({ fsrsParams6: p });
+          }}
+        />
+      </div>
+      <OptionRow
+        text={{ label: S.ignoreBefore.label, note: S.ignoreBefore.note, info: S.ignoreBefore.info }}
+        error={dateOk ? undefined : S.ignoreBefore.invalid}
+      >
+        <TextField
+          aria-label={S.ignoreBefore.label}
+          value={inner.ignoreRevlogsBeforeDate}
+          placeholder={S.ignoreBefore.placeholder}
+          invalid={!dateOk}
+          inputMode="numeric"
+          className="w-36"
+          onValueChange={(v) => {
+            edit({ ignoreRevlogsBeforeDate: v.trim() });
+          }}
+        />
+      </OptionRow>
+      <OptionRow text={{ label: S.search.label, note: S.search.note, info: S.search.info }}>
+        <TextField
+          aria-label={S.search.label}
+          value={inner.paramSearch}
+          placeholder={S.search.placeholder}
+          spellCheck={false}
+          className="w-56"
+          onValueChange={(v) => {
+            edit({ paramSearch: v });
+          }}
+        />
+      </OptionRow>
+      <div className="flex gap-2 px-3 py-2">
+        <Button
+          variant="primary"
+          disabled={optimise.running || !dateOk}
+          onClick={() => {
+            void optimize();
+          }}
+        >
+          {S.optimize}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={optimise.running || !dateOk}
+          onClick={() => {
+            void evaluate();
+          }}
+        >
+          {S.evaluate}
+        </Button>
+      </div>
+      <JobBar job={optimise.job} onCancel={optimise.cancel} />
+
+      {optimised && (
+        <section aria-label={S.result.title} className="flex flex-col gap-2 px-3 py-2">
+          <h3 className="text-headline text-label">{S.result.title}</h3>
+          {optimised.response.notEnoughData ? (
+            <p className="text-callout text-label-2">{S.result.notEnough}</p>
+          ) : (
+            <>
+              <ResultTable before={optimised.before} after={optimised.after} />
+              <p className="text-footnote text-label-2">
+                {S.result.items(optimised.response.fsrsItems)} {S.result.lowerBetter}
+              </p>
+            </>
+          )}
+          <div className="flex gap-2">
+            {!optimised.response.notEnoughData && (
+              <Button variant="primary" onClick={apply}>
+                {S.result.apply}
+              </Button>
+            )}
+            <Button
+              variant="plain"
+              onClick={() => {
+                setOptimised(null);
+              }}
+            >
+              {S.result.discard}
+            </Button>
+          </div>
+        </section>
+      )}
+      {evaluation && (
+        <section aria-label={S.evaluation.title} className="flex flex-col gap-2 px-3 py-2">
+          <h3 className="text-headline text-label">{S.evaluation.title}</h3>
+          <ResultTable before={evaluation} after={undefined} />
+          <p className="text-footnote text-label-2">{S.result.lowerBetter}</p>
+          <div>
+            <Button
+              variant="plain"
+              onClick={() => {
+                setEvaluation(null);
+              }}
+            >
+              {S.evaluation.dismiss}
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <ToggleOption
+        text={S.reschedule}
+        checked={c.rescheduleOnSave}
+        onChange={c.setRescheduleOnSave}
+      />
+      {c.busy === "rescheduling" && (
+        <div role="status" className="px-3 py-2">
+          <ProgressBar label={S.rescheduling} value={null} />
+          <p className="mt-1 text-footnote text-label-2">{S.rescheduling}</p>
+        </div>
+      )}
+    </FormSection>
+  );
+}
+
+/** The collection-wide FSRS switch: `null` while loading. Failure to read counts as on. */
+function useGlobalFsrs(api: OptionsApi) {
+  const [state] = useAsync(() => api.configGetBool("fsrs"), true);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const value =
+    override ?? (state.state === "ok" ? state.data : state.state === "error" ? true : null);
+  return [value, setOverride] as const;
+}
