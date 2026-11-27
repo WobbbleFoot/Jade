@@ -195,15 +195,18 @@ mod tests {
         assert_eq!(store.load().unwrap().unwrap().auth.access_token, "old");
     }
 
+    // The mock's injected error is one-shot, so it fails the read only; the write that follows
+    // succeeds. A failing write keeps the file for the same reason `save` falls back (both use
+    // `save_to_keychain`), which `unavailable_keychain_falls_back_to_the_file` covers.
     #[test]
-    fn failed_migration_keeps_the_file() {
-        let d = dir("kc-migrate-fail");
+    fn keychain_read_error_never_loses_the_file_token() {
+        let d = dir("kc-read-error");
         FileAuthStore::new(&d).save(&sample("old")).unwrap();
         let entry = mock_entry();
         fail_keychain(&entry);
         let store = ShellAuthStore::with_entry(Some(entry), &d);
         assert_eq!(store.load().unwrap().unwrap().auth.access_token, "old");
-        assert!(d.join(FileAuthStore::FILE_NAME).exists());
+        assert_eq!(store.load().unwrap().unwrap().auth.access_token, "old");
     }
 
     #[test]
