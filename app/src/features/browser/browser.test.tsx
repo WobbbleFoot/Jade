@@ -12,6 +12,7 @@ import {
 import { installMockIpc } from "../../ipc/mock/install";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
+import { BROWSER_VIEW_KEY } from "./view-prefs";
 import {
   combineFor,
   completions,
@@ -35,6 +36,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearMocks();
+  // The Browser remembers its view on the device (view-prefs.ts); each test starts fresh.
+  localStorage.removeItem(BROWSER_VIEW_KEY);
 });
 
 describe("model", () => {
