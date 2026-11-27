@@ -256,10 +256,31 @@ pub fn next_states() {
             "good": proto(&states.good),
             "easy": proto(&states.easy),
         });
-        report.scenario(
-            scenario["name"].as_str().unwrap(),
-            diff(&ours, &scenario["output"], 1e-4),
-        );
+        let name = scenario["name"].as_str().unwrap();
+        let mut ours = ours;
+        let mut anki = scenario["output"].clone();
+        // A-Q22 (intentional departure): the elapsed time of a learning card answered "in the
+        // future" is negative. Anki's `as u32` wraps it (about 136 years); Athena clamps to 0
+        // (so `elapsedSecs` is 0 / omitted). Only the wrapped value is excused, never anything else.
+        let anki_elapsed = anki["current"]["normal"]["learning"]["elapsedSecs"].as_i64();
+        let wrapped = name.contains("answered_in_future")
+            && anki_elapsed.is_some_and(|e| e > i64::from(u32::MAX) - 10_000_000);
+        if wrapped {
+            let ours_elapsed = ours["current"]["normal"]["learning"]["elapsedSecs"].as_i64();
+            assert!(
+                ours_elapsed.unwrap_or(0) == 0,
+                "{name}: ours must clamp to 0, got {ours_elapsed:?}"
+            );
+            for v in [&mut ours, &mut anki] {
+                v["current"]["normal"]["learning"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("elapsedSecs");
+            }
+            report.departure(name, "A-Q22", diff(&ours, &anki, 1e-4));
+        } else {
+            report.scenario(name, diff(&ours, &anki, 1e-4));
+        }
     }
     report.finish("next_states");
 }
@@ -295,7 +316,7 @@ fn rating(name: &str) -> Rating {
     }
 }
 
-fn answer(col: &mut Collection, id: CardId, rating: Rating) {
+pub fn answer(col: &mut Collection, id: CardId, rating: Rating) {
     let states = col.get_scheduling_states(id).unwrap();
     let new_state = match rating {
         Rating::Again => states.again,

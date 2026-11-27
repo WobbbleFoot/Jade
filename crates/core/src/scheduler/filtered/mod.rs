@@ -102,27 +102,40 @@ impl Collection {
                 DeckKind::Normal(_) => Err(not_filtered(id)),
             };
         }
-        // Anki: "<current deck> is:due", 100 cards, random; preview delays 60 s / 10 min / 0.
-        let search = match self.get_deck(self.current_deck_id()?)? {
-            Some(deck) if !deck.is_filtered() => build_search(
-                &[
-                    SearchTerm::Deck(deck.name),
-                    SearchTerm::Text("is:due".into()),
-                ],
-                SearchJoiner::And,
-            )?,
-            _ => String::new(),
+        // Anki: two terms, "<current deck> is:due" (100 cards, random) and
+        // "<current deck> is:new" (20 cards, due order); preview delays 60 s / 10 min / 0.
+        let (due_search, new_search) = match self.get_deck(self.current_deck_id()?)? {
+            Some(deck) if !deck.is_filtered() => {
+                let with = |extra: &str| {
+                    build_search(
+                        &[
+                            SearchTerm::Deck(deck.name.clone()),
+                            SearchTerm::Text(extra.into()),
+                        ],
+                        SearchJoiner::And,
+                    )
+                };
+                (with("is:due")?, with("is:new")?)
+            }
+            _ => (String::new(), String::new()),
         };
         Ok(FilteredDeckForUpdate {
-            id,
+            id: DeckId(0),
             name: self.unused_filtered_deck_name()?,
             config: FilteredDeck {
                 reschedule: true,
-                search_terms: vec![FilteredSearchTerm {
-                    search,
-                    limit: 100,
-                    order: FilteredSearchOrder::Random,
-                }],
+                search_terms: vec![
+                    FilteredSearchTerm {
+                        search: due_search,
+                        limit: 100,
+                        order: FilteredSearchOrder::Random,
+                    },
+                    FilteredSearchTerm {
+                        search: new_search,
+                        limit: 20,
+                        order: FilteredSearchOrder::Due,
+                    },
+                ],
                 preview_again_secs: 60,
                 preview_hard_secs: 600,
                 preview_good_secs: 0,
@@ -295,16 +308,21 @@ impl Collection {
         Ok(name)
     }
 
-    /// "Filtered Deck N" with the smallest unused N ≥ 1.
+    /// Anki's default name: "Filtered Deck HH:MM" (local time, `%H:%M` in the backend), with
+    /// `+` appended while another deck has it.
     fn unused_filtered_deck_name(&self) -> Result<String> {
-        let mut n = 1u32;
-        loop {
-            let name = format!("Filtered Deck {n}");
-            if self.get_deck_by_name(&name)?.is_none() {
-                return Ok(name);
-            }
-            n = n.saturating_add(1);
+        let now = self.now_secs();
+        let local = now.0 - i64::from(self.clock().local_offset_mins_at(now)) * 60;
+        let minute_of_day = local.rem_euclid(86_400) / 60;
+        let mut name = format!(
+            "Filtered Deck {:02}:{:02}",
+            minute_of_day / 60,
+            minute_of_day % 60
+        );
+        while self.get_deck_by_name(&name)?.is_some() {
+            name.push('+');
         }
+        Ok(name)
     }
 }
 
