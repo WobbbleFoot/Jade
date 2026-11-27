@@ -100,3 +100,12 @@ Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that mer
   - give SyncButton its default shortcut prop;
   - make `import_colpkg` call `announce_switched`.
 - **Idle for now:** scheduler, core-storage, templates and interop-parity. No ready plan steps remain in their lanes.
+
+## Added 2026-12-01 (owner answers A-HOOK-FSRS, A-FIX-IMPORT-1/2, A-P18)
+- **core-storage:** FSRS-RECOMPUTE-JOB (OWNER ANSWERS: A-HOOK-FSRS). Enabling FSRS recomputes memory states as a P09.03 job with progress and cancel, not inside the config op. It must not freeze the app on large collections, and undo stays intact.
+- **interop-parity:** RESTORE-BACKUP-GUARD + USN-RANGE-UNIFY.
+  - OWNER ANSWERS: A-FIX-IMPORT-1, A-FIX-IMPORT-2, A-Q6.
+  - Before the colpkg restore's raw DELETE, verify that a backup of the current collection exists, and refuse otherwise (with a test).
+  - A usn in (i32::MAX, 2^53−1] reports idOutOfRange, naming the object; remove the `corrupt` path.
+  - .apkg import/export compatibility must stay intact (G2).
+- **ui-authoring, later:** P18.11 Insights on/off toggle (A-P18). It needs P18.06 and P18.07.
