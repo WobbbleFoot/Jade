@@ -110,3 +110,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## FIX-DS-1
 - Base UI Field labels *every* control inside it (each Radio.Root too) via aria-labelledby; children that must keep their own name set aria-labelledby to their own text span. Explicit aria-label loses to inherited labelledby unless you pass `aria-labelledby: undefined`.
 - Playwright on a loaded box: use `--workers=1`. Verify regenerated PNGs by eye (a stale light baseline once passed).
+## DS-2
+- Screenshot gate: Playwright per-pixel threshold default 0.2 hid light-theme changes; config now threshold 0.02 (noise: 0 px except overlay sections <=1455). Guard test "the screenshot gate itself" must keep failing as expected.
+- Charts: onActivate on CartesianChart/ChartFrame; MARGINS.bottom 26, X_LABEL_PAD 10.
