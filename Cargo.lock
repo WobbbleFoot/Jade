@@ -235,6 +235,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tauri-specta",
+ "webkit2gtk",
  "zip",
 ]
 

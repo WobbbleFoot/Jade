@@ -20,9 +20,7 @@ export const STRINGS = {
     /** A-P05.05: nothing when core has no estimate; "< 1 min" below a minute. */
     aboutMinutes: (n: number | null) =>
       n === null ? null : n < 1 ? "< 1 min" : `about ${String(Math.round(n))} min`,
-    /** A-P11.01: names the deck it really studies until the collection-wide queue (P06.xx). */
-    studyDeck: (name: string) => `Study ${name}`,
-    studyCurrent: "Study",
+    studyAll: "Study All",
     allDone: "You’re done for today!",
     allDoneBody: "Nothing else is due. Come back tomorrow, or add new cards.",
   },
@@ -60,6 +58,13 @@ export const STRINGS = {
     nameLabel: "Name",
     placeholder: "Deck name",
     create: "Create",
+    cancel: "Cancel",
+  },
+  deleteConfirm: {
+    title: (name: string) => `Delete “${name}”?`,
+    message:
+      "This also permanently deletes the deck’s statistics, review history and per-card statistics. Undo can bring them back right after.",
+    confirm: "Delete deck",
     cancel: "Cancel",
   },
   toast: {

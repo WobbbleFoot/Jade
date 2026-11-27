@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod legal;
+pub mod media_permission;
 pub mod menu;
 pub mod open;
 pub mod windows;

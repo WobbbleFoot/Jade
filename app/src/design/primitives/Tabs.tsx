@@ -1,7 +1,7 @@
 /**
  * Tabs (DESIGN_SYSTEM §3; the inspector's Editor | Preview, Stats sections): text tabs with an
- * accent underline that slides between them on the snappy spring (Motion shared layout,
- * transform only); Reduce Motion crossfades it instead.
+ * accent underline that fades in under the selected tab (CSS, opacity only: SIZE-1 dropped the
+ * Motion shared-layout slide to keep the layout engine out of the bundle).
  *
  *   <Tabs defaultValue="editor">
  *     <TabList label={t("inspector.tabs")}>
@@ -16,15 +16,11 @@
  * activate; `activateOnFocus` activates on arrow keys).
  */
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import { AnimatePresence, motion } from "motion/react";
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
-import { crossfade, spring, useReducedMotion } from "../motion";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { cx } from "./cx";
 
 interface TabsContextValue {
   value: string | null;
-  layoutId: string;
-  reduced: boolean;
 }
 
 const TabsContext = createContext<TabsContextValue | null>(null);
@@ -86,14 +82,12 @@ export function Tabs({
   orientation = "horizontal",
   className,
 }: TabsProps) {
-  const layoutId = useId();
-  const reduced = useReducedMotion();
   // Base UI owns the uncontrolled state (and picks the first enabled tab when there's no default);
   // we mirror the active value for the indicator.
   const [tracked, setTracked] = useState<string | null>(defaultValue ?? null);
   const current = value ?? tracked;
   return (
-    <TabsContext.Provider value={{ value: current, layoutId, reduced }}>
+    <TabsContext.Provider value={{ value: current }}>
       <BaseTabs.Root
         {...(value === undefined ? { defaultValue } : { value })}
         onValueChange={(next: unknown) => {
@@ -123,34 +117,9 @@ export function TabList({ children, label, activateOnFocus = false, className }:
 }
 
 function Indicator({ selected }: { selected: boolean }) {
-  const context = useContext(TabsContext);
-  if (!context) return null;
-  if (context.reduced) {
-    return (
-      <AnimatePresence initial={false}>
-        {selected && (
-          <motion.span
-            key="indicator"
-            data-indicator=""
-            aria-hidden="true"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={crossfade}
-            className={TAB_INDICATOR}
-          />
-        )}
-      </AnimatePresence>
-    );
-  }
+  // CSS fade-in on mount (opacity only, so it also runs under Reduce Motion); no layout animation.
   return selected ? (
-    <motion.span
-      data-indicator=""
-      aria-hidden="true"
-      layoutId={`tabs-${context.layoutId}`}
-      transition={spring.snappy}
-      className={TAB_INDICATOR}
-    />
+    <span data-indicator="" aria-hidden="true" className={cx(TAB_INDICATOR, "animate-fade-in")} />
   ) : null;
 }
 

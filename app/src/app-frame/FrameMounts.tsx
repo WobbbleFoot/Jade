@@ -1,0 +1,71 @@
+/**
+ * What the main window's frame hosts beyond its screens (SHELL-WIRE-1): the welcome flow, the
+ * plugin runtime, the Profiles/Backups sheet and the toolbar's sync button. The frame mounts them
+ * through `FrameMounts` so frame tests (which pass their own `screens`) stay free of IPC; the
+ * default is the real modules.
+ *
+ * Startup size: only the sync button, the action handlers and the first-launch check are in the
+ * startup chunk. Every sheet, dialog and runtime loads on first need (`React.lazy` / `import()`).
+ *
+ * Shortcuts (A-Q18): window-local shortcuts never reuse a menu accelerator, so the sync button
+ * shows and uses the `sync` action's own accelerator (⌘⇧Y / Ctrl+Shift+Y), not ⌘Y / Ctrl+Y,
+ * which is Redo on Windows and Linux.
+ */
+import { lazy, Suspense } from "react";
+import type { ProfilesApi } from "../features/profiles/api";
+import type { OnboardingApi } from "../features/onboarding/api";
+import type { PluginsApi } from "../features/plugins/api";
+import type { SyncApi } from "../features/sync/api";
+
+export { announceRestore } from "./restore";
+
+const HeadlessLoaded = lazy(() => import("./HeadlessMounts"));
+/** One entry per hosted feature; `{}` mounts it on its real API, absent leaves it out. */
+export interface FrameMounts {
+  onboarding?: { api?: OnboardingApi; onSampleCreated?: (deckId: number) => void } | undefined;
+  plugins?: { api?: PluginsApi } | undefined;
+  profiles?: { api?: ProfilesApi } | undefined;
+  sync?: { api?: SyncApi } | undefined;
+}
+
+/**
+ * The mock backend (browser dev server, Playwright) never finished onboarding, so the welcome
+ * flow would cover every e2e page: it stays out of mock mode (the real app and its tests mount it).
+ */
+const MOCK_BACKEND = import.meta.env.VITE_IPC === "mock";
+
+export const DEFAULT_MOUNTS: FrameMounts = {
+  ...(MOCK_BACKEND ? {} : { onboarding: {} }),
+  plugins: {},
+  profiles: {},
+  sync: {},
+};
+
+const SyncMountLoaded = lazy(() => import("./SyncMount"));
+
+/** The toolbar's sync button (its code loads right after first paint). */
+export function SyncMount({
+  api,
+  shortcut,
+}: {
+  api: SyncApi | undefined;
+  shortcut?: string | undefined;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <SyncMountLoaded api={api} shortcut={shortcut} />
+    </Suspense>
+  );
+}
+
+/** Everything that mounts without UI of its own (welcome flow, plugin runtime, profiles sheet). */
+export function HeadlessMounts(props: {
+  mounts: FrameMounts;
+  onSampleCreated: (deckId: number) => void;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <HeadlessLoaded {...props} />
+    </Suspense>
+  );
+}

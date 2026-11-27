@@ -83,3 +83,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Lint traps (react-hooks plugin): no setState call directly in effect bodies (use `.then` callbacks), no ref reads/writes or state mutation during render.
 - Big-noise zip tests: build with Stored (Deflate of 22 MiB in debug takes a minute on a loaded box).
 - `pnpm install --offline --frozen-lockfile` in app/ works in a fresh worktree. tsconfig has noPropertyAccessFromIndexSignature: use typed raw interfaces. Heredocs in bash trip the worktree sandbox check; use Write.
+## SHELL-WIRE-1
+- Frame hosts (onboarding, plugin runtime, Profiles/Backups sheet, sync button) via `app/src/app-frame/FrameMounts.tsx`; `AppFrame` `mounts` prop defaults to all-real unless `screens` is passed (tests stay IPC-free). Profiles/Backups is a Sheet, not a window kind (a new kind would change bindings).
+- Sync uses the `sync` action's accelerator (Mod+Shift+Y); Mod+Y is Redo on Win/Linux (A-Q18). Never pass "Mod+Y" to SyncButton.
+- Mic: `shell/media_permission.rs` (Linux WebKitGTK handler, audio only, main window only; needs direct `webkit2gtk` dep, v2_8), `Info.plist` + `Entitlements.plist` (referenced from tauri.macos.conf.json).
+- `commands::profiles::announce_switched(app, name)` emits profile_switched; P08.05 `import_colpkg` should call it after reopening. Until then the UI emits it after a restore (`announceRestore`).
+- Shared scratchpad dir: use a unique script filename (another agent overwrote mine).
+- Heredoc python in Bash is refused for big scripts by the worktree guard: use Write for files.

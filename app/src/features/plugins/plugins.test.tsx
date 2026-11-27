@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderThemed } from "../../design/testing";
@@ -203,9 +203,12 @@ describe("PluginRuntime (P14.01b)", () => {
       info({ id: "unapproved.plugin", name: "Un", running: false, needsApproval: true }),
     ]);
     const { container } = renderThemed(<PluginRuntime api={api} commandsApi={{} as never} />);
-    await waitFor(() => {
-      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    // Await the mount itself: the list call the runtime made on mount, then the React update it
+    // caused (flushed by act). No timeout to race under load.
+    await act(async () => {
+      await Promise.all(vi.mocked(api.list).mock.results.map((result): unknown => result.value));
     });
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
     const frame = container.querySelector("iframe");
     expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame?.getAttribute("src")).toContain("com.example.hello");

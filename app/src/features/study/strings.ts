@@ -16,6 +16,8 @@ export const STUDY_STRINGS = {
   /** The scrollable area around the card (focusable for keyboard scrolling). */
   cardArea: "Card area",
   showAnswer: "Show Answer",
+  /** Reviewer title when "Study All" covers the whole collection. */
+  allDecks: "All decks",
   keys: { space: "Space" },
   answerBar: "Answer",
   ratings: {
