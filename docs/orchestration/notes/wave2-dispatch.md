@@ -9,7 +9,7 @@ Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that mer
 > Read `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (your step's entries plus "all").
 > Report with `docs/orchestration/reports/<STEP>.md` plus the final message format (SUBAGENT_PROTOCOL).
 
-## 1. design-system: SIZE-2 (medium)
+## 1. design-system: SIZE-2 (medium) — SUPERSEDED 2026-12-01: the owner's research session implements SIZE-2; design-system starts with FRAME-H1 + PALETTE-BROWSE instead
 - **Skills:** vite-v8, react-best-practices.
 - **Plan:** `notes/bundle-size-plan.md` (round 2), and the research report in `notes/` if the owner has dropped one there (`startup-research-*`).
 - **Goal (speed first):** startup ≤ 330 KB, total ≤ 1.85 MB. It is 688,373 / 2,114,105 B after the UI batch. SHELL-WIRE-1 r1 already moved the frame mounts to lazy loading.
