@@ -1,8 +1,8 @@
 {
   "benches": {},
   "bundle": {
-    "bytes": 2044210,
-    "startup_bytes": 668332
+    "bytes": 2040132,
+    "startup_bytes": 685537
   },
   "gate_first_try": {
     "P01.02": "pass",

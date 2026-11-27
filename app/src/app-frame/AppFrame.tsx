@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { lazy, Suspense, useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
@@ -31,6 +31,7 @@ import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
+import { CommandPalette } from "./CommandPalette";
 import {
   type NavigationState,
   type Route,
@@ -147,9 +148,6 @@ export function AppFrame({
   const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
   const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // The palette (Base UI dialog) loads on first open, then stays mounted for its exit animation.
-  const [paletteMounted, setPaletteMounted] = useState(false);
-  if (paletteOpen && !paletteMounted) setPaletteMounted(true);
   const route = currentRoute(nav);
 
   const go = (screen: ScreenId, param?: string) => {
@@ -431,16 +429,12 @@ export function AppFrame({
         end={main}
         className="h-full"
       />
-      {paletteMounted && (
-        <Suspense fallback={null}>
-          <CommandPalette
-            open={paletteOpen}
-            onOpenChange={setPaletteOpen}
-            getItems={getPaletteItems}
-            recentsStorage={store}
-          />
-        </Suspense>
-      )}
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        getItems={getPaletteItems}
+        recentsStorage={store}
+      />
       {Overlay && (
         <Suspense fallback={null}>
           <Overlay
@@ -462,10 +456,6 @@ export function AppFrame({
     </div>
   );
 }
-
-const CommandPalette = lazy(() =>
-  import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
-);
 
 const MENU_TITLES: Readonly<Record<string, string>> = menuTable.menus;
 
