@@ -226,4 +226,6 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 3. *Shared build cache.* The integration checkout `.claude/integ` sits under the repo root, so it inherits the machine-local `.cargo/config.toml` (sccache, mold); its `target/` is kept between merges (never pruned while the queue is non-empty).
 4. *Merges have priority.* While a merge gate is running the master dispatches no new agent work; agents already running continue.
 
+**Skills check (master, 2026-11-29):** every report must carry a `Skills loaded:` line; a missing line, or one without the agent's Always set from SKILLS.md, is a review finding.
+
 **Commit attribution (human, 2026-11-29):** for this repo, every commit (master and sub-agents) ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. This project rule overrides the owner's global no-attribution default for this repository only.
