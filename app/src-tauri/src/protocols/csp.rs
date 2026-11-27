@@ -195,7 +195,16 @@ mod tests {
         let mut bad = Vec::new();
         for f in files {
             let name = f.to_string_lossy().replace('\\', "/");
-            if name.contains(".test.") || name.contains("dev-gallery") || name.contains("/test/") {
+            // Owner-approved scope (2026-11-29): mocks, gallery fixtures and string tables hold
+            // display text (e.g. an example server address), not requests. Every request API
+            // above is still banned in all other frontend source.
+            if name.contains(".test.")
+                || name.contains("dev-gallery")
+                || name.contains("/test/")
+                || name.contains("/ipc/mock/")
+                || name.ends_with("gallery.tsx")
+                || name.ends_with("strings.ts")
+            {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap_or_default();

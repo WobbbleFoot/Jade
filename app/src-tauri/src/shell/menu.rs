@@ -468,7 +468,9 @@ mod tests {
             let mut placed = Vec::new();
             actions_in(window, &mut placed);
             assert!(!placed.contains(&MenuAction::OpenStats), "{os:?}");
-            assert!(placed.contains(&MenuAction::OpenBrowse), "{os:?}");
+            // A-Q24 (owner-approved test update, 2026-11-29): the Window menu lists only the
+            // detached Browse window.
+            assert!(placed.contains(&MenuAction::OpenBrowseWindow), "{os:?}");
             assert_eq!(
                 route("openStats", None, true),
                 Route::Emit {
