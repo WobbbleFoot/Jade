@@ -151,6 +151,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
+| `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
 | `render_compare_answer` | expected: String, provided: String, options: TypeAnswerOptions | `Vec<DiffToken>` | P02.09 | Type-in answer diff. |
 
 ### `scheduler_*` — `commands/scheduler.rs` — owner: scheduler
@@ -180,6 +181,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
 | `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
 | `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
+| `scheduler_today` | — | `u32` | CCR-8 | Today's day number. |
+| `scheduler_steps_preview` | config: DeckConfigInner | `StepsPreview` | CCR-9 | A new card's answer-button labels under a preset. |
 
 ### `study_*` — `commands/study.rs` — owner: queues-search
 
