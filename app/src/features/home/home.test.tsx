@@ -116,6 +116,13 @@ describe("Today screen", () => {
     await tree();
     await user.click(row("Spanish"));
     await user.keyboard("{Control>}{Backspace}{/Control}");
+    const alert = await screen.findByRole("alertdialog");
+    expect(alert).toHaveTextContent(
+      /permanently deletes the deck’s statistics, review history and per-card statistics/,
+    );
+    expect(alert).toHaveTextContent(/Undo can bring them back/);
+    expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
+    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
     await waitFor(() => {
       expect(screen.queryByRole("treeitem", { name: /^Spanish/ })).not.toBeInTheDocument();
     });
@@ -135,6 +142,9 @@ describe("Today screen", () => {
     expect(within(menu).getByRole("menuitem", { name: /Options/ })).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: /Export/ })).toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitem", { name: /Delete/ }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+    );
     await waitFor(() => {
       expect(store.decks.some((d) => d.name.startsWith("Japanese"))).toBe(false);
     });
@@ -145,6 +155,18 @@ describe("Today screen", () => {
       "aria-disabled",
       "true",
     );
+  });
+
+  it("cancelling the delete confirmation keeps the deck", async () => {
+    const { user } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.click(row("Spanish"));
+    await user.keyboard("{Delete}");
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+    );
+    expect(row("Spanish")).toBeInTheDocument();
+    expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
   });
 
   it("studies a deck: makes it current, then dispatches studyNow", async () => {
@@ -223,6 +245,9 @@ describe("Today screen", () => {
     await tree();
     await user.click(row("Spanish"));
     await user.keyboard("{Delete}");
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+    );
     expect(
       (await screen.findAllByText("Couldn’t delete the deck. Try again.")).length,
     ).toBeGreaterThan(0);
