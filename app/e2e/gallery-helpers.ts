@@ -55,7 +55,7 @@ export async function openSection(
   if (reduceMotion) query.set("motion", "reduce");
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText("Today");
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
   }
