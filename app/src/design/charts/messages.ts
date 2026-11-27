@@ -6,7 +6,6 @@
  * The `summarize*` functions are pure: they reduce chart data to the facts a screen-reader
  * summary needs (`aria-describedby` on every chart).
  */
-import { sum } from "d3-array";
 import type { ChartDatum } from "./scales";
 
 export interface SeriesSummary {
@@ -97,7 +96,7 @@ export function summarizeSeries(data: readonly ChartDatum[]): SeriesSummary {
   let peak: SeriesSummary["peak"] = null;
   let total = 0;
   for (const d of data) {
-    const t = sum(d.values);
+    const t = d.values.reduce((a, v) => a + v, 0);
     total += t;
     if (t > 0 && (peak === null || t > peak.value)) peak = { label: d.label, value: t };
   }
@@ -106,7 +105,7 @@ export function summarizeSeries(data: readonly ChartDatum[]): SeriesSummary {
 
 /** Total and each part's share, in the given order. */
 export function summarizeSlices(slices: readonly { label: string; value: number }[]): SliceSummary {
-  const total = sum(slices, (s) => s.value);
+  const total = slices.reduce((a, s) => a + s.value, 0);
   return {
     total,
     parts: slices.map((s) => ({

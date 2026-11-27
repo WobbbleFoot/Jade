@@ -23,7 +23,7 @@ import {
 } from "react";
 import { cx } from "../primitives/cx";
 import { CHART_BG, type ChartColor } from "./palette";
-import { moveCursor, type CursorSteps } from "./scales";
+import { moveCursor, type CursorSteps } from "./grid";
 import type { ChartMessages } from "./messages";
 
 /** Width used before the first measurement (and in jsdom, which has no ResizeObserver). */
