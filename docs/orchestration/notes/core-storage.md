@@ -81,6 +81,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - HOOK-FSRS: `set_bool(Fsrs)` (if changed) and `update_deck_config_inner` (FSRS params/retentions, `update::fsrs_inputs_changed`)
   call `recompute_memory_states` nested → same op and undo entry. Tests `deckconfig/fsrs_hook_tests.rs`.
 - WIRE-R-CS: `sqlite.rs::prepare` registers `extract_fsrs_retrievability` (scheduler's `register_sql_functions`) on every connection.
+- WIRE-SQ: `undo::changes_from_rows` derives `study_queues` from config rows (scheduling keys), preset updates and
+  deck rows (not AnswerCard, not collapse-only). Tests `undo/study_queues_tests.rs`.
 
 ## Gotchas
 - Check Media (P07.02): `media/check.rs`; ref rewrite runs as `Op::SkipUndo` (file renames not undoable); tagging = `Op::AddTags`; tests `media/check_tests.rs`.
