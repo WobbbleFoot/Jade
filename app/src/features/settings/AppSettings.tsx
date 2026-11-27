@@ -27,6 +27,8 @@ export interface AppSettings {
   ui: UiPrefs;
   /** Collection preferences (day rollover, session time limit…), or null until loaded. */
   prefs: Preferences | null;
+  /** The deck last selected for study (the collection's `curDeck`), if known. */
+  lastDeckId: number | null;
   /** True once the saved values have arrived (or could not be read: no collection open). */
   loaded: boolean;
 }
@@ -34,16 +36,22 @@ export interface AppSettings {
 export const AppSettingsContext = createContext<AppSettings>({
   ui: DEFAULT_UI_PREFS,
   prefs: null,
+  lastDeckId: null,
   loaded: false,
 });
+
+/** Anki's config key for the current deck; the core keeps it up to date. */
+const CURRENT_DECK_KEY = "curDeck";
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const ui = useConfigGetJson(UI_PREFS_KEY);
   const prefs = useConfigGetPreferences();
+  const deck = useConfigGetJson(CURRENT_DECK_KEY);
   const value: AppSettings = {
     ui: sanitizeUiPrefs(ui.data ?? null),
     prefs: prefs.data ?? null,
-    loaded: !ui.isPending && !prefs.isPending,
+    lastDeckId: typeof deck.data === "number" ? deck.data : null,
+    loaded: !ui.isPending && !prefs.isPending && !deck.isPending,
   };
   return <AppSettingsContext value={value}>{children}</AppSettingsContext>;
 }

@@ -15,6 +15,7 @@ async function study(ui: Partial<UiPrefs> = {}, prefs: Partial<Preferences> | nu
   const settings: AppSettings = {
     ui: { ...DEFAULT_UI_PREFS, ...ui },
     prefs: prefs as Preferences | null,
+    lastDeckId: null,
     loaded: true,
   };
   renderThemed(

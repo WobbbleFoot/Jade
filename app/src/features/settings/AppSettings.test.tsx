@@ -121,7 +121,12 @@ describe("useAppSettings without a provider", () => {
   it("can be given fixed values", () => {
     render(
       <AppSettingsContext
-        value={{ ui: { ...DEFAULT_UI_PREFS, twoButtonMode: true }, prefs: null, loaded: true }}
+        value={{
+          ui: { ...DEFAULT_UI_PREFS, twoButtonMode: true },
+          prefs: null,
+          lastDeckId: null,
+          loaded: true,
+        }}
       >
         <Probe />
       </AppSettingsContext>,

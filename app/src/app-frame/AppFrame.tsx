@@ -56,6 +56,7 @@ import {
   Screen,
   type ScreenRegistry,
 } from "./screens";
+import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
@@ -66,6 +67,8 @@ export const SIDEBAR_MIN = 180;
 export const SIDEBAR_MAX = 320;
 export const SIDEBAR_DEFAULT = 220;
 export const SIDEBAR_COLLAPSED_KEY = "athena.frame.sidebarCollapsed";
+/** The value of Settings › "Show sidebar" this device last acted on (see `AppFrame`). */
+export const SIDEBAR_SETTING_KEY = "athena.frame.sidebarSetting";
 
 type SidebarScreen = "today" | "decks" | "browse" | "stats";
 const SIDEBAR_SCREENS: readonly SidebarScreen[] = ["today", "decks", "browse", "stats"];
@@ -124,6 +127,14 @@ function readCollapsed(storage: FrameStorage | null): boolean {
   }
 }
 
+function readItem(storage: FrameStorage | null, key: string): string | null {
+  try {
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function defaultStorage(): FrameStorage | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
@@ -155,6 +166,49 @@ export function AppFrame({
   const [store] = useState(() => (storage === undefined ? defaultStorage() : storage));
   const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
   const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
+
+  // Settings › General, read back from the collection (`useAppSettings`).
+  const settings = useAppSettings();
+
+  // "Show sidebar". The sidebar has two controls: this setting, which lives in the collection, and
+  // the toolbar toggle (⌘⌃S), which is remembered on this device. The most recent of the two wins:
+  // the setting is applied when its value is new to this device (changed in Settings just now,
+  // changed on another device, or never seen), and otherwise the sidebar stays as the user left it.
+  const showSidebar = String(settings.ui.showSidebar);
+  const [sidebarSetting, setSidebarSetting] = useState(() => readItem(store, SIDEBAR_SETTING_KEY));
+  if (settings.loaded && sidebarSetting !== showSidebar) {
+    // A default that was never seen says nothing new: keep what this device remembers.
+    const news = sidebarSetting !== null || !settings.ui.showSidebar;
+    setSidebarSetting(showSidebar);
+    if (news) setCollapsed(!settings.ui.showSidebar);
+  }
+  useEffect(() => {
+    if (sidebarSetting === null) return;
+    try {
+      store?.setItem(SIDEBAR_SETTING_KEY, sidebarSetting);
+      store?.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+    } catch {
+      // Not remembered; the sidebar still follows the setting in this session.
+    }
+    // `collapsed` is written here only when the setting moved it; the toggle saves its own change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidebarSetting, store]);
+
+  // "On launch, show": once, when the saved settings arrive, and only if the user has not gone
+  // anywhere yet. Changing the setting later is for the next launch.
+  const [launched, setLaunched] = useState(false);
+  if (!launched && settings.loaded) {
+    setLaunched(true);
+    const untouched = initialRoute === undefined && nav.stack.length === 1;
+    if (
+      untouched &&
+      settings.ui.startupView === "lastDeck" &&
+      settings.lastDeckId !== null &&
+      screenRegistry.deck
+    ) {
+      setNav(initialNavigation({ screen: "deck", param: String(settings.lastDeckId) }));
+    }
+  }
   useEffect(() => {
     markStartup("frame");
   }, []);
