@@ -1,5 +1,6 @@
 /** The toolbar's sync button and its ⌘⇧Y action; sign-in and full-sync dialogs load on need. */
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useAppSettings } from "../features/settings/AppSettings";
 import type { SyncApi } from "../features/sync/api";
 import { SyncButton, type SyncButtonState } from "../features/sync/SyncButton";
 import { useSync } from "../features/sync/useSync";
@@ -14,9 +15,22 @@ export default function SyncMount({
   api: SyncApi | undefined;
   shortcut?: string | undefined;
 }) {
-  const sync = useSync(...(api ? [api] : []));
+  // Settings › Sync, as saved in the collection.
+  const { ui, loaded } = useAppSettings();
+  const sync = useSync(api, { media: ui.syncMedia });
   const [signIn, setSignIn] = useState(false);
   const { state } = sync;
+
+  // "Sync when opening and closing": once per window, as soon as the saved settings and the
+  // account are known. (Syncing on close needs the native close request and is not wired yet.)
+  const opened = useRef(false);
+  const { syncNow } = sync;
+  const syncOnOpen = loaded && ui.autoSyncOnOpenClose && state.account === "signedIn";
+  useEffect(() => {
+    if (!syncOnOpen || opened.current) return;
+    opened.current = true;
+    void syncNow();
+  }, [syncOnOpen, syncNow]);
 
   const run = () => {
     if (state.account === "signedOut") setSignIn(true);

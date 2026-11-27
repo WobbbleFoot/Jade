@@ -48,6 +48,8 @@ import {
   type MediaApi,
   setFieldHtml,
 } from "./engine";
+import { useAppSettings } from "../settings/AppSettings";
+import { pasteMode } from "./paste";
 import { RecorderDialog } from "./recording/RecorderDialog";
 import type { RecorderEnv } from "./recording/recorder";
 import { RECORDING_STRINGS } from "./recording/strings";
@@ -446,6 +448,10 @@ export function FieldEditor({
   const s = STRINGS.field;
   const labelId = useId();
   const host = useRef<HTMLDivElement>(null);
+  // Settings › Editing › "When pasting", as saved in the collection.
+  const { pasteBehavior } = useAppSettings().ui;
+  // Whether Shift is held, for a paste: the paste event itself does not say.
+  const shiftHeld = useRef(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [focused, setFocused] = useState(false);
   const [source, setSource] = useState(false);
@@ -624,12 +630,26 @@ export function FieldEditor({
               onDragOver={(e) => {
                 if (e.dataTransfer.types.includes("Files")) e.preventDefault();
               }}
+              onKeyDownCapture={(e) => {
+                shiftHeld.current = e.shiftKey;
+              }}
+              onKeyUpCapture={(e) => {
+                shiftHeld.current = e.shiftKey;
+              }}
               onPasteCapture={(e) => {
                 if (e.clipboardData.files.length > 0) {
                   e.preventDefault();
                   e.stopPropagation();
                   void onFiles(e.clipboardData.files);
+                  return;
                 }
+                const mode = pasteMode(pasteBehavior, shiftHeld.current);
+                if (mode === "engine" || !editor) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const html = e.clipboardData.getData("text/html");
+                if (mode === "rich" && html !== "") editor.view.pasteHTML(html, e.nativeEvent);
+                else editor.view.pasteText(e.clipboardData.getData("text/plain"), e.nativeEvent);
               }}
               className={cx(
                 "field-editor rounded-md bg-content text-body text-label ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.ProseMirror]:min-h-9 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none",

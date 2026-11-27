@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
+import { AppSettingsProvider } from "./features/settings/AppSettings";
 import { IpcQueryProvider } from "./ipc/queries";
 import { preloadScreen } from "./app-frame/screens";
 import { markStartup } from "./app-frame/startup-marks";
@@ -30,9 +31,11 @@ async function start() {
   createRoot(rootElement).render(
     <StrictMode>
       <IpcQueryProvider>
-        <ThemeProvider>
-          <App />
-        </ThemeProvider>
+        <AppSettingsProvider>
+          <ThemeProvider>
+            <App />
+          </ThemeProvider>
+        </AppSettingsProvider>
       </IpcQueryProvider>
     </StrictMode>,
   );

@@ -17,9 +17,13 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.goto(`${baseURL}${GALLERY_PATH}?theme=light&section=toggle`);
+    // The navigation itself gets the cold-start allowance too: on a busy machine the default
+    // 30 s passed before the gallery had even loaded, and every test was then skipped.
+    await page.goto(`${baseURL}${GALLERY_PATH}?theme=light&section=toggle`, {
+      timeout: COLD_START_MS,
+    });
     await page.locator("[data-gallery-ready]").waitFor({ timeout: COLD_START_MS });
-    await page.goto(`${baseURL}/`);
+    await page.goto(`${baseURL}/`, { timeout: COLD_START_MS });
     await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: COLD_START_MS });
   } finally {
     await browser.close();

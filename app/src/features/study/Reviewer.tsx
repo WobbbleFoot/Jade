@@ -178,6 +178,8 @@ export interface AnswerBarProps {
   onAnswer: (rating: Rating) => void;
   /** Two-button mode (P11.05b): Again and Good only. */
   twoButton?: boolean;
+  /** Show each button's next review time (Settings › Study). Default true. */
+  showIntervals?: boolean;
 }
 
 export function AnswerBar({
@@ -187,6 +189,7 @@ export function AnswerBar({
   onReveal,
   onAnswer,
   twoButton = false,
+  showIntervals = true,
 }: AnswerBarProps) {
   if (phase === "answer" && intervals) {
     return (
@@ -222,8 +225,14 @@ export function AnswerBar({
                 />
                 {name}
               </span>
-              <span className="sr-only">{STUDY_STRINGS.nextIn}</span>{" "}
-              <span className="order-first text-footnote text-label-2 tabular-nums">{label}</span>{" "}
+              {showIntervals && (
+                <>
+                  <span className="sr-only">{STUDY_STRINGS.nextIn}</span>{" "}
+                  <span className="order-first text-footnote text-label-2 tabular-nums">
+                    {label}
+                  </span>
+                </>
+              )}{" "}
               <Kbd keys={[String(i + 1)]} variant="subtle" className="text-footnote" />
             </button>
           );
@@ -378,9 +387,24 @@ export interface ReviewerProps {
   twoButton?: boolean;
   /** Session time limit in minutes (preferences `timeLimitMins`, 0 = off). */
   timeLimitMins?: number;
+  /** Show the new / learning / to-review counts in the bar (Settings › Study). Default true. */
+  showCounts?: boolean;
+  /** Show each answer button's next review time (Settings › Study). Default true. */
+  showIntervals?: boolean;
+  /** How wide the card and the answer bar may grow (Settings › Study). Default `default`. */
+  cardWidth?: CardWidth;
   /** Wall clock in ms (tests). */
   now?: () => number;
 }
+
+export type CardWidth = "narrow" | "default" | "wide";
+
+/** The reading column per width setting, in steps of the spacing scale. */
+export const CARD_WIDTHS: Readonly<Record<CardWidth, string>> = {
+  narrow: "max-w-140",
+  default: "max-w-180",
+  wide: "max-w-240",
+};
 
 export function Reviewer({
   session,
@@ -395,6 +419,9 @@ export function Reviewer({
   autoAdvance,
   twoButton = false,
   timeLimitMins = 0,
+  showCounts = true,
+  showIntervals = true,
+  cardWidth = "default",
   now = Date.now,
 }: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -501,7 +528,7 @@ export function Reviewer({
         <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
         <div className="flex items-center gap-3">
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
-          {countsKnown && (
+          {showCounts && countsKnown && (
             <StudyCounts
               counts={snap.counts}
               current={studying ? (current?.queued.kind ?? null) : null}
@@ -557,7 +584,10 @@ export function Reviewer({
             tabIndex={0}
             className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
-            <div className="mx-auto w-full max-w-180 px-6 py-8">
+            <div
+              data-card-width={cardWidth}
+              className={cx("mx-auto w-full px-6 py-8", CARD_WIDTHS[cardWidth])}
+            >
               <CardStage
                 snap={snap}
                 reduced={reduced}
@@ -586,7 +616,7 @@ export function Reviewer({
               edgeBarClass(fullScreen.full, fullScreen.edge === "bottom"),
             )}
           >
-            <div className="mx-auto w-full max-w-180">
+            <div className={cx("mx-auto w-full", CARD_WIDTHS[cardWidth])}>
               <AnswerBar
                 phase={snap.phase}
                 intervals={current?.queued.buttonIntervalsSecs ?? null}
@@ -598,6 +628,7 @@ export function Reviewer({
                   session.answer(rating);
                 }}
                 twoButton={twoButton}
+                showIntervals={showIntervals}
               />
             </div>
           </footer>

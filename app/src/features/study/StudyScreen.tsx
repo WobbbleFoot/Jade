@@ -4,6 +4,7 @@
  * P14.02b: the custom scheduling script (if set) runs in a sandbox owned by this screen.
  */
 import { useEffect, useState } from "react";
+import { useAppSettings } from "../settings/AppSettings";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
@@ -46,6 +47,8 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
       void session.refreshCurrent();
     },
   });
+  // Settings › Study, as saved in the collection (this session or an earlier one).
+  const { ui, prefs } = useAppSettings();
   return (
     <>
       <Reviewer
@@ -53,6 +56,12 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
         {...(onExit ? { onExit } : {})}
+        twoButton={ui.twoButtonMode}
+        showTimer={ui.showTimer}
+        showCounts={ui.showRemainingCounts}
+        showIntervals={ui.showIntervalLabels}
+        cardWidth={ui.cardWidth}
+        timeLimitMins={prefs?.timeLimitMins ?? 0}
       />
       {sheet}
     </>

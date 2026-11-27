@@ -1,7 +1,8 @@
 /**
  * Sync UI state machine (P13.07). It only sequences core commands (collection sync, then media)
  * and reflects their outcome; every decision about what to merge lives in the core engine.
- * Nothing runs automatically except the account check on mount.
+ * Nothing runs automatically except the account check on mount; the host decides whether to
+ * sync at launch (Settings › Sync, see app-frame/SyncMount.tsx).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -62,8 +63,18 @@ export interface SyncController {
   cancel: () => Promise<void>;
 }
 
-export function useSync(api: SyncApi = defaultApi): SyncController {
+export interface SyncOptions {
+  /** Sync media after the collection (Settings › Sync › "Sync media"). Default true. */
+  media?: boolean | undefined;
+}
+
+export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): SyncController {
   const [state, setState] = useState<SyncUiState>(INITIAL);
+  // Read when a sync reaches the media step, so a change in Settings applies to the next sync.
+  const withMedia = useRef(options.media ?? true);
+  useEffect(() => {
+    withMedia.current = options.media ?? true;
+  }, [options.media]);
   const job = useRef<number | null>(null);
   const alive = useRef(true);
   const busy = useRef(false);
@@ -139,12 +150,14 @@ export function useSync(api: SyncApi = defaultApi): SyncController {
   /** Media sync after the collection is in step. */
   const media = useCallback(
     async (notice: Notice) => {
-      const id = newJobId();
-      job.current = id;
-      const r = await api.syncMedia(id);
-      if (r.status === "error") {
-        fail(r.error);
-        return;
+      if (withMedia.current) {
+        const id = newJobId();
+        job.current = id;
+        const r = await api.syncMedia(id);
+        if (r.status === "error") {
+          fail(r.error);
+          return;
+        }
       }
       busy.current = false;
       job.current = null;
