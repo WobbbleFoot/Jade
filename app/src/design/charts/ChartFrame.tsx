@@ -267,7 +267,8 @@ export function ChartFrame({
         {messages.keyboardHint}
       </p>
       <div role="status" aria-live="polite" className="sr-only">
-        {tip ? tooltipText(tip.content) : ""}
+        {/* null, not "": some renderers keep an empty text node for an empty string. */}
+        {tip ? tooltipText(tip.content) : null}
       </div>
       {/* sr-only on the wrapper: a table ignores height and would stretch the page. */}
       <div className={showTable ? "overflow-x-auto" : "sr-only"}>
