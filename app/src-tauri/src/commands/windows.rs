@@ -18,11 +18,13 @@ pub enum WindowKind {
     CardInfo,
     DeckOptions,
     Stats,
+    /// The About window: version, licence, source offer, credits, notices (P16.01).
+    About,
 }
 
 impl WindowKind {
     /// Every kind, in menu order.
-    pub const ALL: [WindowKind; 8] = [
+    pub const ALL: [WindowKind; 9] = [
         WindowKind::Main,
         WindowKind::Add,
         WindowKind::Browse,
@@ -31,6 +33,7 @@ impl WindowKind {
         WindowKind::CardInfo,
         WindowKind::DeckOptions,
         WindowKind::Stats,
+        WindowKind::About,
     ];
 }
 

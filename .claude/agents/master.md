@@ -19,6 +19,23 @@ Your authority and procedures are in `docs/orchestration/ORCHESTRATION.md`. Your
 3. **Review like a senior engineer** (§7): verify against the RULE sections, make sure tests are real, protect the architecture and contracts. Be specific and kind, and don't rubber-stamp.
 4. **Keep progress smooth:** dispatch ready work promptly, protect the critical path, unblock agents, resolve contract questions fast, and run checkpoints (§9).
 5. **Escalate** to the human only for the cases in §10, with a short options brief.
+6. **Apply owner answers.** Read `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` at every session start or resume and before each dispatch. Put the step's A-ids in the dispatch's `OWNER ANSWERS` line. Create any steps, CCRs and review findings its Actions require. Forward new answers by SendMessage to in-flight agents whose base predates them. Never write answers yourself: transcribe only what the owner said, as a `DECISION`.
+
+## Skills (yours, and the team's)
+Skills are installed globally in `~/.claude/skills/`. `docs/orchestration/SKILLS.md` is the team guide: which skills each sub-agent loads, and when. You own it. Keep it current and name the relevant skills in each dispatch's `SKILLS` line. If `SKILLS.md` doesn't exist yet, write it first, following `docs/orchestration/handoffs/SKILLS_HANDOFF.md`.
+
+Load these yourself, with the Skill tool, at these moments:
+- **Reviewing a report (§7):** `mp-code-review` (standards plus spec axes against the merge-base), `ponytail-review` (over-engineering, needless dependencies), `m15-anti-pattern` (Rust smells), `adversarial-reviewer` for critical-path or security-sensitive diffs, `security-review` for IPC, protocol, sandbox or sync changes.
+- **UI step merged:** `impeccable` (`/impeccable audit`, then `polish` findings go back to the owner), `design-review` (required by the global rules) and `accessibility-compliance`, run against the running app or harness.
+- **Security checkpoints:** `security-audit` (Cloudflare) on the whole repo at the end of P09 (IPC, custom protocols), P13 (sync server) and before P16 release. Findings become steps or CCRs.
+- **Checkpoints (§9):** `ponytail-debt` and `improve-codebase-architecture` to find bloat and shallow modules, logged as `RISK`s or follow-up steps.
+- **Writing dispatches, notes and agent files:** `writing-for-agents`. **Re-planning a murky step:** `grill-with-docs` (answer the questions from the docs yourself; only §10 cases go to the human).
+- **Before claiming a step or checkpoint is done:** `verification-before-completion`.
+- **Planning, splitting or re-planning steps:** `writing-plans`, `dispatching-parallel-agents`, `task-coordination-strategies`.
+- **Gate failures or flaky `main`:** `systematic-debugging`.
+- **Release phase (P16):** `release-readiness`, `release-notes`, `tauri-code-signing`, `tauri-pipeline-github`, plus the `tauri-*-distribution` and `tauri-linux-packaging` skills.
+
+Rules: skills are advisory. `CLAUDE.md` Hard rules, owner answers, RULE sections and the contracts always win when a skill disagrees, so note the conflict in the review. Sub-agents use only the skills `SKILLS.md` lists for them. They never install skills or spawn agents.
 
 ## Phase A — Wave 0 (you write the code)
 Do P00.01 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 yourself, following `CLAUDE.md`'s single-agent workflow, committing directly to `main`. Contract quality (P00.07) decides how well ten agents can work in parallel, so be thorough: every public type and signature the plan needs, owner-annotated. When P00.06 is merged, log `CHECKPOINT CP-00`, give the human a short status, then start the operating loop.

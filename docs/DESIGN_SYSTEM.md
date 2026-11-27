@@ -14,6 +14,23 @@
 6. **Calm.** No gamified noise, no nagging. Progress is shown honestly and quietly.
 7. **Explain, don't expose.** Scheduler concepts (FSRS, desired retention, learning steps) get plain-language explanations and live previews of their effect.
 8. **Platform-respectful.** Native menus, window controls, font rendering, scrolling physics and shortcuts on each OS.
+9. **Everything Anki does, nothing in the way** (owner, 2026-11-29). Athena has all of Anki's core functions (studying, scheduling, decks, note types, templates, cloze, media, search, browsing, filtered decks, custom study, statistics, import/export, sync) and its decks stay fully compatible with Anki (`.apkg` in and out). Completeness never shows up as clutter: the everyday path is short and obvious, and power features live one level down (menus, "More options", ⌘K), never on the main surface.
+10. **Plain language for everyone** (owner, 2026-11-29). Anything too technical for a layperson is abstracted: say what it means for the user, not how it works. Technical detail is available but never required, behind a "Details" disclosure, a tooltip or an Advanced section. Examples:
+
+    | Internal term | What the user sees first | Detail on demand |
+    |---|---|---|
+    | Retrievability | "Chance you remember it now: 87%" | "Retrievability (FSRS)" |
+    | Stability | "Memory lasts about 24 days" | "Stability: 24.1 days" |
+    | Difficulty (FSRS) | "Difficulty: hard / medium / easy" | the 1–10 value |
+    | Lapses | "Times forgotten" | — |
+    | Desired retention | "How much you want to remember: 90%" | live workload preview |
+    | Revlog | "Review history" | — |
+    | Preset / deck config | "Options group" | — |
+    | Learning steps, intervals | "When you'll see it again" with plain times ("in 10 minutes", "tomorrow") | the raw steps |
+    | Log loss / RMSE (optimiser) | "Your settings now fit your history better / about the same" | the numbers |
+    | Errors | what happened and what to do next, never error codes | technical details (copyable) |
+
+    Anki's own nouns that users meet everywhere (card, note, deck, note type, tag) stay as they are, for compatibility and familiarity. Every screen review checks rule 10 (§9 checklist and `/design-review`).
 
 ---
 

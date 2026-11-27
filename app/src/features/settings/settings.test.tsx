@@ -1,0 +1,232 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderThemed } from "../../design/testing";
+import { useAppearance } from "../../design/theme";
+import { commands, type AppError, type Preferences } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { SettingsApi } from "./api";
+import { CustomThemes } from "./AppearancePanel";
+import { DEFAULT_UI_PREFS, patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY } from "./model";
+import { SettingsWindow } from "./SettingsWindow";
+import { formatBytes } from "./strings";
+import type { ThemeAdapter } from "./themes";
+
+const ERR: AppError = { kind: "Db", message: "boom" };
+const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
+const withApi = (over: Partial<SettingsApi>): SettingsApi => ({ ...commands, ...over });
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("model", () => {
+  it("sanitizes stored UI prefs field by field", () => {
+    expect(sanitizeUiPrefs(null)).toEqual(DEFAULT_UI_PREFS);
+    expect(sanitizeUiPrefs([1])).toEqual(DEFAULT_UI_PREFS);
+    const ui = sanitizeUiPrefs({ cardWidth: "wide", showTimer: "yes", language: "xx", extra: 1 });
+    expect(ui.cardWidth).toBe("wide");
+    expect(ui.showTimer).toBe(false);
+    expect(ui.language).toBe("en");
+    expect(ui).not.toHaveProperty("extra");
+  });
+
+  it("clamps preference numbers", () => {
+    const base: Preferences = {
+      rollover: 4,
+      learnAheadMins: 20,
+      timeLimitMins: 0,
+      addToCurrentDeck: true,
+      newCardsIgnoreReviewLimit: false,
+      applyAllParentLimits: false,
+      fsrs: true,
+      loadBalancer: false,
+      backups: { daily: 12, weekly: 10, monthly: 9, minimumIntervalMins: 30 },
+    };
+    const p = patchPreferences(base, { rollover: 30, learnAheadMins: -5, backups: { daily: 2.6 } });
+    expect(p.rollover).toBe(23);
+    expect(p.learnAheadMins).toBe(0);
+    expect(p.backups).toEqual({ daily: 3, weekly: 10, monthly: 9, minimumIntervalMins: 30 });
+  });
+
+  it("formats sizes", () => {
+    expect(formatBytes(999)).toBe("999 B");
+    expect(formatBytes(1_482_112)).toBe("1.5 MB");
+  });
+});
+
+describe("Settings window", () => {
+  it("shows all seven tabs and loads collection settings", async () => {
+    renderThemed(<SettingsWindow />);
+    for (const name of [
+      "General",
+      "Study",
+      "Editing",
+      "Appearance",
+      "Sync",
+      "Backups",
+      "Advanced",
+    ]) {
+      expect(screen.getByRole("tab", { name })).toBeInTheDocument();
+    }
+    expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeChecked();
+  });
+
+  it("shows a loading state, then an error with retry", async () => {
+    let calls = 0;
+    const api = withApi({
+      configGetPreferences: () => {
+        calls++;
+        return calls === 1 ? fail() : commands.configGetPreferences();
+      },
+    });
+    renderThemed(<SettingsWindow api={api} />);
+    expect(screen.getByText("Loading settings…")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
+    expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeInTheDocument();
+  });
+
+  it("saves a collection preference immediately", async () => {
+    const set = vi.fn(commands.configSetPreferences);
+    renderThemed(
+      <SettingsWindow api={withApi({ configSetPreferences: set })} initialTab="advanced" />,
+    );
+    const fsrs = await screen.findByRole("switch", { name: "FSRS" });
+    const before = fsrs.getAttribute("aria-checked") === "true";
+    await userEvent.click(fsrs);
+    await waitFor(() => {
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ fsrs: !before }));
+    });
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("stores UI prefs as JSON config", async () => {
+    const set = vi.fn(commands.configSetJson);
+    renderThemed(<SettingsWindow api={withApi({ configSetJson: set })} initialTab="study" />);
+    await userEvent.click(await screen.findByRole("switch", { name: "Show answer timer" }));
+    await waitFor(() => {
+      expect(set).toHaveBeenCalledWith(UI_PREFS_KEY, expect.objectContaining({ showTimer: true }));
+    });
+  });
+
+  it("rolls back and explains a failed save", async () => {
+    renderThemed(
+      <SettingsWindow api={withApi({ configSetPreferences: fail })} initialTab="editing" />,
+    );
+    const toggle = await screen.findByRole("switch", { name: /Add cards to the current deck/ });
+    const before = toggle.getAttribute("aria-checked");
+    await userEvent.click(toggle);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    expect(toggle.getAttribute("aria-checked")).toBe(before);
+  });
+
+  it("Appearance works without the collection and applies live", async () => {
+    let scheme = "";
+    function Probe() {
+      scheme = useAppearance().preferences.colorScheme;
+      return null;
+    }
+    renderThemed(
+      <>
+        <SettingsWindow api={withApi({ configGetPreferences: fail })} initialTab="appearance" />
+        <Probe />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(scheme).toBe("dark");
+    await userEvent.click(screen.getByRole("button", { name: "Reset Appearance" }));
+    expect(scheme).toBe("system");
+  });
+
+  it("Sync is a placeholder with options", async () => {
+    renderThemed(<SettingsWindow initialTab="sync" />);
+    expect(await screen.findByText("Sync is coming soon")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Sync media" })).toBeInTheDocument();
+  });
+});
+
+describe("Backups", () => {
+  it("lists backups and backs up now", async () => {
+    const now = vi.fn(commands.exportBackupNow);
+    renderThemed(<SettingsWindow api={withApi({ exportBackupNow: now })} initialTab="backups" />);
+    const list = await screen.findByRole("list", { name: "Recent backups" });
+    expect(list.querySelectorAll("li")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Backup created.");
+    expect(now).toHaveBeenCalledOnce();
+  });
+
+  it("empty, skipped and failure states", async () => {
+    const api = withApi({
+      exportListBackups: () => Promise.resolve({ status: "ok" as const, data: [] }),
+      exportBackupNow: () => Promise.resolve({ status: "ok" as const, data: null }),
+    });
+    const { unmount } = renderThemed(<SettingsWindow api={api} initialTab="backups" />);
+    expect(await screen.findByText("No backups yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("No changes");
+    unmount();
+    renderThemed(
+      <SettingsWindow
+        api={withApi({ exportListBackups: fail, exportBackupNow: fail })}
+        initialTab="backups"
+      />,
+    );
+    expect(await screen.findByText("Backups couldn’t be listed.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be created");
+  });
+});
+
+describe("Custom themes", () => {
+  const file = new File(['{"name":"Sepia"}'], "sepia.json", { type: "application/json" });
+
+  it("is disabled until the theme API is available", () => {
+    renderThemed(<SettingsWindow initialTab="appearance" />);
+    expect(screen.getByRole("button", { name: "Import Theme…" })).toBeDisabled();
+    expect(screen.getByText(/later update/)).toBeInTheDocument();
+  });
+
+  it("imports, warns about contrast and exports", async () => {
+    const exportTheme = vi.fn(() => Promise.resolve("{}"));
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    const adapter: ThemeAdapter = {
+      available: true,
+      userThemes: () => [{ id: "t1", name: "Sepia" }],
+      importTheme: () =>
+        Promise.resolve({
+          status: "ok",
+          theme: { id: "t1", name: "Sepia" },
+          warnings: [{ pair: "label on window", ratio: 3.1, required: 4.5 }],
+        }),
+      exportTheme,
+    };
+    renderThemed(<CustomThemes adapter={adapter} />);
+    await userEvent.upload(screen.getByTestId("theme-file"), file);
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Imported “Sepia”.");
+    expect(status).toHaveTextContent("1 colour pair has low contrast");
+    expect(status).toHaveTextContent("label on window: 3.1:1 (needs 4.5:1)");
+    await userEvent.click(screen.getByRole("button", { name: "Export Sepia" }));
+    expect(exportTheme).toHaveBeenCalledWith("t1");
+  });
+
+  it("reports invalid theme files and the empty list", async () => {
+    const adapter: ThemeAdapter = {
+      available: true,
+      userThemes: () => [],
+      importTheme: () => Promise.resolve({ status: "error", message: "bad" }),
+      exportTheme: () => Promise.resolve(null),
+    };
+    renderThemed(<CustomThemes adapter={adapter} />);
+    expect(screen.getByText(/No custom themes yet/)).toBeInTheDocument();
+    await act(async () => {
+      await userEvent.upload(screen.getByTestId("theme-file"), file);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("isn’t a valid theme");
+  });
+});

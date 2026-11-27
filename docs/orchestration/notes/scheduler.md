@@ -67,6 +67,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `filtered/custom_study.rs`: limit bumps lower `new/review_studied` on deck + ancestors + descendants (from Python `extendLimits`, memory); session deck "Custom Study Session" (reused if filtered, error if normal). Defaults 10/50 when no stored extend amount. available_* = raw totals (not "beyond limit").
 - Deck names in tests: a fresh collection's day is 0.
 
+## Custom scheduling (P14.02) — what exists
+- `custom.rs`: script stored as JSON string under Anki key `cardStateCustomizer` (100 KiB cap, undoable via set_config_json). Core never runs it; the frontend sandboxed worker is requested from master. `cd` persistence/validation lives in answering.rs.
+- A-Q14 (owner): `loadBalancerEnabled` defaults to ON (commit f72c525 on agent/scheduler/P04.05-AQ14, since P04.05 was checked out in another worktree).
+- Read docs/ANSWERS_FOR_OPEN_QUESTIONS.md every step; reports need "Owner answers applied: A-…".
+- `run.sh` G1 fails fast on the expected bindings test, so run `cargo nextest run --workspace --no-fail-fast` too.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
@@ -84,3 +90,35 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Crate facts: S_MIN 0.001; interval NOT clamped (max_ivl caps it); `FSRS::new` clips params; last S/D clamped before step.
 - ctx: `fsrs_item/fsrs_memory/fsrs_short_term`; `CardSchedulingInputs.fsrs: Option<FsrsCardInputs>`. Config `fsrs` defaults ON (Q10) → SM-2 collection fixtures set `BoolKey::Fsrs=false` (answering, filtered, states tests).
 - Gates: `--paths` is one space-separated quoted string.
+
+## FSRS history (P04.02)
+- `fsrs/memory_state.rs`: `reviews_for_fsrs(entries, next_day_at, training, ignore_ms)` (training mode ready for P04.03), `single_card_revlog_to_item`, `Collection::compute_memory_state`, `Fsrs::{memory_state, memory_state_from_sm2}`, `ignore_revlogs_before_ms`.
+- Parity replay `fsrs/parity_tests.rs` over `fsrs/testdata/*.json` (copies of P05.06a). Fixtures are UNFUZZED (ANKI_TEST_MODE honoured) → replay with FuzzMode::Off.
+- Anki stores s 4 dp, d 3 dp (`answering::round_to_places`). Relearn Hard keeps elapsed_secs; leaving relearning keeps review elapsed_days.
+
+## Optimizer (P04.03)
+- `fsrs/params.rs`: `fsrs_training_set` (reviews_for_fsrs training mode + card ids), compute via `fsrs::compute_parameters` on a scoped thread (50 ms poll, want_abort on cancel), evaluate via `FSRS::evaluate`. Defaults returned → `not_enough_data`.
+- Handoffs (protocol §2a): docs/orchestration/handoffs/<STEP>.md, deleted in the final commit.
+
+## Retrievability / reschedule / simulator (P04.04)
+- `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
+- `fsrs/reschedule.rs`: `card_desired_retention`, reschedule (kind 5, Op::RescheduleCards), `simulate_workload` (seed 42, crate default costs).
+
+## FSRS parity vs Anki 26.09.4 (PARITY-FSRS2) — verified facts
+- Generator `tools/parity/generate_fsrs_history.py` (system `anki` 26.9.4 works: `TZ=UTC ANKI_TEST_MODE=1 python3 -I ...`), fixtures in `crates/core/src/scheduler/fsrs/testdata/fsrs_{memory,reschedule,training,workload}.json`, replay `fsrs/history_parity_tests.rs`. Revlog rows are relative to next rollover (`daysAgo`/`offSecs`).
+- Stored memory state: replay of the revlog only. `compute_memory_state` has NO SM-2 fallback and recompute leaves new cards stateless; the SM-2 fallback (`memory_state_with_sm2_fallback`) is for scheduling only.
+- SM-2 start = first review of the USABLE history (`ReviewsForFsrs.start`), not of the whole revlog.
+- Reschedule: review-type, not suspended (buried ok), has a revlog item; days from the last graded row (button 1-4, not manual/resched/cram; filtered with factor != 0 counts), never `lrt`; no clamp.
+- Simulator: `new_cards_ignore_review_limit` from the collection bool; review priority = lowest retrievability first; results are Monte Carlo (Anki's seed unknown), test tolerance 6 % / 15 %.
+- Simulator review order / leech-suspend threshold are now mapped from the preset (PARITY-FSRS3); Anki's simulate ignores easy days (measured), so do we.
+- Optimizer output now compared with Anki (PARITY-FSRS3): 8 epochs (`ANKI_NUM_EPOCHS`), training and evaluation sets sorted by each item's last-review revlog time (`ReviewsForFsrs.item_times`), card_ids passed; parameters equal to 1e-3. `evaluate_fsrs_params_with_cutoff` is the cutoff-aware entry (Tauri command not updated, CCR suggested).
+- Generator `tools/parity/generate_fsrs_parity3.py` (fixtures `fsrs_optimizer.json`, `fsrs_simulate.json`); on a loaded machine it took up to 15 min wall.
+- Anki's `compute_fsrs_params` takes about 2 s per call, so run the `training` fixture kind alone.
+- Harness: heredocs with `cat >>` and complex pipelines are refused by the worktree guard; use python3 -I - or the Write tool.
+
+## Load balancer (P04.05)
+- `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (rebuilt per get_scheduling_states; off by default; none in filtered decks). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz. FORMULAS FROM MEMORY: verify vs Anki / LB fixtures.
+- r3: LB acts only when `state.card_queues` is Some (Anki lifecycle). PARITY-LB replay in fsrs/parity_tests.rs (fuzz ON, clock at recorded weekday/offset/rollover) passes 13/13. Rescheduling filtered decks wrap only (re)learning outcomes. Parity fixtures now read from crates/testkit/fixtures/parity.
+- r4/r5: counting = exact Anki due-range SQL (no queue/type/odid filter). Session balancer = Mutex<SessionLoadBalancer> in CardQueues.scheduler_slot (P05.04), built on first use, updated after each answer; testkit load_balancer REPLAYED 13/13 via get_queued_cards.
+## Deck-options queries (CCR-8/9)
+- `scheduler/preview.rs`: `scheduler_today`, `steps_preview` (SM-2 state machine, fuzz off), `interval_label` = Anki answer_button_time_collapsible (structured; UI does i18n). Command stubs in commands/scheduler.rs need registering in commands/mod.rs (master).

@@ -3,9 +3,11 @@
 //! Owner: queues-search (P05.01–P05.05). Contract: master. Internal types (`LimitTreeMap`,
 //! `Intersperser`, gatherers) are the owner's to design.
 
-// Consumed by gathering (P05.02) and deck counts (P05.05); unused outside tests until then.
-#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod builder;
+pub(crate) mod counts;
+pub(crate) mod gather;
 pub(crate) mod limits;
+mod session;
 
 use serde::{Deserialize, Serialize};
 
@@ -58,9 +60,33 @@ pub struct QueuedCards {
 }
 
 /// The built queues for the current deck and day (P05.03). Cached on the collection.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CardQueues {
-    _private: (),
+    /// Interday learning, reviews and new cards, mixed (ANALYSIS §9.4).
+    pub(crate) main: std::collections::VecDeque<builder::MainQueueEntry>,
+    /// Intraday learning sorted by `(reps == 0, due)`; shown when due or within learn-ahead.
+    pub(crate) intraday_learning: std::collections::VecDeque<builder::LearningQueueEntry>,
+    pub(crate) counts: QueueCounts,
+    pub(crate) learn_ahead_secs: i64,
+    /// The study day the queues were built for (rebuild when it changes).
+    pub(crate) current_day: u32,
+    pub(crate) build_time: TimestampSecs,
+    pub(crate) selected_deck: DeckId,
+    /// Preset/config modification stamp when built; a change rebuilds (session.rs).
+    pub(crate) settings_stamp: (i64, i64),
+    /// Scheduler-owned per-session data (e.g. the load balancer, P04.05).
+    pub(crate) scheduler_slot: session::SchedulerSlot,
+}
+
+/// What a study session covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum StudyScope {
+    /// The current deck and its children (the default).
+    CurrentDeck,
+    /// The whole collection ("Study All", A-P11.01): every top-level deck with its own limits.
+    Collection,
 }
 
 /// A deck-list row with counts (P05.05).
@@ -76,8 +102,12 @@ pub struct DeckTreeNodeWithCounts {
     pub new_count: u32,
     pub learn_count: u32,
     pub review_count: u32,
-    /// Estimated minutes to finish today's cards (recent average answer times).
-    pub estimated_minutes: u32,
+    /// Estimated seconds to finish today's cards, from the average answer times of the last
+    /// 30 days. `None` when there is no answer history or nothing is due (the UI shows
+    /// nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+    pub estimated_secs: Option<u32>,
+    /// Every card in the deck and its subtree, in any queue (suspended and buried included).
+    pub total_cards: u32,
     pub children: Vec<DeckTreeNodeWithCounts>,
 }
 
@@ -107,12 +137,27 @@ impl Collection {
         fetch_limit: u32,
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
-        crate::stub!("P05.04", fetch_limit, intraday_learning_only)
+        self.get_queued_cards_inner(StudyScope::CurrentDeck, fetch_limit, intraday_learning_only)
     }
 
     /// Current counts without fetching cards.
     pub fn queue_counts(&mut self) -> Result<QueueCounts> {
-        crate::stub!("P05.04")
+        self.queue_counts_inner(StudyScope::CurrentDeck)
+    }
+
+    /// Like `get_queued_cards` for a scope; `StudyScope::Collection` is "Study All" (P06.06).
+    pub fn get_queued_cards_in(
+        &mut self,
+        scope: StudyScope,
+        fetch_limit: u32,
+        intraday_learning_only: bool,
+    ) -> Result<QueuedCards> {
+        self.get_queued_cards_inner(scope, fetch_limit, intraday_learning_only)
+    }
+
+    /// Like `queue_counts` for a scope (P06.06).
+    pub fn queue_counts_in(&mut self, scope: StudyScope) -> Result<QueueCounts> {
+        self.queue_counts_inner(scope)
     }
 
     /// Drops the cached queues (day rollover, settings change, undo, sync).
@@ -122,11 +167,12 @@ impl Collection {
 
     /// Every deck with counts, honouring the limit tree (one pass; < 100 ms for 500 decks).
     pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts> {
-        crate::stub!("P05.05")
+        self.deck_tree_with_counts_inner()
     }
 
-    /// Congrats-screen info for the current deck.
-    pub fn congrats_info(&mut self) -> Result<CongratsInfo> {
-        crate::stub!("P05.05")
+    /// Congrats-screen info for `deck_id`, or the current deck for `None`. Never changes the
+    /// current deck.
+    pub fn congrats_info(&mut self, deck_id: Option<DeckId>) -> Result<CongratsInfo> {
+        self.congrats_info_inner(deck_id)
     }
 }

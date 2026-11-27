@@ -1,0 +1,14 @@
+
+Running 6 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light › tag-input @a11y (14.0s)
+  ✓  2 [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe dark › tag-input @a11y (8.2s)
+  ✓  3 [chromium] › e2e/gallery.a11y.spec.ts:20:7 › axe light-hc › tag-input @a11y (8.4s)
+A snapshot doesn't exist at /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a27e1434be6f1327a/app/e2e/__screenshots__/gallery.visual.spec.ts/tag-input-light.png, writing actual.
+  ✓  4 [chromium] › e2e/gallery.visual.spec.ts:12:7 › gallery light › tag-input @visual (5.6s)
+A snapshot doesn't exist at /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a27e1434be6f1327a/app/e2e/__screenshots__/gallery.visual.spec.ts/tag-input-dark.png, writing actual.
+  ✓  5 [chromium] › e2e/gallery.visual.spec.ts:12:7 › gallery dark › tag-input @visual (6.0s)
+A snapshot doesn't exist at /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-a27e1434be6f1327a/app/e2e/__screenshots__/gallery.visual.spec.ts/tag-input-light-hc.png, writing actual.
+  ✓  6 [chromium] › e2e/gallery.visual.spec.ts:12:7 › gallery light-hc › tag-input @visual (5.3s)
+
+  6 passed (1.0m)

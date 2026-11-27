@@ -1,0 +1,364 @@
+//! Statistics backend tests (ANALYSIS §22): a fixture with a hand-written revlog and the
+//! GraphsData / CardStats it must produce. Times are relative to the study day (rollover 4).
+
+use super::*;
+use crate::config::BoolKey;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::time::FixedClock;
+
+const NOW: i64 = 1_710_084_600;
+const DAY: i64 = 86_400;
+
+struct Fixture {
+    col: Collection,
+    /// Start of today's study day (secs).
+    today_start: i64,
+    next_day_at: i64,
+    today: i64,
+    a: CardId,
+    b: CardId,
+}
+
+fn exec(col: &Collection, sql: &str, params: impl rusqlite::Params) {
+    col.storage.db().execute(sql, params).unwrap();
+}
+
+/// Card row: `(id_ms, deck, type, queue, due, ivl, factor, reps, data)`.
+#[allow(clippy::too_many_arguments)]
+fn card(
+    col: &Collection,
+    id: i64,
+    did: i64,
+    ctype: i64,
+    queue: i64,
+    due: i64,
+    ivl: i64,
+    factor: i64,
+    data: &str,
+) {
+    exec(
+        col,
+        "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, \
+         lapses, left, odue, odid, flags, data) \
+         VALUES (?1, 1, ?2, 0, 0, 0, ?3, ?4, ?5, ?6, ?7, 4, 1, 0, 0, 0, 0, ?8)",
+        rusqlite::params![id, did, ctype, queue, due, ivl, factor, data],
+    );
+}
+
+/// Revlog row: `(secs, card, ease, lastIvl, time_ms, type)`.
+fn rev(col: &Collection, secs: i64, cid: CardId, ease: i64, last_ivl: i64, ms: i64, kind: i64) {
+    exec(
+        col,
+        "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+         VALUES (?1, ?2, 0, ?3, 1, ?4, 2500, ?5, ?6)",
+        rusqlite::params![secs * 1000, cid.0, ease, last_ivl, ms, kind],
+    );
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+        // The fixture defines its own "Basic"; drop the stock types (P02.06) to keep names unique.
+        col.remove_all_notetypes_for_test().unwrap();
+        let nt = Notetype {
+            name: "Basic".into(),
+            fields: vec![NoteField {
+                name: "F".into(),
+                ..NoteField::default()
+            }],
+            templates: vec![CardTemplate {
+                name: "Card 1".into(),
+                ..CardTemplate::default()
+            }],
+            ..Notetype::default()
+        };
+        let ntid = col.add_notetype(nt).unwrap().output;
+        // SM-2 unless a test turns FSRS on (new collections default to FSRS).
+        col.set_bool(BoolKey::Fsrs, false).unwrap();
+        let other = col.add_deck("Other").unwrap().output;
+        let timing = col.timing_today().unwrap();
+        let next_day_at = timing.next_day_at.0;
+        let today_start = next_day_at - DAY;
+        let today = i64::from(timing.days_elapsed);
+        exec(
+            &col,
+            "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+             VALUES (1, 'g', ?1, 0, 0, '', 'x', 'x', 0, 0, '')",
+            [ntid.0],
+        );
+        let at = |day: i64, extra: i64| (today_start + day * DAY + 60) * 1000 + extra;
+        let a = CardId(at(-5, 0));
+        let b = CardId(at(-5, 1));
+        let c = at(-5, 2);
+        let d = at(-1, 0);
+        let e = at(0, 0);
+        let g = at(0, 1);
+        // A: mature review due in 2 days; B: young review overdue by a day; C: new;
+        // D: suspended review; E: intraday learning due now; G: in "Other".
+        card(&col, a.0, 1, 2, 2, today + 2, 30, 2500, "");
+        card(&col, b.0, 1, 2, 2, today - 1, 5, 2300, "");
+        card(&col, c, 1, 0, 0, 7, 0, 0, "");
+        card(&col, d, 1, 2, -1, today, 10, 2500, "");
+        card(&col, e, 1, 1, 1, next_day_at - DAY / 2, 0, 0, "");
+        card(&col, g, other.0, 2, 2, today, 3, 2500, "");
+
+        rev(&col, today_start + 3600, a, 3, 30, 5000, 1); // mature pass
+        rev(&col, today_start + 7200, a, 1, 10, 3000, 1); // young fail
+        rev(&col, today_start + 7300, b, 3, -600, 2000, 0); // learning
+        rev(&col, today_start - DAY + 100, b, 4, 5, 1000, 1); // yesterday, young pass
+        rev(&col, today_start - 10 * DAY, a, 2, -600, 4000, 2); // relearn
+        rev(&col, today_start + 8000, a, 0, 30, 0, 4); // manual: ignored
+        rev(&col, today_start - 400 * DAY, a, 3, 25, 3000, 1); // long ago, mature pass
+        rev(&col, today_start + 9000, CardId(g), 3, 3, 7000, 1); // other deck
+        Self {
+            col,
+            today_start,
+            next_day_at,
+            today,
+            a,
+            b,
+        }
+    }
+}
+
+fn bucket(start: f32, count: u32) -> HistogramBucket {
+    HistogramBucket { start, count }
+}
+
+fn day(day: i32, count: u32) -> DayCount {
+    DayCount { day, count }
+}
+
+fn cell(passed: u32, failed: u32) -> RetentionCell {
+    RetentionCell { passed, failed }
+}
+
+#[test]
+fn graphs_all_time_for_a_search() {
+    let mut f = Fixture::new();
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(
+        g.today,
+        TodayStats {
+            answer_count: 3,
+            answer_millis: 10_000,
+            correct_count: 2,
+            mature_correct: 1,
+            mature_count: 1,
+            learn_count: 1,
+            review_count: 2,
+            relearn_count: 0,
+            early_review_count: 0,
+        }
+    );
+    assert_eq!(
+        g.reviews,
+        [
+            ReviewDay {
+                day: -400,
+                mature: 1,
+                mature_millis: 3000,
+                ..ReviewDay::default()
+            },
+            ReviewDay {
+                day: -10,
+                relearn: 1,
+                relearn_millis: 4000,
+                ..ReviewDay::default()
+            },
+            ReviewDay {
+                day: -1,
+                young: 1,
+                young_millis: 1000,
+                ..ReviewDay::default()
+            },
+            ReviewDay {
+                day: 0,
+                learn: 1,
+                learn_millis: 2000,
+                young: 1,
+                young_millis: 3000,
+                mature: 1,
+                mature_millis: 5000,
+                ..ReviewDay::default()
+            },
+        ]
+    );
+    assert_eq!(
+        g.card_counts,
+        CardCounts {
+            new: 1,
+            learn: 1,
+            relearn: 0,
+            young: 1,
+            mature: 1,
+            suspended: 1,
+            buried: 0,
+        }
+    );
+    assert_eq!(
+        g.intervals,
+        [bucket(5.0, 1), bucket(10.0, 1), bucket(30.0, 1)]
+    );
+    assert_eq!(g.eases, [bucket(230.0, 1), bucket(250.0, 2)]);
+    assert!(g.difficulty.is_empty() && g.stability.is_empty() && g.retrievability.is_empty());
+
+    assert_eq!(g.hours.len(), 24);
+    let hour = |h: usize| (g.hours[h].total, g.hours[h].correct);
+    // Rollover 4: answers 0/1/2 hours into the study day are at 4, 5 and 6 o'clock.
+    assert_eq!(hour(4), (3, 3));
+    assert_eq!(hour(5), (1, 1));
+    assert_eq!(hour(6), (2, 1));
+    assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 6);
+
+    assert_eq!(
+        g.buttons,
+        ButtonCounts {
+            learning: [0, 1, 1, 0],
+            young: [1, 0, 0, 1],
+            mature: [0, 0, 2, 0],
+        }
+    );
+    assert_eq!(g.added, [day(-5, 3), day(-1, 1), day(0, 1)]);
+    assert_eq!(g.future_due, [day(-1, 1), day(0, 1), day(2, 1)]);
+    assert!(g.future_due_has_backlog);
+
+    let t = g.true_retention;
+    assert_eq!((t.today.young, t.today.mature), (cell(0, 1), cell(1, 0)));
+    assert_eq!(
+        (t.yesterday.young, t.yesterday.mature),
+        (cell(1, 0), cell(0, 0))
+    );
+    assert_eq!((t.week.young, t.week.mature), (cell(1, 1), cell(1, 0)));
+    assert_eq!(t.month, t.week);
+    assert_eq!(t.year, t.week);
+    assert_eq!(
+        (t.all_time.young, t.all_time.mature),
+        (cell(1, 1), cell(2, 0))
+    );
+    assert!(!g.fsrs);
+    assert_eq!(g.rollover_hour, 4);
+}
+
+#[test]
+fn days_limit_the_period() {
+    let mut f = Fixture::new();
+    let g = f.col.graphs("deck:Default", 7).unwrap();
+    assert_eq!(g.reviews.iter().map(|d| d.day).collect::<Vec<_>>(), [-1, 0]);
+    assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 4);
+    assert_eq!(g.buttons.mature, [0, 0, 1, 0]);
+    assert_eq!(g.added, [day(-5, 3), day(-1, 1), day(0, 1)]);
+    // True retention keeps its own periods.
+    assert_eq!(g.true_retention.all_time.mature, cell(2, 0));
+
+    let g = f.col.graphs("deck:Default", 2).unwrap();
+    assert_eq!(g.added, [day(-1, 1), day(0, 1)]);
+    assert_eq!(g.future_due, [day(-1, 1), day(0, 1)]);
+}
+
+#[test]
+fn empty_search_is_the_whole_collection() {
+    let mut f = Fixture::new();
+    let g = f.col.graphs("", 0).unwrap();
+    assert_eq!(g.today.answer_count, 4);
+    assert_eq!(g.card_counts.young, 2);
+    let none = f.col.graphs("deck:Other -deck:Other", 0).unwrap();
+    assert_eq!(none.today, TodayStats::default());
+    assert!(none.reviews.is_empty() && none.future_due.is_empty() && none.added.is_empty());
+}
+
+#[test]
+fn fsrs_histograms_replace_ease() {
+    let mut f = Fixture::new();
+    let lrt = NOW - 10 * DAY;
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    exec(
+        &f.col,
+        "UPDATE cards SET data = ?1 WHERE id = ?2",
+        rusqlite::params![format!(r#"{{"s":10.0,"d":5.5,"lrt":{lrt}}}"#), f.a.0],
+    );
+    // HOOK-FSRS: enabling FSRS recomputes all cards with revlog; scope to f.a so the stored-state histogram stays deterministic
+    let g = f.col.graphs(&format!("cid:{}", f.a.0), 0).unwrap();
+    assert!(g.fsrs && g.eases.is_empty());
+    assert_eq!(g.difficulty, [bucket(50.0, 1)]);
+    assert_eq!(g.stability, [bucket(10.0, 1)]);
+    // Elapsed = stability → R = 90 %.
+    assert_eq!(g.retrievability, [bucket(90.0, 1)]);
+}
+
+#[test]
+fn card_stats_for_a_review_card() {
+    let mut f = Fixture::new();
+    let s = f.col.card_stats(f.a).unwrap();
+    assert_eq!(s.card_id, f.a);
+    assert_eq!(s.deck, "Default");
+    assert_eq!(
+        (s.notetype.as_str(), s.template.as_str()),
+        ("Basic", "Card 1")
+    );
+    assert_eq!(s.added, TimestampSecs(f.a.0 / 1000));
+    assert_eq!(s.revlog.len(), 5);
+    assert!(s.revlog.windows(2).all(|w| w[0].id.0 > w[1].id.0));
+    assert_eq!(
+        s.first_review,
+        Some(TimestampSecs(f.today_start - 400 * DAY))
+    );
+    assert_eq!(s.latest_review, Some(TimestampSecs(f.today_start + 7200)));
+    assert_eq!((s.total_millis, s.average_millis), (15_000, 3750));
+    assert_eq!(s.due_date, Some(TimestampSecs(f.next_day_at + DAY)));
+    assert_eq!(s.due_position, None);
+    assert_eq!(
+        (s.interval_days, s.ease, s.reviews, s.lapses),
+        (30, 2500, 4, 1)
+    );
+    assert_eq!(s.memory_state, None);
+    assert_eq!((s.retrievability, s.desired_retention), (None, None));
+    assert_eq!(s.custom_data, "");
+    let _ = f.today;
+}
+
+#[test]
+fn card_stats_new_learning_and_fsrs() {
+    let mut f = Fixture::new();
+    let new_id = CardId(f.b.0 + 1);
+    let s = f.col.card_stats(new_id).unwrap();
+    assert_eq!((s.due_date, s.due_position), (None, Some(7)));
+    assert!(s.revlog.is_empty() && s.first_review.is_none());
+
+    let learn_id = CardId((f.today_start + 60) * 1000);
+    let s = f.col.card_stats(learn_id).unwrap();
+    assert_eq!(s.due_date, Some(TimestampSecs(f.next_day_at - DAY / 2)));
+
+    // HOOK-FSRS: enabling FSRS recomputes memory states from revlog (as Anki
+    // does), so enable it BEFORE writing the stored card data under test.
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    exec(
+        &f.col,
+        "UPDATE cards SET data = ?1 WHERE id = ?2",
+        rusqlite::params![
+            format!(
+                r#"{{"s":10.0,"d":5.5,"dr":0.85,"lrt":{},"cd":"{{}}"}}"#,
+                NOW - 10 * DAY
+            ),
+            f.a.0
+        ],
+    );
+    let s = f.col.card_stats(f.a).unwrap();
+    assert_eq!(
+        s.memory_state,
+        Some(FsrsMemoryState {
+            stability: 10.0,
+            difficulty: 5.5
+        })
+    );
+    assert!((s.retrievability.unwrap() - 0.9).abs() < 1e-4);
+    assert_eq!(s.desired_retention, Some(0.85));
+}
+
+#[test]
+fn card_stats_unknown_card() {
+    let mut f = Fixture::new();
+    assert!(f.col.card_stats(CardId(1)).is_err());
+}

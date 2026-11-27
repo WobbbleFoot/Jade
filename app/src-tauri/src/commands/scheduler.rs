@@ -9,7 +9,7 @@ use athena_core::AppError;
 #[specta::specta]
 pub async fn scheduler_answer_card(
     answer: athena_core::scheduler::answering::CardAnswer,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<athena_core::ops::OpOutput<athena_core::scheduler::answering::AnswerResult>, AppError> {
     athena_core::stub!("P03.07", answer)
 }
 
@@ -221,4 +221,20 @@ pub async fn scheduler_custom_script_set(
     script: String,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
     athena_core::stub!("P14.02", script)
+}
+
+/// Today's day number. (CCR-8)
+#[tauri::command]
+#[specta::specta]
+pub async fn scheduler_today() -> Result<u32, AppError> {
+    athena_core::stub!("CCR-8")
+}
+
+/// A new card's answer-button labels under a preset. (CCR-9)
+#[tauri::command]
+#[specta::specta]
+pub async fn scheduler_steps_preview(
+    config: athena_core::deckconfig::DeckConfigInner,
+) -> Result<athena_core::scheduler::preview::StepsPreview, AppError> {
+    athena_core::stub!("CCR-9", config)
 }

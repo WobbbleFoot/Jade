@@ -1,0 +1,46 @@
+G0 PASS — rust (524s)
+---- g1-vitest failed (last 40 lines of /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-af946cf6f1ed32cd6/target/gates/g1-vitest.log) ----
++ tailwindcss 4.3.5
+
+devDependencies:
++ @axe-core/playwright 4.14.0
++ @babel/core 8.1.2
++ @eslint/js 10.0.1
++ @playwright/test 1.65.1
++ @rolldown/plugin-babel 0.3.1
++ @tauri-apps/cli 2.12.6
++ @testing-library/dom 10.4.2
++ @testing-library/jest-dom 8.0.0
++ @testing-library/react 16.3.3
++ @testing-library/user-event 14.6.13
++ @types/babel__core 7.20.5
++ @types/d3-array 3.2.2
++ @types/d3-scale 4.0.9
++ @types/d3-shape 3.2.0
++ @types/node 24.19.2
++ @types/react 19.3.0
++ @types/react-dom 19.3.0
++ @vitejs/plugin-react 6.3.0
++ babel-plugin-react-compiler 1.0.0
++ eslint 10.15.0
++ eslint-config-prettier 10.1.8
++ eslint-plugin-jsx-a11y 6.10.2
++ eslint-plugin-react-hooks 7.1.1
++ globals 17.14.0
++ jsdom 31.0.1
++ lefthook 2.2.2
++ prettier 3.10.1
++ typescript 6.0.3
++ typescript-eslint 8.73.0
++ vite 8.3.8
++ vitest 5.1.1
+
+Done in 19.2s using pnpm v12.21.0
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./vite.config" without a file extension (vitest.config.ts:2:24). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+JSON report written to /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/agent-af946cf6f1ed32cd6/target/gates/vitest.json
+G1 FAIL — vitest (1082s)
+G2 SKIP (not yet available — parity replay lands in P05.06b) (0s)
+G3 PASS — 28 data_safety tests (19s)
+G4 PASS — deny pnpm-audit gitleaks 10 security tests (27s)

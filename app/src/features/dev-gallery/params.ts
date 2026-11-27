@@ -5,9 +5,10 @@
  *   ?motion=reduce                       Reduce Motion on
  *   ?transparency=reduce                 Reduce Transparency on
  *   ?section=<id>                        render one section alone (screenshots, deep links)
+ *   ?palette=graphite|paper              a built-in app theme (P14.03; default = stock tokens)
  *   ?compare                             light / dark / high-contrast side by side (iframes)
  */
-import type { AppearancePreferences } from "../../design/theme";
+import { type AppearancePreferences, BUILT_IN_THEME_IDS } from "../../design/theme";
 
 export const GALLERY_THEMES = ["light", "dark", "light-hc", "dark-hc"] as const;
 export type GalleryTheme = (typeof GALLERY_THEMES)[number];
@@ -18,6 +19,8 @@ export interface GalleryParams {
   reduceTransparency: boolean;
   section: string | null;
   compare: boolean;
+  /** Built-in app theme (P14.03). */
+  palette: (typeof BUILT_IN_THEME_IDS)[number];
 }
 
 const isTheme = (value: string | null): value is GalleryTheme =>
@@ -33,12 +36,14 @@ export function parseGalleryParams(search: string): GalleryParams {
     reduceTransparency: params.get("transparency") === "reduce",
     section: section === null || section === "" ? null : section,
     compare: params.has("compare"),
+    palette: BUILT_IN_THEME_IDS.find((id) => id === params.get("palette")) ?? "default",
   };
 }
 
 /** Appearance preferences for the gallery's ThemeProvider (memory storage: nothing persists). */
 export function galleryAppearance(p: GalleryParams): Partial<AppearancePreferences> {
   return {
+    theme: p.palette,
     colorScheme: p.theme.startsWith("dark") ? "dark" : "light",
     increaseContrast: p.theme.endsWith("-hc") ? "on" : "off",
     reduceMotion: p.reduceMotion ? "on" : "off",
@@ -53,6 +58,7 @@ export function galleryHref(p: Partial<GalleryParams>): string {
   if (p.reduceMotion) params.set("motion", "reduce");
   if (p.reduceTransparency) params.set("transparency", "reduce");
   if (p.section) params.set("section", p.section);
+  if (p.palette && p.palette !== "default") params.set("palette", p.palette);
   if (p.compare) params.set("compare", "");
   const query = params.toString();
   return query ? `?${query}` : "?";

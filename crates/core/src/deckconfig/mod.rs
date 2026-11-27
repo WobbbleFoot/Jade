@@ -334,4 +334,6 @@ impl Collection {
 
 // Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
 #[cfg(test)]
+mod fsrs_hook_tests;
+#[cfg(test)]
 mod tests;

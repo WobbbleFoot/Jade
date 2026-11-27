@@ -2,16 +2,144 @@
 //!
 //! Owner: scheduler (P04.01–P04.05). Contract: master.
 
+#[cfg(test)]
+mod history_parity_tests;
+pub(crate) mod memory_state;
 pub(crate) mod model;
+pub(crate) mod params;
+#[cfg(test)]
+mod parity_tests;
+pub(crate) mod reschedule;
+pub(crate) mod retrievability;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cards::{Card, FsrsMemoryState};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use model::Fsrs;
+
+use crate::cards::{Card, CardType, FsrsMemoryState};
 use crate::collection::Collection;
+use crate::config::BoolKey;
+use crate::deckconfig::DeckConfig;
+use crate::decks::DeckKind;
 use crate::error::Result;
-use crate::ids::DeckConfigId;
-use crate::ops::OpOutput;
+use crate::ids::{CardId, DeckConfigId};
+use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
+use crate::revlog::RevlogReviewKind;
+use crate::scheduler::answering::round_to_places;
+use crate::search::SearchOrder;
+use crate::time::TimestampSecs;
+
+impl Collection {
+    /// The preset that schedules `card`: its home deck's (filtered decks use `odid`).
+    fn home_config(&self, card: &Card) -> Result<DeckConfig> {
+        let deck = if card.original_deck_id.0 != 0 {
+            card.original_deck_id
+        } else {
+            card.deck_id
+        };
+        self.config_for_deck(deck)
+    }
+
+    /// The scope's card ids: a preset's normal decks (and cards filtered out of them), or a
+    /// search.
+    fn fsrs_scope_card_ids(&mut self, scope: &FsrsScope) -> Result<Vec<CardId>> {
+        match scope {
+            FsrsScope::Search(search) => self.search_cards(search, SearchOrder::None),
+            FsrsScope::Preset(preset) => {
+                let ids: Vec<String> = self
+                    .get_all_decks()?
+                    .into_iter()
+                    .filter(|d| matches!(&d.kind, DeckKind::Normal(n) if n.config_id == *preset))
+                    .map(|d| d.id.0.to_string())
+                    .collect();
+                if ids.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.search_cards(&format!("did:{}", ids.join(",")), SearchOrder::None)
+            }
+        }
+    }
+
+    /// Anki `update_memory_state`: with FSRS on, every card in scope gets its state from its
+    /// history (SM-2 fallback; new cards none), plus `decay` and a missing `lrt`; with FSRS
+    /// off, states are cleared. Returns the number of cards written.
+    fn recompute_memory_states_inner(
+        &mut self,
+        scope: &FsrsScope,
+        job: &JobContext,
+    ) -> Result<u32> {
+        let enabled = self.get_bool(BoolKey::Fsrs)?;
+        let ids = self.fsrs_scope_card_ids(scope)?;
+        let total = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        let mut models: HashMap<DeckConfigId, (DeckConfig, Fsrs)> = HashMap::new();
+        let mut written = 0u32;
+        for (done, id) in ids.into_iter().enumerate() {
+            job.check_cancelled()?;
+            job.report(
+                "fsrs.recompute",
+                u32::try_from(done).unwrap_or(u32::MAX),
+                Some(total),
+            );
+            let Some(mut card) = self.get_card(id)? else {
+                continue;
+            };
+            let before = card.data.clone();
+            if enabled {
+                let config = self.home_config(&card)?;
+                let (config, fsrs) = match models.entry(config.id) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => {
+                        let fsrs = Fsrs::new(Fsrs::preset_params(&config.inner))?;
+                        e.insert((config, fsrs))
+                    }
+                };
+                // Anki's update path leaves new cards stateless, even with revlog history
+                // (e.g. a forgotten card; parity-checked against 26.09.4).
+                let state = if card.ctype == CardType::New {
+                    None
+                } else {
+                    self.compute_memory_state(&card, &config.inner, fsrs)?
+                };
+                card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
+                card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
+                card.data.fsrs_decay = state.map(|_| fsrs.decay());
+                if state.is_some() && card.data.last_review_time.is_none() {
+                    card.data.last_review_time = self.last_answer_time(&card)?;
+                }
+            } else {
+                card.data.fsrs_stability = None;
+                card.data.fsrs_difficulty = None;
+                card.data.fsrs_decay = None;
+            }
+            if card.data != before {
+                self.update_card(&card)?;
+                written += 1;
+            }
+        }
+        job.report("fsrs.recompute", total, Some(total));
+        Ok(written)
+    }
+
+    /// Time of the card's latest graded answer (not Manual/Rescheduled).
+    fn last_answer_time(&self, card: &Card) -> Result<Option<TimestampSecs>> {
+        Ok(self
+            .get_revlog_for_card(card.id)?
+            .iter()
+            .filter(|e| {
+                (1..=4).contains(&e.button_chosen)
+                    && !matches!(
+                        e.review_kind,
+                        RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+                    )
+            })
+            .map(|e| TimestampSecs(e.id.0 / 1000))
+            .max())
+    }
+}
 
 /// FSRS-6 default parameters (ANALYSIS §8.2).
 pub const DEFAULT_PARAMS: [f32; 21] = [
@@ -77,14 +205,23 @@ pub struct WorkloadPoint {
 impl Collection {
     /// The card's memory state (stored, or derived from history/SM-2 when missing).
     ///
-    /// P04.01: the stored `s`/`d`; P04.02 adds the history / SM-2 fallback.
+    /// A card without a stored state gets one from its revlog, else from its SM-2 ease and
+    /// interval (ANALYSIS §8.3); new cards have none. `None` when FSRS is off.
     pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>> {
-        Ok(card.data.memory_state())
+        if !self.get_bool(BoolKey::Fsrs)? {
+            return Ok(None);
+        }
+        if let Some(state) = card.data.memory_state() {
+            return Ok(Some(state));
+        }
+        let config = self.home_config(card)?;
+        let fsrs = Fsrs::new(Fsrs::preset_params(&config.inner))?;
+        self.memory_state_with_sm2_fallback(card, &config.inner, &fsrs)
     }
 
     /// Probability of recall now (FSRS cards only).
     pub fn current_retrievability(&self, card: &Card) -> Result<Option<f32>> {
-        crate::stub!("P04.04", card)
+        self.card_retrievability(card)
     }
 
     /// Recomputes memory states for the scope (after enabling FSRS or changing params).
@@ -93,7 +230,9 @@ impl Collection {
         scope: FsrsScope,
         job: &JobContext,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P04.02", scope, job)
+        self.transact(Op::UpdateMemoryStates, |col| {
+            col.recompute_memory_states_inner(&scope, job)
+        })
     }
 
     /// Trains parameters on the scope's revlog; does not save them.
@@ -103,7 +242,7 @@ impl Collection {
         ignore_before: Option<String>,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        crate::stub!("P04.03", scope, ignore_before, job)
+        self.compute_fsrs_params_inner(&scope, ignore_before.as_deref(), job)
     }
 
     /// Log loss and RMSE of `params` on the scope's history.
@@ -113,7 +252,19 @@ impl Collection {
         params: Vec<f32>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        crate::stub!("P04.03", scope, params, job)
+        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
+    }
+
+    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
+    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
+    pub fn evaluate_fsrs_params_with_cutoff(
+        &mut self,
+        scope: FsrsScope,
+        params: Vec<f32>,
+        ignore_before: Option<String>,
+        job: &JobContext,
+    ) -> Result<FsrsEvaluation> {
+        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).
@@ -122,7 +273,9 @@ impl Collection {
         preset_id: DeckConfigId,
         job: &JobContext,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P04.04", preset_id, job)
+        self.transact(Op::RescheduleCards, |col| {
+            col.reschedule_cards_on_change_inner(preset_id, job)
+        })
     }
 
     /// Workload simulation for the options screen.
@@ -131,6 +284,6 @@ impl Collection {
         request: SimulateWorkloadRequest,
         job: &JobContext,
     ) -> Result<Vec<WorkloadPoint>> {
-        crate::stub!("P04.04", request, job)
+        self.simulate_workload_inner(&request, job)
     }
 }

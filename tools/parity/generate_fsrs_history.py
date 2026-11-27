@@ -1,0 +1,453 @@
+"""FSRS history parity fixtures (PARITY-FSRS2): revlog -> memory state, reschedule on change,
+optimizer training-set size and simulator defaults, all computed by Anki 26.09.4.
+
+Reuses the helpers in generate.py (same directory). Run with a UTC timezone so the local-midnight
+cutoff date is reproducible:
+
+    TZ=UTC ANKI_TEST_MODE=1 python3 -I tools/parity/generate_fsrs_history.py <out_dir> [memory|reschedule|workload|training]
+
+Revlog rows are written relative to the collection's next rollover (`day_cutoff`):
+`id = (next_day_at - daysAgo * 86400 - offSecs) * 1000 + cardIndex`, so the Rust replay can
+rebuild the same rows with its own clock. Output: `fsrs_memory.json`, `fsrs_reschedule.json`, `fsrs_workload.json`, `fsrs_training.json`.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+
+os.environ.setdefault("ANKI_TEST_MODE", "1")
+os.environ.setdefault("TZ", "UTC")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import generate as g  # noqa: E402
+from anki.cards import FSRSMemoryState  # noqa: E402
+from anki.decks import UpdateDeckConfigs  # noqa: E402
+from anki import deck_config_pb2 as dc  # noqa: E402
+
+DAY = 86_400
+ROLLOVER_HOUR = 4  # Anki's default; the Rust test clock uses the same
+
+
+def E(days_ago, off, ease, ivl, last=0, factor=2500, typ=1):
+    """A revlog row: `ease` is the button (0 = manual/reset), `typ` 0 learn 1 review 2 relearn
+    3 filtered 4 manual 5 rescheduled."""
+    return {"daysAgo": days_ago, "offSecs": off, "ease": ease, "ivl": ivl, "lastIvl": last,
+            "factor": factor, "type": typ}
+
+
+def learn(d, off, ease, ivl, last=0, factor=0):
+    return E(d, off, ease, ivl, last, factor, 0)
+
+
+def review(d, ease, ivl, last=0, factor=2500, off=3600):
+    return E(d, off, ease, ivl, last, factor, 1)
+
+
+def relearn(d, off, ease, ivl, last=0, factor=2300):
+    return E(d, off, ease, ivl, last, factor, 2)
+
+
+def reset(d, off=3600):
+    return E(d, off, 0, 0, 0, 0, 4)
+
+
+def manual(d, off=3600, factor=2500):
+    return E(d, off, 0, 0, 0, factor, 4)
+
+
+def cram(d, off=3600, ease=3, factor=0):
+    return E(d, off, ease, 1, 0, factor, 3)
+
+
+def resched(d, off=3600):
+    return E(d, off, 0, 20, 10, 222, 5)
+
+
+BASIC = [learn(20, 80000, 3, -600), learn(20, 79000, 3, 1, -600, 2500), review(18, 3, 4, 1),
+         review(10, 2, 8, 4), review(3, 4, 21, 8)]
+
+# (name, card state, revlog entries, cutoffDaysAgo or None)
+MEMORY = [
+    ("complete_basic", {"type": 2, "ivl": 21, "factor": 2500}, BASIC, None),
+    ("same_day_learning_steps",
+     {"type": 2, "ivl": 3, "factor": 2500},
+     [learn(9, 50000, 3, -60), learn(9, 51000, 3, -600, -60), learn(9, 53000, 2, 1, -600, 2500),
+      review(8, 3, 3, 1), review(5, 3, 8, 3)], None),
+    ("interday_learning",
+     {"type": 2, "ivl": 4, "factor": 2500},
+     [learn(12, 3600, 1, -600), learn(11, 3600, 3, -600), learn(9, 3600, 3, 1), review(6, 4, 4, 1)], None),
+    ("lapse_and_relearn",
+     {"type": 2, "ivl": 3, "factor": 2300},
+     BASIC + [review(2, 1, -600, 21, 2300), relearn(2, 50000, 3, 3, -600, 2300)], None),
+    ("reset_then_relearned",
+     {"type": 2, "ivl": 4, "factor": 2500},
+     BASIC + [reset(8), learn(7, 3600, 3, -600), learn(7, 4600, 3, 1, -600, 2500), review(4, 3, 4, 1)], None),
+    ("reset_then_graded_without_learning",
+     {"type": 2, "ivl": 6, "factor": 2500},
+     BASIC + [reset(8), review(5, 3, 6, 0)], None),
+    ("reset_then_two_reviews_no_learning",
+     {"type": 2, "ivl": 12, "factor": 2200},
+     BASIC + [reset(9), review(6, 2, 5, 0, 2100), review(3, 4, 12, 5, 2200)], None),
+    ("reset_then_manual_then_review",
+     {"type": 2, "ivl": 6, "factor": 2500},
+     BASIC + [reset(9), manual(7, 3600, 2500), review(5, 3, 6, 0)], None),
+    ("reset_last_new_card", {"type": 0, "ivl": 0, "factor": 0}, BASIC + [reset(3)], None),
+    ("reset_last_review_card", {"type": 2, "ivl": 10, "factor": 2400}, BASIC + [reset(3)], None),
+    ("cutoff_inside_history_incomplete",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC, 12),
+    ("cutoff_before_learning_complete",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC, 40),
+    ("cutoff_after_every_review",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC, 1),
+    ("cutoff_on_last_review_day",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC, 4),
+    ("cram_in_middle_ignored",
+     {"type": 2, "ivl": 21, "factor": 2500},
+     BASIC[:3] + [cram(14, 3600, 3, 0), cram(14, 4000, 1, 0)] + BASIC[3:], None),
+    ("cram_last_ignored",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC + [cram(1, 3600, 3, 0)], None),
+    ("filtered_rescheduling_review_kept",
+     {"type": 2, "ivl": 21, "factor": 2500},
+     BASIC[:3] + [E(14, 3600, 3, 9, 4, 2500, 3)] + BASIC[3:], None),
+    ("sm2_start_review_only",
+     {"type": 2, "ivl": 25, "factor": 2300},
+     [review(30, 3, 10, 5, 2500), review(15, 3, 25, 10, 2300), review(5, 4, 60, 25, 2300)], None),
+    ("sm2_start_hard_first_review",
+     {"type": 2, "ivl": 12, "factor": 1900},
+     [review(30, 2, 3, 1, 1900), review(20, 3, 12, 3, 1900)], None),
+    ("sm2_start_first_ease_zero",
+     {"type": 2, "ivl": 12, "factor": 2500},
+     [E(30, 3600, 3, 7, 2, 0, 1), review(20, 3, 12, 7)], None),
+    ("sm2_start_after_cutoff",
+     {"type": 2, "ivl": 21, "factor": 2500}, BASIC, 15),
+    ("manual_entries_skipped",
+     {"type": 2, "ivl": 21, "factor": 2500},
+     BASIC[:4] + [manual(8, 3600, 2500)] + BASIC[4:], None),
+    ("rescheduled_entries_skipped",
+     {"type": 2, "ivl": 21, "factor": 2500},
+     BASIC[:4] + [resched(8)] + BASIC[4:], None),
+    ("only_manual_entries", {"type": 2, "ivl": 15, "factor": 2200}, [manual(9), manual(4)], None),
+    ("only_learning_same_day", {"type": 1, "ivl": 0, "factor": 0},
+     [learn(1, 50000, 3, -60), learn(1, 51000, 3, -600, -60)], None),
+    ("only_one_learning_step_card_review", {"type": 2, "ivl": 8, "factor": 2500},
+     [learn(1, 50000, 3, -60)], None),
+    ("new_card_with_complete_history", {"type": 0, "ivl": 0, "factor": 0}, BASIC, None),
+    ("new_card_with_incomplete_history", {"type": 0, "ivl": 0, "factor": 0},
+     [review(30, 3, 10, 5, 2500), review(15, 3, 25, 10, 2300)], None),
+    ("no_revlog_review_card", {"type": 2, "ivl": 20, "factor": 2300}, [], None),
+    ("no_revlog_review_card_factor_zero", {"type": 2, "ivl": 10, "factor": 0}, [], None),
+    ("no_revlog_new_card", {"type": 0, "ivl": 0, "factor": 0}, [], None),
+    ("no_revlog_learning_card", {"type": 1, "ivl": 0, "factor": 0}, [], None),
+    ("no_revlog_relearning_card", {"type": 3, "ivl": 6, "factor": 2100}, [], None),
+    ("easy_first_learn_then_again",
+     {"type": 2, "ivl": 4, "factor": 2500},
+     [learn(14, 3600, 4, 4, 0, 3000), review(10, 1, -600, 4, 2800), relearn(10, 5000, 3, 1, -600, 2800),
+      review(8, 3, 3, 1, 2800)], None),
+]
+
+
+def cutoff_date(next_day_at, k):
+    """Local (UTC) date whose midnight lies k study days before today's: mirrors Rust."""
+    ts = next_day_at - ROLLOVER_HOUR * 3600 - DAY * (k + 1)
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+
+
+def new_ctx(tmp, name, n_cards, **preset_changes):
+    ctx = g.Ctx(tmp, name)
+    cfg = g.use_fsrs(ctx, "Default", "fsrs")
+    if preset_changes:
+        g.preset(ctx, "Default", "fsrs", fsrsParams6=g.FSRS_PARAMS, desiredRetention=0.9, **preset_changes)
+    for i in range(n_cards):
+        ctx.add("Basic", [f"c{i}", "b"])
+    ctx.renumber()
+    return ctx, cfg
+
+
+def insert_revlog(col, cid, idx, entries, next_day_at):
+    for j, e in enumerate(entries):
+        rid = (next_day_at - e["daysAgo"] * DAY - e["offSecs"]) * 1000 + idx * 10 + j
+        col.db.execute("insert into revlog values (?,?,?,?,?,?,?,?,?)", rid, cid, -1, e["ease"], e["ivl"],
+                       e["lastIvl"], e["factor"], 1000, e["type"])
+
+
+def craft_card(col, cid, st, now):
+    c = col.get_card(cid)
+    c.type = st["type"]
+    c.queue = st.get("queue", {0: 0, 1: 1, 2: 2, 3: 1}[st["type"]])
+    c.ivl = st.get("ivl", 0)
+    c.factor = st.get("factor", 0)
+    c.reps = st.get("reps", 3)
+    c.lapses = st.get("lapses", 0)
+    c.left = st.get("left", 0)
+    today = col.sched.today
+    if "dueDays" in st:
+        c.due = today + st["dueDays"]
+    elif c.type == 2:
+        c.due = today
+    elif c.type in (1, 3):
+        c.due = now + 600 if c.queue == 1 else today
+    if st.get("lrtDaysAgo") is not None:
+        c.last_review_time = now - st["lrtDaysAgo"] * DAY
+    col.update_card(c, skip_undo_entry=True)
+
+
+def scenario_memory(tmp):
+    ctx, cfg = new_ctx(tmp, "mem", len(MEMORY))
+    col = ctx.col
+    nda = col.sched.day_cutoff
+    now = int(time.time())
+    out = []
+    for idx, (name, st, entries, cutoff) in enumerate(MEMORY):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        craft_card(col, cid, st, now)
+        insert_revlog(col, cid, idx, entries, nda)
+        cfg_now = col.decks.get_config(col.decks.get(1)["conf"])
+        cfg_now["ignoreRevlogsBeforeDate"] = cutoff_date(nda, cutoff) if cutoff is not None else ""
+        col.decks.update_config(cfg_now)
+        resp = col._backend.compute_memory_state(cid)
+        mem = None
+        if resp.HasField("state"):
+            mem = {"stability": resp.state.stability, "difficulty": resp.state.difficulty}
+        out.append({
+            "name": name,
+            "input": {"card": st, "entries": entries, "cutoffDaysAgo": cutoff,
+                      "cutoffDate": cutoff_date(nda, cutoff) if cutoff is not None else "",
+                      "idx": idx, "fsrsParams": g.FSRS_PARAMS},
+            "output": {"memory": mem, "desiredRetention": resp.desired_retention, "decay": resp.decay},
+        })
+    ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# reschedule on change
+
+def hist_to(last_days_ago):
+    """Learn (two steps) then one graded review `last_days_ago` days before today."""
+    n = last_days_ago
+    return [learn(n + 3, 80000, 3, -600), learn(n + 3, 79000, 3, 1, -600, 2500), review(n, 3, 4, 1)]
+
+
+RESCHEDULE = [
+    # (name, card state, entries)
+    ("review_queue", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17}, hist_to(18)),
+    ("review_overdue_by_far", {"type": 2, "ivl": 20, "dueDays": -80, "lrtDaysAgo": 100}, hist_to(100)),
+    ("review_no_lrt", {"type": 2, "ivl": 20, "dueDays": -30}, hist_to(18)),
+    ("review_lrt_disagrees_with_revlog", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 60}, hist_to(18)),
+    ("suspended_review", {"type": 2, "queue": -1, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17}, hist_to(18)),
+    ("buried_manual_review", {"type": 2, "queue": -3, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17}, hist_to(18)),
+    ("buried_sibling_review", {"type": 2, "queue": -2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17}, hist_to(18)),
+    ("relearning_intraday", {"type": 3, "queue": 1, "ivl": 20, "left": 1001, "lrtDaysAgo": 17}, hist_to(18)),
+    ("relearning_interday", {"type": 3, "queue": 3, "ivl": 20, "dueDays": 1, "left": 1001, "lrtDaysAgo": 17}, hist_to(18)),
+    ("relearning_suspended", {"type": 3, "queue": -1, "ivl": 20, "left": 1001, "lrtDaysAgo": 17}, hist_to(18)),
+    ("learning_intraday", {"type": 1, "queue": 1, "ivl": 0, "left": 1001, "lrtDaysAgo": 17}, hist_to(18)),
+    ("learning_interday", {"type": 1, "queue": 3, "ivl": 0, "dueDays": 1, "left": 1001, "lrtDaysAgo": 17}, hist_to(18)),
+    ("new_with_history", {"type": 0, "queue": 0, "ivl": 0}, hist_to(18)),
+    ("review_without_revlog", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17}, []),
+    ("review_incomplete_history_sm2_start", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     [review(40, 3, 10, 5, 2500), review(18, 3, 20, 10, 2500)]),
+    ("last_entry_cram", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     hist_to(18) + [cram(6, 3600, 3, 0)]),
+    ("last_entry_manual_set_due", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     hist_to(18) + [manual(6, 3600, 2500)]),
+    ("last_entry_rescheduled", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     hist_to(18) + [resched(6)]),
+    ("last_entry_filtered_rescheduling", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     hist_to(18) + [E(6, 3600, 3, 9, 4, 2500, 3)]),
+    ("two_reviews", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 5},
+     hist_to(18) + [review(5, 4, 30, 4)]),
+    ("same_day_last_review", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 0},
+     hist_to(18) + [review(0, 3, 30, 4, 2500, off=1000)]),
+    ("filtered_deck_review", {"type": 2, "ivl": 20, "dueDays": 3, "filtered": True,
+                              "lrtDaysAgo": 17}, hist_to(18)),
+]
+
+
+def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=None):
+    ctx, cfg = new_ctx(tmp, name, len(RESCHEDULE), **(ctx_kwargs or {}))
+    col = ctx.col
+    nda = col.sched.day_cutoff
+    now = int(time.time())
+    today = col.sched.today
+    cards = []
+    for idx, (cname, st, entries) in enumerate(RESCHEDULE):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        craft_card(col, cid, st, now)
+        insert_revlog(col, cid, idx, entries, nda)
+        cards.append(cid)
+    for idx, (cname, st, entries) in enumerate(RESCHEDULE):
+        if st.get("filtered"):
+            did = col.decks.new_filtered("Filtered")
+            deck = col.decks.get(did)
+            deck["terms"] = [[f"cid:{cards[idx]}", 100, 0]]
+            deck["resched"] = True
+            col.decks.save(deck)
+            col.sched.rebuild_filtered_deck(did)
+
+    def snap(cid):
+        c = col.get_card(cid)
+        d = {"type": c.type, "queue": c.queue, "ivl": c.ivl, "factor": c.factor}
+        d.update(g.relative_due("due", c.due, c.type, today, now))
+        if c.odue:
+            d.update(g.relative_due("odue", c.odue, c.type, today, now))
+        d["hasMemory"] = c.memory_state is not None
+        return d
+
+    before = [snap(c) for c in cards]
+    pre_ids = set(col.db.list("select id from revlog"))
+    resp = col.decks.get_deck_configs_for_update(1)
+    conf = [a for a in resp.all_config if a.config.id == col.decks.get(1)["conf"]][0].config
+    for key, value in preset_changes.items():
+        setattr(conf.config, key, value)
+    req = UpdateDeckConfigs(
+        target_deck_id=1, configs=[conf], removed_config_ids=[],
+        mode=dc.UpdateDeckConfigsMode.UPDATE_DECK_CONFIGS_MODE_NORMAL, card_state_customizer="",
+        limits=resp.current_deck.limits, new_cards_ignore_review_limit=False, fsrs=True,
+        apply_all_parent_limits=False, fsrs_reschedule=True, fsrs_health_check=False)
+    col.decks.update_deck_configs(req)
+    new_rows = col.db.all("select cid, ease, ivl, lastIvl, factor, time, type, id from revlog "
+                          "where type=5 order by cid, id")
+    new_rows = [r for r in new_rows if r[7] not in pre_ids]
+    after = []
+    for cid, b in zip(cards, before):
+        a = snap(cid)
+        a["memoryAfter"] = None
+        c = col.get_card(cid)
+        if c.memory_state:
+            a["memoryAfter"] = {"stability": c.memory_state.stability, "difficulty": c.memory_state.difficulty}
+        after.append(a)
+    result = {
+        "name": name,
+        "input": {"cards": [{"name": n, "card": st, "entries": e, "idx": i}
+                            for i, (n, st, e) in enumerate(RESCHEDULE)],
+                  "preset": preset_changes, "newRetention": new_retention, "fsrsParams": g.FSRS_PARAMS,
+                  "ctx": ctx_kwargs or {}},
+        "output": {"before": before, "after": after,
+                   "newRevlog": [dict(zip(("cid", "ease", "ivl", "lastIvl", "factor", "time", "type"), r[:7]))
+                                 for r in new_rows]},
+    }
+    ctx.close()
+    return result
+
+
+# ---------------------------------------------------------------------------------------------
+# optimizer training set (search scope)
+
+
+TRAIN_CUTOFFS = (None, 40, 12, 4)
+
+
+def scenario_training(tmp):
+    """`compute_fsrs_params(search, ignore_revlogs_before_ms)`: how many FSRS items the training
+    set holds for each card, with and without a cutoff. Search scope: the request carries the
+    cutoff and relearning-step count (not a preset)."""
+    cards = [m for m in MEMORY if m[2]]
+    ctx, cfg = new_ctx(tmp, "train", len(cards))
+    col = ctx.col
+    nda = col.sched.day_cutoff
+    now = int(time.time())
+    out = []
+    for idx, (name, st, entries, _cutoff) in enumerate(cards):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        craft_card(col, cid, st, now)
+        insert_revlog(col, cid, idx, entries, nda)
+    for idx, (name, st, entries, _cutoff) in enumerate(cards):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        counts = {}
+        for k in TRAIN_CUTOFFS:
+            ms = 0
+            if k is not None:
+                midnight = datetime.strptime(cutoff_date(nda, k), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                ms = int(midnight.timestamp()) * 1000
+            r = col._backend.compute_fsrs_params(search=f"cid:{cid}", current_params=[],
+                                                 ignore_revlogs_before_ms=ms, num_of_relearning_steps=1,
+                                                 health_check=False)
+            counts["none" if k is None else str(k)] = r.fsrs_items
+        out.append({"name": name, "input": {"card": st, "entries": entries, "idx": idx},
+                    "output": {"itemsByCutoffDaysAgo": counts}})
+    total = {}
+    for k in (None, 12):
+        ms = 0
+        if k is not None:
+            ms = int(datetime.strptime(cutoff_date(nda, k), "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) * 1000
+        r = col._backend.compute_fsrs_params(search="", current_params=[], ignore_revlogs_before_ms=ms,
+                                             num_of_relearning_steps=1, health_check=False)
+        total["none" if k is None else str(k)] = r.fsrs_items
+    ctx.close()
+    return {"cards": out, "wholeCollectionItems": total}
+
+
+# ---------------------------------------------------------------------------------------------
+# simulator
+
+WORKLOADS = [
+    ("defaults", {}),
+    ("ignore_review_limit", {"new_cards_ignore_review_limit": True}),
+    ("small_limits_no_steps", {"max_interval": 100, "new_limit": 5, "review_limit": 30,
+                               "learning_step_count": 1, "relearning_step_count": 0, "deck_size": 150,
+                               "days_to_simulate": 120}),
+    ("default_params", {"params": []}),
+    # The review limit binds: new cards are limited by what is left of it unless ignored.
+    ("tight_review_limit", {"review_limit": 15, "new_limit": 20, "days_to_simulate": 200}),
+    ("tight_review_limit_ignored", {"review_limit": 15, "new_limit": 20, "days_to_simulate": 200,
+                                    "new_cards_ignore_review_limit": True}),
+]
+
+
+def scenario_workload(tmp):
+    from anki import scheduler_pb2 as s
+
+    ctx, cfg = new_ctx(tmp, "sim", 1)
+    col = ctx.col
+    out = []
+    for name, kw in WORKLOADS:
+        base = dict(params=g.FSRS_PARAMS, desired_retention=0.9, deck_size=200, days_to_simulate=365,
+                    new_limit=20, review_limit=200, max_interval=36500, search="",
+                    new_cards_ignore_review_limit=False, historical_retention=0.9,
+                    learning_step_count=2, relearning_step_count=1, easy_days_percentages=[1.0] * 7)
+        base.update(kw)
+        r = col._backend.simulate_fsrs_workload(s.SimulateFsrsReviewRequest(**base))
+        out.append({"name": name, "input": {k: (list(v) if k in ("params", "easy_days_percentages") else v)
+                                            for k, v in base.items()},
+                    "output": {"cost": {str(k): v for k, v in r.cost.items()},
+                               "memorized": {str(k): v for k, v in r.memorized.items()},
+                               "reviewCount": {str(k): v for k, v in r.review_count.items()}}})
+    ctx.close()
+    return out
+
+
+def write(out_dir, kind, payload):
+    doc = {"kind": kind, "ankiVersion": g.anki_version, "generator": "tools/parity/generate_fsrs_history.py",
+           **payload}
+    with open(os.path.join(out_dir, f"{kind}.json"), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        fh.write("\n")
+    print(f"wrote {kind}.json", flush=True)
+
+
+def main():
+    out_dir = os.path.abspath(sys.argv[1])
+    only = set(sys.argv[2:])
+    os.makedirs(out_dir, exist_ok=True)
+    if g.anki_version.replace(".0", ".") != g.PINNED.replace(".0", "."):
+        sys.exit(f"anki {g.anki_version} installed; need {g.PINNED}")
+    with tempfile.TemporaryDirectory() as tmp:
+        if not only or "memory" in only:
+            write(out_dir, "fsrs_memory", {"scenarios": scenario_memory(tmp)})
+        if not only or "reschedule" in only:
+            write(out_dir, "fsrs_reschedule", {"scenarios": [
+                scenario_reschedule(tmp, "retention_0_8", {"desired_retention": 0.8}, 0.8),
+                scenario_reschedule(tmp, "retention_0_8_max_ivl_30", {"desired_retention": 0.8}, 0.8,
+                                    {"rev__maxIvl": 30}),
+                scenario_reschedule(tmp, "nothing_changed", {}, 0.9)]})
+        if not only or "workload" in only:
+            write(out_dir, "fsrs_workload", {"scenarios": scenario_workload(tmp)})
+        if not only or "training" in only:  # slow: ~2 s per optimizer call
+            write(out_dir, "fsrs_training", scenario_training(tmp))
+
+
+if __name__ == "__main__":
+    main()

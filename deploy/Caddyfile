@@ -1,0 +1,14 @@
+{$SYNC_DOMAIN} {
+	# Automatic HTTPS (Let's Encrypt via the ACME email in the global options of your setup).
+	encode zstd gzip
+	# /metrics is for the operator only, not the internet.
+	@metrics path /metrics
+	respond @metrics 404
+	reverse_proxy server:8080 {
+		health_uri /healthz
+		# Collection uploads can be large and slow.
+		transport http {
+			response_header_timeout 10m
+		}
+	}
+}

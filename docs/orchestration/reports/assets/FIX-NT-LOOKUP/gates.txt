@@ -1,0 +1,4 @@
+G0 PASS — rust (132s)
+G1 PASS — rust 728 (199s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (2s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (333s)

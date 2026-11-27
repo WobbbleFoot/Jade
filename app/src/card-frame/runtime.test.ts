@@ -76,6 +76,14 @@ describe("frame runtime", () => {
     expect(posted.at(-1)).toMatchObject({ type: "resize", answerTop: null });
   });
 
+  it("sets the colour scheme so the frame stays transparent in dark mode (P11.04)", () => {
+    const { render } = setup();
+    render({ theme: "dark" });
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    render({ theme: "light" });
+    expect(document.documentElement.style.colorScheme).toBe("light");
+  });
+
   it("ignores invalid messages", () => {
     const { render, rt, qa } = setup();
     render({});
@@ -152,6 +160,29 @@ describe("frame runtime", () => {
     expect(posted.filter((m) => m.type === "typeAnswer")).toEqual([
       { v: 1, type: "typeAnswer", value: "perro", submit: false },
       { v: 1, type: "typeAnswer", value: "perro", submit: true },
+    ]);
+  });
+
+  it("forwards keys to the host unless typing in a field", () => {
+    const { render, posted } = setup();
+    render({ html: '<p id="p">x</p><input id="typeans">' });
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    document
+      .getElementById("typeans")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    expect(posted.filter((m) => m.type === "key")).toEqual([
+      {
+        v: 1,
+        type: "key",
+        key: " ",
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+        repeat: false,
+      },
     ]);
   });
 

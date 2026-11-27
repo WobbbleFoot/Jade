@@ -78,6 +78,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   `set_tag_collapsed_inner`, `tags_to_tree`). Prefix match is per `::` component + unicase. Note rewrites: get_note →
   tags only → mtime now, usn −1 → put_note. Registry-only tags are renamed too (Anki deviation). Tests `tags/tests.rs`.
 
+- HOOK-FSRS: `set_bool(Fsrs)` (if changed) and `update_deck_config_inner` (FSRS params/retentions, `update::fsrs_inputs_changed`)
+  call `recompute_memory_states` nested → same op and undo entry. Tests `deckconfig/fsrs_hook_tests.rs`.
+- WIRE-R-CS: `sqlite.rs::prepare` registers `extract_fsrs_retrievability` (scheduler's `register_sql_functions`) on every connection.
+- WIRE-SQ: `undo::changes_from_rows` derives `study_queues` from config rows (scheduling keys), preset updates and
+  deck rows (not AnswerCard, not collapse-only). Tests `undo/study_queues_tests.rs`.
+
 ## Gotchas
 - Check Media (P07.02): `media/check.rs`; ref rewrite runs as `Op::SkipUndo` (file renames not undoable); tagging = `Op::AddTags`; tests `media/check_tests.rs`.
 - Media (P07.01): `media/files.rs` holds name rules + folder ops; trash = `<media folder>.trash` (`files::trash_folder`). `col.media_folder()` errors for the default in-memory collection: tests use a TempDir collection (see `media/tests.rs`).
@@ -106,3 +112,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Worktree sandbox refuses compound shell commands (`&&` chains with heredocs/pipes): use Write/Edit + simple commands.
 - P12.07a Check Database can iterate `Table::ALL`.
 - Check Database (P12.07a): `dbcheck/check.rs` (phase order documented in module doc; report keys in `check::keys`); empty cards in `dbcheck/empty.rs`; tests `dbcheck/tests.rs` + data_safety. `dbcheck.*` i18n keys still need strings.
+- CLI (P01.11): `crates/cli/src/main.rs` hand-parses args (no clap); read-only inspection lives in `storage/inspect.rs`
+  (`Collection::inspect_info/inspect_dump/inspect_query`; read-only via `Statement::readonly()`, multi-statement refused by rusqlite).
+- STORAGE-PERF: migration 0002 `ix_notes_sfld (sfld COLLATE unicase)`; `APP_SCHEMA_VERSION`=2. Tests that fake a broken
+  "next" migration must use version = latest+1. Estimate cache slot in `collection/estimate_cache.rs`, invalidated in
+  `undo/mod.rs` (`run_recorded` + `replay`) when rows touch revlog. Bench: `storage/perf_bench.rs` (ignored). No pragma change
+  (inconclusive at load ~37; re-measure when quiet). Export downgrade (P08.04) must drop the index.

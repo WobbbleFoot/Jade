@@ -1,0 +1,319 @@
+//! Revlog → FSRS history and memory states (ANALYSIS §8.3 RULE). Port of Anki's
+//! `reviews_for_fsrs` / `single_card_revlog_to_item` / `Card::set_memory_state`.
+
+use fsrs::{FSRSItem, FSRSReview};
+
+use super::model::Fsrs;
+use crate::cards::{Card, CardType, FsrsMemoryState};
+use crate::collection::Collection;
+use crate::deckconfig::DeckConfigInner;
+use crate::error::{AppError, Result};
+use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::time::TimestampSecs;
+
+/// A card's usable history: one FSRS item per graded review (each item holds every review up
+/// to and including it), and whether the history reaches back to the card's first learning step.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ReviewsForFsrs {
+    pub items: Vec<FSRSItem>,
+    /// Revlog id (ms) of each item's last review, parallel to `items` (Anki sorts the training
+    /// set by it: the optimizer weights items by recency).
+    pub item_times: Vec<i64>,
+    pub revlogs_complete: bool,
+    /// Index in the entries of the first review of the history (after any reset / cutoff).
+    pub start: usize,
+}
+
+/// The input to `FSRS::memory_state`: the reviews, plus an SM-2-derived starting state when
+/// the history is incomplete (its first review is folded into that state).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FsrsItemForMemoryState {
+    pub item: FSRSItem,
+    pub starting_state: Option<FsrsMemoryState>,
+}
+
+/// Whole study days from the entry to `next_day_at` (Anki `RevlogEntry::days_elapsed`).
+pub(super) fn days_elapsed(entry: &RevlogEntry, next_day_at: TimestampSecs) -> u32 {
+    let secs = next_day_at.0.saturating_sub(entry.id.0 / 1000).max(0) / 86_400;
+    u32::try_from(secs).unwrap_or(u32::MAX)
+}
+
+/// A Forget / reset entry: Manual with no ease.
+fn is_reset(entry: &RevlogEntry) -> bool {
+    entry.review_kind == RevlogReviewKind::Manual && entry.ease_factor == 0
+}
+
+/// A filtered-deck review that did not reschedule (cram).
+fn is_cram(entry: &RevlogEntry) -> bool {
+    entry.review_kind == RevlogReviewKind::Filtered && entry.ease_factor == 0
+}
+
+/// Anki `reviews_for_fsrs`. `entries` must be sorted by id. While `training`, cards whose
+/// history is incomplete or starts before the cutoff are dropped, the first review produces no
+/// item and only items whose last review is on a later day are kept.
+pub(crate) fn reviews_for_fsrs(
+    entries: &[RevlogEntry],
+    next_day_at: TimestampSecs,
+    training: bool,
+    ignore_before_ms: i64,
+) -> Option<ReviewsForFsrs> {
+    let mut first_of_last_learn = None;
+    let mut first_user_grade = None;
+    let mut revlogs_complete = false;
+    // Walk back from the latest entry to the start of the latest learning run.
+    for (index, entry) in entries.iter().enumerate().rev() {
+        if is_cram(entry) {
+            continue;
+        }
+        let within_cutoff = entry.id.0 > ignore_before_ms;
+        let user_graded = (1..=4).contains(&entry.button_chosen);
+        let interday = entry.interval >= 1 || entry.interval <= -86_400;
+        if user_graded && within_cutoff && interday {
+            first_user_grade = Some(index);
+        }
+        if user_graded && entry.review_kind == RevlogReviewKind::Learning {
+            first_of_last_learn = Some(index);
+            revlogs_complete = true;
+        } else if first_of_last_learn.is_some() {
+            // Entries before the latest learning run belong to an earlier life of the card.
+            break;
+        } else if is_reset(entry) {
+            if first_user_grade.is_some() {
+                // Graded since the reset, but without a learning step: incomplete history.
+                revlogs_complete = false;
+                break;
+            }
+            // Not graded since the reset: nothing usable.
+            return None;
+        }
+    }
+    if let Some(index) = first_of_last_learn
+        && entries[index].id.0 < ignore_before_ms
+    {
+        if training {
+            return None;
+        }
+        revlogs_complete = false;
+    }
+    if training && !revlogs_complete {
+        return None;
+    }
+    let start = if revlogs_complete {
+        first_of_last_learn
+    } else {
+        first_user_grade
+    }?;
+    let kept: Vec<&RevlogEntry> = entries[start..]
+        .iter()
+        .filter(|e| {
+            (1..=4).contains(&e.button_chosen)
+                && !matches!(
+                    e.review_kind,
+                    RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+                )
+                && !is_cram(e)
+        })
+        .collect();
+    let reviews: Vec<FSRSReview> = kept
+        .iter()
+        .enumerate()
+        .map(|(i, e)| FSRSReview {
+            rating: u32::from(e.button_chosen),
+            delta_t: if i == 0 {
+                0
+            } else {
+                days_elapsed(kept[i - 1], next_day_at).saturating_sub(days_elapsed(e, next_day_at))
+            },
+        })
+        .collect();
+    let skip = usize::from(training);
+    let (items, item_times): (Vec<FSRSItem>, Vec<i64>) = (skip..reviews.len())
+        .map(|end| {
+            (
+                FSRSItem {
+                    reviews: reviews[..=end].to_vec(),
+                },
+                kept[end].id.0,
+            )
+        })
+        .filter(|(item, _)| !training || item.reviews.last().is_some_and(|r| r.delta_t > 0))
+        .unzip();
+    if items.is_empty() {
+        None
+    } else {
+        Some(ReviewsForFsrs {
+            items,
+            item_times,
+            revlogs_complete,
+            start,
+        })
+    }
+}
+
+/// Anki `single_card_revlog_to_item`: the card's full history as one item, with an SM-2
+/// starting state from its first relevant review when the history is incomplete.
+pub(crate) fn single_card_revlog_to_item(
+    fsrs: &Fsrs,
+    entries: &[RevlogEntry],
+    next_day_at: TimestampSecs,
+    sm2_retention: f32,
+    ignore_before_ms: i64,
+) -> Result<Option<FsrsItemForMemoryState>> {
+    let Some(ReviewsForFsrs {
+        mut items,
+        revlogs_complete,
+        start,
+        ..
+    }) = reviews_for_fsrs(entries, next_day_at, false, ignore_before_ms)
+    else {
+        return Ok(None);
+    };
+    let Some(mut item) = items.pop() else {
+        return Ok(None);
+    };
+    if revlogs_complete {
+        return Ok(Some(FsrsItemForMemoryState {
+            item,
+            starting_state: None,
+        }));
+    }
+    // The SM-2 start is the first review of the usable history (after a reset or cutoff),
+    // not of the whole revlog (parity: Anki 26.09.4).
+    let first_review = entries[start..]
+        .iter()
+        .find(|e| {
+            !matches!(
+                e.review_kind,
+                RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+            ) && e.id.0 > ignore_before_ms
+        })
+        .map(|e| {
+            let ease = if e.ease_factor == 0 {
+                2500
+            } else {
+                e.ease_factor
+            };
+            (ease as f32 / 1000.0, e.interval.max(1) as f32)
+        });
+    let Some((ease, interval)) = first_review else {
+        return Ok(None);
+    };
+    let starting_state = fsrs.memory_state_from_sm2(ease, interval, sm2_retention)?;
+    item.reviews.remove(0);
+    Ok(Some(FsrsItemForMemoryState {
+        item,
+        starting_state: Some(starting_state),
+    }))
+}
+
+/// `ignore_revlogs_before_date` ("YYYY-MM-DD", local midnight) in ms; 0 when unset/invalid.
+pub(crate) fn ignore_revlogs_before_ms(col: &Collection, config: &DeckConfigInner) -> i64 {
+    let Ok(date) = config
+        .ignore_revlogs_before_date
+        .parse::<jiff::civil::Date>()
+    else {
+        return 0;
+    };
+    let Ok(utc_midnight) = date.to_zoned_datetime(jiff::tz::TimeZone::UTC) else {
+        return 0;
+    };
+    let secs = utc_midnight.timestamp().as_second();
+    let offset_west = col.clock().local_offset_mins_at(TimestampSecs(secs));
+    (secs + i64::from(offset_west) * 60) * 1000
+}
+
+impl Collection {
+    /// Anki's `compute_memory_state` / `update_memory_state` per card: the history replayed
+    /// (from an SM-2 start when it is incomplete). A card with no usable history gets NO state
+    /// (parity-checked against Anki 26.09.4: a review card without revlog stays stateless when
+    /// FSRS is enabled; scheduling derives its state on the fly, see
+    /// [`Self::memory_state_with_sm2_fallback`]).
+    pub(crate) fn compute_memory_state(
+        &self,
+        card: &Card,
+        config: &DeckConfigInner,
+        fsrs: &Fsrs,
+    ) -> Result<Option<FsrsMemoryState>> {
+        let entries = self.get_revlog_for_card(card.id)?;
+        let next_day_at = self.timing_today()?.next_day_at;
+        let ignore_before = ignore_revlogs_before_ms(self, config);
+        let item = single_card_revlog_to_item(
+            fsrs,
+            &entries,
+            next_day_at,
+            config.historical_retention,
+            ignore_before,
+        )?;
+        item.map(|item| fsrs.memory_state(item.item, item.starting_state))
+            .transpose()
+    }
+
+    /// The state used for scheduling a card that has none stored: its history, else SM-2
+    /// values for a non-new card (ANALYSIS §8.3); new cards → `None`.
+    pub(crate) fn memory_state_with_sm2_fallback(
+        &self,
+        card: &Card,
+        config: &DeckConfigInner,
+        fsrs: &Fsrs,
+    ) -> Result<Option<FsrsMemoryState>> {
+        if let Some(state) = self.compute_memory_state(card, config, fsrs)? {
+            return Ok(Some(state));
+        }
+        if card.ctype == CardType::New {
+            return Ok(None);
+        }
+        let ease = if card.ease_factor == 0 {
+            2.5
+        } else {
+            f32::from(card.ease_factor) / 1000.0
+        };
+        // `interval` is u32 days; f32 is exact far beyond the 36 500-day maximum.
+        fsrs.memory_state_from_sm2(ease, card.interval as f32, config.historical_retention)
+            .map(Some)
+    }
+}
+
+impl Fsrs {
+    /// The crate's `memory_state` (replays `item` from `starting_state`, else from new).
+    pub(crate) fn memory_state(
+        &self,
+        item: FSRSItem,
+        starting_state: Option<FsrsMemoryState>,
+    ) -> Result<FsrsMemoryState> {
+        let start = starting_state.map(|m| fsrs::MemoryState {
+            stability: m.stability,
+            difficulty: m.difficulty,
+        });
+        let state = if item.reviews.is_empty() {
+            start.ok_or_else(|| AppError::invalid_input("FSRS memory state needs a review"))?
+        } else {
+            self.inner()
+                .memory_state(item, start)
+                .map_err(|e| AppError::invalid_input(format!("FSRS memory state failed: {e:?}")))?
+        };
+        Ok(FsrsMemoryState {
+            stability: state.stability,
+            difficulty: state.difficulty,
+        })
+    }
+
+    /// The crate's `memory_state_from_sm2` (ANALYSIS §8.3 SM-2 → FSRS migration).
+    pub(crate) fn memory_state_from_sm2(
+        &self,
+        ease: f32,
+        interval: f32,
+        sm2_retention: f32,
+    ) -> Result<FsrsMemoryState> {
+        let state = self
+            .inner()
+            .memory_state_from_sm2(ease, interval, sm2_retention)
+            .map_err(|e| AppError::invalid_input(format!("FSRS SM-2 conversion failed: {e:?}")))?;
+        Ok(FsrsMemoryState {
+            stability: state.stability,
+            difficulty: state.difficulty,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

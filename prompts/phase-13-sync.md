@@ -46,3 +46,15 @@
 **Do:** Multi-stage Dockerfile (static binary, non-root), `docker-compose.yml` (server + Postgres + optional MinIO + Caddy with automatic HTTPS), `.env.example`, docs `docs/self-hosting.md` (VPS, Fly.io/Render examples, backups of `/data` and Postgres, upgrades), container image published by CI.
 **Done when:** `docker compose up` on a clean machine gives a working HTTPS sync endpoint the desktop app can use.
 **Commit:** `feat(sync-server): deployment kit (P13.08)`
+
+### P13.02b — Postgres account store (deferred after 1.0)
+**Read:** ANSWERS A-P13.02
+**Do:** Only after 1.0 and on request: store trait + tokio-postgres backend (no sqlx).
+**Tests:** Shared store test suite on both backends.
+**Commit:** `feat(sync): postgres store (P13.02b)`
+
+### P13.05b — S3 media store
+**Read:** SYNC_PROTOCOL §5
+**Do:** S3-compatible media blob store behind the MediaStore trait; MinIO-tested; MEDIA_STORE=fs|s3.
+**Tests:** Store suite against MinIO.
+**Commit:** `feat(sync): s3 media store (P13.05b)`

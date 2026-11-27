@@ -287,6 +287,68 @@ fn preview_of_unsaved_note() {
 }
 
 #[test]
+fn notetype_preview_uses_unsaved_templates_and_css() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}}", "{{Back}}")],
+    );
+    let mut nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["f".into(), "b".into()];
+    nt.templates[0].config.q_format = "EDITED {{Front}}".into();
+    nt.config.css = ".card { color: red; }".into();
+    let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+    assert_eq!(r.question_html, "EDITED f");
+    assert_eq!(r.css, ".card { color: red; }");
+    let stored = col.get_notetype(id).unwrap().unwrap();
+    assert_eq!(stored.templates[0].config.q_format, "{{Front}}");
+}
+
+#[test]
+fn notetype_preview_validates_inputs() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}}", "{{Back}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["f".into(), "b".into()];
+    let e = col
+        .render_notetype_preview(&nt, &note, 1, FULL)
+        .unwrap_err();
+    assert_eq!(e.kind, crate::error::AppErrorKind::InvalidInput);
+    note.fields.push("extra".into());
+    let e = col
+        .render_notetype_preview(&nt, &note, 0, FULL)
+        .unwrap_err();
+    assert_eq!(e.kind, crate::error::AppErrorKind::InvalidInput);
+}
+
+#[test]
+fn notetype_preview_cloze() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text"],
+        &[("{{cloze:Text}}", "{{cloze:Text}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["a {{c1::b}} {{c2::c}}".into()];
+    let r = col.render_notetype_preview(&nt, &note, 1, FULL).unwrap();
+    assert!(r.question_html.contains("[...]"));
+    assert!(r.question_html.contains(">b<") && !r.question_html.contains(">c<"));
+    assert_eq!(r.ord, 1);
+}
+
+#[test]
 fn missing_card_is_not_found() {
     let mut col = col();
     let err = col.render_card(CardId(42), FULL).unwrap_err();
@@ -395,5 +457,65 @@ fn sequence_matcher_matches_python_difflib() {
         opcodes_for_test(&a, &b),
         vec![("equal", 0, 250, 0, 250), ("replace", 250, 251, 250, 251)],
         "autojunk: popular characters are only found by extension"
+    );
+}
+
+#[test]
+fn tts_cloze_blank_is_spoken_as_blank_text() {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text"],
+        &[(
+            "{{tts en_US:cloze:Text}}|{{tts en_US cloze_blank=something:cloze:Text}}",
+            "{{tts en_US:cloze:Text}}",
+        )],
+    );
+    let cards = add(
+        &mut col,
+        nt,
+        &["The {{c1::cat}} sat on the {{c2::mat::rug}}"],
+    );
+    let mut rendered: Vec<RenderedCard> = cards
+        .iter()
+        .map(|&id| col.render_card(id, FULL).unwrap())
+        .collect();
+    rendered.sort_by_key(|r| r.ord);
+    let text = |tag: &AvTag| match tag {
+        AvTag::Tts { text, .. } => text.clone(),
+        AvTag::Sound { .. } => panic!("sound"),
+    };
+    let q: Vec<String> = rendered[0].question_av_tags.iter().map(text).collect();
+    assert_eq!(
+        q,
+        ["The blank sat on the mat", "The something sat on the mat"]
+    );
+    // The answer side reveals the cloze; nothing to replace.
+    assert_eq!(
+        text(&rendered[0].answer_av_tags[0]),
+        "The cat sat on the mat"
+    );
+    // A hint is spoken as written, brackets included (Anki).
+    assert_eq!(
+        text(&rendered[1].question_av_tags[0]),
+        "The cat sat on the [rug]"
+    );
+}
+
+#[test]
+fn tts_cloze_blank_argument_parsing() {
+    let (_, tags) = extract_av_tags(
+        "[anki:tts lang=en_US cloze_blank= speed=2]a [...] b[/anki:tts]",
+        'q',
+    );
+    assert_eq!(
+        tags,
+        vec![AvTag::Tts {
+            text: "a  b".into(),
+            lang: "en_US".into(),
+            voices: vec![],
+            speed: 2.0
+        }]
     );
 }

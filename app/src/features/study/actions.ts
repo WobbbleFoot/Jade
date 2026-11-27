@@ -1,0 +1,184 @@
+/**
+ * Reviewer actions (P11.05, DESIGN_SYSTEM §5.3): bury, suspend, flag, mark, delete, undo/redo.
+ * Each one is a single backend command (the core does the work, records undo and reports what
+ * changed); the reviewer then reloads its queue and shows a toast, with Undo where it applies.
+ * No scheduling here.
+ */
+import type { CardId, Flag, MenuAction, NoteId, Op } from "../../ipc/bindings";
+import { commands } from "../../ipc/bindings";
+import { actionShortcut, MENU_ACTIONS } from "../../platform/catalogue";
+import { matchesShortcut } from "../../platform/shortcuts";
+import type { Platform } from "../../design/theme";
+import { STUDY_STRINGS } from "./strings";
+
+export type ReviewerActionsApi = Pick<
+  typeof commands,
+  | "schedulerBuryOrSuspend"
+  | "schedulerBuryNotes"
+  | "schedulerSetFlag"
+  | "browserToggleMark"
+  | "notesGet"
+  | "notesCardIds"
+  | "notesRemove"
+  | "collectionUndo"
+  | "collectionRedo"
+>;
+
+export const ipcReviewerActions: ReviewerActionsApi = commands;
+
+/** Flag colours by `cards.flags` low bits (0 = none). */
+export const FLAGS: readonly Flag[] = [
+  "none",
+  "red",
+  "orange",
+  "green",
+  "blue",
+  "pink",
+  "turquoise",
+  "purple",
+];
+
+export const FLAG_ACTIONS: Readonly<Partial<Record<MenuAction, Flag>>> = {
+  flagRed: "red",
+  flagOrange: "orange",
+  flagGreen: "green",
+  flagBlue: "blue",
+  flagPink: "pink",
+  flagTurquoise: "turquoise",
+  flagPurple: "purple",
+};
+
+/** The card's flag from `cards.flags`. */
+export function flagOf(flags: number): Flag {
+  return FLAGS[flags & 0b111] ?? "none";
+}
+
+/** Choosing the card's current flag again clears it (the reference behaviour). */
+export function nextFlag(current: Flag, chosen: Flag): Flag {
+  return current === chosen ? "none" : chosen;
+}
+
+/** Reviewer-only aliases on top of the catalogue: Z = Undo, F5 = Replay (§5.3). */
+const ALIASES: Readonly<Record<string, MenuAction>> = { z: "undo", Z: "undo", F5: "replayAudio" };
+
+export interface ActionKey {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * The menu action for a key pressed in the reviewer (window or card frame). `aliasesOnly` is for
+ * window keys, which the app's keyboard layer already maps through the catalogue.
+ */
+export function reviewerActionForKey(
+  e: ActionKey,
+  platform: Platform,
+  aliasesOnly = false,
+): MenuAction | null {
+  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    const alias = ALIASES[e.key];
+    if (alias && (e.key !== "Z" || e.shiftKey)) return alias;
+  }
+  if (aliasesOnly) return null;
+  const event = { ...e, code: "" };
+  for (const action of MENU_ACTIONS) {
+    const shortcut = actionShortcut(action, platform);
+    if (shortcut && matchesShortcut(shortcut, event, platform)) return action;
+  }
+  return null;
+}
+
+export interface ActionTarget {
+  cardId: CardId;
+  noteId: NoteId;
+  flags: number;
+}
+
+export interface ActionOutcome {
+  /** Toast text. */
+  message: string;
+  /** The queue changed (the reviewer reloads). */
+  reload: boolean;
+  /** Offer Undo in the toast. */
+  undoable: boolean;
+}
+
+type Res<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
+
+async function ok<T>(r: Promise<Res<T>>): Promise<T> {
+  const res = await r;
+  if (res.status === "error") throw new Error(res.error.message);
+  return res.data;
+}
+
+/** Undo toast wording for an op ("Undid Bury"). */
+function opLabel(op: Op): string {
+  const labels: Readonly<Partial<Record<string, string>>> = STUDY_STRINGS.ops;
+  return typeof op === "string"
+    ? (labels[op] ?? STUDY_STRINGS.ops.default)
+    : STUDY_STRINGS.ops.default;
+}
+
+/** Runs a card/note action. Throws on backend errors (the caller shows an error toast). */
+export async function runCardAction(
+  api: ReviewerActionsApi,
+  action: MenuAction,
+  target: ActionTarget,
+): Promise<ActionOutcome | null> {
+  const s = STUDY_STRINGS.actions;
+  const flag = FLAG_ACTIONS[action];
+  if (flag) {
+    const next = nextFlag(flagOf(target.flags), flag);
+    await ok(api.schedulerSetFlag([target.cardId], next));
+    return {
+      message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
+      reload: true,
+      undoable: true,
+    };
+  }
+  switch (action) {
+    case "buryCard":
+      await ok(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
+      return { message: s.buriedCard, reload: true, undoable: true };
+    case "buryNote":
+      await ok(api.schedulerBuryNotes([target.noteId]));
+      return { message: s.buriedNote, reload: true, undoable: true };
+    case "suspendCard":
+      await ok(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
+      return { message: s.suspendedCard, reload: true, undoable: true };
+    case "suspendNote": {
+      const ids = await ok(api.notesCardIds(target.noteId));
+      await ok(api.schedulerBuryOrSuspend(ids, "suspend"));
+      return { message: s.suspendedNote, reload: true, undoable: true };
+    }
+    case "toggleMark": {
+      await ok(api.browserToggleMark([target.noteId]));
+      const note = await ok(api.notesGet(target.noteId));
+      const marked = note?.tags.some((t) => t.toLowerCase() === "marked") ?? false;
+      return { message: marked ? s.marked : s.unmarked, reload: false, undoable: true };
+    }
+    case "deleteNote":
+      await ok(api.notesRemove([target.noteId]));
+      return { message: s.deletedNote, reload: true, undoable: true };
+    default:
+      return null;
+  }
+}
+
+/** Undo or redo the last collection change. */
+export async function runUndo(
+  api: ReviewerActionsApi,
+  which: "undo" | "redo",
+): Promise<ActionOutcome> {
+  const out = await ok(which === "undo" ? api.collectionUndo() : api.collectionRedo());
+  const label = opLabel(out.op);
+  return {
+    message:
+      which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
+    reload: true,
+    undoable: false,
+  };
+}

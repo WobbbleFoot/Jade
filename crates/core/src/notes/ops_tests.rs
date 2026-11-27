@@ -291,7 +291,38 @@ fn find_duplicates_groups_stripped_values() {
         }]
     );
     assert!(col.find_duplicates(nt, "Nope", "").is_err());
-    assert!(col.find_duplicates(nt, "Back", "deck:x").is_err());
+}
+
+#[test]
+fn find_duplicates_honours_search() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let a = add(&mut col, note(nt, &["alpha", "same"]));
+    let b = add(&mut col, note(nt, &["beta", "same"]));
+    let c = add(&mut col, note(nt, &["alpha2", "same"]));
+    // Search narrows the candidates to notes whose Front starts with "alpha".
+    let groups = col.find_duplicates(nt, "Back", "front:alpha*").unwrap();
+    assert_eq!(
+        groups,
+        vec![DuplicateGroup {
+            text: "same".into(),
+            note_ids: vec![a.id, c.id],
+        }]
+    );
+    // A search matching only one of them yields no group.
+    assert!(
+        col.find_duplicates(nt, "Back", "front:beta")
+            .unwrap()
+            .is_empty()
+    );
+    // A search matching nothing yields no groups.
+    assert!(
+        col.find_duplicates(nt, "Back", "front:zzz")
+            .unwrap()
+            .is_empty()
+    );
+    let all = col.find_duplicates(nt, "Back", "").unwrap();
+    assert_eq!(all[0].note_ids, vec![a.id, b.id, c.id]);
 }
 
 #[test]

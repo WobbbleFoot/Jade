@@ -1,3 +1,4 @@
+import { AboutView } from "../../app-frame/AboutWindow";
 import { AppFrame } from "../../app-frame/AppFrame";
 import { type GallerySection } from "./layout";
 import { galleryHref, parseGalleryParams } from "./params";
@@ -11,6 +12,42 @@ export const FRAME_SECTIONS: GallerySection[] = [
     isolated: true,
     // Full window: sidebar, toolbar, content, ⌘K palette (Ctrl+K), toasts. No persistence.
     render: () => <AppFrame platform="linux" tauri={false} storage={null} />,
+  },
+  {
+    id: "about",
+    title: "About window",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    // Full window with long third-party notices (worst case: scrolls inside its own region).
+    render: () => (
+      <AboutView
+        embedded
+        info={{ version: "1.0.0" }}
+        legal={{
+          licenseSpdx: "AGPL-3.0-or-later",
+          sourceOffer:
+            "Athena is free software under the GNU Affero General Public License v3.0 or later. The source code is available to everyone who uses it.",
+          sourceUrl: "https://github.com/WobbbleFoot/project-hercules",
+          copyright: "Copyright © 2026 The Athena contributors",
+          compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",
+          credits: [
+            {
+              name: "FSRS",
+              detail: "Scheduling algorithm",
+              license: "MIT",
+              url: "https://github.com/open-spaced-repetition",
+            },
+            { name: "Inter", detail: "Typeface", license: "OFL-1.1", url: "https://rsms.me/inter" },
+          ],
+          thirdPartyNotices: Array.from(
+            { length: 60 },
+            (_, i) =>
+              `## package-${String(i)} (MIT)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.`,
+          ).join("\n\n"),
+        }}
+      />
+    ),
   },
   {
     id: "frame-preview",

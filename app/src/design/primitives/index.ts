@@ -20,6 +20,7 @@ export * from "./Popover";
 export * from "./Progress";
 export * from "./Radio";
 export * from "./SearchField";
+export * from "./TagInput";
 export * from "./SegmentedControl";
 export * from "./Select";
 export * from "./selection";

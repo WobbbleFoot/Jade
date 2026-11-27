@@ -7,7 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{CardId, DeckId, NoteId};
-use crate::ops::OpOutput;
+use crate::ops::{Op, OpOutput};
+
+mod bulk;
+#[cfg(test)]
+mod bulk_tests;
+
+mod table;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -72,12 +78,52 @@ pub enum RowState {
     Flagged(crate::cards::Flag),
 }
 
+/// A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
+/// `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum CellValue {
+    /// Nothing to show.
+    Empty,
+    /// Plain text, HTML stripped, one line, truncated (sort field, question, answer, deck,
+    /// note type, template, tags).
+    Text(String),
+    /// A count or position (reps, lapses, cards, position, original position).
+    Number(u32),
+    /// A local calendar date `YYYY-MM-DD` (created, modified).
+    Date(String),
+    /// Due column of a new card: its new-queue position.
+    New { position: i32 },
+    /// Interval / ease columns of a card that was never studied.
+    NotStudied,
+    /// In intraday learning (due and interval columns).
+    Learning,
+    /// Due column of a card in a filtered deck.
+    Filtered,
+    /// A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses).
+    Due { date: String, hidden: bool },
+    /// An interval in days (notes mode: the average, rounded).
+    Interval { days: u32 },
+    /// SM-2 ease in percent.
+    Ease { percent: u32 },
+    /// FSRS difficulty in percent (0–100).
+    Difficulty { percent: u32 },
+    /// FSRS stability in days.
+    Stability { days: u32 },
+    /// FSRS retrievability in percent.
+    Retrievability { percent: u32 },
+    /// A flag colour.
+    Flag(crate::cards::Flag),
+    /// Notes mode deck column: the cards are in this many decks.
+    Decks { count: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCell {
-    /// Plain text (HTML stripped, truncated).
-    pub text: String,
+    pub value: CellValue,
     pub is_rtl: bool,
 }
 
@@ -108,7 +154,10 @@ pub struct FindReplaceRequest {
 impl Collection {
     /// Available columns.
     pub fn browser_columns(&self) -> Vec<BrowserColumnInfo> {
-        Vec::new() // STUB(P06.03)
+        table::ALL_COLUMNS
+            .iter()
+            .map(|&c| table::column_info(c))
+            .collect()
     }
 
     /// Ids matching `search`, sorted in SQL by `column`.
@@ -119,7 +168,7 @@ impl Collection {
         column: BrowserColumn,
         reverse: bool,
     ) -> Result<Vec<i64>> {
-        crate::stub!("P06.03", search, mode, column, reverse)
+        self.browser_search_inner(search, mode, column, reverse)
     }
 
     /// Rows for a visible slice of ids (virtualised table).
@@ -129,17 +178,17 @@ impl Collection {
         mode: BrowserMode,
         columns: &[BrowserColumn],
     ) -> Result<Vec<BrowserRow>> {
-        crate::stub!("P06.03", ids, mode, columns)
+        self.browser_rows_inner(ids, mode, columns)
     }
 
     /// Moves cards to a deck (filtered-deck rules apply).
     pub fn set_deck(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", card_ids, deck_id)
+        self.transact(Op::SetDeck, |col| col.set_deck_inner(card_ids, deck_id))
     }
 
     /// Adds space-separated tags to notes.
     pub fn add_tags_to_notes(&mut self, note_ids: &[NoteId], tags: &str) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, tags)
+        self.transact(Op::AddTags, |col| col.add_tags_inner(note_ids, tags))
     }
 
     /// Removes space-separated tags from notes.
@@ -148,12 +197,14 @@ impl Collection {
         note_ids: &[NoteId],
         tags: &str,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, tags)
+        self.transact(Op::RemoveTagsFromNotes, |col| {
+            col.remove_tags_inner_notes(note_ids, tags)
+        })
     }
 
     /// Removes all tags from notes.
     pub fn clear_note_tags(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids)
+        self.transact(Op::ClearTags, |col| col.clear_tags_inner(note_ids))
     }
 
     /// Find & replace in tags (literal or regex).
@@ -165,16 +216,20 @@ impl Collection {
         regex: bool,
         match_case: bool,
     ) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids, search, replacement, regex, match_case)
+        self.transact(Op::ReplaceTags, |col| {
+            col.find_and_replace_tag_inner(note_ids, search, replacement, regex, match_case)
+        })
     }
 
     /// Toggles the `marked` tag (marks all if any is unmarked).
     pub fn toggle_mark_notes(&mut self, note_ids: &[NoteId]) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", note_ids)
+        self.transact(Op::ToggleMark, |col| col.toggle_mark_inner(note_ids))
     }
 
     /// Find & replace in fields.
     pub fn find_and_replace(&mut self, request: FindReplaceRequest) -> Result<OpOutput<u32>> {
-        crate::stub!("P06.04", request)
+        self.transact(Op::FindAndReplace, |col| {
+            col.find_and_replace_inner(&request)
+        })
     }
 }

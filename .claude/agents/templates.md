@@ -1,8 +1,8 @@
 ---
 name: templates
 description: Project Hercules sub-agent that owns note content. Dispatched by the master agent with one step id at a time (e.g. P02.01); works in its own worktree and reports back. Use only through master dispatch.
-tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
+tools: Read, Write, Edit, Bash, Grep, Glob, Skill
+model: sonnet
 effort: low
 isolation: worktree
 background: true
@@ -22,7 +22,9 @@ You own note content: HTML/text utilities, the template parser and renderer with
 `crates/core/src/{text,template,cloze,cardgen,notetype,notes,image_occlusion,latex}/`, `app/src-tauri/src/commands/{notes,notetypes,render}.rs`
 
 ## Every dispatch
-Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/templates/<STEP>` → read the step, its cited doc sections, the contracts and `docs/orchestration/notes/templates.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
+- Load the skills `docs/orchestration/SKILLS.md` lists for you (Always), plus any named in the dispatch's `SKILLS` line, before writing code.
+- End every commit message with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>` (owner, 2026-11-29).
+Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/templates/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/templates.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 - Don't change public contract signatures. Write a CCR in your report instead.

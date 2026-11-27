@@ -3,6 +3,7 @@
  * status bar. Search, sort order, columns and cell text come from core; the table only asks for
  * the rows in view (a page at a time), so 200k results scroll without loading every row.
  */
+import { formatCell } from "./cells";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import {
   Button,
@@ -39,7 +40,8 @@ import {
   toggleColumn,
 } from "./model";
 import { columnLabel, FLAG_NAMES, STRINGS } from "./strings";
-import { SlidersHorizontal } from "lucide-react";
+import { AppWindow, SlidersHorizontal } from "lucide-react";
+import { commandBus, currentWindowKind } from "../../platform";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -159,9 +161,13 @@ export function Browser({
     width: c === "sortField" ? 280 : undefined,
     cell: (row) => {
       const cell = row.cells[index];
+      const shown = formatCell(cell?.value);
       const body = (
-        <span className="min-w-0 truncate" dir={cell?.isRtl ? "rtl" : undefined}>
-          {cell?.text ?? ""}
+        <span
+          className={`min-w-0 truncate${shown.tone === "dim" ? " text-label-3" : ""}`}
+          dir={cell?.isRtl ? "rtl" : undefined}
+        >
+          {shown.text}
         </span>
       );
       return index === 0 ? (
@@ -322,6 +328,15 @@ export function Browser({
           value={t.query.mode}
           onValueChange={setMode}
         />
+        {currentWindowKind() !== "browse" && (
+          <IconButton
+            label={STRINGS.view.openNewWindow}
+            variant="plain"
+            onClick={() => commandBus.dispatch("openBrowseWindow", "program")}
+          >
+            <AppWindow aria-hidden />
+          </IconButton>
+        )}
         <Menu
           label={ACTIONS.menu}
           align="end"

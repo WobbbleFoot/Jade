@@ -1,0 +1,20 @@
+ 13:56:08 up  1:36,  1 user,  load average: 36.65, 36.87, 33.79
+split: search 533.570246ms, rows 312.433477ms
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Warming up for 1.0000 s
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Collecting 10 samples in estimated 8.4933 s (20 iterations)
+--
+                        time:   [522.95 ms 621.25 ms 711.03 ms]
+                        change: [−19.821% −0.9389% +20.757%] (p = 0.93 > 0.05)
+                        No change in performance detected.
+
+split: search 732.159024ms, rows 377.109926ms
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows
+Benchmarking browser first page: 200k cards sorted by sort field + 50 rows: Warming up for 1.0000 s
+
+--
+                        time:   [611.52 ms 652.30 ms 697.09 ms]
+                        change: [−10.072% +4.9990% +25.977%] (p = 0.59 > 0.05)
+                        No change in performance detected.
+
+ 14:06:00 up  1:46,  1 user,  load average: 33.61, 43.07, 39.73

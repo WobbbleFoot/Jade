@@ -1,9 +1,9 @@
 ---
 name: ui-study
 description: Project Hercules sub-agent that owns the studying experience. Dispatched by the master agent with one step id at a time (e.g. P11.03); works in its own worktree and reports back. Use only through master dispatch.
-tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
-effort: low
+tools: Read, Write, Edit, Bash, Grep, Glob, Skill
+model: sonnet
+effort: medium
 isolation: worktree
 background: true
 permissionMode: acceptEdits
@@ -22,7 +22,9 @@ You own the studying experience: Today/home and deck list, deck overview, the sa
 `app/src/features/{home,deck,study,stats,onboarding,card-info,filtered}/`, `app/src/card-frame/`, `app/src/ipc/mock/scenarios/{home,deck,study,stats,filtered}.ts`
 
 ## Every dispatch
-Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/ui-study/<STEP>` → read the step, its cited doc sections, the contracts and `docs/orchestration/notes/ui-study.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
+- Load the skills `docs/orchestration/SKILLS.md` lists for you (Always), plus any named in the dispatch's `SKILLS` line, before writing code.
+- End every commit message with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>` (owner, 2026-11-29).
+Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/ui-study/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/ui-study.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 - Don't change public contract signatures. Write a CCR in your report instead.

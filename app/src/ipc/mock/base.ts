@@ -7,6 +7,7 @@
  */
 import type {
   AppError,
+  CellValue,
   AppErrorKind,
   Card,
   Deck,
@@ -145,7 +146,8 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
       newCount,
       learnCount: 0,
       reviewCount,
-      estimatedMinutes: Math.ceil((newCount * 20 + reviewCount * 8) / 60),
+      estimatedSecs: newCount + reviewCount > 0 ? newCount * 20 + reviewCount * 8 : null,
+      totalCards: cards.length + children.reduce((n, c) => n + c.totalCards, 0),
       children,
     };
   };
@@ -164,7 +166,10 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
     newCount: sum("newCount"),
     learnCount: sum("learnCount"),
     reviewCount: sum("reviewCount"),
-    estimatedMinutes: children.reduce((n, c) => n + c.estimatedMinutes, 0),
+    estimatedSecs: children.some((c) => c.estimatedSecs !== null)
+      ? children.reduce((n, c) => n + (c.estimatedSecs ?? 0), 0)
+      : null,
+    totalCards: children.reduce((n, c) => n + c.totalCards, 0),
     children,
   };
 }
@@ -314,6 +319,25 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
   return {
     appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+    // Deep links (platform, P09.06): the browser mock never has queued file opens.
+    appTakeDeepLinks: () => [],
+    appLegal: () => ({
+      licenseSpdx: "AGPL-3.0-or-later",
+      sourceOffer:
+        "Athena is free software under the GNU Affero General Public License v3.0 or later.",
+      sourceUrl: "https://example.invalid/source",
+      copyright: "Copyright © 2026 The Athena contributors",
+      compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",
+      credits: [
+        {
+          name: "FSRS",
+          detail: "Scheduling algorithm",
+          license: "MIT",
+          url: "https://github.com/open-spaced-repetition",
+        },
+      ],
+      thirdPartyNotices: "# Third-party notices",
+    }),
 
     // Profiles & jobs (platform)
     profilesList: () => [{ name: "User 1", lastOpened: NOW_SECS }],
@@ -594,6 +618,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return renderNote(store, note, card.templateIdx);
     },
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
+    // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
+    notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     renderCompareAnswer: ({ expected, provided }) =>
       expected === provided ? [{ good: provided }] : [{ bad: provided }, { missed: expected }],
 
@@ -604,7 +630,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       card.queue = "review";
       card.ctype = "review";
       card.due = TODAY + 1;
-      return op(store, "answerCard", null, "cards", "studyQueues");
+      return op(store, "answerCard", { leeched: false }, "cards", "studyQueues");
     },
     schedulerStates: ({ cardId }) => statesFor(findCard(cardId)),
     schedulerBuryOrSuspend: ({ cardIds, mode }) => {
@@ -696,9 +722,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         };
       }),
     schedulerCustomScriptGet: () =>
-      (store.config.get("customScheduling") as string | undefined) ?? "",
+      (store.config.get("cardStateCustomizer") as string | undefined) ?? "",
     schedulerCustomScriptSet: ({ script }) => {
-      store.config.set("customScheduling", script);
+      store.config.set("cardStateCustomizer", script);
       return op(store, "updateConfig", null, "config");
     },
 
@@ -799,28 +825,30 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
             : store.cards.find((c) => c.noteId === id);
         const note = findNote(card?.noteId ?? id);
         const deck = store.decks.find((d) => d.id === card?.deckId);
-        const cell = (column: (typeof columns)[number]) => {
+        const cell = (column: (typeof columns)[number]): CellValue => {
           switch (column) {
             case "sortField":
             case "question":
-              return note?.fields[0] ?? "";
+              return { kind: "text", value: note?.fields[0] ?? "" };
             case "answer":
-              return note?.fields[1] ?? "";
+              return { kind: "text", value: note?.fields[1] ?? "" };
             case "deck":
-              return deck?.name ?? "";
+              return { kind: "text", value: deck?.name ?? "" };
             case "interval":
-              return card && card.interval > 0 ? `${String(card.interval)} days` : "(new)";
+              return card && card.interval > 0
+                ? { kind: "interval", value: { days: card.interval } }
+                : { kind: "notStudied" };
             case "tags":
-              return note?.tags.join(" ") ?? "";
+              return { kind: "text", value: note?.tags.join(" ") ?? "" };
             case "reps":
-              return String(card?.reps ?? 0);
+              return { kind: "number", value: card?.reps ?? 0 };
             default:
-              return "";
+              return { kind: "empty" };
           }
         };
         return {
           id,
-          cells: columns.map((c) => ({ text: cell(c), isRtl: false })),
+          cells: columns.map((c) => ({ value: cell(c), isRtl: false })),
           state:
             card?.queue === "suspended"
               ? "suspended"
@@ -891,6 +919,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           missingNotetype: [],
           emptyFirstField: [],
           foundNotes: 0,
+          fixedValues: 0,
+          droppedOther: 0,
+          backupPath: "/backups/backup-2026-11-18.colpkg",
         },
         "notes",
         "cards",
@@ -915,6 +946,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       fieldColumns: [0, 1],
       globalTags: [],
       dupeResolution: "update",
+      matchScope: "notetype",
+      deckName: null,
     }),
     importCsv: () =>
       op(
@@ -929,6 +962,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           missingNotetype: [],
           emptyFirstField: [],
           foundNotes: 2,
+          fixedValues: 0,
+          droppedOther: 0,
+          backupPath: "/backups/backup-2026-11-18.colpkg",
         },
         "notes",
         "cards",
@@ -956,5 +992,15 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     syncCollection: () => "success",
     syncFull: () => null,
     syncMedia: () => null,
+    // CCR-27. Signed out by default: sync is optional and needs no account (A-P16.01).
+    syncRegister: () => null,
+    syncWhoami: () => null,
+    syncFullSyncSummary: () => ({
+      local: { notes: store.notes.length, cards: store.cards.length, revlog: 0 },
+      server: { notes: 0, cards: 0, revlog: 0 },
+      localLastSync: null,
+      localModified: Date.now(),
+      serverModified: 0,
+    }),
   };
 }

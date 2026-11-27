@@ -148,6 +148,9 @@ pub struct ChangeNotetypeRequest {
 mod schema;
 #[cfg(test)]
 mod schema_tests;
+mod stock;
+#[cfg(test)]
+mod stock_tests;
 
 // Storage (core-storage, P01.06).
 impl Collection {
@@ -158,7 +161,7 @@ impl Collection {
 
     /// A note type by name (unicase).
     pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>> {
-        let name = crate::text::normalize_to_nfc(name.trim());
+        let name = crate::text::normalize_to_nfc(name);
         match self.storage.get_notetype_id(&name)? {
             Some(id) => self.storage.get_notetype(id),
             None => Ok(None),
@@ -240,13 +243,35 @@ impl Collection {
 // Operations (templates, P02.06 / P02.08).
 impl Collection {
     /// Inserts the stock note types into a new collection.
+    /// Not an undoable op: call it while creating the collection (or inside `transact`).
     pub fn add_stock_notetypes(&mut self) -> Result<()> {
-        crate::stub!("P02.06")
+        // Ids just below "now" so the shared id generator (and the first user ids, e.g.
+        // revlog id = answer ms) is untouched; a taken id falls back to the generator.
+        let base = self.now_millis().0 - stock::ALL_STOCK_KINDS.len() as i64;
+        for (kind, offset) in stock::ALL_STOCK_KINDS.into_iter().zip(0i64..) {
+            let mut notetype = stock::stock_notetype(kind);
+            let id = base + offset;
+            if id > 0 && !self.storage.notetype_exists(id)? {
+                notetype.id = NotetypeId(id);
+            }
+            self.add_notetype_inner(&mut notetype)?;
+        }
+        Ok(())
+    }
+
+    /// Test helper: removes every note type (e.g. the stock ones) for tests that need an
+    /// empty notetype table.
+    #[cfg(test)]
+    pub(crate) fn remove_all_notetypes_for_test(&mut self) -> Result<()> {
+        for entry in self.get_notetype_names()? {
+            self.storage.remove_notetype(entry.id)?;
+        }
+        Ok(())
     }
 
     /// A fresh stock note type (not saved).
     pub fn stock_notetype(&self, kind: StockNotetypeKind) -> Result<Notetype> {
-        crate::stub!("P02.06", kind)
+        Ok(stock::stock_notetype(kind))
     }
 
     /// Adds a note type as a user op.

@@ -10,6 +10,7 @@ import type { BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import type { BrowserApi } from "./api";
+import { formatCell } from "./cells";
 import { STRINGS } from "./strings";
 
 const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto";
@@ -78,7 +79,9 @@ export function Inspector({
             {columns.map((label, i) => (
               <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-footnote text-label-2">{label}</dt>
-                <dd className="text-body break-words text-label">{row?.cells[i]?.text ?? ""}</dd>
+                <dd className="text-body break-words text-label">
+                  {formatCell(row?.cells[i]?.value).text}
+                </dd>
               </div>
             ))}
           </dl>

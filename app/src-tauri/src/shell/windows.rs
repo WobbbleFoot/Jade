@@ -31,6 +31,7 @@ pub const fn label(kind: WindowKind) -> &'static str {
         WindowKind::CardInfo => "card-info",
         WindowKind::DeckOptions => "deck-options",
         WindowKind::Stats => "stats",
+        WindowKind::About => "about",
     }
 }
 
@@ -45,6 +46,7 @@ pub const fn spec(kind: WindowKind) -> WindowSpec {
         WindowKind::CardInfo => (560.0, 640.0, 420.0, 400.0),
         WindowKind::DeckOptions => (760.0, 680.0, 600.0, 480.0),
         WindowKind::Stats => (960.0, 720.0, 640.0, 480.0),
+        WindowKind::About => (480.0, 640.0, 400.0, 480.0),
     };
     WindowSpec {
         width,
@@ -67,10 +69,11 @@ pub const fn window_for_action(action: MenuAction) -> Option<WindowKind> {
     match action {
         MenuAction::OpenMain => Some(WindowKind::Main),
         MenuAction::OpenAdd => Some(WindowKind::Add),
-        MenuAction::OpenBrowse => Some(WindowKind::Browse),
+        MenuAction::OpenBrowseWindow => Some(WindowKind::Browse),
         MenuAction::OpenNoteTypes => Some(WindowKind::NoteTypes),
         MenuAction::OpenSettings => Some(WindowKind::Settings),
-        MenuAction::OpenStats => Some(WindowKind::Stats),
+        MenuAction::About => Some(WindowKind::About),
+        // A-Q24: Statistics opens in the main window only (the bus routes it there).
         // Card Info and Deck Options need a card/deck chosen by the focused screen.
         _ => None,
     }
@@ -224,17 +227,75 @@ mod tests {
         );
     }
 
+    /// P11.16: import/export pickers live in the main window only, with explicit permissions.
+    #[test]
+    fn main_window_has_only_the_import_export_plugin_permissions() {
+        let perms: Vec<String> = conf("capabilities/default.json")["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap().to_owned())
+            .collect();
+        for needed in [
+            "dialog:allow-open",
+            "dialog:allow-save",
+            "opener:allow-reveal-item-in-dir",
+        ] {
+            assert!(perms.iter().any(|p| p == needed), "{needed}");
+        }
+        for broad in ["dialog:default", "opener:default"] {
+            assert!(!perms.iter().any(|p| p == broad), "{broad} is too broad");
+        }
+        let secondary = conf("capabilities/secondary.json").to_string();
+        assert!(!secondary.contains("dialog:") && !secondary.contains("opener:"));
+    }
+
+    #[test]
+    fn about_has_its_own_window() {
+        assert_eq!(label(WindowKind::About), "about");
+        assert_eq!(url(WindowKind::About), "index.html?window=about");
+        assert_eq!(
+            window_for_action(MenuAction::About),
+            Some(WindowKind::About)
+        );
+        assert_eq!(window_for_action(MenuAction::OpenStats), None);
+    }
+
     #[test]
     fn only_open_actions_map_to_windows() {
         assert_eq!(
-            window_for_action(MenuAction::OpenBrowse),
+            window_for_action(MenuAction::OpenBrowseWindow),
             Some(WindowKind::Browse)
         );
+        // A-Q24: plain Browse (Mod+B) is an in-main navigation, never a window.
+        assert_eq!(window_for_action(MenuAction::OpenBrowse), None);
         assert_eq!(
             window_for_action(MenuAction::OpenSettings),
             Some(WindowKind::Settings)
         );
         assert_eq!(window_for_action(MenuAction::OpenCardInfo), None);
         assert_eq!(window_for_action(MenuAction::Undo), None);
+    }
+
+    /// A-Q24: the detached Browse window is a singleton (one label, so open-or-focus) with the
+    /// secondary (least-privilege) capability only, and loads the Browser root view.
+    #[test]
+    fn detached_browse_window_is_a_least_privilege_singleton() {
+        assert_eq!(label(WindowKind::Browse), "browse");
+        assert_eq!(url(WindowKind::Browse), "index.html?window=browse");
+        let secondary = conf("capabilities/secondary.json");
+        assert!(
+            secondary["windows"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("browse"))
+        );
+        let main = conf("capabilities/default.json");
+        assert!(
+            !main["windows"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("browse"))
+        );
     }
 }

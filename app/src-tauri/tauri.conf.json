@@ -21,14 +21,58 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: athena-media: http://athena-media.localhost; media-src 'self' blob: athena-media: http://athena-media.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src athena-card: http://athena-card.localhost athena-plugin: http://athena-plugin.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' http://localhost:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: athena-media: http://athena-media.localhost; media-src 'self' blob: athena-media: http://athena-media.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 ws://localhost:1421; frame-src athena-card: http://athena-card.localhost athena-plugin: http://athena-plugin.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["athena"] }
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "The Athena contributors",
+    "copyright": "Copyright © 2026 The Athena contributors",
+    "license": "AGPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "category": "Education",
+    "shortDescription": "Spaced-repetition flashcards",
+    "longDescription": "Athena is a spaced-repetition flashcard app. Imports Anki .apkg files.",
+    "resources": {
+      "../../LICENSE": "legal/LICENSE",
+      "../../packaging/legal/THIRD_PARTY_NOTICES.md": "legal/THIRD_PARTY_NOTICES.md"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["apkg"],
+        "name": "Flashcard Deck Package",
+        "description": "Flashcard deck package",
+        "mimeType": "application/x-apkg",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["colpkg"],
+        "name": "Flashcard Collection Package",
+        "description": "Flashcard collection package",
+        "mimeType": "application/x-colpkg",
+        "role": "Viewer"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": { "section": "education" },
+      "rpm": { "release": "1" }
+    },
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",

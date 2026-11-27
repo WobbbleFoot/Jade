@@ -11,6 +11,7 @@
  *   .platform-mac | -win | -linux     platform adaptation (§6)
  *   [data-accent]                     blue | purple | pink | red | orange | yellow | green | graphite
  *   [data-text-size]                  small | default | large | xlarge (§2.2)
+ *   [data-theme]                      default | graphite | paper | user:<id> (P14.03)
  *
  * Colour rules (enforced by design/tokens.test.ts, DESIGN_SYSTEM §7):
  *   - label, label-2, label-3, *-text, count-* are text colours: ≥ 4.5:1 on every surface
@@ -257,6 +258,23 @@
   --chart-grid: var(--separator);
   --chart-label: var(--label-2);
   --chart-crosshair: var(--label-3);
+
+  /* Insights (P18.04, plan §8.5). Card-map tiles: soft green/red fills carry a glyph, so colour is
+     never the only cue. Right/wrong fills + glyph colours are per scheme (below); the rest is
+     shared. The "ratio" map theme mixes the two -bg tokens with color-mix(in oklab). */
+  --insights-unseen-bg: var(--bg-content);
+  --insights-unseen-border: var(--control-border);
+  /* Suspended/buried tiles: the fill fades (glyph stays full strength) and a diagonal hatch sits
+     on top. */
+  --insights-inactive-opacity: 0.55;
+  --insights-inactive-hatch: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--label) 28%, transparent) 0 1px,
+    transparent 1px 4px
+  );
+  /* 24 px and 4 px on the 4-pt spacing scale. */
+  --insights-tile-size: calc(var(--space-unit) * 6);
+  --insights-tile-gap: var(--space-unit);
 }
 
 /* Body size is 13/18 on macOS, 14/20 elsewhere (§6). */
@@ -368,6 +386,12 @@
   --chart-6: var(--system-teal-text);
   --chart-7: var(--system-yellow-text);
   --chart-8: var(--system-graphite-text);
+
+  /* Insights tiles, OKLCH: right = hue 150, wrong = hue 25; fills L .92 / C .045–.06. */
+  --insights-right-bg: #c9f1d0;
+  --insights-right-fg: #0d4a22;
+  --insights-wrong-bg: #ffdad6;
+  --insights-wrong-fg: #751f1f;
 }
 
 /* ───────────────────────────────── Dark ────────────────────────────────── */
@@ -450,6 +474,108 @@
   --chart-6: var(--system-teal);
   --chart-7: var(--system-yellow);
   --chart-8: var(--system-graphite);
+
+  /* Insights tiles, OKLCH: fills L .34, glyphs L .92. */
+  --insights-right-bg: #194224;
+  --insights-right-fg: #bff4c9;
+  --insights-wrong-bg: #5a2522;
+  --insights-wrong-fg: #ffd8d4;
+}
+
+/* ──────────────────────── Built-in extra themes (P14.03) ───────────────────── */
+/* A theme re-declares scheme tokens for both schemes. These come before Increased contrast, which
+   has the same specificity and therefore still wins where it overrides (labels, hairlines). User
+   themes are injected at runtime by ThemeProvider (design/theme/themes.ts). */
+
+/* Graphite: cool, low-chroma slate surfaces. */
+[data-theme="graphite"].theme-light {
+  --bg-window: #f3f4f6;
+  --bg-content: #f9fafb;
+  --bg-elevated: #ffffff;
+  --bg-grouped: #f1f2f5;
+  --bg-grouped-row: #f9fafb;
+  --bg-sidebar-translucent: rgba(241, 243, 245, 0.82);
+  --bg-sidebar-opaque: #f1f3f5;
+
+  --fill-1: rgba(100, 110, 125, 0.2);
+  --fill-2: rgba(100, 110, 125, 0.15);
+  --fill-3: rgba(100, 110, 125, 0.11);
+
+  --label: rgba(14, 18, 26, 0.92);
+  --label-2: rgba(36, 42, 54, 0.86);
+  --label-3: rgba(36, 42, 54, 0.8);
+  --label-disabled: rgba(36, 42, 54, 0.36);
+  --separator: rgba(40, 50, 66, 0.15);
+  --separator-opaque: #d2d6dc;
+  --control-border: rgba(40, 48, 62, 0.62);
+}
+
+[data-theme="graphite"].theme-dark {
+  --bg-window: #16181b;
+  --bg-content: #1c1f23;
+  --bg-elevated: #25292e;
+  --bg-grouped: #16181b;
+  --bg-grouped-row: #25292e;
+  --bg-sidebar-translucent: rgba(24, 27, 31, 0.72);
+  --bg-sidebar-opaque: #191c20;
+
+  --fill-1: rgba(118, 128, 142, 0.36);
+  --fill-2: rgba(118, 128, 142, 0.3);
+  --fill-3: rgba(118, 128, 142, 0.22);
+
+  --label: rgba(244, 247, 252, 0.93);
+  --label-2: rgba(222, 228, 238, 0.76);
+  --label-3: rgba(222, 228, 238, 0.72);
+  --label-disabled: rgba(222, 228, 238, 0.3);
+  --separator: rgba(86, 94, 106, 0.55);
+  --separator-opaque: #383d45;
+  --control-border: rgba(222, 228, 238, 0.44);
+}
+
+/* Paper: warm, low-glare reading surfaces with ink-brown labels. */
+[data-theme="paper"].theme-light {
+  --bg-window: #f8f5ee;
+  --bg-content: #fbf8f1;
+  --bg-elevated: #fffdf8;
+  --bg-grouped: #f7f4ec;
+  --bg-grouped-row: #fbf8f1;
+  --bg-sidebar-translucent: rgba(248, 245, 237, 0.84);
+  --bg-sidebar-opaque: #f8f5ed;
+
+  --fill-1: rgba(120, 102, 74, 0.2);
+  --fill-2: rgba(120, 102, 74, 0.15);
+  --fill-3: rgba(120, 102, 74, 0.11);
+
+  --label: rgba(36, 28, 18, 0.93);
+  --label-2: rgba(66, 54, 38, 0.88);
+  --label-3: rgba(66, 54, 38, 0.82);
+  --label-disabled: rgba(66, 54, 38, 0.38);
+  --separator: rgba(92, 72, 42, 0.16);
+  --separator-opaque: #d9d0bf;
+  --control-border: rgba(78, 62, 40, 0.62);
+}
+
+[data-theme="paper"].theme-dark {
+  --bg-window: #1e1b17;
+  --bg-content: #25221d;
+  --bg-elevated: #2f2b25;
+  --bg-grouped: #1e1b17;
+  --bg-grouped-row: #2f2b25;
+  --bg-sidebar-translucent: rgba(34, 30, 25, 0.72);
+  --bg-sidebar-opaque: #221f1a;
+
+  --fill-1: rgba(130, 118, 100, 0.36);
+  --fill-2: rgba(130, 118, 100, 0.3);
+  --fill-3: rgba(130, 118, 100, 0.22);
+
+  --label: rgba(255, 249, 238, 0.92);
+  --label-2: rgba(240, 230, 212, 0.76);
+  --label-3: rgba(240, 230, 212, 0.72);
+  --label-disabled: rgba(240, 230, 212, 0.3);
+  --separator: rgba(102, 92, 78, 0.55);
+  --separator-opaque: #45403a;
+  --control-border: rgba(240, 230, 212, 0.44);
+  --control-knob: #f0e9dc;
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
@@ -485,6 +611,10 @@
   --system-green-fill: #1a642d;
   --system-graphite-text: #515154;
   --system-graphite-fill: #57575a;
+  --insights-right-bg: #ceefd3;
+  --insights-right-fg: #0d371a;
+  --insights-wrong-bg: #ffdad6;
+  --insights-wrong-fg: #551112;
 }
 
 .theme-dark.contrast-more {
@@ -517,6 +647,10 @@
   --system-green-on-fill: #000000;
   --system-graphite-text: #b9b9bc;
   --system-graphite-fill: #57575a;
+  --insights-right-bg: #103a1c;
+  --insights-right-fg: #e3fde7;
+  --insights-wrong-bg: #521d1b;
+  --insights-wrong-fg: #fff1f0;
 }
 
 /* ──────────────────────────────── Accents ──────────────────────────────── */

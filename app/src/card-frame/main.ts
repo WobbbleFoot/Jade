@@ -5,6 +5,7 @@
 import type { AudioBackend } from "./audio-queue";
 import type { FrameToHost } from "./protocol";
 import { createFrameRuntime, type MathJaxLike } from "./runtime";
+import { mediaUrl } from "./media-url";
 
 const parent = window.parent;
 const post = (msg: FrameToHost) => {
@@ -16,7 +17,7 @@ const post = (msg: FrameToHost) => {
 let player: HTMLAudioElement | null = null;
 const audio: AudioBackend = {
   play(filename, onEnd, onError) {
-    player = new Audio(new URL(filename, document.baseURI).href);
+    player = new Audio(mediaUrl(filename, document.baseURI));
     player.onended = onEnd;
     player.onerror = onError;
     player.play().catch(onError);

@@ -132,7 +132,6 @@ pub(super) fn render_image_occlusion(
 
 /// Anki's `parse_image_occlusions`: top-level image-occlusion clozes grouped by ordinal
 /// (a `c1,2` shape belongs to both). Sorted by ordinal; Anki's order is a HashMap's.
-#[allow(dead_code)] // Consumed by P12.03a (`get_image_occlusion_note`).
 pub(crate) fn parse_image_occlusions(text: &str) -> Vec<(u16, Vec<ImageClozeShape>)> {
     let mut occlusions: BTreeMap<u16, Vec<ImageClozeShape>> = BTreeMap::new();
     for node in parse_text_with_clozes(text) {

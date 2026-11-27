@@ -12,6 +12,13 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  Returns static information about the running app. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**
+	 *  Deep links that arrived before the UI was listening (first-launch file arguments), and
+	 *  marks the UI ready so later links arrive as `deep_link` events (P09.06). Call once on start.
+	 */
+	appTakeDeepLinks: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("app_take_deep_links", undefined, options),
+	/**  Licence and credits for the About window. */
+	appLegal: (options?: InvokeOptions) => __TAURI_INVOKE<LegalInfo>("app_legal", undefined, options),
 	/**  All profiles, last used first. (core step P09.01) */
 	profilesList: (options?: InvokeOptions) => typedError<ProfileInfo[], AppError>(__TAURI_INVOKE("profiles_list", undefined, options)),
 	/**  Name of the open profile. (core step P09.01) */
@@ -24,7 +31,11 @@ export const commands = {
 	profilesRename: (oldName: string, newName: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_rename", { oldName, newName }, options)),
 	/**  Deletes a profile and its data (UI confirms first). (core step P09.01) */
 	profilesRemove: (name: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_remove", { name }, options)),
-	/**  Requests cooperative cancellation of a running job. (core step P09.03) */
+	/**
+	 *  Requests cooperative cancellation of a running job. (core step P09.03)
+	 *  Unknown or already finished ids are a no-op; the job's own command then fails with
+	 *  `Interrupted` (or completes, if it was already past its last cancellation check).
+	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
 	/**  Undoes the last op; result carries changes and the op label. (core step P01.10) */
 	collectionUndo: (options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", undefined, options)),
@@ -152,10 +163,12 @@ export const commands = {
 	renderCard: (cardId: CardId, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_card", { cardId, options }, _options)),
 	/**  Renders an unsaved note. (core step P02.09) */
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
+	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
+	notetypesRenderPreview: (notetype: Notetype, note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("notetypes_render_preview", { notetype, note, templateIdx, options }, _options)),
 	/**  Type-in answer diff. (core step P02.09) */
 	renderCompareAnswer: (expected: string, provided: string, options: TypeAnswerOptions, _options?: InvokeOptions) => typedError<DiffToken[], AppError>(__TAURI_INVOKE("render_compare_answer", { expected, provided, options }, _options)),
 	/**  Answers a card. (core step P03.07) */
-	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
+	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<AnswerResult>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
 	/**  Current state and outcomes. (core step P03.06) */
 	schedulerStates: (cardId: CardId, options?: InvokeOptions) => typedError<SchedulingStates, AppError>(__TAURI_INVOKE("scheduler_states", { cardId }, options)),
 	/**  Bury or suspend cards. (core step P03.08) */
@@ -207,7 +220,7 @@ export const commands = {
 	/**  Deck list with counts. (core step P05.05) */
 	studyDeckTree: (options?: InvokeOptions) => typedError<DeckTreeNodeWithCounts, AppError>(__TAURI_INVOKE("study_deck_tree", undefined, options)),
 	/**  Congrats screen info. (core step P05.05) */
-	studyCongratsInfo: (options?: InvokeOptions) => typedError<CongratsInfo, AppError>(__TAURI_INVOKE("study_congrats_info", undefined, options)),
+	studyCongratsInfo: (deckId: DeckId | null, options?: InvokeOptions) => typedError<CongratsInfo, AppError>(__TAURI_INVOKE("study_congrats_info", { deckId }, options)),
 	/**  Normalises a search (errors carry position). (core step P06.01) */
 	searchNormalize: (text: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("search_normalize", { text }, options)),
 	/**  Builds search text from structured terms. (core step P06.01) */
@@ -254,8 +267,8 @@ export const commands = {
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
 	/**  Exports a .colpkg. (core step P08.05) */
 	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
-	/**  Exports notes as TSV. (core step P08.06) */
-	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options }, _options)),
+	/**  Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06) */
+	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
 	exportBackupNow: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("export_backup_now", undefined, options)),
 	/**  Backups of the open profile. (core step P08.05) */
@@ -272,6 +285,12 @@ export const commands = {
 	syncFull: (direction: FullSyncDirection, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_full", { direction, jobId }, options)),
 	/**  Media sync. (core step P13.06) */
 	syncMedia: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_media", { jobId }, options)),
+	/**  Creates an account on the user-entered server and signs in (CCR-27, SYNC-API). */
+	syncRegister: (serverUrl: string, username: string, password: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_register", { serverUrl, username, password }, options)),
+	/**  Who is signed in (server and username only, never a secret); `None` when signed out. */
+	syncWhoami: (options?: InvokeOptions) => typedError<SyncIdentity | null, AppError>(__TAURI_INVOKE("sync_whoami", undefined, options)),
+	/**  Local versus server counts for the full-sync dialog. */
+	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**  Opens the window, or focuses it (unminimising and showing it) if it is already open. */
 	windowsOpen: (window: WindowKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window }, options)),
 };
@@ -283,6 +302,7 @@ export const events = {
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
+	profileSwitched: makeEvent<ProfileSwitchedEvent, ProfileSwitchedEvent>("profile_switched"),
 	progress: makeEvent<ProgressEvent, ProgressEvent>("progress"),
 	syncState: makeEvent<SyncStateEvent, SyncStateEvent>("sync_state"),
 };
@@ -295,6 +315,15 @@ export const APP_NAME = "Athena" as const;
 /* Types */
 /**  Auto-advance action after the answer timeout. */
 export type AnswerAction = "buryCard" | "answerAgain" | "answerGood" | "answerHard" | "showReminder";
+
+/**  What the reviewer needs to know after an answer (CCR-12). */
+export type AnswerResult = {
+	/**
+	 *  This answer made the card a leech (ANALYSIS §6.4): the note was tagged `leech` and, with
+	 *  the Suspend action, the card suspended. Drives the reviewer's leech toast.
+	 */
+	leeched: boolean,
+};
 
 /**  The error returned by every fallible core function and Tauri command. */
 export type AppError = {
@@ -391,7 +420,7 @@ export type BoolKey =
 "newCardsIgnoreReviewLimit" | 
 /**  `applyAllParentLimits`. Default false. */
 "applyAllParentLimits" | 
-/**  `loadBalancerEnabled` (P04.05). Default false (parity). */
+/**  `loadBalancerEnabled` (P04.05). Default true (A-Q14: Anki 26.09.4 reads a missing key as true). */
 "loadBalancerEnabled" | 
 /**  `fsrsShortTermWithStepsEnabled`. Default false. */
 "fsrsShortTermWithStepsEnabled" | 
@@ -409,8 +438,7 @@ export type BoolKey =
 "pasteStripsFormatting";
 
 export type BrowserCell = {
-	/**  Plain text (HTML stripped, truncated). */
-	text: string,
+	value: CellValue,
 	isRtl: boolean,
 };
 
@@ -597,6 +625,64 @@ export type CardTemplateConfig = {
 /**  `cards.type` (exact integer values). */
 export type CardType = "new" | "learn" | "review" | "relearn";
 
+/**
+ *  A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
+ *  `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+ */
+export type CellValue = 
+/**  Nothing to show. */
+{ kind: "empty" } | 
+/**
+ *  Plain text, HTML stripped, one line, truncated (sort field, question, answer, deck,
+ *  note type, template, tags).
+ */
+{ kind: "text"; value: string } | 
+/**  A count or position (reps, lapses, cards, position, original position). */
+{ kind: "number"; value: number } | 
+/**  A local calendar date `YYYY-MM-DD` (created, modified). */
+{ kind: "date"; value: string } | 
+/**  Due column of a new card: its new-queue position. */
+{ kind: "new"; value: {
+	position: number,
+} } | 
+/**  Interval / ease columns of a card that was never studied. */
+{ kind: "notStudied" } | 
+/**  In intraday learning (due and interval columns). */
+{ kind: "learning" } | 
+/**  Due column of a card in a filtered deck. */
+{ kind: "filtered" } | 
+/**  A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses). */
+{ kind: "due"; value: {
+	date: string,
+	hidden: boolean,
+} } | 
+/**  An interval in days (notes mode: the average, rounded). */
+{ kind: "interval"; value: {
+	days: number,
+} } | 
+/**  SM-2 ease in percent. */
+{ kind: "ease"; value: {
+	percent: number,
+} } | 
+/**  FSRS difficulty in percent (0–100). */
+{ kind: "difficulty"; value: {
+	percent: number,
+} } | 
+/**  FSRS stability in days. */
+{ kind: "stability"; value: {
+	days: number,
+} } | 
+/**  FSRS retrievability in percent. */
+{ kind: "retrievability"; value: {
+	percent: number,
+} } | 
+/**  A flag colour. */
+{ kind: "flag"; value: Flag } | 
+/**  Notes mode deck column: the cards are in this many decks. */
+{ kind: "decks"; value: {
+	count: number,
+} };
+
 /**  Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`. */
 export type ChangeNotetypeRequest = {
 	noteIds: NoteId[],
@@ -640,10 +726,25 @@ export type CongratsInfo = {
 
 export type CramKind = "new" | "due" | "review" | "all";
 
+/**  A credited upstream work (About window). */
+export type CreditInfo = {
+	name: string,
+	detail: string,
+	license: string,
+	url: string,
+};
+
 /**  CSV/TSV delimiter. */
 export type CsvDelimiter = "tab" | "comma" | "semicolon" | "pipe" | "colon" | "space";
 
 export type CsvDupeResolution = "update" | "preserve" | "duplicate";
+
+/**  Which existing notes a CSV row can match as a duplicate (`#match scope:`, CCR-6). */
+export type CsvMatchScope = 
+/**  Notes of the same note type (Anki's default). */
+"notetype" | 
+/**  Notes of the same note type with a card in the row's deck. */
+"notetypeAndDeck";
 
 /**  Parsed header + preview of a CSV file, with editable mapping (P08.06). */
 export type CsvMetadata = {
@@ -662,6 +763,13 @@ export type CsvMetadata = {
 	fieldColumns: (number | null)[],
 	globalTags: string[],
 	dupeResolution: CsvDupeResolution,
+	/**  Duplicate matching scope (`#match scope:`). */
+	matchScope: CsvMatchScope,
+	/**
+	 *  Deck to create for rows without a deck column when `deck_id` is `None` (a `#deck:` name
+	 *  that doesn't exist yet).
+	 */
+	deckName: string | null,
 };
 
 export type CustomStudyCram = {
@@ -840,8 +948,14 @@ export type DeckTreeNodeWithCounts = {
 	newCount: number,
 	learnCount: number,
 	reviewCount: number,
-	/**  Estimated minutes to finish today's cards (recent average answer times). */
-	estimatedMinutes: number,
+	/**
+	 *  Estimated seconds to finish today's cards, from the average answer times of the last
+	 *  30 days. `None` when there is no answer history or nothing is due (the UI shows
+	 *  nothing); the UI formats "< 1 min" / "about N min" (A-P05.05).
+	 */
+	estimatedSecs: number | null,
+	/**  Every card in the deck and its subtree, in any queue (suspended and buried included). */
+	totalCards: number,
 	children: DeckTreeNodeWithCounts[],
 };
 
@@ -973,6 +1087,18 @@ export type FullSyncDirection = "upload" | "download";
 
 export type FullSyncReason = "schemaChanged" | "firstSync" | "sanityFailed" | "serverReset";
 
+/**  Local versus server contents, for the "choose upload or download" dialog. */
+export type FullSyncSummary = {
+	local: SideCounts,
+	server: SideCounts,
+	/**  When this device last synced successfully, Unix ms; `None` = never. */
+	localLastSync: number | null,
+	/**  When this device's collection last changed, Unix ms. */
+	localModified: number,
+	/**  When the server's collection last changed, Unix ms. */
+	serverModified: number,
+};
+
 /**  Everything the Statistics screen draws, in one call. */
 export type GraphsData = {
 	today: TodayStats,
@@ -1041,6 +1167,19 @@ export type ImportLog = {
 	missingNotetype: LogNote[],
 	emptyFirstField: LogNote[],
 	foundNotes: number,
+	/**
+	 *  Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
+	 *  negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+	 *  field counts fixed.
+	 */
+	fixedValues: number,
+	/**  Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17). */
+	droppedOther: number,
+	/**
+	 *  The backup taken before this import (CCR-17). Core can't take it (no backup folder in
+	 *  the import API); the app layer runs `maybe_backup(.., true)` first and fills this in.
+	 */
+	backupPath: string | null,
 };
 
 export type LatexOutput = {
@@ -1060,6 +1199,22 @@ export type LearnState = {
 };
 
 export type LeechAction = "suspend" | "tagOnly";
+
+/**  Licence, source offer, credits and third-party notices for the About window (P16.01). */
+export type LegalInfo = {
+	/**  SPDX id of the app's licence. */
+	licenseSpdx: string,
+	/**  AGPL source-offer sentence. */
+	sourceOffer: string,
+	/**  Where the Corresponding Source lives. */
+	sourceUrl: string,
+	copyright: string,
+	/**  Factual "imports Anki files / not affiliated" statement. */
+	compatibilityNote: string,
+	credits: CreditInfo[],
+	/**  Generated third-party notices (Markdown). */
+	thirdPartyNotices: string,
+};
 
 /**  One note in the import log, with a short first-field preview. */
 export type LogNote = {
@@ -1092,7 +1247,7 @@ export type MediaCheckOutput = {
  *  Titles, shortcuts and menu placement live in `shell::actions` / `shell::menu`.
  *  OS roles (Quit, Close Window, Cut/Copy/Paste, Minimize, Hide, …) are not actions.
  */
-export type MenuAction = "about" | "openSettings" | "openAdd" | "newDeck" | "newFilteredDeck" | "import" | "export" | "sync" | "switchProfile" | "createBackup" | "checkDatabase" | "checkMedia" | "emptyCards" | "undo" | "redo" | "find" | "toggleSidebar" | "zoomIn" | "zoomOut" | "zoomReset" | "goBack" | "goForward" | "goToday" | "goDecks" | "commandPalette" | "studyNow" | "customStudy" | "showAnswer" | "answerAgain" | "answerHard" | "answerGood" | "answerEasy" | "editNote" | "flagRed" | "flagOrange" | "flagGreen" | "flagBlue" | "flagPink" | "flagTurquoise" | "flagPurple" | "toggleMark" | "buryCard" | "buryNote" | "suspendCard" | "suspendNote" | "openCardInfo" | "replayAudio" | "recordVoice" | "openDeckOptions" | "deleteNote" | "openMain" | "openBrowse" | "openNoteTypes" | "openStats" | "openHelp" | "showShortcuts" | "showOnboarding";
+export type MenuAction = "about" | "openSettings" | "openAdd" | "newDeck" | "newFilteredDeck" | "import" | "export" | "sync" | "switchProfile" | "createBackup" | "checkDatabase" | "checkMedia" | "emptyCards" | "undo" | "redo" | "find" | "toggleSidebar" | "zoomIn" | "zoomOut" | "zoomReset" | "goBack" | "goForward" | "goToday" | "goDecks" | "commandPalette" | "studyNow" | "customStudy" | "showAnswer" | "answerAgain" | "answerHard" | "answerGood" | "answerEasy" | "editNote" | "flagRed" | "flagOrange" | "flagGreen" | "flagBlue" | "flagPink" | "flagTurquoise" | "flagPurple" | "toggleMark" | "buryCard" | "buryNote" | "suspendCard" | "suspendNote" | "openCardInfo" | "replayAudio" | "recordVoice" | "openDeckOptions" | "deleteNote" | "openMain" | "openBrowse" | "openBrowseWindow" | "openNoteTypes" | "openStats" | "openHelp" | "showShortcuts" | "showOnboarding";
 
 /**
  *  An app action chosen from the native menu bar (P09.05, CCR-1). Sent only to the window that
@@ -1242,18 +1397,30 @@ export type OcclusionShape = ({ rect: {
 	top: number | null,
 	width: number | null,
 	height: number | null,
+	/**  Rotation as Anki writes it (`angle=` property, 1/10000 turn); absent = none. */
+	angle?: string | null,
+	/**  CSS fill override (`fill=`); absent = default. */
+	fill?: string | null,
 } }) & { ellipse?: never; polygon?: never; text?: never } | ({ ellipse: {
 	left: number | null,
 	top: number | null,
 	rx: number | null,
 	ry: number | null,
+	angle?: string | null,
+	fill?: string | null,
 } }) & { polygon?: never; rect?: never; text?: never } | ({ polygon: {
 	points: ([number | null, number | null])[],
+	angle?: string | null,
+	fill?: string | null,
 } }) & { ellipse?: never; rect?: never; text?: never } | ({ text: {
 	left: number | null,
 	top: number | null,
 	text: string,
 	scale: number | null,
+	angle?: string | null,
+	/**  Font size (`fs=`), normalised to the image height. */
+	fs?: number | null,
+	fill?: string | null,
 } }) & { ellipse?: never; polygon?: never; rect?: never };
 
 /**  A user-level operation. Its label is shown in Undo/Redo menus and toasts ("Undo Answer Card"). */
@@ -1352,6 +1519,12 @@ export type ProfileInfo = {
 	name: string,
 	/**  Last opened, seconds since the epoch. */
 	lastOpened: number | null,
+};
+
+/**  Another profile was opened (CCR-15): every window must drop its cached data. */
+export type ProfileSwitchedEvent = {
+	/**  Name of the profile now open. */
+	profile: string,
 };
 
 /**  One progress update. `label` is an i18n key (e.g. `progress.importingNotes`). */
@@ -1559,6 +1732,13 @@ export type SearchTerm =
 /**  `-(…)`. */
 ({ not: SearchTerm }) & { addedInDays?: never; deck?: never; flag?: never; notetype?: never; ratedInDays?: never; state?: never; tag?: never; text?: never };
 
+/**  What one side of a sync holds. */
+export type SideCounts = {
+	notes: number,
+	cards: number,
+	revlog: number,
+};
+
 export type SimulateWorkloadRequest = {
 	presetId: DeckConfigId,
 	params: (number | null)[],
@@ -1572,6 +1752,12 @@ export type StateSearch = "new" | "learn" | "review" | "due" | "suspended" | "bu
 
 /**  Stock note types (ANALYSIS §11.4); kept in `original_stock_kind`. */
 export type StockNotetypeKind = "basic" | "basicAndReversed" | "basicOptionalReversed" | "basicTyping" | "cloze" | "imageOcclusion";
+
+/**  Who is signed in (never contains a secret). */
+export type SyncIdentity = {
+	serverUrl: string,
+	username: string,
+};
 
 /**  Result of a normal sync. */
 export type SyncOutcome = "noChanges" | "success" | 
@@ -1664,7 +1850,9 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
  *  Every app window (DESIGN_SYSTEM §4). Each kind is a singleton with open-or-focus semantics and
  *  restores its own size and position (window-state plugin, keyed by the window label).
  */
-export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats";
+export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats" | 
+/**  The About window: version, licence, source offer, credits, notices (P16.01). */
+"about";
 
 export type WorkloadPoint = {
 	desiredRetention: number | null,
@@ -1716,6 +1904,8 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     appInfo: () => AppInfo | Promise<AppInfo>,
+    appTakeDeepLinks: () => string[] | Promise<string[]>,
+    appLegal: () => LegalInfo | Promise<LegalInfo>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
     profilesOpen: (args: { name: string }) => null | Promise<null>,
@@ -1786,8 +1976,9 @@ export type MockCommandHandlers = {
     notetypesChange: (args: { request: ChangeNotetypeRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
+    notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderCompareAnswer: (args: { expected: string; provided: string; options: TypeAnswerOptions }) => DiffToken[] | Promise<DiffToken[]>,
-    schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<null> | Promise<OpOutput<null>>,
+    schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<AnswerResult> | Promise<OpOutput<AnswerResult>>,
     schedulerStates: (args: { cardId: CardId }) => SchedulingStates | Promise<SchedulingStates>,
     schedulerBuryOrSuspend: (args: { cardIds: CardId[]; mode: BuryOrSuspendMode }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerBuryNotes: (args: { noteIds: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -1813,7 +2004,7 @@ export type MockCommandHandlers = {
     studyQueuedCards: (args: { fetchLimit: number; intradayLearningOnly: boolean }) => QueuedCards | Promise<QueuedCards>,
     studyCounts: () => QueueCounts | Promise<QueueCounts>,
     studyDeckTree: () => DeckTreeNodeWithCounts | Promise<DeckTreeNodeWithCounts>,
-    studyCongratsInfo: () => CongratsInfo | Promise<CongratsInfo>,
+    studyCongratsInfo: (args: { deckId: DeckId | null }) => CongratsInfo | Promise<CongratsInfo>,
     searchNormalize: (args: { text: string }) => string | Promise<string>,
     searchBuild: (args: { terms: SearchTerm[]; joiner: SearchJoiner }) => string | Promise<string>,
     searchCards: (args: { text: string; order: SearchOrder }) => CardId[] | Promise<CardId[]>,
@@ -1837,7 +2028,7 @@ export type MockCommandHandlers = {
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
     exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => null | Promise<null>,
-    exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions }) => number | Promise<number>,
+    exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
     exportBackupNow: () => string | null | Promise<string | null>,
     exportListBackups: () => BackupInfo[] | Promise<BackupInfo[]>,
     syncLogin: (args: { endpoint: string; username: string; password: string }) => null | Promise<null>,
@@ -1846,6 +2037,9 @@ export type MockCommandHandlers = {
     syncCollection: (args: { jobId: number }) => SyncOutcome | Promise<SyncOutcome>,
     syncFull: (args: { direction: FullSyncDirection; jobId: number }) => null | Promise<null>,
     syncMedia: (args: { jobId: number }) => null | Promise<null>,
+    syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
+    syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
+    syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
     windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
 };
 
@@ -1874,6 +2068,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "app_info": return mockCommandHandler(mockHandlers.appInfo, "app_info", args);
+            case "app_take_deep_links": return mockCommandHandler(mockHandlers.appTakeDeepLinks, "app_take_deep_links", args);
+            case "app_legal": return mockCommandHandler(mockHandlers.appLegal, "app_legal", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);
             case "profiles_open": return mockCommandHandler(mockHandlers.profilesOpen, "profiles_open", args);
@@ -1944,6 +2140,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_change": return mockCommandHandler(mockHandlers.notetypesChange, "notetypes_change", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
+            case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);
             case "render_compare_answer": return mockCommandHandler(mockHandlers.renderCompareAnswer, "render_compare_answer", args);
             case "scheduler_answer_card": return mockCommandHandler(mockHandlers.schedulerAnswerCard, "scheduler_answer_card", args);
             case "scheduler_states": return mockCommandHandler(mockHandlers.schedulerStates, "scheduler_states", args);
@@ -2004,6 +2201,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_collection": return mockCommandHandler(mockHandlers.syncCollection, "sync_collection", args);
             case "sync_full": return mockCommandHandler(mockHandlers.syncFull, "sync_full", args);
             case "sync_media": return mockCommandHandler(mockHandlers.syncMedia, "sync_media", args);
+            case "sync_register": return mockCommandHandler(mockHandlers.syncRegister, "sync_register", args);
+            case "sync_whoami": return mockCommandHandler(mockHandlers.syncWhoami, "sync_whoami", args);
+            case "sync_full_sync_summary": return mockCommandHandler(mockHandlers.syncFullSyncSummary, "sync_full_sync_summary", args);
             case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }

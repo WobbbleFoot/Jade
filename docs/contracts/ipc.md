@@ -151,13 +151,14 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
+| `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
 | `render_compare_answer` | expected: String, provided: String, options: TypeAnswerOptions | `Vec<DiffToken>` | P02.09 | Type-in answer diff. |
 
 ### `scheduler_*` — `commands/scheduler.rs` — owner: scheduler
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `scheduler_answer_card` | answer: CardAnswer | `OpOutput<()>` | P03.07 | Answers a card. |
+| `scheduler_answer_card` | answer: CardAnswer | `OpOutput<AnswerResult>` | P03.07, CCR-12 | Answers a card; `leeched` drives the leech toast. |
 | `scheduler_states` | card_id: CardId | `SchedulingStates` | P03.06 | Current state and outcomes. |
 | `scheduler_bury_or_suspend` | card_ids: Vec<CardId>, mode: BuryOrSuspendMode | `OpOutput<u32>` | P03.08 | Bury or suspend cards. |
 | `scheduler_bury_notes` | note_ids: Vec<NoteId> | `OpOutput<u32>` | P03.08 | Bury notes. |
@@ -180,6 +181,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
 | `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
 | `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
+| `scheduler_today` | — | `u32` | CCR-8 | Today's day number. |
+| `scheduler_steps_preview` | config: DeckConfigInner | `StepsPreview` | CCR-9 | A new card's answer-button labels under a preset. |
 
 ### `study_*` — `commands/study.rs` — owner: queues-search
 
@@ -187,8 +190,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `study_queued_cards` | fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards with states and counts. |
 | `study_counts` | — | `QueueCounts` | P05.04 | Counts for the current deck. |
-| `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts. |
-| `study_congrats_info` | — | `CongratsInfo` | P05.05 | Congrats screen info. |
+| `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
+| `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
 
 ### `search_*` — `commands/search.rs` — owner: queues-search
 
@@ -220,6 +223,13 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). |
 | `stats_card` | card_id: CardId | `CardStats` | P06.05 | Card Info. |
+| `stats_insights_tree` | period: InsightsPeriod | `InsightsTree` | P18.01 | Insights dashboard tree (phase 18). |
+| `stats_insights_deck` | deck_id: DeckId, period: InsightsPeriod, include_streak: bool | `DeckInsights` | P18.01 | Insights deck screen KPIs + series. |
+| `stats_trouble_spots` | deck_id: DeckId | `TroubleSpots` | P18.02 | Leeches, hardest cards, hardest tags (with Browser search strings). |
+| `stats_deck_map` | deck_id: DeckId | `DeckMap` | P18.02 | Columnar card map (right/wrong/last result/state/due). |
+| `stats_card_insights` | card_id: CardId | `CardInsights` | P18.02 | Per-card right/wrong tally, streak, last answered, avg time. |
+
+Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by owner via master; exact field lists in `prompts/phase-18-insights.md` §6): `InsightsPeriod {Week, Month}`, `MasteryMethod {Fsrs, Maturity}`, `LastResult {None, Wrong, Right}`, `CardState {Active, Suspended, Buried}`, `RetentionKpi`, `InsightsNode`, `InsightsTree`, `DailySeries`, `DeckInsights`, `TroubleItem`, `TroubleSpots`, `DeckMap` (columnar, equal-length vecs), `CardInsights`. Ids use `CardId`/`DeckId` newtypes (VERIFY-5). Bodies stay stubs until P09.02 + P18.03.
 
 ### `import_*` — `commands/import.rs` — owner: interop-parity
 
@@ -237,7 +247,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `export_apkg` | out_path: String, options: ExportAnkiPackageOptions, job_id: u32 | `u32` | P08.04 | Exports an .apkg. |
 | `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `()` | P08.05 | Exports a .colpkg. |
-| `export_note_csv` | out_path: String, options: ExportNoteCsvOptions | `u32` | P08.06 | Exports notes as TSV. |
+| `export_note_csv` | out_path: String, options: ExportNoteCsvOptions, job_id: Option<u32> | `u32` | P08.06 | Exports notes as TSV (progress + cancel with a job id, CCR-17). |
 | `export_backup_now` | — | `Option<String>` | P08.05 | Forces a backup; returns its path. |
 | `export_list_backups` | — | `Vec<BackupInfo>` | P08.05 | Backups of the open profile. |
 
@@ -251,6 +261,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `sync_collection` | job_id: u32 | `SyncOutcome` | P13.06 | Incremental sync. |
 | `sync_full` | direction: FullSyncDirection, job_id: u32 | `()` | P13.06 | One-way full sync after user choice. |
 | `sync_media` | job_id: u32 | `()` | P13.06 | Media sync. |
+| `sync_register` | server_url: String, username: String, password: String | `()` | SYNC-API | Create an account on the user's server and sign in (CCR-27). |
+| `sync_whoami` | — | `Option<SyncIdentity>` | SYNC-API | Signed-in server/username; never secrets (CCR-27). |
+| `sync_full_sync_summary` | — | `FullSyncSummary` | SYNC-API | Local vs server counts and times for the full-sync dialog (CCR-27). |
 
 ### `windows_*` — `commands/windows.rs` — owner: platform (CCR-1)
 

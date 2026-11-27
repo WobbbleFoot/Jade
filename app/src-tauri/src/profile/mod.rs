@@ -4,12 +4,20 @@
 //! - [`lock`]: an OS file lock so two processes never open one collection.
 //! - [`state`]: [`AppState`], the Tauri-managed `Mutex<Option<OpenProfile>>`, and
 //!   [`with_col`] which runs core calls on `spawn_blocking`.
+//! - [`ops`]: [`mutate`] (with_col + `op_changes` broadcast) and the command pattern.
 
+pub mod jobs;
 pub mod lock;
+pub mod ops;
+pub mod periodic;
 pub mod state;
 pub mod store;
 
-#[allow(unused_imports)] // `with_col` is consumed by feature commands from P09.02 on.
+#[allow(unused_imports)] // consumed by feature commands as owners wire their bodies.
+pub use jobs::{JobRegistry, mutate_job, with_col_job};
+#[allow(unused_imports)]
+pub use ops::mutate;
+#[allow(unused_imports)]
 pub use state::{AppState, with_col};
 pub use store::ProfileStore;
 

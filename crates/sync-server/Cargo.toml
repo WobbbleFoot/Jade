@@ -8,6 +8,30 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+athena-sync-types = { path = "../sync-types" }
+# Collections are opened and changed with the client's own code (SYNC_PROTOCOL §1).
+athena-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+rand.workspace = true
+axum.workspace = true
+tokio.workspace = true
+argon2.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# Full sync bodies are zstd streams, read frame by frame (P13.04).
+zstd.workspace = true
+# Media sync batches are zips with SHA-1 checked content (P13.05).
+zip.workspace = true
+sha1.workspace = true
+http-body-util.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
 
 [lints]
 workspace = true

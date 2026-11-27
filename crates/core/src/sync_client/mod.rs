@@ -2,6 +2,19 @@
 //!
 //! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
 
+pub mod account;
+pub(crate) mod client;
+pub mod engine;
+#[cfg(test)]
+mod engine_tests;
+pub mod reason;
+pub mod session;
+pub mod transport;
+mod wire;
+
+pub use account::{FullSyncSummary, SideCounts, SyncIdentity};
+pub use transport::{HttpTransport, SyncRequest, SyncResponse, SyncTransport};
+
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
@@ -9,11 +22,44 @@ use crate::error::Result;
 use crate::progress::JobContext;
 
 /// Server endpoint and tokens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncAuth {
     pub endpoint: String,
     pub access_token: String,
     pub refresh_token: String,
+}
+
+/// Tokens plus the username they belong to, as kept in the OS keychain.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredSyncAuth {
+    pub auth: SyncAuth,
+    pub username: String,
+}
+
+impl std::fmt::Debug for StoredSyncAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredSyncAuth")
+            .field("auth", &self.auth)
+            .field("username", &self.username)
+            .finish()
+    }
+}
+
+/// Where the shell keeps the signed-in session (the OS keychain in the app). Core never
+/// touches the keychain itself.
+pub trait SyncAuthStore: Send + Sync {
+    fn load(&self) -> Result<Option<StoredSyncAuth>>;
+    fn save(&self, stored: &StoredSyncAuth) -> Result<()>;
+    fn clear(&self) -> Result<()>;
+}
+
+/// Tokens are secrets: `Debug` shows only the endpoint.
+impl std::fmt::Debug for SyncAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncAuth")
+            .field("endpoint", &self.endpoint)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Toolbar sync state (SYNC_PROTOCOL §6).
@@ -59,7 +105,9 @@ pub enum FullSyncDirection {
 impl Collection {
     /// Incremental sync (one transaction; rollback on error).
     pub fn sync_collection(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<SyncOutcome> {
-        crate::stub!("P13.06", auth, job)
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
+        self.sync_collection_with(&transport, auth, job)
+            .map_err(reason::ensure_reason)
     }
 
     /// One-way full sync (backup first).
@@ -69,11 +117,15 @@ impl Collection {
         direction: FullSyncDirection,
         job: &JobContext,
     ) -> Result<()> {
-        crate::stub!("P13.06", auth, direction, job)
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
+        self.full_sync_with(&transport, auth, direction, job)
+            .map_err(reason::ensure_reason)
     }
 
     /// Media sync using the media tracking DB.
     pub fn sync_media(&mut self, auth: &SyncAuth, job: &JobContext) -> Result<()> {
-        crate::stub!("P13.06", auth, job)
+        let transport = HttpTransport::new(&auth.endpoint).map_err(reason::ensure_reason)?;
+        self.sync_media_with(&transport, auth, job)
+            .map_err(reason::ensure_reason)
     }
 }

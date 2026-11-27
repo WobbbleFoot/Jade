@@ -3,8 +3,6 @@
  * replaces this module with message lookups; keep the keys stable. Action titles come from the
  * platform catalogue (`platform/actions.json`), not from here.
  */
-import { APP_NAME } from "../config/brand";
-
 export const STRINGS = {
   sidebar: {
     label: "Sidebar",
@@ -15,14 +13,23 @@ export const STRINGS = {
     decks: "Decks",
     browse: "Browse",
     stats: "Statistics",
-    about: `About ${APP_NAME}`,
+    study: "Study",
+    deck: "Deck",
+    notetypes: "Note Types",
+    settings: "Settings",
   },
+  cardInfo: { title: "Card Info" },
   placeholders: {
     today: "Your reviews for today will appear here.",
     decks: "Your decks will appear here.",
     browse: "Search and edit your cards here.",
     stats: "Charts of your progress will appear here.",
+    study: "Your study session will appear here.",
+    deck: "Your deck overview will appear here.",
+    notetypes: "Your note types will appear here.",
+    settings: "Your settings will appear here.",
   },
+  loading: "Loading…",
   toolbar: {
     label: "Toolbar",
     overflow: "More",
@@ -45,20 +52,28 @@ export const STRINGS = {
       navigation: "Go To",
       actions: "Actions",
     },
-  },
-  about: {
-    version: "Version",
-    core: "Core",
-    platform: "Platform",
-    loading: "Loading…",
-    error: (message: string) => `Could not reach the app core: ${message}`,
+    openBrowseWindow: "Open Browse in New Window",
   },
   toast: {
     region: "Notifications",
     close: "Dismiss",
+    openDeckFirst: "Open a deck to use Custom Study.",
     unavailable: (title: string) => `${title} isn't available yet.`,
   },
   window: {
     placeholder: "This window is coming soon.",
+  },
+  about: {
+    version: (version: string) => `Version ${version}`,
+    license: "Licence",
+    source: "Source code",
+    sourceLink: "View the source code",
+    credits: "Credits",
+    notices: "Third-party notices",
+    noticesHint: "Scroll to read the full list.",
+    noticesEmpty: "There are no third-party notices.",
+    loading: "Loading information about the app…",
+    error: "The information about this app couldn't be loaded.",
+    retry: "Try again",
   },
 } as const;

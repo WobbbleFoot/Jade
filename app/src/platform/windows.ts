@@ -13,6 +13,7 @@ const LABELS: Readonly<Record<WindowKind, string>> = {
   cardInfo: "card-info",
   deckOptions: "deck-options",
   stats: "stats",
+  about: "about",
 };
 
 /** The window label (matches `shell::windows::label` in Rust). */
@@ -31,10 +32,10 @@ export function currentWindowKind(search: string = window.location.search): Wind
 export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> = {
   openMain: "main",
   openAdd: "add",
-  openBrowse: "browse",
+  openBrowseWindow: "browse",
   openNoteTypes: "noteTypes",
   openSettings: "settings",
-  openStats: "stats",
+  about: "about",
 };
 
 /** Opens or focuses a window. Rejects with the `AppError` message on failure. */

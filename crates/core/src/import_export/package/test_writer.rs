@@ -15,25 +15,25 @@ use super::proto::{MediaEntries, MediaEntry, PackageMetadata};
 use crate::import_export::PackageVersion;
 
 /// A temp directory removed on drop.
-pub(super) struct TestDir(PathBuf);
+pub(crate) struct TestDir(PathBuf);
 
 impl TestDir {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let path =
             std::env::temp_dir().join(format!("athena-p0801-test-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 
-    pub(super) fn file(&self, name: &str) -> PathBuf {
+    pub(crate) fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 
-    pub(super) fn entries(&self) -> usize {
+    pub(crate) fn entries(&self) -> usize {
         std::fs::read_dir(&self.0).unwrap().count()
     }
 }
@@ -45,13 +45,13 @@ impl Drop for TestDir {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Method {
+pub(crate) enum Method {
     Stored,
     Deflated,
 }
 
 /// Writes a zip with the given raw entries, in order.
-pub(super) fn write_zip(path: &Path, entries: &[(&str, &[u8], Method)]) {
+pub(crate) fn write_zip(path: &Path, entries: &[(&str, &[u8], Method)]) {
     let mut zip = ZipWriter::new(std::fs::File::create(path).unwrap());
     for (name, data, method) in entries {
         let method = match method {
@@ -69,7 +69,7 @@ pub(super) fn write_zip(path: &Path, entries: &[(&str, &[u8], Method)]) {
 
 /// A real SQLite database with one table `marker(v)` holding `marker`, so tests can prove which
 /// collection file was extracted.
-pub(super) fn sqlite_with_marker(marker: &str) -> Vec<u8> {
+pub(crate) fn sqlite_with_marker(marker: &str) -> Vec<u8> {
     let dir = TestDir::new();
     let path = dir.file("db.sqlite");
     {
@@ -82,26 +82,26 @@ pub(super) fn sqlite_with_marker(marker: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap()
 }
 
-pub(super) fn read_marker(path: &Path) -> String {
+pub(crate) fn read_marker(path: &Path) -> String {
     let db = rusqlite::Connection::open(path).unwrap();
     db.query_row("SELECT v FROM marker", [], |row| row.get(0))
         .unwrap()
 }
 
-pub(super) fn zstd(data: &[u8]) -> Vec<u8> {
+pub(crate) fn zstd(data: &[u8]) -> Vec<u8> {
     zstd::encode_all(data, 0).unwrap()
 }
 
-pub(super) fn meta(version: i32) -> Vec<u8> {
+pub(crate) fn meta(version: i32) -> Vec<u8> {
     PackageMetadata { version }.encode_to_vec()
 }
 
-pub(super) fn sha1(data: &[u8]) -> [u8; 20] {
+pub(crate) fn sha1(data: &[u8]) -> [u8; 20] {
     Sha1::digest(data).into()
 }
 
 /// Builds a package laid out the way Anki writes each version.
-pub(super) struct PackageSpec {
+pub(crate) struct PackageSpec {
     version: PackageVersion,
     /// Write `meta` (modern Anki always does; pre-2.1.50 packages never did).
     with_meta: bool,
@@ -111,7 +111,7 @@ pub(super) struct PackageSpec {
 }
 
 impl PackageSpec {
-    pub(super) fn new(version: PackageVersion) -> Self {
+    pub(crate) fn new(version: PackageVersion) -> Self {
         Self {
             version,
             with_meta: version == PackageVersion::Latest,
@@ -120,27 +120,27 @@ impl PackageSpec {
         }
     }
 
-    pub(super) fn with_meta(mut self, with_meta: bool) -> Self {
+    pub(crate) fn with_meta(mut self, with_meta: bool) -> Self {
         self.with_meta = with_meta;
         self
     }
 
-    pub(super) fn with_dummy(mut self, with_dummy: bool) -> Self {
+    pub(crate) fn with_dummy(mut self, with_dummy: bool) -> Self {
         self.with_dummy = with_dummy;
         self
     }
 
-    pub(super) fn media(mut self, name: &str, data: &[u8]) -> Self {
+    pub(crate) fn media(mut self, name: &str, data: &[u8]) -> Self {
         self.media.push((name.to_string(), data.to_vec()));
         self
     }
 
     /// The marker stored in the real collection.
-    pub(super) fn marker(&self) -> String {
+    pub(crate) fn marker(&self) -> String {
         format!("real {:?}", self.version)
     }
 
-    pub(super) fn write(&self, path: &Path) {
+    pub(crate) fn write(&self, path: &Path) {
         let real = sqlite_with_marker(&self.marker());
         let dummy = sqlite_with_marker("dummy collection.anki2");
         let latest = self.version == PackageVersion::Latest;
@@ -202,7 +202,7 @@ impl PackageSpec {
     }
 }
 
-pub(super) fn version_number(version: PackageVersion) -> i32 {
+pub(crate) fn version_number(version: PackageVersion) -> i32 {
     match version {
         PackageVersion::Legacy1 => 1,
         PackageVersion::Legacy2 => 2,

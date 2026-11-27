@@ -1,6 +1,6 @@
 # Assignments & dependency graph
 
-> Generated from the build plan. Every one of the **134 steps** has exactly one owner. `Needs` = steps that must be **merged into `main`** before this step may be dispatched (sub-agent worktrees branch from `main`). `Depth` = earliest dependency level (0 = master's Wave 0); it is a planning hint, not a lockstep wave — the master dispatches any step whose needs are merged and whose owner is idle. `Unblocks` = how many later steps transitively depend on it (higher = dispatch first).
+> Generated from the build plan. Every one of the **154 steps** has exactly one owner. `Needs` = steps that must be **merged into `main`** before this step may be dispatched (sub-agent worktrees branch from `main`). `Depth` = earliest dependency level (0 = master's Wave 0); it is a planning hint, not a lockstep wave — the master dispatches any step whose needs are merged and whose owner is idle. `Unblocks` = how many later steps transitively depend on it (higher = dispatch first).
 
 ## Critical path (24 steps)
 
@@ -8,7 +8,7 @@ P00.01 → P00.02 → P00.03 → P00.04 → P00.05 → P01.01 → P00.07 → P00
 
 Keep this chain moving: when two ready steps compete for attention (review, gates, retries), the one on the critical path wins.
 
-## `master` — 9 steps
+## `master` — 10 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -21,6 +21,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P00.07 | Core contracts and skeleton | P01.01 | 0 | 127 |
 | P00.08 | Mock IPC and UI harness | P00.07 | 0 | 126 |
 | P00.06 | Safety gate suite | P00.08 | 0 | 125 |
+| P18.09 | Insights integration and acceptance | P18.01, P18.02, P18.03, P18.04, P18.05, P18.06, P18.07, P18.08 | 15 | 0 |
 
 ## `core-storage` — 13 steps
 
@@ -40,7 +41,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P07.02 | Check Media | P07.01, P02.01, P01.10 | 6 | 7 |
 | P12.07a | Maintenance (core) | P02.08, P03.08, P07.02 | 10 | 6 |
 
-## `templates` — 11 steps
+## `templates` — 12 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -55,6 +56,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P02.07 | Note operations | P02.05, P01.10, P01.08 | 6 | 19 |
 | P02.08 | Note type schema operations | P02.07 | 7 | 7 |
 | P12.03a | Image Occlusion (core) | P02.09, P02.07 | 7 | 1 |
+| P02.10 | Notetype name normalisation and validation | P02.08 | 5 | 0 |
 
 ## `scheduler` — 15 steps
 
@@ -76,7 +78,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P14.02 | Custom scheduling hook | P05.04 | 10 | 0 |
 | P04.05 | Easy Days and load balancer | P04.04 | 11 | 0 |
 
-## `queues-search` — 11 steps
+## `queues-search` — 16 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -91,8 +93,13 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P05.03 | Sorting and mixing | P05.02 | 7 | 5 |
 | P15.01 | Performance | P05.05, P06.03, P11.09, P01.11 | 7 | 1 |
 | P05.04 | Session engine | P05.03, P03.07 | 9 | 4 |
+| P18.01 | Insights core: tree and deck KPIs | P06.05, P15.01 | 12 | 8 |
+| P18.02 | Insights core: card map, trouble spots, card insights | P18.01 | 13 | 7 |
+| P18.03 | Insights IPC commands and mocks | P18.01, P18.02, P09.02 | 14 | 6 |
+| P06.06 | Collection-wide study queue | P05.04 | 9 | 1 |
+| P06.07 | Typed browser cells | P06.03 | 8 | 2 |
 
-## `interop-parity` — 9 steps
+## `interop-parity` — 10 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -105,8 +112,9 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P08.05 | `.colpkg` and backups | P08.04 | 9 | 7 |
 | P05.06b | Parity harness: Rust replay | P05.06a, P05.04, P04.01 | 10 | 2 |
 | P15.07 | Parity regression sweep | P12.01, P08.04, P04.04, P05.06b | 11 | 1 |
+| P08.07 | Keep unknown legacy keys | P08.04 | 8 | 1 |
 
-## `platform` — 15 steps
+## `platform` — 18 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -125,8 +133,11 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P15.03 | Security review | P14.01, P11.05, P13.08 | 9 | 1 |
 | P16.05 | Release pipeline | P16.04, P13.08 | 9 | 3 |
 | P16.07 | Beta and launch checklist | P16.05, P16.06, P15.03, P15.04, P15.05, P15.06, P15.07, P15.01, P15.02 | 15 | 0 |
+| P18.10 | Strict CSP | P00.06 | 1 | 0 |
+| P14.01b | Plugin install, permissions, settings, hooks | P14.01 | 11 | 1 |
+| P16.08 | Fork-ready build from source | P16.01 | 2 | 1 |
 
-## `design-system` — 12 steps
+## `design-system` — 15 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -142,8 +153,11 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P15.04 | Accessibility audit | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07 | 12 | 3 |
 | P15.06 | Design polish pass | P15.04 | 13 | 2 |
 | P16.06 | Website and manual | P15.06 | 14 | 1 |
+| P18.04 | Insights design components and tokens | P10.07 | 5 | 5 |
+| P18.06 | Insights navigation | P18.05 | 15 | 2 |
+| P18.08 | Insights e2e, axe and visual baselines | P18.05, P18.06, P18.07 | 16 | 1 |
 
-## `ui-study` — 12 steps
+## `ui-study` — 15 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -159,8 +173,11 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P17.01 | Mobile targets and adaptive layout | P16.05 | 10 | 1 |
 | P12.02 | Filtered decks UI and Custom Study | P12.01, P11.02 | 11 | 2 |
 | P17.02 | Mobile platform integration and stores | P17.01 | 11 | 0 |
+| P18.05 | Insights screens | P18.03, P18.04, P09.02, P11.14, P11.18, P02.09 | 15 | 4 |
+| P11.05b | Reviewer II-b: modes | P11.05 | 9 | 1 |
+| P14.02b | Custom scheduling script runner | P14.02, P11.05 | 11 | 1 |
 
-## `ui-authoring` — 17 steps
+## `ui-authoring` — 18 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -181,8 +198,9 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P11.12 | FSRS options | P11.11, P04.04 | 11 | 0 |
 | P12.07b | Maintenance tools (UI) | P12.07a, P10.07 | 11 | 5 |
 | P15.05 | Internationalisation | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07, P12.02 | 12 | 1 |
+| P18.07 | Insights settings | P18.05, P11.15, P11.12 | 16 | 2 |
 
-## `sync` — 10 steps
+## `sync` — 12 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -196,3 +214,5 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P13.07 | Sync UI | P13.06, P10.08 | 8 | 5 |
 | P13.08 | Deployment kit | P13.05, P13.04 | 8 | 5 |
 | P15.02 | Reliability and fuzzing | P08.05, P13.06 | 10 | 1 |
+| P13.02b | Postgres account store (deferred after 1.0) | P13.02 | 6 | 0 |
+| P13.05b | S3 media store | P13.05 | 8 | 0 |

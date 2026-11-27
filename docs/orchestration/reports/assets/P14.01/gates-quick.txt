@@ -1,0 +1,4 @@
+G0 PASS — app (320s)
+G1 PASS — vitest 425 (85s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (25s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (430s)

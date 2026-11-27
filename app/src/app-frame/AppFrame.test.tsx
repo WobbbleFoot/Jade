@@ -5,6 +5,7 @@ import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
+import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { RECENTS_KEY } from "./palette-model";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -22,13 +23,24 @@ function memoryStorage(): FrameStorage & { data: Map<string, string> } {
 let bus: CommandBus;
 let uninstall: () => void;
 
-function renderFrame(storage = memoryStorage()) {
+/** Feature screens stay out of frame tests: an empty registry renders the placeholders. */
+function renderFrame(
+  storage = memoryStorage(),
+  screens: ScreenRegistry = {},
+  overlays: OverlayRegistry = {},
+) {
   bus = createCommandBus();
   // The browser mock has no native menu: the keyboard layer handles every shortcut (linux).
   uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
   const result = renderThemed(
     <CommandBusContext value={bus}>
-      <AppFrame platform="linux" tauri={false} storage={storage} />
+      <AppFrame
+        platform="linux"
+        tauri={false}
+        storage={storage}
+        screens={screens}
+        overlays={overlays}
+      />
     </CommandBusContext>,
     { platform: "linux" },
   );
@@ -44,6 +56,11 @@ afterEach(() => {
 });
 
 const title = () => screen.getByRole("heading", { level: 1 });
+/** Waits for the route to change rather than for a fixed tick (robust under load). */
+const routeIs = (name: string) =>
+  waitFor(() => {
+    expect(title()).toHaveTextContent(name);
+  });
 
 describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
   it("navigates from the sidebar and goes back/forward from toolbar and keyboard", async () => {
@@ -55,17 +72,21 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     expect(back).toBeDisabled();
 
     await user.click(screen.getByRole("treeitem", { name: "Decks" }));
-    expect(title()).toHaveTextContent("Decks");
+    await routeIs("Decks");
     await user.click(screen.getByRole("treeitem", { name: "Statistics" }));
-    expect(title()).toHaveTextContent("Statistics");
+    await routeIs("Statistics");
+    expect(screen.getByRole("main", { name: "Statistics" })).toBeInTheDocument();
 
+    await waitFor(() => {
+      expect(back).toBeEnabled();
+    });
     await user.click(back);
-    expect(title()).toHaveTextContent("Decks");
+    await routeIs("Decks");
     // Ctrl+[ / Ctrl+] (⌘[ / ⌘] on macOS).
     await user.keyboard("{Control>}[[{/Control}");
-    expect(title()).toHaveTextContent("Today");
+    await routeIs("Today");
     await user.keyboard("{Control>}]{/Control}");
-    expect(title()).toHaveTextContent("Decks");
+    await routeIs("Decks");
     expect(screen.getByRole("treeitem", { name: "Decks" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -79,13 +100,32 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     });
     expect(title()).toHaveTextContent("Decks");
     act(() => {
-      bus.dispatch("about", "menu");
+      bus.dispatch("studyNow", "menu");
     });
-    expect(title()).toHaveTextContent("About Athena");
+    expect(title()).toHaveTextContent("Study");
     act(() => {
       bus.dispatch("goBack", "menu");
     });
     expect(title()).toHaveTextContent("Decks");
+    // Statistics opens in the main window (A-Q24), from the Window menu too.
+    act(() => {
+      bus.dispatch("openStats", "menu");
+    });
+    expect(title()).toHaveTextContent("Statistics");
+  });
+
+  it("leaves About to its window: no in-app About page (A-Q8)", () => {
+    renderFrame();
+    expect(bus.handles("about")).toBe(false);
+    expect(screen.queryByText(/About/)).not.toBeInTheDocument();
+  });
+
+  it("opens Browse inside the main window (A-Q24), not as a new window", () => {
+    renderFrame();
+    act(() => {
+      bus.dispatch("openBrowse", "keyboard");
+    });
+    expect(title()).toHaveTextContent("Browse");
   });
 
   it("toggles the sidebar with its shortcut and remembers it", async () => {
@@ -212,10 +252,181 @@ describe("command palette (DESIGN_SYSTEM §5.11)", () => {
     });
     await screen.findByRole("dialog");
     const titles = options().map((option) => option.querySelector("span")?.textContent);
-    expect(titles).toContain("About Athena");
     expect(titles).toContain("Toggle Sidebar");
+    expect(titles).not.toContain("About Athena");
     // No handler for Sync in this window yet, and the palette never lists itself.
     expect(titles.some((text) => text?.startsWith("Sync"))).toBe(false);
     expect(titles.some((text) => text?.startsWith("Command Palette"))).toBe(false);
+  });
+});
+
+describe("AppFrame screens (FRAME-WIRE-1)", () => {
+  function Fake({ name }: { name: string }) {
+    return <p>{`fake ${name}`}</p>;
+  }
+  const exits: (() => void)[] = [];
+  const browses: ((search: string) => void)[] = [];
+  const params: (string | undefined)[] = [];
+  const registry: ScreenRegistry = {
+    today: () => <Fake name="today" />,
+    study: ({ param, onExit }: ScreenContext) => {
+      params.push(param);
+      exits.push(onExit);
+      return <Fake name="study" />;
+    },
+    stats: ({ onBrowse }: ScreenContext) => {
+      browses.push(onBrowse);
+      return <Fake name="stats" />;
+    },
+    browse: ({ param }: ScreenContext) => <Fake name={`browse ${param ?? ""}`} />,
+  };
+
+  it("mounts the feature screen for each route and routes studyNow to Study", async () => {
+    renderFrame(memoryStorage(), registry);
+    expect(screen.getByText("fake today")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("studyNow", "menu");
+    });
+    expect(await screen.findByText("fake study")).toBeInTheDocument();
+    expect(title()).toHaveTextContent("Study");
+    expect(screen.getByRole("treeitem", { name: "Today" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    // The study screen exits with Back.
+    act(() => {
+      exits.at(-1)?.();
+    });
+    expect(await screen.findByText("fake today")).toBeInTheDocument();
+  });
+
+  it("opens Browse in this window on a search from Statistics", async () => {
+    renderFrame(memoryStorage(), registry);
+    act(() => {
+      bus.dispatch("openStats", "menu");
+    });
+    expect(await screen.findByText("fake stats")).toBeInTheDocument();
+    act(() => {
+      browses.at(-1)?.("deck:French");
+    });
+    expect(await screen.findByText("fake browse deck:French")).toBeInTheDocument();
+    expect(title()).toHaveTextContent("Browse");
+  });
+
+  it("falls back to a placeholder for a screen whose module isn't there", () => {
+    renderFrame(memoryStorage(), {});
+    expect(screen.getByText("Your reviews for today will appear here.")).toBeInTheDocument();
+  });
+
+  it("offers Browse in a new window from the palette (A-Q24)", async () => {
+    renderFrame(memoryStorage(), registry);
+    const openBrowse = vi.fn();
+    bus.register("openBrowse", openBrowse);
+    act(() => {
+      bus.dispatch("commandPalette", "menu");
+    });
+    const option = await screen.findByRole("option", { name: "Open Browse in New Window" });
+    const user = userEvent.setup();
+    await user.click(option);
+    expect(openBrowse).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
+  function Fake({ name }: { name: string }) {
+    return <p>{`fake ${name}`}</p>;
+  }
+  const opens: ((id: number) => void)[] = [];
+  const registry: ScreenRegistry = {
+    today: ({ onOpenDeck }: ScreenContext) => {
+      opens.push(onOpenDeck);
+      return <Fake name="today" />;
+    },
+    deck: ({ param, onExit }: ScreenContext) => (
+      <button type="button" onClick={onExit}>{`fake deck ${param ?? ""}`}</button>
+    ),
+    notetypes: () => <Fake name="notetypes" />,
+    settings: () => <Fake name="settings" />,
+  };
+  const overlays: OverlayRegistry = {
+    import: ({ open }) => (open ? <p>fake import sheet</p> : null),
+    export: ({ open }) => (open ? <p>fake export sheet</p> : null),
+    cardInfo: ({ open }) => (open ? <p>fake card info</p> : null),
+    newFilteredDeck: ({ open, deckId }) =>
+      open ? <p>{`fake filtered ${String(deckId)}`}</p> : null,
+    customStudy: ({ open, deckId }) =>
+      open ? <p>{`fake custom study ${String(deckId)}`}</p> : null,
+  };
+
+  it("opens a deck from Today and goes back", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      opens.at(-1)?.(42);
+    });
+    const deck = await screen.findByText("fake deck 42");
+    expect(title()).toHaveTextContent("Deck");
+    act(() => {
+      deck.click();
+    });
+    expect(await screen.findByText("fake today")).toBeInTheDocument();
+  });
+
+  it("routes note types and settings in the window", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("openNoteTypes", "menu");
+    });
+    expect(await screen.findByText("fake notetypes")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("openSettings", "menu");
+    });
+    expect(await screen.findByText("fake settings")).toBeInTheDocument();
+  });
+
+  it("opens import, export and card info as sheets", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("import", "menu");
+    });
+    expect(await screen.findByText("fake import sheet")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("export", "menu");
+    });
+    expect(await screen.findByText("fake export sheet")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("openCardInfo", "menu");
+    });
+    expect(await screen.findByText("fake card info")).toBeInTheDocument();
+  });
+
+  it("opens the filtered deck sheet, and custom study only on a deck", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      bus.dispatch("newFilteredDeck", "menu");
+    });
+    expect(await screen.findByText("fake filtered undefined")).toBeInTheDocument();
+    act(() => {
+      bus.dispatch("customStudy", "menu");
+    });
+    expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+  });
+
+  it("opens custom study for the current deck", async () => {
+    renderFrame(memoryStorage(), registry, overlays);
+    act(() => {
+      opens.at(-1)?.(42);
+    });
+    await screen.findByText("fake deck 42");
+    act(() => {
+      bus.dispatch("customStudy", "menu");
+    });
+    expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
+  });
+
+  it("leaves the actions unhandled when the modules are missing", () => {
+    renderFrame(memoryStorage(), {});
+    expect(bus.dispatch("openSettings", "menu")).toBe(false);
+    expect(bus.dispatch("import", "menu")).toBe(false);
   });
 });

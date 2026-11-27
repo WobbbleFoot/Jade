@@ -11,20 +11,28 @@ import {
   type CardSide,
   type CardTheme,
   type FrameAvTag,
+  type FrameKey,
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
   parseFrameMessage,
 } from "./protocol";
+import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
+import { createWebSpeechTts, type TtsEngine } from "./tts";
+
+let sharedTts: TtsEngine | null = null;
+/** The app-wide Web Speech engine (one voice at a time across frames). */
+export function defaultTts(): TtsEngine {
+  sharedTts ??= createWebSpeechTts();
+  return sharedTts;
+}
 
 /**
- * Where the frame document lives. Vite serves (and builds) it at this path. Integration point for
- * P09.04: switch to `athena-card://localhost/frame.html` with the frame CSP in Tauri builds.
+ * Where the frame document and media live (P09.04, ADR-0006): the CSP-protected `athena-card`
+ * protocol and `athena-media` in Tauri builds (scheme or `http://<scheme>.localhost/` form per
+ * webview), the Vite paths in the dev server and tests.
  */
-export const CARD_FRAME_URL = "/src/card-frame/frame.html";
-
-/** Media prefix until P09.04 provides `athena-media://`. */
-export const DEFAULT_MEDIA_BASE = "/media/";
+export { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 
 /** Sandbox flags: scripts only. Never add `allow-same-origin` (it would void the sandbox). */
 export const CARD_SANDBOX = "allow-scripts";
@@ -87,6 +95,13 @@ export interface CardFrameProps {
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
   onAudio?: (event: Extract<FrameToHost, { type: `audio:${string}` }>) => void;
+  /** A key pressed inside the frame outside text fields (the host handles shortcuts). */
+  onKey?: (key: FrameKey) => void;
+  /**
+   * Speaks `{{tts}}` items on the host (P12.05) and answers `ttsDone`. Default: the Web Speech
+   * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
+   */
+  tts?: TtsEngine | null;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -97,21 +112,26 @@ export function CardFrame({
   platform,
   fontScale = 1,
   autoplay = true,
-  mediaBase = DEFAULT_MEDIA_BASE,
+  mediaBase = defaultMediaBase(),
   title = FRAME_STRINGS.frameTitle,
   className,
   onHeight,
   onTypeAnswer,
   onLinkOpen,
   onAudio,
+  onKey,
+  tts,
   ref,
 }: CardFrameProps) {
+  // Computed once per frame: the URL must not change under a mounted iframe.
+  const [frameUrl] = useState(() => cardFrameUrl());
+  const engine = tts === undefined ? defaultTts() : tts;
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio });
+  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
   useEffect(() => {
-    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio };
+    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
   });
 
   const send = (msg: HostToFrame) => {
@@ -121,9 +141,11 @@ export function CardFrame({
 
   useImperativeHandle(ref, () => ({
     replayAudio: () => {
+      engine?.stop();
       send({ v: 1, type: "audio:replay" });
     },
     stopAudio: () => {
+      engine?.stop();
       send({ v: 1, type: "audio:stop" });
     },
     ttsDone: () => {
@@ -152,6 +174,22 @@ export function CardFrame({
         case "link:open":
           h.onLinkOpen?.(msg.url);
           break;
+        case "key":
+          h.onKey?.(msg);
+          break;
+        case "audio:tts": {
+          h.onAudio?.(msg);
+          const target = win;
+          h.engine?.speak(
+            { text: msg.text, lang: msg.lang, voices: msg.voices, speed: msg.speed },
+            () => {
+              // Only the frame that asked gets the answer (it may have been replaced).
+              if (iframe.current?.contentWindow === target)
+                target.postMessage({ v: 1, type: "audio:ttsDone" } satisfies HostToFrame, "*");
+            },
+          );
+          break;
+        }
         default:
           h.onAudio?.(msg);
       }
@@ -159,11 +197,14 @@ export function CardFrame({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
+      handlers.current.engine?.stop();
     };
   }, []);
 
   useEffect(() => {
     if (!ready) return;
+    // A new card or side silences the previous one's speech.
+    handlers.current.engine?.stop();
     const payload = buildRenderPayload(card, side, {
       theme,
       platform,
@@ -177,7 +218,7 @@ export function CardFrame({
   return (
     <iframe
       ref={iframe}
-      src={CARD_FRAME_URL}
+      src={frameUrl}
       sandbox={CARD_SANDBOX}
       title={title}
       data-ready={ready}

@@ -1,8 +1,8 @@
 ---
 name: scheduler
 description: Project Hercules sub-agent that owns the scheduling state machine. Dispatched by the master agent with one step id at a time (e.g. P03.01); works in its own worktree and reports back. Use only through master dispatch.
-tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
+tools: Read, Write, Edit, Bash, Grep, Glob, Skill
+model: sonnet
 effort: low
 isolation: worktree
 background: true
@@ -22,7 +22,9 @@ You own the scheduling state machine: study-day timing, card states, learning st
 `crates/core/src/scheduler/` except `scheduler/queue/`, `app/src-tauri/src/commands/scheduler.rs`
 
 ## Every dispatch
-Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/scheduler/<STEP>` → read the step, its cited doc sections, the contracts and `docs/orchestration/notes/scheduler.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
+- Load the skills `docs/orchestration/SKILLS.md` lists for you (Always), plus any named in the dispatch's `SKILLS` line, before writing code.
+- End every commit message with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>` (owner, 2026-11-29).
+Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/scheduler/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/scheduler.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 - Don't change public contract signatures. Write a CCR in your report instead.
@@ -31,7 +33,7 @@ Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
 
 ## Domain guidance
 - Every formula comes from ANALYSIS §4–§8 (RULE). Put the § number in each test. When unsure, the parity fixtures (P05.06a) are the referee.
-- Fuzz: seed = card_id + reps, `rand` 0.10 `StdRng`, `random_range(0.0f32..1.0)`; `FuzzMode::Off` in tests.
+- Fuzz: seed = card_id + reps, `rand` =0.9.4 `StdRng`, `random_range(0.0f32..1.0)`; `FuzzMode::Off` in tests.
 - Hard/Good/Easy chain with minimums; no interval modifier under FSRS; relearning graduation rules differ from learning (ANALYSIS §6.2).
 - Time only through `Clock`. Test rollover, DST and timezone edges.
 - `fsrs` crate pinned to `=6.6.2`. Never bump it without a master decision.

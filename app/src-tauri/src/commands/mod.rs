@@ -27,6 +27,8 @@ pub mod windows;
 pub fn all() -> tauri_specta::Commands<tauri::Wry> {
     tauri_specta::collect_commands![
         app::app_info,
+        app::app_take_deep_links,
+        app::app_legal,
         profiles::profiles_list,
         profiles::profiles_current,
         profiles::profiles_open,
@@ -97,6 +99,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         notetypes::notetypes_change,
         render::render_card,
         render::render_note_preview,
+        render::notetypes_render_preview,
         render::render_compare_answer,
         scheduler::scheduler_answer_card,
         scheduler::scheduler_states,
@@ -157,6 +160,9 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         sync::sync_collection,
         sync::sync_full,
         sync::sync_media,
+        sync::sync_register,
+        sync::sync_whoami,
+        sync::sync_full_sync_summary,
         windows::windows_open,
     ]
 }

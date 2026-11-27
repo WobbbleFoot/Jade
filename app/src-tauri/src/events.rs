@@ -134,12 +134,22 @@ pub enum MenuAction {
     // Window
     OpenMain,
     OpenBrowse,
+    OpenBrowseWindow,
     OpenNoteTypes,
     OpenStats,
     // Help
     OpenHelp,
     ShowShortcuts,
     ShowOnboarding,
+}
+
+/// Another profile was opened (CCR-15): every window must drop its cached data.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "profile_switched")]
+pub struct ProfileSwitchedEvent {
+    /// Name of the profile now open.
+    pub profile: String,
 }
 
 /// Every event, for the tauri-specta builder.
@@ -151,6 +161,7 @@ pub fn all() -> tauri_specta::Events {
         SyncStateEvent,
         DeepLinkEvent,
         MediaChangedEvent,
-        MenuActionEvent
+        MenuActionEvent,
+        ProfileSwitchedEvent
     ]
 }

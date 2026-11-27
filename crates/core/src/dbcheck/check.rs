@@ -887,7 +887,7 @@ fn config_defaults(local_offset: i32) -> HashMap<&'static str, serde_json::Value
         (BoolKey::AddToCurrentDeck, true),
         (BoolKey::NewCardsIgnoreReviewLimit, false),
         (BoolKey::ApplyAllParentLimits, false),
-        (BoolKey::LoadBalancerEnabled, false),
+        (BoolKey::LoadBalancerEnabled, true),
         (BoolKey::FsrsShortTermWithStepsEnabled, false),
         (BoolKey::FsrsHealthCheck, true),
         (BoolKey::BrowserNotesMode, false),

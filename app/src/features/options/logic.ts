@@ -1,0 +1,79 @@
+/**
+ * Pure helpers for the deck options screen (P11.11). These only parse and format what the user
+ * types; they do no scheduling. Preset values, defaults and limits all come from the backend.
+ */
+import type { Deck, DeckConfig, DeckConfigInner, NormalDeck } from "../../ipc/bindings";
+
+const UNIT_MINUTES: Readonly<Record<string, number>> = { s: 1 / 60, m: 1, h: 60, d: 1440 };
+
+export type StepsParse = { ok: true; minutes: number[] } | { ok: false; bad: string };
+
+/**
+ * Parses learning steps as typed ("1m 10m 1h 1d", bare numbers = minutes, as in the reference
+ * deck options). Zero, negative and malformed entries are rejected.
+ */
+export function parseSteps(text: string): StepsParse {
+  const minutes: number[] = [];
+  for (const token of text
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t !== "")) {
+    const m = /^(\d+(?:\.\d+)?)([smhd]?)$/i.exec(token);
+    const value = m ? Number(m[1]) * (UNIT_MINUTES[(m[2] ?? "").toLowerCase() || "m"] ?? 1) : NaN;
+    if (!Number.isFinite(value) || value <= 0) return { ok: false, bad: token };
+    minutes.push(value);
+  }
+  return { ok: true, minutes };
+}
+
+/** One step as the shortest exact unit ("90s" → "1.5m", 60 → "1h", 1440 → "1d"). */
+export function formatStep(minutes: number): string {
+  const fmt = (n: number) => String(Math.round(n * 100) / 100);
+  if (minutes < 1) return `${fmt(minutes * 60)}s`;
+  if (minutes >= 1440 && minutes % 1440 === 0) return `${fmt(minutes / 1440)}d`;
+  if (minutes >= 60 && minutes % 60 === 0) return `${fmt(minutes / 60)}h`;
+  return `${fmt(minutes)}m`;
+}
+
+export function formatSteps(steps: readonly (number | null)[]): string {
+  return steps
+    .filter((s): s is number => s !== null)
+    .map(formatStep)
+    .join(" ");
+}
+
+/** True if any step is at least as long as the graduating interval (the reference UI warns). */
+export function stepExceedsGraduating(steps: readonly number[], graduatingDays: number): boolean {
+  return steps.some((s) => s >= graduatingDays * 1440);
+}
+
+/** Structural equality of two presets' options (unsaved-changes guard). */
+export function sameInner(a: DeckConfigInner, b: DeckConfigInner): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function normalOf(deck: Deck): NormalDeck | null {
+  return "normal" in deck.kind ? deck.kind.normal : null;
+}
+
+export function withNormal(deck: Deck, patch: Partial<NormalDeck>): Deck {
+  const normal = normalOf(deck);
+  if (!normal) return deck;
+  return { ...deck, kind: { normal: { ...normal, ...patch } } };
+}
+
+/** Normal decks strictly below `deck` (by `A::B` name). */
+export function subdecksOf(deck: Deck, all: readonly Deck[]): Deck[] {
+  const prefix = `${deck.name}::`;
+  return all.filter((d) => d.name.startsWith(prefix) && normalOf(d) !== null);
+}
+
+/** A name not used by any preset: "Copy of X", "Copy of X 2", … */
+export function uniquePresetName(base: string, presets: readonly DeckConfig[]): string {
+  const used = new Set(presets.map((p) => p.name.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) {
+    const name = `${base} ${String(i)}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
