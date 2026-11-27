@@ -1,0 +1,237 @@
+/**
+ * Pure image-occlusion editing model (P12.03b). Shapes use the core's normalised 0–1 coordinates
+ * (`Occlusion`/`OcclusionShape` from the bindings). Everything not edited here (`angle`, `fill`,
+ * `fs`) is carried through untouched so notes made elsewhere survive a round trip.
+ * Grouping = sharing a cloze ordinal.
+ */
+import type { Occlusion, OcclusionShape } from "../../../ipc/bindings";
+
+export type ShapeKind = "rect" | "ellipse" | "polygon" | "text";
+
+/** A shape with a stable editor id; `ordinal` is its group (cloze number, 1-based). */
+export interface Item {
+  id: number;
+  ordinal: number;
+  shape: OcclusionShape;
+}
+
+export interface Bounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export const MIN_SIZE = 0.01;
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+/** Core numbers can arrive as `null` (non-finite); treat them as 0. */
+const num = (n: number | null | undefined): number =>
+  typeof n === "number" && Number.isFinite(n) ? n : 0;
+const round = (n: number) => Math.round(n * 10000) / 10000;
+
+export function kindOf(s: OcclusionShape): ShapeKind {
+  if ("rect" in s) return "rect";
+  if ("ellipse" in s) return "ellipse";
+  if ("polygon" in s) return "polygon";
+  return "text";
+}
+
+/** Flattens core occlusions to editor items (ids are positional, starting at `firstId`). */
+export function toItems(occlusions: readonly Occlusion[], firstId = 1): Item[] {
+  let id = firstId;
+  const items: Item[] = [];
+  for (const o of occlusions)
+    for (const shape of o.shapes) items.push({ id: id++, ordinal: o.ordinal, shape });
+  return items;
+}
+
+/** Groups items back into occlusions sorted by ordinal; shape order is preserved. */
+export function toOcclusions(items: readonly Item[]): Occlusion[] {
+  const by = new Map<number, OcclusionShape[]>();
+  for (const it of items) by.set(it.ordinal, [...(by.get(it.ordinal) ?? []), it.shape]);
+  return [...by.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([ordinal, shapes]) => ({ ordinal, shapes }));
+}
+
+export function nextOrdinal(items: readonly Item[]): number {
+  return items.reduce((m, i) => Math.max(m, i.ordinal), 0) + 1;
+}
+
+export function nextId(items: readonly Item[]): number {
+  return items.reduce((m, i) => Math.max(m, i.id), 0) + 1;
+}
+
+export function boundsOf(s: OcclusionShape): Bounds {
+  if ("rect" in s) {
+    const l = num(s.rect.left);
+    const t = num(s.rect.top);
+    return { left: l, top: t, right: l + num(s.rect.width), bottom: t + num(s.rect.height) };
+  }
+  if ("ellipse" in s) {
+    const { left, top, rx, ry } = s.ellipse;
+    return {
+      left: num(left) - num(rx),
+      top: num(top) - num(ry),
+      right: num(left) + num(rx),
+      bottom: num(top) + num(ry),
+    };
+  }
+  if ("polygon" in s) {
+    const pts = s.polygon.points.map(([x, y]) => [num(x), num(y)] as const);
+    if (pts.length === 0) return { left: 0, top: 0, right: 0, bottom: 0 };
+    return {
+      left: Math.min(...pts.map((p) => p[0])),
+      top: Math.min(...pts.map((p) => p[1])),
+      right: Math.max(...pts.map((p) => p[0])),
+      bottom: Math.max(...pts.map((p) => p[1])),
+    };
+  }
+  const l = num(s.text.left);
+  const t = num(s.text.top);
+  const h = num(s.text.fs) || 0.05;
+  return { left: l, top: t, right: l + Math.max(h * s.text.text.length * 0.6, MIN_SIZE), bottom: t + h };
+}
+
+/** Moves a shape by (dx, dy), keeping its bounds inside the image. */
+export function moveShape(s: OcclusionShape, dx: number, dy: number): OcclusionShape {
+  const b = boundsOf(s);
+  const x = Math.min(1 - b.right, Math.max(-b.left, dx));
+  const y = Math.min(1 - b.bottom, Math.max(-b.top, dy));
+  if ("rect" in s)
+    return { rect: { ...s.rect, left: round(num(s.rect.left) + x), top: round(num(s.rect.top) + y) } };
+  if ("ellipse" in s)
+    return {
+      ellipse: { ...s.ellipse, left: round(num(s.ellipse.left) + x), top: round(num(s.ellipse.top) + y) },
+    };
+  if ("polygon" in s)
+    return {
+      polygon: {
+        ...s.polygon,
+        points: s.polygon.points.map(([px, py]) => [round(num(px) + x), round(num(py) + y)]),
+      },
+    };
+  return { text: { ...s.text, left: round(num(s.text.left) + x), top: round(num(s.text.top) + y) } };
+}
+
+/** Grows (positive) or shrinks the shape's bounding box from its bottom-right corner. */
+export function resizeShape(s: OcclusionShape, dw: number, dh: number): OcclusionShape {
+  const b = boundsOf(s);
+  const w = Math.min(1 - b.left, Math.max(MIN_SIZE, b.right - b.left + dw));
+  const h = Math.min(1 - b.top, Math.max(MIN_SIZE, b.bottom - b.top + dh));
+  if ("rect" in s)
+    return { rect: { ...s.rect, left: round(b.left), top: round(b.top), width: round(w), height: round(h) } };
+  if ("ellipse" in s) {
+    return {
+      ellipse: {
+        ...s.ellipse,
+        left: round(b.left + w / 2),
+        top: round(b.top + h / 2),
+        rx: round(w / 2),
+        ry: round(h / 2),
+      },
+    };
+  }
+  if ("polygon" in s) {
+    const ow = Math.max(b.right - b.left, MIN_SIZE);
+    const oh = Math.max(b.bottom - b.top, MIN_SIZE);
+    return {
+      polygon: {
+        ...s.polygon,
+        points: s.polygon.points.map(([px, py]) => [
+          round(clamp01(b.left + ((num(px) - b.left) / ow) * w)),
+          round(clamp01(b.top + ((num(py) - b.top) / oh) * h)),
+        ]),
+      },
+    };
+  }
+  const old = Math.max(b.bottom - b.top, MIN_SIZE);
+  const fs = round(Math.min(1, Math.max(MIN_SIZE, (num(s.text.fs) || 0.05) * (h / old))));
+  return { text: { ...s.text, fs } };
+}
+
+export function setText(s: OcclusionShape, text: string): OcclusionShape {
+  return "text" in s ? { text: { ...s.text, text } } : s;
+}
+
+/** True when the point lies inside the shape's bounds (good enough for picking). */
+export function hit(s: OcclusionShape, x: number, y: number): boolean {
+  const b = boundsOf(s);
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+}
+
+/** Topmost item under a point. */
+export function pick(items: readonly Item[], x: number, y: number): Item | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it && hit(it.shape, x, y)) return it;
+  }
+  return undefined;
+}
+
+/** A new shape from a drag rectangle (normalised, any corner order). */
+export function shapeFromDrag(
+  kind: Exclude<ShapeKind, "polygon">,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  label = "Text",
+): OcclusionShape {
+  const l = clamp01(Math.min(x0, x1));
+  const t = clamp01(Math.min(y0, y1));
+  const w = Math.max(MIN_SIZE, clamp01(Math.max(x0, x1)) - l);
+  const h = Math.max(MIN_SIZE, clamp01(Math.max(y0, y1)) - t);
+  if (kind === "rect") return { rect: { left: round(l), top: round(t), width: round(w), height: round(h) } };
+  if (kind === "ellipse")
+    return { ellipse: { left: round(l + w / 2), top: round(t + h / 2), rx: round(w / 2), ry: round(h / 2) } };
+  return { text: { left: round(l), top: round(t), text: label, scale: 1, fs: round(Math.max(h, 0.04)) } };
+}
+
+export function polygonFrom(points: readonly (readonly [number, number])[]): OcclusionShape {
+  return { polygon: { points: points.map(([x, y]) => [round(clamp01(x)), round(clamp01(y))]) } };
+}
+
+/** A default shape centred on the image, for keyboard creation. */
+export function defaultShape(kind: ShapeKind, label = "Text"): OcclusionShape {
+  if (kind === "polygon")
+    return polygonFrom([
+      [0.4, 0.6],
+      [0.5, 0.4],
+      [0.6, 0.6],
+    ]);
+  return shapeFromDrag(kind, 0.4, 0.4, 0.6, 0.6, label);
+}
+
+/** Merges the chosen items into the lowest ordinal among them. */
+export function group(items: readonly Item[], ids: readonly number[]): Item[] {
+  const chosen = items.filter((i) => ids.includes(i.id));
+  if (chosen.length < 2) return [...items];
+  const target = Math.min(...chosen.map((i) => i.ordinal));
+  return items.map((i) => (ids.includes(i.id) ? { ...i, ordinal: target } : i));
+}
+
+/** Gives every chosen item its own new ordinal. */
+export function ungroup(items: readonly Item[], ids: readonly number[]): Item[] {
+  let n = nextOrdinal(items);
+  return items.map((i) => (ids.includes(i.id) ? { ...i, ordinal: n++ } : i));
+}
+
+/** Linear undo/redo history of item lists. */
+export interface History {
+  past: Item[][];
+  present: Item[];
+  future: Item[][];
+}
+export const initHistory = (present: Item[]): History => ({ past: [], present, future: [] });
+export function commit(h: History, next: Item[]): History {
+  return { past: [...h.past, h.present].slice(-100), present: next, future: [] };
+}
+export function undo(h: History): History {
+  const prev = h.past[h.past.length - 1];
+  return prev ? { past: h.past.slice(0, -1), present: prev, future: [h.present, ...h.future] } : h;
+}
+export function redo(h: History): History {
+  const next = h.future[0];
+  return next ? { past: [...h.past, h.present], present: next, future: h.future.slice(1) } : h;
+}

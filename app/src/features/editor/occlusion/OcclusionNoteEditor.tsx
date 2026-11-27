@@ -1,0 +1,174 @@
+/**
+ * Loads an image-occlusion note, hosts `OcclusionEditor`, and saves through the notes commands
+ * (P12.03b). The core owns the occlusion text format (P12.03a); this component only sends
+ * `ImageOcclusionNote`. Default export so `OcclusionNoteEditorLazy` can `React.lazy` it.
+ */
+import { useState } from "react";
+import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
+import { mediaUrl } from "../../../card-frame/media-url";
+import { mediaBase } from "../../../platform/protocols";
+import { Button } from "../../../design/primitives/Button";
+import { Spinner } from "../../../design/primitives/Spinner";
+import { TextField } from "../../../design/primitives/TextField";
+import { useLoad } from "../../import/shared";
+import { OcclusionEditor } from "./OcclusionEditor";
+import { OCC_STRINGS as S } from "./strings";
+
+export type OcclusionApi = Pick<
+  typeof commands,
+  "notesGetImageOcclusion" | "notesAddImageOcclusion" | "notesUpdateImageOcclusion"
+>;
+
+export type OcclusionTarget =
+  | { kind: "edit"; noteId: NoteId }
+  | { kind: "add"; deckId: DeckId; note: ImageOcclusionNote };
+
+export interface OcclusionNoteEditorProps {
+  target: OcclusionTarget;
+  api?: OcclusionApi;
+  /** Media filename → URL for the image. Default: the media protocol. */
+  imageUrl?: (filename: string) => string;
+  /** Pasted/dropped/chosen file: the host stores it as media and returns its filename. */
+  onImage?: (file: File) => Promise<string | null>;
+  onSaved?: () => void;
+}
+
+export function OcclusionNoteEditor({
+  target,
+  api = commands,
+  imageUrl = (f) => mediaUrl(f, new URL(mediaBase(), document.baseURI).href),
+  onImage,
+  onSaved,
+}: OcclusionNoteEditorProps) {
+  const key = target.kind === "edit" ? `e${String(target.noteId)}` : "add";
+  const loaded = useLoad<ImageOcclusionNote>(key, async () =>
+    target.kind === "edit"
+      ? api.notesGetImageOcclusion(target.noteId)
+      : { status: "ok", data: target.note },
+  );
+  const [attempt, setAttempt] = useState(0);
+  if (!loaded || loaded.state === "loading") return <Spinner />;
+  if (loaded.state === "error")
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2 text-body text-label-2">
+        <p>{S.loadFailed}</p>
+        <Button
+          onClick={() => {
+            setAttempt(attempt + 1);
+          }}
+        >
+          {S.retry}
+        </Button>
+      </div>
+    );
+  return (
+    <Form
+      key={`${key}:${String(attempt)}`}
+      note={loaded.data}
+      target={target}
+      api={api}
+      imageUrl={imageUrl}
+      onImage={onImage}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function Form({
+  note: initial,
+  target,
+  api,
+  imageUrl,
+  onImage,
+  onSaved,
+}: {
+  note: ImageOcclusionNote;
+  target: OcclusionTarget;
+  api: OcclusionApi;
+  imageUrl: (f: string) => string;
+  onImage: ((file: File) => Promise<string | null>) | undefined;
+  onSaved: (() => void) | undefined;
+}) {
+  const [note, setNote] = useState(initial);
+  const [busy, setBusy] = useState<"idle" | "saving" | "error" | "saved">("idle");
+  const [imageError, setImageError] = useState(false);
+
+  const save = async () => {
+    setBusy("saving");
+    try {
+      const r =
+        target.kind === "edit"
+          ? await api.notesUpdateImageOcclusion(target.noteId, note)
+          : await api.notesAddImageOcclusion(note, target.deckId);
+      if (r.status === "ok") {
+        setBusy("saved");
+        onSaved?.();
+      } else setBusy("error");
+    } catch {
+      setBusy("error");
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      <OcclusionEditor
+        imageSrc={note.image === "" ? null : imageUrl(note.image)}
+        imageError={imageError}
+        initial={note.occlusions}
+        occludeInactive={note.occludeInactive}
+        onOccludeInactiveChange={(v) => {
+          setNote((n) => ({ ...n, occludeInactive: v }));
+        }}
+        onChange={(occlusions) => {
+          setNote((n) => ({ ...n, occlusions }));
+          setBusy("idle");
+        }}
+        onImage={(file) => {
+          void (async () => {
+            const name = onImage ? await onImage(file) : null;
+            setImageError(name === null);
+            if (name !== null) setNote((n) => ({ ...n, image: name }));
+          })();
+        }}
+      />
+      <TextField
+        aria-label={S.header}
+        placeholder={S.header}
+        value={note.header}
+        onValueChange={(v) => {
+          setNote({ ...note, header: v });
+        }}
+      />
+      <TextField
+        aria-label={S.backExtra}
+        placeholder={S.backExtra}
+        value={note.backExtra}
+        onValueChange={(v) => {
+          setNote({ ...note, backExtra: v });
+        }}
+      />
+      <div className="flex items-center gap-3">
+        <Button
+          variant="primary"
+          loading={busy === "saving"}
+          disabled={note.image === ""}
+          onClick={() => {
+            void save();
+          }}
+        >
+          {busy === "saving" ? S.saving : S.save}
+        </Button>
+        <span role="status" className="text-footnote text-label-3">
+          {busy === "saved" ? S.saved : ""}
+        </span>
+        {busy === "error" && (
+          <span role="alert" className="text-footnote text-danger">
+            {S.saveFailed}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default OcclusionNoteEditor;
