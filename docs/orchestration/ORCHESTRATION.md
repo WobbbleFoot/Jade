@@ -229,3 +229,5 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 **Skills check (master, 2026-11-29):** every report must carry a `Skills loaded:` line; a missing line, or one without the agent's Always set from SKILLS.md, is a review finding.
 
 **Commit attribution (human, 2026-11-29):** for this repo, every commit (master and sub-agents) ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. This project rule overrides the owner's global no-attribution default for this repository only.
+
+**MCP testing (human, 2026-11-29):** keep MCP-based tests to a minimum. All verification runs through the project's own runners (`tools/gates`: nextest, Vitest, Playwright and its screenshots). MCP browser automation (claude-in-chrome) and other MCP connectors are used only for a real-app check the local runners can't cover, at most once per checkpoint, with the reason logged. Sub-agent tool lists contain no MCP tools.
