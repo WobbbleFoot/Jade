@@ -253,6 +253,10 @@ CRAFTED = {
     "review_early_3": {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": -3},
     "review_low_ease": {"type": 2, "queue": 2, "ivl": 3, "factor": 1300, "reps": 9, "lapses": 4, "daysOverdue": 1},
     "review_long": {"type": 2, "queue": 2, "ivl": 400, "factor": 2700, "reps": 12, "daysOverdue": 20},
+    # P15.07 / A-Q22: a learning card answered "in the future" (due further away than its step):
+    # elapsed secs / days are negative (clock skew, imported dues). Anki casts to u32 and wraps.
+    "learning_answered_in_future": {"type": 1, "queue": 1, "left": 2, "dueSecs": 1060, "reps": 1},
+    "interday_learning_answered_in_future": {"type": 1, "queue": 3, "left": 2, "daysOverdue": -9, "reps": 1, "ivl": 1},
     "relearning": {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "reps": 6, "lapses": 1, "left": 1, "dueSecs": 0},
 }
 FSRS_MEM = {"stability": 12.5, "difficulty": 5.2}
@@ -737,6 +741,78 @@ def scenario_filtered(tmp: str) -> list:
     out.append({"name": "custom_study/cram_new", "input": {"deck": "CS", "kind": "new", "cardLimit": 4},
                 "output": {"deck": cs["name"], "terms": cs["terms"], "resched": cs["resched"],
                            "cards": sorted(col.find_cards('deck:"Custom Study Session"'))}})
+    ctx.close()
+    out.extend(_custom_study_extra(tmp))
+    return out
+
+
+def _custom_study_extra(tmp: str) -> list:
+    """P15.07: every custom study request kind (terms, order, rescheduling), the limit bump on a
+    three-level tree (only the target deck changes), and DUE order over mixed card states."""
+    out = []
+    # (a) Request kinds. Notes 1..6 alternate D / D::Sub, tags a / a b / a b c repeating; the
+    # first three D cards are reviews with one lapse-button (ease 1) revlog row.
+    ctx = Ctx(tmp, "cs_kinds")
+    col = ctx.col
+    for i in range(6):
+        ctx.add("Basic", [f"x{i}", "b"], "D::Sub" if i % 2 else "D", ["a", "b", "c"][: i % 3 + 1])
+    ctx.renumber()
+    now_ms = int(time.time() * 1000)
+    d_cards = sorted(col.find_cards("deck:D -deck:D::Sub"))
+    for n, cid in enumerate(d_cards):
+        craft(ctx, cid, {"type": 2, "queue": 2, "ivl": 5, "factor": 2500, "reps": 1, "daysOverdue": -2})
+        col.db.execute("insert into revlog values (?,?,?,?,?,?,?,?,?)", now_ms - 1000 - n, cid, -1, 1, 5, 1, 2500, 1000, 1)
+    did = ctx.deck("D")
+    R = CustomStudyRequest
+    cases = [
+        ("forgot3", {"forgotDays": 3}, R(deck_id=did, forgot_days=3)),
+        ("forgot0", {"forgotDays": 0}, R(deck_id=did, forgot_days=0)),
+        ("ahead5", {"reviewAheadDays": 5}, R(deck_id=did, review_ahead_days=5)),
+        ("preview4", {"previewDays": 4}, R(deck_id=did, preview_days=4)),
+        ("cram_new", {"cram": {"kind": "new", "limit": 7}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_NEW, card_limit=7))),
+        ("cram_due", {"cram": {"kind": "due", "limit": 7}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_DUE, card_limit=7))),
+        ("cram_review", {"cram": {"kind": "review", "limit": 7}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_REVIEW, card_limit=7))),
+        ("cram_all", {"cram": {"kind": "all", "limit": 7}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_ALL, card_limit=7))),
+        ("cram_new_tags", {"cram": {"kind": "new", "limit": 7, "include": ["a", "b"], "exclude": ["c"]}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_NEW, card_limit=7, tags_to_include=["a", "b"],
+                                    tags_to_exclude=["c"]))),
+        ("cram_all_tags", {"cram": {"kind": "all", "limit": 7, "include": ["a"], "exclude": ["b", "c"]}},
+         R(deck_id=did, cram=R.Cram(kind=R.Cram.CRAM_KIND_ALL, card_limit=7, tags_to_include=["a"],
+                                    tags_to_exclude=["b", "c"]))),
+    ]
+    results = []
+    for name, spec, req in cases:
+        try:
+            col.sched.custom_study(req)
+        except Exception as e:  # noqa: BLE001 - an error is a fixture too
+            results.append({"name": name, "error": type(e).__name__})
+            continue
+        cs = col.decks.get(col.decks.id_for_name("Custom Study Session"))
+        results.append({"name": name, "terms": cs["terms"], "resched": cs["resched"]})
+    out.append({"name": "custom_study/kinds", "input": {"requests": [{"name": n, **sp} for n, sp, _ in cases]},
+                "output": results})
+    ctx.close()
+    # (b) Limit bump on A / A::B / A::B::C (new limits 3 / 4 / 5): only the target deck changes.
+    ctx = Ctx(tmp, "cs_nested")
+    col = ctx.col
+    for deck in ("A", "A::B", "A::B::C"):
+        for i in range(12):
+            ctx.add("Basic", [f"{deck}{i}", "b"], deck)
+        preset(ctx, deck, f"p-{deck}", new__perDay={"A": 3, "A::B": 4, "A::B::C": 5}[deck])
+    ctx.renumber()
+    before = tree(col.sched.deck_due_tree(DeckId(ctx.deck("A"))))
+    mid = ctx.deck("A::B")
+    col.sched.custom_study(CustomStudyRequest(deck_id=mid, new_limit_delta=2))
+    plus2 = tree(col.sched.deck_due_tree(DeckId(ctx.deck("A"))))
+    col.sched.custom_study(CustomStudyRequest(deck_id=mid, new_limit_delta=-3))
+    minus3 = tree(col.sched.deck_due_tree(DeckId(ctx.deck("A"))))
+    out.append({"name": "custom_study/extend_nested", "input": {"deck": "A::B", "limits": {"A": 3, "A::B": 4, "A::B::C": 5},
+                                                                "deltas": [2, -3]},
+                "output": {"before": before, "after+2": plus2, "after-3": minus3}})
     ctx.close()
     return out
 

@@ -367,17 +367,28 @@ fn deleting_a_filtered_deck_returns_cards_home() {
     }
 }
 
-/// Defaults (Anki): "Filtered Deck N", "<current deck> is:due", 100, random, 60/600/0.
+/// Defaults (Anki): "Filtered Deck HH:MM", "<current deck> is:due" (100, random) and
+/// "<current deck> is:new" (20, due), 60/600/0.
 #[test]
 fn defaults_and_editing_an_existing_deck() {
     let mut f = fixture();
     let defaults = f.col.get_or_create_filtered_deck(DeckId(0)).unwrap();
-    assert_eq!(defaults.name, "Filtered Deck 1");
+    let default_name = defaults.name.clone();
+    assert!(
+        default_name.starts_with("Filtered Deck ")
+            && default_name.len() == "Filtered Deck 00:00".len(),
+        "{default_name}"
+    );
     assert_eq!(
         defaults.config.search_terms[0].search,
         "deck:Default is:due"
     );
     assert_eq!(defaults.config.search_terms[0].limit, 100);
+    let second = &defaults.config.search_terms[1];
+    assert_eq!(
+        (second.search.as_str(), second.limit, second.order),
+        ("deck:Default is:new", 20, FilteredSearchOrder::Due)
+    );
     assert_eq!(
         (
             defaults.config.preview_again_secs,
@@ -388,12 +399,13 @@ fn defaults_and_editing_an_existing_deck() {
     );
     let did = create(
         &mut f.col,
-        "Filtered Deck 1",
+        &default_name,
         config("deck:Home", 100, FilteredSearchOrder::Added, true),
     );
+    // Same minute: the taken default name gets `+`.
     assert_eq!(
         f.col.get_or_create_filtered_deck(DeckId(0)).unwrap().name,
-        "Filtered Deck 2"
+        format!("{default_name}+")
     );
     let mut existing = f.col.get_or_create_filtered_deck(did).unwrap();
     existing.name = "Parent::Renamed".into();
@@ -428,8 +440,8 @@ fn defaults_and_editing_an_existing_deck() {
     );
 }
 
-/// ANALYSIS §18 Custom Study: a limit bump lowers today's studied counter of the deck, its
-/// parents and children, and remembers the amount.
+/// ANALYSIS §18 Custom Study: a limit bump lowers today's studied counter of that deck only
+/// (Anki 26.09.4 leaves parents and subdecks alone, P15.07) and remembers the amount.
 #[test]
 fn custom_study_extends_limits() {
     let mut col = col();
@@ -439,10 +451,10 @@ fn custom_study_extends_limits() {
         .unwrap();
     col.custom_study(parent, CustomStudyRequest::ReviewLimitDelta(-5))
         .unwrap();
-    for id in [parent, child] {
-        let common = col.get_deck(id).unwrap().unwrap().common;
-        assert_eq!((common.new_studied, common.review_studied), (-15, 5));
-    }
+    let common = col.get_deck(parent).unwrap().unwrap().common;
+    assert_eq!((common.new_studied, common.review_studied), (-15, 5));
+    let common = col.get_deck(child).unwrap().unwrap().common;
+    assert_eq!((common.new_studied, common.review_studied), (0, 0));
     let defaults = col.custom_study_defaults(parent).unwrap();
     assert_eq!((defaults.extend_new, defaults.extend_review), (15, 50));
 }
@@ -489,4 +501,83 @@ fn custom_study_builds_session_deck() {
     );
     assert_eq!(card(&f.col, f.review.id).deck_id, session.id);
     assert_eq!(card(&f.col, f.learn.id).deck_id, f.home, "tag:b only");
+}
+
+/// A-P12.01 / P15.07: a filtered deck named like Anki's English "Custom Study Session" (as in a
+/// restored Anki collection) is the session deck: Custom Study reuses it instead of adding
+/// "Custom Study Session+".
+#[test]
+fn custom_study_reuses_an_anki_session_deck() {
+    let mut f = fixture();
+    let existing = create(
+        &mut f.col,
+        "Custom Study Session",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    f.col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    let session = f
+        .col
+        .get_deck_by_name("Custom Study Session")
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.id, existing);
+    assert!(
+        f.col
+            .get_deck_by_name("Custom Study Session+")
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Anki 26.09.4 search text of a cram: the kind's term, the deck, then the tag terms; groups
+/// only for two or more tags (checked in `tools/parity` `custom_study/kinds`).
+#[test]
+fn cram_search_text_matches_anki() {
+    let mut f = fixture();
+    let session_search = |f: &Fixture| match f
+        .col
+        .get_deck_by_name("Custom Study Session")
+        .unwrap()
+        .unwrap()
+        .kind
+    {
+        DeckKind::Filtered(c) => c.search_terms[0].search.clone(),
+        DeckKind::Normal(_) => panic!("not filtered"),
+    };
+    let cram = |tags_in: &[&str], tags_out: &[&str]| {
+        CustomStudyRequest::Cram(CustomStudyCram {
+            kind: CramKind::All,
+            card_limit: 7,
+            tags_to_include: tags_in.iter().map(|t| (*t).to_owned()).collect(),
+            tags_to_exclude: tags_out.iter().map(|t| (*t).to_owned()).collect(),
+        })
+    };
+    f.col
+        .custom_study(f.home, cram(&["a", "b"], &["c"]))
+        .unwrap();
+    assert_eq!(session_search(&f), "deck:Home (tag:a OR tag:b) -tag:c");
+    f.col
+        .custom_study(f.home, cram(&["a"], &["b", "c"]))
+        .unwrap();
+    assert_eq!(session_search(&f), "deck:Home tag:a (-tag:b -tag:c)");
+}
+
+/// Anki's DUE order sorts intraday learning (epoch seconds) and day dues together: a learning
+/// card due in a minute sorts with today's reviews, not after everything.
+#[test]
+fn due_order_mixes_learning_and_review_like_anki() {
+    let mut f = fixture();
+    let ids = f
+        .col
+        .search_cards(
+            "deck:Home -is:suspended -is:buried",
+            SearchOrder::Filtered(FilteredSearchOrder::Due),
+        )
+        .unwrap();
+    // Anki: key = epoch secs for learning, (due - today) * 86400 + now otherwise. The learning
+    // card is overdue by a minute (before now), the review is due today (= now), the new card
+    // (position 7) sorts days ahead.
+    assert_eq!(ids, vec![f.learn.id, f.review.id, f.new.id]);
 }

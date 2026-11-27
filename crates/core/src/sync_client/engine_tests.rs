@@ -331,3 +331,110 @@ fn notetype_field_count_change_needs_full_sync() {
     let err = server.sync_apply_small(&small, &ctx).unwrap_err();
     assert!(err.message.contains("full sync"), "{err:?}");
 }
+
+// ---- SYNC-GRAVES: a grave also removes the revlog of its cards -------------------------
+
+fn review(col: &mut Collection, card: crate::ids::CardId, id: i64) {
+    let mut entry = crate::revlog::RevlogEntry {
+        id: crate::ids::RevlogId(id),
+        card_id: card,
+        button_chosen: 3,
+        interval: 1,
+        ease_factor: 2500,
+        taken_millis: 1000,
+        ..crate::revlog::RevlogEntry::default()
+    };
+    col.transact(Op::AnswerCard, |col| col.add_revlog_entry(&mut entry))
+        .unwrap();
+}
+
+fn revlog_of(col: &Collection, card: crate::ids::CardId) -> usize {
+    col.get_revlog_for_card(card).unwrap().len()
+}
+
+#[test]
+fn graves_remove_the_revlog_of_cards_and_of_notes_cards() {
+    let (mut server, mut a, mut b, nt) = setup();
+    let by_card = add_note(&mut a.col, nt, "by card");
+    let by_note = add_note(&mut a.col, nt, "by note");
+    let keep = add_note(&mut a.col, nt, "keep");
+    let card_of = |col: &Collection, n| col.card_ids_of_note(n).unwrap()[0];
+    let (c1, c2, c3) = (
+        card_of(&a.col, by_card),
+        card_of(&a.col, by_note),
+        card_of(&a.col, keep),
+    );
+    for (i, c) in [c1, c2, c3].into_iter().enumerate() {
+        review(&mut a.col, c, 5_000 + i as i64);
+    }
+    sync(&mut a, &mut server);
+    sync(&mut b, &mut server);
+    assert_eq!(b.col.sync_sanity_counts().unwrap().revlog, 3);
+
+    a.col.remove_cards(&[c1]).unwrap();
+    a.col.remove_notes(&[by_note]).unwrap();
+    sync(&mut a, &mut server);
+    sync(&mut b, &mut server);
+    for col in [&a.col, &b.col, &server] {
+        assert_eq!(revlog_of(col, c1), 0);
+        assert_eq!(revlog_of(col, c2), 0);
+        assert_eq!(revlog_of(col, c3), 1);
+        assert_eq!(col.sync_sanity_counts().unwrap().revlog, 1);
+    }
+}
+
+#[test]
+fn a_chunk_revlog_row_of_a_graved_card_is_ignored_but_others_land() {
+    let mut server = Collection::new_in_memory(FixedClock::at_secs(T0)).unwrap();
+    server
+        .sync_apply_graves(
+            &athena_sync_types::Graves {
+                cards: vec![42],
+                ..Default::default()
+            },
+            Some(3),
+        )
+        .unwrap();
+    let row = |id, card_id| RevlogRow {
+        id,
+        card_id,
+        usn: -1,
+        button_chosen: 3,
+        interval: 1,
+        last_interval: 0,
+        ease_factor: 2500,
+        taken_millis: 1000,
+        kind: 1,
+    };
+    let ctx = ApplyContext {
+        side: Side::Server,
+        last_sync_usn: 0,
+        stamp: Some(3),
+    };
+    let chunk = Chunk {
+        revlog: vec![row(1, 42), row(2, 43)],
+        ..Chunk::default()
+    };
+    server.sync_apply_chunk(&chunk, &ctx).unwrap();
+    assert_eq!(server.sync_sanity_counts().unwrap().revlog, 1);
+    assert_eq!(revlog_of(&server, crate::ids::CardId(42)), 0);
+    assert_eq!(revlog_of(&server, crate::ids::CardId(43)), 1);
+}
+
+#[test]
+fn a_revlog_row_for_a_graved_card_is_not_reinserted_as_an_orphan() {
+    let (mut server, mut a, mut b, nt) = setup();
+    let note = add_note(&mut a.col, nt, "doomed");
+    let card = a.col.card_ids_of_note(note).unwrap()[0];
+    sync(&mut a, &mut server);
+    sync(&mut b, &mut server);
+    // B reviews the card while A deletes it; A syncs first.
+    review(&mut b.col, card, 7_000);
+    a.col.remove_notes(&[note]).unwrap();
+    sync(&mut a, &mut server);
+    sync(&mut b, &mut server);
+    for col in [&a.col, &b.col, &server] {
+        assert_eq!(revlog_of(col, card), 0);
+        assert_eq!(col.sync_sanity_counts().unwrap().revlog, 0);
+    }
+}

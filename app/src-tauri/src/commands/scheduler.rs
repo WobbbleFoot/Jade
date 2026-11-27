@@ -1,240 +1,663 @@
-//! `scheduler_*` commands. Owner: scheduler. Bodies are thin adapters over `athena-core`
-//! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
-//! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
+//! `scheduler_*` commands. Owner: scheduler. Thin adapters over `athena-core`
+//! (ARCHITECTURE §5) through the P09.02 helpers (`with_col`) and the P09.03 job runner.
+//! The `State`/`Window` parameters are invisible to the TS bindings, so the signatures in
+//! `docs/contracts/ipc.md` are unchanged. A `*_impl` fn is the runtime-free body of a command
+//! (the command adds only the `op_changes` / `progress` broadcast); tests drive those.
 
-use athena_core::AppError;
+use athena_core::progress::Progress;
+use athena_core::scheduler::answering::{AnswerResult, CardAnswer};
+use athena_core::scheduler::filtered::{
+    CustomStudyDefaults, CustomStudyRequest, FilteredDeckForUpdate,
+};
+use athena_core::scheduler::fsrs::{
+    ComputeParamsResponse, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest, WorkloadPoint,
+};
+use athena_core::scheduler::manual::{
+    BuryOrSuspendMode, ForgetOptions, RepositionOptions, UnburyDeckMode,
+};
+use athena_core::scheduler::preview::StepsPreview;
+use athena_core::scheduler::states::SchedulingStates;
+use athena_core::{
+    AppError, OpOutput,
+    cards::Flag,
+    deckconfig::DeckConfigInner,
+    ids::{CardId, DeckConfigId, DeckId, NoteId},
+};
+use tauri::State;
+use tauri_specta::Event;
+
+use crate::events::ProgressEvent;
+use crate::profile::jobs::{PROGRESS_INTERVAL, run_job, throttled};
+use crate::profile::ops::op_changes_event;
+use crate::profile::{AppState, JobRegistry, state::with_col};
+
+/// Broadcasts `op_changes` for a finished op (a failed emit never fails the committed op).
+fn broadcast<T>(window: &tauri::Window, out: &OpOutput<T>) {
+    if let Some(event) = op_changes_event(out, window.label())
+        && let Err(err) = event.emit(window)
+    {
+        eprintln!("op_changes emit failed: {err}");
+    }
+}
+
+/// Throttled `progress` events to every window for job `job_id`.
+fn progress_sender(
+    window: &tauri::Window,
+    job_id: u32,
+) -> impl Fn(&Progress) + Send + Sync + 'static {
+    let window = window.clone();
+    throttled(PROGRESS_INTERVAL, move |p| {
+        let event = ProgressEvent {
+            job_id,
+            progress: p.clone(),
+        };
+        if let Err(err) = event.emit(&window) {
+            eprintln!("progress emit failed: {err}");
+        }
+    })
+}
+
+// ---- Answering and states -------------------------------------------------------------------
+
+pub(crate) async fn answer_card_impl(
+    state: &AppState,
+    answer: CardAnswer,
+) -> Result<OpOutput<AnswerResult>, AppError> {
+    with_col(state, move |col| col.answer_card(&answer)).await
+}
 
 /// Answers a card. (core step P03.07)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_answer_card(
-    answer: athena_core::scheduler::answering::CardAnswer,
-) -> Result<athena_core::ops::OpOutput<athena_core::scheduler::answering::AnswerResult>, AppError> {
-    athena_core::stub!("P03.07", answer)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    answer: CardAnswer,
+) -> Result<OpOutput<AnswerResult>, AppError> {
+    let out = answer_card_impl(&state, answer).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+pub(crate) async fn states_impl(
+    state: &AppState,
+    card_id: CardId,
+) -> Result<SchedulingStates, AppError> {
+    with_col(state, move |col| col.get_scheduling_states(card_id)).await
 }
 
 /// Current state and outcomes. (core step P03.06)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_states(
-    card_id: athena_core::ids::CardId,
-) -> Result<athena_core::scheduler::states::SchedulingStates, AppError> {
-    athena_core::stub!("P03.06", card_id)
+    state: State<'_, AppState>,
+    card_id: CardId,
+) -> Result<SchedulingStates, AppError> {
+    states_impl(&state, card_id).await
+}
+
+// ---- Manual operations ----------------------------------------------------------------------
+
+pub(crate) async fn bury_or_suspend_impl(
+    state: &AppState,
+    card_ids: Vec<CardId>,
+    mode: BuryOrSuspendMode,
+) -> Result<OpOutput<u32>, AppError> {
+    with_col(state, move |col| col.bury_or_suspend_cards(&card_ids, mode)).await
 }
 
 /// Bury or suspend cards. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_bury_or_suspend(
-    card_ids: Vec<athena_core::ids::CardId>,
-    mode: athena_core::scheduler::manual::BuryOrSuspendMode,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids, mode)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
+    mode: BuryOrSuspendMode,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = bury_or_suspend_impl(&state, card_ids, mode).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Bury notes. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_bury_notes(
-    note_ids: Vec<athena_core::ids::NoteId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", note_ids)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    note_ids: Vec<NoteId>,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| col.bury_notes(&note_ids)).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+pub(crate) async fn unsuspend_impl(
+    state: &AppState,
+    card_ids: Vec<CardId>,
+) -> Result<OpOutput<u32>, AppError> {
+    with_col(state, move |col| col.unsuspend_cards(&card_ids)).await
 }
 
 /// Unsuspend cards. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_unsuspend(
-    card_ids: Vec<athena_core::ids::CardId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = unsuspend_impl(&state, card_ids).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Unbury a deck. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_unbury_deck(
-    deck_id: athena_core::ids::DeckId,
-    mode: athena_core::scheduler::manual::UnburyDeckMode,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", deck_id, mode)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+    mode: UnburyDeckMode,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| col.unbury_deck(deck_id, mode)).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+pub(crate) async fn set_due_date_impl(
+    state: &AppState,
+    card_ids: Vec<CardId>,
+    days: String,
+) -> Result<OpOutput<u32>, AppError> {
+    with_col(state, move |col| col.set_due_date(&card_ids, &days)).await
 }
 
 /// Set due date (`0`, `1-7`, `5!`). (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_set_due_date(
-    card_ids: Vec<athena_core::ids::CardId>,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
     days: String,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids, days)
+) -> Result<OpOutput<u32>, AppError> {
+    let out = set_due_date_impl(&state, card_ids, days).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Reset to new. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_forget(
-    card_ids: Vec<athena_core::ids::CardId>,
-    options: athena_core::scheduler::manual::ForgetOptions,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids, options)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
+    options: ForgetOptions,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| col.forget_cards(&card_ids, options)).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Reposition new cards. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_reposition(
-    card_ids: Vec<athena_core::ids::CardId>,
-    options: athena_core::scheduler::manual::RepositionOptions,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids, options)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
+    options: RepositionOptions,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| {
+        col.reposition_new_cards(&card_ids, options)
+    })
+    .await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Set flag. (core step P03.08)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_set_flag(
-    card_ids: Vec<athena_core::ids::CardId>,
-    flag: athena_core::cards::Flag,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P03.08", card_ids, flag)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    card_ids: Vec<CardId>,
+    flag: Flag,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| col.set_card_flag(&card_ids, flag)).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
+
+// ---- Filtered decks and Custom Study --------------------------------------------------------
 
 /// Filtered deck settings (0 = defaults for new). (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_filtered_get(
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::scheduler::filtered::FilteredDeckForUpdate, AppError> {
-    athena_core::stub!("P12.01", deck_id)
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+) -> Result<FilteredDeckForUpdate, AppError> {
+    with_col(&state, move |col| col.get_or_create_filtered_deck(deck_id)).await
+}
+
+pub(crate) async fn filtered_save_impl(
+    state: &AppState,
+    deck: FilteredDeckForUpdate,
+) -> Result<OpOutput<DeckId>, AppError> {
+    with_col(state, move |col| col.add_or_update_filtered_deck(deck)).await
 }
 
 /// Saves and builds a filtered deck. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_filtered_save(
-    deck: athena_core::scheduler::filtered::FilteredDeckForUpdate,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckId>, AppError> {
-    athena_core::stub!("P12.01", deck)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    deck: FilteredDeckForUpdate,
+) -> Result<OpOutput<DeckId>, AppError> {
+    let out = filtered_save_impl(&state, deck).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Rebuilds a filtered deck. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_filtered_rebuild(
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P12.01", deck_id)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+) -> Result<OpOutput<u32>, AppError> {
+    let out = with_col(&state, move |col| col.rebuild_filtered_deck(deck_id)).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+pub(crate) async fn filtered_empty_impl(
+    state: &AppState,
+    deck_id: DeckId,
+) -> Result<OpOutput<()>, AppError> {
+    with_col(state, move |col| col.empty_filtered_deck(deck_id)).await
 }
 
 /// Empties a filtered deck. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_filtered_empty(
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P12.01", deck_id)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+) -> Result<OpOutput<()>, AppError> {
+    let out = filtered_empty_impl(&state, deck_id).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Custom Study sheet defaults. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_custom_study_defaults(
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::scheduler::filtered::CustomStudyDefaults, AppError> {
-    athena_core::stub!("P12.01", deck_id)
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+) -> Result<CustomStudyDefaults, AppError> {
+    with_col(&state, move |col| col.custom_study_defaults(deck_id)).await
 }
 
 /// Applies Custom Study. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_custom_study(
-    deck_id: athena_core::ids::DeckId,
-    request: athena_core::scheduler::filtered::CustomStudyRequest,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P12.01", deck_id, request)
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    deck_id: DeckId,
+    request: CustomStudyRequest,
+) -> Result<OpOutput<()>, AppError> {
+    let out = with_col(&state, move |col| col.custom_study(deck_id, request)).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+// ---- FSRS jobs (progress + cancel through the JobRegistry) ----------------------------------
+
+pub(crate) async fn fsrs_compute_params_impl(
+    state: &AppState,
+    jobs: &JobRegistry,
+    job_id: u32,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+    scope: FsrsScope,
+    ignore_before: Option<String>,
+) -> Result<ComputeParamsResponse, AppError> {
+    run_job(state, jobs, job_id, send, move |col, job| {
+        col.compute_fsrs_params(scope, ignore_before, job)
+    })
+    .await
 }
 
 /// Optimise FSRS parameters (not saved). (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_compute_params(
-    scope: athena_core::scheduler::fsrs::FsrsScope,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    scope: FsrsScope,
     ignore_before: Option<String>,
     job_id: u32,
-) -> Result<athena_core::scheduler::fsrs::ComputeParamsResponse, AppError> {
-    athena_core::stub!("P04.03", scope, ignore_before, job_id)
+) -> Result<ComputeParamsResponse, AppError> {
+    let send = progress_sender(&window, job_id);
+    fsrs_compute_params_impl(&state, &jobs, job_id, send, scope, ignore_before).await
+}
+
+pub(crate) async fn fsrs_evaluate_impl(
+    state: &AppState,
+    jobs: &JobRegistry,
+    job_id: u32,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+    scope: FsrsScope,
+    params: Vec<f32>,
+) -> Result<FsrsEvaluation, AppError> {
+    run_job(state, jobs, job_id, send, move |col, job| {
+        col.evaluate_fsrs_params(scope, params, job)
+    })
+    .await
 }
 
 /// Evaluate parameters. (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_evaluate(
-    scope: athena_core::scheduler::fsrs::FsrsScope,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    scope: FsrsScope,
     params: Vec<f32>,
     job_id: u32,
-) -> Result<athena_core::scheduler::fsrs::FsrsEvaluation, AppError> {
-    athena_core::stub!("P04.03", scope, params, job_id)
+) -> Result<FsrsEvaluation, AppError> {
+    let send = progress_sender(&window, job_id);
+    fsrs_evaluate_impl(&state, &jobs, job_id, send, scope, params).await
+}
+
+pub(crate) async fn fsrs_recompute_impl(
+    state: &AppState,
+    jobs: &JobRegistry,
+    job_id: u32,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+    scope: FsrsScope,
+) -> Result<OpOutput<u32>, AppError> {
+    run_job(state, jobs, job_id, send, move |col, job| {
+        col.recompute_memory_states(scope, job)
+    })
+    .await
 }
 
 /// Recompute memory states. (core step P04.02)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_recompute(
-    scope: athena_core::scheduler::fsrs::FsrsScope,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    scope: FsrsScope,
     job_id: u32,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P04.02", scope, job_id)
+) -> Result<OpOutput<u32>, AppError> {
+    let send = progress_sender(&window, job_id);
+    let out = fsrs_recompute_impl(&state, &jobs, job_id, send, scope).await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Reschedule after a parameter change. (core step P04.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_reschedule(
-    preset_id: athena_core::ids::DeckConfigId,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    preset_id: DeckConfigId,
     job_id: u32,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P04.04", preset_id, job_id)
+) -> Result<OpOutput<u32>, AppError> {
+    let send = progress_sender(&window, job_id);
+    let out = run_job(&state, &jobs, job_id, send, move |col, job| {
+        col.reschedule_cards_on_change(preset_id, job)
+    })
+    .await?;
+    broadcast(&window, &out);
+    Ok(out)
 }
 
 /// Workload simulation. (core step P04.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_simulate(
-    request: athena_core::scheduler::fsrs::SimulateWorkloadRequest,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    request: SimulateWorkloadRequest,
     job_id: u32,
-) -> Result<Vec<athena_core::scheduler::fsrs::WorkloadPoint>, AppError> {
-    athena_core::stub!("P04.04", request, job_id)
+) -> Result<Vec<WorkloadPoint>, AppError> {
+    let send = progress_sender(&window, job_id);
+    run_job(&state, &jobs, job_id, send, move |col, job| {
+        col.simulate_workload(request, job)
+    })
+    .await
 }
+
+// ---- Custom script, today, steps preview ----------------------------------------------------
 
 /// Custom scheduling script. (core step P14.02)
 #[tauri::command]
 #[specta::specta]
-pub async fn scheduler_custom_script_get() -> Result<String, AppError> {
-    athena_core::stub!("P14.02")
+pub async fn scheduler_custom_script_get(state: State<'_, AppState>) -> Result<String, AppError> {
+    with_col(&state, |col| col.custom_scheduling_script()).await
+}
+
+pub(crate) async fn custom_script_set_impl(
+    state: &AppState,
+    script: String,
+) -> Result<OpOutput<()>, AppError> {
+    with_col(state, move |col| col.set_custom_scheduling_script(&script)).await
 }
 
 /// Saves the custom scheduling script. (core step P14.02)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_custom_script_set(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     script: String,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P14.02", script)
+) -> Result<OpOutput<()>, AppError> {
+    let out = custom_script_set_impl(&state, script).await?;
+    broadcast(&window, &out);
+    Ok(out)
+}
+
+pub(crate) async fn today_impl(state: &AppState) -> Result<u32, AppError> {
+    with_col(state, |col| col.scheduler_today()).await
 }
 
 /// Today's day number. (CCR-8)
 #[tauri::command]
 #[specta::specta]
-pub async fn scheduler_today() -> Result<u32, AppError> {
-    athena_core::stub!("CCR-8")
+pub async fn scheduler_today(state: State<'_, AppState>) -> Result<u32, AppError> {
+    today_impl(&state).await
 }
 
 /// A new card's answer-button labels under a preset. (CCR-9)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_steps_preview(
-    config: athena_core::deckconfig::DeckConfigInner,
-) -> Result<athena_core::scheduler::preview::StepsPreview, AppError> {
-    athena_core::stub!("CCR-9", config)
+    state: State<'_, AppState>,
+    config: DeckConfigInner,
+) -> Result<StepsPreview, AppError> {
+    with_col(&state, move |col| col.steps_preview(&config)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::{ProfileStore, store::tests::TempDir};
+    use athena_core::AppErrorKind;
+    use athena_core::time::{FixedClock, TimestampMillis};
+    use std::sync::Arc;
+
+    fn open_state(dir: &TempDir) -> AppState {
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
+        );
+        st.open_on_launch().unwrap();
+        st
+    }
+
+    fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(f)
+    }
+
+    /// Adds a Basic note to the default deck and returns its first card id.
+    fn first_card(st: &AppState) -> CardId {
+        st.with_col_blocking(|col| {
+            let nt = col
+                .get_notetype_by_name("Basic")?
+                .ok_or_else(|| AppError::not_found("no Basic notetype"))?;
+            let mut note = col.new_note(nt.id)?;
+            note.fields[0] = "front".into();
+            let id = col.add_note(&mut note, DeckId::DEFAULT)?.output;
+            col.card_ids_of_note(id)?
+                .first()
+                .copied()
+                .ok_or_else(|| AppError::not_found("note has no card"))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn answering_group_without_a_collection_fails_not_found() {
+        let dir = TempDir::new("sched-none");
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
+        );
+        assert_eq!(
+            block(states_impl(&st, CardId(1))).unwrap_err().kind,
+            AppErrorKind::NotFound
+        );
+        assert_eq!(
+            block(today_impl(&st)).unwrap_err().kind,
+            AppErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn today_and_script_round_trip_with_undo() {
+        let dir = TempDir::new("sched-script");
+        let st = open_state(&dir);
+        assert!(block(today_impl(&st)).is_ok());
+        let out = block(custom_script_set_impl(&st, "// hi".into())).unwrap();
+        assert!(!out.changes.is_empty());
+        let got = block(with_col(&st, |col| col.custom_scheduling_script())).unwrap();
+        assert_eq!(got, "// hi");
+        block(with_col(&st, |col| col.undo())).unwrap();
+        let got = block(with_col(&st, |col| col.custom_scheduling_script())).unwrap();
+        assert_eq!(got, "");
+    }
+
+    #[test]
+    fn manual_ops_group_suspend_unsuspend_flag_on_a_real_card() {
+        let dir = TempDir::new("sched-manual");
+        let st = open_state(&dir);
+        let id = first_card(&st);
+        let out = block(bury_or_suspend_impl(
+            &st,
+            vec![id],
+            BuryOrSuspendMode::Suspend,
+        ))
+        .unwrap();
+        assert_eq!(out.output, 1);
+        let out = block(unsuspend_impl(&st, vec![id])).unwrap();
+        assert_eq!(out.output, 1);
+        let bad = block(set_due_date_impl(&st, vec![id], "not a date".into()));
+        assert_eq!(bad.unwrap_err().kind, AppErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn states_and_answer_group_on_a_real_card() {
+        let dir = TempDir::new("sched-answer");
+        let st = open_state(&dir);
+        let id = first_card(&st);
+        let states = block(states_impl(&st, id)).unwrap();
+        let answer = CardAnswer {
+            card_id: id,
+            current_state: states.current,
+            new_state: states.good,
+            rating: athena_core::scheduler::states::Rating::Good,
+            answered_at: TimestampMillis(1_700_000_000_000),
+            milliseconds_taken: 1500,
+            custom_data: None,
+        };
+        let out = block(answer_card_impl(&st, answer)).unwrap();
+        assert!(!out.changes.is_empty());
+    }
+
+    #[test]
+    fn filtered_group_rejects_a_normal_deck_and_an_empty_build() {
+        let dir = TempDir::new("sched-filtered");
+        let st = open_state(&dir);
+        // The default deck is a normal deck (Anki: "not a filtered deck").
+        let err = block(filtered_empty_impl(&st, DeckId::DEFAULT)).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+        assert!(err.message.contains("not a filtered deck"), "{err:?}");
+        // New-deck defaults, saved with no matching cards: the build fails and nothing is saved.
+        let mut deck = block(with_col(&st, |col| {
+            col.get_or_create_filtered_deck(DeckId(0))
+        }))
+        .unwrap();
+        deck.name = "Cram".into();
+        let err = block(filtered_save_impl(&st, deck)).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn fsrs_job_group_registers_and_releases_job_ids() {
+        let dir = TempDir::new("sched-fsrs");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        let scope = FsrsScope::Search("deck:*".into());
+        // Recompute on an empty scope succeeds and touches no cards.
+        let out = block(fsrs_recompute_impl(&st, &jobs, 7, |_| {}, scope.clone())).unwrap();
+        assert_eq!(out.output, 0);
+        assert!(!jobs.is_running(7), "job id released after completion");
+        // Compute with no history returns the documented defaults (FSRS-6: 21 parameters).
+        let computed = block(fsrs_compute_params_impl(
+            &st,
+            &jobs,
+            8,
+            |_| {},
+            scope.clone(),
+            None,
+        ))
+        .unwrap();
+        assert!(computed.not_enough_data);
+        assert_eq!(computed.fsrs_items, 0);
+        assert_eq!(computed.params.len(), 21);
+        assert!(computed.params.iter().all(|p| p.is_finite()));
+        // Evaluate with no history fails with the documented message.
+        let err = block(fsrs_evaluate_impl(
+            &st,
+            &jobs,
+            9,
+            |_| {},
+            scope,
+            computed.params,
+        ))
+        .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+        assert!(err.message.contains("not enough reviews"), "{err:?}");
+        assert!(!jobs.is_running(9));
+    }
 }

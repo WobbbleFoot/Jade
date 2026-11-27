@@ -15,7 +15,7 @@ use rusqlite::types::Value;
 use super::wire::{self, Row};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
-use crate::ids::{NoteId, NotetypeId, Usn};
+use crate::ids::{CardId, NoteId, NotetypeId, Usn};
 use crate::notes::Note;
 use crate::storage::{GraveKind, Table, fill_sort_field_and_checksum};
 use crate::time::TimestampSecs;
@@ -201,6 +201,7 @@ impl Collection {
     /// Deletes the objects named by the other side's graves. With `grave_usn` (server), each
     /// deletion is also recorded as a grave with that usn so other clients learn of it.
     pub fn sync_apply_graves(&mut self, graves: &Graves, grave_usn: Option<i32>) -> Result<()> {
+        super::session::check_graves(graves)?;
         self.transact_no_undo(|col| {
             let record = |col: &Collection, oid: i64, kind: GraveKind| -> Result<()> {
                 if let Some(usn) = grave_usn {
@@ -208,15 +209,28 @@ impl Collection {
                 }
                 Ok(())
             };
+            // A grave also removes the card's review history (owner requirement; the card
+            // grave is the tombstone, so the protocol carries no revlog graves).
+            let drop_revlog = |col: &Collection, card: i64| -> Result<()> {
+                for rid in col.storage.revlog_ids_for_card(CardId(card))? {
+                    col.storage
+                        .delete_row(Table::Revlog, &[Value::Integer(rid)])?;
+                }
+                Ok(())
+            };
             for &id in &graves.cards {
                 col.storage
                     .delete_row(Table::Cards, &[Value::Integer(id)])?;
+                drop_revlog(col, id)?;
                 record(col, id, GraveKind::Card)?;
             }
             for &id in &graves.notes {
                 for card in col.storage.card_ids_of_note(NoteId(id))? {
                     col.storage
                         .delete_row(Table::Cards, &[Value::Integer(card.0)])?;
+                    drop_revlog(col, card.0)?;
+                    // The card grave is the tombstone for its revlog on other devices.
+                    record(col, card.0, GraveKind::Card)?;
                 }
                 col.storage
                     .delete_row(Table::Notes, &[Value::Integer(id)])?;
@@ -282,6 +296,7 @@ impl Collection {
 
     /// Applies the other side's small objects with the conflict rule of `athena-sync-types`.
     pub fn sync_apply_small(&mut self, changes: &SmallChanges, ctx: &ApplyContext) -> Result<()> {
+        super::session::check_small(changes)?;
         self.transact_no_undo(|col| {
             let st = &col.storage;
             for deck in &changes.decks {
@@ -407,6 +422,7 @@ impl Collection {
         if !chunk.within_limits() {
             return Err(AppError::invalid_input("sync chunk exceeds the row limit"));
         }
+        super::session::check_chunk(chunk)?;
         self.transact_no_undo(|col| {
             for note in &chunk.notes {
                 col.sync_apply_note(note, ctx)?;
@@ -422,7 +438,18 @@ impl Collection {
                 }
             }
             for entry in &chunk.revlog {
-                if !col.storage.revlog_exists(entry.id)? {
+                // A graved card's history was deleted on purpose: never re-insert an orphan.
+                let graved = col
+                    .storage
+                    .get_row(
+                        Table::Graves,
+                        &[
+                            Value::Integer(entry.card_id),
+                            Value::Integer(GraveKind::Card as i64),
+                        ],
+                    )?
+                    .is_some();
+                if !graved && !col.storage.revlog_exists(entry.id)? {
                     let mut row = wire::revlog_to_row(entry);
                     wire::set_usn(&mut row, 2, ctx.usn(entry.usn));
                     col.storage.put_row(Table::Revlog, &row)?;

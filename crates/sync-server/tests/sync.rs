@@ -690,3 +690,85 @@ async fn account_deletion_aborts_a_running_session() {
     let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
     assert_ne!(r.status, 200);
 }
+
+// ---- SYNC-GRAVES: deleting a deck deletes its review history on every device -------------
+
+fn review(col: &mut Collection, card: athena_core::ids::CardId, id: i64) {
+    let mut entry = athena_core::revlog::RevlogEntry {
+        id: athena_core::ids::RevlogId(id),
+        card_id: card,
+        button_chosen: 3,
+        interval: 1,
+        ease_factor: 2500,
+        taken_millis: 1000,
+        ..athena_core::revlog::RevlogEntry::default()
+    };
+    col.transact(athena_core::Op::AnswerCard, |col| {
+        col.add_revlog_entry(&mut entry)
+    })
+    .unwrap();
+}
+
+/// One device deletes a deck with two reviewed cards (plus a kept reviewed card) and syncs; the
+/// other then syncs. Both stay incremental, agree with the server and hold no orphan revlog.
+async fn deck_delete_round(deleter_is_a: bool) {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    let mut b = device(&server, "b");
+    let http = server.http.clone();
+
+    let deck = a.col.add_deck("Doomed").unwrap().output;
+    let mut doomed = Vec::new();
+    for text in ["one", "two"] {
+        let mut note = a.col.new_note(nt).unwrap();
+        note.fields = vec![text.into(), "back".into()];
+        let id = a.col.add_note(&mut note, deck).unwrap().output;
+        doomed.extend(a.col.card_ids_of_note(id).unwrap());
+    }
+    let keep_note = add_note(&mut a.col, nt, "keep");
+    let keep = a.col.card_ids_of_note(keep_note).unwrap()[0];
+    for (i, card) in doomed.iter().chain([&keep]).enumerate() {
+        review(&mut a.col, *card, 9_000 + i as i64);
+    }
+    sync(&mut a, &http).await;
+    sync(&mut b, &http).await;
+    assert_eq!(b.col.sync_sanity_counts().unwrap().revlog, 3);
+
+    let (deleter, other) = if deleter_is_a {
+        (&mut a, &mut b)
+    } else {
+        (&mut b, &mut a)
+    };
+    deleter.clock.advance_secs(10);
+    deleter
+        .col
+        .remove_decks(&[deck], athena_core::decks::RemoveDeckCards::Delete)
+        .unwrap();
+    assert_eq!(sync(deleter, &http).await, SanityResponse::Ok);
+    assert_eq!(sync(other, &http).await, SanityResponse::Ok);
+    sync(deleter, &http).await;
+
+    let srv = server.open();
+    for col in [&a.col, &b.col, &srv] {
+        for card in &doomed {
+            assert!(col.get_revlog_for_card(*card).unwrap().is_empty());
+        }
+        assert_eq!(col.get_revlog_for_card(keep).unwrap().len(), 1);
+        assert_eq!(col.sync_sanity_counts().unwrap().revlog, 1);
+    }
+    assert_eq!(
+        a.col.sync_sanity_counts().unwrap(),
+        b.col.sync_sanity_counts().unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deck_deleted_on_a_removes_its_revlog_on_b_without_a_full_sync() {
+    deck_delete_round(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deck_deleted_on_b_removes_its_revlog_on_a_without_a_full_sync() {
+    deck_delete_round(false).await;
+}

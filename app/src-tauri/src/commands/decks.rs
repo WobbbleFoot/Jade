@@ -1,140 +1,255 @@
 //! `decks_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
-//! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
+//! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
+//! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
 use athena_core::AppError;
+use tauri::State;
+
+use crate::profile::{AppState, mutate, with_col};
 
 /// A deck. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_get(
+    state: State<'_, AppState>,
     id: athena_core::ids::DeckId,
 ) -> Result<Option<athena_core::decks::Deck>, AppError> {
-    athena_core::stub!("P01.04", id)
+    with_col(&state, move |col| col.get_deck(id)).await
 }
 
 /// All decks. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
-pub async fn decks_get_all() -> Result<Vec<athena_core::decks::Deck>, AppError> {
-    athena_core::stub!("P01.04")
+pub async fn decks_get_all(
+    state: State<'_, AppState>,
+) -> Result<Vec<athena_core::decks::Deck>, AppError> {
+    with_col(&state, move |col| col.get_all_decks()).await
 }
 
 /// Hierarchy without counts (pickers). (core step P01.04)
 #[tauri::command]
 #[specta::specta]
-pub async fn decks_tree() -> Result<athena_core::decks::DeckTreeNode, AppError> {
-    athena_core::stub!("P01.04")
+pub async fn decks_tree(
+    state: State<'_, AppState>,
+) -> Result<athena_core::decks::DeckTreeNode, AppError> {
+    with_col(&state, move |col| col.deck_tree()).await
 }
 
 /// Adds a deck (parents created). (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_add(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     name: String,
 ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckId>, AppError> {
-    athena_core::stub!("P01.04", name)
+    mutate(&window, &state, move |col| col.add_deck(&name)).await
 }
 
 /// Saves deck settings. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_update(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     deck: athena_core::decks::Deck,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.04", deck)
+    mutate(&window, &state, move |col| col.update_deck(deck)).await
 }
 
 /// Renames a deck (children move). (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_rename(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     id: athena_core::ids::DeckId,
     new_name: String,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.04", id, new_name)
+    mutate(&window, &state, move |col| col.rename_deck(id, &new_name)).await
 }
 
 /// Drag & drop in the deck list. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_reparent(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     ids: Vec<athena_core::ids::DeckId>,
     new_parent: Option<athena_core::ids::DeckId>,
 ) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P01.04", ids, new_parent)
+    mutate(&window, &state, move |col| {
+        col.reparent_decks(&ids, new_parent)
+    })
+    .await
 }
 
 /// Removes decks. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_remove(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     ids: Vec<athena_core::ids::DeckId>,
     cards: athena_core::decks::RemoveDeckCards,
 ) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
-    athena_core::stub!("P01.04", ids, cards)
+    mutate(&window, &state, move |col| col.remove_decks(&ids, cards)).await
 }
 
 /// Selects the deck to study. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_set_current(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     id: athena_core::ids::DeckId,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.04", id)
+    mutate(&window, &state, move |col| col.set_current_deck(id)).await
 }
 
 /// Collapses a deck in the list or browser sidebar. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_set_collapsed(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     id: athena_core::ids::DeckId,
     collapsed: bool,
     browser: bool,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.04", id, collapsed, browser)
+    mutate(&window, &state, move |col| {
+        col.set_deck_collapsed(id, collapsed, browser)
+    })
+    .await
 }
 
 /// All presets with use counts. (core step P01.05)
 #[tauri::command]
 #[specta::specta]
-pub async fn decks_config_all() -> Result<Vec<athena_core::deckconfig::DeckConfigWithUse>, AppError>
-{
-    athena_core::stub!("P01.05")
+pub async fn decks_config_all(
+    state: State<'_, AppState>,
+) -> Result<Vec<athena_core::deckconfig::DeckConfigWithUse>, AppError> {
+    with_col(&state, move |col| col.get_deck_configs()).await
 }
 
 /// The preset governing a deck. (core step P01.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_config_for_deck(
+    state: State<'_, AppState>,
     deck_id: athena_core::ids::DeckId,
 ) -> Result<athena_core::deckconfig::DeckConfig, AppError> {
-    athena_core::stub!("P01.05", deck_id)
+    with_col(&state, move |col| col.config_for_deck(deck_id)).await
 }
 
 /// Adds a preset with defaults. (core step P01.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_config_add(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     name: String,
 ) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckConfigId>, AppError> {
-    athena_core::stub!("P01.05", name)
+    mutate(&window, &state, move |col| col.add_deck_config(&name, None)).await
 }
 
 /// Saves a preset. (core step P01.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_config_update(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     config: athena_core::deckconfig::DeckConfig,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.05", config)
+    mutate(&window, &state, move |col| col.update_deck_config(config)).await
 }
 
 /// Removes a preset (decks fall back to Default). (core step P01.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_config_remove(
+    window: tauri::Window,
+    state: State<'_, AppState>,
     id: athena_core::ids::DeckConfigId,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    athena_core::stub!("P01.05", id)
+    mutate(&window, &state, move |col| col.remove_deck_config(id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::{ProfileStore, store::tests::TempDir};
+    use athena_core::time::FixedClock;
+    use std::sync::Arc;
+
+    fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(f)
+    }
+
+    fn open_state(dir: &TempDir) -> AppState {
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).expect("store"),
+            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+                1_700_000_000_000,
+            ))),
+        );
+        st.open_on_launch().expect("open");
+        st
+    }
+
+    #[test]
+    fn deck_ops_run_through_with_col_and_undo_round_trips() {
+        use athena_core::decks::RemoveDeckCards;
+        let dir = TempDir::new("cmd-decks");
+        let st = open_state(&dir);
+        let before = block(with_col(&st, |col| col.get_all_decks())).expect("all");
+        let added = block(with_col(&st, |col| col.add_deck("Spanish::Verbs"))).expect("add");
+        assert!(!added.changes.is_empty());
+        let id = added.output;
+        let got = block(with_col(&st, move |col| col.get_deck(id))).expect("get");
+        assert_eq!(got.map(|d| d.name), Some("Spanish::Verbs".to_owned()));
+        let tree = block(with_col(&st, |col| col.deck_tree())).expect("tree");
+        assert!(tree.children.iter().any(|c| c.name == "Spanish"));
+        let renamed = block(with_col(&st, move |col| {
+            col.rename_deck(id, "Spanish::Nouns")
+        }))
+        .expect("rename");
+        assert!(!renamed.changes.is_empty());
+        block(with_col(&st, move |col| {
+            col.remove_decks(&[id], RemoveDeckCards::Delete)
+        }))
+        .expect("remove");
+        for _ in 0..3 {
+            block(with_col(&st, |col| col.undo())).expect("undo");
+        }
+        let after = block(with_col(&st, |col| col.get_all_decks())).expect("all");
+        assert_eq!(before, after, "undo restored the collection");
+    }
+
+    #[test]
+    fn presets_add_update_remove() {
+        let dir = TempDir::new("cmd-presets");
+        let st = open_state(&dir);
+        let n0 = block(with_col(&st, |col| col.get_deck_configs()))
+            .expect("all")
+            .len();
+        let id = block(with_col(&st, |col| col.add_deck_config("Hard", None)))
+            .expect("add")
+            .output;
+        let cfg = block(with_col(&st, move |col| col.get_deck_config(id)))
+            .expect("get")
+            .expect("exists");
+        block(with_col(&st, move |col| col.update_deck_config(cfg))).expect("update");
+        let n1 = block(with_col(&st, |col| col.get_deck_configs()))
+            .expect("all")
+            .len();
+        assert_eq!(n1, n0 + 1);
+        block(with_col(&st, move |col| col.remove_deck_config(id))).expect("remove");
+        let deck = block(with_col(&st, |col| col.add_deck("X")))
+            .expect("deck")
+            .output;
+        let governing = block(with_col(&st, move |col| col.config_for_deck(deck))).expect("for");
+        assert_ne!(governing.id, id);
+    }
 }

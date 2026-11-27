@@ -70,7 +70,12 @@ pub(crate) fn build_query(
                 .map_or(0.9, |c| c.inner.desired_retention);
             fsrs_filtered_order(&mut writer, *filtered, default_dr)
         }
-        _ => order_clause(order, mode, writer.timing.days_elapsed, ranks.as_deref()),
+        _ => order_clause(
+            order,
+            mode,
+            (writer.timing.days_elapsed, writer.timing.now.0),
+            ranks.as_deref(),
+        ),
     };
     if !order_sql.is_empty() {
         sql.push_str(" ORDER BY ");
@@ -738,7 +743,12 @@ fn case_insensitive_regex(body: &str) -> Regex {
 }
 
 /// The `ORDER BY` body for `order` (empty: database order).
-fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32, rank: Option<&str>) -> String {
+fn order_clause(
+    order: &SearchOrder,
+    mode: SearchMode,
+    (today, now): (u32, i64),
+    rank: Option<&str>,
+) -> String {
     match order {
         SearchOrder::None => String::new(),
         SearchOrder::Column { column, reverse } => {
@@ -751,7 +761,7 @@ fn order_clause(order: &SearchOrder, mode: SearchMode, today: u32, rank: Option<
                 .join(", ")
         }
         SearchOrder::Filtered(order) => match mode {
-            SearchMode::Cards => filtered_order(*order, today),
+            SearchMode::Cards => filtered_order(*order, today, now),
             SearchMode::Notes => "n.id".to_string(),
         },
     }
@@ -882,7 +892,7 @@ fn fsrs_filtered_order(
 
 /// Filtered-deck orders. The retrievability orders here are Anki's SM-2 fallback (overdue
 /// relative to the interval); with FSRS on, `fsrs_filtered_order` is used instead.
-fn filtered_order(order: FilteredSearchOrder, today: u32) -> String {
+fn filtered_order(order: FilteredSearchOrder, today: u32, now: i64) -> String {
     let overdue = format!(
         "(CASE WHEN c.queue = {QUEUE_REVIEW} \
          THEN CAST({today} - (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) AS REAL) \
@@ -898,7 +908,12 @@ fn filtered_order(order: FilteredSearchOrder, today: u32) -> String {
         FilteredSearchOrder::Lapses => "c.lapses DESC, c.id".into(),
         FilteredSearchOrder::Added => "n.id, c.ord".into(),
         FilteredSearchOrder::ReverseAdded => "n.id DESC, c.ord".into(),
-        FilteredSearchOrder::Due => "c.type, c.due, c.ord".into(),
+        // Anki: intraday learning dues are epoch seconds; day dues (and new positions) are
+        // converted to a timestamp (days from today past now) so both kinds sort together. Ties: ord, then id.
+        FilteredSearchOrder::Due => format!(
+            "(CASE WHEN c.due > 1000000000 THEN c.due \
+             ELSE (c.due - {today}) * 86400 + {now} END), c.ord, c.id"
+        ),
         FilteredSearchOrder::RetrievabilityAscending | FilteredSearchOrder::RelativeOverdueness => {
             format!("{overdue} DESC, c.id")
         }

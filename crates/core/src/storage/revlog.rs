@@ -38,6 +38,17 @@ impl SqliteStorage {
             .transpose()
     }
 
+    /// The ids of a card's revlog rows.
+    pub(crate) fn revlog_ids_for_card(&self, card: CardId) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .db()
+            .prepare_cached("SELECT id FROM revlog WHERE cid = ?1")?;
+        let ids = stmt
+            .query_map([card.0], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        Ok(ids)
+    }
+
     /// A card's revlog rows, oldest (smallest id) first.
     pub(crate) fn get_revlog_for_card(&self, card: CardId) -> Result<Vec<RevlogEntry>> {
         let mut stmt = self
