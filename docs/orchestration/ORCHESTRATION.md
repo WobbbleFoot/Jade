@@ -63,6 +63,7 @@ BASE: main @ <sha> (contains: P03.02, P03.04)
 BRANCH TO CREATE: agent/scheduler/P03.05
 OWNED PATHS: (from ORCHESTRATION §1) + any extra paths allowed for this step: <none>
 OWNER ANSWERS: <A-ids from docs/ANSWERS_FOR_OPEN_QUESTIONS.md for this step, or "none"> (agent must still read the file)
+SKILLS: <skills from docs/orchestration/SKILLS.md for this agent + step kind, beyond its Always set>
 CONTEXT FROM MASTER: <decisions, review feedback from earlier steps, gotchas, contract notes>
 PARALLEL WORK RIGHT NOW: <other agents' active steps that touch neighbouring areas>
 DELIVER: commits on the branch, docs/orchestration/reports/P03.05.md, final message in the report format.
@@ -224,3 +225,5 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 2. *Stacked branches merge as one.* When a branch contains earlier queued branches (e.g. FIX-IMPORT-ANS ⊃ P08.03–P08.07), review each layer's own commits but gate and merge only the tip, once; the lower branches are closed as superseded and logged.
 3. *Shared build cache.* The integration checkout `.claude/integ` sits under the repo root, so it inherits the machine-local `.cargo/config.toml` (sccache, mold); its `target/` is kept between merges (never pruned while the queue is non-empty).
 4. *Merges have priority.* While a merge gate is running the master dispatches no new agent work; agents already running continue.
+
+**Commit attribution (human, 2026-11-29):** for this repo, every commit (master and sub-agents) ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. This project rule overrides the owner's global no-attribution default for this repository only.

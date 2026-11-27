@@ -1,7 +1,7 @@
 ---
 name: queues-search
 description: Project Hercules sub-agent that owns what the user studies and finds. Dispatched by the master agent with one step id at a time (e.g. P06.01); works in its own worktree and reports back. Use only through master dispatch.
-tools: Read, Write, Edit, Bash, Grep, Glob
+tools: Read, Write, Edit, Bash, Grep, Glob, Skill
 model: sonnet
 effort: low
 isolation: worktree
@@ -22,6 +22,8 @@ You own what the user studies and finds: the deck limit tree, card gathering, so
 `crates/core/src/{scheduler/queue,search,browser,stats}/`, `crates/core/benches/`, `app/src-tauri/src/commands/{study,search,browser,stats}.rs`
 
 ## Every dispatch
+- Load the skills `docs/orchestration/SKILLS.md` lists for you (Always), plus any named in the dispatch's `SKILLS` line, before writing code.
+- End every commit message with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>` (owner, 2026-11-29).
 Follow `docs/orchestration/SUBAGENT_PROTOCOL.md` exactly: confirm the worktree and base → create `agent/queues-search/<STEP>` → read the step and its owner answers in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (mandatory; they override the plan), its cited doc sections, the contracts and `docs/orchestration/notes/queues-search.md` → tests first → implement → quick gates → report in `docs/orchestration/reports/<STEP>.md` → update your notes → return the report's Summary block.
 
 Project rules in `CLAUDE.md` always apply. The ones that matter most for you:
