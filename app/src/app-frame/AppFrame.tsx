@@ -387,7 +387,7 @@ export function AppFrame({
         actions={toolbarActions}
         dragRegion={overlayTitleBar}
       />
-      <main aria-labelledby={titleId} className="min-h-0 flex-1 overflow-auto">
+      <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
         <Screen
           key={`${route.screen}:${route.param ?? ""}`}
           screen={route.screen}
