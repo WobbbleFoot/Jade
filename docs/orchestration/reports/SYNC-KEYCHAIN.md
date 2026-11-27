@@ -26,7 +26,14 @@ Result: `cargo test -p athena-app --lib sync_auth`: 6 passed.
 - A locked-but-present Secret Service may prompt the user for an unlock; behaviour on a headless box with a D-Bus session but no secret service is the fallback path (an error from the call), not tested for hangs.
 
 ## Gate output
-See the final message; the quick gate result is pasted there when it finished.
+First quick run failed G0 (rustfmt, and an unused test import under clippy -D warnings); both fixed in 9e4abaf. Final run:
+```
+G0 PASS — rust (265s)
+G1 PASS — rust 1227 (211s)
+G8 PASS — brand clean · Rust licences ok (11s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (487s)
+```
+Fuzz crate: `cargo check` and `cargo fmt --check` inside crates/core/fuzz pass on stable; `cargo build --workspace` is unaffected (crate is excluded).
 
 ## Files
 app/src-tauri/src/sync_auth.rs, app/src-tauri/Cargo.toml, Cargo.toml, Cargo.lock, crates/core/fuzz/ (Cargo.toml, fuzz_targets/*.rs, README.md, .gitignore), docs/orchestration/reports/SYNC-KEYCHAIN.md, docs/orchestration/notes/sync.md.
