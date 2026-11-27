@@ -6,7 +6,7 @@
 use athena_core::AppError;
 use tauri::State;
 
-use crate::profile::{AppState, mutate, with_col};
+use crate::profile::{AppState, JobRegistry, mutate, with_col};
 
 /// A deck. (core step P01.04)
 #[tauri::command]
@@ -160,9 +160,12 @@ pub async fn decks_config_add(
 pub async fn decks_config_update(
     window: tauri::Window,
     state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
     config: athena_core::deckconfig::DeckConfig,
 ) -> Result<athena_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.update_deck_config(config)).await
+    let out = mutate(&window, &state, move |col| col.update_deck_config(config)).await?;
+    super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
+    Ok(out)
 }
 
 /// Removes a preset (decks fall back to Default). (core step P01.05)

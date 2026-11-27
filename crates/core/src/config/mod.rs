@@ -230,12 +230,9 @@ impl Collection {
         self.config_op(move |col| {
             let changed = col.put_config_json_if_changed(key.as_str(), &value.into())?;
             if changed && key == BoolKey::Fsrs {
-                // Toggling FSRS fills or clears every card's memory state. Nested transact:
-                // the card rows join this op's transaction and undo entry.
-                col.recompute_memory_states(
-                    crate::scheduler::fsrs::FsrsScope::Search(String::new()),
-                    &crate::progress::JobContext::none(),
-                )?;
+                // Deferred: toggling FSRS fills or clears every card's memory state, which the
+                // app runs as a job (A-HOOK-FSRS); only the marker joins this op.
+                col.mark_fsrs_recompute_all()?;
             }
             Ok(config_changes(changed, affects_study_queues(key.as_str())))
         })

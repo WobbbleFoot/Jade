@@ -1,5 +1,6 @@
 //! FSRS recompute hooks (HOOK-FSRS): toggling FSRS and changing a preset's FSRS inputs
-//! recompute memory states inside the same op/undo entry. ANALYSIS §8.3.
+//! mark a recompute pending in the same op; `run_pending_fsrs_recompute` (a job in the app)
+//! performs it as its own undo entry. ANALYSIS §8.3, A-HOOK-FSRS.
 
 use super::*;
 use crate::cards::{Card, CardQueue, CardType};
@@ -10,6 +11,9 @@ use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::time::FixedClock;
+
+use crate::error::AppErrorKind;
+use crate::progress::{CancellationToken, JobContext};
 
 const NOW: i64 = 1_710_084_600;
 
@@ -71,6 +75,10 @@ fn add_review_card(col: &mut Collection, deck: DeckId) -> CardId {
     card.id
 }
 
+fn settle(col: &mut Collection) {
+    col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
+}
+
 fn has_state(col: &Collection, id: CardId) -> bool {
     col.get_card(id)
         .unwrap()
@@ -97,28 +105,105 @@ fn other_deck(col: &mut Collection) -> (DeckId, DeckConfigId) {
 }
 
 #[test]
-fn toggling_fsrs_fills_and_clears_memory_states_and_undoes() {
+fn toggling_fsrs_defers_then_fills_and_clears_memory_states_and_undoes() {
     let mut col = col();
     col.set_bool(BoolKey::Fsrs, false).unwrap();
     let card = add_review_card(&mut col, DeckId(1));
     assert!(!has_state(&col, card));
 
+    // The config op returns without touching cards.
     let out = col.set_bool(BoolKey::Fsrs, true).unwrap();
-    assert!(out.changes.cards);
+    assert!(!out.changes.cards);
+    assert!(!has_state(&col, card));
+    assert!(col.has_pending_fsrs_recompute().unwrap());
+
+    let done = col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
+    assert_eq!(done.output, 1);
+    assert!(done.changes.cards);
     assert!(has_state(&col, card));
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
 
     col.set_bool(BoolKey::Fsrs, false).unwrap();
+    settle(&mut col);
     assert!(!has_state(&col, card));
 
-    // One undo entry restores both the config value and the card states.
-    col.undo().unwrap();
-    assert!(col.get_bool(BoolKey::Fsrs).unwrap());
+    // The recompute is its own undo entry; the config change stays a separate step.
+    col.undo().unwrap(); // recompute (off)
     assert!(has_state(&col, card));
-    col.undo().unwrap();
-    assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
+    assert!(
+        col.has_pending_fsrs_recompute().unwrap(),
+        "marker restored with the states"
+    );
+    col.undo().unwrap(); // config off
+    assert!(col.get_bool(BoolKey::Fsrs).unwrap());
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+    col.undo().unwrap(); // recompute (on)
     assert!(!has_state(&col, card));
+    col.undo().unwrap(); // config on
+    assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
+    col.redo().unwrap();
     col.redo().unwrap();
     assert!(has_state(&col, card));
+}
+
+#[test]
+fn cancelled_recompute_commits_nothing_and_a_rerun_finishes_it() {
+    let mut col = col();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    let a = add_review_card(&mut col, DeckId(1));
+    let b = add_review_card(&mut col, DeckId(1));
+    let c = add_review_card(&mut col, DeckId(1));
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let undo_before = col.undo_status();
+
+    // Cancel after the first card was already processed.
+    let token = CancellationToken::new();
+    let t2 = token.clone();
+    let job = JobContext::new(token, move |p| {
+        if p.current >= 1 {
+            t2.cancel();
+        }
+    });
+    let err = col.run_pending_fsrs_recompute(&job).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+    assert!(
+        !has_state(&col, a) && !has_state(&col, b) && !has_state(&col, c),
+        "all or none"
+    );
+    assert!(col.has_pending_fsrs_recompute().unwrap());
+    assert_eq!(col.undo_status(), undo_before);
+
+    settle(&mut col);
+    assert!(has_state(&col, a) && has_state(&col, b) && has_state(&col, c));
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+}
+
+#[test]
+fn recompute_reports_progress_per_card() {
+    let mut col = col();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    for _ in 0..3 {
+        add_review_card(&mut col, DeckId(1));
+    }
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let job = JobContext::new(CancellationToken::new(), move |p| {
+        sink.lock().unwrap().push((p.current, p.total));
+    });
+    col.run_pending_fsrs_recompute(&job).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.last(), Some(&(3, Some(3))));
+    assert!(seen.len() >= 3);
+}
+
+#[test]
+fn nothing_pending_is_a_noop_without_undo_entry() {
+    let mut col = col();
+    let before = col.undo_status();
+    let out = col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
+    assert_eq!(out.output, 0);
+    assert_eq!(col.undo_status(), before);
 }
 
 #[test]
@@ -145,11 +230,14 @@ fn param_change_recomputes_that_preset_only_and_undoes() {
     let mut config = col.get_deck_config(preset).unwrap().unwrap();
     config.inner.desired_retention = 0.8;
     col.update_deck_config(config).unwrap();
+    assert!(!has_state(&col, in_other), "deferred");
+    settle(&mut col);
     assert!(has_state(&col, in_other));
     assert!(!has_state(&col, in_default));
 
-    col.undo().unwrap();
+    col.undo().unwrap(); // recompute
     assert!(!has_state(&col, in_other));
+    col.undo().unwrap(); // preset change
     assert_eq!(
         col.get_deck_config(preset)
             .unwrap()
@@ -169,6 +257,7 @@ fn param_change_uses_the_new_params() {
     let mut config = col.get_deck_config(preset).unwrap().unwrap();
     config.inner.historical_retention = 0.85;
     col.update_deck_config(config.clone()).unwrap();
+    settle(&mut col);
     let before = stability(&col, card);
     assert!(before.is_some());
     let mut params = crate::scheduler::fsrs::DEFAULT_PARAMS.to_vec();
@@ -176,6 +265,7 @@ fn param_change_uses_the_new_params() {
     params[2] = 5.0;
     config.inner.fsrs_params_6 = params;
     col.update_deck_config(config).unwrap();
+    settle(&mut col);
     assert!(stability(&col, card).is_some());
 }
 
@@ -189,6 +279,7 @@ fn non_fsrs_change_does_not_recompute() {
     config.inner.new_per_day += 1;
     let out = col.update_deck_config(config).unwrap();
     assert!(!out.changes.cards);
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
     assert!(!has_state(&col, card));
 }
 
@@ -206,6 +297,7 @@ fn enabling_fsrs_overwrites_a_stale_stored_state() {
 
     // Anki recomputes on enable: the stale stored state is replaced.
     col.set_bool(BoolKey::Fsrs, true).unwrap();
+    settle(&mut col);
     let s = stability(&col, id);
     assert!(s.is_some());
     assert_ne!(s, Some(123.0));
