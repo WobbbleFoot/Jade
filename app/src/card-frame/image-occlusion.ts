@@ -44,9 +44,12 @@ function n(el: HTMLElement, key: string): number {
 /** Parses the rendered shape divs. Unknown or malformed shapes are skipped. */
 export function readMasks(root: ParentNode): Mask[] {
   const out: Mask[] = [];
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>(".cloze, .cloze-inactive, .cloze-highlight"))) {
+  for (const el of Array.from(
+    root.querySelectorAll<HTMLElement>(".cloze, .cloze-inactive, .cloze-highlight"),
+  )) {
     const shape = el.dataset["shape"];
-    if (shape !== "rect" && shape !== "ellipse" && shape !== "polygon" && shape !== "text") continue;
+    if (shape !== "rect" && shape !== "ellipse" && shape !== "polygon" && shape !== "text")
+      continue;
     const kind = KIND_BY_CLASS.find(([c]) => el.classList.contains(c))?.[1] ?? "active";
     const points = (el.dataset["points"] ?? "")
       .split(" ")
@@ -99,7 +102,8 @@ function paint(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number, doc
   ctx.translate(-m.left * w, -m.top * h);
   ctx.beginPath();
   if (m.shape === "rect") ctx.rect(m.left * w, m.top * h, m.width * w, m.height * h);
-  else if (m.shape === "ellipse") ctx.ellipse(m.left * w, m.top * h, m.rx * w, m.ry * h, 0, 0, Math.PI * 2);
+  else if (m.shape === "ellipse")
+    ctx.ellipse(m.left * w, m.top * h, m.rx * w, m.ry * h, 0, 0, Math.PI * 2);
   else if (m.shape === "polygon") {
     m.points.forEach(([x, y], i) => {
       if (i === 0) ctx.moveTo(x * w, y * h);
@@ -129,7 +133,8 @@ function paint(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number, doc
 export function setupImageOcclusion(doc: Document, side?: "question" | "answer"): () => void {
   const canvas = doc.getElementById("image-occlusion-canvas");
   const img = doc.querySelector<HTMLImageElement>("#image-occlusion-container img");
-  if (!(canvas instanceof HTMLCanvasElement) || !img) throw new Error("image occlusion: image or canvas missing");
+  if (!(canvas instanceof HTMLCanvasElement) || !img)
+    throw new Error("image occlusion: image or canvas missing");
   const the = side ?? (doc.getElementById("answer") ? "answer" : "question");
   const masks = visibleMasks(readMasks(doc), the);
   let hidden = false;

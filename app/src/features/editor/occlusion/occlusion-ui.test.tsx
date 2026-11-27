@@ -15,7 +15,10 @@ const two: Occlusion[] = [
   { ordinal: 2, shapes: [{ ellipse: { left: 0.6, top: 0.6, rx: 0.1, ry: 0.1 } }] },
 ];
 
-function setup(initial: Occlusion[] = two, extra: Partial<React.ComponentProps<typeof OcclusionEditor>> = {}) {
+function setup(
+  initial: Occlusion[] = two,
+  extra: Partial<React.ComponentProps<typeof OcclusionEditor>> = {},
+) {
   const onChange = vi.fn<(o: Occlusion[]) => void>();
   renderThemed(
     <OcclusionEditor
@@ -61,7 +64,9 @@ describe("OcclusionEditor", () => {
   it("names every mask for assistive tech", () => {
     setup();
     expect(
-      screen.getByRole("button", { name: "Rectangle 1, group 1, 10% from the left, 10% from the top" }),
+      screen.getByRole("button", {
+        name: "Rectangle 1, group 1, 10% from the left, 10% from the top",
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Ellipse 2, group 2/ })).toBeInTheDocument();
   });
@@ -90,9 +95,7 @@ describe("OcclusionEditor", () => {
     screen.getByRole("button", { name: /^Ellipse 2, group/ }).focus();
     await userEvent.keyboard(" ");
     await userEvent.keyboard("g");
-    expect(last(f)).toEqual([
-      { ordinal: 1, shapes: [two[0]?.shapes[0], two[1]?.shapes[0]] },
-    ]);
+    expect(last(f)).toEqual([{ ordinal: 1, shapes: [two[0]?.shapes[0], two[1]?.shapes[0]] }]);
     await userEvent.keyboard("{Shift>}g{/Shift}");
     expect(last(f)?.map((o) => o.ordinal)).toEqual([2, 3]);
   });
@@ -126,14 +129,18 @@ describe("OcclusionEditor", () => {
   it("copes with 200 masks (worst case)", () => {
     const many: Occlusion[] = Array.from({ length: 200 }, (_, i) => ({
       ordinal: i + 1,
-      shapes: [{ rect: { left: (i % 20) / 20, top: Math.floor(i / 20) / 10, width: 0.04, height: 0.08 } }],
+      shapes: [
+        { rect: { left: (i % 20) / 20, top: Math.floor(i / 20) / 10, width: 0.04, height: 0.08 } },
+      ],
     }));
     setup(many);
     expect(screen.getAllByRole("button", { name: /^Rectangle \d+, group/ })).toHaveLength(200);
   });
 
   it("survives non-finite numbers from the core", () => {
-    setup([{ ordinal: 1, shapes: [{ rect: { left: null, top: null, width: null, height: null } }] }]);
+    setup([
+      { ordinal: 1, shapes: [{ rect: { left: null, top: null, width: null, height: null } }] },
+    ]);
     expect(screen.getByRole("button", { name: /^Rectangle 1, group/ })).toBeInTheDocument();
   });
 });
@@ -147,12 +154,15 @@ describe("OcclusionNoteEditor", () => {
     tags: [],
     occludeInactive: true,
   };
-  const api = (over: Partial<OcclusionApi> = {}): OcclusionApi => ({
-    ...commands,
-    notesGetImageOcclusion: () => Promise.resolve({ status: "ok", data: note }),
-    notesUpdateImageOcclusion: vi.fn(() => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })),
-    ...over,
-  }) as OcclusionApi;
+  const api = (over: Partial<OcclusionApi> = {}): OcclusionApi =>
+    ({
+      ...commands,
+      notesGetImageOcclusion: () => Promise.resolve({ status: "ok", data: note }),
+      notesUpdateImageOcclusion: vi.fn(() =>
+        Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+      ),
+      ...over,
+    }) as OcclusionApi;
 
   it("loads, edits and saves the note", async () => {
     const update = vi.fn(() => Promise.resolve({ status: "ok", data: { changes: {} } }));
@@ -169,18 +179,28 @@ describe("OcclusionNoteEditor", () => {
     screen.getByRole("button", { name: /^Rectangle 1, group/ }).focus();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => { expect(onSaved).toHaveBeenCalled(); });
-    expect(update).toHaveBeenCalledWith(5, expect.objectContaining({ image: "heart.png", header: "H" }));
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalled();
+    });
+    expect(update).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ image: "heart.png", header: "H" }),
+    );
   });
 
   it("shows an error and a retry when loading fails", async () => {
     renderThemed(
       <OcclusionNoteEditor
         target={{ kind: "edit", noteId: 5 }}
-        api={api({ notesGetImageOcclusion: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }) })}
+        api={api({
+          notesGetImageOcclusion: () =>
+            Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+        })}
       />,
     );
-    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent("Couldn’t load");
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
+      "Couldn’t load",
+    );
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 

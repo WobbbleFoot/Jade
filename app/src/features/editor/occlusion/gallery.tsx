@@ -38,7 +38,9 @@ const filled: Occlusion[] = [
 const many: Occlusion[] = [
   ...Array.from({ length: 200 }, (_, i) => ({
     ordinal: i + 1,
-    shapes: [{ rect: { left: (i % 20) / 20, top: Math.floor(i / 20) / 10, width: 0.04, height: 0.08 } }],
+    shapes: [
+      { rect: { left: (i % 20) / 20, top: Math.floor(i / 20) / 10, width: 0.04, height: 0.08 } },
+    ],
   })),
   { ordinal: 201, shapes: [{ rect: { left: null, top: null, width: null, height: null } }] },
 ];
@@ -54,7 +56,8 @@ const note: ImageOcclusionNote = {
 
 const failing: OcclusionApi = {
   ...commands,
-  notesGetImageOcclusion: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
+  notesGetImageOcclusion: () =>
+    Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
 };
 
 const frame = (node: React.ReactNode) => (
@@ -76,10 +79,34 @@ const editor = (initial: Occlusion[], imageSrc: string | null, imageError = fals
 );
 
 export const OCCLUSION_SECTIONS: GallerySection[] = [
-  { id: "occlusion-empty", title: "Image occlusion — empty", group: "Frame", covers: [], render: () => frame(editor([], null)) },
-  { id: "occlusion-filled", title: "Image occlusion — filled", group: "Frame", covers: [], render: () => frame(editor(filled, IMAGE)) },
-  { id: "occlusion-image-error", title: "Image occlusion — bad image", group: "Frame", covers: [], render: () => frame(editor([], null, true)) },
-  { id: "occlusion-worst", title: "Image occlusion — worst case", group: "Frame", covers: [], render: () => frame(editor(many, IMAGE)) },
+  {
+    id: "occlusion-empty",
+    title: "Image occlusion — empty",
+    group: "Frame",
+    covers: [],
+    render: () => frame(editor([], null)),
+  },
+  {
+    id: "occlusion-filled",
+    title: "Image occlusion — filled",
+    group: "Frame",
+    covers: [],
+    render: () => frame(editor(filled, IMAGE)),
+  },
+  {
+    id: "occlusion-image-error",
+    title: "Image occlusion — bad image",
+    group: "Frame",
+    covers: [],
+    render: () => frame(editor([], null, true)),
+  },
+  {
+    id: "occlusion-worst",
+    title: "Image occlusion — worst case",
+    group: "Frame",
+    covers: [],
+    render: () => frame(editor(many, IMAGE)),
+  },
   {
     id: "occlusion-load-error",
     title: "Image occlusion — load error",
@@ -92,6 +119,9 @@ export const OCCLUSION_SECTIONS: GallerySection[] = [
     title: "Image occlusion — note form",
     group: "Frame",
     covers: [],
-    render: () => frame(<OcclusionNoteEditor target={{ kind: "add", deckId: 1, note }} imageUrl={() => IMAGE} />),
+    render: () =>
+      frame(
+        <OcclusionNoteEditor target={{ kind: "add", deckId: 1, note }} imageUrl={() => IMAGE} />,
+      ),
   },
 ];

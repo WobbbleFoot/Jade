@@ -51,8 +51,7 @@ export const OCC_STRINGS = {
     undone: "Undone",
     redone: "Redone",
   },
-  keys:
-    "Arrow keys move a mask; Alt and arrow keys resize it. Space selects, G groups, Shift and G ungroups, Delete removes.",
+  keys: "Arrow keys move a mask; Alt and arrow keys resize it. Space selects, G groups, Shift and G ungroups, Delete removes.",
   header: "Header",
   backExtra: "Back extra",
   tags: "Tags",

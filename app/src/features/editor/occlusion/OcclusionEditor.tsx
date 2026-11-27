@@ -74,23 +74,49 @@ function ShapeEl({ item, selected }: { item: Item; selected: boolean }) {
   };
   const s = item.shape;
   if ("ellipse" in s) {
-    return <ellipse cx={s.ellipse.left ?? 0} cy={s.ellipse.top ?? 0} rx={s.ellipse.rx ?? 0} ry={s.ellipse.ry ?? 0} {...common} />;
+    return (
+      <ellipse
+        cx={s.ellipse.left ?? 0}
+        cy={s.ellipse.top ?? 0}
+        rx={s.ellipse.rx ?? 0}
+        ry={s.ellipse.ry ?? 0}
+        {...common}
+      />
+    );
   }
   if ("polygon" in s) {
-    return <polygon points={s.polygon.points.map(([x, y]) => `${String(x ?? 0)},${String(y ?? 0)}`).join(" ")} {...common} />;
+    return (
+      <polygon
+        points={s.polygon.points.map(([x, y]) => `${String(x ?? 0)},${String(y ?? 0)}`).join(" ")}
+        {...common}
+      />
+    );
   }
   const b = boundsOf(s);
-  return <rect x={b.left} y={b.top} width={b.right - b.left} height={b.bottom - b.top} {...common} />;
+  return (
+    <rect x={b.left} y={b.top} width={b.right - b.left} height={b.bottom - b.top} {...common} />
+  );
 }
 
 export function OcclusionEditor(props: OcclusionEditorProps) {
-  const { imageSrc, imageAlt = "", initial, occludeInactive, onOccludeInactiveChange, onChange, onImage, imageError } = props;
+  const {
+    imageSrc,
+    imageAlt = "",
+    initial,
+    occludeInactive,
+    onOccludeInactiveChange,
+    onChange,
+    onImage,
+    imageError,
+  } = props;
   const [history, setHistory] = useState<History>(() => initHistory(toItems(initial)));
   const [selected, setSelected] = useState<number[]>([]);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState("");
-  const [draft, setDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [draft, setDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(
+    null,
+  );
   const [poly, setPoly] = useState<[number, number][]>([]);
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -119,7 +145,10 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   };
   const remove = () => {
     if (selected.length === 0) return;
-    apply(items.filter((i) => !selected.includes(i.id)), S.status.removed(selected.length));
+    apply(
+      items.filter((i) => !selected.includes(i.id)),
+      S.status.removed(selected.length),
+    );
     setSelected([]);
     svgRef.current?.focus();
   };
@@ -140,7 +169,11 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   };
 
   const select = (id: number, additive: boolean) => {
-    const next = additive ? (selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]) : [id];
+    const next = additive
+      ? selected.includes(id)
+        ? selected.filter((s) => s !== id)
+        : [...selected, id]
+      : [id];
     setSelected(next);
     setStatus(S.status.selected(next.length));
   };
@@ -152,7 +185,12 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (spaceDown.current && scrollRef.current) {
-      panRef.current = { x: e.clientX, y: e.clientY, sl: scrollRef.current.scrollLeft, st: scrollRef.current.scrollTop };
+      panRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        sl: scrollRef.current.scrollLeft,
+        st: scrollRef.current.scrollTop,
+      };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
@@ -188,7 +226,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     const d = drag.current;
     if (d) {
       d.moved = true;
-      const moved = d.base.map((i) => (selected.includes(i.id) ? { ...i, shape: moveShape(i.shape, x - d.x, y - d.y) } : i));
+      const moved = d.base.map((i) =>
+        selected.includes(i.id) ? { ...i, shape: moveShape(i.shape, x - d.x, y - d.y) } : i,
+      );
       setHistory((h) => ({ ...h, present: moved }));
     }
   };
@@ -196,7 +236,8 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     panRef.current = null;
     if (draft && tool !== "select" && tool !== "polygon") {
       const big = Math.abs(draft.x1 - draft.x0) > 0.01 || Math.abs(draft.y1 - draft.y0) > 0.01;
-      if (big) add(tool, shapeFromDrag(tool, draft.x0, draft.y0, draft.x1, draft.y1, S.defaultText));
+      if (big)
+        add(tool, shapeFromDrag(tool, draft.x0, draft.y0, draft.x1, draft.y1, S.defaultText));
       setDraft(null);
     }
     const d = drag.current;
@@ -204,7 +245,11 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     if (d?.moved) {
       // The live move replaced `present`; record the pre-drag state as one undo step.
       const finalItems = history.present;
-      setHistory((h) => ({ past: [...h.past, d.base].slice(-100), present: finalItems, future: [] }));
+      setHistory((h) => ({
+        past: [...h.past, d.base].slice(-100),
+        present: finalItems,
+        future: [],
+      }));
       onChange(toOcclusions(finalItems));
     }
   };
@@ -226,7 +271,12 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
       apply(
         items.map((i) =>
           ids.includes(i.id)
-            ? { ...i, shape: e.altKey ? resizeShape(i.shape, dx * step, dy * step) : moveShape(i.shape, dx * step, dy * step) }
+            ? {
+                ...i,
+                shape: e.altKey
+                  ? resizeShape(i.shape, dx * step, dy * step)
+                  : moveShape(i.shape, dx * step, dy * step),
+              }
             : i,
         ),
       );
@@ -238,7 +288,10 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       if (!selected.includes(item.id)) setSelected([item.id]);
-      apply(items.filter((i) => !ids.includes(i.id)), S.status.removed(ids.length));
+      apply(
+        items.filter((i) => !ids.includes(i.id)),
+        S.status.removed(ids.length),
+      );
       setSelected([]);
       svgRef.current?.focus();
     } else if (e.key.toLowerCase() === "g" && !mod) {
@@ -251,10 +304,18 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   const onRootKey = (e: React.KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
     if (e.target instanceof HTMLInputElement) return;
-    if (e.key === " " && !(e.target instanceof SVGElement) && !(e.target instanceof HTMLButtonElement)) spaceDown.current = true;
+    if (
+      e.key === " " &&
+      !(e.target instanceof SVGElement) &&
+      !(e.target instanceof HTMLButtonElement)
+    )
+      spaceDown.current = true;
     if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      jump(e.shiftKey ? redo(history) : undo(history), e.shiftKey ? S.status.redone : S.status.undone);
+      jump(
+        e.shiftKey ? redo(history) : undo(history),
+        e.shiftKey ? S.status.redone : S.status.undone,
+      );
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       jump(redo(history), S.status.redone);
@@ -275,7 +336,8 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   const takeFile = (file: File | undefined) => {
     if (file && onImage) onImage(file);
   };
-  const imageFile = (list: DataTransfer | null) => Array.from(list?.files ?? []).find((f) => f.type.startsWith("image/"));
+  const imageFile = (list: DataTransfer | null) =>
+    Array.from(list?.files ?? []).find((f) => f.type.startsWith("image/"));
 
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
   const textShape = single && "text" in single.shape ? single : undefined;
@@ -348,7 +410,10 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                 setTool(t);
                 setPoly([]);
               }}
-              options={[{ value: "select", label: S.tool.select }, ...TOOLS.map((k) => ({ value: k, label: S.tool[k] }))]}
+              options={[
+                { value: "select", label: S.tool.select },
+                ...TOOLS.map((k) => ({ value: k, label: S.tool[k] })),
+              ]}
             />
             {TOOLS.map((k) => (
               <Button
@@ -363,10 +428,24 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
               </Button>
             ))}
             <span className="mx-1 h-5 w-px bg-separator" aria-hidden="true" />
-            <Button size="sm" variant="plain" disabled={history.past.length === 0} onClick={() => { jump(undo(history), S.status.undone); }}>
+            <Button
+              size="sm"
+              variant="plain"
+              disabled={history.past.length === 0}
+              onClick={() => {
+                jump(undo(history), S.status.undone);
+              }}
+            >
               {S.undo}
             </Button>
-            <Button size="sm" variant="plain" disabled={history.future.length === 0} onClick={() => { jump(redo(history), S.status.redone); }}>
+            <Button
+              size="sm"
+              variant="plain"
+              disabled={history.future.length === 0}
+              onClick={() => {
+                jump(redo(history), S.status.redone);
+              }}
+            >
               {S.redo}
             </Button>
             <Button size="sm" variant="plain" disabled={selected.length < 2} onClick={doGroup}>
@@ -379,14 +458,34 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
               {S.remove}
             </Button>
             <span className="mx-1 h-5 w-px bg-separator" aria-hidden="true" />
-            <Button size="sm" variant="plain" onClick={() => { setZoom([...ZOOMS].reverse().find((z) => z < zoom) ?? zoom); }}>
+            <Button
+              size="sm"
+              variant="plain"
+              onClick={() => {
+                setZoom([...ZOOMS].reverse().find((z) => z < zoom) ?? zoom);
+              }}
+            >
               {S.zoomOut}
             </Button>
-            <span className="min-w-10 text-center text-subheadline text-label-2 tabular-nums">{S.zoom(Math.round(zoom * 100))}</span>
-            <Button size="sm" variant="plain" onClick={() => { setZoom(ZOOMS.find((z) => z > zoom) ?? zoom); }}>
+            <span className="min-w-10 text-center text-subheadline text-label-2 tabular-nums">
+              {S.zoom(Math.round(zoom * 100))}
+            </span>
+            <Button
+              size="sm"
+              variant="plain"
+              onClick={() => {
+                setZoom(ZOOMS.find((z) => z > zoom) ?? zoom);
+              }}
+            >
               {S.zoomIn}
             </Button>
-            <Button size="sm" variant="plain" onClick={() => { setZoom(1); }}>
+            <Button
+              size="sm"
+              variant="plain"
+              onClick={() => {
+                setZoom(1);
+              }}
+            >
               {S.zoomFit}
             </Button>
             <Button size="sm" variant="plain" onClick={() => fileRef.current?.click()}>
@@ -409,7 +508,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                 { value: "one", label: S.hideOne },
               ]}
             />
-            <span className="text-footnote text-label-3">{occludeInactive ? S.modeHint.hideAll : S.modeHint.hideOne}</span>
+            <span className="text-footnote text-label-3">
+              {occludeInactive ? S.modeHint.hideAll : S.modeHint.hideOne}
+            </span>
           </div>
           {tool === "polygon" && (
             <div className="flex items-center gap-2 text-footnote text-label-3">
@@ -420,9 +521,17 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
             </div>
           )}
           <div className="flex min-h-0 gap-3">
-            <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-separator bg-fill-3 p-2">
+            <div
+              ref={scrollRef}
+              className="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-separator bg-fill-3 p-2"
+            >
               <div className="relative mx-auto" style={{ width: `${String(zoom * 100)}%` }}>
-                <img src={imageSrc} alt={imageAlt} draggable={false} className="block h-auto w-full select-none" />
+                <img
+                  src={imageSrc}
+                  alt={imageAlt}
+                  draggable={false}
+                  className="block h-auto w-full select-none"
+                />
                 <svg
                   ref={svgRef}
                   viewBox="0 0 1 1"
@@ -449,7 +558,13 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                         role="button"
                         tabIndex={0}
                         aria-pressed={selected.includes(item.id)}
-                        aria-label={S.shapeName(S.kind[kindOf(item.shape)], i + 1, item.ordinal, Math.round(b.left * 100), Math.round(b.top * 100))}
+                        aria-label={S.shapeName(
+                          S.kind[kindOf(item.shape)],
+                          i + 1,
+                          item.ordinal,
+                          Math.round(b.left * 100),
+                          Math.round(b.top * 100),
+                        )}
                         onKeyDown={(e) => {
                           onShapeKey(e, item);
                         }}
@@ -471,7 +586,13 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                     />
                   )}
                   {poly.length > 0 && (
-                    <polyline points={poly.map(([x, y]) => `${String(x)},${String(y)}`).join(" ")} fill="none" stroke="var(--accent-text)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                    <polyline
+                      points={poly.map(([x, y]) => `${String(x)},${String(y)}`).join(" ")}
+                      fill="none"
+                      stroke="var(--accent-text)"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                    />
                   )}
                 </svg>
               </div>
@@ -506,7 +627,11 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                   aria-label={S.textOf}
                   value={textShape.shape.text.text}
                   onValueChange={(v) => {
-                    apply(items.map((i) => (i.id === textShape.id ? { ...i, shape: setText(i.shape, v) } : i)));
+                    apply(
+                      items.map((i) =>
+                        i.id === textShape.id ? { ...i, shape: setText(i.shape, v) } : i,
+                      ),
+                    );
                   }}
                 />
               )}

@@ -20,8 +20,7 @@ export type OcclusionApi = Pick<
 >;
 
 export type OcclusionTarget =
-  | { kind: "edit"; noteId: NoteId }
-  | { kind: "add"; deckId: DeckId; note: ImageOcclusionNote };
+  { kind: "edit"; noteId: NoteId } | { kind: "add"; deckId: DeckId; note: ImageOcclusionNote };
 
 export interface OcclusionNoteEditorProps {
   target: OcclusionTarget;

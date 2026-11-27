@@ -90,7 +90,12 @@ export function boundsOf(s: OcclusionShape): Bounds {
   const l = num(s.text.left);
   const t = num(s.text.top);
   const h = num(s.text.fs) || 0.05;
-  return { left: l, top: t, right: l + Math.max(h * s.text.text.length * 0.6, MIN_SIZE), bottom: t + h };
+  return {
+    left: l,
+    top: t,
+    right: l + Math.max(h * s.text.text.length * 0.6, MIN_SIZE),
+    bottom: t + h,
+  };
 }
 
 /** Moves a shape by (dx, dy), keeping its bounds inside the image. */
@@ -99,10 +104,16 @@ export function moveShape(s: OcclusionShape, dx: number, dy: number): OcclusionS
   const x = Math.min(1 - b.right, Math.max(-b.left, dx));
   const y = Math.min(1 - b.bottom, Math.max(-b.top, dy));
   if ("rect" in s)
-    return { rect: { ...s.rect, left: round(num(s.rect.left) + x), top: round(num(s.rect.top) + y) } };
+    return {
+      rect: { ...s.rect, left: round(num(s.rect.left) + x), top: round(num(s.rect.top) + y) },
+    };
   if ("ellipse" in s)
     return {
-      ellipse: { ...s.ellipse, left: round(num(s.ellipse.left) + x), top: round(num(s.ellipse.top) + y) },
+      ellipse: {
+        ...s.ellipse,
+        left: round(num(s.ellipse.left) + x),
+        top: round(num(s.ellipse.top) + y),
+      },
     };
   if ("polygon" in s)
     return {
@@ -111,7 +122,9 @@ export function moveShape(s: OcclusionShape, dx: number, dy: number): OcclusionS
         points: s.polygon.points.map(([px, py]) => [round(num(px) + x), round(num(py) + y)]),
       },
     };
-  return { text: { ...s.text, left: round(num(s.text.left) + x), top: round(num(s.text.top) + y) } };
+  return {
+    text: { ...s.text, left: round(num(s.text.left) + x), top: round(num(s.text.top) + y) },
+  };
 }
 
 /** Grows (positive) or shrinks the shape's bounding box from its bottom-right corner. */
@@ -120,7 +133,15 @@ export function resizeShape(s: OcclusionShape, dw: number, dh: number): Occlusio
   const w = Math.min(1 - b.left, Math.max(MIN_SIZE, b.right - b.left + dw));
   const h = Math.min(1 - b.top, Math.max(MIN_SIZE, b.bottom - b.top + dh));
   if ("rect" in s)
-    return { rect: { ...s.rect, left: round(b.left), top: round(b.top), width: round(w), height: round(h) } };
+    return {
+      rect: {
+        ...s.rect,
+        left: round(b.left),
+        top: round(b.top),
+        width: round(w),
+        height: round(h),
+      },
+    };
   if ("ellipse" in s) {
     return {
       ellipse: {
@@ -182,10 +203,20 @@ export function shapeFromDrag(
   const t = clamp01(Math.min(y0, y1));
   const w = Math.max(MIN_SIZE, clamp01(Math.max(x0, x1)) - l);
   const h = Math.max(MIN_SIZE, clamp01(Math.max(y0, y1)) - t);
-  if (kind === "rect") return { rect: { left: round(l), top: round(t), width: round(w), height: round(h) } };
+  if (kind === "rect")
+    return { rect: { left: round(l), top: round(t), width: round(w), height: round(h) } };
   if (kind === "ellipse")
-    return { ellipse: { left: round(l + w / 2), top: round(t + h / 2), rx: round(w / 2), ry: round(h / 2) } };
-  return { text: { left: round(l), top: round(t), text: label, scale: 1, fs: round(Math.max(h, 0.04)) } };
+    return {
+      ellipse: {
+        left: round(l + w / 2),
+        top: round(t + h / 2),
+        rx: round(w / 2),
+        ry: round(h / 2),
+      },
+    };
+  return {
+    text: { left: round(l), top: round(t), text: label, scale: 1, fs: round(Math.max(h, 0.04)) },
+  };
 }
 
 export function polygonFrom(points: readonly (readonly [number, number])[]): OcclusionShape {

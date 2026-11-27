@@ -27,7 +27,10 @@ describe("image occlusion card script", () => {
       ["highlight", "polygon"],
     ]);
     expect(masks[0]).toMatchObject({ left: 0.1, height: 0.4, occludeInactive: true });
-    expect(masks[2]?.points).toEqual([[0.1, 0.1], [0.5, 0.1]]);
+    expect(masks[2]?.points).toEqual([
+      [0.1, 0.1],
+      [0.5, 0.1],
+    ]);
   });
 
   it("question masks the active shape and, with oi, the others", () => {
