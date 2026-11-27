@@ -188,9 +188,6 @@ export function AppFrame({
     openBrowse: () => {
       go("browse");
     },
-    about: () => {
-      go("about");
-    },
     // Study and Statistics live in the main window (A-Q24); Browse also has its own window.
     studyNow: () => {
       go("study");
