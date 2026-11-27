@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Never on a self-hosted machine: this deletes system SDKs (owner, 2026-11-29).
+if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then echo "free-disk: not a GitHub-hosted runner, skipping"; exit 0; fi
 # Free runner disk on GitHub-hosted Ubuntu before a Rust build (a full build needs ~10 GB of target/,
 # and tools/doctor.sh wants 15 GB free). Removes preinstalled toolchains this repo never uses.
 set -euo pipefail
