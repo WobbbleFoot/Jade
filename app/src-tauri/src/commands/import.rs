@@ -122,15 +122,17 @@ fn restore_colpkg(
         .ok_or_else(|| AppError::not_found("no profile is open"))?;
     let dir = state.current_dir()?;
     // Forced safety backup, then close (which backs up again only if due).
-    state.with_profile_blocking(|_, backups, col| {
+    let backups = state.with_profile_blocking(|_, backups, col| {
         std::fs::create_dir_all(backups)?;
-        col.maybe_backup(backups, true).map(|_| ())
+        col.maybe_backup(backups, true)?;
+        Ok(backups.to_path_buf())
     })?;
     state.close()?;
-    let restored = athena_core::import_export::import_colpkg(
+    let restored = athena_core::import_export::import_colpkg_guarded(
         colpkg,
         &dir.join(COLLECTION_FILE),
         &dir.join(MEDIA_FOLDER),
+        &backups,
         job,
     );
     // Reopen what is on disk: the restored collection, or the old one if the restore failed.

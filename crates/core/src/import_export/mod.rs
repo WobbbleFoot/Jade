@@ -14,6 +14,8 @@ use crate::progress::JobContext;
 
 mod apkg;
 mod colpkg;
+#[cfg(test)]
+mod colpkg_guard_tests;
 mod export;
 mod foreign;
 mod other_store;
@@ -316,5 +318,20 @@ pub fn import_colpkg(
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
+    colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
+}
+
+/// [`import_colpkg`] behind the A-FIX-IMPORT-1 guard: refuses unless `backup_folder` holds a
+/// readable backup of the current collection (`AppErrorKind::Conflict`, details
+/// `{reason: "noVerifiedBackup"}`), leaving the existing collection untouched. A `col_path`
+/// that does not exist yet has nothing to protect and skips the check.
+pub fn import_colpkg_guarded(
+    colpkg: &Path,
+    col_path: &Path,
+    media_folder: &Path,
+    backup_folder: &Path,
+    job: &JobContext,
+) -> Result<u32> {
+    colpkg::verify_backup_exists(col_path, backup_folder)?;
     colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
 }

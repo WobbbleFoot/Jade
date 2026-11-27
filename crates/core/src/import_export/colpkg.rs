@@ -13,7 +13,8 @@ use super::package::PackageReader;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
-use crate::error::Result;
+use crate::backup::list_backups;
+use crate::error::{AppError, Result};
 use crate::progress::JobContext;
 use crate::time::SystemClock;
 
@@ -47,6 +48,25 @@ pub(crate) fn restore_colpkg(
     }
     std::fs::rename(temp.path(), col_path)?;
     Ok(restored)
+}
+
+/// A-FIX-IMPORT-1: the newest backup in `backup_folder` must exist and open as a package.
+pub(crate) fn verify_backup_exists(col_path: &Path, backup_folder: &Path) -> Result<()> {
+    if !col_path.exists() {
+        return Ok(());
+    }
+    let refuse = |why: String| {
+        AppError::conflict(format!(
+            "refusing to replace the collection: {why}; back it up first"
+        ))
+        .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
+    };
+    let Some(newest) = list_backups(backup_folder)?.into_iter().next() else {
+        return Err(refuse("no backup of the current collection exists".into()));
+    };
+    PackageReader::open(Path::new(&newest.path))
+        .map(|_| ())
+        .map_err(|e| refuse(format!("the newest backup is unreadable ({})", e.message)))
 }
 
 fn build_collection(
