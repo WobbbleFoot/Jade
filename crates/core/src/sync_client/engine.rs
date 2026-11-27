@@ -15,7 +15,7 @@ use rusqlite::types::Value;
 use super::wire::{self, Row};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
-use crate::ids::{NoteId, NotetypeId, Usn};
+use crate::ids::{CardId, NoteId, NotetypeId, Usn};
 use crate::notes::Note;
 use crate::storage::{GraveKind, Table, fill_sort_field_and_checksum};
 use crate::time::TimestampSecs;
@@ -209,15 +209,28 @@ impl Collection {
                 }
                 Ok(())
             };
+            // A grave also removes the card's review history (owner requirement; the card
+            // grave is the tombstone, so the protocol carries no revlog graves).
+            let drop_revlog = |col: &Collection, card: i64| -> Result<()> {
+                for rid in col.storage.revlog_ids_for_card(CardId(card))? {
+                    col.storage
+                        .delete_row(Table::Revlog, &[Value::Integer(rid)])?;
+                }
+                Ok(())
+            };
             for &id in &graves.cards {
                 col.storage
                     .delete_row(Table::Cards, &[Value::Integer(id)])?;
+                drop_revlog(col, id)?;
                 record(col, id, GraveKind::Card)?;
             }
             for &id in &graves.notes {
                 for card in col.storage.card_ids_of_note(NoteId(id))? {
                     col.storage
                         .delete_row(Table::Cards, &[Value::Integer(card.0)])?;
+                    drop_revlog(col, card.0)?;
+                    // The card grave is the tombstone for its revlog on other devices.
+                    record(col, card.0, GraveKind::Card)?;
                 }
                 col.storage
                     .delete_row(Table::Notes, &[Value::Integer(id)])?;
@@ -425,7 +438,18 @@ impl Collection {
                 }
             }
             for entry in &chunk.revlog {
-                if !col.storage.revlog_exists(entry.id)? {
+                // A graved card's history was deleted on purpose: never re-insert an orphan.
+                let graved = col
+                    .storage
+                    .get_row(
+                        Table::Graves,
+                        &[
+                            Value::Integer(entry.card_id),
+                            Value::Integer(GraveKind::Card as i64),
+                        ],
+                    )?
+                    .is_some();
+                if !graved && !col.storage.revlog_exists(entry.id)? {
                     let mut row = wire::revlog_to_row(entry);
                     wire::set_usn(&mut row, 2, ctx.usn(entry.usn));
                     col.storage.put_row(Table::Revlog, &row)?;
