@@ -90,8 +90,19 @@ export const STRINGS = {
     } satisfies Record<CardCountKind, string>,
   },
   intervals: { title: "Review intervals", xLabel: "Interval", series: "Cards" },
-  ease: { title: "Ease", xLabel: "Ease", series: "Cards" },
-  difficulty: { title: "Card difficulty", xLabel: "Difficulty", series: "Cards" },
+  /** SM-2 shows "Ease", FSRS shows "Difficulty"; both share the plain-language subtitle (§1 rule 10). */
+  ease: {
+    title: "Ease",
+    xLabel: "Ease setting",
+    series: "Cards",
+    subtitle: "How hard cards are for you",
+  },
+  difficulty: {
+    title: "Difficulty",
+    xLabel: "Difficulty level",
+    series: "Cards",
+    subtitle: "How hard cards are for you",
+  },
   stability: { title: "Card stability", xLabel: "Stability", series: "Cards" },
   retrievability: { title: "Card retrievability", xLabel: "Retrievability", series: "Cards" },
   hours: {
