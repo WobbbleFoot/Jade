@@ -191,6 +191,51 @@ impl Collection {
         Ok(card)
     }
 
+    /// Renders card `template_idx` of `note` with a (possibly unsaved) `notetype`: templates,
+    /// fields and CSS come from the argument, never from the stored note type. Read-only: no
+    /// transaction and no undo entry (note type manager live preview, CCR-20).
+    pub fn render_notetype_preview(
+        &mut self,
+        notetype: &crate::notetype::Notetype,
+        note: &Note,
+        template_idx: usize,
+        options: RenderOptions,
+    ) -> Result<RenderedCard> {
+        if notetype.fields.len() != note.fields.len() {
+            return Err(AppError::invalid_input(format!(
+                "note has {} fields but the note type has {}",
+                note.fields.len(),
+                notetype.fields.len()
+            )));
+        }
+        // Cloze note types render every ordinal with their single template.
+        let limit = if notetype.is_cloze() {
+            usize::from(u16::MAX)
+        } else {
+            notetype.templates.len()
+        };
+        if notetype.templates.is_empty() || template_idx >= limit {
+            return Err(AppError::invalid_input(format!(
+                "card template {template_idx} is out of range ({} templates)",
+                notetype.templates.len()
+            )));
+        }
+        let deck_name = self
+            .get_deck(self.current_deck_id()?)?
+            .map(|d| d.name)
+            .unwrap_or_default();
+        let info = card::CardInfo {
+            template_idx: template_idx as u16, // bounded above (<= u16::MAX)
+            deck_name,
+            flags: 0,
+            card_id: 0,
+        };
+        // Same as the other previews: flag LaTeX images that still need generating (P12.04).
+        let (mut card, latex) = card::render(notetype, note, info, options)?;
+        card.latex_missing = self.latex_images_missing(&latex);
+        Ok(card)
+    }
+
     fn require_notetype_for_render(
         &self,
         id: crate::ids::NotetypeId,

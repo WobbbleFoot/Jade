@@ -791,3 +791,6 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-29T11:40Z | GATE      | master         | PLAT-2 | merge: PASS G0 G1 (rust 1128, vitest 542, e2e 127) G2 G3 G4 G6 G7 G8; G5 fixed by snapshot accept (CCR-28)
 2026-11-29T11:40Z | REVIEW    | master         | PLAT-2 | APPROVE. Capabilities reviewed: settings-only dialog grant; strict CSP replaces csp:null on main (incl. blob: media for recording playback); dev CSP localhost-only. Integration fixes: narrow caps kept, A-Q24 menu layout, 3 owner-approved test updates, Browser typed cells (P11.09-cells).
 2026-11-29T11:40Z | MERGE     | master         | PLAT-2 | merged 3dc3e3b: BROWSE-WINDOW(-r1), PLATFORM-WIRE-2, P18.10, P14.01b, P14.01, P09.04, FIX-CARDFRAME-PROTO, P11.09 (+cells fix)
+2026-11-29T12:30Z | GATE      | master         | BE-BATCH | merge: all PASS (rust 1143, vitest 542, e2e 127)
+2026-11-29T12:30Z | REVIEW    | master         | BE-BATCH | APPROVE. Integration fix: render_notetype_preview (CCR-20) adapted to P12.04's (card, latex) render return; mock notetypesRenderPreview; bindings. P02.02 closed as superseded (only stale docs commits). P07.03 has no branch → build work after the queue.
+2026-11-29T12:30Z | MERGE     | master         | BE-BATCH | merged bb7afe0: WIRE-SQ, CCR-8, CCR-20

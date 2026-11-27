@@ -287,6 +287,68 @@ fn preview_of_unsaved_note() {
 }
 
 #[test]
+fn notetype_preview_uses_unsaved_templates_and_css() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}}", "{{Back}}")],
+    );
+    let mut nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["f".into(), "b".into()];
+    nt.templates[0].config.q_format = "EDITED {{Front}}".into();
+    nt.config.css = ".card { color: red; }".into();
+    let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+    assert_eq!(r.question_html, "EDITED f");
+    assert_eq!(r.css, ".card { color: red; }");
+    let stored = col.get_notetype(id).unwrap().unwrap();
+    assert_eq!(stored.templates[0].config.q_format, "{{Front}}");
+}
+
+#[test]
+fn notetype_preview_validates_inputs() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}}", "{{Back}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["f".into(), "b".into()];
+    let e = col
+        .render_notetype_preview(&nt, &note, 1, FULL)
+        .unwrap_err();
+    assert_eq!(e.kind, crate::error::AppErrorKind::InvalidInput);
+    note.fields.push("extra".into());
+    let e = col
+        .render_notetype_preview(&nt, &note, 0, FULL)
+        .unwrap_err();
+    assert_eq!(e.kind, crate::error::AppErrorKind::InvalidInput);
+}
+
+#[test]
+fn notetype_preview_cloze() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text"],
+        &[("{{cloze:Text}}", "{{cloze:Text}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec!["a {{c1::b}} {{c2::c}}".into()];
+    let r = col.render_notetype_preview(&nt, &note, 1, FULL).unwrap();
+    assert!(r.question_html.contains("[...]"));
+    assert!(r.question_html.contains(">b<") && !r.question_html.contains(">c<"));
+    assert_eq!(r.ord, 1);
+}
+
+#[test]
 fn missing_card_is_not_found() {
     let mut col = col();
     let err = col.render_card(CardId(42), FULL).unwrap_err();

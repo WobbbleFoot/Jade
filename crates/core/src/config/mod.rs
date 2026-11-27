@@ -441,7 +441,7 @@ impl BoolKey {
 }
 
 /// Config keys whose value changes what is due, the limits or the order of the study queues.
-fn affects_study_queues(key: &str) -> bool {
+pub(crate) fn affects_study_queues(key: &str) -> bool {
     const KEYS: [&str; 16] = [
         ConfigKey::Rollover.as_str(),
         ConfigKey::LearnAheadSecs.as_str(),
