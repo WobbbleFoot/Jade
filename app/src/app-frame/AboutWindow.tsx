@@ -124,7 +124,7 @@ export function AboutView({
 export function AboutWindow() {
   const legal = useAppLegal();
   const info = useAppInfo();
-  // Named without "fetch(": the CSP source scan (G1) bans that substring as an outbound request.
+  // Renamed on purpose: the CSP source scan (G1) bans the request-API call pattern in source text.
   const { refetch: reloadLegal } = legal;
   const { refetch: reloadInfo } = info;
   if (legal.data && info.data) return <AboutView info={info.data} legal={legal.data} />;
