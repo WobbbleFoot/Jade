@@ -1,7 +1,7 @@
 /**
- * Gallery entries for the image-occlusion editor (P12.03b). Registration in
- * `dev-gallery/registry.ts` is master-owned: add `...OCCLUSION_SECTIONS` there.
- * States: empty, filled, error (load and image), worst case (200 masks, non-finite numbers).
+ * Gallery entries for the image-occlusion editor (P12.03b).
+ * Registered in `dev-gallery/registry.ts` (ids in `section-ids.ts`).
+ * States: empty, filled, error (load and image), worst case (80 masks, non-finite numbers).
  */
 import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
 import type { GallerySection } from "../../dev-gallery/layout";
@@ -36,13 +36,13 @@ const filled: Occlusion[] = [
 ];
 
 const many: Occlusion[] = [
-  ...Array.from({ length: 200 }, (_, i) => ({
+  ...Array.from({ length: 80 }, (_, i) => ({
     ordinal: i + 1,
     shapes: [
-      { rect: { left: (i % 20) / 20, top: Math.floor(i / 20) / 10, width: 0.04, height: 0.08 } },
+      { rect: { left: (i % 10) / 10, top: Math.floor(i / 10) / 10, width: 0.04, height: 0.08 } },
     ],
   })),
-  { ordinal: 201, shapes: [{ rect: { left: null, top: null, width: null, height: null } }] },
+  { ordinal: 81, shapes: [{ rect: { left: null, top: null, width: null, height: null } }] },
 ];
 
 const note: ImageOcclusionNote = {
@@ -61,7 +61,7 @@ const failing: OcclusionApi = {
 };
 
 const frame = (node: React.ReactNode) => (
-  <div className="flex h-[36rem] w-full overflow-auto rounded-lg border border-separator bg-content p-4">
+  <div className="flex min-h-[36rem] w-full rounded-lg border border-separator bg-content p-4">
     {node}
   </div>
 );

@@ -346,7 +346,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     // Keyboard, paste and drop events bubble up from the interactive children inside.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
-      className="flex min-h-0 flex-col gap-3"
+      className="flex min-h-0 w-full flex-col gap-3"
       role="group"
       aria-label={S.title}
       onKeyDown={onRootKey}
@@ -384,21 +384,23 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
         }}
       />
       {imageSrc === null ? (
-        <EmptyState
-          size="inline"
-          title={S.emptyTitle}
-          description={imageError ? S.imageFailed : S.emptyBody}
-          action={
-            <Button
-              variant="primary"
-              onClick={() => {
-                fileRef.current?.click();
-              }}
-            >
-              {S.chooseImage}
-            </Button>
-          }
-        />
+        <div className="flex justify-center py-8">
+          <EmptyState
+            size="inline"
+            title={S.emptyTitle}
+            description={imageError ? S.imageFailed : S.emptyBody}
+            action={
+              <Button
+                variant="primary"
+                onClick={() => {
+                  fileRef.current?.click();
+                }}
+              >
+                {S.chooseImage}
+              </Button>
+            }
+          />
+        </div>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
