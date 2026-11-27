@@ -12,7 +12,7 @@
  * Motion.
  */
 import { CircleAlert, CircleCheck, X } from "lucide-react";
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { presence, useReducedMotion, useSpring } from "../motion";
 import { Button } from "./Button";
@@ -154,7 +154,7 @@ function ToastItem({ record, toaster, closeLabel, reduced }: ToastItemProps) {
   const transition = useSpring("smooth");
   const variants = presence("rise", reduced);
   return (
-    <motion.li
+    <m.li
       layout={!reduced}
       aria-hidden={present ? undefined : true}
       inert={!present}
@@ -203,6 +203,6 @@ function ToastItem({ record, toaster, closeLabel, reduced }: ToastItemProps) {
       >
         <X aria-hidden="true" />
       </IconButton>
-    </motion.li>
+    </m.li>
   );
 }

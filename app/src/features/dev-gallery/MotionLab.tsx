@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useState } from "react";
 import {
   SPRINGS,
@@ -82,7 +82,7 @@ export function MotionLab() {
         </span>
       </div>
       <div className="h-12 w-80 rounded-full bg-fill-1 p-1">
-        <motion.div
+        <m.div
           data-testid="motion-ball"
           className="size-10 rounded-full bg-accent"
           animate={reduced ? { opacity: moved ? 0.5 : 1 } : { x: moved ? "690%" : "0%" }}

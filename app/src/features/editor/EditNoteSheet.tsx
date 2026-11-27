@@ -237,19 +237,4 @@ function Form({
   );
 }
 
-/** For hosts: `const { open, sheet } = useEditNoteSheet({ onSaved })`; render `sheet`. */
-export function useEditNoteSheet(options: { onSaved?: () => void; api?: EditNoteApi }) {
-  const [noteId, setNoteId] = useState<NoteId | null>(null);
-  const sheet =
-    noteId === null ? null : (
-      <EditNoteSheet
-        noteId={noteId}
-        onSaved={options.onSaved}
-        {...(options.api ? { api: options.api } : {})}
-        onClose={() => {
-          setNoteId(null);
-        }}
-      />
-    );
-  return { open: setNoteId, sheet };
-}
+export { useEditNoteSheet } from "./useEditNoteSheet";

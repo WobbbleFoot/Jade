@@ -26,7 +26,6 @@ import {
   SquareStack,
 } from "lucide-react";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
-import { Sheet } from "../design/primitives/Dialog";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { Spinner } from "../design/primitives/Spinner";
 import type { ScreenId } from "./navigation";
@@ -154,10 +153,12 @@ export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayPro
 
 const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
 const ExportSheet = feature<OverlayProps>("../features/import/ExportSheet.tsx", "ExportSheet");
+// The sheet chrome (Base UI dialog) loads with Card Info, not with the frame.
 const CardInfo = feature<{ cardId: number | null }>(
   "../features/card-info/CardInfo.tsx",
   "CardInfo",
 );
+const CardInfoOverlay = lazy(() => import("./CardInfoOverlay"));
 const FilteredDeckSheet = feature<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -201,21 +202,7 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
       />
     ),
   }),
-  ...(CardInfo && {
-    cardInfo: ({ open, onOpenChange }: OverlayProps) => (
-      <Sheet
-        open={open}
-        onOpenChange={onOpenChange}
-        title={STRINGS.cardInfo.title}
-        size="lg"
-        dismissible
-      >
-        <Suspense fallback={<Loading />}>
-          <CardInfo cardId={null} />
-        </Suspense>
-      </Sheet>
-    ),
-  }),
+  ...(CardInfo && { cardInfo: CardInfoOverlay }),
 };
 
 /** Stand-in for a screen whose module isn't in the tree yet. */

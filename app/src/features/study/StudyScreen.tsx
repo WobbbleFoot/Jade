@@ -4,7 +4,7 @@
  * P14.02b: the custom scheduling script (if set) runs in a sandbox owned by this screen.
  */
 import { useEffect, useState } from "react";
-import { useEditNoteSheet } from "../editor/EditNoteSheet";
+import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { Reviewer } from "./Reviewer";

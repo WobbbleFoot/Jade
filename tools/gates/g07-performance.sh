@@ -6,13 +6,18 @@ cd "$ROOT"
 notes=()
 if app_changed || [ "$LEVEL" = checkpoint ]; then
   run_logged g7-build pnpm -C app exec vite build --outDir "$LOGDIR/dist" --emptyOutDir || fail "vite build"
-  bytes=$(find "$LOGDIR/dist" -type f \( -name '*.js' -o -name '*.css' \) -printf '%s\n' | awk '{s+=$1} END {print s+0}')
-  echo "BUNDLE_BYTES=$bytes" >"$LOGDIR/bundle.env"
-  base=$(metric bundle.bytes)
-  if [ -n "$base" ] && [ "$base" -gt 0 ] && [ "$bytes" -gt $(( base * 120 / 100 )) ]; then
-    fail "bundle ${bytes}B > baseline ${base}B +20%"
-  fi
-  notes+=("bundle ${bytes}B (baseline ${base:-none})")
+  read -r startup bytes < <(python3 -I tools/gates/bundle_budget.py "$LOGDIR/dist") || fail "bundle_budget.py"
+  printf 'BUNDLE_BYTES=%s\nBUNDLE_STARTUP_BYTES=%s\n' "$bytes" "$startup" >"$LOGDIR/bundle.env"
+  # Two budgets (SIZE-1), each +20% over its baseline: startup (entry chunk + its static imports +
+  # entry CSS) and total (every .js/.css file).
+  for pair in "total:$bytes:bundle.bytes" "startup:$startup:bundle.startup_bytes"; do
+    IFS=: read -r name now key <<<"$pair"
+    base=$(metric "$key")
+    if [ -n "$base" ] && [ "$base" -gt 0 ] && [ "$now" -gt $(( base * 120 / 100 )) ]; then
+      fail "bundle $name ${now}B > baseline ${base}B +20%"
+    fi
+    notes+=("bundle $name ${now}B (baseline ${base:-none})")
+  done
 fi
 if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; then
   load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)

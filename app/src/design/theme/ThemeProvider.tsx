@@ -13,7 +13,7 @@
  * delay, instant once one is open; §3).
  */
 import { Tooltip } from "@base-ui/react/tooltip";
-import { MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import {
   createContext,
   type ReactNode,
@@ -94,6 +94,8 @@ export interface ThemeProviderProps {
 
 /** Id of the <style> element that carries the active user theme. */
 export const USER_THEME_STYLE_ID = "athena-user-theme";
+
+const loadMotionFeatures = () => import("../motion-features").then((module) => module.default);
 
 export function ThemeProvider({
   children,
@@ -188,7 +190,9 @@ export function ThemeProvider({
   return (
     <AppearanceContext value={value}>
       <MotionConfig reducedMotion={resolved.reduceMotion ? "always" : "never"}>
-        <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
+        <LazyMotion features={loadMotionFeatures}>
+          <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
+        </LazyMotion>
       </MotionConfig>
     </AppearanceContext>
   );
