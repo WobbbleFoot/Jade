@@ -69,3 +69,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Never use `git` inside a compound shell command in a worktree agent: the sandbox refuses; run it alone.
 ## PARITY-LB
 - `load_balancer` kind: fuzz-on child processes (`--lb-child`, `PARITY_FUZZ_ON=1`), one per TZ. The balancer only acts after `get_queued_cards`.
+## WIRE-CMD-IO + PARITY-EXPORT
+- Scratch-deck export test: `crates/core/src/import_export/export/scratch_tests.rs`; checker: `check_scratch` in `tools/parity/check_export.py`. G2 runs both when python `anki` imports.
+- Real anki 26.09.4 re-stamps revlog ids on import (unique, ascending); compare revlog by content and order, not id.
+- `cd` into the main checkout from a worktree session writes into main: always use the worktree absolute path. `pkill -f` can kill your own shell.
+- Command bodies use injected `State<AppState>` / `State<JobRegistry>` / `Window` (invisible to bindings, like `jobs_cancel`).
