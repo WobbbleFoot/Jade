@@ -53,7 +53,7 @@ describe("Statistics screen", () => {
       "Reviews",
       "Card counts",
       "Review intervals",
-      "Card difficulty",
+      "Difficulty",
       "Card stability",
       "Card retrievability",
       "Hourly breakdown",
@@ -63,6 +63,32 @@ describe("Statistics screen", () => {
     ])
       expect(await heading(name)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Ease" })).not.toBeInTheDocument();
+  });
+
+  it("renders the Ease and Difficulty charts without duplicate React keys", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const api: StatsApi = {
+        statsGraphs: async (s, d) => {
+          const r = await commands.statsGraphs(s, d);
+          if (r.status !== "ok") return r;
+          const data: GraphsData = { ...r.data, fsrs: false, eases: [{ start: 130, count: 4 }] };
+          return { status: "ok", data };
+        },
+      };
+      setup({ api });
+      expect(await heading("Ease")).toBeInTheDocument();
+      const dup = errors.mock.calls.filter((c) => String(c[0]).includes("same key"));
+      expect(dup).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("shows Difficulty with a plain-language subtitle under FSRS", async () => {
+    setup();
+    expect(await heading("Difficulty")).toBeInTheDocument();
+    expect(screen.getByText("How hard cards are for you")).toBeInTheDocument();
   });
 
   it("shows Ease instead of the FSRS graphs under SM-2", async () => {
@@ -76,7 +102,8 @@ describe("Statistics screen", () => {
     };
     setup({ api });
     expect(await heading("Ease")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Card difficulty" })).not.toBeInTheDocument();
+    expect(screen.getByText("How hard cards are for you")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Difficulty" })).not.toBeInTheDocument();
   });
 
   it("asks the backend for the chosen scope and period", { timeout: 30_000 }, async () => {

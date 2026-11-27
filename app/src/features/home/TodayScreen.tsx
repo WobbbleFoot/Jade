@@ -28,6 +28,7 @@ import type {
   MenuAction,
 } from "../../ipc/bindings";
 import { defaultApi, type HomeApi } from "./api";
+import { requestStudyScope } from "../study/scope";
 import { DeckList } from "./DeckList";
 import {
   dailyProgress,
@@ -63,8 +64,6 @@ type Load =
       state: "ok";
       tree: DeckTreeNodeWithCounts;
       graphs: GraphsData | null;
-      /** The current deck (`curDeck`), which the study button studies (A-P11.01). */
-      currentDeck: DeckId | null;
     };
 
 /** Days of review history the heatmap needs (12 weeks). */
@@ -89,10 +88,9 @@ export function TodayScreen({
   /** Loads the tree (and, best effort, today's stats for the ring and heatmap). */
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
-      const [tree, graphs, cur] = await Promise.all([
+      const [tree, graphs] = await Promise.all([
         api.studyDeckTree(),
         api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
-        api.configGetJson("curDeck").catch(() => null),
       ]);
       return tree.status === "error"
         ? { state: "error", error: tree.error }
@@ -100,7 +98,6 @@ export function TodayScreen({
             state: "ok",
             tree: tree.data,
             graphs: graphs?.status === "ok" ? graphs.data : null,
-            currentDeck: cur?.status === "ok" && typeof cur.data === "number" ? cur.data : null,
           };
     } catch (e) {
       return { state: "error", error: { kind: "Internal", message: String(e) } };
@@ -124,6 +121,7 @@ export function TodayScreen({
   const dispatch = (action: MenuAction) => bus.dispatch(action, "program");
 
   const study = async (id: DeckId | null) => {
+    requestStudyScope("currentDeck");
     if (id !== null) {
       const r = await api.decksSetCurrent(id);
       if (r.status === "error") {
@@ -132,6 +130,13 @@ export function TodayScreen({
       }
     }
     if (onStudy) onStudy(id);
+    else dispatch("studyNow");
+  };
+
+  /** A-P11.01: the whole collection; core builds the queue, each deck keeps its own limits. */
+  const studyAll = () => {
+    requestStudyScope("collection");
+    if (onStudy) onStudy(null);
     else dispatch("studyNow");
   };
 
@@ -285,11 +290,6 @@ export function TodayScreen({
     const summary = summarize(load.tree);
     const progress = dailyProgress(load.graphs?.today ?? null, summary);
     const estimate = STRINGS.summary.aboutMinutes(estimateOf(summary.estimatedMinutes));
-    // A-P11.01: until the collection-wide queue exists, the button studies the current deck
-    // and says so.
-    const currentId =
-      load.currentDeck !== null && index.has(load.currentDeck) ? load.currentDeck : null;
-    const currentName = currentId === null ? null : (index.get(currentId)?.fullName ?? null);
     body = (
       <>
         <section
@@ -348,12 +348,10 @@ export function TodayScreen({
               variant="primary"
               size="lg"
               onClick={() => {
-                void study(currentId);
+                studyAll();
               }}
             >
-              {currentName === null
-                ? STRINGS.summary.studyCurrent
-                : STRINGS.summary.studyDeck(currentName)}
+              {STRINGS.summary.studyAll}
             </Button>
           )}
         </section>

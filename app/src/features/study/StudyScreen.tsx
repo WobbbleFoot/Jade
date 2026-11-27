@@ -8,7 +8,9 @@ import { useEditNoteSheet } from "../editor/EditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { Reviewer } from "./Reviewer";
+import { peekStudyScope, resetStudyScope } from "./scope";
 import { type StudyApi, StudySession } from "./session";
+import { STUDY_STRINGS } from "./strings";
 
 export interface StudyScreenProps {
   deckName: string;
@@ -17,16 +19,20 @@ export interface StudyScreenProps {
 }
 
 export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreenProps) {
-  const [{ session, customizer }] = useState(() => {
+  const [{ session, customizer, scope }] = useState(() => {
+    const scope = peekStudyScope();
+    const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
     const c = api.customScript
       ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName)
       : null;
     return {
       customizer: c,
-      session: new StudySession(api, c ? { customizer: (q) => c.customize(q) } : {}),
+      scope,
+      session: new StudySession(scoped, c ? { customizer: (q) => c.customize(q) } : {}),
     };
   });
   useEffect(() => {
+    resetStudyScope();
     void session.start();
   }, [session]);
   useEffect(
@@ -44,7 +50,7 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
     <>
       <Reviewer
         session={session}
-        deckName={deckName}
+        deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
         {...(onExit ? { onExit } : {})}
       />

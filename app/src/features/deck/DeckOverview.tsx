@@ -25,6 +25,7 @@ import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf } from "../home/model";
 import { STRINGS as HOME } from "../home/strings";
 import { defaultApi, type DeckApi } from "./api";
+import { requestStudyScope } from "../study/scope";
 import { Description, descriptionBlocks } from "./markdown";
 import {
   comingUp,
@@ -136,6 +137,7 @@ export function DeckOverview({
       toast.show({ title: STRINGS.studyFailed, kind: "error" });
       return;
     }
+    requestStudyScope("currentDeck");
     if (onStudy) onStudy(deckId);
     else dispatch("studyNow");
   }, [api, deckId, onStudy, dispatch]);

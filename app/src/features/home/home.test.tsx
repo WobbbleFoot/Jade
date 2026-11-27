@@ -8,6 +8,7 @@ import { commands, type MenuAction } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { TodayScreen } from "./TodayScreen";
 
@@ -48,8 +49,8 @@ describe("Today screen", () => {
     await tree();
     const summary = screen.getByRole("region", { name: "Today’s summary" });
     expect(within(summary).getByText(/to review/)).toBeInTheDocument();
-    // A-P11.01: names the deck it studies (the current deck, Default in the mock).
-    expect(within(summary).getByRole("button", { name: "Study Default" })).toBeInTheDocument();
+    // A-P11.01: the main button studies the whole collection.
+    expect(within(summary).getByRole("button", { name: "Study All" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
     expect(row("Japanese")).toHaveAccessibleName(/new, \d+ learning, \d+ to review/);
   });
@@ -156,14 +157,21 @@ describe("Today screen", () => {
     expect(store.currentDeckId).toBe(1004);
   });
 
-  it("the summary button studies the current deck and says so (A-P11.01)", async () => {
+  it("Study All studies the whole collection through the collection scope (A-P11.01)", async () => {
     store.currentDeckId = 1002;
     const onStudy = vi.fn();
     const { user } = setup({ onStudy });
     await tree();
-    expect(screen.queryByRole("button", { name: /Study All/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Study Japanese::Vocab N5" }));
-    expect(onStudy).toHaveBeenCalledWith(1002);
+    await user.click(screen.getByRole("button", { name: "Study All" }));
+    expect(onStudy).toHaveBeenCalledWith(null);
+    expect(peekStudyScope()).toBe("collection");
+    // The current deck is not touched, and a deck row goes back to the current-deck scope.
+    expect(store.currentDeckId).toBe(1002);
+    await user.click(row("Spanish"));
+    await waitFor(() => {
+      expect(onStudy).toHaveBeenCalledWith(1004);
+    });
+    expect(peekStudyScope()).toBe("currentDeck");
   });
 
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {
