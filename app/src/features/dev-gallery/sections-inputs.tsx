@@ -11,12 +11,34 @@ import {
   Select,
   Slider,
   Stepper,
+  TagInput,
   TextArea,
   TextField,
   Toggle,
 } from "../../design/primitives";
 import { type AccentColor } from "../../design/theme";
+import { useState } from "react";
 import { Column, type GallerySection, Variant } from "./layout";
+
+const TAGS = ["spanish", "spanish::verbs", "grammar", "grammar::past", "vocab"];
+
+/** A live TagInput: type, Space/Enter/comma to commit, suggestions from a fixed list. */
+function LiveTags() {
+  const [tags, setTags] = useState<readonly string[]>(["spanish", "verbs"]);
+  const [text, setText] = useState("");
+  return (
+    <TagInput
+      aria-label="Tags"
+      tags={tags}
+      onTagsChange={setTags}
+      removeLabel={(tag) => `Remove ${tag}`}
+      inputValue={text}
+      onInputValueChange={setText}
+      suggestions={text === "" ? [] : TAGS.filter((t) => t.startsWith(text) && !tags.includes(t))}
+      suggestionsLabel="Existing tags"
+    />
+  );
+}
 
 const DECKS = [
   { value: "spanish", label: "Spanish", detail: "Languages", icon: <Folder /> },
@@ -101,6 +123,58 @@ export const INPUT_SECTIONS: GallerySection[] = [
           </Column>
           <Column>
             <SearchField aria-label="Disabled search" clearLabel="Clear" disabled />
+          </Column>
+        </Variant>
+      </>
+    ),
+  },
+  {
+    id: "tag-input",
+    title: "TagInput",
+    group: "Inputs",
+    covers: ["TagInput"],
+    render: () => (
+      <>
+        <Variant label="live (type, Space/Enter/comma), empty with placeholder">
+          <Column>
+            <LiveTags />
+          </Column>
+          <Column>
+            <TagInput
+              aria-label="Empty tags"
+              tags={[]}
+              onTagsChange={() => undefined}
+              removeLabel={(tag) => `Remove ${tag}`}
+              placeholder="Add tags"
+            />
+          </Column>
+        </Variant>
+        <Variant label="many tags wrap, long tag truncates, disabled, inside a FormField">
+          <Column>
+            <TagInput
+              aria-label="Many tags"
+              tags={[...TAGS, "a-very-long-tag-name-that-should-truncate::nested::deeply"]}
+              onTagsChange={() => undefined}
+              removeLabel={(tag) => `Remove ${tag}`}
+            />
+          </Column>
+          <Column>
+            <TagInput
+              aria-label="Disabled tags"
+              disabled
+              tags={["locked"]}
+              onTagsChange={() => undefined}
+              removeLabel={(tag) => `Remove ${tag}`}
+            />
+          </Column>
+          <Column>
+            <FormField label="Tags" description="Space or Enter adds a tag.">
+              <TagInput
+                tags={["field"]}
+                onTagsChange={() => undefined}
+                removeLabel={(t) => `Remove ${t}`}
+              />
+            </FormField>
           </Column>
         </Variant>
       </>

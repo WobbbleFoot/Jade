@@ -113,3 +113,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## DS-2
 - Screenshot gate: Playwright per-pixel threshold default 0.2 hid light-theme changes; config now threshold 0.02 (noise: 0 px except overlay sections <=1455). Guard test "the screenshot gate itself" must keep failing as expected.
 - Charts: onActivate on CartesianChart/ChartFrame; MARGINS.bottom 26, X_LABEL_PAD 10.
+## DS-3
+- TagInput primitive (no magnifier): Space/Enter/comma/blur commit, case-insensitive dedupe, IME-safe. Gallery `tag-input`.
+- Evidence logs now go under docs/orchestration/reports/assets/<step>/ (target/ gets cleaned).

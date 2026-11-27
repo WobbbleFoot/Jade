@@ -16,6 +16,7 @@ export const SECTION_IDS = [
   "empty-state",
   "text-field",
   "search-field",
+  "tag-input",
   "select",
   "stepper-slider",
   "color-picker",
