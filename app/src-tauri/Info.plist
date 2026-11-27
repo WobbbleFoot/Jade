@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Shown by macOS the first time the card editor records audio (P12.06). Merged into the app's Info.plist by Tauri. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Athena uses the microphone only when you record audio for a card or practise your pronunciation. Recordings stay on your computer.</string>
+</dict>
+</plist>

@@ -108,6 +108,8 @@ pub fn run() {
                 shell::open::links_from_args(std::env::args().skip(1)),
             );
             app.manage(profile::JobRegistry::new());
+            // Linux: let the main window's recorder use the microphone (P12.06).
+            shell::media_permission::install(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
             Ok(())
