@@ -234,3 +234,5 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 **Commit attribution (human, 2026-11-29):** for this repo, every commit (master and sub-agents) ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. This project rule overrides the owner's global no-attribution default for this repository only.
 
 **MCP testing (human, 2026-11-29):** keep MCP-based tests to a minimum. All verification runs through the project's own runners (`tools/gates`: nextest, Vitest, Playwright and its screenshots). MCP browser automation (claude-in-chrome) and other MCP connectors are used only for a real-app check the local runners can't cover, at most once per checkpoint, with the reason logged. Sub-agent tool lists contain no MCP tools.
+
+**Agent gate level (human, 2026-11-30):** sub-agents run only the QUICK gate (`--level quick`) plus their own targeted tests, and report every G-line. The master runs the full MERGE level once per branch at merge time. Reason: ten concurrent merge-level runs (≈700 Playwright tests each) saturated the 8-core machine and never finished.
