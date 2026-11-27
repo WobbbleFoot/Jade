@@ -11,7 +11,7 @@ use athena_core::import_export::{ImportAnkiPackageOptions, import_colpkg};
 use athena_core::notetype::NotetypeKind;
 use athena_core::progress::JobContext;
 use athena_core::search::SearchOrder;
-use athena_core::time::FixedClock;
+use athena_core::time::{FixedClock, TimestampSecs};
 use serde_json::{Value, json};
 
 use crate::support::{Report, card_state, diff, load, scenarios};
@@ -224,7 +224,16 @@ fn restore_colpkg(file: &str) -> Value {
     let dir = Scratch::new("colpkg");
     let target = dir.file("restored.anki2");
     let media = dir.file("restored.media");
-    import_colpkg(&package_path(file), &target, &media, &JobContext::none()).unwrap();
+    // A fresh target has no collection to protect, so no backup is needed.
+    import_colpkg(
+        &package_path(file),
+        &target,
+        &media,
+        &dir.file("no-backup"),
+        TimestampSecs(0),
+        &JobContext::none(),
+    )
+    .unwrap();
     let mut col = CollectionBuilder::new(&target)
         .clock(clock())
         .build()

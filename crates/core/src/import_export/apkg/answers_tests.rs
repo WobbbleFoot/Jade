@@ -160,7 +160,10 @@ fn a_fix_import_2_usn_beyond_i32_reports_id_out_of_range() {
         let details = err.details.clone().unwrap();
         assert_eq!(details["reason"], "idOutOfRange", "{name}: {details}");
         assert_eq!(details["field"], "usn", "{name}");
-        assert!(details["object"].as_str().unwrap().starts_with(object), "{name}");
+        assert!(
+            details["object"].as_str().unwrap().starts_with(object),
+            "{name}"
+        );
     }
 }
 

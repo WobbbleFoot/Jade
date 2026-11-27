@@ -13,10 +13,9 @@ use super::package::PackageReader;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
-use crate::backup::list_backups;
 use crate::error::{AppError, Result};
 use crate::progress::JobContext;
-use crate::time::SystemClock;
+use crate::time::{SystemClock, TimestampSecs};
 
 /// Replaces `col_path` with the collection in `colpkg`; restores its media into
 /// `media_folder`. Returns the media files restored.
@@ -50,8 +49,13 @@ pub(crate) fn restore_colpkg(
     Ok(restored)
 }
 
-/// A-FIX-IMPORT-1: the newest backup in `backup_folder` must exist and open as a package.
-pub(crate) fn verify_backup_exists(col_path: &Path, backup_folder: &Path) -> Result<()> {
+/// A-FIX-IMPORT-1: `backup` must exist, open as a package and be written at or after
+/// `not_before` (an older file is not a backup of the current collection).
+pub(crate) fn verify_fresh_backup(
+    col_path: &Path,
+    backup: &Path,
+    not_before: TimestampSecs,
+) -> Result<()> {
     if !col_path.exists() {
         return Ok(());
     }
@@ -61,12 +65,18 @@ pub(crate) fn verify_backup_exists(col_path: &Path, backup_folder: &Path) -> Res
         ))
         .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
     };
-    let Some(newest) = list_backups(backup_folder)?.into_iter().next() else {
-        return Err(refuse("no backup of the current collection exists".into()));
-    };
-    PackageReader::open(Path::new(&newest.path))
+    let written = std::fs::metadata(backup)
+        .and_then(|m| m.modified())
+        .map_err(|_| refuse("the backup was not written".into()))?;
+    let secs = written
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if secs < not_before.0 {
+        return Err(refuse("the backup is older than this restore".into()));
+    }
+    PackageReader::open(backup)
         .map(|_| ())
-        .map_err(|e| refuse(format!("the newest backup is unreadable ({})", e.message)))
+        .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
 fn build_collection(

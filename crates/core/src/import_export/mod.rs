@@ -311,27 +311,20 @@ impl Collection {
 }
 
 /// Replaces the collection at `col_path` with the `.colpkg` at `colpkg` (the caller closes the
-/// collection first and has backed it up). Returns the media files restored.
+/// collection first). Returns the media files restored.
+///
+/// A-FIX-IMPORT-1: refuses (`AppErrorKind::Conflict`, details `{reason: "noVerifiedBackup"}`)
+/// unless `backup` is the file the caller's forced backup just wrote: it must exist, open as a
+/// package and have been written at or after `not_before`. The existing collection is then left
+/// untouched. A `col_path` that does not exist yet has nothing to protect and skips the check.
 pub fn import_colpkg(
     colpkg: &Path,
     col_path: &Path,
     media_folder: &Path,
+    backup: &Path,
+    not_before: crate::time::TimestampSecs,
     job: &JobContext,
 ) -> Result<u32> {
-    colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
-}
-
-/// [`import_colpkg`] behind the A-FIX-IMPORT-1 guard: refuses unless `backup_folder` holds a
-/// readable backup of the current collection (`AppErrorKind::Conflict`, details
-/// `{reason: "noVerifiedBackup"}`), leaving the existing collection untouched. A `col_path`
-/// that does not exist yet has nothing to protect and skips the check.
-pub fn import_colpkg_guarded(
-    colpkg: &Path,
-    col_path: &Path,
-    media_folder: &Path,
-    backup_folder: &Path,
-    job: &JobContext,
-) -> Result<u32> {
-    colpkg::verify_backup_exists(col_path, backup_folder)?;
+    colpkg::verify_fresh_backup(col_path, backup, not_before)?;
     colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
 }
