@@ -36,3 +36,4 @@ tests/corpus/*.colpkg
 .claude/tmp/
 .claude/tmp-ui/
 .claude/integ2/
+.tmp-gate/
