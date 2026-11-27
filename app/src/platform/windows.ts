@@ -35,7 +35,7 @@ export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> =
   openBrowseWindow: "browse",
   openNoteTypes: "noteTypes",
   openSettings: "settings",
-  openStats: "stats",
+  about: "about",
 };
 
 /** Opens or focuses a window. Rejects with the `AppError` message on failure. */

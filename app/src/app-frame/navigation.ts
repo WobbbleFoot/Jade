@@ -7,10 +7,20 @@
  *   forward   moves one step forward
  */
 
-/** Screens of the main window. Feature screens (ui-study, ui-authoring) plug in later. */
-export type ScreenId = "today" | "decks" | "browse" | "stats" | "about";
+/** Screens of the main window (modules in `screens.tsx`). About is a window, not a screen (A-Q8). */
+export type ScreenId =
+  "today" | "decks" | "browse" | "stats" | "study" | "deck" | "notetypes" | "settings";
 
-export const SCREENS: readonly ScreenId[] = ["today", "decks", "browse", "stats", "about"];
+export const SCREENS: readonly ScreenId[] = [
+  "today",
+  "decks",
+  "browse",
+  "stats",
+  "study",
+  "deck",
+  "notetypes",
+  "settings",
+];
 
 export interface Route {
   readonly screen: ScreenId;

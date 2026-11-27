@@ -6,7 +6,8 @@ import { renderThemed } from "../../design/testing";
 import { Gallery } from "./Gallery";
 import { galleryAppearance, galleryHref, parseGalleryParams } from "./params";
 import { GALLERY_SECTIONS, findSection } from "./registry";
-import { SECTION_IDS } from "./section-ids";
+import { PRESENT_FEATURE_DIRS } from "./feature-sections";
+import { FEATURE_GALLERIES, SECTION_IDS } from "./section-ids";
 
 /** Exported React components: PascalCase functions (constants are UPPER_CASE, hooks useX). */
 function components(module: Record<string, unknown>): string[] {
@@ -33,7 +34,12 @@ describe("gallery coverage (P10.07: 100 % of design/primitives)", () => {
   it("has unique section ids", () => {
     const ids = GALLERY_SECTIONS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(SECTION_IDS);
+    expect(ids).toEqual([
+      ...SECTION_IDS,
+      ...FEATURE_GALLERIES.filter(({ dir }) => PRESENT_FEATURE_DIRS.includes(dir)).flatMap(
+        ({ ids }) => ids,
+      ),
+    ]);
     expect(findSection("button")?.title).toBe("Button");
     expect(findSection(null)).toBeUndefined();
   });

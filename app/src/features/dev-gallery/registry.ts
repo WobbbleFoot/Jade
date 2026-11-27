@@ -2,6 +2,7 @@ import { type GallerySection } from "./layout";
 import { MOTION_SECTIONS } from "./MotionLab";
 import { CHART_SECTIONS } from "./sections-charts";
 import { CONTROL_SECTIONS } from "./sections-controls";
+import { FEATURE_SECTIONS } from "./feature-sections";
 import { FRAME_SECTIONS } from "./sections-frame";
 import { INPUT_SECTIONS } from "./sections-inputs";
 import { INSIGHTS_SECTIONS } from "./sections-insights";
@@ -20,6 +21,7 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...FRAME_SECTIONS,
   ...MOTION_SECTIONS,
   ...MAINTENANCE_SECTIONS,
+  ...FEATURE_SECTIONS,
 ];
 
 export function findSection(id: string | null): GallerySection | undefined {

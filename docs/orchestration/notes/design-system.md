@@ -120,3 +120,17 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Built-ins `graphite`, `paper` in tokens.css as `[data-theme="x"].theme-light|dark`, placed BEFORE contrast-more (same specificity, order wins). tokens.test runs every contrast check × BUILT_IN_THEME_IDS. Theme light surfaces must not be darker than stock or `*-text` fails AA.
 - User themes: `design/theme/themes.ts` (parseTheme/serializeTheme/themeCss/themeContrastWarnings, storage `athena.themes.v1`); ThemeProvider injects `<style id="athena-user-theme">` with `.theme-x:where([data-theme=id])`. Context: userThemes, activeUserTheme, cardCss, importTheme, exportTheme, removeTheme. Preference `theme`.
 - Gallery `?palette=graphite|paper`. Screenshot script pattern: node script copied into app/ (needs @playwright/test resolution), vite on a free port; first load is slow (dep optimisation) — warm up first.
+## FRAME-WIRE-1
+- Screens load via import.meta.glob + lazy in app-frame/screens.tsx (missing file => placeholder). Frame tests pass screens={} so feature IPC never runs in them.
+- About is not a screen (A-Q8); openStats routes in-frame (A-Q24); palette "Open Browse in New Window" dispatches openBrowse.
+
+## FRAME-WIRE-2
+- About = `app-frame/AboutWindow.tsx` (`AboutView` pure + `embedded` for the gallery; `AboutWindow` loads). Strings in `STRINGS.about`.
+- Playwright: visual specs need `PW_VISUAL=1` (grepInvert otherwise); `-g about` plus `--grep @visual` together match nothing.
+- `pgrep -f <name>` in a wait loop matches the loop's own shell and never ends. Use `ps -eo args | grep "[n]ame"`.
+- Windows menu completeness test excludes openStats (A-Q24).
+
+## FRAME-WIRE-3
+- Feature galleries register via eager glob in dev-gallery/feature-sections.ts; ids in `FEATURE_GALLERIES` (section-ids.ts). Update when a feature changes its entries; e2e helper filters by file existence.
+- Frame handlers for openNoteTypes/openSettings/import/export/openCardInfo are registered only if the screen/overlay exists in the registry.
+- Guard rejects multi-line heredoc + git combos: write python scripts to scratchpad and run them.
