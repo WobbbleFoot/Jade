@@ -81,7 +81,8 @@ const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
 
 /**
  * Actions the palette leaves out: itself, Find (opens it), screens it lists as Go To, and the
- * Browse window (listed as "Open Browse in New Window").
+ * Browse window (listed as "Open Browse in New Window", so the generic entry would repeat its
+ * key). About is the native menu's: it opens its own window, there is no in-app page (A-Q8).
  */
 const PALETTE_HIDDEN = new Set<MenuAction>([
   "commandPalette",
@@ -90,6 +91,8 @@ const PALETTE_HIDDEN = new Set<MenuAction>([
   "goDecks",
   "openStats",
   "openBrowse",
+  "openBrowseWindow",
+  "about",
 ]);
 
 export type FrameStorage = SplitViewStorage & RecentsStorage;
