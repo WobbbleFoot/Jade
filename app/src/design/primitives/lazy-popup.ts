@@ -4,7 +4,8 @@
  * Menus, tooltips and the command palette are built on Base UI's floating layer (~145 KB), and
  * none of it is visible when a window first paints. A popup primitive is therefore split in two:
  * a small gate (`Tooltip.tsx`, `Menu.tsx`) that every screen imports, and the real component in
- * its own chunk (`TooltipPopup.tsx`, `MenuPopup.tsx`), loaded right after the gate first paints.
+ * its own chunk (`TooltipPopup.tsx`, `MenuPopup.tsx`), loaded once the window is quiet after the
+ * gate's first paint, or at the user's first pointer movement or key press, whichever is first.
  *
  * Until the chunk arrives the gate renders the trigger element alone. It is a real control with
  * its own accessible name, so nothing is missing for assistive tech; only the popup is. When the
@@ -73,12 +74,65 @@ export function afterPaint(task: () => void): () => void {
   };
 }
 
+/** How long after a paint the window must have been left alone before popup code is fetched. */
+const QUIET_MS = 400;
+const FIRST_INPUT = ["pointermove", "pointerdown", "keydown", "focusin"] as const;
+const quietTasks = new Set<() => void>();
+let listeningForFirstInput = false;
+
+function runQuietTasks(): void {
+  const tasks = [...quietTasks];
+  quietTasks.clear();
+  for (const task of tasks) task();
+}
+
+/**
+ * Runs `task` when the window is quiet: `QUIET_MS` after the next paint and then at the first idle
+ * moment, so popup code never competes with the first screen's own loading and rendering (measured:
+ * fetched straight after first paint, it delayed the first screen by as much as it had saved). The
+ * user's first pointer movement, press, key or focus change runs it at once instead: someone who is
+ * about to hover or click must not wait. Returns a cancel function.
+ */
+export function whenQuiet(task: () => void): () => void {
+  quietTasks.add(task);
+  if (!listeningForFirstInput) {
+    listeningForFirstInput = true;
+    const onFirstInput = () => {
+      for (const type of FIRST_INPUT) window.removeEventListener(type, onFirstInput, true);
+      listeningForFirstInput = false;
+      runQuietTasks();
+    };
+    for (const type of FIRST_INPUT) {
+      window.addEventListener(type, onFirstInput, { capture: true, passive: true });
+    }
+  }
+  let idle: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    if (quietTasks.delete(task)) task();
+  };
+  const cancelPaint = afterPaint(() => {
+    timer = setTimeout(() => {
+      // WKWebView and WebKitGTK have no requestIdleCallback: the delay alone is the signal there.
+      if (typeof requestIdleCallback === "function")
+        idle = requestIdleCallback(run, { timeout: 3000 });
+      else run();
+    }, QUIET_MS);
+  });
+  return () => {
+    quietTasks.delete(task);
+    cancelPaint();
+    if (timer !== undefined) clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
+}
+
 /** Loads a module and ignores failure: the popup stays unavailable and the next attempt retries. */
 export function preload(module: LazyModule<unknown>): void {
   module.load().catch(() => undefined);
 }
 
-/** The module once loaded, else null; loading starts after this component's first paint. */
+/** The module once loaded, else null; loading starts when the window is quiet (`whenQuiet`). */
 export function useLazyModule<M>(module: LazyModule<M>): M | null {
   const [loaded, setLoaded] = useState(() => module.get() !== null);
   useEffect(() => {
@@ -86,7 +140,7 @@ export function useLazyModule<M>(module: LazyModule<M>): M | null {
     const unsubscribe = module.subscribe(() => {
       setLoaded(true);
     });
-    const cancel = afterPaint(() => {
+    const cancel = whenQuiet(() => {
       preload(module);
     });
     // Loaded between render and this effect.
@@ -256,7 +310,7 @@ export function useLazyTrigger<M>(module: LazyModule<M>): LazyTrigger<M> {
       cancelWait = whenInputIdle(swap);
     };
     const unsubscribe = module.subscribe(upgrade);
-    const cancel = afterPaint(() => {
+    const cancel = whenQuiet(() => {
       preload(module);
     });
     // Loaded between render and this effect.

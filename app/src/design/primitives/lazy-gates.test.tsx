@@ -31,6 +31,19 @@ async function fresh() {
   return { ...rtl, userEvent, menu, tooltip, dialog, react, sidebar, Button, themed };
 }
 
+/**
+ * A press and release with no pointer movement before it (a tap, or a pointer already resting on
+ * the control), so the press itself is the first thing the gate hears of the user. A click that
+ * follows a pointer movement finds the real component already swapped in.
+ */
+function press(t: Awaited<ReturnType<typeof fresh>>, element: HTMLElement): void {
+  t.fireEvent.pointerDown(element);
+  t.fireEvent.mouseDown(element);
+  t.fireEvent.pointerUp(element);
+  t.fireEvent.mouseUp(element);
+  t.fireEvent.click(element);
+}
+
 /** Waits for a popup chunk the test has asked for (a cold load here; no timeout to race). */
 async function arrived(
   t: Awaited<ReturnType<typeof fresh>>,
@@ -64,7 +77,7 @@ describe("Menu before its code has loaded", () => {
     expect(t.screen.queryByRole("menu")).not.toBeInTheDocument();
 
     const user = t.userEvent.setup();
-    await user.click(trigger);
+    press(t, trigger);
     await arrived(t, menuPopup);
     await user.click(await t.screen.findByRole("menuitem", { name: "By name" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -250,7 +263,7 @@ describe("Dialog before its code has loaded", () => {
     t.themed(<Sheet title="Rename deck" trigger={<t.Button>Rename</t.Button>} />);
     const trigger = t.screen.getByRole("button", { name: "Rename" });
     expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
-    await t.userEvent.setup().click(trigger);
+    press(t, trigger);
     await arrived(t, dialogPopup);
     expect(await t.screen.findByRole("dialog", { name: "Rename deck" })).toBeInTheDocument();
   });

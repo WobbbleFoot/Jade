@@ -2,7 +2,7 @@
  * Lazy popups (SIZE-2): the stand-in trigger, the swap to the real component once its chunk has
  * loaded, and what the swap must preserve (focus, an interaction that came first).
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { type LazyModule, lazyModule, useLazyModule, useLazyTrigger } from "./lazy-popup";
@@ -128,13 +128,27 @@ describe("useLazyTrigger", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("starts loading by itself after the first paint", async () => {
+  it("starts loading by itself once the window has been quiet for a moment", async () => {
     const { module, loads } = controlled();
     render(<Gate module={module} />);
     expect(loads).toHaveLength(0);
-    await vi.waitFor(() => {
-      expect(loads).toHaveLength(1);
-    });
+    // Not straight after the first paint: that is when the first screen is still loading.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(loads).toHaveLength(0);
+    await vi.waitFor(
+      () => {
+        expect(loads).toHaveLength(1);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it("starts loading at the user's first pointer movement or key press", () => {
+    const { module, loads } = controlled();
+    render(<Gate module={module} />);
+    expect(loads).toHaveLength(0);
+    fireEvent.pointerMove(document.body);
+    expect(loads).toHaveLength(1);
   });
 
   it("mounted after the chunk loaded: the real component from the start", async () => {
@@ -203,13 +217,16 @@ describe("useLazyModule", () => {
     return <output>{useLazyModule(module) ? "loaded" : "pending"}</output>;
   }
 
-  it("is null until the module has loaded, and loads it after first paint", async () => {
+  it("is null until the module has loaded, and loads it when the window is quiet", async () => {
     const { module, loads, arrive } = controlled();
     render(<Probe module={module} />);
     expect(screen.getByRole("status")).toHaveTextContent("pending");
-    await vi.waitFor(() => {
-      expect(loads).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(loads).toHaveLength(1);
+      },
+      { timeout: 5000 },
+    );
     await arrive();
     expect(screen.getByRole("status")).toHaveTextContent("loaded");
   });
