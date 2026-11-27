@@ -80,3 +80,4 @@ Decisions taken during the build that the owner should review. Agents propose en
 
 - ANSWERED (**A-FIX-IMPORT-1, A-FIX-IMPORT-2**, owner 2026-12-01) **FIX-IMPORT-ANS (2026-11-29):** (1) colpkg full restore runs `transact_no_undo` with a raw DELETE batch into a fresh collection — accepted exception (restore replaces everything and makes a backup first). (2) A usn between i32::MAX and 2⁵³−1 fails as `corrupt`, not `idOutOfRange` (A-Q6 wording); harmless, could be unified.
 - PREACT-PROOF (2026-12-01): merge decision on agent/research/SIZE-2-preact pending local proof + Dec 1 platforms=all CI; see notes/preact-proof.md. Owner decides.
+- RESTORE-GUARD follow-up (master, 2026-12-01): schema-11 JSON reader silently maps an out-of-range usn to 0 (tolerant path) instead of reporting idOutOfRange per A-Q6. Left as is in RESTORE-GUARD; owner may want it unified too.
