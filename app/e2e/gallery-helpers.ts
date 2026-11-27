@@ -46,6 +46,9 @@ export const AXE_DISABLED_RULES = ["region"] as const;
  */
 export const AXE_EXCLUDE = ["[data-base-ui-focus-guard]"] as const;
 
+/** The fixed moment every gallery screenshot is taken at (a Wednesday morning). */
+export const GALLERY_NOW = new Date("2026-11-25T09:30:00");
+
 export async function openSection(
   page: Page,
   section: string,
@@ -53,6 +56,9 @@ export async function openSection(
 ) {
   const query = new URLSearchParams({ theme, section });
   if (reduceMotion) query.set("motion", "reduce");
+  // Screens that read the clock (Today's greeting and 12-week heatmap) must look the same on every
+  // run: freeze "now" so baselines don't change at midnight or with the hour. Timers still run.
+  await page.clock.setFixedTime(GALLERY_NOW);
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
     await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText("Today");
