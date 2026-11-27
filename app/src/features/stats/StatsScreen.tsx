@@ -150,7 +150,7 @@ export function StatsScreen({
   let body: ReactNode;
   if (load.state === "loading") {
     body = showSkeleton ? (
-      <div aria-busy="true" aria-label={STRINGS.loading} className={GRID}>
+      <div role="status" aria-busy="true" aria-label={STRINGS.loading} className={GRID}>
         {Array.from({ length: 4 }, (_, i) => (
           <Skeleton key={i} className="h-56 rounded-xl" />
         ))}

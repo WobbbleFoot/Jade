@@ -106,7 +106,13 @@ export const FEATURE_GALLERIES = [
   {
     dir: "options",
     exportName: "OPTIONS_SECTIONS",
-    ids: ["deck-options", "deck-options-worst", "deck-options-loading", "deck-options-error"],
+    ids: [
+      "deck-options",
+      "deck-options-worst",
+      "deck-options-fsrs-degraded",
+      "deck-options-loading",
+      "deck-options-error",
+    ],
   },
   {
     dir: "settings",
