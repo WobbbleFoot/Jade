@@ -64,6 +64,27 @@ export default defineConfig(() => ({
     preloadDefaultScreen(),
   ],
 
+  // SIZE-2 trial: Preact's React-compatible build instead of react + react-dom (~200 KB less at
+  // startup). The source stays plain React code; removing this block goes back to React.
+  resolve: {
+    alias: [
+      {
+        // CommonJS-only package that `require`s React: one local module instead (see its header).
+        find: /^use-sync-external-store\/shim(\/with-selector)?(\/index\.js)?$/,
+        replacement: fileURLToPath(
+          new URL("./src/platform/use-sync-external-store.ts", import.meta.url),
+        ),
+      },
+      { find: /^react\/compiler-runtime$/, replacement: "preact/compat/compiler-runtime" },
+      { find: /^react\/jsx-runtime$/, replacement: "preact/compat/jsx-runtime" },
+      { find: /^react\/jsx-dev-runtime$/, replacement: "preact/compat/jsx-dev-runtime" },
+      { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
+      { find: /^react-dom\/test-utils$/, replacement: "preact/test-utils" },
+      { find: /^react-dom$/, replacement: "preact/compat" },
+      { find: /^react$/, replacement: "preact/compat" },
+    ],
+  },
+
   // Second entry: the sandboxed card frame (P11.03, ADR-0006), served at /src/card-frame/frame.html.
   build: {
     // No polyfill: WebView2, WKWebView and WebKitGTK either support `modulepreload` or ignore the
