@@ -310,8 +310,10 @@ export function StatsScreen({
                 title={STRINGS.difficulty.title}
                 xLabel={STRINGS.difficulty.xLabel}
                 data={histogramData(g.difficulty, (s, i) => percentLabel(s, i, g.difficulty))}
+                series={[{ key: "cards", label: STRINGS.difficulty.series, color: "chart-young" }]}
                 headingLevel={2}
               />
+              <p className="mt-2 text-footnote text-label-2">{STRINGS.difficulty.subtitle}</p>
             </Card>
             <Card>
               <Histogram
@@ -338,8 +340,10 @@ export function StatsScreen({
               title={STRINGS.ease.title}
               xLabel={STRINGS.ease.xLabel}
               data={histogramData(g.eases, (s, i) => percentLabel(s, i, g.eases))}
+              series={[{ key: "cards", label: STRINGS.ease.series, color: "chart-young" }]}
               headingLevel={2}
             />
+            <p className="mt-2 text-footnote text-label-2">{STRINGS.ease.subtitle}</p>
           </Card>
         )}
 

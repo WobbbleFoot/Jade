@@ -11,7 +11,8 @@ async function unwrap<T>(
 }
 
 export const ipcStudyApi: StudyApi = {
-  queuedCards: (limit) => unwrap(commands.studyQueuedCards("currentDeck", limit, false)),
+  queuedCards: (limit, scope = "currentDeck") =>
+    unwrap(commands.studyQueuedCards(scope, limit, false)),
   render: (cardId) => unwrap(commands.renderCard(cardId, { browser: false, partial: false })),
   answer: async (answer) => {
     const out = await unwrap(commands.schedulerAnswerCard(answer));

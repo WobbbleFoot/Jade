@@ -1,7 +1,7 @@
 /**
  * SegmentedControl (DESIGN_SYSTEM §3): a single choice among 2–5 short options, with a selection
- * indicator that slides between segments on the snappy spring (Motion shared layout, transform
- * only). Reduce Motion: the indicator crossfades instead of sliding.
+ * indicator that fades in on the selected segment (CSS, opacity only; SIZE-1 dropped the Motion
+ * shared-layout slide to keep the layout engine out of the bundle).
  *
  *   <SegmentedControl
  *     aria-label={t("stats.range")}
@@ -14,9 +14,7 @@
  */
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
-import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useId } from "react";
-import { crossfade, spring, useReducedMotion } from "../motion";
 import { cx } from "./cx";
 import { useControllableState } from "./useControllableState";
 
@@ -77,9 +75,7 @@ export function SegmentedControl<V extends string = string>({
   className,
   ...aria
 }: SegmentedControlProps<V>) {
-  const layoutId = useId();
   const segmentIdBase = useId();
-  const reduced = useReducedMotion();
   const first = options[0]?.value;
   const [current, setCurrent] = useControllableState<V | undefined>(
     value,
@@ -120,33 +116,13 @@ export function SegmentedControl<V extends string = string>({
             aria-labelledby={nameId}
             className={cx(SEGMENT, SEGMENT_SIZES[size])}
           >
-            {reduced ? (
-              // Reduce Motion: the old indicator fades out while the new one fades in.
-              <AnimatePresence initial={false}>
-                {selected && (
-                  <motion.span
-                    key="indicator"
-                    data-indicator=""
-                    aria-hidden="true"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={crossfade}
-                    className={SEGMENT_INDICATOR}
-                  />
-                )}
-              </AnimatePresence>
-            ) : (
-              selected && (
-                // One indicator shared across segments: Motion animates it with transforms.
-                <motion.span
-                  data-indicator=""
-                  aria-hidden="true"
-                  layoutId={`segmented-${layoutId}`}
-                  transition={spring.snappy}
-                  className={SEGMENT_INDICATOR}
-                />
-              )
+            {selected && (
+              // CSS fade-in on mount (opacity only; fine under Reduce Motion).
+              <span
+                data-indicator=""
+                aria-hidden="true"
+                className={cx(SEGMENT_INDICATOR, "animate-fade-in")}
+              />
             )}
             {option.icon}
             {option["aria-label"] !== undefined ? (
