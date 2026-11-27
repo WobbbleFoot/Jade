@@ -63,9 +63,11 @@ fn data_safety_kill_worker() {
     match mode.as_str() {
         "add" => {
             println!("READY");
-            for i in 0.. {
+            let mut i = 0;
+            loop {
                 add_basic_note(&mut col, i);
-                println!("ACK {}", i + 1);
+                i += 1;
+                println!("ACK {i}");
             }
         }
         "answer" => {

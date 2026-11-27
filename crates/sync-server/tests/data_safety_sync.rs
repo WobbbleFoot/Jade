@@ -684,6 +684,18 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
             auth,
         )
     };
+    // Abort is asynchronous: the previous session's lock may be held for a moment.
+    let start_session = || -> String {
+        for _ in 0..50 {
+            let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
+            if start.status == 200 {
+                let v = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap();
+                return v["session_id"].as_str().unwrap().to_owned();
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("server never released the sync lock");
+    };
     let too_big = 9_007_199_254_740_993_i64; // 2^53 + 1
     for (target, field, value) in [
         ("notes", "id", too_big),
@@ -693,12 +705,7 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
         ("cards", "note_id", too_big),
         ("cards", "mtime", too_big),
     ] {
-        let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-        assert_eq!(start.status, 200);
-        let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let sid = start_session();
         let mut bad = chunk.clone();
         let rows = bad[target].as_array_mut().unwrap();
         assert!(!rows.is_empty(), "{target}");
@@ -717,11 +724,7 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
         post(ep::SYNC_ABORT, &serde_json::json!({"session_id": sid}));
     }
     // A usn beyond i32 cannot even be parsed.
-    let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let sid = start_session();
     let mut bad = chunk.clone();
     bad["notes"][0]["usn"] = serde_json::json!(too_big);
     let reply = post(
@@ -731,11 +734,7 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
     assert!((400..500).contains(&reply.status), "{}", reply.status);
     post(ep::SYNC_ABORT, &serde_json::json!({"session_id": sid}));
     // Graves.
-    let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let sid = start_session();
     let reply = post(
         ep::SYNC_GRAVES,
         &serde_json::json!({"session_id": sid, "graves": {"cards": [too_big], "notes": [], "decks": []}}),

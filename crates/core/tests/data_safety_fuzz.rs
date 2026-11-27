@@ -273,17 +273,14 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
             [None, Some(CsvDelimiter::Tab), Some(CsvDelimiter::Comma)][rng.random_range(0..3)];
         let result = catch_unwind(AssertUnwindSafe(|| {
             let before = counts(&cpath);
-            match col.get_csv_metadata(&path, delim, None) {
-                Ok(meta) => {
-                    if col.import_csv(&path, meta, &JobContext::none()).is_err() {
-                        assert_eq!(
-                            counts(&cpath),
-                            before,
-                            "rejected CSV import changed the collection"
-                        );
-                    }
-                }
-                Err(_) => {}
+            if let Ok(meta) = col.get_csv_metadata(&path, delim, None)
+                && col.import_csv(&path, meta, &JobContext::none()).is_err()
+            {
+                assert_eq!(
+                    counts(&cpath),
+                    before,
+                    "rejected CSV import changed the collection"
+                );
             }
         }));
         assert!(result.is_ok(), "csv: seed {seed}");
