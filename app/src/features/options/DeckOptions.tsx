@@ -1,0 +1,362 @@
+/**
+ * Deck options (P11.11, DESIGN_SYSTEM §5.6): preset picker with "Used by N decks", Save (⌘S)
+ * with an unsaved-changes guard, preset actions (Add, Clone, Rename, Delete, Save to All
+ * Subdecks) and every option section. Values come from the backend; nothing is computed here.
+ */
+import { Ellipsis } from "lucide-react";
+import { type KeyboardEvent, useState } from "react";
+import {
+  Alert,
+  Button,
+  Dialog,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Select,
+  TextField,
+} from "../../design/primitives";
+import type { DeckId } from "../../ipc/bindings";
+import { Loading } from "../maintenance/shared";
+import {
+  defaultApi,
+  type DeckOptionsController,
+  type OptionsApi,
+  type TodaySource,
+  UNKNOWN_TODAY,
+  useDeckOptions,
+} from "./api";
+import { FsrsOptions } from "./FsrsOptions";
+import { uniquePresetName } from "./logic";
+import {
+  Advanced,
+  Audio,
+  AutoAdvance,
+  Burying,
+  DailyLimits,
+  DisplayOrder,
+  EasyDays,
+  Lapses,
+  NewCards,
+  Timers,
+} from "./sections";
+import { STRINGS } from "./strings";
+
+type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string };
+
+function PresetBar({
+  c,
+  onClose,
+}: {
+  c: DeckOptionsController;
+  onClose?: (() => void) | undefined;
+}) {
+  const s = STRINGS.preset;
+  const [dialog, setDialog] = useState<NameDialog>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [guard, setGuard] = useState(false);
+  const presets = c.loaded?.presets ?? [];
+  const preset = c.preset;
+  if (!preset) return null;
+
+  const submitName = async () => {
+    if (!dialog) return;
+    const name = dialog.value.trim();
+    if (name === "") return;
+    if (dialog.kind === "rename") c.rename(name);
+    else await c.add(name, dialog.kind === "clone" ? preset : undefined);
+    setDialog(null);
+  };
+
+  const all = presets.map((p) => p.config);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <span id="deck-options-preset" className="text-body text-label">
+          {s.label}
+        </span>
+        <Select
+          aria-labelledby="deck-options-preset"
+          options={presets.map((p) => ({
+            value: String(p.config.id),
+            label: c.preset?.id === p.config.id ? preset.name : p.config.name,
+          }))}
+          value={String(preset.id)}
+          onValueChange={(v) => {
+            c.select(Number(v));
+          }}
+        />
+        <span className="text-footnote text-label-2">{s.usedBy(c.useCount)}</span>
+        {c.dirty && (
+          <span className="text-footnote text-label-2" role="status">
+            {STRINGS.guard.unsaved}
+          </span>
+        )}
+      </div>
+      <Menu
+        label={s.actions}
+        align="end"
+        trigger={
+          <IconButton label={s.actions} variant="plain">
+            <Ellipsis aria-hidden />
+          </IconButton>
+        }
+      >
+        <MenuItem
+          onSelect={() => {
+            setDialog({ kind: "add", value: uniquePresetName(s.newName, all) });
+          }}
+        >
+          {s.add}
+        </MenuItem>
+        <MenuItem
+          onSelect={() => {
+            setDialog({ kind: "clone", value: uniquePresetName(s.copyOf(preset.name), all) });
+          }}
+        >
+          {s.clone}
+        </MenuItem>
+        <MenuItem
+          onSelect={() => {
+            setDialog({ kind: "rename", value: preset.name });
+          }}
+        >
+          {s.rename}
+        </MenuItem>
+        <MenuItem
+          disabled={preset.id === 1}
+          destructive
+          onSelect={() => {
+            setConfirmRemove(true);
+          }}
+        >
+          {s.remove}
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          onSelect={() => {
+            void c.save(true);
+          }}
+        >
+          {s.saveSubdecks}
+        </MenuItem>
+      </Menu>
+      {onClose && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            if (c.dirty) setGuard(true);
+            else onClose();
+          }}
+        >
+          {STRINGS.guard.cancel}
+        </Button>
+      )}
+      <Button
+        variant="primary"
+        loading={c.busy === "saving"}
+        disabled={!c.dirty || c.busy !== null}
+        onClick={() => {
+          void c.save();
+        }}
+      >
+        {s.save}
+      </Button>
+
+      <Dialog
+        open={dialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null);
+        }}
+        size="sm"
+        title={dialog ? s[`${dialog.kind}Title`] : ""}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDialog(null);
+              }}
+            >
+              {s.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              loading={c.busy === "adding"}
+              disabled={!dialog || dialog.value.trim() === ""}
+              onClick={() => {
+                void submitName();
+              }}
+            >
+              {dialog ? s.confirm[dialog.kind] : ""}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1 text-body text-label">
+          {s.nameLabel}
+          <TextField
+            value={dialog?.value ?? ""}
+            invalid={dialog?.value.trim() === ""}
+            onValueChange={(value) => {
+              setDialog((d) => (d ? { ...d, value } : d));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void submitName();
+            }}
+          />
+        </label>
+      </Dialog>
+
+      <Alert
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        destructive
+        title={s.removeTitle(preset.name)}
+        message={s.removeBody(c.useCount)}
+        confirmLabel={s.removeConfirm}
+        cancelLabel={s.cancel}
+        onConfirm={async () => {
+          await c.remove();
+        }}
+      />
+
+      {onClose && (
+        <Dialog
+          open={guard}
+          onOpenChange={setGuard}
+          size="sm"
+          title={STRINGS.guard.title}
+          description={STRINGS.guard.body}
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  c.discard();
+                  setGuard(false);
+                  onClose();
+                }}
+              >
+                {STRINGS.guard.discard}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setGuard(false);
+                }}
+              >
+                {STRINGS.guard.cancel}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  void c.save().then((ok) => {
+                    setGuard(false);
+                    if (ok) onClose();
+                  });
+                }}
+              >
+                {STRINGS.guard.save}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+export function DeckOptions({
+  deckId,
+  api = defaultApi,
+  today = UNKNOWN_TODAY,
+  onClose,
+}: {
+  deckId: DeckId;
+  api?: OptionsApi;
+  /** Today's day number for today-only limits (see `TodaySource`). */
+  today?: TodaySource;
+  /** Shows a Cancel button guarded by "Save changes?" when there are unsaved edits. */
+  onClose?: () => void;
+}) {
+  const c = useDeckOptions(api, deckId, today);
+  const w = STRINGS.window;
+
+  if (c.state.state === "error") {
+    return (
+      <div
+        role="alert"
+        data-error-kind={c.state.error.kind}
+        className="flex h-full w-full flex-1 flex-col justify-center bg-window"
+      >
+        <EmptyState
+          title={w.errorTitle}
+          description={w.errorBody}
+          action={
+            <Button
+              onClick={() => {
+                void c.reload();
+              }}
+            >
+              {w.retry}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+  if (!c.preset || !c.deck) {
+    return (
+      <div className="flex h-full w-full flex-1 flex-col bg-window">
+        <Loading label={w.loading} />
+      </div>
+    );
+  }
+
+  const inner = c.preset.inner;
+  const edit = c.editInner;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (c.dirty && c.busy === null) void c.save();
+    }
+  };
+
+  return (
+    // The ⌘S handler listens on the window content; the controls inside stay focusable.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div
+      className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
+      onKeyDown={onKeyDown}
+    >
+      <h1 className="sr-only">{w.title(c.deck.name)}</h1>
+      <PresetBar c={c} onClose={onClose} />
+      {c.error && (
+        <p
+          role="alert"
+          className="border-b border-separator px-5 py-2 text-callout text-danger-text"
+        >
+          {w.saveFailed}
+        </p>
+      )}
+      <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
+        {/* Remount sections when the preset changes so step editors reset their text. */}
+        <div key={c.preset.id} className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">
+          <DailyLimits c={c} />
+          <NewCards inner={inner} edit={edit} />
+          <Lapses inner={inner} edit={edit} />
+          <DisplayOrder inner={inner} edit={edit} />
+          <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
+          <Burying inner={inner} edit={edit} />
+          <Audio inner={inner} edit={edit} />
+          <Timers inner={inner} edit={edit} />
+          <AutoAdvance inner={inner} edit={edit} />
+          <EasyDays inner={inner} edit={edit} />
+          <Advanced inner={inner} edit={edit} />
+        </div>
+      </div>
+    </div>
+  );
+}

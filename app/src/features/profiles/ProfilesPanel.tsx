@@ -1,0 +1,301 @@
+/** Profiles tab: list, open (switch), create, rename, delete. */
+import { useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  DialogClose,
+  EmptyState,
+  Sheet,
+  Skeleton,
+  TextField,
+} from "../../design/primitives";
+import type { ProfileInfo } from "../../ipc/bindings";
+import { type ProfilesApi, useAsync } from "./api";
+import { validateName } from "./logic";
+import { formatDate, STRINGS } from "./strings";
+
+const s = STRINGS.profiles;
+
+type Dialogue =
+  { kind: "create" } | { kind: "rename"; name: string } | { kind: "delete"; name: string } | null;
+
+export function ProfilesPanel({
+  api,
+  onSwitched,
+}: {
+  api: ProfilesApi;
+  /** Called after another profile was opened, so callers can drop caches / reload. */
+  onSwitched?: ((name: string) => void) | undefined;
+}) {
+  const [profiles, reload] = useAsync(async () => {
+    const [list, cur] = await Promise.all([api.profilesList(), api.profilesCurrent()]);
+    if (list.status === "error") return list;
+    if (cur.status === "error") return cur;
+    return { status: "ok" as const, data: { list: list.data, current: cur.data } };
+  }, true);
+  const [dialogue, setDialogue] = useState<Dialogue>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const run = async (
+    call: () => Promise<{ status: "ok" } | { status: "error" }>,
+    failure: string,
+  ) => {
+    setNotice(null);
+    const r = await call();
+    if (r.status === "error") {
+      setNotice(failure);
+      return false;
+    }
+    await reload();
+    return true;
+  };
+
+  const open = async (name: string) => {
+    if (await run(() => api.profilesOpen(name), s.switchFailed)) onSwitched?.(name);
+  };
+
+  const names = profiles.state === "ok" ? profiles.data.list.map((p) => p.name) : [];
+
+  return (
+    <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+      <p className="text-body text-label-2">{s.intro}</p>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-subheadline font-semibold text-label-2">{s.list}</h2>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setDialogue({ kind: "create" });
+          }}
+        >
+          {s.create}
+        </Button>
+      </div>
+      {notice && (
+        <p role="alert" className="text-callout text-danger-text">
+          {notice}
+        </p>
+      )}
+      {profiles.state === "loading" || profiles.state === "idle" ? (
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-11 w-full" />
+        </div>
+      ) : profiles.state === "error" ? (
+        <EmptyState
+          size="inline"
+          title={STRINGS.common.loadError}
+          action={
+            <Button
+              onClick={() => {
+                void reload();
+              }}
+            >
+              {STRINGS.common.retry}
+            </Button>
+          }
+        />
+      ) : profiles.data.list.length === 0 ? (
+        <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
+      ) : (
+        <ul
+          aria-label={s.list}
+          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+        >
+          {profiles.data.list.map((p) => (
+            <ProfileRow
+              key={p.name}
+              profile={p}
+              isCurrent={p.name === profiles.data.current}
+              onOpen={() => {
+                void open(p.name);
+              }}
+              onRename={() => {
+                setDialogue({ kind: "rename", name: p.name });
+              }}
+              onDelete={() => {
+                setDialogue({ kind: "delete", name: p.name });
+              }}
+            />
+          ))}
+        </ul>
+      )}
+
+      {dialogue?.kind === "create" && (
+        <NameSheet
+          title={s.createTitle}
+          confirm={s.createConfirm}
+          initial=""
+          others={names}
+          onClose={() => {
+            setDialogue(null);
+          }}
+          onSubmit={(name) => run(() => api.profilesCreate(name), s.actionFailed)}
+        />
+      )}
+      {dialogue?.kind === "rename" && (
+        <NameSheet
+          title={s.renameTitle(dialogue.name)}
+          confirm={s.renameConfirm}
+          initial={dialogue.name}
+          others={names.filter((n) => n !== dialogue.name)}
+          onClose={() => {
+            setDialogue(null);
+          }}
+          onSubmit={(name) => run(() => api.profilesRename(dialogue.name, name), s.actionFailed)}
+        />
+      )}
+      {dialogue?.kind === "delete" && (
+        <Alert
+          open
+          destructive
+          onOpenChange={(o) => {
+            if (!o) setDialogue(null);
+          }}
+          title={s.deleteTitle(dialogue.name)}
+          message={s.deleteMessage}
+          confirmLabel={s.deleteConfirm}
+          cancelLabel={STRINGS.common.cancel}
+          onConfirm={async () => {
+            await run(() => api.profilesRemove(dialogue.name), s.actionFailed);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function ProfileRow({
+  profile,
+  isCurrent,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  profile: ProfileInfo;
+  isCurrent: boolean;
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const hintId = `profile-del-${profile.name.replace(/\s+/g, "-")}`;
+  return (
+    <li className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2">
+      <div className="flex min-w-0 flex-col">
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 truncate text-body text-label" title={profile.name}>
+            {profile.name}
+          </span>
+          {isCurrent && <Badge tone="accent">{s.current}</Badge>}
+        </span>
+        <span className="text-footnote text-label-2">
+          {profile.lastOpened === null
+            ? s.neverOpened
+            : s.lastOpened(formatDate(profile.lastOpened))}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {!isCurrent && (
+          <Button size="sm" aria-label={s.openNamed(profile.name)} onClick={onOpen}>
+            {s.open}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="plain"
+          aria-label={s.renameNamed(profile.name)}
+          onClick={onRename}
+        >
+          {s.rename}
+        </Button>
+        <Button
+          size="sm"
+          variant="plain"
+          disabled={isCurrent}
+          aria-label={s.deleteNamed(profile.name)}
+          aria-describedby={isCurrent ? hintId : undefined}
+          onClick={onDelete}
+        >
+          {s.delete}
+        </Button>
+        {isCurrent && (
+          <span id={hintId} className="sr-only">
+            {s.deleteBlocked}
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function NameSheet({
+  title,
+  confirm,
+  initial,
+  others,
+  onClose,
+  onSubmit,
+}: {
+  title: string;
+  confirm: string;
+  initial: string;
+  others: readonly string[];
+  onClose: () => void;
+  onSubmit: (name: string) => Promise<boolean>;
+}) {
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const invalid = validateName(value, others);
+  const error = value === "" ? null : invalid;
+  const submit = async () => {
+    if (invalid !== null || busy) return;
+    setBusy(true);
+    const ok = await onSubmit(value.trim());
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={title}
+      size="sm"
+      footer={
+        <>
+          <DialogClose>
+            <Button>{STRINGS.common.cancel}</Button>
+          </DialogClose>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={invalid !== null}
+            onClick={() => {
+              void submit();
+            }}
+          >
+            {confirm}
+          </Button>
+        </>
+      }
+    >
+      <TextField
+        aria-label={s.name}
+        value={value}
+        invalid={error !== null}
+        aria-describedby={error ? "profile-name-error" : undefined}
+        maxLength={80}
+        onValueChange={setValue}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void submit();
+        }}
+      />
+      {error && (
+        <p id="profile-name-error" role="alert" className="text-callout text-danger-text">
+          {error}
+        </p>
+      )}
+    </Sheet>
+  );
+}

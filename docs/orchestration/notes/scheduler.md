@@ -67,6 +67,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `filtered/custom_study.rs`: limit bumps lower `new/review_studied` on deck + ancestors + descendants (from Python `extendLimits`, memory); session deck "Custom Study Session" (reused if filtered, error if normal). Defaults 10/50 when no stored extend amount. available_* = raw totals (not "beyond limit").
 - Deck names in tests: a fresh collection's day is 0.
 
+## Custom scheduling (P14.02) — what exists
+- `custom.rs`: script stored as JSON string under Anki key `cardStateCustomizer` (100 KiB cap, undoable via set_config_json). Core never runs it; the frontend sandboxed worker is requested from master. `cd` persistence/validation lives in answering.rs.
+- A-Q14 (owner): `loadBalancerEnabled` defaults to ON (commit f72c525 on agent/scheduler/P04.05-AQ14, since P04.05 was checked out in another worktree).
+- Read docs/ANSWERS_FOR_OPEN_QUESTIONS.md every step; reports need "Owner answers applied: A-…".
+- `run.sh` G1 fails fast on the expected bindings test, so run `cargo nextest run --workspace --no-fail-fast` too.
+
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.

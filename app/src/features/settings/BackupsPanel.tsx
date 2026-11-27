@@ -1,0 +1,130 @@
+/** Backups tab: schedule, retention counts, recent backups and "Back Up Now" (§5.9, ADR-0008). */
+import { useState } from "react";
+import { Button, EmptyState, FormSection, Skeleton } from "../../design/primitives";
+import { useAsync } from "../maintenance/api";
+import type { SettingsApi } from "./api";
+import { LIMITS } from "./model";
+import { NumberRow, PanelBody, type PanelProps } from "./panels";
+import { formatBytes, formatDate, STRINGS } from "./strings";
+
+type Notice = { tone: "ok" | "error"; text: string } | null;
+
+export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: SettingsApi }) {
+  const s = STRINGS.backups;
+  const b = data.prefs.backups;
+  const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const backUpNow = async () => {
+    setBusy(true);
+    setNotice(null);
+    const r = await api.exportBackupNow();
+    setBusy(false);
+    if (r.status === "error") {
+      setNotice({ tone: "error", text: s.failed });
+      return;
+    }
+    setNotice({ tone: "ok", text: r.data === null ? s.skipped : s.backedUp });
+    await reloadList();
+  };
+
+  return (
+    <PanelBody>
+      <FormSection header={s.sectionSchedule}>
+        <NumberRow
+          label={s.interval}
+          value={b.minimumIntervalMins}
+          {...LIMITS.minimumIntervalMins}
+          unit={STRINGS.common.minutes}
+          onChange={(minimumIntervalMins) => {
+            setPrefs({ backups: { minimumIntervalMins } });
+          }}
+        />
+      </FormSection>
+      <FormSection header={s.sectionKeep} footer={s.keepNote}>
+        {(["daily", "weekly", "monthly"] as const).map((k) => (
+          <NumberRow
+            key={k}
+            label={s[k]}
+            value={b[k]}
+            {...LIMITS.backupCount}
+            onChange={(n) => {
+              setPrefs({ backups: { [k]: n } });
+            }}
+          />
+        ))}
+      </FormSection>
+      <section aria-labelledby="settings-backups-list" className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3">
+          <h2 id="settings-backups-list" className="text-subheadline font-semibold text-label-2">
+            {s.sectionList}
+          </h2>
+          <Button
+            variant="secondary"
+            loading={busy}
+            onClick={() => {
+              void backUpNow();
+            }}
+          >
+            {s.backupNow}
+          </Button>
+        </div>
+        {notice && (
+          <p
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={
+              notice.tone === "error"
+                ? "px-3 text-callout text-danger-text"
+                : "px-3 text-callout text-label-2"
+            }
+          >
+            {notice.text}
+          </p>
+        )}
+        {list.state === "loading" || list.state === "idle" ? (
+          <div className="flex flex-col gap-2 px-3" aria-busy="true">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+        ) : list.state === "error" ? (
+          <EmptyState
+            size="inline"
+            title={s.listError}
+            action={
+              <Button
+                onClick={() => {
+                  void reloadList();
+                }}
+              >
+                {STRINGS.common.retry}
+              </Button>
+            }
+          />
+        ) : list.data.length === 0 ? (
+          <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
+        ) : (
+          <ul
+            aria-label={s.sectionList}
+            className="flex max-h-72 flex-col divide-y divide-separator overflow-y-auto rounded-md bg-grouped-row shadow-raised"
+          >
+            {list.data.map((backup) => (
+              <li
+                key={backup.path}
+                className="flex min-h-11 items-center justify-between gap-4 px-3 py-2"
+              >
+                <span className="min-w-0 truncate text-body text-label" title={backup.path}>
+                  {formatDate(backup.created)}
+                </span>
+                <span className="shrink-0 text-callout text-label-2 tabular-nums">
+                  {formatBytes(backup.sizeBytes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="px-3 text-callout text-label-2">{s.restoreNote}</p>
+      </section>
+    </PanelBody>
+  );
+}

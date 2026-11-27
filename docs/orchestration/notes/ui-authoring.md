@@ -23,8 +23,74 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P11.09 Browser: nested SplitView needs `h-full` or the virtual Table grows to content height and
   renders every row (jsdom can't catch it; only a real-browser run does). Keep row cache columns
   memoised. FPS measured in dev server here is ~5 (primitive baseline ~12); real check = G7 prod.
+- P11.06b: `FieldEditor`/`NoteEditor` in features/editor; ProseMirror in jsdom needs Range/Element
+  getClientRects stubs (see editor-ui.test.tsx). PM adds `img.ProseMirror-separator` (alt="").
+  Empty-field placeholder = `data-empty` attr toggled on transactions.
+
+- P11.07: Add window in features/add; type into TipTap fields in tests via `(box as any).editor`
+  (jsdom can't drive contenteditable). Card frame can't load in the dev gallery (CORS, origin null)
+  until P09.04. Under gate load, first `findBy` after lazy chunks/initial loads needs ~10 s.
+- P11.11: options in `features/options/` (drafts until Save, `TodaySource` prop for today-only limits;
+  CCR `scheduler_today` pending). Screenshots/axe of unregistered gallery sections: temp-add to
+  registry + temp spec, run `PW_PORT=<free> pnpm exec playwright test <spec> --workers=2
+  --timeout=120000` (port 1430 is often taken), then revert. Big forms need describe timeout 20s.
+
+- P12.08: deck extras in `features/options/extras/` (description, template override picker, export dialog, actions menu); no deck list screen exists yet to host the menu. Tool quirks: `git`/compound commands in one Bash call are refused; use the Write tool for many files; eslint --fix can strip assertions tsc needs, rerun tsc after it. Run `TMPDIR=<worktree>/.tmp`.
+- FormRow (Base UI Field) relabels SegmentedControl radios with the row label: use `GroupRow`
+  from `features/settings/panels.tsx` for radio-group controls.
+- Settings (P11.15): UI-only prefs in config JSON key `athenaUiPrefs` (`features/settings/model.ts`);
+  `useSettings` does optimistic save + rollback. Custom themes via `themes.ts` adapter (P14.03).
+- P11.13: `features/notetypes` (NotetypesManager, ItemList reorder/rename list, TemplateCodeEditor
+  lazy CM with own `{{` completion row since @codemirror/autocomplete isn't a direct dep).
+  Schema-change detection is UI-side: compare `ord` sequences (`isSchemaChange`). Preview renders
+  the SAVED note type (`renderNotePreview`); live draft preview needs CCR render_notetype_preview.
+- Environment: /tmp quota can fill up and the Bash harness then loses ALL output. Redirect to
+  /dev/shm/<file> and read it with Read. Playwright: `app/node_modules/@playwright/test/index.mjs`.
+  Card sandbox iframe can't load Vite dev modules (CORS from opaque origin): for screenshots,
+  route-intercept and add `access-control-allow-origin: *`.
+- Gallery screenshots: temporarily add sections to registry.ts locally (don't commit), `vite --port 1499`,
+  `?section=<id>&theme=light|dark|light-hc|dark-hc&motion=reduce`.
+- Tauri event unlisten can reject after `clearMocks()`; wrap it (see `safeUnlisten` in
+  `features/import/api.ts`) or tests log unhandled rejections.
+- Shell commands with `cd x && ... > file` get refused; write scripts with the Write tool, run plain.
+
+## Shared pieces from P11.16 (features/import)
+- `useJob(cancelJob)` in `import/api.ts`: one background job, `events.progress` filtered by job id,
+  cancel via `jobsCancel`, `Interrupted` → cancelled state. Reuse for FSRS optimise, Check Media.
+- `FileBridge` (pickImport/pickSave/reveal) wraps plugin-dialog/opener; inject fakes in tests.
+- `useLoad(key, fn)` in `import/shared.tsx`: keyed loader, lint-clean, no stale overwrite.
+- `ExportFlow target={{kind:"notes", noteIds}}` is what Browser "Export Selection" should open.
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
   indeterminate bar. Wire per-phase labels via `phaseMessage()` in the WIRE- step.
+- P11.06a done: engine API in `features/editor/engine/index.ts` (`createFieldEditor`, get/setFieldHtml,
+  pasteHtml/pastePlainText, insertMediaFile, wrapCloze). Headless editor without `element` has NO view
+  (`editor.view` throws) — mount on a detached div in tests. Grow `__fixtures__/round-trip-snippets.json`
+  on every editor bug. Field data with rgb()/px must live in JSON (token guard scans TS strings).
+- G8 scans source comments too: don't write "Anki" in .ts comments (use "reference editor"/"collections").
+
+- P11.08: `EditNoteSheet`/`useEditNoteSheet` in features/editor. Sheet makes the background inert: in tests
+  host must unmount it on close or toasts are unreachable. Reviewer keys come via CommandBus
+  (`bus.dispatch("editNote","keyboard")`), not keydown. Sticky pins persist in config `athenaAddSticky`.
+  Don't chain `cd && python - <<E` in one Bash call (worktree guard refuses); keep commands simple.
+  Playwright on cold Vite needs `--workers=1 --timeout=120000`.
+
+- P12.06: recorder in `features/editor/recording/` (headless `recorder.ts` + `RecorderDialog` + `useRecordOwnVoice`).
+  Inject `RecorderEnv` for tests; button handlers on Cancel must release the mic directly (parents may keep `open`).
+  Tooling: never chain `cd && python - <<E`/`cd && cmd` with heredocs (guard refuses) — use Write tool for files.
+  Worktrees need `pnpm -C app install --offline --frozen-lockfile`; `/home` disk can hit 100% (ENOSPC) — clean `.tmp`, `test-results`.
 - P11.06a WIP lives on its own branch — paused.
+
+- P11.12: FSRS in `features/options/FsrsOptions.tsx` (+ `fsrsJob.ts` useJob: id, progress listener, cancel;
+  `fsrsLogic.ts`). Base UI Slider adds an empty `role=status` live region: query statuses by text.
+  Accessible name of a control inside `OptionRow` is the row label, not an aria-label on the control.
+  Type-heavy option tests need `{ timeout: 20_000 }` on the describe. `git`/`cd` combined in one
+  command is refused in the worktree: split commands. Edits by file hooks reformat long files.
+## P12.09 (profiles and backups)
+- Screenshots: no registry commit is allowed, so temporarily add `...X_SECTIONS` to `dev-gallery/registry.ts`,
+  run `VITE_IPC=mock pnpm exec vite --port N` in the background (first load takes ~60s for dep optimisation),
+  script `@playwright/test` (chromium is in ~/.cache/ms-playwright), then `git checkout` the registry.
+- Run commands as simple, separate Bash calls: `cd … && a; b` chains with `&` or `pkill` get refused in the worktree.
+- `eslint --fix` turns `x as T` into `x!`, which the config then forbids; write a throwing helper instead.
+- opener plugin exports function is `revealItemInDir`. `profiles/api.ts` has the injectable `Reveal`.

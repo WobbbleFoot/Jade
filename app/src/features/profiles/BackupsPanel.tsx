@@ -1,0 +1,185 @@
+/** Backups tab: list, back up now, restore (destructive, with a safety backup first), show in folder. */
+import { useState } from "react";
+import { Alert, Button, EmptyState, Skeleton, toast } from "../../design/primitives";
+import type { BackupInfo } from "../../ipc/bindings";
+import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
+import { formatBytes, formatDate, STRINGS } from "./strings";
+
+const s = STRINGS.backups;
+
+type Notice = { tone: "ok" | "error"; text: string } | null;
+
+export function BackupsPanel({
+  api,
+  reveal,
+  onRestored,
+}: {
+  api: ProfilesApi;
+  reveal: Reveal;
+  /** Called after a restore replaced the collection. */
+  onRestored?: (() => void) | undefined;
+}) {
+  const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [pending, setPending] = useState<BackupInfo | null>(null);
+
+  const showFolder = async (path: string) => {
+    try {
+      await reveal(path);
+    } catch {
+      setNotice({ tone: "error", text: s.showFailed });
+    }
+  };
+
+  const backUpNow = async () => {
+    setBusy(true);
+    setNotice(null);
+    const r = await api.exportBackupNow();
+    setBusy(false);
+    if (r.status === "error") {
+      setNotice({ tone: "error", text: s.failed });
+      return;
+    }
+    setNotice({ tone: "ok", text: r.data === null ? s.skipped : s.backedUp });
+    await reloadList();
+  };
+
+  /** Safety backup first, then replace the collection. Any failure leaves the collection alone. */
+  const restore = async (backup: BackupInfo) => {
+    setNotice(null);
+    const safety = await api.exportBackupNow();
+    if (safety.status === "error") {
+      setNotice({ tone: "error", text: s.safetyFailed });
+      return;
+    }
+    const r = await api.importColpkg(backup.path, newJobId());
+    if (r.status === "error") {
+      setNotice({ tone: "error", text: s.restoreFailed });
+      return;
+    }
+    toast.show({ title: s.restored, kind: "success" });
+    onRestored?.();
+    await reloadList();
+  };
+
+  const first = list.state === "ok" ? list.data[0] : undefined;
+
+  return (
+    <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+      <p className="text-body text-label-2">{s.intro}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-subheadline font-semibold text-label-2">{s.list}</h2>
+        <div className="flex gap-2">
+          <Button
+            variant="plain"
+            disabled={!first}
+            onClick={() => {
+              if (first) void showFolder(first.path);
+            }}
+          >
+            {s.showFolder}
+          </Button>
+          <Button
+            variant="secondary"
+            loading={busy}
+            onClick={() => {
+              void backUpNow();
+            }}
+          >
+            {s.backupNow}
+          </Button>
+        </div>
+      </div>
+      {notice && (
+        <p
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={
+            notice.tone === "error" ? "text-callout text-danger-text" : "text-callout text-label-2"
+          }
+        >
+          {notice.text}
+        </p>
+      )}
+      {list.state === "loading" || list.state === "idle" ? (
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-11 w-full" />
+        </div>
+      ) : list.state === "error" ? (
+        <EmptyState
+          size="inline"
+          title={STRINGS.common.loadError}
+          action={
+            <Button
+              onClick={() => {
+                void reloadList();
+              }}
+            >
+              {STRINGS.common.retry}
+            </Button>
+          }
+        />
+      ) : list.data.length === 0 ? (
+        <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
+      ) : (
+        <ul
+          aria-label={s.list}
+          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+        >
+          {list.data.map((b) => {
+            const when = formatDate(b.created);
+            return (
+              <li
+                key={b.path}
+                className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2"
+              >
+                <span className="min-w-0 truncate text-body text-label" title={b.path}>
+                  {when}
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span className="pr-2 text-callout text-label-2 tabular-nums">
+                    {formatBytes(b.sizeBytes)}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    aria-label={s.showNamed(when)}
+                    onClick={() => {
+                      void showFolder(b.path);
+                    }}
+                  >
+                    {s.show}
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label={s.restoreNamed(when)}
+                    onClick={() => {
+                      setPending(b);
+                    }}
+                  >
+                    {s.restore}
+                  </Button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {pending && (
+        <Alert
+          open
+          destructive
+          onOpenChange={(o) => {
+            if (!o) setPending(null);
+          }}
+          title={s.restoreTitle(formatDate(pending.created))}
+          message={s.restoreMessage(formatDate(pending.created))}
+          confirmLabel={s.restoreConfirm}
+          cancelLabel={STRINGS.common.cancel}
+          onConfirm={() => restore(pending)}
+        />
+      )}
+    </section>
+  );
+}
