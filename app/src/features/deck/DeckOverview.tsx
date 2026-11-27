@@ -96,9 +96,9 @@ export function DeckOverview({
       ]);
       let congrats: CongratsInfo | null = null;
       if (isDone(hit.node)) {
-        // Core's congrats info is about the current deck.
+        // Congrats info for this deck (CCR-22).
         const cur = await api.decksSetCurrent(deckId);
-        const info = cur.status === "ok" ? await api.studyCongratsInfo() : null;
+        const info = cur.status === "ok" ? await api.studyCongratsInfo(deckId) : null;
         congrats = info?.status === "ok" ? info.data : null;
       }
       return {

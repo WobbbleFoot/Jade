@@ -27,6 +27,7 @@ const deck = (
   learnCount: counts[1],
   reviewCount: counts[2],
   estimatedSecs: null,
+  totalCards: 0,
   children,
 });
 
@@ -70,6 +71,7 @@ const worstRoot: DeckTreeNodeWithCounts = {
     ],
   ),
   estimatedSecs: 54_720,
+  totalCards: 0,
 };
 
 const emptyApi: HomeApi = { ...commands, studyDeckTree: () => ok(emptyRoot) };

@@ -29,6 +29,8 @@ const META: CsvMetadata = {
   fieldColumns: [0, 1],
   globalTags: [],
   dupeResolution: "update",
+  matchScope: "notetype",
+  deckName: null,
 };
 
 const note = (id: number) => ({ id, preview: `n${id}` });
@@ -88,6 +90,9 @@ describe("import log", () => {
     missingNotetype: [note(7)],
     emptyFirstField: [note(8)],
     foundNotes: 8,
+    fixedValues: 0,
+    droppedOther: 0,
+    backupPath: null,
   };
 
   it("summarizes into added/updated/duplicates/skipped", () => {
@@ -137,6 +142,9 @@ describe("owner answers", () => {
       missingNotetype: [],
       emptyFirstField: [],
       foundNotes: 0,
+      fixedValues: 0,
+      droppedOther: 0,
+      backupPath: null,
     };
     expect(logExtras(log)).toEqual({ fixedValues: 0, droppedOther: 0 });
     expect(logExtras({ ...log, ...{ fixedValues: 2, droppedOther: 1 } })).toEqual({

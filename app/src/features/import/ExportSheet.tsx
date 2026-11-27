@@ -129,7 +129,7 @@ export function ExportFlow({
       const r =
         format === "apkg"
           ? await api.exportApkg(path, { ...pkg, scope }, jobId)
-          : await api.exportNoteCsv(path, { ...csv, scope });
+          : await api.exportNoteCsv(path, { ...csv, scope }, jobId);
       return r.status === "ok" ? { status: "ok", data: { path, notes: r.data } } : r;
     });
   };

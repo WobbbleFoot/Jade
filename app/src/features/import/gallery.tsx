@@ -32,6 +32,9 @@ const hugeLog: ImportLog = {
   missingNotetype: many(3, "Missing type"),
   emptyFirstField: [{ id: 99, preview: "" }],
   foundNotes: 19_556,
+  fixedValues: 0,
+  droppedOther: 0,
+  backupPath: null,
 };
 const worstCase: TransferApi = {
   ...commands,

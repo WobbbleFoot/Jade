@@ -94,7 +94,7 @@ export const studyScenario: Scenario = (store) => {
         card.ctype = "review";
         card.due = TODAY + Math.max(1, Math.round(secsOf(answer.newState) / DAY));
       }
-      return op(store, "answerCard", null, "cards", "studyQueues", "browserTable");
+      return op(store, "answerCard", { leeched: false }, "cards", "studyQueues", "browserTable");
     },
   };
 };

@@ -29,6 +29,7 @@ const node = (
   learnCount: counts[1],
   reviewCount: counts[2],
   estimatedSecs: null,
+  totalCards: 0,
   children,
 });
 
@@ -58,6 +59,7 @@ describe("home model", () => {
       learnCount: 2,
       reviewCount: 48,
       estimatedSecs: 840,
+      totalCards: 0,
     });
     expect(s).toEqual({
       newCount: 20,

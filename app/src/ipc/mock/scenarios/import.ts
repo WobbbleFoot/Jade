@@ -46,6 +46,7 @@ export function sampleLog(store: MockStore): ImportLog {
     missingNotetype: [],
     emptyFirstField: [],
     foundNotes: notes.length,
+    backupPath: null,
     // A-P08.02 / A-P08.04 summary fields, not yet in the bindings.
     ...{ fixedValues: 3, droppedOther: 1 },
   };

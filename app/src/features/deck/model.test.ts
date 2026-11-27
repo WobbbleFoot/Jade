@@ -23,6 +23,7 @@ const node = (
   learnCount: 0,
   reviewCount: 0,
   estimatedSecs: null,
+  totalCards: 0,
   children,
 });
 const root = node(0, "", [node(2, "Bio", [node(3, "Cells")])]);
