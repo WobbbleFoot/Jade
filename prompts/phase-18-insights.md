@@ -430,3 +430,9 @@ LOG: "<date>: Owner requested per-deck KPI dashboard 'Insights' (deck-tree roll-
 **Do:** Strict CSP in tauri.conf.json/capabilities: `default-src 'self'`, no remote connect-src, dev-server allowance only in dev config; verify card iframe, fonts, HMR; test or doc line proving no outbound requests.
 **Tests:** App runs and card rendering works under the CSP. Done when: the above.
 **Commit:** `feat(security): strict CSP (P18.10)`
+
+### P18.11 — Insights on/off toggle (default off; persists once on)
+**Read:** D11; docs/ANSWERS_FOR_OPEN_QUESTIONS.md A-P18 (owner, 2026-12-01)
+**Do:** A setting that switches the whole Insights feature on and off. Default **off**: no sidebar or palette entry, no Insights tiles, no stats_insights_* calls. Once the user turns it on, the choice persists for every later session. Store it only through the undoable config path (`set_config_json`, D11), never `Op::SkipUndo`. Place it in Settings → Appearance → Insights (P18.07's section).
+**Tests:** Default off on a fresh profile (nothing Insights-related rendered or requested); turning it on shows navigation and screens immediately and survives restart; turning it off hides them again; undo history intact. Done when: the above.
+**Commit:** `feat(settings): insights on/off toggle (P18.11)`

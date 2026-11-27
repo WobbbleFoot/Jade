@@ -1,6 +1,6 @@
 # Assignments & dependency graph
 
-> Generated from the build plan. Every one of the **154 steps** has exactly one owner. `Needs` = steps that must be **merged into `main`** before this step may be dispatched (sub-agent worktrees branch from `main`). `Depth` = earliest dependency level (0 = master's Wave 0); it is a planning hint, not a lockstep wave — the master dispatches any step whose needs are merged and whose owner is idle. `Unblocks` = how many later steps transitively depend on it (higher = dispatch first).
+> Generated from the build plan. Every one of the **155 steps** has exactly one owner. `Needs` = steps that must be **merged into `main`** before this step may be dispatched (sub-agent worktrees branch from `main`). `Depth` = earliest dependency level (0 = master's Wave 0); it is a planning hint, not a lockstep wave — the master dispatches any step whose needs are merged and whose owner is idle. `Unblocks` = how many later steps transitively depend on it (higher = dispatch first).
 
 ## Critical path (24 steps)
 
@@ -21,7 +21,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P00.07 | Core contracts and skeleton | P01.01 | 0 | 127 |
 | P00.08 | Mock IPC and UI harness | P00.07 | 0 | 126 |
 | P00.06 | Safety gate suite | P00.08 | 0 | 125 |
-| P18.09 | Insights integration and acceptance | P18.01, P18.02, P18.03, P18.04, P18.05, P18.06, P18.07, P18.08 | 15 | 0 |
+| P18.09 | Insights integration and acceptance | P18.01, P18.02, P18.03, P18.04, P18.05, P18.06, P18.07, P18.08, P18.11 | 15 | 0 |
 
 ## `core-storage` — 13 steps
 
@@ -177,7 +177,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P11.05b | Reviewer II-b: modes | P11.05 | 9 | 1 |
 | P14.02b | Custom scheduling script runner | P14.02, P11.05 | 11 | 1 |
 
-## `ui-authoring` — 18 steps
+## `ui-authoring` — 19 steps
 
 | Step | Title | Needs | Depth | Unblocks |
 |---|---|---|---|---|
@@ -198,7 +198,8 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P11.12 | FSRS options | P11.11, P04.04 | 11 | 0 |
 | P12.07b | Maintenance tools (UI) | P12.07a, P10.07 | 11 | 5 |
 | P15.05 | Internationalisation | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07, P12.02 | 12 | 1 |
-| P18.07 | Insights settings | P18.05, P11.15, P11.12 | 16 | 2 |
+| P18.07 | Insights settings | P18.05, P11.15, P11.12 | 16 | 3 |
+| P18.11 | Insights on/off toggle (default off; persists once on) | P18.06, P18.07 | 17 | 1 |
 
 ## `sync` — 12 steps
 

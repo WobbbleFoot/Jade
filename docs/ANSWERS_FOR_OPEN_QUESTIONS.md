@@ -125,3 +125,20 @@
 - Cap it at 64 KiB per object, so a crafted package can't bloat the collection. Anything over the cap is dropped, with a warning in the import summary.
 
 **A-P06.03 — Browser cell markers are untranslated core text.** **Do the CCR before P15.05.** Cells become `{kind, value}` (e.g. `New{position}`, `Interval{days}`), and the UI formats them through i18n. This also lets the UI style markers (dimmed "new") and saves string formatting in core on large tables.
+
+## Answers to the open entries (owner, 2026-12-01)
+
+Recorded from the owner's answers in a live review session. Each entry below answers the matching `OPEN_QUESTIONS.md` entry.
+
+**A-P13.06 — Sync copies `col.mod` with a direct write. Accepted.** The one direct write of the sync bookkeeping columns (`usn`, `mod`, `scm`, `ls`) stays, confined to one storage function. Anki's client does the same, so the next sync's `meta` can answer "no changes". No user data is touched.
+
+**A-HOOK-FSRS — Enabling FSRS recomputes memory states as a job. Accepted.** **Action:** run the recompute as a job with progress and cancel, after P09.02 lands. The config op must not freeze the app on large collections.
+
+**A-FIX-IMPORT-1 — Full `.colpkg` restore uses `transact_no_undo`. Accepted, with a guard.** **Action:** before the raw DELETE batch runs, the restore must check that a backup of the current collection exists. The replacement is allowed only after that check passes. Add a test that a restore without a verified backup is refused.
+
+**A-FIX-IMPORT-2 — usn out of range. Unify.** **Action:** report `idOutOfRange` for a usn between i32::MAX and 2^53−1, and name the object, as A-Q6 asks. Remove the `corrupt` path for this case.
+
+**A-P18 — Insights D1–D16 accepted, plus a toggle.** D1–D16 stay as written. **Action (new build task, to be added to `PROGRESS.md` by the master):** make the Insights statistics feature switchable on and off.
+- Default: **off**.
+- When the user turns it on, the choice persists for every later session.
+- Store it through the undoable config path (D11), never `Op::SkipUndo`.
