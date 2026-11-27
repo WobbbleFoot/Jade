@@ -36,7 +36,7 @@
 | Routing / data | TanStack Router, **TanStack Query** (IPC cache + invalidation), Zustand (UI state) | |
 | Styling | **Tailwind CSS v4** driven entirely by CSS-variable design tokens | Tokens live in one file (`DESIGN_SYSTEM.md` §2). |
 | Primitives | **Base UI** 1.x (`@base-ui/react`, headless, accessible) | Menus, dialogs, popovers, tooltips, tabs, sliders with correct a11y. Stable since 1.0 (Dec 2025) and actively maintained; Radix releases have slowed and shadcn/ui now defaults to Base UI. |
-| Motion | **Motion** (`motion/react`) springs | Interruptible spring animations. |
+| Motion | CSS springs from `design/motion.ts` tokens (no animation library; Motion removed in SIZE-2, owner 2026-12-01) | Interruptible spring animations on transform/opacity. |
 | Lists | TanStack Table + TanStack Virtual | 100k-row browser. |
 | Rich editor | **TipTap** (ProseMirror) | Field editor producing clean HTML. |
 | Code editor | CodeMirror 6 | Template/CSS editing with syntax highlighting. |

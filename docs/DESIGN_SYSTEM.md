@@ -102,6 +102,8 @@ Text size preference (Small / Default / Large / Extra Large) scales a root facto
 
 ### 2.5 Motion (`app/src/design/motion.ts`)
 
+Springs are implemented in CSS (spring curves generated from these tokens, applied to transform/opacity), with no animation library at runtime: the Motion library was removed in SIZE-2 to cut startup size (owner decision, 2026-12-01). `design/presence.ts` handles enter/exit.
+
 | Token | Spec | Use |
 |---|---|---|
 | `spring.snappy` | stiffness 520, damping 42, mass 1 | Buttons, toggles, small elements |
