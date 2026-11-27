@@ -392,9 +392,15 @@ crates/core/src/scheduler/mod.rs: pub mod fsrs;
 crates/core/src/scheduler/mod.rs: pub mod fuzz;
 crates/core/src/scheduler/mod.rs: pub mod load_balancer;
 crates/core/src/scheduler/mod.rs: pub mod manual;
+crates/core/src/scheduler/mod.rs: pub mod preview;
 crates/core/src/scheduler/mod.rs: pub mod queue;
 crates/core/src/scheduler/mod.rs: pub mod states;
 crates/core/src/scheduler/mod.rs: pub mod timing;
+crates/core/src/scheduler/preview.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum TimeUnit { Seconds, Minutes, Hours, Days, Months, Years, }
+crates/core/src/scheduler/preview.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct IntervalLabel { pub seconds: u32, pub unit: TimeUnit, pub amount: f32, pub less_than: bool, pub end: bool, }
+crates/core/src/scheduler/preview.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct StepsPreview { pub again: IntervalLabel, pub hard: IntervalLabel, pub good: IntervalLabel, pub easy: IntervalLabel, pub graduating: IntervalLabel, }
+crates/core/src/scheduler/preview.rs: pub fn scheduler_today(&self) -> Result<u32>
+crates/core/src/scheduler/preview.rs: pub fn steps_preview(&self, config: &DeckConfigInner) -> Result<StepsPreview>
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum QueueEntryKind { New, Learning, Review, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueueCounts { pub new: u32, pub learning: u32, pub review: u32, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCard { pub card: Card, pub kind: QueueEntryKind, pub states: SchedulingStates, pub button_intervals_secs: [u32; 4], }
@@ -746,6 +752,8 @@ app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_simulate( request: athena_core::scheduler::fsrs::SimulateWorkloadRequest, job_id: u32, ) -> Result<Vec<athena_core::scheduler::fsrs::WorkloadPoint>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_get() -> Result<String, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_set( script: String, ) -> Result<athena_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_today() -> Result<u32, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_steps_preview( config: athena_core::deckconfig::DeckConfigInner, ) -> Result<athena_core::scheduler::preview::StepsPreview, AppError>
 app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_normalize(text: String) -> Result<String, AppError>
 app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_build( terms: Vec<athena_core::search::SearchTerm>, joiner: athena_core::search::SearchJoiner, ) -> Result<String, AppError>
 app/src-tauri/src/commands/search.rs: #[tauri::command] #[specta::specta] pub async fn search_cards( text: String, order: athena_core::search::SearchOrder, ) -> Result<Vec<athena_core::ids::CardId>, AppError>
