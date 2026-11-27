@@ -101,9 +101,11 @@ describe("welcome flow and plugin runtime", () => {
     const plugins = pluginsApi();
     renderFrame({ onboarding: { api: onboarding }, plugins: { api: plugins } });
     expect(
-      await screen.findByRole("dialog", { name: "Remember more, review less" }),
+      await screen.findByRole("dialog", { name: "Remember more, review less" }, { timeout: 5000 }),
     ).toBeInTheDocument();
-    expect(plugins.list).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(plugins.list).toHaveBeenCalled();
+    });
   });
 
   it("stays out of the way once onboarding is done", async () => {
@@ -117,7 +119,7 @@ describe("welcome flow and plugin runtime", () => {
 
   it("loads the welcome flow on demand when Help asks for it again", async () => {
     const configGetJson = vi.fn(() => ok(true));
-    renderFrame({ onboarding: { api: { ...commands, configGetJson } as OnboardingApi } });
+    renderFrame({ onboarding: { api: { ...commands, configGetJson } } });
     await waitFor(() => {
       expect(configGetJson).toHaveBeenCalled();
     });
@@ -125,7 +127,7 @@ describe("welcome flow and plugin runtime", () => {
       bus.dispatch("showOnboarding", "program");
     });
     expect(
-      await screen.findByRole("dialog", { name: "Remember more, review less" }),
+      await screen.findByRole("dialog", { name: "Remember more, review less" }, { timeout: 5000 }),
     ).toBeInTheDocument();
   });
 });

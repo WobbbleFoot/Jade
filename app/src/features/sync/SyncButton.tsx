@@ -3,7 +3,7 @@
  * Motion), error and needs-full-sync. State is announced by its label, never by colour alone.
  */
 import { Cloud, CloudAlert, CloudOff, RefreshCw } from "lucide-react";
-import { IconButton } from "../../design/primitives";
+import { IconButton } from "../../design/primitives/IconButton";
 import type { SyncStatus } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 
