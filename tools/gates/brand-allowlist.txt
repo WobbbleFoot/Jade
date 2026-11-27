@@ -14,3 +14,7 @@ not affiliated with Anki
 # Internal AV marker prefixes exchanged between renderer and card frame (never shown to users)
 anki:play
 anki:tts
+# Image Occlusion compatibility API called by Anki's stock IO template (card frame only, never shown to users; master 2026-12-01)
+anki.imageOcclusion
+win.anki
+anki?: unknown
