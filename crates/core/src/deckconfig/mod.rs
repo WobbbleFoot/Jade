@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+mod fsrs_pending;
 mod update;
 
 use crate::collection::Collection;

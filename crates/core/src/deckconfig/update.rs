@@ -123,11 +123,8 @@ impl Collection {
             ..original.clone()
         })?;
         if recompute {
-            // Nested transact: the card rows join the caller's op and undo entry.
-            self.recompute_memory_states(
-                crate::scheduler::fsrs::FsrsScope::Preset(original.id),
-                &crate::progress::JobContext::none(),
-            )?;
+            // Deferred: the app runs the recompute as a job (A-HOOK-FSRS).
+            self.mark_fsrs_recompute_preset(original.id)?;
         }
         Ok(true)
     }
