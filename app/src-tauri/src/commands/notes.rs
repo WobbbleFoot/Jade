@@ -244,6 +244,130 @@ mod tests {
     }
 
     #[test]
+    fn find_duplicates_groups_notes_sharing_a_field() {
+        let dir = TempDir::new("test-notes-dups");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            let (nt, deck) = with_col(&st, |col| {
+                let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+                let nt = col.get_notetype_by_name(&name)?.map(|n| n.id).unwrap();
+                Ok((nt, col.add_deck("Dups")?.output))
+            })
+            .await
+            .unwrap();
+            let mut ids = vec![];
+            for front in ["dog", "<b>dog</b>", "cat"] {
+                let id = with_col(&st, move |col| {
+                    let mut n = col.new_note(nt)?;
+                    n.fields = vec![front.into(), "x".into()];
+                    col.add_note(&mut n, deck)
+                })
+                .await
+                .unwrap()
+                .output;
+                ids.push(id);
+            }
+            let groups = with_col(&st, move |col| col.find_duplicates(nt, "Front", ""))
+                .await
+                .unwrap();
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].text, "dog");
+            let mut got = groups[0].note_ids.clone();
+            got.sort_by_key(|n| n.0);
+            assert_eq!(got, vec![ids[0], ids[1]]);
+        });
+    }
+
+    #[test]
+    fn image_occlusion_add_get_update_round_trip() {
+        use athena_core::image_occlusion::{ImageOcclusionNote, Occlusion, OcclusionShape};
+        let dir = TempDir::new("test-notes-io");
+        let st = open(&dir);
+        let rect = |left: f32| OcclusionShape::Rect {
+            left,
+            top: 0.2,
+            width: 0.3,
+            height: 0.1,
+            angle: None,
+            fill: None,
+        };
+        let note = ImageOcclusionNote {
+            image: "map.png".into(),
+            occlusions: vec![
+                Occlusion {
+                    ordinal: 1,
+                    shapes: vec![rect(0.1)],
+                },
+                Occlusion {
+                    ordinal: 2,
+                    shapes: vec![rect(0.5)],
+                },
+            ],
+            header: "Europe".into(),
+            back_extra: "extra".into(),
+            tags: vec!["geo".into()],
+            occlude_inactive: false,
+        };
+        tauri::async_runtime::block_on(async {
+            let deck = with_col(&st, |col| Ok(col.add_deck("IO")?.output))
+                .await
+                .unwrap();
+            let n = note.clone();
+            let id = with_col(&st, move |col| col.add_image_occlusion_note(n, deck))
+                .await
+                .unwrap()
+                .output;
+            let got = with_col(&st, move |col| col.get_image_occlusion_note(id))
+                .await
+                .unwrap();
+            assert_eq!(got.image, "map.png");
+            assert_eq!(got.occlusions.len(), 2);
+            assert_eq!(got.header, "Europe");
+            assert_eq!(got.tags, vec!["geo".to_string()]);
+            let cards = with_col(&st, move |col| col.card_ids_of_note(id))
+                .await
+                .unwrap();
+            assert_eq!(cards.len(), 2, "one card per occlusion ordinal");
+
+            let mut edited = note;
+            edited.occlusions.push(Occlusion {
+                ordinal: 3,
+                shapes: vec![rect(0.8)],
+            });
+            edited.header = "Asia".into();
+            with_col(&st, move |col| col.update_image_occlusion_note(id, edited))
+                .await
+                .unwrap();
+            let got = with_col(&st, move |col| col.get_image_occlusion_note(id))
+                .await
+                .unwrap();
+            assert_eq!(got.header, "Asia");
+            assert_eq!(got.occlusions.len(), 3);
+            let cards = with_col(&st, move |col| col.card_ids_of_note(id))
+                .await
+                .unwrap();
+            assert_eq!(cards.len(), 3, "update adds the new ordinal's card");
+        });
+    }
+
+    #[test]
+    fn latex_generation_is_disabled_by_default() {
+        use crate::profile::{JobRegistry, jobs::run_job};
+        let dir = TempDir::new("test-notes-latex");
+        let st = open(&dir);
+        let out = tauri::async_runtime::block_on(run_job(
+            &st,
+            &JobRegistry::new(),
+            1,
+            |_| {},
+            |col, job| col.generate_latex_images(&[], job),
+        ))
+        .unwrap();
+        assert_eq!(out.generated, 0);
+        assert!(out.errors.is_empty());
+    }
+
+    #[test]
     fn no_open_collection_is_a_not_found_error() {
         let dir = TempDir::new("wire-notes-closed");
         let st = AppState::new(
