@@ -1,0 +1,304 @@
+/**
+ * Reviewer II (P11.05): action shortcuts, the ••• menu, the per-card timer and the TTS
+ * "no voice" notice. Actions are `MenuAction`s on the command bus (reviewer scope), so the
+ * window keyboard layer, the native menu, ⌘K and keys forwarded from the card frame all reach
+ * the same handlers.
+ */
+import { Flag as FlagIcon, MoreHorizontal } from "lucide-react";
+import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
+import type { CardFrameHandle } from "../../card-frame/CardFrame";
+import { toBcp47, createWebSpeechTts, type TtsEngine } from "../../card-frame/tts";
+import { IconButton, Menu, MenuItem, MenuSeparator, Submenu, toast } from "../../design/primitives";
+import type { Platform } from "../../design/theme";
+import type { CardId, MenuAction, NoteId } from "../../ipc/bindings";
+import { actionShortcut } from "../../platform/catalogue";
+import { shortcutToString } from "../../platform/shortcuts";
+import {
+  type ActionKey,
+  FLAG_ACTIONS,
+  flagOf,
+  type ReviewerActionsApi,
+  reviewerActionForKey,
+  runCardAction,
+  runUndo,
+} from "./actions";
+import { useRecordOwnVoice } from "../editor/recording/useRecordOwnVoice";
+import type { StudySession } from "./session";
+import { STUDY_STRINGS } from "./strings";
+
+export interface ReviewerActionOptions {
+  session: StudySession;
+  api: ReviewerActionsApi;
+  frame: RefObject<CardFrameHandle | null>;
+  onEditNote?: ((noteId: NoteId) => void) | undefined;
+  onCardInfo?: ((cardId: CardId) => void) | undefined;
+  onDeckOptions?: (() => void) | undefined;
+}
+
+const CARD_ACTIONS: readonly MenuAction[] = [
+  "buryCard",
+  "buryNote",
+  "suspendCard",
+  "suspendNote",
+  "toggleMark",
+  "deleteNote",
+  ...(Object.keys(FLAG_ACTIONS) as MenuAction[]),
+];
+
+/** Registers the reviewer's bus handlers; returns a key → action dispatcher for frame keys. */
+export function useReviewerActions(o: ReviewerActionOptions) {
+  const bus = useCommandBus();
+  const busy = useRef(false);
+  const voice = useRecordOwnVoice({ onPlayCard: () => o.frame.current?.replayAudio() });
+
+  const current = () => {
+    const { phase, current: c } = o.session.getSnapshot();
+    return (phase === "question" || phase === "answer") && c ? c.queued.card : null;
+  };
+
+  const settle = (outcome: { message: string; reload: boolean; undoable: boolean }) => {
+    if (outcome.reload) void o.session.start();
+    toast.show({
+      id: "reviewer-action",
+      title: outcome.message,
+      kind: "success",
+      action: outcome.undoable
+        ? {
+            label: STUDY_STRINGS.actions.undo,
+            onAction: () => {
+              void undo("undo");
+            },
+          }
+        : undefined,
+    });
+  };
+
+  const fail = (message: string = STUDY_STRINGS.actions.failed) => {
+    toast.show({ id: "reviewer-action", title: message, kind: "error" });
+  };
+
+  const undo = async (which: "undo" | "redo") => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      // Pending answers reach the backend first, so Undo reverts the latest one.
+      await o.session.idle();
+      settle(await runUndo(o.api, which));
+    } catch {
+      fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const cardAction = async (action: MenuAction) => {
+    const card = current();
+    if (!card || busy.current) return;
+    busy.current = true;
+    try {
+      await o.session.idle();
+      const outcome = await runCardAction(o.api, action, {
+        cardId: card.id,
+        noteId: card.noteId,
+        flags: card.flags,
+      });
+      if (outcome) settle(outcome);
+    } catch {
+      fail();
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const handlers: Partial<Record<MenuAction, () => void>> = {
+    undo: () => void undo("undo"),
+    redo: () => void undo("redo"),
+    replayAudio: () => {
+      o.frame.current?.replayAudio();
+    },
+    recordVoice: () => {
+      voice.start();
+    },
+    editNote: () => {
+      const card = current();
+      if (card && o.onEditNote) o.onEditNote(card.noteId);
+      else if (card) toast.show({ title: STUDY_STRINGS.actions.notYet(STUDY_STRINGS.menu.edit) });
+    },
+    openCardInfo: () => {
+      const card = current();
+      if (card && o.onCardInfo) o.onCardInfo(card.id);
+      else if (card)
+        toast.show({ title: STUDY_STRINGS.actions.notYet(STUDY_STRINGS.menu.cardInfo) });
+    },
+    openDeckOptions: () => {
+      if (o.onDeckOptions) o.onDeckOptions();
+      else toast.show({ title: STUDY_STRINGS.actions.notYet(STUDY_STRINGS.menu.options) });
+    },
+  };
+  for (const action of CARD_ACTIONS) handlers[action] = () => void cardAction(action);
+  useActionHandlers(handlers);
+
+  /** Keys from the card frame (or window aliases): true when one ran an action. */
+  const run = (key: ActionKey, platform: Platform, aliasesOnly = false): boolean => {
+    const action = reviewerActionForKey(key, platform, aliasesOnly);
+    return action ? bus.dispatch(action, "keyboard") : false;
+  };
+  return Object.assign(run, { voiceDialog: voice.dialog });
+}
+
+// ───────────────────────────────── ••• menu ─────────────────────────────────
+
+function Item({
+  action,
+  platform,
+  children,
+  destructive,
+  disabled,
+}: {
+  action: MenuAction;
+  platform: Platform;
+  children: string;
+  destructive?: boolean;
+  disabled?: boolean;
+}) {
+  const bus = useCommandBus();
+  const shortcut = actionShortcut(action, platform);
+  return (
+    <MenuItem
+      destructive={destructive}
+      disabled={disabled}
+      shortcut={shortcut ? shortcutToString(shortcut, platform) : undefined}
+      onSelect={() => {
+        bus.dispatch(action, "menu");
+      }}
+    >
+      {children}
+    </MenuItem>
+  );
+}
+
+/** Memoised: answering a card must not re-render the closed menu (perf budget §5.3). */
+export const ReviewerMenu = memo(function ReviewerMenu({
+  platform,
+  hasCard,
+  flags,
+}: {
+  platform: Platform;
+  hasCard: boolean;
+  flags: number;
+}) {
+  const m = STUDY_STRINGS.menu;
+  const current = flagOf(flags);
+  const off = !hasCard;
+  return (
+    <Menu
+      label={m.label}
+      align="end"
+      trigger={
+        <IconButton label={m.label}>
+          <MoreHorizontal />
+        </IconButton>
+      }
+    >
+      <Item action="editNote" platform={platform} disabled={off}>
+        {m.edit}
+      </Item>
+      <Submenu label={m.flag} icon={<FlagIcon />} disabled={off}>
+        {(Object.entries(FLAG_ACTIONS) as [MenuAction, keyof typeof STUDY_STRINGS.flags][]).map(
+          ([action, flag]) => (
+            <Item key={action} action={action} platform={platform}>
+              {`${STUDY_STRINGS.flags[flag]}${flag === current ? " ✓" : ""}`}
+            </Item>
+          ),
+        )}
+      </Submenu>
+      <Item action="toggleMark" platform={platform} disabled={off}>
+        {m.mark}
+      </Item>
+      <MenuSeparator />
+      <Item action="buryCard" platform={platform} disabled={off}>
+        {m.buryCard}
+      </Item>
+      <Item action="buryNote" platform={platform} disabled={off}>
+        {m.buryNote}
+      </Item>
+      <Item action="suspendCard" platform={platform} disabled={off}>
+        {m.suspendCard}
+      </Item>
+      <Item action="suspendNote" platform={platform} disabled={off}>
+        {m.suspendNote}
+      </Item>
+      <MenuSeparator />
+      <Item action="openCardInfo" platform={platform} disabled={off}>
+        {m.cardInfo}
+      </Item>
+      <Item action="replayAudio" platform={platform} disabled={off}>
+        {m.replay}
+      </Item>
+      <Item action="recordVoice" platform={platform} disabled={off}>
+        {m.record}
+      </Item>
+      <Item action="openDeckOptions" platform={platform}>
+        {m.options}
+      </Item>
+      <MenuSeparator />
+      <Item action="undo" platform={platform}>
+        {m.undo}
+      </Item>
+      <Item action="redo" platform={platform}>
+        {m.redo}
+      </Item>
+      <MenuSeparator />
+      <Item action="deleteNote" platform={platform} destructive disabled={off}>
+        {m.deleteNote}
+      </Item>
+    </Menu>
+  );
+});
+
+// ───────────────────────────────── Timer ─────────────────────────────────
+
+/** "0:07": elapsed time on the shown card, restarting with each card (`seq`). */
+export function CardTimer({ seq, now = () => Date.now() }: { seq: number; now?: () => number }) {
+  const [start, setStart] = useState(now);
+  const [shownSeq, setShownSeq] = useState(seq);
+  const [, tick] = useState(0);
+  if (shownSeq !== seq) {
+    setShownSeq(seq);
+    setStart(now());
+  }
+  useEffect(() => {
+    const id = setInterval(() => {
+      tick((n) => n + 1);
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, []);
+  const secs = Math.max(0, Math.floor((now() - start) / 1000));
+  const text = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
+  return (
+    <span role="timer" className="text-subheadline text-label-2 tabular-nums">
+      <span className="sr-only">{`${STUDY_STRINGS.timer.label} `}</span>
+      {text}
+    </span>
+  );
+}
+
+// ───────────────────────────────── TTS notice ─────────────────────────────────
+
+/** The reviewer's TTS engine: says once per language when no voice is installed. */
+export function useReviewerTts(): TtsEngine {
+  return useMemo(() => {
+    const told = new Set<string>();
+    return createWebSpeechTts({
+      onUnavailable: (req) => {
+        const lang = toBcp47(req.lang);
+        if (told.has(lang)) return;
+        told.add(lang);
+        toast.show({ title: STUDY_STRINGS.actions.noVoice(lang), kind: "info", duration: 8000 });
+      },
+    });
+  }, []);
+}
