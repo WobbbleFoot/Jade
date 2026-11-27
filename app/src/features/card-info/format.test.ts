@@ -1,5 +1,6 @@
 import type { RevlogEntry } from "../../ipc/bindings";
 import {
+  difficultyLevel,
   formatDifficulty,
   formatDuration,
   formatEase,
@@ -40,5 +41,15 @@ describe("card info formatting", () => {
     expect(formatRevlogEase(entry(600), true, "en")).toBe("50%");
     expect(formatRevlogEase(entry(2500), false, "en")).toBe("250%");
     expect(formatRevlogEase(entry(0), false, "en")).toBe("—");
+  });
+});
+
+describe("difficultyLevel", () => {
+  it("splits the 1-10 difficulty into thirds", () => {
+    expect(difficultyLevel(1)).toBe("easy");
+    expect(difficultyLevel(3.9)).toBe("easy");
+    expect(difficultyLevel(5.5)).toBe("medium");
+    expect(difficultyLevel(7.1)).toBe("hard");
+    expect(difficultyLevel(10)).toBe("hard");
   });
 });

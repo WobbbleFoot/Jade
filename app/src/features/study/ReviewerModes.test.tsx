@@ -101,7 +101,7 @@ describe("Reviewer modes", () => {
     key(" ");
     key("3");
     await flush();
-    expect(await screen.findByText("Time's up")).toBeInTheDocument();
+    expect(await screen.findByText("Time’s up")).toBeInTheDocument();
     expect(screen.getByText(/You studied 1 card in 1 minute/)).toBeInTheDocument();
     // Reviewer keys are paused while the sheet is open.
     key(" ");
@@ -117,7 +117,7 @@ describe("Reviewer modes", () => {
     key("1");
     await flush();
     await act(() => t.session.idle());
-    expect((await screen.findAllByText(/This card is a leech/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/You keep forgetting this card/)).length).toBeGreaterThan(0);
   });
 
   it("full screen follows the window state and binds no key of its own (A-Q18)", async () => {

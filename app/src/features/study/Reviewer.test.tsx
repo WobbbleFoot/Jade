@@ -197,10 +197,10 @@ describe("Reviewer", () => {
     renderThemed(<Reviewer session={session} deckName="Default" />);
     await act(() => session.start());
     expect(
-      screen.getByRole("heading", { name: "Couldn't load the next card" }),
+      screen.getByRole("heading", { name: "Couldn’t load the next card" }),
     ).toBeInTheDocument();
     f.api.fail.queue = false;
-    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     // Retry reloads asynchronously (loading → question); wait for it instead of a fixed flush.
     expect(
       await screen.findByRole("button", { name: /Show Answer/ }, { timeout: 5000 }),

@@ -68,14 +68,14 @@ describe("FilteredDeckSheet", () => {
     const user = userEvent.setup();
     renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByText("Second filter")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("switch", { name: "Enable second filter" }));
-    expect(within(dialog).getByText("Second filter")).toBeInTheDocument();
-    expect(within(dialog).queryByText("Preview delays")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Second search")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("switch", { name: "Add a second search" }));
+    expect(within(dialog).getByText("Second search")).toBeInTheDocument();
+    expect(within(dialog).queryByText("When cards come back in this deck")).not.toBeInTheDocument();
     await user.click(
-      within(dialog).getByRole("switch", { name: /Reschedule cards based on my answers/ }),
+      within(dialog).getByRole("switch", { name: /Update the schedule from my answers/ }),
     );
-    expect(within(dialog).getByText("Preview delays")).toBeInTheDocument();
+    expect(within(dialog).getByText("When cards come back in this deck")).toBeInTheDocument();
   });
 
   it("explains an invalid search and a failed load with a retry", async () => {
