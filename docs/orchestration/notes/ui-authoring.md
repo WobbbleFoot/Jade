@@ -40,6 +40,16 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   from `features/settings/panels.tsx` for radio-group controls.
 - Settings (P11.15): UI-only prefs in config JSON key `athenaUiPrefs` (`features/settings/model.ts`);
   `useSettings` does optimistic save + rollback. Custom themes via `themes.ts` adapter (P14.03).
+- P11.13: `features/notetypes` (NotetypesManager, ItemList reorder/rename list, TemplateCodeEditor
+  lazy CM with own `{{` completion row since @codemirror/autocomplete isn't a direct dep).
+  Schema-change detection is UI-side: compare `ord` sequences (`isSchemaChange`). Preview renders
+  the SAVED note type (`renderNotePreview`); live draft preview needs CCR render_notetype_preview.
+- Environment: /tmp quota can fill up and the Bash harness then loses ALL output. Redirect to
+  /dev/shm/<file> and read it with Read. Playwright: `app/node_modules/@playwright/test/index.mjs`.
+  Card sandbox iframe can't load Vite dev modules (CORS from opaque origin): for screenshots,
+  route-intercept and add `access-control-allow-origin: *`.
+- Gallery screenshots: temporarily add sections to registry.ts locally (don't commit), `vite --port 1499`,
+  `?section=<id>&theme=light|dark|light-hc|dark-hc&motion=reduce`.
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
