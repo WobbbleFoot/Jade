@@ -91,6 +91,20 @@ export function reviewerActionForKey(
   return null;
 }
 
+/** Actions card JavaScript may never trigger by forging a `key` message (A-P11.04). */
+const FRAME_FORBIDDEN: readonly MenuAction[] = ["undo", "redo", "deleteNote"];
+
+/**
+ * The menu action for a key that arrived from the card frame. Card JS can forge these (ADR-0006),
+ * so: no Ctrl/Meta/Alt chords at all (those belong to the app's own keyboard layer) and never
+ * undo, redo or delete, which reach beyond the card on screen.
+ */
+export function frameActionForKey(e: ActionKey, platform: Platform): MenuAction | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  const action = reviewerActionForKey(e, platform);
+  return action && !FRAME_FORBIDDEN.includes(action) ? action : null;
+}
+
 export interface ActionTarget {
   cardId: CardId;
   noteId: NoteId;

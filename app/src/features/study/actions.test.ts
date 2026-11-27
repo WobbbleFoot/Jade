@@ -7,6 +7,7 @@ import {
   flagOf,
   nextFlag,
   ipcReviewerActions,
+  frameActionForKey,
   reviewerActionForKey,
   runCardAction,
   runUndo,
@@ -47,6 +48,29 @@ describe("reviewer action helpers", () => {
     // Window keys: only the reviewer's aliases (the app keyboard layer maps the rest).
     expect(reviewerActionForKey(key("-"), "linux", true)).toBeNull();
     expect(reviewerActionForKey(key("z"), "linux", true)).toBe("undo");
+  });
+});
+
+describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
+  it("still allows the plain reviewer shortcuts", () => {
+    expect(frameActionForKey(key("-"), "linux")).toBe("buryCard");
+    expect(frameActionForKey(key("e"), "linux")).toBe("editNote");
+    expect(frameActionForKey(key("r"), "linux")).toBe("replayAudio");
+  });
+
+  it("never lets card JavaScript undo, redo or delete", () => {
+    expect(frameActionForKey(key("z"), "linux")).toBeNull();
+    expect(frameActionForKey(key("Z", { shift: true }), "linux")).toBeNull();
+    expect(frameActionForKey(key("z", { ctrl: true }), "linux")).toBeNull();
+    expect(frameActionForKey(key("y", { ctrl: true }), "linux")).toBeNull();
+    expect(frameActionForKey(key("Backspace", { ctrl: true }), "linux")).toBeNull();
+    expect(frameActionForKey(key("Backspace", { meta: true }), "mac")).toBeNull();
+  });
+
+  it("drops every modified chord from the frame", () => {
+    expect(frameActionForKey(key("1", { ctrl: true }), "linux")).toBeNull();
+    expect(frameActionForKey(key("7", { meta: true }), "mac")).toBeNull();
+    expect(frameActionForKey({ ...key("e"), altKey: true }, "linux")).toBeNull();
   });
 });
 
