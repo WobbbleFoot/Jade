@@ -3,9 +3,9 @@
  * `FieldEditor` (React.lazy), so CodeMirror stays out of the main bundle until first use.
  * Colours come from design tokens (CSS variables), never raw values.
  */
-import { html as htmlLanguage } from "@codemirror/lang-html";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { htmlSupport } from "./html-language";
 import { useEffect, useRef } from "react";
 
 export interface HtmlSourceEditorProps {
@@ -47,7 +47,7 @@ export default function HtmlSourceEditor({ value, onChange, label }: HtmlSourceE
       state: EditorState.create({
         doc: initial.current,
         extensions: [
-          htmlLanguage(),
+          htmlSupport(),
           EditorView.lineWrapping,
           theme,
           EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "false" }),
