@@ -127,3 +127,13 @@ export const STRINGS = {
     readOnly: "Editing in the Browser arrives in a later update.",
   },
 } as const;
+
+/** Typed-cell labels (A-P06.03: core sends `{kind, value}`, the UI words it). */
+export const CELL_STRINGS = {
+  new: (position: number) => `New #${fmt(position)}`,
+  notStudied: "(new)",
+  learning: "(learning)",
+  filtered: "(filtered)",
+  day: (n: number) => `${fmt(n)} ${plural(n, "day", "days")}`,
+  decks: (n: number) => `${fmt(n)} decks`,
+};
