@@ -62,6 +62,13 @@ export const STRINGS = {
     create: "Create",
     cancel: "Cancel",
   },
+  deleteConfirm: {
+    title: (name: string) => `Delete “${name}”?`,
+    message:
+      "This also permanently deletes the deck’s statistics, review history and per-card statistics. Undo can bring them back right after.",
+    confirm: "Delete deck",
+    cancel: "Cancel",
+  },
   toast: {
     deleted: (name: string, cards: number) =>
       cards > 0

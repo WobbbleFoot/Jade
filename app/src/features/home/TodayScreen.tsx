@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { HeatmapCalendar } from "../../design/charts";
 import {
+  Alert,
   Button,
   EmptyState,
   ProgressRing,
@@ -142,6 +143,8 @@ export function TodayScreen({
   };
 
   const index = load.state === "ok" ? indexDecks(load.tree) : new Map<DeckId, DeckIndexEntry>();
+
+  const [pendingDelete, setPendingDelete] = useState<DeckId | null>(null);
 
   const remove = async (id: DeckId) => {
     const name = index.get(id)?.node.name ?? "";
@@ -383,7 +386,9 @@ export function TodayScreen({
               onStudy={(id) => void study(id)}
               onOptions={(id) => void withCurrent(id, "openDeckOptions")}
               onExport={(id) => void withCurrent(id, "export")}
-              onDelete={(id) => void remove(id)}
+              onDelete={(id) => {
+                setPendingDelete(id);
+              }}
               onRename={(id, leaf) => void rename(id, leaf)}
               onMove={(m, idx) => void move(m, idx)}
               onCollapsedChange={(id, collapsed) =>
@@ -415,6 +420,20 @@ export function TodayScreen({
         {body}
       </div>
       <NewDeckDialog open={newDeckOpen} onOpenChange={setNewDeckOpen} onCreate={create} />
+      <Alert
+        destructive
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={STRINGS.deleteConfirm.title(
+          pendingDelete === null ? "" : (index.get(pendingDelete)?.node.name ?? ""),
+        )}
+        message={STRINGS.deleteConfirm.message}
+        confirmLabel={STRINGS.deleteConfirm.confirm}
+        cancelLabel={STRINGS.deleteConfirm.cancel}
+        onConfirm={() => (pendingDelete === null ? undefined : remove(pendingDelete))}
+      />
     </div>
   );
 }
