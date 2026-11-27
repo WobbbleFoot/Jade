@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use athena_core::Collection;
 use athena_core::collection::CollectionBuilder;
 use athena_core::import_export::ImportAnkiPackageOptions;
 use athena_core::notes::Note;
 use athena_core::progress::JobContext;
 use athena_core::scheduler::answering::CardAnswer;
 use athena_core::scheduler::states::Rating;
-use athena_core::Collection;
 
 const MODE_ENV: &str = "ATHENA_KILL_MODE";
 const PATH_ENV: &str = "ATHENA_KILL_PATH";
@@ -32,7 +32,8 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("kill-{tag}-{}", std::process::id()));
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("kill-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -167,7 +168,11 @@ fn assert_healthy(path: &Path) -> &Path {
     let mut col = open(path);
     let out = col.check_database(&JobContext::none()).unwrap().output;
     assert!(out.integrity_ok, "{:?}", out.problems);
-    assert!(out.problems.is_empty(), "unexpected repairs: {:?}", out.problems);
+    assert!(
+        out.problems.is_empty(),
+        "unexpected repairs: {:?}",
+        out.problems
+    );
     drop(col);
     path
 }
@@ -189,9 +194,15 @@ fn data_safety_kill_during_add_note_keeps_every_acknowledged_note() {
         let cards = count(path_h, "SELECT count() FROM cards");
         let acked = i64::try_from(run.acked).unwrap();
         // Durable: nothing acknowledged is lost. Atomic: at most one write was in flight.
-        assert!(notes >= acked, "round {round}: lost writes ({notes} < {acked})");
+        assert!(
+            notes >= acked,
+            "round {round}: lost writes ({notes} < {acked})"
+        );
         assert!(notes <= acked + 1, "round {round}: implausible {notes}");
-        assert_eq!(cards, notes, "round {round}: a note without its card, or the reverse");
+        assert_eq!(
+            cards, notes,
+            "round {round}: a note without its card, or the reverse"
+        );
     }
 }
 
@@ -212,9 +223,15 @@ fn data_safety_kill_during_answer_keeps_revlog_and_cards_consistent() {
         let revlog = count(path_h, "SELECT count() FROM revlog");
         let reps = count(path_h, "SELECT coalesce(sum(reps), 0) FROM cards");
         let acked = i64::try_from(run.acked).unwrap();
-        assert!(revlog >= acked, "round {round}: lost answers ({revlog} < {acked})");
+        assert!(
+            revlog >= acked,
+            "round {round}: lost answers ({revlog} < {acked})"
+        );
         // An answer writes the card and its revlog row in one transaction: they agree exactly.
-        assert_eq!(revlog, reps, "round {round}: revlog and card reps disagree after the kill");
+        assert_eq!(
+            revlog, reps,
+            "round {round}: revlog and card reps disagree after the kill"
+        );
     }
 }
 
@@ -251,8 +268,14 @@ fn data_safety_kill_during_import_is_all_or_nothing() {
         );
         saw_unfinished |= !run.finished;
         let cards = count(path_h, "SELECT count() FROM cards");
-        let orphans = count(path_h, "SELECT count() FROM cards WHERE nid NOT IN (SELECT id FROM notes)");
-        assert_eq!(orphans, 0, "round {round}: {cards} cards, orphans after kill");
+        let orphans = count(
+            path_h,
+            "SELECT count() FROM cards WHERE nid NOT IN (SELECT id FROM notes)",
+        );
+        assert_eq!(
+            orphans, 0,
+            "round {round}: {cards} cards, orphans after kill"
+        );
     }
     // Not a hard requirement of the product, but the test is only meaningful if we really
     // killed something mid-flight at least once on this machine.

@@ -107,7 +107,9 @@ impl Server {
     }
 
     fn open(&self) -> Collection {
-        CollectionBuilder::new(self.collection_path()).build().unwrap()
+        CollectionBuilder::new(self.collection_path())
+            .build()
+            .unwrap()
     }
 
     fn http(&self) -> HttpTransport {
@@ -137,7 +139,8 @@ impl Device {
     }
 
     fn sync_via(&mut self, t: &dyn SyncTransport, s: &Server) -> Result<SyncOutcome, AppError> {
-        self.col.sync_collection_with(t, &s.auth, &JobContext::none())
+        self.col
+            .sync_collection_with(t, &s.auth, &JobContext::none())
     }
 
     fn sync(&mut self, s: &Server) -> SyncOutcome {
@@ -279,7 +282,8 @@ fn data_safety_incremental_sync_survives_a_failure_at_every_request() {
             a.clock.advance_secs(1);
             let mine = add_note(&mut a.col, nt, &label);
             let before = server.counts();
-            let committed_finish = paths[nth - 1].starts_with(ep::SYNC_FINISH) && fault == Fault::After;
+            let committed_finish =
+                paths[nth - 1].starts_with(ep::SYNC_FINISH) && fault == Fault::After;
 
             let http = server.http();
             let flaky = Flaky::new(&http, Some(nth), fault);
@@ -287,9 +291,16 @@ fn data_safety_incremental_sync_survives_a_failure_at_every_request() {
             // The sync normally fails; if the failed request was a best-effort one the engine
             // may legitimately still finish. What matters is the state afterwards.
             if result.is_err() && !committed_finish {
-                assert_eq!(server.counts(), before, "{label}: server changed by a failed sync");
+                assert_eq!(
+                    server.counts(),
+                    before,
+                    "{label}: server changed by a failed sync"
+                );
                 assert_eq!(front(&server.open(), mine), None, "{label}");
-                assert!(a.col.sync_has_pending().unwrap(), "{label}: pending work lost");
+                assert!(
+                    a.col.sync_has_pending().unwrap(),
+                    "{label}: pending work lost"
+                );
             }
             // Retry always converges, with no duplicate of the note anywhere.
             let retry = a.sync_via(&server.http(), &server);
@@ -297,9 +308,21 @@ fn data_safety_incremental_sync_survives_a_failure_at_every_request() {
             assert_eq!(a.sync(&server), SyncOutcome::NoChanges, "{label}");
             assert_eq!(front(&server.open(), mine).as_deref(), Some(label.as_str()));
             assert_eq!(b.sync(&server), SyncOutcome::Success, "{label}");
-            assert_eq!(front(&b.col, mine).as_deref(), Some(label.as_str()), "{label}");
-            assert_eq!(a.col.sync_sanity_counts().unwrap(), server.counts(), "{label}");
-            assert_eq!(b.col.sync_sanity_counts().unwrap(), server.counts(), "{label}");
+            assert_eq!(
+                front(&b.col, mine).as_deref(),
+                Some(label.as_str()),
+                "{label}"
+            );
+            assert_eq!(
+                a.col.sync_sanity_counts().unwrap(),
+                server.counts(),
+                "{label}"
+            );
+            assert_eq!(
+                b.col.sync_sanity_counts().unwrap(),
+                server.counts(),
+                "{label}"
+            );
         }
     }
 }
@@ -342,7 +365,8 @@ fn data_safety_full_sync_failure_leaves_both_sides_unchanged_and_retries() {
             assert_eq!(a.col.sync_sanity_counts().unwrap(), local_before);
         }
     }
-    a.full_via(&server.http(), &server, FullSyncDirection::Upload).unwrap();
+    a.full_via(&server.http(), &server, FullSyncDirection::Upload)
+        .unwrap();
     assert_eq!(server.counts(), a.col.sync_sanity_counts().unwrap());
 
     // Download: B's collection must stay intact while the download is interrupted at every step.
@@ -353,7 +377,9 @@ fn data_safety_full_sync_failure_leaves_both_sides_unchanged_and_retries() {
         let http = server.http();
         let probe = Flaky::new(&http, None, Fault::Before);
         let mut scratch = Device::new(&server, "probe2", 0);
-        scratch.full_via(&probe, &server, FullSyncDirection::Download).unwrap();
+        scratch
+            .full_via(&probe, &server, FullSyncDirection::Download)
+            .unwrap();
         probe.paths.into_inner().unwrap()
     };
     for fault in [Fault::Before, Fault::After] {
@@ -366,7 +392,8 @@ fn data_safety_full_sync_failure_leaves_both_sides_unchanged_and_retries() {
             assert_eq!(front(&b.col, local).as_deref(), Some("b local"));
         }
     }
-    b.full_via(&server.http(), &server, FullSyncDirection::Download).unwrap();
+    b.full_via(&server.http(), &server, FullSyncDirection::Download)
+        .unwrap();
     assert_eq!(b.col.sync_sanity_counts().unwrap(), server.counts());
 }
 
@@ -414,14 +441,18 @@ fn data_safety_client_survives_corrupt_server_replies() {
             inner: &http,
             rng: Mutex::new(StdRng::seed_from_u64(seed)),
         };
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            a.sync_via(&bad, &server)
-        }));
-        let outcome = outcome.unwrap_or_else(|_| panic!("client panicked on corrupt reply, seed {seed}"));
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.sync_via(&bad, &server)));
+        let outcome =
+            outcome.unwrap_or_else(|_| panic!("client panicked on corrupt reply, seed {seed}"));
         if outcome.is_err() {
             failures += 1;
             assert_eq!(a.col.sync_sanity_counts().unwrap(), before, "seed {seed}");
-            assert_eq!(a.col.sync_has_pending().unwrap(), had_pending, "seed {seed}");
+            assert_eq!(
+                a.col.sync_has_pending().unwrap(),
+                had_pending,
+                "seed {seed}"
+            );
         }
         // Server session from the failed attempt expires on its own (idle timeout 2 s) or was
         // aborted; the next clean sync converges.
@@ -437,9 +468,16 @@ fn data_safety_client_survives_corrupt_server_replies() {
                 Err(e) => panic!("seed {seed}: no recovery after corrupt reply: {e:?}"),
             }
         }
-        assert_eq!(a.col.sync_sanity_counts().unwrap(), server.counts(), "seed {seed}");
+        assert_eq!(
+            a.col.sync_sanity_counts().unwrap(),
+            server.counts(),
+            "seed {seed}"
+        );
     }
-    assert!(failures > 0, "the corruption never bit; the test proves nothing");
+    assert!(
+        failures > 0,
+        "the corruption never bit; the test proves nothing"
+    );
 }
 
 #[test]
@@ -452,12 +490,19 @@ fn data_safety_media_sync_failure_at_every_request_converges() {
     let http = server.http();
     let probe = Flaky::new(&http, None, Fault::Before);
     // Probe on B (download direction needs data first): upload from A, count B's requests.
-    a.col.sync_media_with(&probe, &server.auth, &JobContext::none()).unwrap();
+    a.col
+        .sync_media_with(&probe, &server.auth, &JobContext::none())
+        .unwrap();
     let up_paths = probe.paths.into_inner().unwrap();
     assert!(!up_paths.is_empty());
     let b_probe = Flaky::new(&http, None, Fault::Before);
-    b.col.sync_media_with(&b_probe, &server.auth, &JobContext::none()).unwrap();
-    assert_eq!(std::fs::read(b.col.paths().media_folder.join("one.png")).unwrap(), b"one");
+    b.col
+        .sync_media_with(&b_probe, &server.auth, &JobContext::none())
+        .unwrap();
+    assert_eq!(
+        std::fs::read(b.col.paths().media_folder.join("one.png")).unwrap(),
+        b"one"
+    );
     let down_paths = b_probe.paths.into_inner().unwrap();
 
     // Now interrupt a fresh device's download and a new upload from A at every request.
@@ -466,9 +511,15 @@ fn data_safety_media_sync_failure_at_every_request_converges() {
             let name = format!("up-{fault:?}-{nth}.bin");
             std::fs::write(a.col.paths().media_folder.join(&name), name.as_bytes()).unwrap();
             let flaky = Flaky::new(&http, Some(nth), fault);
-            let _ = a.col.sync_media_with(&flaky, &server.auth, &JobContext::none());
-            a.col.sync_media_with(&http, &server.auth, &JobContext::none()).unwrap();
-            b.col.sync_media_with(&http, &server.auth, &JobContext::none()).unwrap();
+            let _ = a
+                .col
+                .sync_media_with(&flaky, &server.auth, &JobContext::none());
+            a.col
+                .sync_media_with(&http, &server.auth, &JobContext::none())
+                .unwrap();
+            b.col
+                .sync_media_with(&http, &server.auth, &JobContext::none())
+                .unwrap();
             assert_eq!(
                 std::fs::read(b.col.paths().media_folder.join(&name)).unwrap(),
                 name.as_bytes(),
@@ -478,10 +529,17 @@ fn data_safety_media_sync_failure_at_every_request_converges() {
         let mut c = Device::new(&server, &format!("c-{fault:?}"), 90);
         for nth in 1..=down_paths.len() {
             let flaky = Flaky::new(&http, Some(nth), fault);
-            let _ = c.col.sync_media_with(&flaky, &server.auth, &JobContext::none());
+            let _ = c
+                .col
+                .sync_media_with(&flaky, &server.auth, &JobContext::none());
         }
-        c.col.sync_media_with(&http, &server.auth, &JobContext::none()).unwrap();
-        assert_eq!(std::fs::read(c.col.paths().media_folder.join("one.png")).unwrap(), b"one");
+        c.col
+            .sync_media_with(&http, &server.auth, &JobContext::none())
+            .unwrap();
+        assert_eq!(
+            std::fs::read(c.col.paths().media_folder.join("one.png")).unwrap(),
+            b"one"
+        );
     }
 }
 
@@ -515,7 +573,11 @@ fn noise(rng: &mut StdRng, valid: &[u8]) -> Vec<u8> {
             out[i] ^= 1 << rng.random_range(0..8);
         }
         1 if !out.is_empty() => out.truncate(rng.random_range(0..out.len())),
-        2 => out = (0..rng.random_range(0..512)).map(|_| rng.random()).collect(),
+        2 => {
+            out = (0..rng.random_range(0..512))
+                .map(|_| rng.random())
+                .collect()
+        }
         3 => out = b"[".repeat(rng.random_range(1..50_000)),
         4 => out = b"{\"a\":".repeat(rng.random_range(1..5_000)),
         _ => {}
@@ -542,7 +604,8 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
     let skip = [ep::AUTH_LOGOUT, ep::ACCOUNT, ep::SYNC_UPLOAD];
     let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
     for e in athena_sync_types::endpoints::endpoints() {
-        if skip.contains(&e.path) && !matches!(e.method, athena_sync_types::endpoints::Method::Get) {
+        if skip.contains(&e.path) && !matches!(e.method, athena_sync_types::endpoints::Method::Get)
+        {
             continue;
         }
         if matches!(e.method, athena_sync_types::endpoints::Method::Delete) {
@@ -556,14 +619,28 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
         for seed in 0..25u64 {
             let mut rng = StdRng::seed_from_u64(seed);
             let base = &valid_bodies[rng.random_range(0..valid_bodies.len())];
-            let body = if seed == 0 { bomb.clone() } else { noise(&mut rng, base) };
-            let encoding = if seed == 0 { Some("zstd") } else { [None, Some("zstd"), Some("br")][rng.random_range(0..3)] };
-            let ctype = ["application/json", "application/zstd", "text/plain"][rng.random_range(0..3)];
+            let body = if seed == 0 {
+                bomb.clone()
+            } else {
+                noise(&mut rng, base)
+            };
+            let encoding = if seed == 0 {
+                Some("zstd")
+            } else {
+                [None, Some("zstd"), Some("br")][rng.random_range(0..3)]
+            };
+            let ctype =
+                ["application/json", "application/zstd", "text/plain"][rng.random_range(0..3)];
             for bearer in [Some(server.auth.access_token.as_str()), None] {
                 let r = raw(&http, method, &path, body.clone(), ctype, encoding, bearer);
                 *statuses.entry(r.status).or_default() += 1;
                 // 501 is the documented "export not available yet" answer, not a failure.
-                assert!(r.status < 500 || r.status == 501, "{method} {path} seed {seed}: {} (bearer {})", r.status, bearer.is_some());
+                assert!(
+                    r.status < 500 || r.status == 501,
+                    "{method} {path} seed {seed}: {} (bearer {})",
+                    r.status,
+                    bearer.is_some()
+                );
                 if bearer.is_none() && e.auth {
                     assert_eq!(r.status, 401, "{path} answered an anonymous request");
                 }
@@ -573,7 +650,10 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
     eprintln!("statuses: {statuses:?}");
     // Nothing the garbage did changed the collection, and the server still syncs.
     std::thread::sleep(Duration::from_secs(3)); // any session the noise opened expires
-    assert_eq!(std::fs::read(server.collection_path()).unwrap().len(), before.len());
+    assert_eq!(
+        std::fs::read(server.collection_path()).unwrap().len(),
+        before.len()
+    );
     let mut c = Device::new(&server, "c", 60);
     assert!(c.sync_via(&server.http(), &server).is_ok());
 }
@@ -586,12 +666,23 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
     let (mut a, _b, nt) = two_devices(&server);
     a.clock.advance_secs(1);
     add_note(&mut a.col, nt, "bad ids");
-    let ids = a.col.sync_changed_ids(athena_core::sync_client::engine::Changed::Pending).unwrap();
+    let ids = a
+        .col
+        .sync_changed_ids(athena_core::sync_client::engine::Changed::Pending)
+        .unwrap();
     let chunk = serde_json::to_value(a.col.sync_chunk(&ids, 0).unwrap()).unwrap();
     let http = server.http();
     let auth = Some(server.auth.access_token.as_str());
     let post = |path: &str, v: &serde_json::Value| {
-        raw(&http, "POST", path, serde_json::to_vec(v).unwrap(), "application/json", None, auth)
+        raw(
+            &http,
+            "POST",
+            path,
+            serde_json::to_vec(v).unwrap(),
+            "application/json",
+            None,
+            auth,
+        )
     };
     let too_big = 9_007_199_254_740_993_i64; // 2^53 + 1
     for (target, field, value) in [
@@ -604,30 +695,56 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
     ] {
         let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
         assert_eq!(start.status, 200);
-        let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"].as_str().unwrap().to_owned();
+        let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let mut bad = chunk.clone();
         let rows = bad[target].as_array_mut().unwrap();
         assert!(!rows.is_empty(), "{target}");
         rows[0][field] = serde_json::json!(value);
-        let reply = post(ep::SYNC_CHUNK, &serde_json::json!({"session_id": sid, "chunk": bad}));
-        assert!((400..500).contains(&reply.status), "{target}.{field}: {}", reply.status);
+        let reply = post(
+            ep::SYNC_CHUNK,
+            &serde_json::json!({"session_id": sid, "chunk": bad}),
+        );
+        assert!(
+            (400..500).contains(&reply.status),
+            "{target}.{field}: {}",
+            reply.status
+        );
         let msg = String::from_utf8_lossy(&reply.body).to_string();
         assert!(msg.contains("out-of-range"), "{target}.{field}: {msg}");
         post(ep::SYNC_ABORT, &serde_json::json!({"session_id": sid}));
     }
     // A usn beyond i32 cannot even be parsed.
     let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"].as_str().unwrap().to_owned();
+    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let mut bad = chunk.clone();
     bad["notes"][0]["usn"] = serde_json::json!(too_big);
-    let reply = post(ep::SYNC_CHUNK, &serde_json::json!({"session_id": sid, "chunk": bad}));
+    let reply = post(
+        ep::SYNC_CHUNK,
+        &serde_json::json!({"session_id": sid, "chunk": bad}),
+    );
     assert!((400..500).contains(&reply.status), "{}", reply.status);
     post(ep::SYNC_ABORT, &serde_json::json!({"session_id": sid}));
     // Graves.
     let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"].as_str().unwrap().to_owned();
-    let reply = post(ep::SYNC_GRAVES, &serde_json::json!({"session_id": sid, "graves": {"cards": [too_big], "notes": [], "decks": []}}));
-    assert!((400..500).contains(&reply.status), "graves: {}", reply.status);
+    let sid = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reply = post(
+        ep::SYNC_GRAVES,
+        &serde_json::json!({"session_id": sid, "graves": {"cards": [too_big], "notes": [], "decks": []}}),
+    );
+    assert!(
+        (400..500).contains(&reply.status),
+        "graves: {}",
+        reply.status
+    );
     post(ep::SYNC_ABORT, &serde_json::json!({"session_id": sid}));
 
     // The honest sync still works and the bad rows never landed.

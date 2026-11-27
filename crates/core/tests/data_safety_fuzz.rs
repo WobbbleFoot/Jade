@@ -10,10 +10,10 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use athena_core::Collection;
 use athena_core::collection::CollectionBuilder;
 use athena_core::import_export::{CsvDelimiter, ImportAnkiPackageOptions};
 use athena_core::progress::JobContext;
-use athena_core::Collection;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -24,7 +24,8 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fuzz-{tag}-{}", std::process::id()));
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fuzz-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -99,8 +100,12 @@ fn fuzz_package(name: &str, cases: u64, import: bool) {
     // Valid input stays valid.
     let mut col = fresh(&dir, "base.anki2");
     if import {
-        col.import_apkg(&fixture(name), ImportAnkiPackageOptions::default(), &JobContext::none())
-            .unwrap();
+        col.import_apkg(
+            &fixture(name),
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap();
     } else {
         Collection::inspect_package(&fixture(name)).unwrap();
     }
@@ -115,9 +120,17 @@ fn fuzz_package(name: &str, cases: u64, import: bool) {
                 let mut target = fresh(&dir, &format!("t{}.anki2", seed % 4));
                 let tpath = dir.join(format!("t{}.anki2", seed % 4));
                 let before = counts(&tpath);
-                let outcome = target.import_apkg(&pkg, ImportAnkiPackageOptions::default(), &JobContext::none());
+                let outcome = target.import_apkg(
+                    &pkg,
+                    ImportAnkiPackageOptions::default(),
+                    &JobContext::none(),
+                );
                 if outcome.is_err() {
-                    assert_eq!(counts(&tpath), before, "rejected import changed the collection");
+                    assert_eq!(
+                        counts(&tpath),
+                        before,
+                        "rejected import changed the collection"
+                    );
                 }
                 drop(target);
                 let _ = std::fs::remove_file(dir.join(format!("t{}.anki2", seed % 4)));
@@ -125,13 +138,22 @@ fn fuzz_package(name: &str, cases: u64, import: bool) {
                 let _ = Collection::inspect_package(&pkg);
             }
         }));
-        assert!(result.is_ok(), "{name}: seed {seed} panicked or corrupted state");
+        assert!(
+            result.is_ok(),
+            "{name}: seed {seed} panicked or corrupted state"
+        );
     }
 }
 
 #[test]
 fn data_safety_fuzz_inspect_package_never_panics() {
-    for name in ["latest.apkg", "legacy.apkg", "latest-noscheduling.apkg", "latest.colpkg", "legacy.colpkg"] {
+    for name in [
+        "latest.apkg",
+        "legacy.apkg",
+        "latest-noscheduling.apkg",
+        "latest.colpkg",
+        "legacy.colpkg",
+    ] {
         fuzz_package(name, 400, false);
     }
 }
@@ -163,9 +185,14 @@ fn data_safety_fuzz_import_apkg_with_corrupt_inner_collection() {
         let out = std::fs::File::create(&pkg).unwrap();
         let mut w = zip::ZipWriter::new(out);
         for (name, data) in &entries {
-            w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
             let is_col = name.starts_with("collection");
-            let data = if is_col && !data.is_empty() { mutate(&mut rng, data) } else { data.clone() };
+            let data = if is_col && !data.is_empty() {
+                mutate(&mut rng, data)
+            } else {
+                data.clone()
+            };
             w.write_all(&data).unwrap();
         }
         w.finish().unwrap();
@@ -174,7 +201,11 @@ fn data_safety_fuzz_import_apkg_with_corrupt_inner_collection() {
             let tpath = dir.join("t.anki2");
             let before = counts(&tpath);
             if target
-                .import_apkg(&pkg, ImportAnkiPackageOptions::default(), &JobContext::none())
+                .import_apkg(
+                    &pkg,
+                    ImportAnkiPackageOptions::default(),
+                    &JobContext::none(),
+                )
                 .is_err()
             {
                 assert_eq!(counts(&tpath), before);
@@ -197,10 +228,33 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
     let path = dir.join("in.csv");
     std::fs::write(&path, valid).unwrap();
     let meta = col.get_csv_metadata(&path, None, None).unwrap();
-    let imported = col.import_csv(&path, meta, &JobContext::none()).unwrap().output;
+    let imported = col
+        .import_csv(&path, meta, &JobContext::none())
+        .unwrap()
+        .output;
     assert_eq!(imported.new.len(), 2, "valid CSV must keep importing");
 
-    let alphabet: &[&str] = &["\t", ",", ";", "|", "\"", "\n", "\r\n", "#separator:", "#tags column:", "#guid column:3", "#columns:", "é", "\u{0}", "\u{feff}", "a", "<b>", "99999999999999999999", "#notetype:Basic", "#deck column:2"];
+    let alphabet: &[&str] = &[
+        "\t",
+        ",",
+        ";",
+        "|",
+        "\"",
+        "\n",
+        "\r\n",
+        "#separator:",
+        "#tags column:",
+        "#guid column:3",
+        "#columns:",
+        "é",
+        "\u{0}",
+        "\u{feff}",
+        "a",
+        "<b>",
+        "99999999999999999999",
+        "#notetype:Basic",
+        "#deck column:2",
+    ];
     for seed in 0..300u64 {
         let mut rng = StdRng::seed_from_u64(seed);
         let mut text = String::new();
@@ -210,16 +264,23 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
         std::fs::write(&path, text.as_bytes()).unwrap();
         // Raw bytes too (invalid UTF-8) every fifth case.
         if seed % 5 == 0 {
-            let raw: Vec<u8> = (0..rng.random_range(0..200)).map(|_| rng.random()).collect();
+            let raw: Vec<u8> = (0..rng.random_range(0..200))
+                .map(|_| rng.random())
+                .collect();
             std::fs::write(&path, raw).unwrap();
         }
-        let delim = [None, Some(CsvDelimiter::Tab), Some(CsvDelimiter::Comma)][rng.random_range(0..3)];
+        let delim =
+            [None, Some(CsvDelimiter::Tab), Some(CsvDelimiter::Comma)][rng.random_range(0..3)];
         let result = catch_unwind(AssertUnwindSafe(|| {
             let before = counts(&cpath);
             match col.get_csv_metadata(&path, delim, None) {
                 Ok(meta) => {
                     if col.import_csv(&path, meta, &JobContext::none()).is_err() {
-                        assert_eq!(counts(&cpath), before, "rejected CSV import changed the collection");
+                        assert_eq!(
+                            counts(&cpath),
+                            before,
+                            "rejected CSV import changed the collection"
+                        );
                     }
                 }
                 Err(_) => {}
@@ -240,8 +301,57 @@ fn data_safety_fuzz_template_search_and_cloze_parsers_never_panic() {
     assert!(normalize_search("deck:a -tag:b is:due").is_ok());
     assert!(!cloze_ordinals("{{c1::a}} {{c2::b::hint}}").is_empty());
 
-    let tmpl: &[&str] = &["{{", "}}", "{{#", "{{/", "{{^", "{{Front}}", "{{cloze:Text}}", "{{type:", "{{hint:", "{{FrontSide}}", "{{c1::", "::", "}}}", "{{{{", "\u{0}", "é", "{{text:furigana:Back}}", "{{tts en_US:Front}}", "{{#A}}{{#B}}", "{{/A}}"];
-    let search: &[&str] = &["\"", "(", ")", "-", "or", "and", ":", "*", "_", "\\", "deck:", "tag:", "re:", "nc:", "prop:ivl>", "added:", "rated:1:", "\"field:", "is:due", "dupe:", "flag:", "é", "\u{0}", "999999999999999999999", "card:", "-(", "))"];
+    let tmpl: &[&str] = &[
+        "{{",
+        "}}",
+        "{{#",
+        "{{/",
+        "{{^",
+        "{{Front}}",
+        "{{cloze:Text}}",
+        "{{type:",
+        "{{hint:",
+        "{{FrontSide}}",
+        "{{c1::",
+        "::",
+        "}}}",
+        "{{{{",
+        "\u{0}",
+        "é",
+        "{{text:furigana:Back}}",
+        "{{tts en_US:Front}}",
+        "{{#A}}{{#B}}",
+        "{{/A}}",
+    ];
+    let search: &[&str] = &[
+        "\"",
+        "(",
+        ")",
+        "-",
+        "or",
+        "and",
+        ":",
+        "*",
+        "_",
+        "\\",
+        "deck:",
+        "tag:",
+        "re:",
+        "nc:",
+        "prop:ivl>",
+        "added:",
+        "rated:1:",
+        "\"field:",
+        "is:due",
+        "dupe:",
+        "flag:",
+        "é",
+        "\u{0}",
+        "999999999999999999999",
+        "card:",
+        "-(",
+        "))",
+    ];
     for seed in 0..2000u64 {
         let mut rng = StdRng::seed_from_u64(seed);
         let pick = |rng: &mut StdRng, set: &[&str]| {
@@ -262,6 +372,9 @@ fn data_safety_fuzz_template_search_and_cloze_parsers_never_panic() {
                 let _ = render_cloze_answer(&t, ord);
             }
         }));
-        assert!(result.is_ok(), "parsers: seed {seed}, template {t:?}, search {q:?}");
+        assert!(
+            result.is_ok(),
+            "parsers: seed {seed}, template {t:?}, search {q:?}"
+        );
     }
 }
