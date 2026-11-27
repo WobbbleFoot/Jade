@@ -136,21 +136,21 @@ describe("Reviewer", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(3);
   });
 
-  // Budget unchanged (p95 < 50 ms); fewer iterations and a longer timeout so a loaded gate
-  // machine doesn't hit the 5 s default (P11.04 review round 1).
+  // Budget unchanged (p95 < 50 ms) with the full 40 samples; only the test timeout is longer so
+  // a loaded gate machine doesn't hit the 5 s default (FIX-UI-1).
   it(
     "records answer → next card measures under the 50 ms budget",
-    { timeout: 30_000 },
+    { timeout: 120_000 },
     async () => {
-      await mount(30);
+      await mount(60);
       const user = userEvent.setup();
-      for (let i = 0; i < 20; i += 1) {
+      for (let i = 0; i < 40; i += 1) {
         await user.keyboard(" ");
         await user.keyboard(" ");
         await flush();
       }
       const durations = answerToNextDurations();
-      expect(durations.length).toBeGreaterThanOrEqual(20);
+      expect(durations.length).toBeGreaterThanOrEqual(40);
       expect(performance.getEntriesByName(ANSWER_TO_NEXT_MEASURE).length).toBe(durations.length);
       expect(percentile(durations, 95)).toBeLessThan(50);
     },
