@@ -294,8 +294,14 @@ mod tests {
         let note = ImageOcclusionNote {
             image: "map.png".into(),
             occlusions: vec![
-                Occlusion { ordinal: 1, shapes: vec![rect(0.1)] },
-                Occlusion { ordinal: 2, shapes: vec![rect(0.5)] },
+                Occlusion {
+                    ordinal: 1,
+                    shapes: vec![rect(0.1)],
+                },
+                Occlusion {
+                    ordinal: 2,
+                    shapes: vec![rect(0.5)],
+                },
             ],
             header: "Europe".into(),
             back_extra: "extra".into(),
@@ -324,7 +330,10 @@ mod tests {
             assert_eq!(cards.len(), 2, "one card per occlusion ordinal");
 
             let mut edited = note;
-            edited.occlusions.push(Occlusion { ordinal: 3, shapes: vec![rect(0.8)] });
+            edited.occlusions.push(Occlusion {
+                ordinal: 3,
+                shapes: vec![rect(0.8)],
+            });
             edited.header = "Asia".into();
             with_col(&st, move |col| col.update_image_occlusion_note(id, edited))
                 .await

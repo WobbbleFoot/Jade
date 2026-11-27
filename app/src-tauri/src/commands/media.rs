@@ -120,7 +120,9 @@ mod tests {
     async fn basic(st: &AppState, css: Option<&'static str>) -> athena_core::ids::NotetypeId {
         with_col(st, move |col| {
             let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
-            let mut nt = col.get_notetype_by_name(&name)?.expect("stock Basic exists");
+            let mut nt = col
+                .get_notetype_by_name(&name)?
+                .expect("stock Basic exists");
             if let Some(css) = css {
                 nt.config.css = css.into();
                 col.update_notetype(nt.clone())?;
@@ -148,19 +150,30 @@ mod tests {
     }
 
     async fn check(st: &AppState, id: u32) -> athena_core::media::MediaCheckOutput {
-        run_job(st, &JobRegistry::new(), id, |_| {}, |col, job| col.check_media(job))
-            .await
-            .unwrap()
+        run_job(
+            st,
+            &JobRegistry::new(),
+            id,
+            |_| {},
+            |col, job| col.check_media(job),
+        )
+        .await
+        .unwrap()
     }
 
     #[test]
-    fn check_reports_missing_unused_and_css_url_counts_as_used() {
+    fn check_reports_missing_unused_and_field_style_url_counts_as_used() {
         let dir = TempDir::new("test-media-check");
         let st = open(&dir);
         tauri::async_runtime::block_on(async {
-            // A-Q12: bg.png is referenced only from CSS `url()`; it must not be unused.
-            let nt = basic(&st, Some(".card { background: url('bg.png'); }")).await;
-            add_note(&st, nt, "<img src=\"gone.png\">").await;
+            // A-Q12: bg.png is referenced only from a field's inline-style `url()`; it is used.
+            let nt = basic(&st, None).await;
+            add_note(
+                &st,
+                nt,
+                "<div style=\"background:url('bg.png')\"></div><img src=\"gone.png\">",
+            )
+            .await;
             for (name, data) in [("bg.png", &b"bg"[..]), ("junk.jpg", b"junk")] {
                 with_col(&st, move |col| col.add_media_file(name, data))
                     .await
@@ -168,10 +181,36 @@ mod tests {
             }
             let out = check(&st, 1).await;
             assert_eq!(out.missing, vec!["gone.png".to_string()]);
-            assert_eq!(out.unused, vec!["junk.jpg".to_string()], "CSS url() file is used");
+            assert_eq!(
+                out.unused,
+                vec!["junk.jpg".to_string()],
+                "CSS url() file is used"
+            );
             assert_eq!(out.missing_media_notes.len(), 1);
             assert_eq!(out.trash_count, 0);
         });
+    }
+
+    #[test]
+    fn plain_file_only_in_notetype_css_is_unused_but_underscore_asset_is_kept() {
+        // ANALYSIS §15 parity: A-Q12 covers `url()` in FIELD HTML only. Notetype CSS and
+        // templates keep just `_`-prefixed deck assets, so a plain file used only there is unused.
+        let dir = TempDir::new("test-media-css");
+        let st = open(&dir);
+        let out = tauri::async_runtime::block_on(async {
+            basic(
+                &st,
+                Some(".a{background:url('bg.png')} .b{background:url(_k.png)}"),
+            )
+            .await;
+            for (name, data) in [("bg.png", &b"bg"[..]), ("_k.png", b"k")] {
+                with_col(&st, move |col| col.add_media_file(name, data))
+                    .await
+                    .unwrap();
+            }
+            check(&st, 5).await
+        });
+        assert_eq!(out.unused, vec!["bg.png".to_string()]);
     }
 
     #[test]
@@ -205,7 +244,9 @@ mod tests {
             assert!(after.unused.is_empty());
             assert_eq!(after.trash_count, 1);
             assert_eq!(
-                with_col(&st, |col| col.restore_media_trash()).await.unwrap(),
+                with_col(&st, |col| col.restore_media_trash())
+                    .await
+                    .unwrap(),
                 1
             );
             assert_eq!(check(&st, 4).await.unused, vec!["junk.jpg".to_string()]);
