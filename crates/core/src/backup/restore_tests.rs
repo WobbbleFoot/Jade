@@ -10,7 +10,7 @@ use crate::collection::CollectionBuilder;
 use crate::ids::{NoteId, Usn};
 use crate::import_export::package::test_writer::TestDir;
 use crate::import_export::{ImportAnkiPackageOptions, import_colpkg};
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampSecs};
 
 /// 2026-11-26 12:00:00 UTC.
 const NOW: i64 = 1_795_694_400;
@@ -134,6 +134,8 @@ fn restored_backup_equals_the_original() {
         &pkg,
         &target,
         &dir.file("restored.media"),
+        &dir.file("none"),
+        TimestampSecs(0),
         &JobContext::none(),
     )
     .unwrap();

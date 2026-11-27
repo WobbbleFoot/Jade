@@ -85,16 +85,24 @@ fn build(path: &PathBuf) -> Vec<i64> {
 }
 
 fn insights(c: &mut Criterion) {
-    let path = std::env::temp_dir().join(format!("athena-bench-insights-{}.db", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("athena-bench-insights-{}.db", std::process::id()));
     let decks = build(&path);
     let col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
-    c.bench_function("insights_tree week 500 decks / 200k cards / 500k revlog", |b| {
-        b.iter(|| col.insights_tree(InsightsPeriod::Week).unwrap());
-    });
+    c.bench_function(
+        "insights_tree week 500 decks / 200k cards / 500k revlog",
+        |b| {
+            b.iter(|| col.insights_tree(InsightsPeriod::Week).unwrap());
+        },
+    );
     c.bench_function("deck_insights top deck", |b| {
         b.iter(|| {
-            col.deck_insights(athena_core::ids::DeckId(decks[0]), InsightsPeriod::Month, true)
-                .unwrap()
+            col.deck_insights(
+                athena_core::ids::DeckId(decks[0]),
+                InsightsPeriod::Month,
+                true,
+            )
+            .unwrap()
         });
     });
     col.close(false).unwrap();

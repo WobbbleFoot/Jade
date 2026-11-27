@@ -6,7 +6,7 @@ use super::*;
 use crate::collection::CollectionBuilder;
 use crate::import_export::package::test_writer::TestDir;
 use crate::import_export::{ImportAnkiPackageOptions, import_colpkg};
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampSecs};
 
 const DAY: i64 = 86_400;
 /// 2026-11-26 12:00:00 UTC.
@@ -178,7 +178,15 @@ fn restore_round_trip() {
 
     let target = dir.file("restored.anki2");
     let media = dir.file("restored.media");
-    let restored = import_colpkg(&pkg, &target, &media, &JobContext::none()).unwrap();
+    let restored = import_colpkg(
+        &pkg,
+        &target,
+        &media,
+        &dir.file("none"),
+        TimestampSecs(0),
+        &JobContext::none(),
+    )
+    .unwrap();
     assert_eq!(restored, 1);
     assert!(media.join("fixture.png").exists());
     let back = CollectionBuilder::new(&target).build().unwrap();
@@ -219,6 +227,8 @@ fn restore_replaces_an_existing_collection() {
         &backup,
         &dir.file("col.anki2"),
         &dir.file("col.media"),
+        &backup,
+        TimestampSecs(0),
         &JobContext::none(),
     )
     .unwrap();

@@ -127,6 +127,47 @@ fn a_q6_out_of_range_values_fail_with_the_object_named() {
 }
 
 #[test]
+fn a_fix_import_2_usn_beyond_i32_reports_id_out_of_range() {
+    // Inside +-(2^53-1) but beyond i32: used to surface as a generic `corrupt`.
+    let big = i64::from(i32::MAX) + 1;
+    for (name, sql, object) in [
+        (
+            "usn_note",
+            format!("UPDATE notes SET usn = {big} WHERE guid = 'guid0001'"),
+            "note ",
+        ),
+        (
+            "usn_card",
+            format!("UPDATE cards SET usn = {big} WHERE id = (SELECT min(id) FROM cards)"),
+            "card ",
+        ),
+        (
+            "usn_revlog",
+            format!("UPDATE revlog SET usn = {big} WHERE id = (SELECT min(id) FROM revlog)"),
+            "review log entry",
+        ),
+        (
+            "usn_deck",
+            format!("UPDATE decks SET usn = {big} WHERE name = 'Lang'"),
+            "deck ",
+        ),
+    ] {
+        let dir = TestDir::new();
+        let pkg = patched(&dir, name, &sql);
+        let mut col = col_in(&dir, 0);
+        let err = try_import(&mut col, &pkg).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::ImportFailed, "{name}");
+        let details = err.details.clone().unwrap();
+        assert_eq!(details["reason"], "idOutOfRange", "{name}: {details}");
+        assert_eq!(details["field"], "usn", "{name}");
+        assert!(
+            details["object"].as_str().unwrap().starts_with(object),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_q20_empty_deck_name_parts_are_dropped_and_reported() {
     let dir = TestDir::new();
     // Native separator is \x1f: "Lang\x1f\x1fJapanese Vocab" is `Lang::::Japanese Vocab`.
