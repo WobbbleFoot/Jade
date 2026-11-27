@@ -7,7 +7,8 @@ import { modKey } from "./keys";
  */
 test("the main window starts on Today against the mock backend", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
 });
 
@@ -15,7 +16,8 @@ test("mock latency doesn't block the frame, and the palette has no About page", 
   page,
 }) => {
   await page.goto("/?latency=1500");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await page.keyboard.press(`${await modKey(page)}+K`);
   const input = page.getByRole("combobox", { name: "Search actions and screens" });
   await expect(input).toBeFocused();

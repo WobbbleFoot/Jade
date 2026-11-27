@@ -61,7 +61,7 @@ export async function openSection(
   await page.clock.setFixedTime(GALLERY_NOW);
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
-    await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText("Today");
+    await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
   }

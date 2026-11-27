@@ -32,7 +32,8 @@ test("card scripts cannot reach the parent window or IPC @security", async ({ pa
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   const parentHasIpc = await page.evaluate<string>("typeof window.__TAURI_INTERNALS__");
 
   // Runs in the page; passed as a string because the e2e tsconfig has no DOM lib.

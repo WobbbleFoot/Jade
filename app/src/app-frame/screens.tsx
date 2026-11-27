@@ -221,6 +221,13 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
   ...(CardInfo && { cardInfo: CardInfoOverlay }),
 };
 
+/**
+ * One h1 per page: the frame's title is a plain label, so each screen owns its h1. These render
+ * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
+ * gets a screen-reader-only h1 from `Screen`.
+ */
+const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set(["today", "stats", "deck"]);
+
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   return (
@@ -250,10 +257,17 @@ export function Screen({
   ...context
 }: ScreenContext & { screen: ScreenId; registry?: ScreenRegistry | undefined }) {
   const Component = registry[screen];
-  if (!Component) return <PlaceholderScreen screen={screen} />;
+  const ownsH1 = Component !== undefined && SCREENS_WITH_OWN_H1.has(screen);
   return (
-    <Suspense fallback={<Loading />}>
-      <Component {...context} />
-    </Suspense>
+    <>
+      {!ownsH1 && <h1 className="sr-only">{STRINGS.screens[screen]}</h1>}
+      {Component ? (
+        <Suspense fallback={<Loading />}>
+          <Component {...context} />
+        </Suspense>
+      ) : (
+        <PlaceholderScreen screen={screen} />
+      )}
+    </>
   );
 }

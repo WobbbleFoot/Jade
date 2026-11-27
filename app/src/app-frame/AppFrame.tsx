@@ -377,9 +377,9 @@ export function AppFrame({
       >
         <ChevronRight className="rtl:-scale-x-100" />
       </IconButton>
-      <h1 id={titleId} className="ms-1 min-w-0 truncate text-headline text-label">
+      <div id={titleId} className="ms-1 min-w-0 truncate text-headline text-label">
         {STRINGS.screens[route.screen]}
-      </h1>
+      </div>
     </div>
   );
 
