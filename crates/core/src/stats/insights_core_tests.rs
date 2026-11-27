@@ -535,7 +535,10 @@ fn tag_and_deck_searches_with_awkward_names_parse_and_match_literally() {
     assert_eq!(spots.hardest_tags.len(), 2);
     for item in &spots.hardest_tags {
         parses(&item.search);
-        let found = fx.col.search_cards(&item.search, SearchOrder::None).unwrap();
+        let found = fx
+            .col
+            .search_cards(&item.search, SearchOrder::None)
+            .unwrap();
         // Only the one card in the deck carries the tag; the other deck's `axb` and the sibling
         // deck never match through a wildcard.
         assert_eq!(found, vec![c], "{}", item.search);

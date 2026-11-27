@@ -64,15 +64,21 @@ impl Collection {
             let mut stmt = self.storage.db().prepare_cached(&sql)?;
             let mut rows = stmt.query([&scope])?;
             while let Some(row) = rows.next()? {
-                let (ctype, queue, due, odid, odue): (i64, i64, i64, i64, i64) =
-                    (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?);
+                let (ctype, queue, due, odid, odue): (i64, i64, i64, i64, i64) = (
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                );
                 map.card_ids.push(CardId(row.get(0)?));
                 map.state.push(match queue {
                     -1 => CardState::Suspended,
                     -2 | -3 => CardState::Buried,
                     _ => CardState::Active,
                 });
-                map.due_day.push(due_day(ctype, queue, due, odid, odue, today, nda));
+                map.due_day
+                    .push(due_day(ctype, queue, due, odid, odue, today, nda));
             }
         }
         let n = map.card_ids.len();

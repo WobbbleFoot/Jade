@@ -23,9 +23,9 @@ mod insights_core_tests;
 #[cfg(test)]
 mod insights_tests;
 pub(crate) mod insights_tree;
-mod trouble;
 #[cfg(test)]
 mod tests;
+mod trouble;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

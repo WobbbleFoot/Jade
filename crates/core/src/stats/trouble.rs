@@ -196,7 +196,10 @@ impl Collection {
     }
 
     /// `card id -> (counted answers, wrong answers)` for the given cards.
-    fn answer_counts_of(&self, ids: impl Iterator<Item = CardId>) -> Result<HashMap<i64, (u32, u32)>> {
+    fn answer_counts_of(
+        &self,
+        ids: impl Iterator<Item = CardId>,
+    ) -> Result<HashMap<i64, (u32, u32)>> {
         let raw: Vec<i64> = ids.map(|c| c.0).collect();
         if raw.is_empty() {
             return Ok(HashMap::new());
