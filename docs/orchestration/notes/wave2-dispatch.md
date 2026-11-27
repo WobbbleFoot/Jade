@@ -109,3 +109,4 @@ Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that mer
   - A usn in (i32::MAX, 2^53−1] reports idOutOfRange, naming the object; remove the `corrupt` path.
   - .apkg import/export compatibility must stay intact (G2).
 - **ui-authoring, later:** P18.11 Insights on/off toggle (A-P18). It needs P18.06 and P18.07.
+- **ui-study, next:** SM2-BAND (owner, 2026-12-01). SM-2 cards show an Easy/Medium/Hard band in Card Info, from the ease factor, for display only. The default 250% reads Medium. Document the thresholds in DESIGN_SYSTEM. Then IO-FRAME-CHECK.
