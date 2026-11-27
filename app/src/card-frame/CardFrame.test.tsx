@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react";
 import type { RenderedCard } from "../ipc/bindings";
-import { CARD_FRAME_URL, CARD_SANDBOX, CardFrame, toFrameAvTags } from "./CardFrame";
+import { CARD_SANDBOX, CardFrame, cardFrameUrl, toFrameAvTags } from "./CardFrame";
 
 const card: RenderedCard = {
   questionHtml: "<div>Q</div>",
@@ -35,7 +35,7 @@ describe("CardFrame", () => {
     const { iframe } = mount();
     expect(iframe.getAttribute("sandbox")).toBe(CARD_SANDBOX);
     expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
-    expect(iframe.getAttribute("src")).toBe(CARD_FRAME_URL);
+    expect(iframe.getAttribute("src")).toBe(cardFrameUrl());
     expect(iframe).toHaveAttribute("title", "Card");
   });
 

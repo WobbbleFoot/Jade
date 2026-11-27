@@ -23,7 +23,8 @@
   },
   "shell": {
     "quit": "Quit {app}",
-    "closeWindow": "Close Window"
+    "closeWindow": "Close Window",
+    "fullscreen": "Enter Full Screen"
   },
   "actions": {
     "about": { "title": "About {app}" },
@@ -82,6 +83,7 @@
     "deleteNote": { "title": "Delete Note", "shortcut": "Mod+Backspace" },
     "openMain": { "title": "{app}", "shortcut": "Mod+Alt+0" },
     "openBrowse": { "title": "Browse", "shortcut": "Mod+B" },
+    "openBrowseWindow": { "title": "Browse in New Window" },
     "openNoteTypes": { "title": "Note Types", "shortcut": "Mod+Shift+M" },
     "openStats": { "title": "Statistics", "shortcut": "Mod+Shift+S" },
     "openHelp": { "title": "{app} Help", "shortcut": "F1" },

@@ -68,3 +68,18 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Menu-driven window opens go through the focused window's TS bus (WINDOW_ACTIONS), not Rust, whenever a window is focused.
 - Main capability uses explicit dialog/opener permissions; never `*:default`.
 - `profile/state.rs` + `periodic.rs` NotImplemented backup arms: remove once core P08.05 lands.
+## Protocols (P09.04)
+- `app/src-tauri/src/protocols/`: csp.rs = single source of URL forms + CSPs (app CSP test-locked to tauri.conf). media.rs/card.rs pure `serve(req, lookup)` → unit-testable without a runtime.
+- TS URLs: `app/src/platform/protocols.ts` (cardFrameUrl, mediaBase). CardFrame.tsx (ui-study) must adopt them (requested).
+- AppFrame navigation test can time out under gate load (flaky); rerun.
+- Handoff rule (§2a): write docs/orchestration/handoffs/<STEP>.md + wip commit before slow gates; delete it in the final commit.
+
+## Plugins (P14.01a)
+- Plugin Rust lives in `protocols/plugin*.rs` (lib.rs is master-owned). `athena-plugin://localhost/<id>/<path>`; frame doc generated at `/<id>/__frame.html`; SDK at `/__sdk.js` (`plugin_sdk.js`, include_str!).
+- TS in `app/src/plugins/`: `capabilities.ts` is the permission table (test-locked to the Rust `Permission` enum); `PluginSession` is the DOM-free broker; `PluginFrame` is the iframe wrapper.
+- P14.01b done: `protocols/plugin_store.rs` (install/uninstall/state, pure), `plugin_commands.rs` (adapters, NOT registered until master adds them to `commands::all()` + bindings; TS `features/plugins/api.ts` calls them by name until then). zip 9.x: `ZipFile::name()` returns `Result`, use `by_index_raw` for metadata, `add_symlink` to build test zips.
+- Approval state is per profile (`<profile dir>/plugins.json`, via `AppState::current_dir`); files are global. A plugin runs only if enabled + approvals cover every declared permission + install stamp (`.install`) matches.
+- TS: `plugins/handlers.ts` (real MethodHandlers over `commands`), `plugins/host.ts` (registry + hook functions for UI owners), `features/plugins/` (PluginsSettings tab, PermissionPrompt, PluginRuntime). `PluginRuntime` must be mounted once in the main window (requested).
+- Lint traps (react-hooks plugin): no setState call directly in effect bodies (use `.then` callbacks), no ref reads/writes or state mutation during render.
+- Big-noise zip tests: build with Stored (Deflate of 22 MiB in debug takes a minute on a loaded box).
+- `pnpm install --offline --frozen-lockfile` in app/ works in a fresh worktree. tsconfig has noPropertyAccessFromIndexSignature: use typed raw interfaces. Heredocs in bash trip the worktree sandbox check; use Write.

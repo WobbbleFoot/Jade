@@ -106,17 +106,37 @@ describe("keyboard shortcuts", () => {
 });
 
 describe("installCommandBus in the browser mock", () => {
+  // Owner-approved update (2026-11-29): under A-Q24, Mod+B shows Browse in the main window, so
+  // the keyboard-opens-a-window path is exercised with Mod+N (the Add window) instead.
   it("opens windows through windows_open from the keyboard", async () => {
     const { handlers } = buildMockHandlers("empty");
     const windowsOpen = vi.fn(handlers.windowsOpen);
     mockCommands({ ...handlers, windowsOpen });
     const bus = createCommandBus();
     const off = installCommandBus(bus, { platform: "linux", tauri: false });
-    press({ key: "b", code: "KeyB", ctrlKey: true });
+    press({ key: "n", code: "KeyN", ctrlKey: true });
     off();
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "browse" });
+      expect(windowsOpen).toHaveBeenCalledWith({ window: "add" });
     });
+  });
+
+  it("Mod+B shows Browse in the main window without opening a window (A-Q24)", async () => {
+    const { handlers } = buildMockHandlers("empty");
+    const windowsOpen = vi.fn(handlers.windowsOpen);
+    mockCommands({ ...handlers, windowsOpen });
+    const bus = createCommandBus();
+    // Stand-in for the main window's frame, which registers openBrowse → go("browse").
+    const showBrowseInMain = vi.fn();
+    const offFrame = bus.register("openBrowse", showBrowseInMain);
+    const off = installCommandBus(bus, { platform: "linux", tauri: false });
+    press({ key: "b", code: "KeyB", ctrlKey: true });
+    await vi.waitFor(() => {
+      expect(showBrowseInMain).toHaveBeenCalledTimes(1);
+    });
+    off();
+    offFrame();
+    expect(windowsOpen).not.toHaveBeenCalled();
   });
 
   it("reads the window kind from the URL", () => {

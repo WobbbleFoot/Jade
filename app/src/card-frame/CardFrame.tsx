@@ -16,15 +16,14 @@ import {
   type RenderPayload,
   parseFrameMessage,
 } from "./protocol";
+import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 
 /**
- * Where the frame document lives. Vite serves (and builds) it at this path. Integration point for
- * P09.04: switch to `athena-card://localhost/frame.html` with the frame CSP in Tauri builds.
+ * Where the frame document and media live (P09.04, ADR-0006): the CSP-protected `athena-card`
+ * protocol and `athena-media` in Tauri builds (scheme or `http://<scheme>.localhost/` form per
+ * webview), the Vite paths in the dev server and tests.
  */
-export const CARD_FRAME_URL = "/src/card-frame/frame.html";
-
-/** Media prefix until P09.04 provides `athena-media://`. */
-export const DEFAULT_MEDIA_BASE = "/media/";
+export { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 
 /** Sandbox flags: scripts only. Never add `allow-same-origin` (it would void the sandbox). */
 export const CARD_SANDBOX = "allow-scripts";
@@ -97,7 +96,7 @@ export function CardFrame({
   platform,
   fontScale = 1,
   autoplay = true,
-  mediaBase = DEFAULT_MEDIA_BASE,
+  mediaBase = defaultMediaBase(),
   title = FRAME_STRINGS.frameTitle,
   className,
   onHeight,
@@ -106,6 +105,8 @@ export function CardFrame({
   onAudio,
   ref,
 }: CardFrameProps) {
+  // Computed once per frame: the URL must not change under a mounted iframe.
+  const [frameUrl] = useState(() => cardFrameUrl());
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
@@ -177,7 +178,7 @@ export function CardFrame({
   return (
     <iframe
       ref={iframe}
-      src={CARD_FRAME_URL}
+      src={frameUrl}
       sandbox={CARD_SANDBOX}
       title={title}
       data-ready={ready}

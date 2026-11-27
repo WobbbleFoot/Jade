@@ -134,6 +134,7 @@ pub enum MenuAction {
     // Window
     OpenMain,
     OpenBrowse,
+    OpenBrowseWindow,
     OpenNoteTypes,
     OpenStats,
     // Help
