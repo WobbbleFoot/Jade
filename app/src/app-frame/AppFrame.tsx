@@ -110,7 +110,7 @@ export interface AppFrameProps {
   screens?: ScreenRegistry | undefined;
   /** Sheets for import, export and card info (tests, gallery). Default: the modules in the tree. */
   overlays?: OverlayRegistry | undefined;
-  /** Welcome flow, plugin runtime, Profiles/Backups sheet, sync button. Default: all real, unless `screens` is given (tests). */
+  /** Welcome flow, plugin runtime, Profiles/Backups sheet, sync button. Default: all real, unless `screens` is given or `tauri` is false (tests, gallery). */
   mounts?: FrameMounts | undefined;
 }
 
@@ -139,7 +139,8 @@ export function AppFrame({
   overlays,
   mounts,
 }: AppFrameProps) {
-  const frameMounts = mounts ?? (screens ? {} : DEFAULT_MOUNTS);
+  // An explicit `tauri={false}` (tests, the gallery) means no native-backed hosts either.
+  const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);

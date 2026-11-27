@@ -33,8 +33,14 @@ export interface FrameMounts {
   sync?: { api?: SyncApi } | undefined;
 }
 
+/**
+ * The mock backend (browser dev server, Playwright) never finished onboarding, so the welcome
+ * flow would cover every e2e page: it stays out of mock mode (the real app and its tests mount it).
+ */
+const MOCK_BACKEND = import.meta.env.VITE_IPC === "mock";
+
 export const DEFAULT_MOUNTS: FrameMounts = {
-  onboarding: {},
+  ...(MOCK_BACKEND ? {} : { onboarding: {} }),
   plugins: {},
   profiles: {},
   sync: {},
