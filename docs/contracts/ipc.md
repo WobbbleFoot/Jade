@@ -188,8 +188,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `study_queued_cards` | fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards with states and counts. |
-| `study_counts` | — | `QueueCounts` | P05.04 | Counts for the current deck. |
+| `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). |
+| `study_counts` | scope: StudyScope | `QueueCounts` | P05.04 | Counts for the scope (CCR-29). |
 | `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
 | `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
 
@@ -223,8 +223,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). |
 | `stats_card` | card_id: CardId | `CardStats` | P06.05 | Card Info. |
-| `stats_insights_tree` | period: InsightsPeriod | `InsightsTree` | P18.01 | Insights dashboard tree (phase 18). |
-| `stats_insights_deck` | deck_id: DeckId, period: InsightsPeriod, include_streak: bool | `DeckInsights` | P18.01 | Insights deck screen KPIs + series. |
+| `stats_insights_tree` | period: InsightsPeriod | `InsightsTree` | P18.01 | Insights dashboard tree (phase 18). Wired (CCR-30). |
+| `stats_insights_deck` | deck_id: DeckId, period: InsightsPeriod, include_streak: bool | `DeckInsights` | P18.01 | Insights deck screen KPIs + series. Wired (CCR-30). |
 | `stats_trouble_spots` | deck_id: DeckId | `TroubleSpots` | P18.02 | Leeches, hardest cards, hardest tags (with Browser search strings). |
 | `stats_deck_map` | deck_id: DeckId | `DeckMap` | P18.02 | Columnar card map (right/wrong/last result/state/due). |
 | `stats_card_insights` | card_id: CardId | `CardInsights` | P18.02 | Per-card right/wrong tally, streak, last answered, avg time. |
