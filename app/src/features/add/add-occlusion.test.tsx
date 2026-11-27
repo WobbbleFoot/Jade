@@ -33,7 +33,7 @@ async function ioNotetype(): Promise<Notetype> {
 describe("Add window with the Image Occlusion note type", () => {
   it("shows the occlusion editor, stores the image as media and adds the note", async () => {
     const nt = await ioNotetype();
-    const mediaAddFile = vi.fn((_name: string, _data: number[]) =>
+    const mediaAddFile = vi.fn<AddApi["mediaAddFile"]>(() =>
       Promise.resolve({ status: "ok" as const, data: "cat.png" }),
     );
     const api: AddApi = {
@@ -55,6 +55,8 @@ describe("Add window with the Image Occlusion note type", () => {
             usn: 0,
             tags: [],
             fields: ["", ""],
+            sortField: "",
+            checksum: 0,
           },
         }),
       mediaAddFile,

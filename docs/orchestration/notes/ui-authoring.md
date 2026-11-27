@@ -105,3 +105,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   (HTML lower-cases `data-occludeInactive` -> read `dataset.occludeinactive`). `TextField` uses `onValueChange`, not
   `onChange`; Spinner has no label prop. Test names: list buttons also match `/^Rectangle 1/`, use `/^Rectangle 1, group/`.
   Gate runs ~5+ min; run in background and wait for the task notification (no Monitor tool).
+
+- P12.03b r1: Add window hosts the IO editor (isOcclusionNotetype in editor/occlusion/host.ts); headless-gate flakiness under load comes from Playwright global-setup 30 s goto; heredocs in Bash can be refused by the worktree guard, use Write.
