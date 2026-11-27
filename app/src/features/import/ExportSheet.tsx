@@ -1,0 +1,280 @@
+/**
+ * Export sheet (P11.16): scope (all decks / a deck / selected notes from the Browser's "Export
+ * Selection"), format (.apkg / .colpkg / notes as text) with its options, the save dialog, a
+ * background job with progress and cancel, and "Show in Folder" when done.
+ */
+import { CircleCheck } from "lucide-react";
+import { useState } from "react";
+import { Button, RadioGroup, Radio, Sheet } from "../../design/primitives";
+import type {
+  DeckId,
+  ExportAnkiPackageOptions,
+  ExportNoteCsvOptions,
+  ExportScope,
+  NoteId,
+} from "../../ipc/bindings";
+import {
+  defaultApi,
+  type FileBridge,
+  type Result,
+  type TransferApi,
+  tauriFiles,
+  useJob,
+} from "./api";
+import { Group, ToggleRow } from "./controls";
+import { EXPORT_EXTENSION, type ExportFormat, exportFileName, formatsFor } from "./logic";
+import { Footer, JobProgress, Problem } from "./shared";
+import { STRINGS } from "./strings";
+
+const E = STRINGS.export;
+const C = STRINGS.common;
+
+/** What to offer as the narrow scope next to "All decks". */
+export type ExportTarget =
+  | { kind: "collection" }
+  | { kind: "deck"; deckId: DeckId; name: string }
+  | { kind: "notes"; noteIds: NoteId[] };
+
+export interface ExportProps {
+  target?: ExportTarget;
+  api?: TransferApi;
+  files?: FileBridge;
+  onClose?: () => void;
+}
+
+type ScopeChoice = "collection" | "target";
+interface Done {
+  path: string;
+  notes: number | null;
+}
+
+type PackageOpts = Omit<ExportAnkiPackageOptions, "scope">;
+type CsvOpts = Omit<ExportNoteCsvOptions, "scope">;
+
+const DEFAULT_PACKAGE: PackageOpts = {
+  withScheduling: true,
+  withDeckConfigs: true,
+  withMedia: true,
+  legacy: false,
+};
+const DEFAULT_CSV: CsvOpts = {
+  withHtml: true,
+  withTags: true,
+  withDeck: false,
+  withNotetype: false,
+  withGuid: false,
+};
+
+function scopeOf(target: ExportTarget, choice: ScopeChoice): ExportScope {
+  if (choice === "collection" || target.kind === "collection") return "wholeCollection";
+  return target.kind === "deck" ? { deck: target.deckId } : { notes: target.noteIds };
+}
+
+export function ExportSheet({
+  open,
+  onOpenChange,
+  ...props
+}: ExportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={E.title} size="md">
+      <ExportFlow
+        {...props}
+        onClose={() => {
+          onOpenChange(false);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+export function ExportFlow({
+  target = { kind: "collection" },
+  api = defaultApi,
+  files = tauriFiles,
+  onClose,
+}: ExportProps) {
+  const [choice, setChoice] = useState<ScopeChoice>(
+    target.kind === "collection" ? "collection" : "target",
+  );
+  const scope = scopeOf(target, choice);
+  const formats = formatsFor(scope);
+  const [wanted, setWanted] = useState<ExportFormat>("apkg");
+  const format = formats.includes(wanted) ? wanted : "apkg";
+  const [pkg, setPkg] = useState(DEFAULT_PACKAGE);
+  const [csv, setCsv] = useState(DEFAULT_CSV);
+  const { job, start, cancel, reset } = useJob<Done>(api.jobsCancel);
+  // Text export has no job id in the contract, so it can't report progress or be cancelled.
+  const [cancellable, setCancellable] = useState(true);
+
+  const baseName =
+    scope === "wholeCollection"
+      ? E.defaultName
+      : target.kind === "deck"
+        ? target.name
+        : E.scopeNotes(target.kind === "notes" ? target.noteIds.length : 0);
+
+  const run = async () => {
+    const path = await files.pickSave(
+      E.saveTitle,
+      exportFileName(baseName, format),
+      EXPORT_EXTENSION[format],
+    );
+    if (!path) return;
+    setCancellable(format !== "csv");
+    void start(async (jobId): Promise<Result<Done>> => {
+      if (format === "colpkg") {
+        const r = await api.exportColpkg(path, pkg.withMedia, pkg.legacy, jobId);
+        return r.status === "ok" ? { status: "ok", data: { path, notes: null } } : r;
+      }
+      const r =
+        format === "apkg"
+          ? await api.exportApkg(path, { ...pkg, scope }, jobId)
+          : await api.exportNoteCsv(path, { ...csv, scope }, jobId);
+      return r.status === "ok" ? { status: "ok", data: { path, notes: r.data } } : r;
+    });
+  };
+
+  if (job.state === "running") {
+    return (
+      <JobProgress
+        progress={job.progress}
+        fallback={E.running}
+        cancelling={job.cancelling}
+        onCancel={cancellable ? () => void cancel() : undefined}
+      />
+    );
+  }
+  if (job.state === "error" || job.state === "cancelled") {
+    const error = job.state === "error";
+    return (
+      <Problem
+        title={error ? C.errorTitle : C.cancelledTitle}
+        body={error ? E.errorBody : E.cancelledBody}
+        kind={error ? job.error.kind : undefined}
+        actions={
+          <>
+            {onClose && <Button onClick={onClose}>{C.close}</Button>}
+            <Button variant="primary" onClick={reset}>
+              {C.back}
+            </Button>
+          </>
+        }
+      />
+    );
+  }
+  if (job.state === "ok") {
+    const { path, notes } = job.data;
+    return (
+      <div className="flex flex-col gap-4" aria-live="polite">
+        <h3 className="flex items-center gap-2 text-headline text-label">
+          <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+          {E.doneTitle}
+        </h3>
+        <p className="text-body text-label-2">
+          {notes === null ? E.doneCollection : E.doneNotes(notes)}
+        </p>
+        <p className="truncate text-footnote text-label-2" title={path}>
+          {path}
+        </p>
+        <Footer>
+          <Button
+            onClick={() => {
+              void files.reveal(path);
+            }}
+          >
+            {E.reveal}
+          </Button>
+          {onClose && (
+            <Button variant="primary" onClick={onClose}>
+              {C.done}
+            </Button>
+          )}
+        </Footer>
+      </div>
+    );
+  }
+
+  const setP = (k: keyof PackageOpts) => (v: boolean) => {
+    setPkg((o) => ({ ...o, [k]: v }));
+  };
+  const setC = (k: keyof CsvOpts) => (v: boolean) => {
+    setCsv((o) => ({ ...o, [k]: v }));
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {target.kind !== "collection" && (
+        <RadioGroup<ScopeChoice> label={E.scope} value={choice} onValueChange={setChoice}>
+          <Radio value="collection" label={E.scopeCollection} />
+          <Radio
+            value="target"
+            label={
+              target.kind === "deck"
+                ? E.scopeDeck(target.name)
+                : E.scopeNotes(target.noteIds.length)
+            }
+          />
+        </RadioGroup>
+      )}
+      <RadioGroup<ExportFormat> label={E.format} value={format} onValueChange={setWanted}>
+        {formats.map((f) => (
+          <Radio
+            key={f}
+            value={f}
+            label={
+              <span className="flex flex-col">
+                <span>{E.formats[f]}</span>
+                <span className="text-footnote text-label-2">{E.formatHint[f]}</span>
+              </span>
+            }
+          />
+        ))}
+      </RadioGroup>
+      <Group title={STRINGS.apkg.section}>
+        {format === "csv" ? (
+          <>
+            <ToggleRow label={E.withHtml} checked={csv.withHtml} onChange={setC("withHtml")} />
+            <ToggleRow label={E.withTags} checked={csv.withTags} onChange={setC("withTags")} />
+            <ToggleRow label={E.withDeck} checked={csv.withDeck} onChange={setC("withDeck")} />
+            <ToggleRow
+              label={E.withNotetype}
+              checked={csv.withNotetype}
+              onChange={setC("withNotetype")}
+            />
+            <ToggleRow label={E.withGuid} checked={csv.withGuid} onChange={setC("withGuid")} />
+          </>
+        ) : (
+          <>
+            {format === "apkg" && (
+              <>
+                <ToggleRow
+                  label={E.withScheduling}
+                  checked={pkg.withScheduling}
+                  onChange={setP("withScheduling")}
+                />
+                <ToggleRow
+                  label={E.withDeckConfigs}
+                  checked={pkg.withDeckConfigs}
+                  onChange={setP("withDeckConfigs")}
+                />
+              </>
+            )}
+            <ToggleRow label={E.withMedia} checked={pkg.withMedia} onChange={setP("withMedia")} />
+            <ToggleRow
+              label={E.legacy}
+              hint={E.legacyHint}
+              checked={pkg.legacy}
+              onChange={setP("legacy")}
+            />
+          </>
+        )}
+      </Group>
+      <Footer>
+        {onClose && <Button onClick={onClose}>{C.cancel}</Button>}
+        <Button variant="primary" onClick={() => void run()}>
+          {E.start}
+        </Button>
+      </Footer>
+    </div>
+  );
+}

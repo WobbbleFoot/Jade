@@ -1,0 +1,153 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { renderThemed } from "../../design/testing";
+import { commands, type GraphsData, type MenuAction } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import { createCommandBus } from "../../platform";
+import { type StatsApi, StatsScreen } from "./StatsScreen";
+
+const TODAY = () => new Date(2026, 10, 26);
+
+/** Records the arguments of every stats_graphs call. */
+function recording() {
+  const calls: [string, number][] = [];
+  const api: StatsApi = {
+    statsGraphs: (search, days) => {
+      calls.push([search, days]);
+      return commands.statsGraphs(search, days);
+    },
+  };
+  return { api, calls };
+}
+
+function setup(props: Partial<Parameters<typeof StatsScreen>[0]> = {}) {
+  const bus = createCommandBus();
+  const dispatched: MenuAction[] = [];
+  bus.subscribe((c) => dispatched.push(c.action));
+  renderThemed(
+    <CommandBusContext.Provider value={bus}>
+      <StatsScreen now={TODAY} locale="en" {...props} />
+    </CommandBusContext.Provider>,
+  );
+  return { dispatched, user: userEvent.setup() };
+}
+
+const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+describe("Statistics screen", () => {
+  it("shows a card for every graph in GraphsData (FSRS)", async () => {
+    setup();
+    for (const name of [
+      "Today",
+      "Future due",
+      "Calendar",
+      "Reviews",
+      "Card counts",
+      "Review intervals",
+      "Card difficulty",
+      "Card stability",
+      "Card retrievability",
+      "Hourly breakdown",
+      "Answer buttons",
+      "Added",
+      "True retention",
+    ])
+      expect(await heading(name)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Ease" })).not.toBeInTheDocument();
+  });
+
+  it("shows Ease instead of the FSRS graphs under SM-2", async () => {
+    const api: StatsApi = {
+      statsGraphs: async (s, d) => {
+        const r = await commands.statsGraphs(s, d);
+        if (r.status !== "ok") return r;
+        const data: GraphsData = { ...r.data, fsrs: false, eases: [{ start: 130, count: 4 }] };
+        return { status: "ok", data };
+      },
+    };
+    setup({ api });
+    expect(await heading("Ease")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Card difficulty" })).not.toBeInTheDocument();
+  });
+
+  it("asks the backend for the chosen scope and period", { timeout: 30_000 }, async () => {
+    const { api, calls } = recording();
+    const { user } = setup({ api });
+    await heading("Reviews");
+    expect(calls.at(-1)).toEqual(["", 30]);
+    await user.click(screen.getByRole("radio", { name: "1 Year" }));
+    await waitFor(() => {
+      expect(calls.at(-1)).toEqual(["", 365]);
+    });
+    await user.click(screen.getByRole("radio", { name: "All" }));
+    await waitFor(() => {
+      expect(calls.at(-1)).toEqual(["", 0]);
+    });
+    await user.click(screen.getByRole("combobox", { name: "Scope" }));
+    await user.click(await screen.findByRole("option", { name: "Current deck" }));
+    await waitFor(() => {
+      expect(calls.at(-1)).toEqual(["deck:current", 0]);
+    });
+  });
+
+  it("gives every chart a data table fallback with the backend's numbers", async () => {
+    setup();
+    const section = (await heading("Answer buttons")).closest("section");
+    if (!section) throw new Error("no section");
+    const table = within(section).getByRole("table", { hidden: true });
+    // Mock buttons: mature = [8, 10, 340, 25].
+    expect(within(table).getByText("340")).toBeInTheDocument();
+  });
+
+  it("clicks through from Future Due to the browser with a prop:due search", async () => {
+    const onBrowse = vi.fn();
+    const { user } = setup({ onBrowse });
+    await user.click(await screen.findByRole("button", { name: "Browse cards due tomorrow" }));
+    expect(onBrowse).toHaveBeenCalledWith("prop:due=1");
+  });
+
+  it("dispatches openBrowse without a handler", async () => {
+    const { user, dispatched } = setup();
+    await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));
+    expect(dispatched).toEqual(["openBrowse"]);
+  });
+
+  it("switches reviews between count and time", async () => {
+    const { user } = setup();
+    await heading("Reviews");
+    const metric = screen.getByRole("radiogroup", { name: "Show" });
+    await user.click(within(metric).getByRole("radio", { name: "Time" }));
+    expect(within(metric).getByRole("radio", { name: "Time" })).toBeChecked();
+  });
+
+  it("shows the empty state for a collection with no data", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    setup();
+    expect(await screen.findByText("No statistics yet")).toBeInTheDocument();
+  });
+
+  it("shows an error with retry", async () => {
+    let fail = true;
+    const api: StatsApi = {
+      statsGraphs: (s, d) =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.statsGraphs(s, d),
+    };
+    const { user } = setup({ api });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    fail = false;
+    await user.click(retry);
+    expect(await heading("Reviews")).toBeInTheDocument();
+  });
+});

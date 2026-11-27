@@ -1,0 +1,23 @@
+/** Labels for in-context note editing (P11.08). English only until i18n lands (P15.05). */
+export const EDIT_STRINGS = {
+  title: "Edit Note",
+  save: "Save",
+  cancel: "Cancel",
+  loading: "Loading note…",
+  loadFailed: "This note couldn’t be loaded.",
+  retry: "Try Again",
+  saveFailed: "The note couldn’t be saved. Your changes are still here.",
+  conflictTitle: "This note changed elsewhere",
+  conflictBody: "Another window or a sync updated it while you were editing.",
+  reload: "Reload Note",
+  saved: "Note saved",
+  undo: "Undo",
+  undone: "Edit undone",
+  undoFailed: "Nothing to undo.",
+  discardTitle: "Discard your changes?",
+  discardBody: "The edits to this note haven’t been saved.",
+  discard: "Discard Changes",
+  keepEditing: "Keep Editing",
+  savingIndicator: "Saving…",
+  unsavedIndicator: "Unsaved changes",
+} as const;

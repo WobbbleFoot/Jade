@@ -93,7 +93,7 @@ You can be stopped at any moment: your context fills up, an API usage limit cuts
 
 ## Decisions & assumptions
 Owner answers applied: A-… (or `none`), each with where it's done
-Skills loaded: <every skill you loaded this dispatch> (or `none`, with why)
+Skills loaded: <every skill you actually loaded with the Skill tool this dispatch> (or `none`, with why). List only skills you invoked; naming a skill you didn't load is a false report.
 (then numbered; each one a candidate for OPEN_QUESTIONS)
 
 ## Requests to master

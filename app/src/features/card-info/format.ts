@@ -1,0 +1,88 @@
+/**
+ * Display formatting for Card Info (P11.18). Every figure comes from `stats_card`; these helpers
+ * only change units and wording (no scheduling, no FSRS maths).
+ */
+import type { RevlogEntry } from "../../ipc/bindings";
+
+const DAY_SECS = 86_400;
+
+/** A revlog interval (positive = days, negative = seconds) in days, for the chart. */
+export function intervalInDays(interval: number): number {
+  return interval >= 0 ? interval : -interval / DAY_SECS;
+}
+
+/** "45 s", "10 min", "3 h", "21 d", "2.3 mo", "1.4 y". */
+export function formatSpan(seconds: number): string {
+  const s = Math.abs(seconds);
+  const round1 = (n: number) => (Math.round(n * 10) / 10).toString();
+  if (s < 60) return `${String(Math.round(s))} s`;
+  if (s < 3600) return `${String(Math.round(s / 60))} min`;
+  if (s < DAY_SECS) return `${String(Math.round(s / 3600))} h`;
+  const days = s / DAY_SECS;
+  if (days < 30) return `${String(Math.round(days))} d`;
+  if (days < 365) return `${round1(days / 30)} mo`;
+  return `${round1(days / 365)} y`;
+}
+
+/** A revlog interval in words. 0 (manual reset) shows as "—". */
+export function formatRevlogInterval(interval: number): string {
+  if (interval === 0) return "—";
+  return formatSpan(interval > 0 ? interval * DAY_SECS : -interval);
+}
+
+/** Answer time: "6.2 s", "1 min 5 s". */
+export function formatDuration(ms: number): string {
+  const s = ms / 1000;
+  if (s < 60) return `${(Math.round(s * 10) / 10).toString()} s`;
+  const min = Math.floor(s / 60);
+  const rest = Math.round(s - min * 60);
+  return rest ? `${String(min)} min ${String(rest)} s` : `${String(min)} min`;
+}
+
+/** Percentage with no decimals: 0.934 → "93%". */
+export function formatPercent(fraction: number, locale?: string): string {
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(
+    fraction,
+  );
+}
+
+/** SM-2 ease permille → "250%". */
+export function formatEase(permille: number, locale?: string): string {
+  return formatPercent(permille / 1000, locale);
+}
+
+/**
+ * FSRS difficulty (1–10) as the 0–100 % figure the reference app's Card Info shows: a linear relabelling of
+ * the backend value, like converting units.
+ */
+export function formatDifficulty(difficulty: number, locale?: string): string {
+  return formatPercent((difficulty - 1) / 9, locale);
+}
+
+/** Revlog `easeFactor` under FSRS is difficulty scaled to 100–1100 (0–100 %). */
+export function formatRevlogEase(entry: RevlogEntry, fsrs: boolean, locale?: string): string {
+  if (entry.easeFactor === 0) return "—";
+  return fsrs
+    ? formatPercent((entry.easeFactor - 100) / 1000, locale)
+    : formatEase(entry.easeFactor, locale);
+}
+
+export function formatDate(secs: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(secs * 1000));
+}
+
+/** Compact date for chart axes: "Jul 6" this year, "Jul 22" (month + 2-digit year) otherwise. */
+export function formatShortDate(secs: number, locale?: string, now: Date = new Date()): string {
+  const date = new Date(secs * 1000);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(
+    locale,
+    sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" },
+  ).format(date);
+}
+
+export function formatDateTime(secs: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(secs * 1000),
+  );
+}

@@ -1,0 +1,280 @@
+/**
+ * The Today screen's deck list (DESIGN_SYSTEM §5.1): the shared `Sidebar` tree (keyboard model,
+ * disclosure, inline rename, drag & drop) with count pills and hover actions per row.
+ *
+ * Keyboard (one tab stop): ↑/↓/←/→/Home/End and typeahead from the tree; Space or a click opens
+ * the deck; Return renames inline (macOS Finder); ⌘⌫ / Delete deletes (undoable via the toast);
+ * the context-menu key opens Options · Rename · Export · Delete.
+ */
+import { Filter, MoreHorizontal, Play } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CountPill,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Sidebar,
+  type TreeMove,
+  type TreeNode,
+} from "../../design/primitives";
+import type { DeckId, DeckTreeNodeWithCounts } from "../../ipc/bindings";
+import { DEFAULT_DECK_ID, type DeckIndexEntry, expandedIds, indexDecks } from "./model";
+import { STRINGS } from "./strings";
+
+export interface DeckActions {
+  onOpen: (id: DeckId) => void;
+  onStudy: (id: DeckId) => void;
+  onOptions: (id: DeckId) => void;
+  onExport: (id: DeckId) => void;
+  onDelete: (id: DeckId) => void;
+  /** Inline rename commit: the new leaf name (trimmed, changed). */
+  onRename: (id: DeckId, leaf: string) => void;
+  onMove: (move: TreeMove, index: ReadonlyMap<DeckId, DeckIndexEntry>) => void;
+  onCollapsedChange: (id: DeckId, collapsed: boolean) => void;
+}
+
+export interface DeckListProps extends DeckActions {
+  root: DeckTreeNodeWithCounts;
+}
+
+/** The three pills; zero values are dimmed by `CountPill`. One spoken summary for the row. */
+function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
+  return (
+    <span className="flex items-center gap-1 tabular-nums">
+      <span className="sr-only">
+        {STRINGS.decks.counts(node.newCount, node.learnCount, node.reviewCount)}
+      </span>
+      <span aria-hidden className="flex items-center">
+        <CountPill kind="new" count={node.newCount} className="min-w-8 justify-end" />
+        <CountPill kind="learn" count={node.learnCount} className="min-w-8 justify-end" />
+        <CountPill kind="review" count={node.reviewCount} className="min-w-8 justify-end" />
+      </span>
+    </span>
+  );
+}
+
+function DeckMenuItems({
+  id,
+  actions,
+  onRename,
+}: {
+  id: DeckId;
+  actions: DeckActions;
+  onRename: () => void;
+}) {
+  return (
+    <>
+      <MenuItem
+        icon={<Play />}
+        onSelect={() => {
+          actions.onStudy(id);
+        }}
+      >
+        {STRINGS.menu.study}
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        onSelect={() => {
+          actions.onOptions(id);
+        }}
+      >
+        {STRINGS.menu.options}
+      </MenuItem>
+      <MenuItem shortcut="Enter" onSelect={onRename}>
+        {STRINGS.menu.rename}
+      </MenuItem>
+      <MenuItem
+        onSelect={() => {
+          actions.onExport(id);
+        }}
+      >
+        {STRINGS.menu.export}
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        destructive
+        shortcut="Mod+Backspace"
+        disabled={id === DEFAULT_DECK_ID}
+        onSelect={() => {
+          actions.onDelete(id);
+        }}
+      >
+        {STRINGS.menu.delete}
+      </MenuItem>
+    </>
+  );
+}
+
+/**
+ * Hover actions: hidden (but laid out, so the menu has an anchor) until the row is hovered or
+ * focused, or its menu is open.
+ */
+export const ROW_ACTIONS =
+  "flex items-center gap-0.5 opacity-0 transition-opacity crossfade group-hover/row:opacity-100 group-focus-visible/row:opacity-100 has-[[data-popup-open]]:opacity-100";
+
+const stop = (event: { stopPropagation: () => void }) => {
+  event.stopPropagation();
+};
+
+export function DeckList({ root, ...props }: DeckListProps) {
+  // Rows are memoised on the data; their buttons call the latest callbacks through this ref.
+  const latest = useRef<DeckActions>(props);
+  useEffect(() => {
+    latest.current = props;
+  });
+  const actions = useMemo<DeckActions>(
+    () => ({
+      onOpen: (id) => {
+        latest.current.onOpen(id);
+      },
+      onStudy: (id) => {
+        latest.current.onStudy(id);
+      },
+      onOptions: (id) => {
+        latest.current.onOptions(id);
+      },
+      onExport: (id) => {
+        latest.current.onExport(id);
+      },
+      onDelete: (id) => {
+        latest.current.onDelete(id);
+      },
+      onRename: (id, leaf) => {
+        latest.current.onRename(id, leaf);
+      },
+      onMove: (move, index) => {
+        latest.current.onMove(move, index);
+      },
+      onCollapsedChange: (id, collapsed) => {
+        latest.current.onCollapsedChange(id, collapsed);
+      },
+    }),
+    [],
+  );
+  const index = useMemo(() => indexDecks(root), [root]);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  // Optimistic: the disclosure answers at once; the backend remembers it (decks_set_collapsed).
+  const [expanded, setExpanded] = useState<readonly string[]>(() => expandedIds(index));
+
+  const nodes = useMemo(() => {
+    const toNode = (deck: DeckTreeNodeWithCounts): TreeNode => {
+      const id = String(deck.deckId);
+      const badge: ReactNode = (
+        <span className="flex items-center gap-2">
+          <span className={ROW_ACTIONS}>
+            <IconButton
+              size="sm"
+              tabIndex={-1}
+              label={STRINGS.decks.study(deck.name)}
+              onPointerDown={stop}
+              onClick={(event) => {
+                event.stopPropagation();
+                actions.onStudy(deck.deckId);
+              }}
+            >
+              <Play />
+            </IconButton>
+            <Menu
+              label={STRINGS.decks.menuLabel}
+              align="end"
+              trigger={
+                <IconButton
+                  size="sm"
+                  tabIndex={-1}
+                  label={STRINGS.decks.more(deck.name)}
+                  onPointerDown={stop}
+                  onClick={stop}
+                >
+                  <MoreHorizontal />
+                </IconButton>
+              }
+            >
+              <DeckMenuItems
+                id={deck.deckId}
+                actions={actions}
+                onRename={() => {
+                  setRenamingId(id);
+                }}
+              />
+            </Menu>
+          </span>
+          <Counts node={deck} />
+        </span>
+      );
+      return {
+        id,
+        label: deck.name,
+        icon: deck.filtered ? <Filter aria-label={STRINGS.decks.filtered} /> : undefined,
+        badge,
+        renamable: true,
+        draggable: true,
+        droppable: !deck.filtered,
+        children: deck.children.map(toNode),
+      };
+    };
+    return root.children.map(toNode);
+  }, [root, actions]);
+
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.tagName === "INPUT") return;
+    const id = target.dataset["treeId"];
+    if (id === undefined) return;
+    const deckId = Number(id);
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.key === "Enter" && !mod && !event.shiftKey && !event.altKey) {
+      setRenamingId(id);
+    } else if ((event.key === "Backspace" && mod) || (event.key === "Delete" && !mod)) {
+      if (deckId !== DEFAULT_DECK_ID) actions.onDelete(deckId);
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  return (
+    <div onKeyDownCapture={onKeyDownCapture} className="flex min-w-0 flex-col">
+      <Sidebar
+        label={STRINGS.decks.treeLabel}
+        nodes={nodes}
+        selectionFollowsFocus={false}
+        selectedId={null}
+        onSelect={(id) => {
+          actions.onOpen(Number(id));
+        }}
+        expanded={expanded}
+        onExpandedChange={(next) => {
+          const before = new Set(expanded);
+          const after = new Set(next);
+          for (const id of new Set([...before, ...after])) {
+            if (before.has(id) !== after.has(id))
+              actions.onCollapsedChange(Number(id), !after.has(id));
+          }
+          setExpanded(next);
+        }}
+        renamingId={renamingId}
+        onRenamingIdChange={setRenamingId}
+        onRename={(id, label) => {
+          actions.onRename(Number(id), label);
+        }}
+        renameLabel={STRINGS.menu.renameLabel}
+        onMove={(move) => {
+          actions.onMove(move, index);
+        }}
+        contextMenuLabel={STRINGS.decks.menuLabel}
+        contextMenu={(node) =>
+          node && (
+            <DeckMenuItems
+              id={Number(node.id)}
+              actions={actions}
+              onRename={() => {
+                setRenamingId(node.id);
+              }}
+            />
+          )
+        }
+        className="p-1"
+      />
+    </div>
+  );
+}

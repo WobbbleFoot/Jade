@@ -1,0 +1,11 @@
+
+Running 6 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/card-frame.security.spec.ts:23:1 › card scripts cannot reach the parent window or IPC @security (15.8s)
+  ✓  2 [chromium] › e2e/custom-scheduling.security.spec.ts:105:1 › the script cannot reach the app, IPC, the DOM or the network @security (5.0s)
+  ✓  3 [chromium] › e2e/custom-scheduling.security.spec.ts:140:1 › an endless script is terminated at the time limit @security (4.4s)
+  ✓  4 [chromium] › e2e/custom-scheduling.security.spec.ts:149:1 › a script that escapes its function body and hangs at start-up is terminated too @security (4.9s)
+  ✓  5 [chromium] › e2e/custom-scheduling.security.spec.ts:157:1 › a valid script changes the chosen state (3.6s)
+  ✓  6 [chromium] › e2e/custom-scheduling.security.spec.ts:163:1 › a throwing script is reported, not propagated (4.6s)
+
+  6 passed (1.1m)
