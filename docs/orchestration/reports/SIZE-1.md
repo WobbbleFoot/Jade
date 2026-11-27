@@ -38,9 +38,16 @@ Needs from the master to go further (CCRs, none done by me):
 ## Baselines regenerated
 - `app/src/design/primitives/__snapshots__/classes.test.tsx.snap`: the segmented indicator class string gained `animate-fade-in` (intended; text snapshot, not an image). No Playwright image baselines were regenerated.
 
-## Gate and checks
-- `pnpm typecheck` and `pnpm lint`: clean. Vitest in design/editor/study: 719 passed before the snapshot update, then the snapshot test passed.
-- MERGE-level gate: see the final lines below (filled in after the run).
+## Gate and checks (owner decision: sub-agents run QUICK only)
+```
+G0 PASS — app (211s)
+G1 PASS — vitest 1267 (156s)
+G8 PASS — brand clean · Rust licences ok (5s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (372s)
+G7 PASS — bundle total 2040132B (baseline 2040132) bundle startup 685537B (baseline 685537) benches SKIP(load 22.81 > 16; rerun at checkpoint) (25s)   [run alone with --only G7]
+```
+- An aborted merge-level attempt (stopped on the master's instruction): with a relative TMPDIR the Rust tests fail (cargo runs tests from crate dirs; use an absolute `TMPDIR=$PWD/.claude/tmp`). Its G1 vitest run failed once on `Reviewer.test.tsx` "answer to next card under 50 ms" (60 and 63 ms at machine load 35-41); it passed alone twice and in the quick gate. Load-sensitive, not caused by this change as far as I can tell.
+- The lazy command palette was reverted because its first dynamic import exceeded the 1 s `findBy` timeout in AppFrame palette tests under load.
 
 ## Screenshots
 Not attached: no visual change except the indicator animation described in item 3.
