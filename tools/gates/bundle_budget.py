@@ -41,6 +41,30 @@ css = {
     for m in re.finditer(r'<link[^>]+rel="stylesheet"[^>]+href="[^"]*assets/([^"]+\.css)"', html)
 }
 startup = sum(size(f) for f in seen | css)
+
+# The sandboxed card frame (ADR-0006) is its own entry page and must never load the app: fail if
+# any other page's script closure reaches a chunk that index.html loads as an entry (SIZE-2).
+app_entries = set(re.findall(r'<script[^>]+src="[^"]*assets/([^"]+\.js)"', html))
+for folder, _, names in os.walk(root):
+    for name in names:
+        page = os.path.join(folder, name)
+        if not name.endswith(".html") or page == os.path.join(root, "index.html"):
+            continue
+        page_seen = set()
+
+        def page_walk(chunk):
+            if chunk in page_seen:
+                return
+            page_seen.add(chunk)
+            code = open(os.path.join(assets, chunk), encoding="utf-8").read()
+            for m in re.finditer(r'(?:from|import)\s*"\./([^"]+\.js)"', code):
+                page_walk(m.group(1))
+
+        page_html = open(page, encoding="utf-8").read()
+        for m in re.finditer(r'<script[^>]+src="[^"]*assets/([^"]+\.js)"', page_html):
+            page_walk(m.group(1))
+        if page_seen & app_entries:
+            sys.exit(f"{os.path.relpath(page, root)} loads the app's entry chunk: it must stay separate")
 if "--first-screen" in sys.argv:
     at = sys.argv.index("--first-screen")
     prefix = (sys.argv[at + 1] if len(sys.argv) > at + 1 else "TodayScreen") + "-"

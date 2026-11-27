@@ -99,8 +99,24 @@ function feature<P>(path: string, exportName: string): ComponentType<P> | null {
   });
 }
 
-const Today = feature<FeatureProps["today"]>("../features/home/TodayScreen.tsx", "TodayScreen");
-const Study = feature<FeatureProps["study"]>("../features/study/StudyScreen.tsx", "StudyScreen");
+const PRELOADABLE = {
+  today: "../features/home/TodayScreen.tsx",
+  study: "../features/study/StudyScreen.tsx",
+} as const;
+
+/**
+ * Starts fetching a screen's code without rendering it (SIZE-2). `today` is requested before
+ * React starts, so the first screen's chunk loads alongside the frame instead of after its first
+ * render (index.html also carries `modulepreload` links for it; vite.config.ts). `study` is
+ * requested once the window is idle, so "Study All" opens without a loading state. A failure is
+ * ignored here: rendering the screen imports it again and reports the error.
+ */
+export function preloadScreen(screen: keyof typeof PRELOADABLE): void {
+  MODULES[PRELOADABLE[screen]]?.().catch(() => undefined);
+}
+
+const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
+const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
