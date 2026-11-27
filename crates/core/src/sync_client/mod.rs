@@ -3,6 +3,7 @@
 //! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
 
 pub mod account;
+pub mod auth_file;
 pub(crate) mod client;
 pub mod engine;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub mod transport;
 mod wire;
 
 pub use account::{FullSyncSummary, SideCounts, SyncIdentity};
+pub use auth_file::FileAuthStore;
 pub use transport::{HttpTransport, SyncRequest, SyncResponse, SyncTransport};
 
 use serde::{Deserialize, Serialize};
