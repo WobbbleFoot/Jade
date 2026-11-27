@@ -50,6 +50,16 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   route-intercept and add `access-control-allow-origin: *`.
 - Gallery screenshots: temporarily add sections to registry.ts locally (don't commit), `vite --port 1499`,
   `?section=<id>&theme=light|dark|light-hc|dark-hc&motion=reduce`.
+- Tauri event unlisten can reject after `clearMocks()`; wrap it (see `safeUnlisten` in
+  `features/import/api.ts`) or tests log unhandled rejections.
+- Shell commands with `cd x && ... > file` get refused; write scripts with the Write tool, run plain.
+
+## Shared pieces from P11.16 (features/import)
+- `useJob(cancelJob)` in `import/api.ts`: one background job, `events.progress` filtered by job id,
+  cancel via `jobsCancel`, `Interrupted` → cancelled state. Reuse for FSRS optimise, Check Media.
+- `FileBridge` (pickImport/pickSave/reveal) wraps plugin-dialog/opener; inject fakes in tests.
+- `useLoad(key, fn)` in `import/shared.tsx`: keyed loader, lint-clean, no stale overwrite.
+- `ExportFlow target={{kind:"notes", noteIds}}` is what Browser "Export Selection" should open.
 
 ## Ideas for later steps
 - Progress events (`events.progress`) not yet consumed: Check Database / Check Media show an
