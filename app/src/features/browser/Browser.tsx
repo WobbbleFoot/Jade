@@ -38,7 +38,8 @@ import {
   toggleColumn,
 } from "./model";
 import { columnLabel, FLAG_NAMES, STRINGS } from "./strings";
-import { SlidersHorizontal } from "lucide-react";
+import { AppWindow, SlidersHorizontal } from "lucide-react";
+import { commandBus, currentWindowKind } from "../../platform";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -310,6 +311,15 @@ export function Browser({
           value={t.query.mode}
           onValueChange={setMode}
         />
+        {currentWindowKind() !== "browse" && (
+          <IconButton
+            label={STRINGS.view.openNewWindow}
+            variant="plain"
+            onClick={() => commandBus.dispatch("openBrowseWindow", "program")}
+          >
+            <AppWindow aria-hidden />
+          </IconButton>
+        )}
         <Menu
           label={STRINGS.view.menu}
           align="end"

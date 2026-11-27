@@ -24,6 +24,7 @@ import {
   toggleColumn,
 } from "./model";
 import { columnLabel } from "./strings";
+import { commandBus } from "../../platform";
 
 const ERR = (kind: AppError["kind"]): AppError => ({ kind, message: "boom" });
 const withApi = (over: Partial<BrowserApi>): BrowserApi => ({ ...commands, ...over });
@@ -260,6 +261,28 @@ describe("Browser", { timeout: 20_000 }, () => {
         const visible = el.textContent.trim();
         if (visible !== "") expect(el).toHaveAccessibleName(containing(visible));
       }
+    }
+  });
+});
+
+describe("Open in New Window button (A-Q24)", () => {
+  it("dispatches openBrowseWindow through the command bus", async () => {
+    const seen = vi.fn();
+    const off = commandBus.register("openBrowseWindow", seen);
+    renderThemed(<Browser />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open in New Window" }));
+    expect(seen).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("is hidden when the Browser is already the detached window", async () => {
+    window.history.pushState({}, "", "/?window=browse");
+    try {
+      renderThemed(<Browser />);
+      await screen.findByRole("button", { name: "View" });
+      expect(screen.queryByRole("button", { name: "Open in New Window" })).toBeNull();
+    } finally {
+      window.history.pushState({}, "", "/");
     }
   });
 });
