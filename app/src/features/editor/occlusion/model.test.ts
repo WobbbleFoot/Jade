@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import type { Occlusion } from "../../../ipc/bindings";
+import {
+  boundsOf,
+  commit,
+  defaultShape,
+  group,
+  initHistory,
+  moveShape,
+  pick,
+  redo,
+  resizeShape,
+  shapeFromDrag,
+  toItems,
+  toOcclusions,
+  undo,
+  ungroup,
+} from "./model";
+
+const sample: Occlusion[] = [
+  {
+    ordinal: 1,
+    shapes: [
+      { rect: { left: 0.1, top: 0.2, width: 0.3, height: 0.1, angle: "0.25", fill: "crimson" } },
+      { ellipse: { left: 0.5, top: 0.5, rx: 0.1, ry: 0.05 } },
+    ],
+  },
+  {
+    ordinal: 3,
+    shapes: [
+      {
+        polygon: {
+          points: [
+            [0.6, 0.6],
+            [0.8, 0.6],
+            [0.7, 0.9],
+          ],
+        },
+      },
+      { text: { left: 0.1, top: 0.8, text: "label", scale: 1, fs: 0.05 } },
+    ],
+  },
+];
+
+describe("occlusion model", () => {
+  it("round-trips core occlusions, preserving unknown props", () => {
+    expect(toOcclusions(toItems(sample))).toEqual(sample);
+  });
+
+  it("moves within the image and never past an edge", () => {
+    const s = moveShape({ rect: { left: 0.1, top: 0.1, width: 0.3, height: 0.3 } }, 5, -5);
+    expect(boundsOf(s)).toEqual({ left: 0.7, top: 0, right: 1, bottom: 0.3 });
+  });
+
+  it("keeps angle and fill when moving and resizing", () => {
+    const first = sample[0]?.shapes[0];
+    if (!first) throw new Error("fixture");
+    const moved = resizeShape(moveShape(first, 0.1, 0), 0.1, 0);
+    expect(moved).toMatchObject({ rect: { angle: "0.25", fill: "crimson", width: 0.4 } });
+  });
+
+  it("resizes ellipses, polygons and text, never below the minimum", () => {
+    const e = resizeShape({ ellipse: { left: 0.5, top: 0.5, rx: 0.1, ry: 0.1 } }, -5, 0.1);
+    expect(boundsOf(e).right - boundsOf(e).left).toBeCloseTo(0.01);
+    const p = resizeShape(defaultShape("polygon"), 0.2, 0);
+    expect(boundsOf(p).right).toBeCloseTo(0.8);
+    const t = resizeShape({ text: { left: 0, top: 0, text: "a", scale: 1, fs: 0.1 } }, 0, 0.1);
+    expect(t).toMatchObject({ text: { fs: 0.2 } });
+  });
+
+  it("treats null (non-finite) numbers as 0 instead of throwing", () => {
+    const s = { rect: { left: null, top: null, width: null, height: 0.2 } };
+    expect(boundsOf(s)).toEqual({ left: 0, top: 0, right: 0, bottom: 0.2 });
+    expect(() => moveShape(s, 0.1, 0.1)).not.toThrow();
+  });
+
+  it("normalises any drag direction", () => {
+    expect(shapeFromDrag("rect", 0.5, 0.5, 0.25, 0.1)).toEqual({
+      rect: { left: 0.25, top: 0.1, width: 0.25, height: 0.4 },
+    });
+  });
+
+  it("groups into the lowest ordinal and ungroups into fresh ones", () => {
+    const items = toItems(sample);
+    const g = group(items, [1, 3]);
+    expect(g.map((i) => i.ordinal)).toEqual([1, 1, 1, 3]);
+    const u = ungroup(g, [1, 2]);
+    expect(u.map((i) => i.ordinal)).toEqual([4, 5, 1, 3]);
+    expect(group(items, [1])).toEqual(items);
+  });
+
+  it("picks the topmost shape", () => {
+    const items = toItems([
+      { ordinal: 1, shapes: [{ rect: { left: 0, top: 0, width: 1, height: 1 } }] },
+      { ordinal: 2, shapes: [{ rect: { left: 0.2, top: 0.2, width: 0.2, height: 0.2 } }] },
+    ]);
+    expect(pick(items, 0.3, 0.3)?.id).toBe(2);
+    expect(pick(items, 0.9, 0.9)?.id).toBe(1);
+  });
+
+  it("undoes and redoes", () => {
+    const a = toItems(sample);
+    let h = initHistory(a);
+    h = commit(h, group(a, [1, 3]));
+    h = undo(h);
+    expect(h.present).toEqual(a);
+    h = redo(h);
+    expect(h.present.map((i) => i.ordinal)).toEqual([1, 1, 1, 3]);
+    expect(undo(initHistory(a)).present).toEqual(a);
+  });
+});

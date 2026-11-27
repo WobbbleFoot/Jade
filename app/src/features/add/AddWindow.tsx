@@ -17,6 +17,8 @@ import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
+import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
+import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
 import { type AddApi, defaultApi, useAddNote } from "./api";
 import { STRINGS } from "./strings";
 
@@ -113,7 +115,10 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
 
+  const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
+
   const add = async () => {
+    if (occlusion) return;
     const sticky = a.draft?.sticky ?? [];
     const r = await a.add();
     if (!r) return;
@@ -147,6 +152,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
 
   const onKeyDown = (e: KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
       e.preventDefault();
       void add();
@@ -242,40 +248,67 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 ))
               )}
             </Menu>
-            <Button
-              variant="secondary"
-              aria-pressed={preview}
-              onClick={() => {
-                setPreview((p) => !p);
-              }}
-            >
-              {preview ? STRINGS.hidePreview : STRINGS.preview}
-            </Button>
+            {!occlusion && (
+              <Button
+                variant="secondary"
+                aria-pressed={preview}
+                onClick={() => {
+                  setPreview((p) => !p);
+                }}
+              >
+                {preview ? STRINGS.hidePreview : STRINGS.preview}
+              </Button>
+            )}
           </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
-            <NoteEditor
-              key={`${String(d.notetype.id)}-${String(generation)}`}
-              fields={d.notetype.fields.map((f) => ({
-                name: f.name,
-                description: f.config.description === "" ? undefined : f.config.description,
-                plainText: f.config.plainText,
-                rtl: f.config.rtl,
-                font: f.config.fontName === "" ? undefined : f.config.fontName,
-                collapsed: f.config.collapsed,
-              }))}
-              values={d.note.fields}
-              onValuesChange={a.setFields}
-              tags={d.note.tags}
-              onTagsChange={a.setTags}
-              allTags={base.tags}
-              sticky={d.sticky}
-              onStickyChange={a.setSticky}
-              mediaApi={api}
-              focusField={focusField}
-            />
-            {warningKey && (
+            {occlusion ? (
+              d.deckId === null ? null : (
+                <OcclusionNoteEditorLazy
+                  key={`io-${String(d.notetype.id)}-${String(generation)}`}
+                  target={{
+                    kind: "add",
+                    deckId: d.deckId,
+                    note: {
+                      image: "",
+                      occlusions: [],
+                      header: "",
+                      backExtra: "",
+                      tags: d.note.tags,
+                      occludeInactive: true,
+                    },
+                  }}
+                  onImage={(file) => storeOcclusionImage(file, api)}
+                  onSaved={() => {
+                    toast.show({ title: STRINGS.added, kind: "success" });
+                    setGeneration((g) => g + 1);
+                  }}
+                />
+              )
+            ) : (
+              <NoteEditor
+                key={`${String(d.notetype.id)}-${String(generation)}`}
+                fields={d.notetype.fields.map((f) => ({
+                  name: f.name,
+                  description: f.config.description === "" ? undefined : f.config.description,
+                  plainText: f.config.plainText,
+                  rtl: f.config.rtl,
+                  font: f.config.fontName === "" ? undefined : f.config.fontName,
+                  collapsed: f.config.collapsed,
+                }))}
+                values={d.note.fields}
+                onValuesChange={a.setFields}
+                tags={d.note.tags}
+                onTagsChange={a.setTags}
+                allTags={base.tags}
+                sticky={d.sticky}
+                onStickyChange={a.setSticky}
+                mediaApi={api}
+                focusField={focusField}
+              />
+            )}
+            {!occlusion && warningKey && (
               <div
                 role="status"
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-content px-3 py-2 text-callout text-warning-text ring-1 ring-separator"
@@ -296,20 +329,22 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             )}
           </div>
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3">
-          <Button
-            variant="primary"
-            loading={a.adding}
-            disabled={a.check === "empty" || d.deckId === null}
-            onClick={() => {
-              void add();
-            }}
-          >
-            {STRINGS.add}
-          </Button>
-        </div>
+        {!occlusion && (
+          <div className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3">
+            <Button
+              variant="primary"
+              loading={a.adding}
+              disabled={a.check === "empty" || d.deckId === null}
+              onClick={() => {
+                void add();
+              }}
+            >
+              {STRINGS.add}
+            </Button>
+          </div>
+        )}
       </div>
-      {preview && (
+      {preview && !occlusion && (
         <aside
           aria-label={STRINGS.preview}
           className="flex min-h-0 w-[clamp(18rem,40%,32rem)] shrink-0 flex-col border-s border-separator bg-content"
