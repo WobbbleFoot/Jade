@@ -4,9 +4,12 @@
  */
 import type { AccentColor, AppearancePreferences, SystemToggle, TextSize } from "./preferences";
 import { TEXT_SIZE_FACTORS } from "./preferences";
+import { isBuiltInTheme } from "./themes";
 import type { Platform, SystemAppearance } from "./system";
 
 export interface ResolvedAppearance {
+  /** Active theme id; an unknown/removed user theme resolves to "default". */
+  theme: string;
   scheme: "light" | "dark";
   increaseContrast: boolean;
   reduceMotion: boolean;
@@ -26,6 +29,8 @@ export function resolveAppearance(
   preferences: AppearancePreferences,
   system: SystemAppearance,
   platform: Platform,
+  /** Ids of the installed user themes (built-ins are always available). */
+  userThemes: readonly string[] = [],
 ): ResolvedAppearance {
   const scheme =
     preferences.colorScheme === "system"
@@ -33,7 +38,12 @@ export function resolveAppearance(
         ? "dark"
         : "light"
       : preferences.colorScheme;
+  const theme =
+    isBuiltInTheme(preferences.theme) || userThemes.includes(preferences.theme)
+      ? preferences.theme
+      : "default";
   return {
+    theme,
     scheme,
     increaseContrast: toggle(preferences.increaseContrast, system.increaseContrast),
     reduceMotion: toggle(preferences.reduceMotion, system.reduceMotion),
@@ -63,6 +73,7 @@ export function applyAppearance(root: HTMLElement, appearance: ResolvedAppearanc
   if (appearance.reduceMotion) wanted.add("reduce-motion");
   if (appearance.reduceTransparency) wanted.add("reduce-transparency");
   for (const cls of MANAGED_CLASSES) root.classList.toggle(cls, wanted.has(cls));
+  root.dataset["theme"] = appearance.theme;
   root.dataset["accent"] = appearance.accent;
   root.dataset["textSize"] = appearance.textSize;
 }

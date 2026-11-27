@@ -26,6 +26,15 @@ import { type AppearancePreferences, DEFAULT_APPEARANCE, sanitizeAppearance } fr
 import { applyAppearance, type ResolvedAppearance, resolveAppearance } from "./resolve";
 import { type AppearanceStorage, createLocalAppearanceStorage } from "./storage";
 import {
+  createLocalThemeStorage,
+  parseTheme,
+  serializeTheme,
+  type ThemeDefinition,
+  type ThemeError,
+  themeCss,
+  type ThemeStorage,
+} from "./themes";
+import {
   defaultSystemAppearanceSource,
   detectPlatform,
   type Platform,
@@ -48,6 +57,20 @@ export interface AppearanceContextValue {
   ) => void;
   /** Back to the defaults (follow the system, blue accent, default text size). */
   resetPreferences: () => void;
+  /** Imported user themes (built-ins are BUILT_IN_THEME_IDS; names come from i18n). */
+  userThemes: readonly ThemeDefinition[];
+  /** The active user theme, or null for "default" and the built-ins. */
+  activeUserTheme: ThemeDefinition | null;
+  /** Default card CSS of the active theme ("" if none). The card frame appends it. */
+  cardCss: string;
+  /** Validates and installs a theme file (replacing one with the same id). Does not activate it. */
+  importTheme: (
+    file: unknown,
+  ) => { ok: true; theme: ThemeDefinition } | { ok: false; error: ThemeError };
+  /** The theme file for a user theme, or null if there is no such theme. */
+  exportTheme: (id: string) => string | null;
+  /** Removes a user theme; if it was active, falls back to "default". */
+  removeTheme: (id: string) => void;
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
@@ -65,24 +88,66 @@ export interface ThemeProviderProps {
   platform?: Platform;
   /** Element that receives the classes. Default: `document.documentElement`; `null` = none. */
   root?: HTMLElement | null;
+  /** Where imported user themes persist. Default: localStorage. */
+  themeStorage?: ThemeStorage;
 }
 
-export function ThemeProvider({ children, storage, source, platform, root }: ThemeProviderProps) {
+/** Id of the <style> element that carries the active user theme. */
+export const USER_THEME_STYLE_ID = "athena-user-theme";
+
+export function ThemeProvider({
+  children,
+  storage,
+  source,
+  platform,
+  root,
+  themeStorage,
+}: ThemeProviderProps) {
   const [store] = useState(() => storage ?? createLocalAppearanceStorage());
   const [systemSource] = useState(() => source ?? defaultSystemAppearanceSource());
   const [detectedPlatform] = useState(() => platform ?? detectPlatform());
   const [preferences, setPreferencesState] = useState<AppearancePreferences>(() => store.load());
+  const [themeStore] = useState(() => themeStorage ?? createLocalThemeStorage());
+  const [userThemes, setUserThemes] = useState<readonly ThemeDefinition[]>(() => themeStore.load());
 
   const system = useSyncExternalStore(
     (onChange) => systemSource.subscribe(onChange),
     () => systemSource.get(),
   );
-  const resolved = resolveAppearance(preferences, system, detectedPlatform);
+  const resolved = resolveAppearance(
+    preferences,
+    system,
+    detectedPlatform,
+    userThemes.map((t) => t.id),
+  );
+  const activeUserTheme = userThemes.find((t) => t.id === resolved.theme) ?? null;
+  const userCss = activeUserTheme ? themeCss(activeUserTheme) : "";
 
   const target = root === undefined ? document.documentElement : root;
   useLayoutEffect(() => {
     if (target) applyAppearance(target, resolved);
   });
+  useLayoutEffect(() => {
+    if (!target) return;
+    const doc = target.ownerDocument;
+    let style = doc.getElementById(USER_THEME_STYLE_ID);
+    if (userCss === "") {
+      style?.remove();
+      return;
+    }
+    if (!style) {
+      style = doc.createElement("style");
+      style.id = USER_THEME_STYLE_ID;
+      doc.head.append(style);
+    }
+    // Values were canonicalised by themeCss (colours only), so this is not an injection vector.
+    style.textContent = userCss;
+  }, [target, userCss]);
+
+  const saveThemes = (next: readonly ThemeDefinition[]) => {
+    themeStore.save(next);
+    setUserThemes(next);
+  };
 
   const update = (next: AppearancePreferences) => {
     store.save(next);
@@ -99,6 +164,24 @@ export function ThemeProvider({ children, storage, source, platform, root }: The
     },
     resetPreferences: () => {
       update({ ...DEFAULT_APPEARANCE });
+    },
+    userThemes,
+    activeUserTheme,
+    cardCss: activeUserTheme?.cardCss ?? "",
+    importTheme: (file) => {
+      const result = parseTheme(file);
+      if (result.ok) {
+        saveThemes([...userThemes.filter((t) => t.id !== result.theme.id), result.theme]);
+      }
+      return result;
+    },
+    exportTheme: (id) => {
+      const theme = userThemes.find((t) => t.id === id);
+      return theme ? serializeTheme(theme) : null;
+    },
+    removeTheme: (id) => {
+      saveThemes(userThemes.filter((t) => t.id !== id));
+      if (preferences.theme === id) update({ ...preferences, theme: "default" });
     },
   };
 

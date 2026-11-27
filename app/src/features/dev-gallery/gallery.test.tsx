@@ -47,6 +47,7 @@ describe("gallery params", () => {
       reduceTransparency: false,
       section: null,
       compare: false,
+      palette: "default",
     });
     const p = parseGalleryParams("?theme=dark-hc&motion=reduce&section=table&compare");
     expect(p).toMatchObject({
@@ -61,6 +62,7 @@ describe("gallery params", () => {
   it("maps to appearance preferences and back to a query string", () => {
     const p = parseGalleryParams("?theme=light-hc&motion=reduce");
     expect(galleryAppearance(p)).toEqual({
+      theme: "default",
       colorScheme: "light",
       increaseContrast: "on",
       reduceMotion: "on",
@@ -68,6 +70,14 @@ describe("gallery params", () => {
     });
     expect(galleryHref({ theme: "dark", section: "toggle" })).toBe("?theme=dark&section=toggle");
     expect(galleryHref({ theme: "light" })).toBe("?");
+  });
+
+  it("selects a built-in app theme with ?palette (P14.03)", () => {
+    const p = parseGalleryParams("?palette=paper&theme=dark");
+    expect(p.palette).toBe("paper");
+    expect(galleryAppearance(p).theme).toBe("paper");
+    expect(galleryHref(p)).toBe("?theme=dark&palette=paper");
+    expect(parseGalleryParams("?palette=neon").palette).toBe("default");
   });
 });
 

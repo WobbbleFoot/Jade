@@ -116,3 +116,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## DS-3
 - TagInput primitive (no magnifier): Space/Enter/comma/blur commit, case-insensitive dedupe, IME-safe. Gallery `tag-input`.
 - Evidence logs now go under docs/orchestration/reports/assets/<step>/ (target/ gets cleaned).
+## Themes (P14.03)
+- Built-ins `graphite`, `paper` in tokens.css as `[data-theme="x"].theme-light|dark`, placed BEFORE contrast-more (same specificity, order wins). tokens.test runs every contrast check × BUILT_IN_THEME_IDS. Theme light surfaces must not be darker than stock or `*-text` fails AA.
+- User themes: `design/theme/themes.ts` (parseTheme/serializeTheme/themeCss/themeContrastWarnings, storage `athena.themes.v1`); ThemeProvider injects `<style id="athena-user-theme">` with `.theme-x:where([data-theme=id])`. Context: userThemes, activeUserTheme, cardCss, importTheme, exportTheme, removeTheme. Preference `theme`.
+- Gallery `?palette=graphite|paper`. Screenshot script pattern: node script copied into app/ (needs @playwright/test resolution), vite on a free port; first load is slow (dep optimisation) — warm up first.
