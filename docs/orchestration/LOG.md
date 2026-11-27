@@ -845,3 +845,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-30T03:10Z | GATE      | master         | CI-LOCAL | merge on green main: PASS G0 G1 (rust 1148, vitest 1267, e2e 354) G4 G5 G6 G8; G7 measured (not enforced, SIZE-1 next)
 2026-11-30T03:10Z | MERGE     | master         | CI-LOCAL | merged CI-GREEN + CI-LOCAL; pushing → first self-hosted CI run
 2026-11-30T05:10Z | NOTE      | master         | CI     | first self-hosted run 45952859694: fork-build + bindings drift PASS; fixed: Playwright --with-deps (sudo) only on hosted, gitleaks install path, cargo-deny-action (Docker) → taiki-e install + cargo deny check
+2026-11-30T05:40Z | DECISION  | human→master   | CI     | fork-build runs only on a manual platforms=all dispatch at the end (with macOS/Windows); per-push CI = check, safety gates, cargo deny, bindings drift on the self-hosted runner
