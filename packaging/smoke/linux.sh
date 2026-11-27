@@ -72,7 +72,12 @@ done
 for rpm in "$bundle"/rpm/*.rpm; do
   [ -e "$rpm" ] || continue
   t="$work/rpm"; mkdir -p "$t"
-  if command -v rpm2cpio >/dev/null; then (cd "$t" && rpm2cpio "$rpm" | cpio -idm --quiet) || fail "could not extract $rpm"
+  if command -v rpm2cpio >/dev/null; then
+    # cpio can exit non-zero for harmless reasons (e.g. it cannot set ownership or times as a
+    # non-root user). Show what it said, and let the content checks below decide: an empty or
+    # incomplete tree still fails them.
+    (cd "$t" && rpm2cpio "$rpm" | cpio -idm) || echo "  note  rpm2cpio|cpio exited non-zero for $rpm (output above)"
+    [ -n "$(ls -A "$t")" ] || fail "could not extract $rpm"
   else bsdtar -xf "$rpm" -C "$t" || fail "could not extract $rpm"; fi
   check_tree "rpm ($(basename "$rpm"))" "$t"
 done

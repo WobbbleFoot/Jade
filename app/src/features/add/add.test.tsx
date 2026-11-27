@@ -177,7 +177,12 @@ describe("Add window", { timeout: 30_000 }, () => {
 
   it("switching to Cloze explains a missing cloze", async () => {
     renderAdd();
-    await findField("Front");
+    const front = await findField("Front");
+    // The editor focuses itself on mount, which closes any popup opened before it lands. Opening
+    // the list first made this flaky on slow runners (the popup closed straight after the click).
+    await waitFor(() => {
+      expect(front).toHaveFocus();
+    });
     await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
     await typeInto("Text", "no cloze here");

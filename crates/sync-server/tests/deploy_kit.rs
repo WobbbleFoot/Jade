@@ -106,11 +106,15 @@ fn env_example_only_names_variables_the_server_or_compose_reads() {
 
 #[test]
 fn shell_scripts_parse_and_are_executable() {
-    use std::os::unix::fs::PermissionsExt;
     for name in ["backup.sh", "restore.sh"] {
         let path = deploy().join("scripts").join(name);
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert!(mode & 0o111 != 0, "{name} not executable");
+        // Unix permission bits do not exist on Windows; the syntax check below still runs there.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert!(mode & 0o111 != 0, "{name} not executable");
+        }
         let status = Command::new("sh").arg("-n").arg(&path).status().unwrap();
         assert!(status.success(), "{name} has a syntax error");
     }
