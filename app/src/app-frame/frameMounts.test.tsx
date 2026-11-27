@@ -108,7 +108,7 @@ describe("welcome flow and plugin runtime", () => {
 
   it("stays out of the way once onboarding is done", async () => {
     const configGetJson = vi.fn(() => ok(true));
-    renderFrame({ onboarding: { api: { ...commands, configGetJson } as OnboardingApi } });
+    renderFrame({ onboarding: { api: { ...commands, configGetJson } } });
     await waitFor(() => {
       expect(configGetJson).toHaveBeenCalled();
     });
@@ -170,7 +170,7 @@ describe("sync button (A-Q18)", () => {
 
   it("runs a sync from the button and from the action", async () => {
     const syncCollection = vi.fn(() => ok("success" as const));
-    renderFrame({ sync: { api: syncApi({ syncCollection } as Partial<SyncApi>) } });
+    renderFrame({ sync: { api: syncApi({ syncCollection }) } });
     await userEvent.click(await screen.findByRole("button", { name: "Sync" }));
     await waitFor(() => {
       expect(syncCollection).toHaveBeenCalledTimes(1);
@@ -185,7 +185,7 @@ describe("sync button (A-Q18)", () => {
 
   it("asks to sign in when there is no account", async () => {
     renderFrame({
-      sync: { api: syncApi({ syncWhoami: () => ok(null) } as Partial<SyncApi>) },
+      sync: { api: syncApi({ syncWhoami: () => ok(null) }) },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Sign in to sync" }));
     expect(await screen.findByRole("dialog", { name: "Sign in to sync" })).toBeInTheDocument();

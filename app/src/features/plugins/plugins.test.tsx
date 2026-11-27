@@ -206,7 +206,7 @@ describe("PluginRuntime (P14.01b)", () => {
     // Await the mount itself: the list call the runtime made on mount, then the React update it
     // caused (flushed by act). No timeout to race under load.
     await act(async () => {
-      await Promise.all(vi.mocked(api.list).mock.results.map((result) => result.value));
+      await Promise.all(vi.mocked(api.list).mock.results.map((result): unknown => result.value));
     });
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     const frame = container.querySelector("iframe");
