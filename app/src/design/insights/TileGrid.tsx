@@ -14,6 +14,7 @@
  * The grid fills the width and needs a height: `className` replaces the default `h-96` (give it
  * an `h-*`, plus any surface classes).
  */
+import { observeResize } from "../primitives/resize";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { cx } from "../primitives/cx";
 import { useControllableState } from "../primitives/useControllableState";
@@ -89,7 +90,7 @@ function useGridMetrics(
   });
   useEffect(() => {
     const element = contentRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
+    if (!element) return;
     const measure = () => {
       const width = element.clientWidth;
       const tile = tileProbe.current?.offsetWidth ?? 0;
@@ -101,10 +102,9 @@ function useGridMetrics(
           : { width, tile, gap },
       );
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    const stop = observeResize([element], measure);
     return () => {
-      observer.disconnect();
+      stop?.();
     };
   }, [contentRef, tileProbe, gapProbe]);
   return metrics;

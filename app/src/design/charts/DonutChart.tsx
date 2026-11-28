@@ -103,7 +103,12 @@ export function DonutChart({
           content: {
             title: s.label,
             rows: [
-              { label: messages.total, value: `${format(s.value)} · ${pct(i)}`, color: s.color },
+              {
+                label: messages.total,
+                value: `${format(s.value)} · ${pct(i)}`,
+                color: s.color,
+                hint: s.hint,
+              },
             ],
           },
           x: x0 + ax,

@@ -24,6 +24,7 @@
  * Mouse: click, Mod+click, Shift+click (Finder rules, `selection.ts`), double-click activates,
  * right-click selects the row first, drag headers to reorder, drag their edges to resize.
  */
+import { observeResize } from "./resize";
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import {
@@ -185,14 +186,13 @@ function useMeasuredHeight(fallback: number) {
   const [height, setHeight] = useState<number | null>(null);
   const [element, setElement] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
+    if (!element) return;
+    const stop = observeResize([element], () => {
       const measured = element.getBoundingClientRect().height;
       setHeight(measured > 0 ? measured : null);
     });
-    observer.observe(element);
     return () => {
-      observer.disconnect();
+      stop?.();
     };
   }, [element]);
   return [height ?? fallback, setElement] as const;

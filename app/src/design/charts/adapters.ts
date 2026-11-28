@@ -19,6 +19,8 @@ export interface SeriesDef {
   key: string;
   label: string;
   color: ChartColor;
+  /** Tooltip note under this series (see TooltipRow.hint). */
+  hint?: string | undefined;
 }
 
 /** One value per day from `from` to `to` inclusive; missing days are 0. */
@@ -129,6 +131,8 @@ export interface Slice {
   label: string;
   value: number;
   color: ChartColor;
+  /** Tooltip note under the slice (see TooltipRow.hint). */
+  hint?: string | undefined;
 }
 
 /** Card counts as donut slices, in the order above. */

@@ -119,9 +119,9 @@ export const CHART_SECTIONS: GallerySection[] = [
     covers: ["LineChart"],
     render: () => (
       <>
-        <Variant label="hourly breakdown (monotone: no overshoot), area">
+        <Variant label="reviews by hour (monotone: no overshoot), area">
           <Column wide>
-            <LineChart title="Hourly breakdown" data={HOURS} series={HOUR_SERIES} xLabel="Hour" />
+            <LineChart title="Reviews by hour" data={HOURS} series={HOUR_SERIES} xLabel="Hour" />
           </Column>
           <Column wide>
             <LineChart title="Retention area" data={HOURS} series={HOUR_SERIES} area />
@@ -148,8 +148,20 @@ export const CHART_SECTIONS: GallerySection[] = [
           slices={[
             { key: "new", label: "New", value: 320, color: "chart-new" },
             { key: "learn", label: "Learning", value: 41, color: "chart-learn" },
-            { key: "young", label: "Young", value: 880, color: "chart-young" },
-            { key: "mature", label: "Mature", value: 2410, color: "chart-mature" },
+            {
+              key: "young",
+              label: "Recently learned",
+              value: 880,
+              color: "chart-young",
+              hint: "Under 21 days between reviews",
+            },
+            {
+              key: "mature",
+              label: "Well known",
+              value: 2410,
+              color: "chart-mature",
+              hint: "Over 21 days between reviews",
+            },
             { key: "suspended", label: "Suspended", value: 12, color: "chart-suspended" },
           ]}
         />
@@ -179,7 +191,7 @@ export const CHART_SECTIONS: GallerySection[] = [
     render: () => (
       <Column wide>
         <RetentionTable
-          title="True retention"
+          title="How often you remember"
           table={{
             today: { young: cell(30, 4), mature: cell(80, 3) },
             yesterday: { young: cell(25, 6), mature: cell(70, 5) },
@@ -197,8 +209,8 @@ export const CHART_SECTIONS: GallerySection[] = [
               year: "Last year",
               allTime: "All time",
             },
-            young: "Young",
-            mature: "Mature",
+            young: "Recently learned",
+            mature: "Well known",
             total: "Total",
             passed: "Pass",
             failed: "Fail",

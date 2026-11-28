@@ -11,6 +11,7 @@
  *   `showTable`.
  * - Width follows the container (ResizeObserver); height is fixed per chart.
  */
+import { observeResize } from "../primitives/resize";
 import {
   useCallback,
   useEffect,
@@ -39,14 +40,13 @@ export function useElementWidth(fallback = DEFAULT_CHART_WIDTH) {
   const [width, setWidth] = useState(fallback);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
+    if (!el) return;
+    const stop = observeResize([el], () => {
       const w = el.clientWidth;
       if (w > 0) setWidth(w);
     });
-    ro.observe(el);
     return () => {
-      ro.disconnect();
+      stop?.();
     };
   }, []);
   return { ref, width };
@@ -72,6 +72,8 @@ export interface TooltipRow {
   label: string;
   value: string;
   color?: ChartColor | undefined;
+  /** Plain-language note shown under the row (e.g. "under 21 days between reviews"). */
+  hint?: string | undefined;
 }
 
 export interface ChartTooltipContent {
@@ -252,12 +254,15 @@ export function ChartFrame({
           >
             <span className="font-semibold">{tip.content.title}</span>
             {tip.content.rows.map((r) => (
-              <span key={r.label} className="flex items-center gap-1.5">
-                {r.color && (
-                  <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
-                )}
-                <span className="text-label-2">{r.label}</span>
-                <span className="ml-auto pl-2 tabular-nums">{r.value}</span>
+              <span key={r.label} className="flex flex-col">
+                <span className="flex items-center gap-1.5">
+                  {r.color && (
+                    <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
+                  )}
+                  <span className="text-label-2">{r.label}</span>
+                  <span className="ml-auto pl-2 tabular-nums">{r.value}</span>
+                </span>
+                {r.hint && <span className="text-label-3">{r.hint}</span>}
               </span>
             ))}
           </div>
