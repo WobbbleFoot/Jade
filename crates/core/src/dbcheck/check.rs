@@ -5,7 +5,7 @@
 //! `PRAGMA integrity_check` runs before the transaction, `VACUUM`/`ANALYZE` after it.
 //!
 //! Order matters: config → presets → decks → note type ords → notes with a missing note type
-//! → field counts → `nextPos` → cards → notes without cards → tags. Each phase can rely on
+//! → field counts → cards → notes without cards → `nextPos` → tags. Each phase can rely on
 //! the ones before it (e.g. cards are checked against repaired note types and decks).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,8 +27,6 @@ use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
 use crate::storage::Table;
 
-/// A new card's `due` above this is invalid (Anki's dbcheck limit).
-const MAX_NEW_POSITION: i64 = 1_000_000;
 /// A review/day-learning `due` (day number) above this is invalid (~270 years).
 const MAX_REVIEW_DAY: i64 = 100_000;
 /// Cloze cards use ords 0..499 (`c1`–`c500`).
@@ -96,16 +94,20 @@ fn as_int(value: Option<&Value>) -> Option<i64> {
     }
 }
 
-/// SQLite `min(max(round(x), -2147483648), 2147483647)`; `None` when `x` is not a number.
-fn round_clamp_i32(value: &Value) -> Option<i64> {
+/// SQLite `min(max(round(x), lo), 2147483647)`; `None` when `x` is not a number.
+fn round_clamp(value: &Value, lo: f64) -> Option<i64> {
     let n = match value {
         Value::Integer(v) => i64_to_f64(*v),
         Value::Real(v) => *v,
         _ => return None,
     };
-    // `as` saturates, which is the clamp.
     #[allow(clippy::cast_possible_truncation)]
-    Some(i64::from(n.round() as i32))
+    Some(n.round().clamp(lo, 2_147_483_647.0) as i64)
+}
+
+/// `min(max(round(x), -2147483648), 2147483647)`.
+fn round_clamp_i32(value: &Value) -> Option<i64> {
+    round_clamp(value, -2_147_483_648.0)
 }
 
 fn i64_to_f64(v: i64) -> f64 {
@@ -115,15 +117,51 @@ fn i64_to_f64(v: i64) -> f64 {
     }
 }
 
-/// Anki's due repair (`fix_card_properties`) for every card, home deck or filtered. The
-/// statements run in sequence, each on the result of the previous:
+/// Anki's `fix_card_properties` (`rslib/src/storage/card/mod.rs`) for one card, home deck or
+/// filtered. The statements run in sequence, each on the result of the previous:
 /// 1. `fix_due_new.sql`: new card (`type = 0`, `queue != 4`) with `due >= 1000000` ->
 ///    `1000000 + due % 1000000` on the stored value (no rounding or clamping first; SQLite's `%`
 ///    truncates a REAL operand toward zero);
-/// 2. `fix_due_other.sql`: `queue = 2` with `due > 100000` -> today, else round and clamp to i32.
-///
+/// 2. `fix_due_other.sql`: `queue = 2` with `due > 100000` -> today, else round and clamp to i32;
 /// 3. `fix_odue.sql`: `odue > 0 AND (type = 1 OR queue = 2) AND NOT odid` -> 0 (home-deck cards
-///    only; its scheduler-v1 parameter is false), otherwise `odue` is rounded and clamped.
+///    only; its scheduler-v1 parameter is false), otherwise `odue` is rounded and clamped;
+/// 4. `fix_ivl.sql`: `ivl = min(max(round(ivl), 0), 2147483647)`;
+/// 5. `fix_mod.sql`: `mod = cast(mod AS integer)`; `fix_ordinal.sql`: `ord` clamped to 0..=30000.
+///
+/// `ctype`/`queue`/`odid` are the stored values. Returns `(due_or_odue_changed, ivl_changed,
+/// other_changed)`; the caller bumps `mod`/`usn` for the first two (as the SQL does).
+fn fix_card_properties(
+    row: &mut [Value],
+    ctype: i64,
+    queue: i64,
+    today: i64,
+    home_deck: bool,
+) -> (bool, bool, bool) {
+    let before = (row[C_DUE].clone(), row[C_ODUE].clone());
+    fix_card_due(row, ctype, queue, today, !home_deck);
+    let due_changed = (row[C_DUE].clone(), row[C_ODUE].clone()) != before;
+
+    let ivl_before = row[C_IVL].clone();
+    if let Some(ivl) = round_clamp(&row[C_IVL], 0.0) {
+        row[C_IVL] = Value::Integer(ivl);
+    }
+    let ivl_changed = row[C_IVL] != ivl_before;
+
+    let mut other = false;
+    if let Value::Real(m) = row[C_MOD] {
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            row[C_MOD] = Value::Integer(m as i64);
+        }
+        other = true;
+    }
+    if let Some(ord) = as_int(row.get(C_ORD)).filter(|o| !(0..=30_000).contains(o)) {
+        row[C_ORD] = Value::Integer(ord.clamp(0, 30_000));
+        other = true;
+    }
+    (due_changed, ivl_changed, other)
+}
+
 fn fix_card_due(row: &mut [Value], ctype: i64, queue: i64, today: i64, in_filtered: bool) {
     let wraps = ctype == CardType::New as i64
         && queue != 4
@@ -224,10 +262,11 @@ impl Collection {
         job.check_cancelled()?;
         job.report("dbcheck.progress.notes", 0, None);
         self.check_field_counts(job, tally)?;
-        self.check_next_position(tally)?;
         job.report("dbcheck.progress.cards", 0, None);
         self.check_cards(job, tally)?;
         self.check_notes_without_cards(job, tally)?;
+        // Anki's `update_next_new_position` runs after all card and note repairs.
+        self.check_next_position(tally)?;
         job.check_cancelled()?;
         job.report("dbcheck.progress.tags", 0, None);
         self.check_tags(tally)?;
@@ -536,20 +575,22 @@ impl Collection {
 
     // ---- cards ----------------------------------------------------------------------------
 
-    /// `nextPos` must be a number above every valid new-card position.
+    /// Anki's `update_next_new_position` (`dbcheck.rs`): `nextPos` =
+    /// `max_new_card_position().unwrap_or(0)` = `select max(due)+1 from cards where type=0`
+    /// (no range filter, `odue` ignored), set on every run, so it can go down as well as up. The
+    /// query yields an error (hence `0`) for no new card (NULL) and for a negative result,
+    /// because Anki reads it as `u32`.
     fn check_next_position(&mut self, tally: &mut Tally) -> Result<()> {
         let max: Option<i64> = self.storage.db().query_row(
-            "SELECT max(CAST(CASE WHEN odid != 0 THEN odue ELSE due END AS INTEGER)) FROM cards \
-             WHERE type = 0 AND (CASE WHEN odid != 0 THEN odue ELSE due END) \
-             BETWEEN 0 AND ?1",
-            [MAX_NEW_POSITION],
+            "SELECT CAST(max(due) AS INTEGER) FROM cards WHERE type = 0",
+            [],
             |row| row.get(0),
         )?;
-        let needed = max.map_or(1, |m| m + 1);
+        let needed = max.map_or(0, |m| (m + 1).clamp(0, i64::from(u32::MAX)));
         let stored = self
             .get_config_json(ConfigKey::NextNewCardPosition.as_str())?
             .and_then(|v| v.as_i64());
-        if stored.is_some_and(|s| s >= needed && s <= MAX_NEW_POSITION) {
+        if stored == Some(needed) {
             return Ok(());
         }
         self.put_config_json_if_changed(ConfigKey::NextNewCardPosition.as_str(), &json!(needed))?;
@@ -557,10 +598,49 @@ impl Collection {
         Ok(())
     }
 
+    /// Anki's `check_card_properties` (`dbcheck.rs`): `fix_card_properties` over every card.
+    /// A card whose due/odue changed counts under `dbcheck.invalidDue`, one whose interval
+    /// changed under `dbcheck.invalidInterval`, a fixed `mod`/`ord` under
+    /// `dbcheck.invalidCardType`.
+    fn check_card_properties(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        let today = i64::from(self.timing_today()?.days_elapsed);
+        let ids = self.raw_ids("SELECT id FROM cards ORDER BY id")?;
+        let (mut due_fixed, mut ivl_fixed, mut other_fixed) = (0, 0, 0);
+        for (i, id) in ids.iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+            }
+            let Some(mut row) = self.storage.get_row(Table::Cards, &[Value::Integer(*id)])? else {
+                continue;
+            };
+            let ctype = as_int(row.get(C_TYPE)).unwrap_or(-1);
+            let queue = as_int(row.get(C_QUEUE)).unwrap_or(-100);
+            let home_deck = as_int(row.get(C_ODID)) == Some(0);
+            let (due, ivl, other) = fix_card_properties(&mut row, ctype, queue, today, home_deck);
+            if !(due || ivl || other) {
+                continue;
+            }
+            due_fixed += u32::from(due);
+            ivl_fixed += u32::from(ivl);
+            other_fixed += u32::from(other);
+            // Each fixing statement sets `mod`/`usn` (Athena also does so for the `mod` cast).
+            row[C_MOD] = Value::Integer(self.now_secs().0);
+            row[C_USN] = Value::Integer(i64::from(Usn::PENDING.0));
+            self.storage.put_row(Table::Cards, &row)?;
+        }
+        tally.add(keys::INVALID_DUE, due_fixed);
+        tally.add(keys::INVALID_INTERVAL, ivl_fixed);
+        tally.add(keys::INVALID_CARD_TYPE, other_fixed);
+        Ok(())
+    }
+
     /// Cards without notes are deleted; invalid type/queue, due, ivl and odid are fixed;
     /// missing decks are recreated; cards whose template is gone and duplicate ords (same
     /// note, same ord; the oldest card is kept) are deleted.
     fn check_cards(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        // Anki's order (`check_database_inner`): `check_card_properties` first, over every
+        // card, then orphans, missing decks, filtered cards, templates and duplicate ords.
+        self.check_card_properties(job, tally)?;
         let orphans =
             self.raw_ids("SELECT id FROM cards WHERE nid NOT IN (SELECT id FROM notes)")?;
         for &id in &orphans {
@@ -569,7 +649,6 @@ impl Collection {
         }
         tally.add(keys::CARDS_WITHOUT_NOTES, count(orphans.len()));
 
-        let mut today: Option<i64> = None;
         let mut created_decks = HashSet::new();
         let ids = self.raw_ids("SELECT id FROM cards ORDER BY id")?;
         for (i, id) in ids.iter().enumerate() {
@@ -597,12 +676,9 @@ impl Collection {
             let odid = as_int(row.get(C_ODID));
             let odue = as_int(row.get(C_ODUE));
             match odid {
-                Some(0) => {
-                    if odue != Some(0) {
-                        row[C_ODUE] = Value::Integer(0);
-                        tally.add(keys::INVALID_ORIGINAL_DECK, 1);
-                    }
-                }
+                // Home-deck card: `odue` is `fix_odue.sql`'s business (see
+                // `check_card_properties`); Anki does not reset it otherwise.
+                Some(0) => {}
                 Some(o) if o != did && self.storage.deck_exists(o)? => {}
                 _ => {
                     if let Some(d) = odue.filter(|&d| d != 0) {
@@ -622,7 +698,9 @@ impl Collection {
                 None => {
                     row[C_TYPE] = Value::Integer(CardType::New as i64);
                     row[C_QUEUE] = Value::Integer(CardQueue::New as i64);
-                    row[C_DUE] = Value::Integer(-1); // invalid: reset below
+                    // Athena-only: Anki cannot even load such a card. Put it at the end of
+                    // the new queue.
+                    row[C_DUE] = Value::Integer(i64::from(self.next_new_card_position()?));
                     tally.add(keys::INVALID_CARD_TYPE, 1);
                     CardType::New as i64
                 }
@@ -638,80 +716,6 @@ impl Collection {
                 row[C_QUEUE] = Value::Integer(queue as i64);
                 tally.add(keys::INVALID_CARD_TYPE, 1);
             }
-            let queue = as_int(row.get(C_QUEUE)).unwrap_or(0);
-
-            // Due. Cards in a filtered deck are repaired exactly like Anki does
-            // (`fix_due_new.sql`, `fix_due_other.sql`, `fix_odue.sql`): their negative
-            // placeholder dues are fine; only the out-of-range values named in
-            // `fix_filtered_due` change.
-            let due = as_int(row.get(C_DUE));
-            let in_filtered = as_int(row.get(C_ODID)).is_some_and(|o| o != 0);
-            if in_filtered {
-                let day = match today {
-                    Some(day) => day,
-                    None => {
-                        let day = i64::from(self.timing_today()?.days_elapsed);
-                        today = Some(day);
-                        day
-                    }
-                };
-                fix_filtered_due(&mut row, ctype, queue, day);
-                if row[C_DUE] != original[C_DUE] || row[C_ODUE] != original[C_ODUE] {
-                    tally.add(keys::INVALID_DUE, 1);
-                }
-            }
-            let new_due = if in_filtered {
-                None
-            } else if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0)
-            {
-                match due {
-                    Some(d) if (0..=MAX_NEW_POSITION).contains(&d) => None,
-                    _ => Some(i64::from(self.next_new_card_position()?)),
-                }
-            } else if queue == CardQueue::Review as i64 || queue == CardQueue::DayLearn as i64 {
-                match due {
-                    Some(d) if (0..=MAX_REVIEW_DAY).contains(&d) => None,
-                    _ => {
-                        let day = match today {
-                            Some(day) => day,
-                            None => {
-                                let day = i64::from(self.timing_today()?.days_elapsed);
-                                today = Some(day);
-                                day
-                            }
-                        };
-                        Some(day)
-                    }
-                }
-            } else {
-                match due {
-                    Some(d) if (0..=i64::from(i32::MAX)).contains(&d) => None,
-                    _ => Some(self.now_secs().0),
-                }
-            };
-            if let Some(d) = new_due {
-                row[C_DUE] = Value::Integer(d);
-                // A type reset already counted this card.
-                if as_int(original.get(C_TYPE)) == Some(ctype) {
-                    tally.add(keys::INVALID_DUE, 1);
-                }
-            }
-
-            // Interval.
-            let ivl = as_int(row.get(C_IVL));
-            let min_ivl = if ctype == CardType::Review as i64 {
-                1
-            } else {
-                0
-            };
-            match ivl {
-                Some(v) if v >= min_ivl && v <= i64::from(i32::MAX) => {}
-                _ => {
-                    row[C_IVL] = Value::Integer(min_ivl);
-                    tally.add(keys::INVALID_INTERVAL, 1);
-                }
-            }
-
             if row != original {
                 row[C_MOD] = Value::Integer(self.now_secs().0);
                 row[C_USN] = Value::Integer(i64::from(Usn::PENDING.0));

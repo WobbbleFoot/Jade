@@ -153,6 +153,48 @@ fn next_pos_without_new_cards_is_zero() {
     assert_eq!(next_pos(&col), 0);
 }
 
+#[test]
+fn interval_follows_fix_ivl_sql() {
+    // fix_ivl.sql: ivl = min(max(round(ivl), 0), 2147483647) for every card, any type.
+    // A review card with ivl 0 is left alone (Athena used to raise it to 1).
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 0");
+    let out = check(&mut col);
+    assert_eq!(card_row(&col, "ivl"), 0);
+    assert_eq!(problem(&out, keys::INVALID_INTERVAL), 0);
+
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 2.5");
+    let out = check(&mut col);
+    assert_eq!(card_row(&col, "ivl"), 3);
+    assert_eq!(problem(&out, keys::INVALID_INTERVAL), 1);
+
+    // Out of range is clamped, not reset.
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 3000000000");
+    check(&mut col);
+    assert_eq!(card_row(&col, "ivl"), 2_147_483_647);
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = -4");
+    check(&mut col);
+    assert_eq!(card_row(&col, "ivl"), 0);
+}
+
+#[test]
+fn ord_is_clamped_and_real_mod_is_cast_like_fix_ordinal_and_fix_mod() {
+    // fix_ordinal.sql: ord = max(0, min(30000, ord)). The cloze note type keeps such a card
+    // only up to ord 499 in Athena, so only the mod cast is checked on a surviving card.
+    let mut col = home_card("mod = 1710000000.7");
+    check(&mut col);
+    assert_eq!(
+        col.storage
+            .db()
+            .query_row::<String, _, _>(
+                "SELECT typeof(mod) FROM cards WHERE ord = 0",
+                [],
+                |r| r.get(0)
+            )
+            .unwrap(),
+        "integer"
+    );
+}
+
 // ---- Differential test against Anki's rules written as plain Rust ----------------------
 
 #[derive(Clone, Copy, Debug)]
@@ -243,6 +285,16 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
         Num::R(-2.5),
         Num::I(1_710_000_000),
     ];
+    let ivls = [
+        Num::I(-3),
+        Num::I(0),
+        Num::I(1),
+        Num::I(365),
+        Num::I(3_000_000_000),
+        Num::R(2.5),
+        Num::R(0.4),
+        Num::R(-0.6),
+    ];
     let (mut col, nt, _) = setup();
     exec(&col, "DELETE FROM cards; DELETE FROM notes;");
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
@@ -265,36 +317,40 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
         let odue = odues[next(odues.len())];
         let odid = i64::from(next(2) == 1);
         let did = if odid == 1 { 4242 } else { 1 };
+        let ivl = ivls[next(ivls.len())];
         exec(
             &col,
             &format!(
                 "UPDATE cards SET type = {ty}, queue = {queue}, due = {}, odue = {}, \
-                 odid = {odid}, did = {did}, ivl = 1 WHERE nid = {}",
+                 odid = {odid}, did = {did}, ivl = {} WHERE nid = {}",
                 due.sql(),
                 odue.sql(),
+                ivl.sql(),
                 nid.0
             ),
         );
-        generated.push((nid.0, ty, queue, due, odue, odid));
+        generated.push((nid.0, ty, queue, due, odue, odid, ivl));
     }
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
     check(&mut col);
 
     let mut max_new: Option<i64> = None;
-    for (nid, ty, queue, due, odue, odid) in generated {
+    for (nid, ty, queue, due, odue, odid, ivl) in generated {
         let (want_due, want_odue) = anki_rules(ty, queue, due, odue, odid, today);
-        let got: (i64, i64) = col
+        // fix_ivl.sql: min(max(round(ivl), 0), 2147483647)
+        let want_ivl = ivl.f().round().clamp(0.0, 2_147_483_647.0) as i64;
+        let got: (i64, i64, i64) = col
             .storage
             .db()
             .query_row(
-                &format!("SELECT due, odue FROM cards WHERE nid = {nid}"),
+                &format!("SELECT due, odue, ivl FROM cards WHERE nid = {nid}"),
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap();
         assert_eq!(
             got,
-            (want_due, want_odue),
+            (want_due, want_odue, want_ivl),
             "type {ty} queue {queue} due {due:?} odue {odue:?} odid {odid}"
         );
         if ty == 0 {
