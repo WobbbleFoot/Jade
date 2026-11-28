@@ -57,6 +57,10 @@ export interface ScreenContext {
   onOpenDeck: (deckId: number) => void;
   /** Start studying (the current deck). */
   onStudy: () => void;
+  /** Open Statistics for a deck (Insights "Detailed charts"). */
+  onOpenStats: (deckId: number) => void;
+  /** Open the Card Info sheet on a card (Insights "Full card info"). */
+  onOpenCardInfo: (cardId: number) => void;
 }
 
 /** A screen component as the frame mounts it. */
@@ -70,8 +74,12 @@ interface FeatureProps {
   notetypes: Record<string, never>;
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void };
-  stats: { onBrowse?: (search: string) => void };
-  insights: Record<string, never>;
+  stats: { onBrowse?: (search: string) => void; defaultScope?: "collection" | "deck" };
+  insights: {
+    onOpenBrowser?: (search: string) => void;
+    onOpenCharts?: (deckId: number) => void;
+    onOpenCardInfo?: (cardId: number) => void;
+  };
   browse: { initialSearch?: string };
 }
 
@@ -156,8 +164,21 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Study && {
     study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
   }),
-  ...(Stats && { stats: ({ onBrowse }: ScreenContext) => <Stats onBrowse={onBrowse} /> }),
-  ...(Insights && { insights: () => <Insights /> }),
+  // Param "deck": opened from Insights, which made that deck the current one.
+  ...(Stats && {
+    stats: ({ param, onBrowse }: ScreenContext) => (
+      <Stats onBrowse={onBrowse} {...(param === "deck" && { defaultScope: "deck" as const })} />
+    ),
+  }),
+  ...(Insights && {
+    insights: ({ onBrowse, onOpenStats, onOpenCardInfo }: ScreenContext) => (
+      <Insights
+        onOpenBrowser={onBrowse}
+        onOpenCharts={onOpenStats}
+        onOpenCardInfo={onOpenCardInfo}
+      />
+    ),
+  }),
   ...(Browse && {
     browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
   }),
@@ -173,6 +194,8 @@ export interface OverlayProps {
   onOpenDeck?: ((id: number) => void) | undefined;
   /** Goes to Study (after custom study built a deck). */
   onStudy?: (() => void) | undefined;
+  /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
+  cardId?: number | undefined;
 }
 export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;

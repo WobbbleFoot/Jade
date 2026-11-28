@@ -163,6 +163,8 @@ export function AppFrame({
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
+  /** The card the Card Info sheet was opened on (from Insights), if any. */
+  const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -342,6 +344,7 @@ export function AppFrame({
     }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
+        setCardInfoId(undefined);
         setOverlay("cardInfo");
       },
     }),
@@ -516,6 +519,19 @@ export function AppFrame({
             go("deck", String(deckId));
           }}
           onStudy={study}
+          onOpenStats={(deckId) => {
+            // Statistics' "this deck" scope is the current deck: make it that, then go.
+            void commands
+              .decksSetCurrent(deckId)
+              .catch(() => undefined)
+              .then(() => {
+                go("stats", "deck");
+              });
+          }}
+          onOpenCardInfo={(cardId) => {
+            setCardInfoId(cardId);
+            setOverlay("cardInfo");
+          }}
         />
       </main>
     </div>
@@ -553,6 +569,7 @@ export function AppFrame({
           <Overlay
             open
             deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            cardId={cardInfoId}
             onOpenDeck={(id) => {
               go("deck", String(id));
             }}
