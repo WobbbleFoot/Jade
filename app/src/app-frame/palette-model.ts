@@ -35,13 +35,20 @@ export const MAX_RECENTS = 5;
 
 function score(item: PaletteItem, query: string): RankedItem & { score: number } {
   const title = fuzzyMatch(query, item.title);
-  if (title) return { item, indices: title.indices, score: title.score };
   let best: number | null = null;
   for (const keyword of item.keywords ?? []) {
     const match = fuzzyMatch(query, keyword);
     if (match && (best === null || match.score > best)) best = match.score;
   }
-  return { item, indices: [], score: best === null ? Number.NaN : best - KEYWORD_PENALTY };
+  const byKeyword = best === null ? Number.NaN : best - KEYWORD_PENALTY;
+  // A weak title match must not hide a strong keyword match: in a translated (or pseudo) locale
+  // the title can match the typed English word only loosely, while the item's own keyword matches
+  // it exactly. Take the better of the two; the title's indices still drive the highlight.
+  if (title) {
+    const score = Number.isNaN(byKeyword) ? title.score : Math.max(title.score, byKeyword);
+    return { item, indices: title.indices, score };
+  }
+  return { item, indices: [], score: byKeyword };
 }
 
 /**
