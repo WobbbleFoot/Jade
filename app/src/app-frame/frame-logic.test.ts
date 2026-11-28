@@ -142,7 +142,10 @@ describe("rankPalette (grouped results, recent actions first)", () => {
     // Statistics must still come first: it shares the keyword with Insights and is listed first.
     const screens = [
       { ...item("go:stats", "[Śţááţĩĩśţĩĩćś]", "navigation"), keywords: ["statistics", "charts"] },
-      { ...item("go:insights", "[Ĩĩñśĩĩĝĥţś]", "navigation"), keywords: ["statistics", "progress"] },
+      {
+        ...item("go:insights", "[Ĩĩñśĩĩĝĥţś]", "navigation"),
+        keywords: ["statistics", "progress"],
+      },
     ];
     const sections = rankPalette(screens, "Statistics", []);
     expect(sections[0]?.items.map((r) => r.item.id)).toEqual(["go:stats", "go:insights"]);
