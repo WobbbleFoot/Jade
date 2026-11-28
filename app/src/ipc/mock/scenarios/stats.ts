@@ -9,7 +9,7 @@
  */
 import type { RevlogEntry } from "../../bindings";
 import { fail, type MockStore } from "../base";
-import { NOW_SECS } from "../fixtures";
+import { NOW_SECS, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
 
 const DAY = 86_400;
@@ -55,7 +55,188 @@ function history(cardId: number, reps: number): RevlogEntry[] {
   return out; // newest first
 }
 
+// ---- Insights (P18.03): Card Map, trouble spots, per-card tally ----------------------------
+// The three handlers are returned through a spread of a separate object so this file typechecks
+// before `just bindings` adds them to `MockCommandHandlers`; once it does, tsc checks them.
+
+type LastResult = "none" | "wrong" | "right";
+type MapState = "active" | "suspended" | "buried";
+const NEW_DUE_DAY = 2_147_483_647; // `i32::MAX`: new cards have no due day
+
+/** Columnar, as the core returns it: every vector has `cardIds.length` entries. */
+export interface MockDeckMap {
+  deckId: number;
+  cardIds: number[];
+  right: number[];
+  wrong: number[];
+  lastResult: LastResult[];
+  state: MapState[];
+  dueDay: number[];
+}
+
+/** The deck id that serves the worst-case Card Map (50k cards, no revlog for the deck). */
+export const WORST_CASE_DECK_ID = 999_999;
+export const WORST_CASE_CARDS = 50_000;
+
+/** Worst case: 50k cards, mixed states, and a long unbroken name in the trouble spots. */
+export function worstCaseDeckMap(
+  deckId = WORST_CASE_DECK_ID,
+  cards = WORST_CASE_CARDS,
+): MockDeckMap {
+  const map: MockDeckMap = {
+    deckId,
+    cardIds: [],
+    right: [],
+    wrong: [],
+    lastResult: [],
+    state: [],
+    dueDay: [],
+  };
+  let seed = 12_345; // small LCG: stable across runs, no Math.random
+  const next = (n: number) => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return seed % n;
+  };
+  for (let i = 0; i < cards; i++) {
+    const isNew = next(10) === 0; // zero-revlog cards must render
+    const right = isNew ? 0 : next(40);
+    const wrong = isNew ? 0 : next(12);
+    map.cardIds.push(1_700_000_000_000 + i);
+    map.right.push(right);
+    map.wrong.push(wrong);
+    map.lastResult.push(right + wrong === 0 ? "none" : next(4) === 0 ? "wrong" : "right");
+    const s = next(50);
+    map.state.push(s === 0 ? "suspended" : s === 1 ? "buried" : "active");
+    map.dueDay.push(isNew ? NEW_DUE_DAY : next(400) - 60);
+  }
+  return map;
+}
+
+const LONG = "Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(4);
+
+export function worstCaseTroubleSpots() {
+  const item = (i: number) => ({
+    cardId: (1_700_000_000_000 + i) as number | null,
+    label: `${LONG} ${String(i)}`,
+    wrongRate: (0.95 - i * 0.01) as number | null,
+    lapses: (40 - i) as number | null,
+    search: `cid:${String(1_700_000_000_000 + i)}`,
+  });
+  const range = (n: number) => Array.from({ length: n }, (_, i) => item(i));
+  return {
+    leeches: range(10),
+    hardestCards: range(10),
+    hardestTags: range(5).map((it, i) => ({
+      ...it,
+      cardId: null,
+      lapses: null,
+      search: `deck:"${LONG}" tag:"${LONG}${String(i)}"`,
+    })),
+  };
+}
+
+function insightsHandlers(store: MockStore) {
+  const subtree = (deckId: number): Set<number> => {
+    const root = store.decks.find((d) => d.id === deckId);
+    if (!root) return fail("NotFound", `deck ${String(deckId)} not found`);
+    return new Set(
+      store.decks
+        .filter((d) => d.id === deckId || d.name.startsWith(`${root.name}::`))
+        .map((d) => d.id),
+    );
+  };
+  /** Counted answers per card (learning, review, relearning, cram), newest first. */
+  const answers = (cardId: number) =>
+    store.revlog
+      .filter(
+        (r) =>
+          r.cardId === cardId &&
+          r.buttonChosen >= 1 &&
+          (r.reviewKind === "learning" ||
+            r.reviewKind === "review" ||
+            r.reviewKind === "relearning" ||
+            r.reviewKind === "filtered"),
+      )
+      .sort((a, b) => b.id - a.id);
+  const tally = (cardId: number) => {
+    const rows = answers(cardId);
+    const wrong = rows.filter((r) => r.buttonChosen === 1).length;
+    const streak = rows.findIndex((r) => r.buttonChosen === 1);
+    return { rows, wrong, right: rows.length - wrong, streak: streak < 0 ? rows.length : streak };
+  };
+  return {
+    statsDeckMap: ({ deckId }: { deckId: number }): MockDeckMap => {
+      if (deckId === WORST_CASE_DECK_ID) return worstCaseDeckMap();
+      const ids = subtree(deckId);
+      const map: MockDeckMap = { ...worstCaseDeckMap(deckId, 0) };
+      const cards = store.cards
+        .filter((c) => ids.has(c.originalDeckId || c.deckId))
+        .sort((a, b) => a.id - b.id);
+      for (const c of cards) {
+        const t = tally(c.id);
+        map.cardIds.push(c.id);
+        map.right.push(t.right);
+        map.wrong.push(t.wrong);
+        const last = t.rows[0];
+        map.lastResult.push(!last ? "none" : last.buttonChosen === 1 ? "wrong" : "right");
+        map.state.push(
+          c.queue === "suspended"
+            ? "suspended"
+            : c.queue === "schedBuried" || c.queue === "userBuried"
+              ? "buried"
+              : "active",
+        );
+        map.dueDay.push(c.queue === "new" ? NEW_DUE_DAY : c.due - TODAY);
+      }
+      return map;
+    },
+    statsTroubleSpots: ({ deckId }: { deckId: number }) => {
+      if (deckId === WORST_CASE_DECK_ID) return worstCaseTroubleSpots();
+      const ids = subtree(deckId);
+      const items = store.cards
+        .filter((c) => ids.has(c.originalDeckId || c.deckId))
+        .map((c) => ({ c, t: tally(c.id) }))
+        .filter(({ t }) => t.wrong > 0)
+        .sort((a, b) => b.t.wrong / b.t.rows.length - a.t.wrong / a.t.rows.length)
+        .slice(0, 10)
+        .map(({ c, t }) => ({
+          cardId: c.id,
+          label: `Card ${String(c.id)}`,
+          wrongRate: t.wrong / t.rows.length,
+          lapses: c.lapses,
+          search: `cid:${String(c.id)}`,
+        }));
+      return {
+        leeches: items.filter((i) => i.lapses >= 8),
+        hardestCards: items,
+        hardestTags: [],
+      };
+    },
+    statsCardInsights: ({ cardId }: { cardId: number }) => {
+      const card =
+        store.cards.find((c) => c.id === cardId) ??
+        fail("NotFound", `card ${String(cardId)} not found`);
+      const t = tally(cardId);
+      const last = t.rows[0];
+      const lastResult: LastResult = !last ? "none" : last.buttonChosen === 1 ? "wrong" : "right";
+      return {
+        cardId,
+        right: t.right,
+        wrong: t.wrong,
+        lastResult,
+        lastAnsweredMs: last ? last.id : (null as number | null),
+        rightStreak: t.streak,
+        lapses: card.lapses,
+        avgMs: t.rows.length
+          ? Math.round(t.rows.reduce((n, r) => n + r.takenMillis, 0) / t.rows.length)
+          : (null as number | null),
+      };
+    },
+  };
+}
+
 export const statsScenario: Scenario = (store: MockStore) => ({
+  ...insightsHandlers(store),
   statsCard: ({ cardId }) => {
     const card =
       store.cards.find((c) => c.id === cardId) ??
