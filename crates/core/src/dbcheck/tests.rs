@@ -138,14 +138,16 @@ fn invalid_due_interval_and_original_deck_are_fixed() {
     let (mut col, _, _) = setup();
     exec(
         &col,
-        "UPDATE cards SET due = -5, ivl = -3 WHERE ord = 0;
+        // DBCHECK-PARITY: Anki leaves a negative new due alone (fix_due_new.sql needs
+        // due >= 1000000), so the invalid due here is one Anki repairs: 2500000 -> 1500000.
+        "UPDATE cards SET due = 2500000, ivl = -3 WHERE ord = 0;
          UPDATE cards SET odid = 12345, odue = 7 WHERE ord = 1;",
     );
     let out = check(&mut col);
     assert_eq!(problem(&out, keys::INVALID_DUE), 1);
     assert_eq!(problem(&out, keys::INVALID_INTERVAL), 1);
     assert_eq!(problem(&out, keys::INVALID_ORIGINAL_DECK), 1);
-    assert!(int(&col, "SELECT due FROM cards WHERE ord = 0") >= 0);
+    assert_eq!(int(&col, "SELECT due FROM cards WHERE ord = 0"), 1_500_000);
     assert_eq!(int(&col, "SELECT ivl FROM cards WHERE ord = 0"), 0);
     assert_eq!(int(&col, "SELECT odid FROM cards WHERE ord = 1"), 0);
     assert_eq!(int(&col, "SELECT due FROM cards WHERE ord = 1"), 7);
@@ -512,3 +514,6 @@ fn filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today() {
     assert_eq!(problem(&out, keys::INVALID_DUE), 1);
     assert_eq!(card_row(&col, "due"), today);
 }
+
+// DBCHECK-PARITY tests (home-deck cards, nextPos, differential test): tests/parity.rs.
+mod parity;
