@@ -110,8 +110,10 @@ export function Select<V extends string = string>({
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
+        {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
         <BaseSelect.Positioner sideOffset={MENU_OFFSET} className="z-50 outline-none">
           <BaseSelect.Popup className={SELECT_POPUP}>
+            {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
             <BaseSelect.List className="outline-none">
               {options.map((option) => (
                 <BaseSelect.Item
