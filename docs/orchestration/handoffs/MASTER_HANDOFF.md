@@ -1,6 +1,8 @@
 # Master handoff: wave 2 in progress (2026-12-01)
 
-You are the new master. The previous master session was compacted once. The owner asked that it hand off to a fresh master instead of compacting again.
+You are the new master. The previous master session was compacted once and handed off.
+
+**Compaction limit (owner, 2026-12-01):** you may be compacted once and keep working. Before a second compaction, hand off to a fresh master (ORCHESTRATION §12).
 
 Read, in order:
 1. This file.

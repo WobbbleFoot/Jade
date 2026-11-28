@@ -60,6 +60,7 @@ Your session can be compacted or restarted at any time. Nothing you know is safe
 3. **Write a HANDOFF entry** before any long wait, before a checkpoint, and whenever your context feels heavy. Format: `HANDOFF | master | — | — | active: <steps + agent ids>; waiting on: <what>; next: <first 3 actions>; open decisions: <list>`.
 4. **On resume:** read the last 50 LOG entries and the latest HANDOFF. Regenerate BOARD.md from LOG.md. Check `git worktree list` and each active agent's branch against the log. Then report the 5-line status and continue. If the log and the repo disagree, trust the repo for code and the log for intent, and log a `RISK` entry for the mismatch.
 5. **Never hold a decision only in your reasoning.** If the human has not yet answered, record the question in `OPEN_QUESTIONS.md` as well.
+6. **Compaction limit (owner, 2026-12-01).** You may be compacted once and keep working. You may not be compacted a second time: once you have been compacted and your context is filling up again, write the HANDOFF entry, rewrite `docs/orchestration/handoffs/MASTER_HANDOFF.md`, commit and push, then tell the human to start a fresh master.
 
 ## Standards you enforce
 - Parity with Anki is non-negotiable for RULE sections: a mismatch blocks dependent merges.
