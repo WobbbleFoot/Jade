@@ -320,15 +320,15 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
 
   it("offers Browse in a new window from the palette (A-Q24)", async () => {
     renderFrame(memoryStorage(), registry);
-    const openBrowse = vi.fn();
-    bus.register("openBrowse", openBrowse);
+    const openBrowseWindow = vi.fn();
+    bus.register("openBrowseWindow", openBrowseWindow);
     act(() => {
       bus.dispatch("commandPalette", "menu");
     });
     const option = await screen.findByRole("option", { name: "Open Browse in New Window" });
     const user = userEvent.setup();
     await user.click(option);
-    expect(openBrowse).toHaveBeenCalledOnce();
+    expect(openBrowseWindow).toHaveBeenCalledOnce();
   });
 });
 

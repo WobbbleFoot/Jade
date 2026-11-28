@@ -49,6 +49,22 @@ describe("BarChart", () => {
     expect(within(figure).getByRole("list")).toHaveTextContent("YoungMature");
   });
 
+  it("shows a series hint under its tooltip row (PLAIN-LANG 24)", async () => {
+    const user = userEvent.setup();
+    const hinted = [
+      {
+        key: "young",
+        color: "chart-young" as const,
+        label: "Recently learned",
+        hint: "Under 21 days between reviews",
+      },
+    ];
+    render(<BarChart title="Reviews" data={DATA} series={hinted} />);
+    await user.tab();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("chart-tooltip")).toHaveTextContent("Under 21 days between reviews");
+  });
+
   it("walks the data with the keyboard: tooltip, live region and Escape", async () => {
     const user = userEvent.setup();
     render(<BarChart title="Reviews" data={DATA} series={SERIES} />);

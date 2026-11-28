@@ -127,6 +127,7 @@ function CartesianChart({
         label: s.label,
         value: format(d.values[j] ?? 0),
         color: s.color,
+        hint: s.hint,
       })),
       ...(stacked && multi ? [{ label: messages.total, value: format(sum(d.values)) }] : []),
     ],

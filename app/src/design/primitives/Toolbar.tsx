@@ -15,6 +15,7 @@
  * Semantics: Base UI Toolbar (role="toolbar", one tab stop, arrow keys move between actions).
  * Actions are data so the same list can feed the overflow menu (and the action registry, P10.08).
  */
+import { observeResize } from "./resize";
 import { Toolbar as BaseToolbar } from "@base-ui/react/toolbar";
 import { Ellipsis } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -122,7 +123,7 @@ export function Toolbar({
   useEffect(() => {
     const zone = zoneRef.current;
     const measurer = measureRef.current;
-    if (!zone || !measurer || typeof ResizeObserver === "undefined") return;
+    if (!zone || !measurer) return;
     const measure = () => {
       const items = [...measurer.querySelectorAll<HTMLElement>("[data-measure-item]")];
       const overflow = measurer.querySelector<HTMLElement>("[data-measure-overflow]");
@@ -135,11 +136,9 @@ export function Toolbar({
       );
       setVisibleCount(count);
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(zone);
-    observer.observe(measurer);
+    const stop = observeResize([zone, measurer], measure);
     return () => {
-      observer.disconnect();
+      stop?.();
     };
   }, [actions, showLabels]);
 
