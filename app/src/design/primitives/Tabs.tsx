@@ -66,13 +66,14 @@ export const TAB_LIST =
 
 /** 32 px tall; the selected tab is primary text, the rest secondary. */
 export const TAB =
-  "relative inline-flex min-h-8 cursor-default select-none items-center gap-1.5 px-1 text-body text-label-2 outline-none transition-colors hover:text-label data-active:text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 focus-visible:rounded-xs";
+  "relative inline-flex min-h-8 cursor-default select-none items-center gap-1.5 px-1 text-body text-label-2 transition-colors hover:text-label data-active:text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 focus-visible:rounded-xs";
 
 /** The underline (2 px, accent). Vertical tabs show it on the inline-end edge. */
 export const TAB_INDICATOR =
   "pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent in-data-[orientation=vertical]:inset-x-auto in-data-[orientation=vertical]:inset-y-1 in-data-[orientation=vertical]:-end-px in-data-[orientation=vertical]:bottom-auto in-data-[orientation=vertical]:h-auto in-data-[orientation=vertical]:w-0.5";
 
-export const TAB_PANEL = "min-h-0 outline-none";
+// The panel is a tab stop (WAI-ARIA tabs): keep the global focus ring, drawn inside so a clipping parent cannot cut it.
+export const TAB_PANEL = "min-h-0 focus-visible:-outline-offset-2";
 
 export function Tabs({
   children,

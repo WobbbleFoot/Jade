@@ -39,7 +39,7 @@ export interface DisclosureGroupProps {
 export const DISCLOSURE_HEADER = "flex min-h-8 items-center gap-2";
 
 export const DISCLOSURE_TRIGGER =
-  "group/disclosure flex min-h-8 flex-1 cursor-default select-none items-center gap-1.5 rounded-sm text-start text-headline text-label outline-none data-disabled:text-label-disabled";
+  "group/disclosure flex min-h-8 flex-1 cursor-default select-none items-center gap-1.5 rounded-sm text-start text-headline text-label data-disabled:text-label-disabled";
 
 /** Points to the inline end when closed (flipped in RTL), down when open. */
 export const DISCLOSURE_CHEVRON =

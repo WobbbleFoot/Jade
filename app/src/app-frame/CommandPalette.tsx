@@ -94,6 +94,8 @@ function PaletteBody({
   const [recents] = useState(() => readRecents(storage));
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // What had focus before the palette opened (read during the first render, before focus moves in).
+  const [opener] = useState(() => document.activeElement);
 
   const sections = rankPalette(items, query, recents);
   const flat = sections.flatMap((section) => section.items);
@@ -105,6 +107,9 @@ function PaletteBody({
     if (!entry) return;
     pushRecent(storage, entry.item.id);
     onClose();
+    // An action that opens a sheet or dialog must see the opener as the focused element, or its
+    // own focus restore lands on the unmounting palette input and focus falls to <body> (P15.04a).
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     entry.item.run();
   };
 

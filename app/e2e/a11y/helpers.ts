@@ -1,0 +1,137 @@
+/// <reference lib="dom" />
+import AxeBuilder from "@axe-core/playwright";
+import { type Page, expect } from "@playwright/test";
+import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS } from "../gallery-helpers";
+import { modKey } from "../keys";
+
+/** The three looks every screen is checked in (DESIGN_SYSTEM §7). */
+export const APP_THEMES = ["light", "dark", "light-hc"] as const;
+export type AppTheme = (typeof APP_THEMES)[number];
+
+/** The main-window screens reachable from the command palette ("Go To"). */
+export const SCREEN_TITLES = {
+  today: "Today",
+  decks: "Decks",
+  browse: "Browse",
+  stats: "Statistics",
+  notetypes: "Note Types",
+  settings: "Settings",
+} as const;
+export type ScreenKey = keyof typeof SCREEN_TITLES;
+
+export interface AppOptions {
+  theme?: AppTheme;
+  /** URL query, e.g. `window=about`. */
+  query?: string;
+}
+
+/** Opens the mock app with the appearance preferences seeded (the real settings store). */
+export async function openApp(page: Page, { theme = "light", query = "" }: AppOptions = {}) {
+  const prefs = {
+    colorScheme: theme === "dark" ? "dark" : "light",
+    increaseContrast: theme === "light-hc" ? "on" : "off",
+    reduceMotion: "on",
+  };
+  await page.addInitScript((p) => {
+    localStorage.setItem("athena.appearance.v1", JSON.stringify(p));
+  }, prefs);
+  await page.clock.setFixedTime(new Date("2026-11-25T09:30:00"));
+  await page.goto(query ? `/?${query}` : "/");
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.evaluate("document.fonts.ready.then(() => true)");
+}
+
+/** Goes to a screen with the keyboard only: ⌘K, type the name, Enter. */
+export async function goTo(page: Page, screen: ScreenKey) {
+  const title = SCREEN_TITLES[screen];
+  const main = page.getByRole("main", { name: title });
+  if (await main.isVisible()) return;
+  await page.keyboard.press(`${await modKey(page)}+K`);
+  const dialog = page.getByRole("dialog", { name: "Command Palette" });
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await page.keyboard.type(title);
+  // Enter runs the first result: wait until the list has caught up with the query.
+  await expect(page.getByRole("option").first()).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(main).toBeVisible();
+  await page.waitForTimeout(400);
+}
+
+/** axe (WCAG 2.2 AA + best practices) with the same documented exceptions as the gallery. */
+export async function axeViolations(page: Page): Promise<string[]> {
+  let builder = new AxeBuilder({ page })
+    .withTags([...AXE_TAGS])
+    .disableRules([...AXE_DISABLED_RULES]);
+  for (const selector of AXE_EXCLUDE) builder = builder.exclude(selector);
+  const results = await builder.analyze();
+  return results.violations.map(
+    (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`,
+  );
+}
+
+/** True when the focused element (or its focus-within wrapper) draws an outline or a ring. */
+export async function focusIsVisible(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const drawn = (el: Element) => {
+      const s = getComputedStyle(el);
+      return (
+        (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none"
+      );
+    };
+    const el = document.activeElement;
+    if (!el || el === document.body) return false;
+    if (drawn(el) || (el.parentElement !== null && drawn(el.parentElement))) return true;
+    // By design: a grid draws its ring on the active row; a splitter thickens its line (1 px to 2 px).
+    const active = el.querySelector("[data-active]");
+    if (active && drawn(active)) return true;
+    if (el.getAttribute("role") === "separator") {
+      const line = getComputedStyle(el, "::before");
+      return Math.max(parseFloat(line.width), parseFloat(line.height)) >= 2;
+    }
+    return false;
+  });
+}
+
+/** The ring may animate in, so give it a moment before calling it missing. */
+export async function expectFocusVisible(page: Page, what = "the focused element") {
+  await expect.poll(() => focusIsVisible(page), { message: `no focus ring on ${what}` }).toBe(true);
+}
+
+const focusKey = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return "";
+    const r = el.getBoundingClientRect();
+    const name = el.getAttribute("aria-label") ?? el.textContent.trim().slice(0, 30);
+    return `${el.tagName}|${el.getAttribute("role") ?? ""}|${name}|${String(Math.round(r.x))},${String(Math.round(r.y))}`;
+  });
+
+/**
+ * Presses Tab `count` times. Every stop must show a focus indicator and focus must move each
+ * time (a Tab that leaves focus where it was is a trap). `inside` limits where focus may be
+ * (a modal). Returns the distinct stops.
+ */
+export async function tabThrough(
+  page: Page,
+  count: number,
+  inside?: ReturnType<Page["locator"]>,
+): Promise<string[]> {
+  const stops = new Set<string>();
+  let previous = await focusKey(page);
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press("Tab");
+    const key = await focusKey(page);
+    expect(key, `Tab ${String(i + 1)} left focus unchanged (trap)`).not.toBe(previous);
+    if (key !== "") {
+      await expectFocusVisible(page, key);
+      if (inside) {
+        const held = await inside.evaluate((el) => el.contains(document.activeElement));
+        expect(held, `focus left the modal at ${key}`).toBe(true);
+      }
+      stops.add(key);
+    }
+    previous = key;
+  }
+  return [...stops];
+}
