@@ -9,7 +9,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 | templates | — | idle | — | TEST-CMD-NOTES2 merged ✔ |
 | scheduler | — | idle | — | WIRE-CMD-SCHED merged ✔ |
 | queues-search | P18.03 | working (abe88761e222cad8e) | 2026-12-01T16:45Z | P18.02 merged ✔ |
-| interop-parity | IO-ROUNDTRIP | working (a7f995cdd1095ad1b) | 2026-12-01T16:45Z | RESTORE-GUARD merged ✔ |
+| interop-parity | — | idle (SCHEMA11-USN held for gate) | — | IO-ROUNDTRIP approved |
 | platform | — | idle (PER-COMMAND-CAPS held for gate) | — | FRAME-NO-REVEAL approved |
 | design-system | P15.04a | working (a75fad2b15292bdb6) | 2026-12-01T18:32Z | PALETTE-BROWSE approved, awaiting merge gate |
 | ui-study | IO-FRAME-CHECK | working (a855ed9af983e3685) | 2026-12-01T17:40Z | SM2-BAND approved, awaiting merge gate |
@@ -23,7 +23,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 - Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
-SM2-BAND (approved) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
+SM2-BAND (approved) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
 
 ## Merged (last 10)
 UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
