@@ -110,6 +110,15 @@ function PaletteBody({
     // An action that opens a sheet or dialog must see the opener as the focused element, or its
     // own focus restore lands on the unmounting palette input and focus falls to <body> (P15.04a).
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    // The popup fades out for a moment and keeps its input mounted. If the opener was <body>,
+    // focus would stay in that input and swallow the next key (the reviewer ignores keys typed
+    // into text fields): drop focus now, so the chosen screen gets the keyboard at once.
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      listRef.current?.closest("[data-command-palette]")?.contains(focused)
+    )
+      focused.blur();
     entry.item.run();
   };
 

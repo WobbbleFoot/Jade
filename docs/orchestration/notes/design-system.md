@@ -139,3 +139,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Never put outline-none on a focusable element: it removes the global :focus-visible ring (Tabs, Disclosure and TAB_PANEL had it). SplitView and Table draw their own focus by design.
 - Mock app has no onboarding, Add or Deck options mounted; test those on gallery sections (onboarding is now one).
 - Known gaps: F1 sideways scroll at 200 percent on Settings and Note Types (SIDEWAYS_AT_200 in reflow.spec.ts). P15.04b walkthrough doc still to write.
+## IO-MAC-SPACE
+- Command palette: the popup keeps its input mounted and focused during the fade-out, so keys pressed right after choosing an item are typed into it (reviewer ignores editable targets). `run` now blurs focus inside the popup. Red test: stretch `[data-command-palette]` transition to 4s via addStyleTag, press Space.
+- CPU throttling (CDP) does not reproduce timing races where polls outlast the window; stretch the specific transition instead. `pkill -f` on a pattern in your own command kills your shell (again).
+- Quick gate paths are comma separated: `--paths app/src,app/e2e`.
