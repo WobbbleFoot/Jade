@@ -5,6 +5,7 @@
 //!
 //! Unix only: the kill is `Child::kill` (SIGKILL), the harshest thing a crash can do short of
 //! power loss. Power loss itself is covered by WAL + `synchronous` settings (ADR-0008).
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::{BufRead, BufReader};
@@ -16,12 +17,13 @@ use athena_core::Collection;
 use athena_core::collection::CollectionBuilder;
 use athena_core::import_export::ImportAnkiPackageOptions;
 use athena_core::notes::Note;
-use athena_core::progress::JobContext;
+use athena_core::progress::{CancellationToken, JobContext};
 use athena_core::scheduler::answering::CardAnswer;
 use athena_core::scheduler::states::Rating;
 
 const MODE_ENV: &str = "ATHENA_KILL_MODE";
 const PATH_ENV: &str = "ATHENA_KILL_PATH";
+const ABORT_ENV: &str = "ATHENA_KILL_ABORT_AT";
 const WORKER: &str = "data_safety_kill_worker";
 const SEED_NOTES: usize = 40;
 
@@ -103,6 +105,25 @@ fn data_safety_kill_worker() {
             .unwrap();
             println!("DONE");
         }
+        // Deterministic kill: abort (no unwinding, no rollback code runs) at the Nth progress
+        // report the merge emits from inside its transaction.
+        "import-abort" => {
+            let at: u32 = std::env::var(ABORT_ENV).unwrap().parse().unwrap();
+            let job = JobContext::new(CancellationToken::new(), move |p| {
+                if p.label == "importing.notes" && p.current == at {
+                    println!("ABORTING");
+                    std::process::abort();
+                }
+            });
+            println!("READY");
+            col.import_apkg(
+                &fixture("latest.apkg"),
+                ImportAnkiPackageOptions::default(),
+                &job,
+            )
+            .unwrap();
+            println!("DONE");
+        }
         other => panic!("unknown mode {other}"),
     }
 }
@@ -179,7 +200,6 @@ fn assert_healthy(path: &Path) -> &Path {
     path
 }
 
-#[cfg(unix)]
 #[test]
 fn data_safety_kill_during_add_note_keeps_every_acknowledged_note() {
     let dir = scratch("add");
@@ -208,7 +228,6 @@ fn data_safety_kill_during_add_note_keeps_every_acknowledged_note() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn data_safety_kill_during_answer_keeps_revlog_and_cards_consistent() {
     let dir = scratch("answer");
@@ -237,7 +256,6 @@ fn data_safety_kill_during_answer_keeps_revlog_and_cards_consistent() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn data_safety_kill_during_import_is_all_or_nothing() {
     let dir = scratch("import");
@@ -282,4 +300,58 @@ fn data_safety_kill_during_import_is_all_or_nothing() {
     // Not a hard requirement of the product, but the test is only meaningful if we really
     // killed something mid-flight at least once on this machine.
     eprintln!("import kill: interrupted at least once = {saw_unfinished}");
+}
+
+/// A finished import leaves what Anki leaves (`nextPos` untouched, filtered cards with their
+/// negative dues); Check Database must still find nothing to repair.
+#[test]
+fn data_safety_completed_import_needs_no_repairs() {
+    let path = scratch("complete").join("c.anki2");
+    let mut col = open(&path);
+    col.import_apkg(
+        &fixture("latest.apkg"),
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    drop(col);
+    assert_healthy(&path);
+}
+
+/// Process death at every note boundary inside the import transaction leaves the collection
+/// exactly as it was before the import: no notes, cards, revlog rows or config changes.
+#[test]
+fn data_safety_abort_at_each_import_step_rolls_everything_back() {
+    let dir = scratch("abort");
+    let tables = ["notes", "cards", "revlog", "config"];
+    for at in 0..5u32 {
+        let path = dir.join(format!("c{at}.anki2"));
+        drop(open(&path));
+        let counts = |p: &Path| -> Vec<i64> {
+            tables
+                .iter()
+                .map(|t| count(p, &format!("SELECT count() FROM {t}")))
+                .collect()
+        };
+        let before = counts(&path);
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", WORKER, "--nocapture", "--test-threads=1"])
+            .env(MODE_ENV, "import-abort")
+            .env(PATH_ENV, &path)
+            .env(ABORT_ENV, at.to_string())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("ABORTING"),
+            "step {at} never reached: {stdout}"
+        );
+        assert!(!out.status.success());
+        assert_healthy(&path);
+        assert_eq!(
+            before,
+            counts(&path),
+            "abort at note {at} left a partial import"
+        );
+    }
 }

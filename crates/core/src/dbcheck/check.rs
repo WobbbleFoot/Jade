@@ -574,33 +574,38 @@ impl Collection {
 
             // Due.
             let due = as_int(row.get(C_DUE));
-            let new_due =
-                if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0) {
-                    match due {
-                        Some(d) if (0..=MAX_NEW_POSITION).contains(&d) => None,
-                        _ => Some(i64::from(self.next_new_card_position()?)),
+            // Cards in a filtered deck keep Anki's negative placeholder dues (their real due is
+            // in `odue`), so only home-deck cards are validated.
+            let in_filtered = as_int(row.get(C_ODID)).is_some_and(|o| o != 0);
+            let new_due = if in_filtered {
+                None
+            } else if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0)
+            {
+                match due {
+                    Some(d) if (0..=MAX_NEW_POSITION).contains(&d) => None,
+                    _ => Some(i64::from(self.next_new_card_position()?)),
+                }
+            } else if queue == CardQueue::Review as i64 || queue == CardQueue::DayLearn as i64 {
+                match due {
+                    Some(d) if (0..=MAX_REVIEW_DAY).contains(&d) => None,
+                    _ => {
+                        let day = match today {
+                            Some(day) => day,
+                            None => {
+                                let day = i64::from(self.timing_today()?.days_elapsed);
+                                today = Some(day);
+                                day
+                            }
+                        };
+                        Some(day)
                     }
-                } else if queue == CardQueue::Review as i64 || queue == CardQueue::DayLearn as i64 {
-                    match due {
-                        Some(d) if (0..=MAX_REVIEW_DAY).contains(&d) => None,
-                        _ => {
-                            let day = match today {
-                                Some(day) => day,
-                                None => {
-                                    let day = i64::from(self.timing_today()?.days_elapsed);
-                                    today = Some(day);
-                                    day
-                                }
-                            };
-                            Some(day)
-                        }
-                    }
-                } else {
-                    match due {
-                        Some(d) if (0..=i64::from(i32::MAX)).contains(&d) => None,
-                        _ => Some(self.now_secs().0),
-                    }
-                };
+                }
+            } else {
+                match due {
+                    Some(d) if (0..=i64::from(i32::MAX)).contains(&d) => None,
+                    _ => Some(self.now_secs().0),
+                }
+            };
             if let Some(d) = new_due {
                 row[C_DUE] = Value::Integer(d);
                 // A type reset already counted this card.
