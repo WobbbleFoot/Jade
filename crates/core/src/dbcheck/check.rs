@@ -115,15 +115,16 @@ fn i64_to_f64(v: i64) -> f64 {
     }
 }
 
-/// Anki's due repair for a card in a filtered deck (`odid != 0`). Like Anki's
-/// `fix_card_properties`, the statements run in sequence, each on the result of the previous:
+/// Anki's due repair (`fix_card_properties`) for every card, home deck or filtered. The
+/// statements run in sequence, each on the result of the previous:
 /// 1. `fix_due_new.sql`: new card (`type = 0`, `queue != 4`) with `due >= 1000000` ->
 ///    `1000000 + due % 1000000` on the stored value (no rounding or clamping first; SQLite's `%`
 ///    truncates a REAL operand toward zero);
 /// 2. `fix_due_other.sql`: `queue = 2` with `due > 100000` -> today, else round and clamp to i32.
 ///
-/// `odue` is only rounded and clamped (`fix_odue.sql` zeroes it only `AND NOT odid`).
-fn fix_filtered_due(row: &mut [Value], ctype: i64, queue: i64, today: i64) {
+/// 3. `fix_odue.sql`: `odue > 0 AND (type = 1 OR queue = 2) AND NOT odid` -> 0 (home-deck cards
+///    only; its scheduler-v1 parameter is false), otherwise `odue` is rounded and clamped.
+fn fix_card_due(row: &mut [Value], ctype: i64, queue: i64, today: i64, in_filtered: bool) {
     let wraps = ctype == CardType::New as i64
         && queue != 4
         && value_f64(&row[C_DUE]).is_some_and(|due| due >= 1_000_000.0);
@@ -144,7 +145,13 @@ fn fix_filtered_due(row: &mut [Value], ctype: i64, queue: i64, today: i64) {
             row[C_DUE] = Value::Integer(d);
         }
     }
-    if let Some(odue) = round_clamp_i32(&row[C_ODUE]) {
+    let positive_odue = value_f64(&row[C_ODUE]).is_some_and(|odue| odue > 0.0);
+    if positive_odue
+        && (ctype == CardType::Learn as i64 || queue == CardQueue::Review as i64)
+        && !in_filtered
+    {
+        row[C_ODUE] = Value::Integer(0);
+    } else if let Some(odue) = round_clamp_i32(&row[C_ODUE]) {
         row[C_ODUE] = Value::Integer(odue);
     }
 }

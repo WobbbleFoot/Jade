@@ -512,3 +512,6 @@ fn filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today() {
     assert_eq!(problem(&out, keys::INVALID_DUE), 1);
     assert_eq!(card_row(&col, "due"), today);
 }
+
+// DBCHECK-PARITY tests (home-deck cards, nextPos, differential test): tests/parity.rs.
+mod parity;
