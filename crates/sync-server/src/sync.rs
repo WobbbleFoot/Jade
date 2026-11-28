@@ -114,12 +114,23 @@ impl Sessions {
         }
     }
 
-    fn remove(&self, user: i64, session_id: &str) {
+    /// Returns whether a session was removed.
+    fn remove(&self, user: i64, session_id: &str) -> bool {
         if let Ok(mut map) = self.by_user.lock()
             && map.get(&user).is_some_and(|h| h.session_id == session_id)
         {
             // Dropping the sender ends the session thread, which rolls back.
             map.remove(&user);
+            return true;
+        }
+        false
+    }
+
+    /// Ends the session and waits for its thread to roll back and release the file lock, so
+    /// the client may start a new session as soon as this returns.
+    pub async fn abort(&self, user: i64, session_id: &str) {
+        if self.remove(user, session_id) {
+            drop(self.file_lock(user).lock_owned().await);
         }
     }
 
@@ -628,6 +639,6 @@ pub async fn abort(
     body: Bytes,
 ) -> Result<Wire<Empty>> {
     let req: AbortRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
-    state.sessions.remove(user, &req.session_id);
+    state.sessions.abort(user, &req.session_id).await;
     Ok(Wire(Empty {}))
 }

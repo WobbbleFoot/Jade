@@ -124,10 +124,11 @@ async fn authenticate(
     password: String,
 ) -> Result<i64> {
     let now = state.now();
+    let key = (email.clone(), ip);
     state
         .ip_lockout
         .check(&ip, now)
-        .and_then(|()| state.account_lockout.check(&email, now))
+        .and_then(|()| state.account_lockout.check(&key, now))
         .map_err(|retry| {
             Metrics::inc(&state.metrics.rate_limited);
             ServerError::rate_limited(retry)
@@ -143,12 +144,12 @@ async fn authenticate(
         tokio::task::spawn_blocking(move || password::verify_password(&password, &phc)).await?;
     match user_id {
         Some(id) if verified => {
-            state.account_lockout.record_success(&email);
+            state.account_lockout.record_success(&key);
             Ok(id)
         }
         _ => {
             Metrics::inc(&state.metrics.login_failures);
-            state.account_lockout.record_failure(&email, now);
+            state.account_lockout.record_failure(&key, now);
             state.ip_lockout.record_failure(&ip, now);
             tracing::info!(%ip, "failed login");
             Err(ServerError::auth("invalid email or password"))

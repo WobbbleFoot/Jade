@@ -26,7 +26,7 @@ pub enum DbError {
 }
 
 /// A stored user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UserRow {
     pub id: i64,
     pub email: String,
@@ -35,12 +35,34 @@ pub struct UserRow {
 }
 
 /// A freshly issued token pair, as hashes with expiry times.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TokenHashes {
     pub access_hash: String,
     pub access_expires_at: i64,
     pub refresh_hash: String,
     pub refresh_expires_at: i64,
+}
+
+impl std::fmt::Debug for UserRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserRow")
+            .field("id", &self.id)
+            .field("email", &self.email)
+            .field("password_hash", &"<redacted>")
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for TokenHashes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenHashes")
+            .field("access_hash", &"<redacted>")
+            .field("access_expires_at", &self.access_expires_at)
+            .field("refresh_hash", &"<redacted>")
+            .field("refresh_expires_at", &self.refresh_expires_at)
+            .finish()
+    }
 }
 
 /// The account store.
@@ -269,6 +291,19 @@ fn migrate(conn: &Connection) -> Result<(), DbError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_redacts_hashes() {
+        let user = UserRow {
+            id: 1,
+            email: "a@b.c".into(),
+            password_hash: "$argon2id$SECRET".into(),
+            created_at: 0,
+        };
+        let text = format!("{user:?} {:?}", pair("SECRET", 5));
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(text.contains("a@b.c"));
+    }
 
     fn pair(tag: &str, exp: i64) -> TokenHashes {
         TokenHashes {

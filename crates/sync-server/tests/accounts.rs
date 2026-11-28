@@ -296,8 +296,8 @@ async fn brute_force_locks_the_account_with_backoff() {
             StatusCode::UNAUTHORIZED
         );
     }
-    // Locked: even the right password is refused, from any IP.
-    let locked = h.login_from("a@b.c", PASSWORD, [10, 9, 9, 9]).await;
+    // Locked for this client: even the right password is refused.
+    let locked = h.login("a@b.c", PASSWORD).await;
     assert_eq!(
         (locked.status, locked.error_kind().as_str()),
         (StatusCode::TOO_MANY_REQUESTS, "auth")
@@ -328,6 +328,27 @@ async fn brute_force_locks_the_account_with_backoff() {
         StatusCode::UNAUTHORIZED
     );
     h.login("a@b.c", PASSWORD).await.tokens();
+}
+
+#[tokio::test]
+async fn an_attacker_cannot_lock_the_victim_out_from_another_ip() {
+    let h = harness();
+    h.register("a@b.c").await;
+    for _ in 0..5 {
+        let r = h
+            .login_from("a@b.c", "guess guess guess", [10, 6, 6, 6])
+            .await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    let attacker = h.login_from("a@b.c", PASSWORD, [10, 6, 6, 6]).await;
+    assert_eq!(
+        attacker.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "attacker locks itself"
+    );
+    h.login_from("a@b.c", PASSWORD, [10, 1, 1, 1])
+        .await
+        .tokens();
 }
 
 #[tokio::test]

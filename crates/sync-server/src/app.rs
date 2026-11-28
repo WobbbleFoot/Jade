@@ -33,7 +33,8 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     pub metrics: Metrics,
     pub auth_rate: RateLimiter,
-    pub account_lockout: Lockout<String>,
+    /// Keyed by (email, client IP): an attacker's failures lock only the attacker.
+    pub account_lockout: Lockout<(String, IpAddr)>,
     pub ip_lockout: Lockout<IpAddr>,
     /// Verified against when a login names an unknown email (equal timing).
     pub dummy_hash: String,
@@ -178,7 +179,16 @@ pub async fn serve(
     .await
 }
 
-/// The client address used for per-IP limits. This is the TCP peer, or (0.0.0.0 for in-process
+/// Canonical form for limits: IPv4-mapped IPv6 becomes IPv4 (so it matches IPv4 CIDRs) and an
+/// IPv6 client is reduced to its /64, so rotating addresses inside one prefix share a bucket.
+fn canonical(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !(u128::MAX >> 64)).into()),
+        v4 => v4,
+    }
+}
+
+/// The client address used for per-IP limits (see `canonical`). This is the TCP peer, or (0.0.0.0 for in-process
 /// requests without connection info). With `TRUST_PROXY` on and the peer inside
 /// `TRUSTED_PROXIES`, `X-Forwarded-For` is walked right to left past trusted proxies and the
 /// first untrusted hop is the client. From any other peer the header is ignored.
@@ -187,10 +197,22 @@ pub fn client_ip(
     ext: &axum::http::Extensions,
     headers: &axum::http::HeaderMap,
 ) -> IpAddr {
+    canonical(raw_client_ip(config, ext, headers))
+}
+
+fn raw_client_ip(
+    config: &Config,
+    ext: &axum::http::Extensions,
+    headers: &axum::http::HeaderMap,
+) -> IpAddr {
     let peer = ext
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
-    let trusted = |ip: IpAddr| config.trusted_proxies.iter().any(|c| c.contains(ip));
+    let peer = peer.to_canonical();
+    let trusted = |ip: IpAddr| {
+        let ip = ip.to_canonical();
+        config.trusted_proxies.iter().any(|c| c.contains(ip))
+    };
     if !config.trust_proxy || !trusted(peer) {
         return peer;
     }
@@ -362,6 +384,32 @@ mod client_ip_tests {
             &xff(&["9.9.9.9", "198.51.100.7, 172.20.0.5"]),
         );
         assert_eq!(got, ip("198.51.100.7"));
+    }
+
+    #[test]
+    fn mapped_ipv6_peer_matches_ipv4_trusted_proxies() {
+        let got = client_ip(
+            &cfg(true),
+            &ext("::ffff:172.18.0.2"),
+            &xff(&["198.51.100.7"]),
+        );
+        assert_eq!(got, ip("198.51.100.7"));
+        let got = client_ip(&cfg(true), &ext("::ffff:203.0.113.9"), &xff(&["1.2.3.4"]));
+        assert_eq!(
+            got,
+            ip("203.0.113.9"),
+            "untrusted mapped peer: header ignored"
+        );
+    }
+
+    #[test]
+    fn ipv6_clients_share_a_bucket_per_64() {
+        let a = client_ip(&cfg(false), &ext("2001:db8:1:2::1"), &HeaderMap::new());
+        let b = client_ip(&cfg(false), &ext("2001:db8:1:2:ffff::9"), &HeaderMap::new());
+        let c = client_ip(&cfg(false), &ext("2001:db8:1:3::1"), &HeaderMap::new());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(a, ip("2001:db8:1:2::"));
     }
 
     #[test]
