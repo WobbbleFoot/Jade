@@ -55,6 +55,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - If a branch is checked out in another worktree, commit on `<branch>-r1` and tell the master.
 - Base mock deck ops only record the op; `scenarios/home.ts` (P11.01) applies them with snapshot undo.
 
+## IO-FRAME-CHECK
+- `?io=1` on the mock (study scenario) adds an "Anatomy" Image Occlusion deck (1 note, 2 cards, data-URI image) and makes it current; e2e `image-occlusion-review.spec.ts` drives it (palette "study now"), injects the production frame CSP via `page.route`, reads canvas pixels through `contentFrame().evaluate`.
+- Active card frame locator: `[data-slot-role="active"] iframe` (the attribute is on the wrapper div).
+- Stock IO answer template has no `hr#answer`: the IO script now detects the answer by `#toggle`.
+- `studyNow` route carries no deck name, so the Reviewer heading was empty (WIRE to app-frame).
+
 ## Ideas for later steps
 - P11.03: tsconfig uses noPropertyAccessFromIndexSignature; untrusted-message objects are typed as Partial<Record<known keys, unknown>>. e2e tsconfig has no DOM lib, so use string page.evaluate.
 - P11.02 congrats screen replaces the Reviewer's "done" EmptyState.

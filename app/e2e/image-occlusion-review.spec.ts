@@ -1,0 +1,174 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { modKey } from "./keys";
+
+/**
+ * IO-FRAME-CHECK: Image Occlusion cards in the real sandboxed card frame during review (ADR-0006,
+ * P12.03b script, P15.03 CSP). The mock study scenario (`?io=1`) adds an "Anatomy" deck whose
+ * note has two shapes: c1 = rect over a red area, c2 = ellipse over a blue area, both `oi=1`.
+ */
+
+/** The production frame CSP (csp.rs `card_frame_csp`), with the custom-scheme sources swapped for
+ * the dev server's origin: the document is the same, only where its scripts come from differs. */
+const FRAME_CSP = [
+  "default-src 'none'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self' data:",
+  "style-src 'unsafe-inline' 'self'",
+  "script-src 'unsafe-inline' 'unsafe-eval' 'self'",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  "sandbox allow-scripts",
+].join("; ");
+
+async function openReviewer(page: Page, query = "?io=1") {
+  // The opaque-origin frame loads module scripts with CORS (the security spec does the same).
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const isFrame = request.url().endsWith("/src/card-frame/frame.html");
+    if (!isFrame && request.headers().origin !== "null") return route.continue();
+    const response = await route.fetch();
+    return route.fulfill({
+      response,
+      headers: {
+        ...response.headers(),
+        "access-control-allow-origin": "*",
+        ...(isFrame ? { "content-security-policy": FRAME_CSP } : {}),
+      },
+    });
+  });
+  await page.goto(`/${query}`);
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await page.keyboard.press(`${await modKey(page)}+K`);
+  await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Show Answer" })).toBeVisible();
+}
+
+const frame = (page: Page) => page.frameLocator('[data-slot-role="active"] iframe');
+
+/** RGBA of the frame's occlusion canvas at a normalised point (null until drawn). */
+async function maskPixel(page: Page, x: number, y: number): Promise<number[] | null> {
+  const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+  const f = await handle?.contentFrame();
+  const value = await f?.evaluate(`(() => {
+    const c = document.getElementById("image-occlusion-canvas");
+    if (!c || c.width === 0) return null;
+    return Array.from(c.getContext("2d").getImageData(Math.floor(${String(x)} * c.width), Math.floor(${String(y)} * c.height), 1, 1).data);
+  })()`);
+  return (value as number[] | null | undefined) ?? null;
+}
+
+const RECT = [0.25, 0.35] as const; // centre of c1's rect
+const ELLIPSE = [0.7, 0.5] as const; // centre of c2's ellipse
+const alpha = (p: number[] | null) => p?.[3] ?? -1;
+
+for (const theme of ["light", "dark"] as const) {
+  test(`IO review: masks, reveal and toggle (${theme}, reduced motion)`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await openReviewer(page);
+
+    // Rendered inside the sandboxed frame, never in the app DOM.
+    const iframe = page.locator('[data-slot-role="active"] iframe');
+    await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(frame(page).locator("#image-occlusion-container img")).toBeVisible();
+    await expect(page.locator("#image-occlusion-canvas, #image-occlusion-container")).toHaveCount(
+      0,
+    );
+    await expect(frame(page).locator("#err")).toBeEmpty();
+
+    // Question of c1: its rect is masked (tomato), the other shape is masked too (oi=1, grey).
+    await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+    expect((await maskPixel(page, ...ELLIPSE))?.slice(0, 3)).toEqual([105, 105, 105]);
+    expect(alpha(await maskPixel(page, 0.9, 0.9))).toBe(0); // background stays clear
+    await expect(frame(page).locator("#toggle")).toHaveCount(0);
+
+    // Show Answer (host button): the active mask lifts, the inactive one stays.
+    await page.getByRole("button", { name: "Show Answer" }).click();
+    await expect(frame(page).locator("#toggle")).toBeVisible();
+    await expect.poll(async () => alpha(await maskPixel(page, ...RECT))).toBe(0);
+    expect((await maskPixel(page, ...ELLIPSE))?.slice(0, 3)).toEqual([105, 105, 105]);
+    // ...and the revealed shape is outlined (dashed gold stroke on c1's left edge, x = .1).
+    let outlined = 0;
+    for (let i = 0; i < 40; i++)
+      outlined += alpha(await maskPixel(page, 0.1, 0.25 + i * 0.004)) > 0 ? 1 : 0;
+    expect(outlined).toBeGreaterThan(0);
+
+    // The card's own Toggle Masks button clears every mask, and again restores them.
+    await frame(page).locator("#toggle").click();
+    await expect.poll(async () => alpha(await maskPixel(page, ...ELLIPSE))).toBe(0);
+    await frame(page).locator("#toggle").click();
+    await expect.poll(async () => alpha(await maskPixel(page, ...ELLIPSE))).toBe(255);
+  });
+}
+
+test("IO review: real Space reveals; the next card masks the other shape", async ({ page }) => {
+  await openReviewer(page);
+  await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+  await page.keyboard.press("Space");
+  await expect(frame(page).locator("#toggle")).toBeVisible();
+  await expect.poll(async () => alpha(await maskPixel(page, ...RECT))).toBe(0);
+  await page.keyboard.press("3"); // Good
+  // Card 2 (c2): the ellipse is the active mask now, the rect the inactive one.
+  await expect.poll(() => maskPixel(page, ...ELLIPSE)).toEqual([255, 99, 71, 255]);
+  expect((await maskPixel(page, ...RECT))?.slice(0, 3)).toEqual([105, 105, 105]);
+});
+
+test("IO review: the frame CSP is in force and the IO script still runs", async ({ page }) => {
+  await openReviewer(page);
+  await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+  const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+  const f = await handle?.contentFrame();
+  const probe = (await f?.evaluate(`(async () => {
+    const out = {};
+    out.origin = window.origin;
+    out.sandboxed = document.querySelector("meta") === null;
+    try { await fetch("/media/x"); out.fetch = "allowed"; } catch { out.fetch = "blocked"; }
+    try { window.parent.__TAURI_INTERNALS__.invoke("x"); out.ipc = "reachable"; } catch { out.ipc = "blocked"; }
+    const embed = document.createElement("object"); embed.data = "data:text/html,x"; document.body.append(embed);
+    out.object = embed.clientHeight === 0 ? "inert" : "rendered";
+    return out;
+  })()`)) as Record<string, string>;
+  expect(probe["origin"]).toBe("null");
+  expect(probe["fetch"]).toBe("blocked");
+  expect(probe["ipc"]).toBe("blocked");
+});
+
+test("IO review: axe finds no violations with an IO card (question and answer)", async ({
+  page,
+}) => {
+  await openReviewer(page);
+  await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+  const scan = async () =>
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"])
+        .disableRules(["region"])
+        .analyze()
+    ).violations.map(
+      (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`,
+    );
+  expect(await scan()).toEqual([]);
+  await page.keyboard.press("Space");
+  await expect(frame(page).locator("#toggle")).toBeVisible();
+  expect(await scan()).toEqual([]);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`IO review visual (${theme})`, { tag: "@visual" }, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.clock.setFixedTime(new Date("2026-11-25T09:30:00"));
+    await openReviewer(page);
+    await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+    await page.waitForTimeout(400);
+    await expect(page).toHaveScreenshot(`io-question-${theme}.png`);
+    await page.keyboard.press("Space");
+    await expect.poll(async () => alpha(await maskPixel(page, ...RECT))).toBe(0);
+    await page.waitForTimeout(400);
+    await expect(page).toHaveScreenshot(`io-answer-${theme}.png`);
+  });
+}

@@ -525,7 +525,12 @@ export function Reviewer({
           edgeBarClass(fullScreen.full, fullScreen.edge === "top"),
         )}
       >
-        <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
+        {/* The `studyNow` route carries no deck name yet: no empty heading (axe empty-heading). */}
+        {deckName ? (
+          <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
+        ) : (
+          <span />
+        )}
         <div className="flex items-center gap-3">
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
           {showCounts && countsKnown && (

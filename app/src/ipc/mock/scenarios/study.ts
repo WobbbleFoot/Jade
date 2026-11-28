@@ -7,9 +7,9 @@
  * other due cards, kind "learning", with learning-step intervals); other ratings remove it from
  * today's queue. Counts follow the queue, so the reviewer's counts and underline are realistic.
  */
-import type { Card, QueuedCard, QueueCounts } from "../../bindings";
-import { fail, type MockStore, op } from "../base";
-import { statesFor, TODAY } from "../fixtures";
+import type { Card, Note, QueuedCard, QueueCounts, RenderedCard } from "../../bindings";
+import { baseHandlers, fail, type MockStore, op } from "../base";
+import { NOW_SECS, statesFor, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
 
 const DAY = 86_400;
@@ -46,7 +46,104 @@ function toQueued(card: Card, learning: boolean): QueuedCard {
   };
 }
 
+const IO_DECK = 1007;
+const IO_NOTETYPE = 1_700_000_000_099;
+const IO_NOTE = 1_790_000_900_000;
+/** Occlusion field: c1 = rect (left), c2 = ellipse (right), both hide-all-guess-one (`oi=1`). */
+const IO_OCCLUSION =
+  "{{c1::image-occlusion:rect:left=.1:top=.25:width=.3:height=.2:oi=1}}" +
+  "{{c2::image-occlusion:ellipse:left=.7:top=.5:rx=.12:ry=.15:oi=1}}";
+/** A 400x300 picture with a red and a blue area under the two shapes (pixel-checkable). */
+const IO_IMAGE = `<img src="data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#e8f0ff"/><rect x="40" y="75" width="120" height="60" fill="#d00000"/><ellipse cx="280" cy="150" rx="48" ry="45" fill="#0000d0"/></svg>',
+)}">`;
+const IO_CSS = `#image-occlusion-container { position: relative; display: inline-block; max-width: 100%; }
+#image-occlusion-container img { display: block; }
+#image-occlusion-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }`;
+
+/** The core's rendering of the stock Image Occlusion template for card `ord` (cloze ordinal - 1). */
+function renderIo(ord: number, answer: boolean): string {
+  const shapes = [...IO_OCCLUSION.matchAll(/\{\{c(\d+)::image-occlusion:(\w+):([^}]*)\}\}/g)]
+    .map(([, n = "", shape = "", props = ""]) => {
+      const data = props.split(":").map((kv) => {
+        const [k = "", v = ""] = kv.split("=");
+        return k === "oi" ? `data-occludeInactive="${v}"` : `data-${k}="${v}"`;
+      });
+      const cls = Number(n) !== ord + 1 ? "cloze-inactive" : answer ? "cloze-highlight" : "cloze";
+      return `<div class="${cls}" data-ordinal="${n}" data-shape="${shape}" ${data.join(" ")} ></div>`;
+    })
+    .join("");
+  const question = `<div style="display: none">${shapes}</div>
+<div id="err"></div>
+<div id="image-occlusion-container">
+    ${IO_IMAGE}
+    <canvas id="image-occlusion-canvas"></canvas>
+</div>
+<script>
+try {
+    anki.imageOcclusion.setup();
+} catch (exc) {
+    document.getElementById("err").innerHTML = \`Error loading image occlusion.<br><br>\${exc}\`;
+}
+</script>`;
+  return answer ? `${question}\n<div><button id="toggle">Toggle Masks</button></div>` : question;
+}
+
+function ioCard(ord: number, css: string): RenderedCard {
+  return {
+    questionHtml: renderIo(ord, false),
+    answerHtml: renderIo(ord, true),
+    css,
+    questionAvTags: [],
+    answerAvTags: [],
+    notetypeKind: "cloze",
+    ord,
+    templateName: "Image Occlusion",
+    latexMissing: false,
+  };
+}
+
+/** `?io=1`: adds an Image Occlusion deck (one note, two cards) and makes it current. */
+function addIoDeck(store: MockStore): void {
+  const cloze = store.notetypes.find((n) => n.config.kind === "cloze");
+  const deck = store.decks.find((d) => d.id === 1004);
+  const newCard = store.cards.find((c) => c.queue === "new");
+  if (!cloze || !deck || !newCard) return;
+  store.notetypes.push({
+    ...structuredClone(cloze),
+    id: IO_NOTETYPE,
+    name: "Image Occlusion",
+    config: { ...cloze.config, css: `${cloze.config.css}\n${IO_CSS}` },
+  });
+  store.decks.push({ ...structuredClone(deck), id: IO_DECK, name: "Anatomy" });
+  const note: Note = {
+    id: IO_NOTE,
+    guid: "ioFrameCheck",
+    notetypeId: IO_NOTETYPE,
+    mtime: NOW_SECS,
+    usn: -1,
+    tags: [],
+    fields: [IO_OCCLUSION, "heart.png", "Heart", "", ""],
+    sortField: "Heart",
+    checksum: null,
+  };
+  store.notes.push(note);
+  for (const ord of [0, 1])
+    store.cards.push({
+      ...structuredClone(newCard),
+      id: IO_NOTE + 1 + ord,
+      noteId: IO_NOTE,
+      deckId: IO_DECK,
+      templateIdx: ord,
+      due: 1000 + ord,
+    });
+  store.currentDeckId = IO_DECK;
+}
+
 export const studyScenario: Scenario = (store) => {
+  const io = globalThis.location?.search.includes("io=1") ?? false;
+  if (io) addIoDeck(store);
+  const base = baseHandlers(store);
   /** Cards answered Again this session, in the order they come back. */
   const learning: number[] = [];
 
@@ -75,6 +172,14 @@ export const studyScenario: Scenario = (store) => {
   });
 
   return {
+    ...(io && {
+      renderCard: (args: Parameters<typeof base.renderCard>[0]) => {
+        const card = store.cards.find((c) => c.id === args.cardId);
+        if (card?.noteId !== IO_NOTE) return base.renderCard(args);
+        const nt = store.notetypes.find((n) => n.id === IO_NOTETYPE);
+        return ioCard(card.templateIdx, nt?.config.css ?? "");
+      },
+    }),
     studyQueuedCards: ({ fetchLimit }) => {
       const cards = queue();
       return { cards: cards.slice(0, fetchLimit), counts: counts(cards) };
