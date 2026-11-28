@@ -274,7 +274,7 @@ function Details({
         </Disclosure>
       </section>
 
-      {(stats.memoryState || (!fsrs && stats.ease > 0)) && (
+      {(stats.memoryState !== null || (!fsrs && stats.ease > 0)) && (
         <section aria-labelledby="card-info-memory" className={SECTION}>
           <h2 id="card-info-memory" className="mb-3 text-headline text-label">
             {STRINGS.memory.label}
