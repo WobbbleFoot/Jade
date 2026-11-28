@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-remove"
+description = "Enables the notetypes_remove command without any pre-configured scope."
+commands.allow = ["notetypes_remove"]
+
+[[permission]]
+identifier = "deny-notetypes-remove"
+description = "Denies the notetypes_remove command without any pre-configured scope."
+commands.deny = ["notetypes_remove"]

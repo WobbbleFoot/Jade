@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-bury-or-suspend"
+description = "Enables the scheduler_bury_or_suspend command without any pre-configured scope."
+commands.allow = ["scheduler_bury_or_suspend"]
+
+[[permission]]
+identifier = "deny-scheduler-bury-or-suspend"
+description = "Denies the scheduler_bury_or_suspend command without any pre-configured scope."
+commands.deny = ["scheduler_bury_or_suspend"]

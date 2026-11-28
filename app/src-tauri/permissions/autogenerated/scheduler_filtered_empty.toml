@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-filtered-empty"
+description = "Enables the scheduler_filtered_empty command without any pre-configured scope."
+commands.allow = ["scheduler_filtered_empty"]
+
+[[permission]]
+identifier = "deny-scheduler-filtered-empty"
+description = "Denies the scheduler_filtered_empty command without any pre-configured scope."
+commands.deny = ["scheduler_filtered_empty"]

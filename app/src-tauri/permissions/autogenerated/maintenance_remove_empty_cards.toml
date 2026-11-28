@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-maintenance-remove-empty-cards"
+description = "Enables the maintenance_remove_empty_cards command without any pre-configured scope."
+commands.allow = ["maintenance_remove_empty_cards"]
+
+[[permission]]
+identifier = "deny-maintenance-remove-empty-cards"
+description = "Denies the maintenance_remove_empty_cards command without any pre-configured scope."
+commands.deny = ["maintenance_remove_empty_cards"]

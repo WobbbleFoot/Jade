@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-whoami"
+description = "Enables the sync_whoami command without any pre-configured scope."
+commands.allow = ["sync_whoami"]
+
+[[permission]]
+identifier = "deny-sync-whoami"
+description = "Denies the sync_whoami command without any pre-configured scope."
+commands.deny = ["sync_whoami"]

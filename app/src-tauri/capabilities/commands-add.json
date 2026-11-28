@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "commands-add",
+  "description": "App commands for the add window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "windows": [
+    "add"
+  ],
+  "permissions": [
+    "cmds-base",
+    "cmds-undo",
+    "cmds-catalog-read",
+    "cmds-config-write",
+    "cmds-render",
+    "cmds-notes"
+  ]
+}

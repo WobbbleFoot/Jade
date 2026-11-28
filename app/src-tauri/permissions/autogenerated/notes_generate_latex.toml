@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-generate-latex"
+description = "Enables the notes_generate_latex command without any pre-configured scope."
+commands.allow = ["notes_generate_latex"]
+
+[[permission]]
+identifier = "deny-notes-generate-latex"
+description = "Denies the notes_generate_latex command without any pre-configured scope."
+commands.deny = ["notes_generate_latex"]

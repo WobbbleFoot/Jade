@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-answer-card"
+description = "Enables the scheduler_answer_card command without any pre-configured scope."
+commands.allow = ["scheduler_answer_card"]
+
+[[permission]]
+identifier = "deny-scheduler-answer-card"
+description = "Denies the scheduler_answer_card command without any pre-configured scope."
+commands.deny = ["scheduler_answer_card"]

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: minimal permissions (ADR-0006). Commands are allowed by the app's own invoke handler.",
+  "description": "Main window: the plugin permissions it uses plus every app command group (ADR-0006, P15.03 F5). Commands are denied unless a cmds-* set grants them.",
   "windows": [
     "main"
   ],
@@ -11,6 +11,33 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "opener:allow-reveal-item-in-dir",
-    "window-state:default"
+    "window-state:default",
+    "cmds-base",
+    "cmds-main-shell",
+    "cmds-undo",
+    "cmds-catalog-read",
+    "cmds-config-write",
+    "cmds-render",
+    "cmds-notes",
+    "cmds-search",
+    "cmds-browse-actions",
+    "cmds-deck-admin",
+    "cmds-deck-config",
+    "cmds-notetype-admin",
+    "cmds-tags-admin",
+    "cmds-study",
+    "cmds-filtered",
+    "cmds-fsrs",
+    "cmds-stats",
+    "cmds-stats-card",
+    "cmds-media-admin",
+    "cmds-maintenance",
+    "cmds-import",
+    "cmds-export",
+    "cmds-export-apkg",
+    "cmds-backups",
+    "cmds-sync",
+    "cmds-jobs",
+    "cmds-plugins"
   ]
 }

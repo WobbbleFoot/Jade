@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-set-due-date"
+description = "Enables the scheduler_set_due_date command without any pre-configured scope."
+commands.allow = ["scheduler_set_due_date"]
+
+[[permission]]
+identifier = "deny-scheduler-set-due-date"
+description = "Denies the scheduler_set_due_date command without any pre-configured scope."
+commands.deny = ["scheduler_set_due_date"]

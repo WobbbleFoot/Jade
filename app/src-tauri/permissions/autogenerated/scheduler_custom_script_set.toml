@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-custom-script-set"
+description = "Enables the scheduler_custom_script_set command without any pre-configured scope."
+commands.allow = ["scheduler_custom_script_set"]
+
+[[permission]]
+identifier = "deny-scheduler-custom-script-set"
+description = "Denies the scheduler_custom_script_set command without any pre-configured scope."
+commands.deny = ["scheduler_custom_script_set"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-fsrs-evaluate"
+description = "Enables the scheduler_fsrs_evaluate command without any pre-configured scope."
+commands.allow = ["scheduler_fsrs_evaluate"]
+
+[[permission]]
+identifier = "deny-scheduler-fsrs-evaluate"
+description = "Denies the scheduler_fsrs_evaluate command without any pre-configured scope."
+commands.deny = ["scheduler_fsrs_evaluate"]

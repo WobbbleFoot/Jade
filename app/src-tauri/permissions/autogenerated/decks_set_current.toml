@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-set-current"
+description = "Enables the decks_set_current command without any pre-configured scope."
+commands.allow = ["decks_set_current"]
+
+[[permission]]
+identifier = "deny-decks-set-current"
+description = "Denies the decks_set_current command without any pre-configured scope."
+commands.deny = ["decks_set_current"]

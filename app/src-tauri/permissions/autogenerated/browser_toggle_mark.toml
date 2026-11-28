@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-toggle-mark"
+description = "Enables the browser_toggle_mark command without any pre-configured scope."
+commands.allow = ["browser_toggle_mark"]
+
+[[permission]]
+identifier = "deny-browser-toggle-mark"
+description = "Denies the browser_toggle_mark command without any pre-configured scope."
+commands.deny = ["browser_toggle_mark"]

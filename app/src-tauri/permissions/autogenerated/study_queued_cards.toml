@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-queued-cards"
+description = "Enables the study_queued_cards command without any pre-configured scope."
+commands.allow = ["study_queued_cards"]
+
+[[permission]]
+identifier = "deny-study-queued-cards"
+description = "Denies the study_queued_cards command without any pre-configured scope."
+commands.deny = ["study_queued_cards"]

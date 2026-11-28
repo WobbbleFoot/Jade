@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-update"
+description = "Enables the notetypes_update command without any pre-configured scope."
+commands.allow = ["notetypes_update"]
+
+[[permission]]
+identifier = "deny-notetypes-update"
+description = "Denies the notetypes_update command without any pre-configured scope."
+commands.deny = ["notetypes_update"]

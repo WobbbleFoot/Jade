@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-set-deck"
+description = "Enables the browser_set_deck command without any pre-configured scope."
+commands.allow = ["browser_set_deck"]
+
+[[permission]]
+identifier = "deny-browser-set-deck"
+description = "Denies the browser_set_deck command without any pre-configured scope."
+commands.deny = ["browser_set_deck"]

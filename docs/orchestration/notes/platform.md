@@ -99,3 +99,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## FRAME-NO-REVEAL (F4)
 - Frame keys travel only on a private MessagePort (`port2` transferred in the first `ready`), forwarded only if `event.isTrusted`. A window `key` message is ignored by `CardFrame`. Tests simulate the frame with `card-frame/test-key-port.ts` (`connectKeyPort`, `forgeWindowKey`). Any new frame->host message that triggers an action must also use the port.
 - SECURITY.md exists (private advisories, no email).
+
+## PER-COMMAND-CAPS (F5)
+- App commands are denied unless a `cmds-*` set (`app/src-tauri/permissions/command-groups.toml`) is listed in the window's capability. New command = add to `commands/mod.rs` AND a set, else `shell/capability_lock.rs` fails. `build.rs` reads the command list from the `collect_commands![]` text.
+- New window = add `capabilities/commands-<label>.json`. Card/plugin frames get nothing.
+- `CardFrame`: a second `ready` blanks the frame (`about:blank`, fresh element on the next card).
