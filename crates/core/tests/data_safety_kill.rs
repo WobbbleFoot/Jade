@@ -188,14 +188,22 @@ fn count(path: &Path, sql: &str) -> i64 {
 
 /// Integrity as the app checks it at startup, plus Check Database finding nothing to repair.
 fn assert_healthy(path: &Path) -> &Path {
+    assert_healthy_except(path, &[])
+}
+
+/// The one repair a committed .apkg import may leave for Check Database: Anki's importer
+/// never touches `nextPos`, and Check Database raises it (`dbcheck.rs` `update_next_new_position`).
+/// Owner answer A-NEXTPOS-IMPORT approves this exception and nothing broader.
+const NEXT_POS_FIX: &str = "dbcheck.nextPositionFixed";
+
+/// Like [`assert_healthy`], but Check Database must report exactly `expected` (key, count)
+/// repairs and nothing else.
+fn assert_healthy_except<'a>(path: &'a Path, expected: &[(&str, u32)]) -> &'a Path {
     let mut col = open(path);
     let out = col.check_database(&JobContext::none()).unwrap().output;
     assert!(out.integrity_ok, "{:?}", out.problems);
-    assert!(
-        out.problems.is_empty(),
-        "unexpected repairs: {:?}",
-        out.problems
-    );
+    let expected: Vec<(String, u32)> = expected.iter().map(|(k, n)| ((*k).into(), *n)).collect();
+    assert_eq!(out.problems, expected, "unexpected repairs");
     drop(col);
     path
 }
@@ -274,11 +282,18 @@ fn data_safety_kill_during_import_is_all_or_nothing() {
     };
     assert!(full.1 > full.0, "fixture imports notes");
     let mut saw_unfinished = false;
-    for (round, delay_ms) in [0u64, 1, 2, 4, 8, 16, 32, 64].into_iter().enumerate() {
+    for (round, delay_ms) in [0u64, 1, 2, 4, 8, 16, 32, 64, 2000].into_iter().enumerate() {
         let path = dir.join(format!("c{round}.anki2"));
         drop(open(&path));
         let run = run_and_kill("import", &path, 0, Duration::from_millis(delay_ms));
-        let path_h = assert_healthy(&path);
+        // The 2000 ms round lets the import finish (committed) before the kill.
+        // Committed: Anki leaves `nextPos` behind, so exactly that one repair. Rolled back: none.
+        let committed = count(&path, "SELECT count() FROM notes") == full.1;
+        let path_h = if committed {
+            assert_healthy_except(&path, &[(NEXT_POS_FIX, 1)])
+        } else {
+            assert_healthy(&path)
+        };
         let notes = count(path_h, "SELECT count() FROM notes");
         assert!(
             notes == full.0 || notes == full.1,
@@ -303,9 +318,9 @@ fn data_safety_kill_during_import_is_all_or_nothing() {
 }
 
 /// A finished import leaves what Anki leaves (`nextPos` untouched, filtered cards with their
-/// negative dues); Check Database must still find nothing to repair.
+/// negative dues); Check Database repairs exactly the counter and nothing else.
 #[test]
-fn data_safety_completed_import_needs_no_repairs() {
+fn data_safety_completed_import_leaves_only_the_next_position_repair() {
     let path = scratch("complete").join("c.anki2");
     let mut col = open(&path);
     col.import_apkg(
@@ -315,7 +330,7 @@ fn data_safety_completed_import_needs_no_repairs() {
     )
     .unwrap();
     drop(col);
-    assert_healthy(&path);
+    assert_healthy_except(&path, &[(NEXT_POS_FIX, 1)]);
 }
 
 /// Process death at every note boundary inside the import transaction leaves the collection
