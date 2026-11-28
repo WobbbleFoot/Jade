@@ -133,6 +133,15 @@ async fn authenticate(
             Metrics::inc(&state.metrics.rate_limited);
             ServerError::rate_limited(retry)
         })?;
+    // A botnet guessing one account trips the per-email limit; only clients that logged in to
+    // this account before may still try (checked before the password, so a right guess from a
+    // fresh IP is refused too).
+    if let Err(retry) = state.email_lockout.check(&email, now)
+        && !state.known_clients.contains(&key, now)
+    {
+        Metrics::inc(&state.metrics.rate_limited);
+        return Err(ServerError::rate_limited(retry));
+    }
     let store = state.store.clone();
     let lookup = email.clone();
     let user = blocking(move || store.user_by_email(&lookup)).await?;
@@ -145,11 +154,13 @@ async fn authenticate(
     match user_id {
         Some(id) if verified => {
             state.account_lockout.record_success(&key);
+            state.known_clients.record(&key, now);
             Ok(id)
         }
         _ => {
             Metrics::inc(&state.metrics.login_failures);
             state.account_lockout.record_failure(&key, now);
+            state.email_lockout.record_failure(&email, now);
             state.ip_lockout.record_failure(&ip, now);
             tracing::info!(%ip, "failed login");
             Err(ServerError::auth("invalid email or password"))

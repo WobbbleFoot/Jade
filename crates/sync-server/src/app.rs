@@ -19,7 +19,9 @@ use axum::routing::{get, post};
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
 use crate::db::{DbError, Store};
-use crate::limiter::{IP_LOCKOUT_FACTOR, Lockout, RateLimiter};
+use crate::limiter::{
+    GLOBAL_LOCKOUT_FACTOR, IP_LOCKOUT_FACTOR, KnownClients, Lockout, RateLimiter,
+};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
@@ -36,6 +38,10 @@ pub struct AppState {
     /// Keyed by (email, client IP): an attacker's failures lock only the attacker.
     pub account_lockout: Lockout<(String, IpAddr)>,
     pub ip_lockout: Lockout<IpAddr>,
+    /// Failures per email across all IPs; once tripped only `known_clients` may still try.
+    pub email_lockout: Lockout<String>,
+    /// (email, IP) pairs that logged in successfully before.
+    pub known_clients: KnownClients<(String, IpAddr)>,
     /// Verified against when a login names an unknown email (equal timing).
     pub dummy_hash: String,
     /// Media blob store and per-user media locks.
@@ -72,6 +78,12 @@ impl AppState {
             auth_rate: RateLimiter::new(config.auth_rate_per_minute),
             account_lockout: Lockout::new(config.lockout_threshold),
             ip_lockout: Lockout::new(config.lockout_threshold.saturating_mul(IP_LOCKOUT_FACTOR)),
+            email_lockout: Lockout::new(
+                config
+                    .lockout_threshold
+                    .saturating_mul(GLOBAL_LOCKOUT_FACTOR),
+            ),
+            known_clients: KnownClients::new(),
             metrics: Metrics::default(),
             store,
             clock,

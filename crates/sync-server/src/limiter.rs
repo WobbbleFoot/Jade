@@ -14,6 +14,10 @@ pub const LOCKOUT_BASE_SECS: i64 = 60;
 pub const LOCKOUT_MAX_SECS: i64 = 60 * 60;
 /// A client IP is locked after this many times the per-account threshold (shared NATs).
 pub const IP_LOCKOUT_FACTOR: u32 = 4;
+/// The per-email limit across all IPs is this many times the per-client threshold.
+pub const GLOBAL_LOCKOUT_FACTOR: u32 = 20;
+/// A successful login is remembered this long (the client may then bypass the global limit).
+pub const KNOWN_CLIENT_SECS: i64 = 30 * 24 * 60 * 60;
 /// Most keys a `Lockout` remembers; expired ones are pruned first, then the soonest to expire.
 const MAX_TRACKED: usize = 10_000;
 
@@ -128,6 +132,57 @@ impl<K: Eq + Hash + Clone> Lockout<K> {
     }
 }
 
+/// Clients that logged in successfully before, so a tripped per-email limit (a botnet guessing
+/// one account) still lets the real user in from their usual place. Capped and expiring.
+#[derive(Debug)]
+pub struct KnownClients<K> {
+    entries: Mutex<HashMap<K, i64>>,
+}
+
+impl<K: Eq + Hash + Clone> KnownClients<K> {
+    pub fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn record(&self, key: &K, now: i64) {
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
+        if entries.len() >= MAX_TRACKED && !entries.contains_key(key) {
+            entries.retain(|_, exp| *exp > now);
+            if entries.len() >= MAX_TRACKED {
+                let soonest = entries
+                    .iter()
+                    .min_by_key(|(_, e)| **e)
+                    .map(|(k, _)| k.clone());
+                if let Some(k) = soonest {
+                    entries.remove(&k);
+                }
+            }
+        }
+        entries.insert(key.clone(), now + KNOWN_CLIENT_SECS);
+    }
+
+    pub fn contains(&self, key: &K, now: i64) -> bool {
+        self.entries
+            .lock()
+            .is_ok_and(|e| e.get(key).is_some_and(|exp| *exp > now))
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.lock().map_or(0, |e| e.len())
+    }
+}
+
+impl<K: Eq + Hash + Clone> Default for KnownClients<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +236,19 @@ mod tests {
             l.record_failure(&i, 5000);
         }
         assert!(l.len() <= MAX_TRACKED);
+    }
+
+    #[test]
+    fn known_clients_expire_and_stay_bounded() {
+        let k = KnownClients::new();
+        k.record(&0u32, 0);
+        assert!(k.contains(&0, KNOWN_CLIENT_SECS - 1));
+        assert!(!k.contains(&0, KNOWN_CLIENT_SECS), "expires");
+        for i in 0..MAX_TRACKED as u32 + 50 {
+            k.record(&i, 10);
+        }
+        assert!(k.len() <= MAX_TRACKED);
+        k.record(&u32::MAX, KNOWN_CLIENT_SECS + 100);
+        assert_eq!(k.len(), 1, "expired entries pruned when full");
     }
 }
