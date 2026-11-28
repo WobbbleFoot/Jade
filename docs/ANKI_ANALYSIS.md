@@ -185,7 +185,7 @@ Values are JSON. Important keys and defaults [config/mod.rs, config/schema11.rs]
 | `collapseTime` | 1200 | **Learn-ahead limit** in seconds (20 min). |
 | `curDeck` | 1 | Currently selected deck. |
 | `curModel` | — | Last used note type. |
-| `nextPos` | 1 | Next new-card position counter. |
+| `nextPos` | 1 | Next new-card position counter. Athena raises it above every imported new-card position at the end of an .apkg import (same transaction). Anki 26.09.4 leaves it behind and its own Check Database then moves it (verified with the anki PyPI package, DATA-KILL-IMPORT); card rows are identical either way. Check Database skips due validation for filtered-deck cards (`odid != 0`; real due in `odue`), as Anki's does. |
 | `newSpread` | 0 | Legacy new/review mix. |
 | `creationOffset` / `localOffset` | — | UTC offsets (minutes **west** of UTC) used for day calculation. |
 | `schedVer` | 2 | Scheduler version (we only implement the current one). |
