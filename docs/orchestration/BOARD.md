@@ -14,7 +14,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 | design-system | P15.04a | working (a75fad2b15292bdb6) | 2026-12-01T18:32Z | PALETTE-BROWSE approved, awaiting merge gate |
 | ui-study | IO-FRAME-CHECK | working (a855ed9af983e3685) | 2026-12-01T17:40Z | SM2-BAND approved, awaiting merge gate |
 | ui-authoring | — | idle (P15.05a-2 held for gate) | — | P15.05a-1 approved |
-| sync | SYNC-HARDEN r1 | revising (ac2d14b55675c0ca8) | 2026-12-01T20:06Z | SYNC-KEYCHAIN merged ✔ |
+| sync | — | idle | — | SYNC-HARDEN approved |
 
 ## Queued next
 - interop-parity: SCHEMA11-USN (owner) · platform: PER-COMMAND-CAPS (F5) · ui-authoring: P15.05b, then P18.11 (needs P18.06/07) · queues-search: P15.01b
@@ -23,7 +23,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 - Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
-SM2-BAND (approved) · P18.03 (approved, next batch; master registers) · P15.05a-1 (approved, next batch) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
+SM2-BAND (approved) · SYNC-HARDEN (approved, next batch) · P18.03 (approved, next batch; master registers) · P15.05a-1 (approved, next batch) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
 
 ## Merged (last 10)
 UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
