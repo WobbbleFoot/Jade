@@ -113,7 +113,14 @@ fn browser_first_page(c: &mut Criterion) {
     c.bench_function("browser first page: paged (LIMIT 50) + 50 rows", |b| {
         b.iter(|| {
             let page = col
-                .browser_search_page("", BrowserMode::Cards, BrowserColumn::SortField, false, 0, 50)
+                .browser_search_page(
+                    "",
+                    BrowserMode::Cards,
+                    BrowserColumn::SortField,
+                    false,
+                    0,
+                    50,
+                )
                 .unwrap();
             col.browser_rows(&page.ids, BrowserMode::Cards, &columns)
                 .unwrap()

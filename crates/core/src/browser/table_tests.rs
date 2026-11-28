@@ -522,7 +522,11 @@ fn page_is_a_slice_of_the_full_search() {
                     .unwrap();
                 let from = (offset as usize).min(all.len());
                 let to = (from + limit as usize).min(all.len());
-                assert_eq!(page.ids, all[from..to], "{mode:?} {reverse} {offset}+{limit}");
+                assert_eq!(
+                    page.ids,
+                    all[from..to],
+                    "{mode:?} {reverse} {offset}+{limit}"
+                );
                 assert_eq!(page.total as usize, all.len());
             }
         }

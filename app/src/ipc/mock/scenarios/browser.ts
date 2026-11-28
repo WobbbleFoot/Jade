@@ -61,7 +61,10 @@ const browserSearchPage = (store: MockStore) => ({
       );
       return { ids, total: WORST_CASE_TOTAL };
     }
-    const q = args.search.toLowerCase().replace(/deck:\S+/g, "").trim();
+    const q = args.search
+      .toLowerCase()
+      .replace(/deck:\S+/g, "")
+      .trim();
     const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
     const all =
       args.mode === "notes"
