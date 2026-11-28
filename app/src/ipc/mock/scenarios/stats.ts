@@ -200,14 +200,14 @@ function insightsHandlers(store: MockStore) {
         .sort((a, b) => b.t.wrong / b.t.rows.length - a.t.wrong / a.t.rows.length)
         .slice(0, 10)
         .map(({ c, t }) => ({
-          cardId: c.id as number | null,
+          cardId: c.id,
           label: `Card ${String(c.id)}`,
-          wrongRate: (t.wrong / t.rows.length) as number | null,
-          lapses: c.lapses as number | null,
+          wrongRate: t.wrong / t.rows.length,
+          lapses: c.lapses,
           search: `cid:${String(c.id)}`,
         }));
       return {
-        leeches: items.filter((i) => (i.lapses ?? 0) >= 8),
+        leeches: items.filter((i) => i.lapses >= 8),
         hardestCards: items,
         hardestTags: [],
       };
