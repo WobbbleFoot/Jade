@@ -186,4 +186,9 @@ export const FEATURE_GALLERIES = [
       "custom-study-error",
     ],
   },
+  {
+    dir: "onboarding",
+    exportName: "ONBOARDING_SECTIONS",
+    ids: ["onboarding"],
+  },
 ] as const;

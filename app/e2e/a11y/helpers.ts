@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect } from "@playwright/test";
 import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS } from "../gallery-helpers";
@@ -84,6 +85,57 @@ export async function focusIsVisible(page: Page): Promise<boolean> {
     };
     const el = document.activeElement;
     if (!el || el === document.body) return false;
-    return drawn(el) || (el.parentElement !== null && drawn(el.parentElement));
+    if (drawn(el) || (el.parentElement !== null && drawn(el.parentElement))) return true;
+    // By design: a grid draws its ring on the active row; a splitter thickens its line (1 px to 2 px).
+    const active = el.querySelector("[data-active]");
+    if (active && drawn(active)) return true;
+    if (el.getAttribute("role") === "separator") {
+      const line = getComputedStyle(el, "::before");
+      return Math.max(parseFloat(line.width), parseFloat(line.height)) >= 2;
+    }
+    return false;
   });
+}
+
+/** The ring may animate in, so give it a moment before calling it missing. */
+export async function expectFocusVisible(page: Page, what = "the focused element") {
+  await expect.poll(() => focusIsVisible(page), { message: `no focus ring on ${what}` }).toBe(true);
+}
+
+const focusKey = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return "";
+    const r = el.getBoundingClientRect();
+    const name = el.getAttribute("aria-label") ?? el.textContent.trim().slice(0, 30);
+    return `${el.tagName}|${el.getAttribute("role") ?? ""}|${name}|${String(Math.round(r.x))},${String(Math.round(r.y))}`;
+  });
+
+/**
+ * Presses Tab `count` times. Every stop must show a focus indicator and focus must move each
+ * time (a Tab that leaves focus where it was is a trap). `inside` limits where focus may be
+ * (a modal). Returns the distinct stops.
+ */
+export async function tabThrough(
+  page: Page,
+  count: number,
+  inside?: ReturnType<Page["locator"]>,
+): Promise<string[]> {
+  const stops = new Set<string>();
+  let previous = await focusKey(page);
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press("Tab");
+    const key = await focusKey(page);
+    expect(key, `Tab ${String(i + 1)} left focus unchanged (trap)`).not.toBe(previous);
+    if (key !== "") {
+      await expectFocusVisible(page, key);
+      if (inside) {
+        const held = await inside.evaluate((el) => el.contains(document.activeElement));
+        expect(held, `focus left the modal at ${key}`).toBe(true);
+      }
+      stops.add(key);
+    }
+    previous = key;
+  }
+  return [...stops];
 }
