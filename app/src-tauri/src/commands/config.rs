@@ -3,10 +3,12 @@
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
+use athena_core::progress::Progress;
 use athena_core::{AppError, AppErrorKind};
 use tauri::State;
 
-use crate::profile::{AppState, JobRegistry, mutate, mutate_job, with_col};
+use crate::profile::jobs::{emit_progress, run_job};
+use crate::profile::{AppState, JobRegistry, mutate, with_col};
 
 /// Job id of the deferred FSRS memory-state recompute (A-HOOK-FSRS). Fixed so the UI can
 /// listen to its `progress` events and cancel it with `jobs_cancel` without an id handshake.
@@ -20,10 +22,33 @@ pub(crate) async fn run_pending_fsrs_job(
     state: &AppState,
     jobs: &JobRegistry,
 ) -> Result<(), AppError> {
+    run_pending_fsrs(state, jobs, emit_progress(window, FSRS_RECOMPUTE_JOB_ID)).await
+}
+
+/// Collection open (launch or profile switch): finishes a recompute left pending by a crash,
+/// a quit or a cancel. Runs in the background so the open itself never waits for it.
+pub(crate) fn resume_pending_fsrs_on_open(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (state, jobs) = (app.state::<AppState>(), app.state::<JobRegistry>());
+        let send = emit_progress(&app, FSRS_RECOMPUTE_JOB_ID);
+        if let Err(err) = run_pending_fsrs(&state, &jobs, send).await {
+            eprintln!("could not resume the FSRS recompute: {}", err.message);
+        }
+    });
+}
+
+/// Runtime-free core of both entry points (unit-tested).
+pub(crate) async fn run_pending_fsrs(
+    state: &AppState,
+    jobs: &JobRegistry,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+) -> Result<(), AppError> {
     if !with_col(state, |col| col.has_pending_fsrs_recompute()).await? {
         return Ok(());
     }
-    match mutate_job(window, state, jobs, FSRS_RECOMPUTE_JOB_ID, |col, job| {
+    match run_job(state, jobs, FSRS_RECOMPUTE_JOB_ID, send, |col, job| {
         col.run_pending_fsrs_recompute(job)
     })
     .await
@@ -246,6 +271,103 @@ mod fsrs_job_tests {
             Some((300, Some(300)))
         );
         assert!(!block(with_col(&st, |c| c.has_pending_fsrs_recompute())).expect("pending"));
+        assert!(!jobs.is_running(FSRS_RECOMPUTE_JOB_ID));
+    }
+
+    fn seed_pending(st: &AppState) {
+        block(with_col(st, |col| {
+            let nt = col
+                .get_notetype_by_name("Basic")?
+                .ok_or_else(|| AppError::internal("no Basic"))?;
+            let mut note = Note {
+                notetype_id: nt.id,
+                fields: vec!["f".into(), "b".into()],
+                ..Note::default()
+            };
+            col.add_note(&mut note, athena_core::ids::DeckId(1))?;
+            col.set_bool(BoolKey::Fsrs, false)?;
+            col.set_bool(BoolKey::Fsrs, true).map(|_| ())
+        }))
+        .expect("setup");
+    }
+
+    fn pending(st: &AppState) -> bool {
+        block(with_col(st, |c| c.has_pending_fsrs_recompute())).expect("pending")
+    }
+
+    fn counter() -> (Arc<Mutex<u32>>, impl Fn(&Progress) + Send + Sync + 'static) {
+        let n = Arc::new(Mutex::new(0));
+        let sink = Arc::clone(&n);
+        (n, move |_: &Progress| {
+            if let Ok(mut n) = sink.lock() {
+                *n += 1;
+            }
+        })
+    }
+
+    #[test]
+    fn open_finishes_a_pending_recompute_once() {
+        let dir = TempDir::new("fsrs-resume");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        seed_pending(&st);
+        assert!(pending(&st));
+        let (n, send) = counter();
+        block(run_pending_fsrs(&st, &jobs, send)).expect("resume");
+        assert!(!pending(&st));
+        assert!(*n.lock().expect("n") > 0, "job reported progress");
+        // A second open finds nothing to do and runs no job.
+        let (n2, send2) = counter();
+        block(run_pending_fsrs(&st, &jobs, send2)).expect("again");
+        assert_eq!(*n2.lock().expect("n"), 0);
+    }
+
+    #[test]
+    fn open_after_an_interrupted_run_finishes_it() {
+        let dir = TempDir::new("fsrs-resume-crash");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        seed_pending(&st);
+        // The first run dies mid-job: rolled back, marker stays.
+        let jobs2 = jobs.clone();
+        let err = block(run_job(
+            &st,
+            &jobs,
+            FSRS_RECOMPUTE_JOB_ID,
+            |_| {},
+            move |col, job| {
+                jobs2.cancel(FSRS_RECOMPUTE_JOB_ID).expect("cancel");
+                col.run_pending_fsrs_recompute(job)
+            },
+        ))
+        .expect_err("interrupted");
+        assert_eq!(err.kind, AppErrorKind::Interrupted);
+        assert!(pending(&st));
+        block(run_pending_fsrs(&st, &jobs, |_| {})).expect("resume");
+        assert!(!pending(&st));
+    }
+
+    #[test]
+    fn open_leaves_a_running_job_alone() {
+        let dir = TempDir::new("fsrs-resume-running");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        seed_pending(&st);
+        let _running = jobs.start(FSRS_RECOMPUTE_JOB_ID).expect("start");
+        let (n, send) = counter();
+        block(run_pending_fsrs(&st, &jobs, send)).expect("no error");
+        assert!(pending(&st), "the other job owns the work");
+        assert_eq!(*n.lock().expect("n"), 0);
+    }
+
+    #[test]
+    fn open_without_a_marker_runs_nothing() {
+        let dir = TempDir::new("fsrs-resume-none");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        let (n, send) = counter();
+        block(run_pending_fsrs(&st, &jobs, send)).expect("noop");
+        assert_eq!(*n.lock().expect("n"), 0);
         assert!(!jobs.is_running(FSRS_RECOMPUTE_JOB_ID));
     }
 }
