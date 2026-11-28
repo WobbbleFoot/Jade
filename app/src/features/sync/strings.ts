@@ -35,14 +35,14 @@ export const STRINGS = {
   button: {
     idle: "Sync",
     syncing: "Syncing…",
-    error: "Sync failed. Try again",
+    error: "Sync didn't finish. Check your connection and try again.",
     needsFullSync: "Sync needs your choice",
     signedOut: "Sign in to sync",
   },
   status: {
     idle: "Up to date",
     syncing: "Syncing",
-    error: "Sync failed",
+    error: "Sync didn't finish",
     needsFullSync: "Needs your choice",
     signedOut: "Not signed in",
   },
@@ -109,7 +109,7 @@ export const STRINGS = {
     lastSync: (when: string) => `Last synced ${when}`,
     neverSynced: "Never synced",
     changed: (when: string) => `Last changed ${when}`,
-    summaryFailed: "Couldn't load the comparison. You can still choose a side.",
+    summaryFailed: "Couldn't load the comparison. Check your connection, or choose a side anyway.",
     confirmUploadTitle: "Replace the server's collection?",
     confirmUploadBody:
       "Everything on the server is deleted and replaced by this device's collection. Changes made on your other devices that haven't synced to the server will be lost. This can't be undone.",
@@ -154,8 +154,8 @@ export const STRINGS = {
       body: "Use at least 10 characters.",
     },
     other: {
-      title: "Sync failed",
-      body: "Something went wrong. Nothing was changed. Try again.",
+      title: "Sync didn't finish",
+      body: "Check your connection and try again. Nothing was changed.",
     },
     retry: "Try again",
   },

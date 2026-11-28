@@ -114,7 +114,7 @@ describe("SyncButton", () => {
   it.each([
     ["idle", "Sync"],
     ["syncing", "Syncing…"],
-    ["error", "Sync failed. Try again"],
+    ["error", "Sync didn't finish. Check your connection and try again."],
     ["needsFullSync", "Sync needs your choice"],
     ["signedOut", "Sign in to sync"],
   ] as const)("%s has a text label", (state, label) => {
@@ -198,7 +198,7 @@ describe("SyncPanel", () => {
     ["InvalidInput", "serverTooOld", "The server is out of date"],
     ["SyncConflict", "clockSkew", "Check this device's clock"],
     ["SyncConflict", "busy", "Another sync is running"],
-    ["Db", "x", "Sync failed"],
+    ["Db", "x", "Sync didn't finish"],
   ] as const)("shows a %s error (%s) with retry", async (kind, why, title) => {
     const api = fakeApi({ syncCollection: () => err(reason(kind, why)) });
     renderThemed(<SyncPanel api={api} />);
