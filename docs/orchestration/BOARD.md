@@ -23,7 +23,8 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 - Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
-SM2-BAND (approved) · P15.04a (approved, next batch) · IO-FRAME-CHECK (approved, next batch) · SYNC-HARDEN (approved, next batch) · P18.03 (approved, next batch; master registers) · P15.05a-1 (approved, next batch) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
+P15.04a (approved, next batch) · IO-FRAME-CHECK (approved, next batch) · SYNC-HARDEN (approved, next batch) · P18.03 (approved, next batch; master registers) · P15.05a-1 (approved, next batch) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch)
 
 ## Merged (last 10)
+BATCH-3 (SMALL-FIXES, FSRS-RESUME-ON-OPEN, SM2-BAND, PALETTE-BROWSE) ·
 UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
