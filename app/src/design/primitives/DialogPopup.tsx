@@ -28,6 +28,7 @@ import {
   type ModalCommonProps,
   type SheetProps,
 } from "./Dialog";
+import { useOpenerMemory } from "./opener-memory";
 
 function changeHandler(onOpenChange: ((open: boolean) => void) | undefined) {
   return onOpenChange
@@ -52,6 +53,7 @@ function ModalSurface({
   dismissible,
   className,
 }: ModalCommonProps & { placement: "centered" | "attached"; dismissible: boolean }) {
+  const opener = useOpenerMemory();
   return (
     <BaseDialog.Root
       open={open}
@@ -69,7 +71,9 @@ function ModalSurface({
             className={cx(MODAL_POPUP[placement], MODAL_SIZES[size], className)}
             data-placement={placement}
             initialFocus={initialFocus}
+            finalFocus={opener.finalFocus}
           >
+            {opener.memory}
             <div className="flex flex-col gap-1">
               <BaseDialog.Title className={MODAL_TITLE}>{title}</BaseDialog.Title>
               {description && (
@@ -127,6 +131,7 @@ export function Alert({
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const opener = useOpenerMemory();
 
   const setOpen = (next: boolean) => {
     if (openProp === undefined) setUncontrolledOpen(next);
@@ -177,7 +182,9 @@ export function Alert({
             data-destructive={destructive || undefined}
             onKeyDown={onKeyDown}
             initialFocus={destructive ? cancelRef : confirmRef}
+            finalFocus={opener.finalFocus}
           >
+            {opener.memory}
             <div className="flex flex-col gap-1">
               <BaseAlertDialog.Title className={MODAL_TITLE}>{title}</BaseAlertDialog.Title>
               {message && (

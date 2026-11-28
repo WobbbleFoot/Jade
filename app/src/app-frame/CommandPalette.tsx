@@ -11,6 +11,7 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { MODAL_BACKDROP } from "../design/primitives/Dialog";
 import { Kbd } from "../design/primitives/Kbd";
+import { useOpenerMemory } from "../design/primitives/opener-memory";
 import {
   type PaletteGroupId,
   type PaletteItem,
@@ -85,7 +86,10 @@ function PaletteBody({
   getItems,
   onClose,
   storage,
+  findOpener,
 }: {
+  /** The element that had focus before the palette opened (null if none or gone). */
+  findOpener: () => HTMLElement | null;
   getItems: () => readonly PaletteItem[];
   onClose: () => void;
   storage: RecentsStorage | null;
@@ -97,7 +101,6 @@ function PaletteBody({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   // What had focus before the palette opened (read during the first render, before focus moves in).
-  const [opener] = useState(() => document.activeElement);
 
   const sections = rankPalette(items, query, recents);
   const flat = sections.flatMap((section) => section.items);
@@ -111,7 +114,9 @@ function PaletteBody({
     onClose();
     // An action that opens a sheet or dialog must see the opener as the focused element, or its
     // own focus restore lands on the unmounting palette input and focus falls to <body> (P15.04a).
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    // The opener may have been rebuilt under the open palette (a lazy toolbar button getting its
+    // tooltip code): `findOpener` follows it to the new node, so the sheet records a real opener.
+    findOpener()?.focus({ preventScroll: true });
     // The popup fades out for a moment and keeps its input mounted. If the opener was <body>,
     // focus would stay in that input and swallow the next key (the reviewer ignores keys typed
     // into text fields): drop focus now, so the chosen screen gets the keyboard at once.
@@ -263,6 +268,7 @@ export function CommandPalette({
   const [storage] = useState(() =>
     recentsStorage === undefined ? defaultRecentsStorage() : recentsStorage,
   );
+  const opener = useOpenerMemory();
   return (
     <BaseDialog.Root
       open={open}
@@ -273,8 +279,14 @@ export function CommandPalette({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={MODAL_BACKDROP} />
         <BaseDialog.Viewport className={PALETTE_VIEWPORT}>
-          <BaseDialog.Popup className={PALETTE_POPUP} data-command-palette="">
+          <BaseDialog.Popup
+            className={PALETTE_POPUP}
+            data-command-palette=""
+            finalFocus={opener.finalFocus}
+          >
+            {opener.memory}
             <PaletteBody
+              findOpener={opener.find}
               getItems={getItems}
               storage={storage}
               onClose={() => {

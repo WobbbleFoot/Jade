@@ -156,7 +156,11 @@ export function useLazyModule<M>(module: LazyModule<M>): M | null {
   return loaded ? module.get() : null;
 }
 
-const MARKER = "data-lazy-popup";
+/**
+ * Each lazy trigger marks its element with an attribute of its own (`data-lazy-popup-<id>`), so
+ * two triggers that share one element (a Menu button inside a Tooltip) never overwrite each other.
+ */
+const MARKER = "data-lazy-popup-";
 
 // ── Input in progress ──────────────────────────────────────────────────────────────────────────
 // A click is a press and a release on the same element. Rebuilding the element in between would
@@ -271,11 +275,42 @@ function replayHover(element: Element): void {
   element.dispatchEvent(new MouseEvent("mousemove", init));
 }
 
+/**
+ * Remembers the focused element now and returns a function that finds it again later. A lazy
+ * trigger is rebuilt when its popup code arrives (the swap below), so the remembered node can be
+ * gone by the time focus must go back to it (a palette or sheet closing): this follows the
+ * trigger's marker to the rebuilt node. Null when it is gone for good.
+ */
+export function rememberFocus(): () => HTMLElement | null {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) return () => null;
+  // Every lazy marker on the element and its ancestors, with the way down from there to `el`.
+  const marks: { name: string; path: number[] }[] = [];
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    for (const name of node.getAttributeNames()) {
+      if (!name.startsWith(MARKER)) continue;
+      const path = pathWithin(node, el);
+      if (path) marks.push({ name, path });
+    }
+  }
+  return () => {
+    if (el.isConnected) return el;
+    for (const { name, path } of marks) {
+      const fresh = document.querySelector(`[${name}]`);
+      const target = fresh ? follow(fresh, path) : null;
+      if (target instanceof HTMLElement) return target;
+    }
+    return null;
+  };
+}
+
 export interface LazyTrigger<M> {
   /** The module once this trigger may render the real component, else null (render the stand-in). */
   impl: M | null;
   /** Spread onto the trigger element in both states, so it can be found again after the swap. */
-  marker: Record<typeof MARKER, string>;
+  marker: Record<string, string>;
+  /** This trigger's id (stable across the swap). */
+  key: string;
   /** The trigger's DOM element, or null before mount. */
   element: () => HTMLElement | null;
   /** The user asked for the popup before it loaded: load it now. */
@@ -290,7 +325,7 @@ export function useLazyTrigger<M>(module: LazyModule<M>): LazyTrigger<M> {
   const [forced, setForced] = useState(false);
   // What to put back after the swap: where focus was (a path from the trigger) and hover.
   const before = useRef<{ focus: number[] | null; hovered: boolean } | null>(null);
-  const element = () => document.querySelector<HTMLElement>(`[${MARKER}="${id}"]`);
+  const element = () => document.querySelector<HTMLElement>(`[${MARKER}${id}]`);
 
   useEffect(() => {
     if (upgraded) return undefined;
@@ -340,7 +375,8 @@ export function useLazyTrigger<M>(module: LazyModule<M>): LazyTrigger<M> {
 
   return {
     impl: upgraded ? module.get() : null,
-    marker: { [MARKER]: id },
+    marker: { [`${MARKER}${id}`]: "" },
+    key: id,
     element,
     force: () => {
       setForced(true);
