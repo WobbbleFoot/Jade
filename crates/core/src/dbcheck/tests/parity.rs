@@ -152,7 +152,10 @@ fn next_pos_without_new_cards_keeps_the_athena_default() {
     // Deliberate difference (flagged in the report): an Athena collection starts at 1 and the
     // data-safety tests require an empty collection to need no repair, so 1 is kept.
     let (mut col, _, _) = setup();
-    exec(&col, "DELETE FROM cards; DELETE FROM notes;");
+    exec(
+        &col,
+        "DELETE FROM cards; DELETE FROM notes; UPDATE config SET val = '1' WHERE key = 'nextPos'",
+    );
     let out = check(&mut col);
     assert_eq!(next_pos(&col), 1);
     assert_eq!(problem(&out, keys::NEXT_POSITION_FIXED), 0);
