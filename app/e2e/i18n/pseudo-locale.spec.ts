@@ -42,7 +42,7 @@ async function layout(page: Page) {
     let messages = 0;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent.trim();
+      const text = (node.textContent ?? "").trim();
       // A whole catalogue message: the bracket at each end is the thing that must stay visible.
       if (!/^\[.*\]$/s.test(text)) continue;
       const parent = node.parentElement;
