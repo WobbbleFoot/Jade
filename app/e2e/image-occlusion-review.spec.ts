@@ -55,6 +55,7 @@ const frame = (page: Page) => page.frameLocator('[data-slot-role="active"] ifram
 async function maskPixel(page: Page, x: number, y: number): Promise<number[] | null> {
   const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
   const f = await handle.contentFrame();
+  if (!f) throw new Error("card frame is gone");
   const value = await f.evaluate<number[] | null>(`(() => {
     const c = document.getElementById("image-occlusion-canvas");
     if (!c || c.width === 0) return null;
@@ -123,6 +124,7 @@ test("IO review: the frame CSP is in force and the IO script still runs", async 
   await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
   const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
   const f = await handle.contentFrame();
+  if (!f) throw new Error("card frame is gone");
   const probe = await f.evaluate<Record<string, string>>(`(async () => {
     const out = {};
     out.origin = window.origin;
