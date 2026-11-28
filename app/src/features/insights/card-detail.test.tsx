@@ -374,8 +374,7 @@ describe("Card Detail inside Insights", () => {
       {},
       {
         statsInsightsTree: ({ period }) => ({ ...sampleInsightsTree(period), fsrsEnabled: true }),
-        statsInsightsDeck: ({ period, includeStreak }) =>
-          sampleDeckInsights(period, includeStreak),
+        statsInsightsDeck: ({ period, includeStreak }) => sampleDeckInsights(period, includeStreak),
         statsTroubleSpots: () => sampleTroubleSpots(),
         statsDeckMap: () => MAP,
       },

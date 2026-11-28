@@ -8,7 +8,7 @@
  *   <CardDetail cardId={42} orderedIds={ids} fsrs onNavigate={setCard} onBack={…} />
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
@@ -55,6 +55,8 @@ const LINK =
   "rounded-xs text-accent-text underline-offset-2 hover:underline focus-visible:underline";
 const TERM = "text-subheadline text-label-2";
 const VALUE = "text-body text-label [overflow-wrap:anywhere]";
+const DIMMED =
+  "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled aria-disabled:shadow-none";
 const SECTION = "flex flex-col gap-2 rounded-lg bg-fill-3 p-3";
 
 /** "3 days ago", "last month": the nearest whole unit, in the user's language. */
@@ -131,12 +133,26 @@ export function CardDetail({
     if (key !== "ArrowLeft" && key !== "ArrowRight") return;
     step((key === "ArrowLeft") === rtl() ? nextId : prevId);
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    const t = e.target as HTMLElement;
-    const typing = t.closest("input, textarea, select, [contenteditable]") !== null;
-    if (e.defaultPrevented || typing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-    arrow(e.key);
-  };
+  // On the document, not the root: while the next card loads the focused button is gone and
+  // focus rests on the body, and the arrows must still work.
+  const latest = useRef(arrow);
+  useEffect(() => {
+    latest.current = arrow;
+  });
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const inside = t === document.body || root.current?.contains(t) === true;
+      const typing = t.closest("input, textarea, select, [contenteditable]") !== null;
+      if (!inside || typing || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      latest.current(e.key);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   const gone = [insights, rendered].some(
     (l) => l.load.state === "error" && l.load.error.kind === "NotFound",
@@ -164,10 +180,17 @@ export function CardDetail({
     );
   } else if (insights.load.state === "loading" || rendered.load.state === "loading") {
     body = (
-      <div role="status" aria-label={STRINGS.card.loading} className="flex flex-col gap-3">
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-8 w-48" />
-      </div>
+      // Same shape as the loaded fragment, so the button keeps its place (and focus) between cards.
+      <>
+        <div role="status" aria-label={STRINGS.card.loading}>
+          <Skeleton className="h-40 w-full" />
+        </div>
+        <div>
+          <Button variant="primary" aria-disabled className={DIMMED}>
+            {STRINGS.card.showAnswer}
+          </Button>
+        </div>
+      </>
     );
   } else if (insights.load.state === "ok" && rendered.load.state === "ok") {
     const c = insights.load.data;
@@ -183,12 +206,13 @@ export function CardDetail({
                 STRINGS.card.never
               ) : (
                 <Tooltip content={formatDateTime(Math.floor(c.lastAnsweredMs / 1000))}>
-                  <time
-                    tabIndex={0}
-                    dateTime={new Date(c.lastAnsweredMs).toISOString()}
-                    className="rounded-xs"
-                  >
+                  <time dateTime={new Date(c.lastAnsweredMs).toISOString()}>
                     {relative(c.lastAnsweredMs, now())}
+                    {/* The tooltip is for the mouse; this is the same date for everyone else. */}
+                    <span className="sr-only">
+                      {" "}
+                      ({formatDateTime(Math.floor(c.lastAnsweredMs / 1000))})
+                    </span>
                   </time>
                 </Tooltip>
               )}
@@ -220,7 +244,7 @@ export function CardDetail({
     });
     body = (
       <>
-        <div className="overflow-hidden rounded-lg border border-separator bg-content">
+        <div className="overflow-hidden rounded-lg border border-separator bg-content py-3">
           <CardFrame
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
@@ -266,12 +290,7 @@ export function CardDetail({
   }
 
   return (
-    <div
-      ref={root}
-      onKeyDown={onKeyDown}
-      data-card-detail=""
-      className="@container min-h-0 min-w-0 flex-1 overflow-auto"
-    >
+    <div ref={root} data-card-detail="" className="@container min-h-0 min-w-0 flex-1 overflow-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Heading className="min-w-0 text-title-2">{STRINGS.card.title}</Heading>
@@ -281,18 +300,21 @@ export function CardDetail({
             </span>
           )}
           <span className="flex-1" />
-          {[
-            [STRINGS.card.previous, prevId, <ChevronLeft key="l" />],
-            [STRINGS.card.next, nextId, <ChevronRight key="r" />],
-          ].map(([label, id, icon]) => (
+          {(
+            [
+              { label: STRINGS.card.previous, id: prevId, icon: <ChevronLeft /> },
+              { label: STRINGS.card.next, id: nextId, icon: <ChevronRight /> },
+            ] as const
+          ).map(({ label, id, icon }) => (
             <Button
-              key={String(label)}
+              key={label}
               size="sm"
+              className={DIMMED}
               icon={<span className="rtl:-scale-x-100">{icon}</span>}
               // Not `disabled`: focus must stay put when the end of the list is reached.
               aria-disabled={id === undefined}
               onClick={() => {
-                step(id as CardId | undefined);
+                step(id);
               }}
             >
               {label}

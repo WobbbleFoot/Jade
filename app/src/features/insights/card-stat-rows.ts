@@ -35,7 +35,8 @@ export function normalizeCardStatRows(stored: unknown): CardStatRow[] {
       const entry = (typeof item === "object" ? item : null) as Partial<
         Record<"id" | "visible", unknown>
       > | null;
-      const known = typeof entry?.id === "string" ? KNOWN.get(entry.id as CardStatRowId) : undefined;
+      const known =
+        typeof entry?.id === "string" ? KNOWN.get(entry.id as CardStatRowId) : undefined;
       if (!known || seen.has(known.id)) continue;
       seen.add(known.id);
       rows.push({

@@ -46,6 +46,7 @@ export const SECTION_IDS = [
   "insights-deck",
   "insights-map",
   "insights-map-worst",
+  "insights-card",
   "frame",
   "about",
   "frame-preview",

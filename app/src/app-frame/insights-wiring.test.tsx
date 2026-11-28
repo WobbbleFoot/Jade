@@ -20,13 +20,28 @@ describe("Insights links in the app frame", () => {
     insights: ({ onBrowse, onOpenStats, onOpenCardInfo }: ScreenContext) => (
       <div>
         <h1>Insights</h1>
-        <button type="button" onClick={() => onBrowse('deck:"Spanish"')}>
+        <button
+          type="button"
+          onClick={() => {
+            onBrowse('deck:"Spanish"');
+          }}
+        >
           browser
         </button>
-        <button type="button" onClick={() => onOpenStats(77)}>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenStats(77);
+          }}
+        >
           charts
         </button>
-        <button type="button" onClick={() => onOpenCardInfo(1234)}>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenCardInfo(1234);
+          }}
+        >
           card info
         </button>
       </div>
