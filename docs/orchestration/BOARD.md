@@ -11,17 +11,17 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | PALETTE-OPENER (R16) | in progress | 2026-11-28T21:45Z | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
+| design-system | — | idle (PALETTE-OPENER approved, BATCH-6) | — | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
 | ui-study | P18.05b2 (critical path) | in progress | 2026-11-28T22:07Z | IO-FRAME-CHECK approved, in PR #1 |
-| ui-authoring | I18N-SPLIT (R18, blocks PR #2) | in progress | 2026-11-28T22:07Z | P15.05a-2 approved (BATCH-5) |
+| ui-authoring | — | idle (I18N-SPLIT in PR #2; P15.05b approved, BATCH-6) | — | P15.05a-2 approved (BATCH-5) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05b2 (ui-study) · I18N-SPLIT (ui-authoring) · PALETTE-OPENER + FOCUS-COLD-START (design-system).
+P18.05b2 (ui-study).
 
 ## In review / waiting to merge
-- **PR #2 = BATCH-5** (master/BATCH-5 0a8e74a; **blocked**: G7 startup bundle 598 KB > 523 KB limit → I18N-SPLIT; Windows focus flake R17; all other gates pass in CI): SCHEMA11-USN, P15.01b (+ `browser_search_page`), PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source (A-ANKI-REF).
-- **Next batch (approved):** P18.06, DBCHECK-PARITY, P18.05b1. P15.05b reported, review held until I18N-SPLIT.
+- **PR #2 = BATCH-5** (master/BATCH-5 02ef2c7 = batch + I18N-SPLIT; local G0 + G7 pass, startup 487,637 B; hosted CI running).
+- **BATCH-6 (approved, pre-integrated as master/BATCH-6-next a08cfaa):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b; P18.05b1 arrives with P18.05b2's tip.
 - **main CI:** run 46189974799 failed 1 e2e on Windows (R16 focus return; rerun queued).
 
 ## Queued next (in order)
