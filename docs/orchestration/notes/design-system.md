@@ -139,3 +139,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Never put outline-none on a focusable element: it removes the global :focus-visible ring (Tabs, Disclosure and TAB_PANEL had it). SplitView and Table draw their own focus by design.
 - Mock app has no onboarding, Add or Deck options mounted; test those on gallery sections (onboarding is now one).
 - Known gaps: F1 sideways scroll at 200 percent on Settings and Note Types (SIDEWAYS_AT_200 in reflow.spec.ts). P15.04b walkthrough doc still to write.
+## A11Y-FOLLOWUPS
+- Lint: `athena/no-bare-outline-none` (app/eslint-rules/focus-ring.js + .d.ts, test src/design/focus-ring-rule.test.ts). `outline-none`/`outline-0` needs `focus-visible:` in the same string, else an `eslint-disable-next-line athena/no-bare-outline-none -- <why>` (popup surfaces, roving items, framed inputs).
+- Sidebar: `useNarrowWindow` (matchMedia max-width 699px). Narrow = a peek (`narrowOpen`, not saved, closes after a choice); `savedCollapsed` is the wide-window choice. `SIDEWAYS_AT_200` is now empty (kept as the mechanism).
+- Study route: `study()` in AppFrame resolves the viewed deck (or curDeck) to its full name via `commands.decksGet`, then `go("study", name)`; no deck known => immediate `go("study")`.
+- Menu "Enter doesn't open": not reproducible (also with MenuPopup delayed); specs in e2e/a11y/menu-keyboard.spec.ts need a Windows userAgent to show the button.
+- Heredocs with python in the Bash tool are blocked in worktrees at times; use Edit/Write.
