@@ -129,6 +129,23 @@ export function CardFrame({
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const keyPort = useRef<MessagePort | null>(null);
+  // F4 hardening: the frame sends `ready` exactly once per load. A second one means card JS
+  // reloaded or navigated the frame, so it is treated as compromised: blanked, ignored, and the
+  // key port closed, until the next card gets a fresh element.
+  const readySeen = useRef(false);
+  const taintedRef = useRef(false);
+  const [taint, setTaint] = useState<{ card: RenderedCard; n: number } | null>(null);
+  const tainted = taint?.card === card;
+  const cardRef = useRef(card);
+  useEffect(() => {
+    cardRef.current = card;
+    taintedRef.current = tainted;
+  });
+  useEffect(() => {
+    // A new element (first mount, compromise or recovery) starts with no ready and no port.
+    readySeen.current = false;
+    keyPort.current = null;
+  }, [tainted, taint?.n]);
   const [height, setHeight] = useState(0);
   const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
   useEffect(() => {
@@ -157,15 +174,27 @@ export function CardFrame({
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const win = iframe.current?.contentWindow;
-      if (!win || event.source !== win) return;
+      if (!win || event.source !== win || taintedRef.current) return;
       const msg = parseFrameMessage(event.data);
       if (!msg) return;
       const h = handlers.current;
       switch (msg.type) {
         case "ready":
           // F4: the first `ready` carries the frame's private key port. Keys are accepted only
-          // from that port; a later (forged) `ready` cannot replace it.
-          if (!keyPort.current && event.ports[0]) {
+          // from that port.
+          if (readySeen.current) {
+            taintedRef.current = true;
+            if (keyPort.current) {
+              keyPort.current.onmessage = null;
+              keyPort.current.close();
+            }
+            keyPort.current = null;
+            setReady(false);
+            setTaint((t) => ({ card: cardRef.current, n: (t?.n ?? 0) + 1 }));
+            break;
+          }
+          readySeen.current = true;
+          if (event.ports[0]) {
             const port = event.ports[0];
             keyPort.current = port;
             port.onmessage = (e: MessageEvent) => {
@@ -229,8 +258,10 @@ export function CardFrame({
 
   return (
     <iframe
+      // A new element for every compromise and recovery, so no state survives into the next.
+      key={`${taint?.n ?? 0}-${tainted}`}
       ref={iframe}
-      src={frameUrl}
+      src={tainted ? "about:blank" : frameUrl}
       sandbox={CARD_SANDBOX}
       title={title}
       data-ready={ready}

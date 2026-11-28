@@ -205,13 +205,41 @@ describe("CardFrame", () => {
       expect(onLinkOpen).not.toHaveBeenCalled();
     });
 
-    it("keeps the first port: a later forged ready cannot swap in card JS's own port", () => {
+    it("a second ready means the frame reloaded itself: it is blanked and ignored (key port fail-closed)", () => {
       const onKey = vi.fn();
-      const { iframe } = mount({ onKey });
+      const onAudio = vi.fn();
+      const onLinkOpen = vi.fn();
+      const { iframe, fromFrame, container } = mount({ onKey, onAudio, onLinkOpen });
       const first = readyWithPort(iframe);
+      expect(iframe).toHaveAttribute("data-ready", "true");
       const forged = readyWithPort(iframe);
+      // The forged port is never adopted and the first one is closed: no key can arrive.
       expect(forged.onmessage).toBeNull();
       act(() => first.onmessage?.({ data: { v: 1, type: "key", ...key } }));
+      expect(onKey).not.toHaveBeenCalled();
+      // The compromised element is replaced by a blank frame; nothing it sent is acted on.
+      const blank = container.querySelector("iframe");
+      expect(blank).not.toBe(iframe);
+      expect(blank).toHaveAttribute("src", "about:blank");
+      expect(blank).toHaveAttribute("data-ready", "false");
+      fromFrame({ v: 1, type: "link:open", url: "https://x.test" });
+      fromFrame({ v: 1, type: "audio:replay" });
+      expect(onLinkOpen).not.toHaveBeenCalled();
+      expect(onAudio).not.toHaveBeenCalled();
+    });
+
+    it("loads a fresh frame (new key port) when the next card arrives after a compromise", () => {
+      const onKey = vi.fn();
+      const { iframe, container, rerender } = mount({ onKey });
+      readyWithPort(iframe);
+      readyWithPort(iframe);
+      expect(container.querySelector("iframe")).toHaveAttribute("src", "about:blank");
+      rerender(<CardFrame card={{ ...card }} side="question" theme="light" platform="mac" onKey={onKey} />);
+      const fresh = container.querySelector("iframe");
+      expect(fresh).not.toBe(iframe);
+      expect(fresh).toHaveAttribute("src", cardFrameUrl());
+      const port = readyWithPort(fresh as HTMLIFrameElement);
+      act(() => port.onmessage?.({ data: { v: 1, type: "key", ...key } }));
       expect(onKey).toHaveBeenCalledTimes(1);
     });
   });
