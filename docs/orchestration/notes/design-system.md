@@ -145,3 +145,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Study route: `study()` in AppFrame resolves the viewed deck (or curDeck) to its full name via `commands.decksGet`, then `go("study", name)`; no deck known => immediate `go("study")`.
 - Menu "Enter doesn't open": not reproducible (also with MenuPopup delayed); specs in e2e/a11y/menu-keyboard.spec.ts need a Windows userAgent to show the button.
 - Heredocs with python in the Bash tool are blocked in worktrees at times; use Edit/Write.
+## IO-MAC-SPACE
+- Command palette: the popup keeps its input mounted and focused during the fade-out, so keys pressed right after choosing an item are typed into it (reviewer ignores editable targets). `run` now blurs focus inside the popup. Red test: stretch `[data-command-palette]` transition to 4s via addStyleTag, press Space.
+- CPU throttling (CDP) does not reproduce timing races where polls outlast the window; stretch the specific transition instead. `pkill -f` on a pattern in your own command kills your shell (again).
+- Quick gate paths are comma separated: `--paths app/src,app/e2e`.

@@ -865,6 +865,19 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         ? notes.map((n) => n.id)
         : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
     },
+    // Base default for CCR-25; the browser scenario overrides it (and adds the 50k worst case).
+    browserSearchPage: ({ search, mode, offset, limit }) => {
+      const q = search
+        .toLowerCase()
+        .replace(/deck:\S+/g, "")
+        .trim();
+      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+      const all =
+        mode === "notes"
+          ? notes.map((n) => n.id)
+          : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+      return { ids: all.slice(offset, offset + limit), total: all.length };
+    },
     browserRows: ({ ids, mode, columns }) =>
       ids.map((id) => {
         const card =

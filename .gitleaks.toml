@@ -13,4 +13,6 @@ paths = [
   '''LICENSE''',
   # Throwaway self-signed TLS test keys for the https transport tests (P13.06b); never used outside tests.
   '''crates/core/src/sync_client/testdata/.*\.der''',
+  # Anki's public source at a pinned tag (reference only). Its sync tests hold a dummy host key next to user "user" / password "pass".
+  '''tools/parity/anki-ref/.*''',
 ]
