@@ -107,6 +107,26 @@ const focusKey = (page: Page) =>
     return `${el.tagName}|${el.getAttribute("role") ?? ""}|${name}|${String(Math.round(r.x))},${String(Math.round(r.y))}`;
   });
 
+export const containsFocus = (inside: ReturnType<Page["locator"]>) =>
+  inside.evaluate((el) => el.contains(document.activeElement));
+
+/**
+ * Waits until focus has settled on a real element. Base UI parks focus on an invisible
+ * `[data-base-ui-focus-guard]` span for a moment when Tab leaves a popup, then moves it back inside;
+ * on a slow machine a read in that window saw the guard (CI: "focus left the modal at SPAN|||0,0").
+ */
+export async function settleFocus(page: Page, inside?: ReturnType<Page["locator"]>) {
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(
+          () => document.activeElement?.hasAttribute("data-base-ui-focus-guard") === false,
+        )) && (inside ? await containsFocus(inside) : true),
+      { message: "focus never settled on a real element inside the modal" },
+    )
+    .toBe(true);
+}
+
 /**
  * Presses Tab `count` times. Every stop must show a focus indicator and focus must move each
  * time (a Tab that leaves focus where it was is a trap). `inside` limits where focus may be
@@ -121,13 +141,13 @@ export async function tabThrough(
   let previous = await focusKey(page);
   for (let i = 0; i < count; i++) {
     await page.keyboard.press("Tab");
+    await settleFocus(page, inside);
     const key = await focusKey(page);
     expect(key, `Tab ${String(i + 1)} left focus unchanged (trap)`).not.toBe(previous);
     if (key !== "") {
       await expectFocusVisible(page, key);
       if (inside) {
-        const held = await inside.evaluate((el) => el.contains(document.activeElement));
-        expect(held, `focus left the modal at ${key}`).toBe(true);
+        expect(await containsFocus(inside), `focus left the modal at ${key}`).toBe(true);
       }
       stops.add(key);
     }

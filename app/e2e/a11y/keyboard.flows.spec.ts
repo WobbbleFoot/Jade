@@ -2,7 +2,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSection } from "../gallery-helpers";
 import { modKey } from "../keys";
-import { type AppTheme, expectFocusVisible, goTo, openApp, tabThrough } from "./helpers";
+import {
+  type AppTheme,
+  expectFocusVisible,
+  goTo,
+  openApp,
+  settleFocus,
+  tabThrough,
+} from "./helpers";
 
 /**
  * P15.04a: every main flow with the keyboard only (no mouse): focus is always visible, Tab never
@@ -25,15 +32,18 @@ async function runPalette(page: Page, query: string) {
 /** A modal keeps focus (Tab, Shift+Tab), then Escape closes it and focus lands somewhere real. */
 async function modalRoundTrip(page: Page, dialog: Locator) {
   await expect(dialog).toBeVisible();
-  const inside = await dialog.evaluate((el) => el.contains(document.activeElement));
-  expect(inside, "focus moves into the modal on open").toBe(true);
+  await settleFocus(page, dialog); // focus moves in once the dialog has mounted, not before
   await tabThrough(page, 12, dialog);
   await page.keyboard.press("Shift+Tab");
-  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await settleFocus(page, dialog);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  const body = await page.evaluate(() => document.activeElement === document.body);
-  expect(body, "focus returns to the page, not to <body>").toBe(false);
+  // Focus is restored to the opener once the popup has unmounted, a frame or two after it hides.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement === document.body), {
+      message: "focus returns to the page, not to <body>",
+    })
+    .toBe(false);
 }
 
 for (const theme of THEMES) {
@@ -64,6 +74,7 @@ for (const theme of THEMES) {
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
       await expect(page.getByText("Step 1 of")).toBeVisible();
+      await settleFocus(page, dialog);
       await page.keyboard.press("Tab");
       await modalRoundTrip(page, dialog);
     });
@@ -134,8 +145,12 @@ for (const theme of THEMES) {
       await runPalette(page, "Sync");
       const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
       await expect(dialog).toBeVisible();
-      await page.getByRole("textbox", { name: "Server address" }).focus();
+      // Each field is focused explicitly (not by Tab) and its value awaited, so typing never races
+      // the sheet's own focus move and does not depend on a platform's Tab order.
+      const server = page.getByRole("textbox", { name: "Server address" });
+      await server.focus();
       await page.keyboard.type("https://sync.example.com");
+      await expect(server).toHaveValue("https://sync.example.com");
       await page.keyboard.press("Tab");
       await page.keyboard.type("me");
       await page.keyboard.press("Tab");
