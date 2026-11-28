@@ -157,7 +157,10 @@ describe("CardFrame", () => {
       shiftKey: false,
       repeat: false,
     };
-    type FakePort = { onmessage: ((e: { data: unknown }) => void) | null; close: () => void };
+    interface FakePort {
+      onmessage: ((e: { data: unknown }) => void) | null;
+      close: () => void;
+    }
     /** A `ready` message that transfers the frame's private key port. */
     const readyWithPort = (iframe: HTMLIFrameElement): FakePort => {
       const port: FakePort = { onmessage: null, close: () => undefined };

@@ -58,7 +58,15 @@ function setup() {
   const render = (p: Partial<RenderPayload>) => {
     rt.receive({ v: 1, type: "render", payload: { ...base, ...p } });
   };
-  return { rt, posted, keys, setTrusted: (t: boolean) => (trusted = t), audio, render, qa: () => document.getElementById("qa") };
+  return {
+    rt,
+    posted,
+    keys,
+    setTrusted: (t: boolean) => (trusted = t),
+    audio,
+    render,
+    qa: () => document.getElementById("qa"),
+  };
 }
 
 describe("card classes", () => {
