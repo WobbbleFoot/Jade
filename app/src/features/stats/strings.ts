@@ -2,7 +2,7 @@
  * Every label the Statistics screen shows (P11.14). English only until i18n lands (P15.05);
  * keep the keys stable.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/stats";
 import type { CardCountKind, RetentionPeriod, ReviewKind } from "../../design/charts/adapters";
 
 export const STRINGS = {

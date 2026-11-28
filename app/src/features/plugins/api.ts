@@ -6,7 +6,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/plugins";
 import type { AppError } from "../../ipc/bindings";
 import type { Permission } from "../../plugins/capabilities";
 

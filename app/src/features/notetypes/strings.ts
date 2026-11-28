@@ -1,7 +1,7 @@
 /**
  * User-facing strings for the note types manager (P11.13). Moves to `app/src/i18n/` in P15.05.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/notetypes";
 import type { StockNotetypeKind } from "../../ipc/bindings";
 import type { LintIssue, NameProblem } from "./logic";
 

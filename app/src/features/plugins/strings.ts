@@ -2,7 +2,7 @@
  * Every label of the Plugins tab (P14.01b). English only until i18n lands (P15.05); keep the
  * keys stable. Permission texts are plain language: what the plugin could do, not API names.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/plugins";
 import type { Permission } from "../../plugins/capabilities";
 
 /** Keyed by the full permission table: a missing entry is a compile error. */

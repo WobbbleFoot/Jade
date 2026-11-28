@@ -1,4 +1,4 @@
-import { t } from "./index";
+import { t } from "./ns/error";
 import type { AppError } from "../ipc/bindings";
 
 /** The developer message of an error, tucked under a copyable "Details" disclosure (CCR-32). */

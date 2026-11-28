@@ -1,5 +1,5 @@
 /** Labels for the deck-level extras (P12.08), resolved through the message catalogue. */
-import { t } from "../../../i18n";
+import { t } from "../../../i18n/ns/options";
 
 export const EXTRAS = {
   description: {

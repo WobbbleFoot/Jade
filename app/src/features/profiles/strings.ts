@@ -1,5 +1,5 @@
 /** Labels for the Profiles and Backups window (P12.09). English only until P15.05; keep keys stable. */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/profiles";
 import { formatBytes, formatDate } from "../settings/strings";
 
 export { formatBytes, formatDate };

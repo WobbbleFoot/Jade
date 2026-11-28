@@ -2,7 +2,8 @@
  * Every label of the study screens. English only until i18n lands (P15.05), which replaces this
  * module with message lookups; keep the keys stable.
  */
-import { currentLocale, t } from "../../i18n";
+import { currentLocale } from "../../i18n";
+import { t } from "../../i18n/ns/study";
 
 export const STUDY_STRINGS = {
   region: t("study.region"),

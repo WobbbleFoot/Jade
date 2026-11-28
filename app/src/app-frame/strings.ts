@@ -3,7 +3,7 @@
  * keep the keys stable. Action titles come from the platform catalogue
  * (`platform/actions.json`), not from here.
  */
-import { t } from "../i18n";
+import { t } from "../i18n/ns/frame";
 
 export const STRINGS = {
   sidebar: {
