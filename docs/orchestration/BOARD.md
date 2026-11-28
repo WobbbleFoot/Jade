@@ -1,35 +1,29 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-25 (session resume)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-12-01T16:46Z (wave 2b dispatch). Progress 137/155._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | — | idle | — | P12.07a merged ✔ |
-| templates | — | idle | — | P02.08 merged ✔ |
-| scheduler | P12.01 | re-dispatching (prior agent lost, no commits) | 2026-11-25 | P03.08 merged ✔ |
-| queues-search | — | idle | — | P06.02 merged ✔ |
-| interop-parity | P08.01 | paused (1 WIP commit on branch) | 2026-11-19T09:41Z | — |
-| platform | P09.01 | re-dispatching (uncommitted WIP in worktree) | 2026-11-25 | P09.05 merged ✔ |
-| design-system | — | idle | — | P10.07 merged ✔ |
-| ui-study | — | idle | — | P11.03 merged ✔ |
-| ui-authoring | P12.07b | re-dispatching (prior agent lost); P11.06a paused (1 WIP commit) | 2026-11-25 | — |
-| sync | P13.01 | paused (1 WIP commit on branch) | 2026-11-19T09:41Z | — |
+| core-storage | FSRS-RESUME-ON-OPEN | working (a1df43acec3528947) | 2026-12-01T16:45Z | FSRS-RECOMPUTE-JOB merged ✔ |
+| templates | — | idle | — | TEST-CMD-NOTES2 merged ✔ |
+| scheduler | — | idle | — | WIRE-CMD-SCHED merged ✔ |
+| queues-search | P18.03 | working (abe88761e222cad8e) | 2026-12-01T16:45Z | P18.02 merged ✔ |
+| interop-parity | IO-ROUNDTRIP | working (a7f995cdd1095ad1b) | 2026-12-01T16:45Z | RESTORE-GUARD merged ✔ |
+| platform | FRAME-NO-REVEAL + SECURITY-MD | working (aa294bd635880042a) | 2026-12-01T16:45Z | P15.03 merged ✔ |
+| design-system | PALETTE-BROWSE + PREACT-RO | working (a312c18f2b21af81c) | 2026-12-01T16:45Z | PREACT-PROOF (a) reported (not merged, owner) |
+| ui-study | SM2-BAND | working (ae219a8f9aa9c4625) | 2026-12-01T16:45Z | PLAIN-LANG merged ✔ |
+| ui-authoring | P15.05a | working (a0085c1ab87a8a5b8) | 2026-12-01T16:45Z | P12.03b r1 merged ✔ |
+| sync | SYNC-HARDEN | working (ac2d14b55675c0ca8) | 2026-12-01T16:45Z | SYNC-KEYCHAIN merged ✔ |
 
-## In progress
-P12.01 · P09.01 · P12.07b (critical path → P15.04)
-
-## Paused (WIP on branches)
-P08.01 · P13.01 · P11.06a
+## Queued next
+- ui-study: IO-FRAME-CHECK · platform: PER-COMMAND-CAPS (F5) · design-system: P15.04 · ui-authoring: P15.05b, then P18.11 (needs P18.06/07) · queues-search: P15.01b
+- master: DROP-PLUGIN-FS, CCR-26 plugin_commands, mock onboardingDone, SyncButton shortcut, import_colpkg→announce_switched
+- checkpoint (quiet machine): benches incl. deck_map/insights (D16)
+- Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
 —
 
 ## Merged (last 10)
-P06.02 · P12.07a · P11.03 · P06.01 · P07.02 · P02.08 · P10.07 · P02.07 · P07.01 · P10.06
-
-## Main
-- Head: 4b9df50 (+ this board commit)
-- Status: green (last quick gates PASS)
-- Merged: 47 steps (per MERGE entries; CP-03 counted 49/134 incl. Wave 0)
-- Last checkpoint: CP-03
+UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
