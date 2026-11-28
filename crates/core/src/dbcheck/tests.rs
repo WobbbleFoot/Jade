@@ -482,3 +482,33 @@ fn filtered_card_with_positive_odue_on_a_review_card_keeps_it() {
     assert_eq!(problem(&out, keys::INVALID_DUE), 0);
     assert_eq!(card_row(&col, "odue"), 99);
 }
+
+#[test]
+fn filtered_new_card_wrap_uses_the_stored_value_before_any_clamp() {
+    // Anki runs fix_due_new.sql first, on the raw stored value: 5000000000123 % 1000000 = 123.
+    // Clamping to i32 first would give 1483647.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = 5000000000123, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), 1_000_123);
+}
+
+#[test]
+fn filtered_new_card_wrap_truncates_a_real_due_instead_of_rounding_it() {
+    // SQLite `%` casts a REAL operand to INTEGER by truncation: 2500000.7 -> 2500000 -> 1500000.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = 2500000.7, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), 1_500_000);
+}
+
+#[test]
+fn filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today() {
+    // Statements run in sequence: type 0 / queue 2 / due 2500000 -> 1500000 (new rule), then
+    // queue = 2 AND due > 100000 -> today.
+    let (mut col, _) = filtered_card("type = 0, queue = 2, due = 2500000, odue = 0");
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), today);
+}

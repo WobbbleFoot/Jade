@@ -115,25 +115,45 @@ fn i64_to_f64(v: i64) -> f64 {
     }
 }
 
-/// Anki's due repair for a card in a filtered deck (`odid != 0`):
-/// - new card (`type = 0`, `queue != 4`) with `due >= 1000000` -> `1000000 + due % 1000000`;
-/// - review-queue card with `due > 100000` -> today;
-/// - any other `due`, and `odue`, are only rounded and clamped to the i32 range.
+/// Anki's due repair for a card in a filtered deck (`odid != 0`). Like Anki's
+/// `fix_card_properties`, the statements run in sequence, each on the result of the previous:
+/// 1. `fix_due_new.sql`: new card (`type = 0`, `queue != 4`) with `due >= 1000000` ->
+///    `1000000 + due % 1000000` on the stored value (no rounding or clamping first; SQLite's `%`
+///    truncates a REAL operand toward zero);
+/// 2. `fix_due_other.sql`: `queue = 2` with `due > 100000` -> today, else round and clamp to i32.
 ///
-/// `odue` is never zeroed here: that reset (`fix_odue.sql`) has an `AND NOT odid` clause.
+/// `odue` is only rounded and clamped (`fix_odue.sql` zeroes it only `AND NOT odid`).
 fn fix_filtered_due(row: &mut [Value], ctype: i64, queue: i64, today: i64) {
-    if let Some(due) = round_clamp_i32(&row[C_DUE]) {
-        let fixed = if ctype == CardType::New as i64 && queue != 4 && due >= 1_000_000 {
-            1_000_000 + due % 1_000_000
-        } else if queue == CardQueue::Review as i64 && due > MAX_REVIEW_DAY {
-            today
-        } else {
-            due
+    let wraps = ctype == CardType::New as i64
+        && queue != 4
+        && value_f64(&row[C_DUE]).is_some_and(|due| due >= 1_000_000.0);
+    if wraps {
+        let whole = match &row[C_DUE] {
+            Value::Integer(v) => *v,
+            // Saturating truncation, as SQLite's CAST(real AS INTEGER).
+            #[allow(clippy::cast_possible_truncation)]
+            Value::Real(v) => v.trunc() as i64,
+            _ => 0,
         };
-        row[C_DUE] = Value::Integer(fixed);
+        row[C_DUE] = Value::Integer(1_000_000 + whole % 1_000_000);
+    }
+    if let Some(due) = value_f64(&row[C_DUE]) {
+        if queue == CardQueue::Review as i64 && due > i64_to_f64(MAX_REVIEW_DAY) {
+            row[C_DUE] = Value::Integer(today);
+        } else if let Some(d) = round_clamp_i32(&row[C_DUE]) {
+            row[C_DUE] = Value::Integer(d);
+        }
     }
     if let Some(odue) = round_clamp_i32(&row[C_ODUE]) {
         row[C_ODUE] = Value::Integer(odue);
+    }
+}
+
+fn value_f64(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(v) => Some(i64_to_f64(*v)),
+        Value::Real(v) => Some(*v),
+        _ => None,
     }
 }
 

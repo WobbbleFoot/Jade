@@ -21,6 +21,13 @@ Source read: `ankitects/anki` tag 26.09.4, raw files fetched over HTTPS (`rslib/
 - `data_safety_completed_import_leaves_only_the_next_position_repair`: red against the old import (`left: []`, `right: [("dbcheck.nextPositionFixed", 1)]`), green now.
 - `data_safety_kill_during_import_is_all_or_nothing`: requires exactly `[nextPositionFixed x1]` when the import committed and no repairs when rolled back. The old rounds were all killed before commit, so a 2000 ms round that lets the import finish was added; it is red against the old import and green now. Only that one key is accepted (A-NEXTPOS-IMPORT).
 
+## Review round 1: statements run in sequence
+`fix_filtered_due` first merged Anki's two due statements into one branch after rounding/clamping. Anki runs `fix_due_new.sql` on the stored value (no round/clamp; SQLite `%` truncates a REAL), then `fix_due_other.sql` on the result. Now sequential. New tests, red before (`left` = old result, `right` = Anki's), green after:
+- a. type 0, queue 0, due 5000000000123 -> 1000123 (old: 1483647).
+- b. type 0, queue 0, due 2500000.7 (REAL) -> 1500000 (old: 1500001).
+- c. type 0, queue 2, due 2500000 -> today (old: 1500000). Reachable through `check_database`: no earlier Athena repair normalises type 0 / queue 2.
+Home-deck (`odid = 0`) branch, same inputs: c matches Anki (review branch sends due > 100000 to today). a and b differ: a REAL due is treated as invalid and any new-card due outside 0..=1000000 is reset to `nextPos`, instead of Anki's `1000000 + due % 1000000`. That is Athena's broader rule, not a few-line merge slip, so it is left for DBCHECK-PARITY.
+
 ## Deviations and follow-ups (outside the step)
 - Anki sets `nextPos = max(due)+1` unconditionally (it can lower it, and ignores `odue`). Athena's `check_next_position` only raises it and counts `odue` of filtered cards. Kept.
 - For home-deck cards Athena still zeroes any `odue != 0` and resets out-of-range dues to `nextPos`/today, broader than Anki's SQL (a real Anki new card with a stale positive `odue` is "repaired" by Athena). Worth a follow-up step.
