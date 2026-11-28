@@ -13,7 +13,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 | platform | — | idle (PER-COMMAND-CAPS held for gate) | — | FRAME-NO-REVEAL approved |
 | design-system | P15.04a | working (a75fad2b15292bdb6) | 2026-12-01T18:32Z | PALETTE-BROWSE approved, awaiting merge gate |
 | ui-study | IO-FRAME-CHECK | working (a855ed9af983e3685) | 2026-12-01T17:40Z | SM2-BAND approved, awaiting merge gate |
-| ui-authoring | P15.05a | working (a0085c1ab87a8a5b8) | 2026-12-01T16:45Z | P12.03b r1 merged ✔ |
+| ui-authoring | — | idle (P15.05a-2 held for gate) | — | P15.05a-1 approved |
 | sync | SYNC-HARDEN r1 | revising (ac2d14b55675c0ca8) | 2026-12-01T20:06Z | SYNC-KEYCHAIN merged ✔ |
 
 ## Queued next
@@ -23,7 +23,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 - Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
-SM2-BAND (approved) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
+SM2-BAND (approved) · P15.05a-1 (approved, next batch) · IO-ROUNDTRIP (approved, next batch) · FRAME-NO-REVEAL (approved, next batch) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
 
 ## Merged (last 10)
 UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
