@@ -660,6 +660,40 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
 
 /// A-Q6: ids, mtimes and usns outside ±(2^53-1) / i32 are refused by the server with a clear
 /// error and change nothing.
+/// Regression (SYNC-FLAKE): `abort` used to reply before the session thread released the file
+/// lock, so an immediate `start` could get 409 under load.
+#[test]
+fn data_safety_abort_releases_the_lock_before_replying() {
+    let server = Server::start();
+    let http = server.http();
+    let auth = Some(server.auth.access_token.as_str());
+    let post = |path: &str, v: &serde_json::Value| {
+        raw(
+            &http,
+            "POST",
+            path,
+            serde_json::to_vec(v).unwrap(),
+            "application/json",
+            None,
+            auth,
+        )
+    };
+    for i in 0..100 {
+        let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
+        assert_eq!(
+            start.status,
+            200,
+            "start {i}: {}",
+            String::from_utf8_lossy(&start.body)
+        );
+        let v = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap();
+        post(
+            ep::SYNC_ABORT,
+            &serde_json::json!({"session_id": v["session_id"]}),
+        );
+    }
+}
+
 #[test]
 fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
     let server = Server::start();
@@ -684,17 +718,17 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
             auth,
         )
     };
-    // Abort is asynchronous: the previous session's lock may be held for a moment.
+    // Abort returns only after the session's lock is released, so no retry is needed.
     let start_session = || -> String {
-        for _ in 0..50 {
-            let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
-            if start.status == 200 {
-                let v = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap();
-                return v["session_id"].as_str().unwrap().to_owned();
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        panic!("server never released the sync lock");
+        let start = post(ep::SYNC_START, &serde_json::json!({"last_sync_usn": 1}));
+        assert_eq!(
+            start.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&start.body)
+        );
+        let v = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap();
+        v["session_id"].as_str().unwrap().to_owned()
     };
     let too_big = 9_007_199_254_740_993_i64; // 2^53 + 1
     for (target, field, value) in [

@@ -81,7 +81,7 @@ describe("Deck options", { timeout: 20_000 }, () => {
       "New Cards",
       "Lapses",
       "Display Order",
-      "FSRS",
+      "Smart scheduling (FSRS)",
       "Burying",
       "Audio",
       "Timers",
@@ -91,7 +91,7 @@ describe("Deck options", { timeout: 20_000 }, () => {
     ]) {
       expect(screen.getByRole("group", { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole("button", { name: "About Learning steps" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About Steps for new cards" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
@@ -111,9 +111,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
     const update = vi.fn(commands.decksConfigUpdate);
     const deck = await firstDeck();
     renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: update })} />);
-    const field = await screen.findByRole("textbox", { name: "Learning steps" });
+    const field = await screen.findByRole("textbox", { name: "Steps for new cards" });
     expect(field).toHaveValue("1m 10m");
-    expect(screen.getByText("1m 10m → graduates to 1 day")).toBeInTheDocument();
+    expect(screen.getByText("1m 10m → first review 1 day later")).toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "1m 0m");
     expect(screen.getByText(/“0m” isn’t a valid step/)).toBeInTheDocument();
@@ -142,7 +142,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
   it("keeps edits and explains a failed save", async () => {
     const deck = await firstDeck();
     renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: fail })} />);
-    await userEvent.click(await screen.findByRole("switch", { name: /Bury new siblings/ }));
+    await userEvent.click(
+      await screen.findByRole("switch", { name: /Hide other new cards of the same note/ }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
     // The FSRS slider adds its own (empty) live region, so pick the status that carries the text.

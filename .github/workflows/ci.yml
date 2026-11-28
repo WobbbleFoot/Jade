@@ -85,6 +85,17 @@ jobs:
       - name: just check
         run: just check
 
+      # A failing e2e test leaves its Playwright trace and page snapshot here. Some failures only
+      # happen on one platform's hosted runner, so the trace is the only evidence there is.
+      - name: Upload Playwright failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures-${{ runner.os }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: app/test-results/
+
   gates:
     name: safety gates (merge level)
     runs-on: ubuntu-latest

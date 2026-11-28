@@ -48,9 +48,11 @@ pub enum LastResult {
 }
 
 /// Whether a card is studyable.
+// CCR-33: exported to TypeScript as `MapCardState`; `CardState` is the scheduler's state there.
+// The container rename only changes the type name; JSON values stay "active"/"suspended"/"buried".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename = "MapCardState", rename_all = "camelCase")]
 pub enum CardState {
     Active,
     Suspended,

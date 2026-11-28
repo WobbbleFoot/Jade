@@ -15,6 +15,19 @@ const post = (msg: FrameToHost) => {
   parent.postMessage(msg, "*");
 };
 
+// F4: real key presses travel over a private MessageChannel. `port1` lives only in this module's
+// closure (the bootstrap runs before any card script), so card JS cannot post on it; `port2` is
+// handed to the host once, in the first `ready`. Methods are captured now so later prototype
+// patching by card scripts has no effect.
+const keyChannel = new MessageChannel();
+const keyPort = keyChannel.port1;
+const sendOnKeyPort = keyPort.postMessage.bind(keyPort) as (msg: FrameToHost) => void;
+const postMessageToParent = parent.postMessage.bind(parent) as (
+  msg: unknown,
+  target: string,
+  transfer?: Transferable[],
+) => void;
+
 let player: HTMLAudioElement | null = null;
 const audio: AudioBackend = {
   play(filename, onEnd, onError) {
@@ -37,6 +50,7 @@ installImageOcclusion(window);
 const runtime = createFrameRuntime({
   doc: document,
   post,
+  postKey: sendOnKeyPort,
   audio,
   mathJax: () => (window as unknown as { MathJax?: MathJaxLike }).MathJax,
 });
@@ -52,4 +66,4 @@ if (typeof ResizeObserver !== "undefined") {
   }).observe(document.body);
 }
 
-post({ v: 1, type: "ready" });
+postMessageToParent({ v: 1, type: "ready" } satisfies FrameToHost, "*", [keyChannel.port2]);

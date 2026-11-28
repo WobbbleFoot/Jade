@@ -930,6 +930,31 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       masteryMethod: "maturity",
       nodes: store.decks.filter((d) => !("filtered" in d.kind)).map(insightsNode),
     }),
+    // Insights detail (P18.03): the base store has no review history, so every card is unanswered;
+    // the `stats` scenario serves realistic and worst-case data.
+    statsDeckMap: ({ deckId }) => {
+      const cards = store.cards.filter((c) => c.deckId === deckId);
+      return {
+        deckId,
+        cardIds: cards.map((c) => c.id),
+        right: cards.map(() => 0),
+        wrong: cards.map(() => 0),
+        lastResult: cards.map(() => "none" as const),
+        state: cards.map(() => "active" as const),
+        dueDay: cards.map(() => 0),
+      };
+    },
+    statsTroubleSpots: () => ({ leeches: [], hardestCards: [], hardestTags: [] }),
+    statsCardInsights: ({ cardId }) => ({
+      cardId: findCard(cardId).id,
+      right: 0,
+      wrong: 0,
+      lastResult: "none",
+      lastAnsweredMs: null,
+      rightStreak: 0,
+      lapses: 0,
+      avgMs: null,
+    }),
     statsInsightsDeck: ({ deckId, period }) => {
       const len = period === "week" ? 7 : 30;
       const series = { firstDay: 1 - len, values: Array.from({ length: len }, () => null) };

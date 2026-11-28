@@ -20,6 +20,7 @@ use super::package::PackageReader;
 use super::{ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
+use crate::config::ConfigKey;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
@@ -219,6 +220,7 @@ impl<'a> Merger<'a> {
         job.check_cancelled()?;
         self.import_notes(col, job)?;
         self.import_cards(col, job)?;
+        raise_next_position(col)?;
         if self.options.with_scheduling {
             self.import_revlog(col)?;
         }
@@ -544,6 +546,24 @@ impl<'a> Merger<'a> {
         }
         Ok(())
     }
+}
+
+/// Keeps `nextPos` above every new-card position the import brought in. Anki leaves it behind
+/// (its own Check Database then repairs it); raising it here means a finished import never
+/// needs a repair.
+fn raise_next_position(col: &mut Collection) -> Result<()> {
+    let max: Option<i64> = col.storage.db().query_row(
+        "SELECT max(CASE WHEN odid != 0 THEN odue ELSE due END) FROM cards \
+         WHERE type = 0 AND (CASE WHEN odid != 0 THEN odue ELSE due END) BETWEEN 0 AND 1000000",
+        [],
+        |row| row.get(0),
+    )?;
+    let needed = max.map_or(1, |m| m + 1);
+    let stored: i64 = col.get_config(ConfigKey::NextNewCardPosition)?.unwrap_or(1);
+    if stored < needed {
+        col.set_config(ConfigKey::NextNewCardPosition, &needed)?;
+    }
+    Ok(())
 }
 
 /// Anki's import without scheduling: the card becomes new at the note's position.

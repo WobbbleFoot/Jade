@@ -149,14 +149,14 @@ function SheetBody({
               setAttempt((n) => n + 1);
             }}
           >
-            Retry
+            {STRINGS.common.retry}
           </Button>
         }
       />
     );
   } else if (load.state === "loading" || draft === null) {
     body = showSkeleton ? (
-      <div role="status" aria-label="Loading" className="flex flex-col gap-3">
+      <div role="status" aria-label={STRINGS.common.loading} className="flex flex-col gap-3">
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-24 w-full" />

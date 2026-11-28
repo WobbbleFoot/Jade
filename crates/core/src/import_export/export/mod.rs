@@ -11,6 +11,8 @@
 
 mod encode;
 #[cfg(test)]
+mod io_tests;
+#[cfg(test)]
 mod scratch_tests;
 #[cfg(test)]
 mod tests;

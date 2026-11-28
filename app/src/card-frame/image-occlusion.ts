@@ -10,6 +10,8 @@
  * card's CSS can restyle them; the fallbacks are plain colour names.
  */
 
+import { FRAME_STRINGS } from "./frame-strings";
+
 export type MaskKind = "active" | "inactive" | "highlight";
 
 export interface Mask {
@@ -135,9 +137,13 @@ export function setupImageOcclusion(doc: Document, side?: "question" | "answer")
   const img = doc.querySelector<HTMLImageElement>("#image-occlusion-container img");
   if (!(canvas instanceof HTMLCanvasElement) || !img)
     throw new Error("image occlusion: image or canvas missing");
-  const the = side ?? (doc.getElementById("answer") ? "answer" : "question");
+  // The stock answer template has no `<hr id=answer>`; its Toggle Masks button marks the answer.
+  const the =
+    side ?? (doc.getElementById("answer") || doc.getElementById("toggle") ? "answer" : "question");
   const masks = visibleMasks(readMasks(doc), the);
   let hidden = false;
+  // `{{Image}}` is a bare `<img>`; WCAG 1.1.1 needs a text alternative.
+  if (!img.hasAttribute("alt")) img.alt = FRAME_STRINGS.occlusionImage;
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", `${masks.length} occluded areas`);
 

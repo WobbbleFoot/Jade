@@ -58,6 +58,24 @@ describe("image occlusion card script", () => {
     expect(t?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("gives a bare image a text alternative and keeps an authored one", () => {
+    page(RECT);
+    setupImageOcclusion(document);
+    expect(document.querySelector("img")?.alt).toBe("Image with hidden areas");
+    document.querySelector("img")?.setAttribute("alt", "Heart");
+    setupImageOcclusion(document);
+    expect(document.querySelector("img")?.alt).toBe("Heart");
+  });
+
+  it("detects the answer side by the stock Toggle Masks button (no hr#answer)", () => {
+    // Only the highlight shape and an inactive one: question rules would paint just the inactive.
+    page(OTHER + HIGH);
+    setupImageOcclusion(document);
+    expect(document.getElementById("image-occlusion-canvas")?.getAttribute("aria-label")).toBe(
+      "2 occluded areas",
+    );
+  });
+
   it("throws a readable error when the image is missing (template shows it)", () => {
     document.body.innerHTML = "";
     expect(() => setupImageOcclusion(document)).toThrow(/image occlusion/);

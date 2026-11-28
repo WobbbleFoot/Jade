@@ -169,7 +169,7 @@ describe("Backups", () => {
       await screen.findByText(/backup of the current state is made first/),
     ).toBeInTheDocument();
     expect(calls).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Replace collection" }));
+    await userEvent.click(screen.getByRole("button", { name: "Replace my cards" }));
     await waitFor(() => {
       expect(onRestored).toHaveBeenCalled();
     });
@@ -181,7 +181,7 @@ describe("Backups", () => {
     const api = withApi({ exportBackupNow: fail, importColpkg: restore });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace collection" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
     expect(await screen.findByText(/nothing was restored/)).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -189,8 +189,8 @@ describe("Backups", () => {
   it("reports a failed restore", async () => {
     renderThemed(<ProfilesWindow api={withApi({ importColpkg: fail })} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace collection" }));
-    expect(await screen.findByText(/left as it was/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {

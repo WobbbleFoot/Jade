@@ -45,16 +45,28 @@ function setup() {
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   const posted: FrameToHost[] = [];
+  const keys: FrameToHost[] = [];
   const audio = fakeAudio();
+  let trusted = false;
   const rt = createFrameRuntime({
     doc: document,
     post: (m) => posted.push(m),
+    postKey: (m) => keys.push(m),
+    isTrusted: () => trusted,
     audio: audio.backend,
   });
   const render = (p: Partial<RenderPayload>) => {
     rt.receive({ v: 1, type: "render", payload: { ...base, ...p } });
   };
-  return { rt, posted, audio, render, qa: () => document.getElementById("qa") };
+  return {
+    rt,
+    posted,
+    keys,
+    setTrusted: (t: boolean) => (trusted = t),
+    audio,
+    render,
+    qa: () => document.getElementById("qa"),
+  };
 }
 
 describe("card classes", () => {
@@ -163,8 +175,19 @@ describe("frame runtime", () => {
     ]);
   });
 
-  it("forwards keys to the host unless typing in a field", () => {
-    const { render, posted } = setup();
+  it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
+    const { render, keys, posted } = setup();
+    render({ html: '<p id="p">x</p>' });
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(keys).toEqual([]);
+    expect(posted.filter((m) => m.type === "key")).toEqual([]);
+  });
+
+  it("forwards trusted keys on the private key channel unless typing in a field", () => {
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
     render({ html: '<p id="p">x</p><input id="typeans">' });
     document
       .getElementById("p")
@@ -172,7 +195,7 @@ describe("frame runtime", () => {
     document
       .getElementById("typeans")
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
-    expect(posted.filter((m) => m.type === "key")).toEqual([
+    expect(keys).toEqual([
       {
         v: 1,
         type: "key",
@@ -184,6 +207,7 @@ describe("frame runtime", () => {
         repeat: false,
       },
     ]);
+    expect(posted.filter((m) => m.type === "key")).toEqual([]);
   });
 
   it("reports the #answer offset on the answer side", () => {
@@ -200,6 +224,7 @@ describe("frame runtime", () => {
     const rt = createFrameRuntime({
       doc: document,
       post: (m) => posted.push(m),
+      postKey: () => undefined,
       audio: fakeAudio().backend,
       mathJax: () => ({ typesetPromise }),
     });

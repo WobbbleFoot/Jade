@@ -296,8 +296,8 @@ async fn brute_force_locks_the_account_with_backoff() {
             StatusCode::UNAUTHORIZED
         );
     }
-    // Locked: even the right password is refused, from any IP.
-    let locked = h.login_from("a@b.c", PASSWORD, [10, 9, 9, 9]).await;
+    // Locked for this client: even the right password is refused.
+    let locked = h.login("a@b.c", PASSWORD).await;
     assert_eq!(
         (locked.status, locked.error_kind().as_str()),
         (StatusCode::TOO_MANY_REQUESTS, "auth")
@@ -328,6 +328,75 @@ async fn brute_force_locks_the_account_with_backoff() {
         StatusCode::UNAUTHORIZED
     );
     h.login("a@b.c", PASSWORD).await.tokens();
+}
+
+#[tokio::test]
+async fn an_attacker_cannot_lock_the_victim_out_from_another_ip() {
+    let h = harness();
+    h.register("a@b.c").await;
+    for _ in 0..5 {
+        let r = h
+            .login_from("a@b.c", "guess guess guess", [10, 6, 6, 6])
+            .await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    let attacker = h.login_from("a@b.c", PASSWORD, [10, 6, 6, 6]).await;
+    assert_eq!(
+        attacker.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "attacker locks itself"
+    );
+    h.login_from("a@b.c", PASSWORD, [10, 1, 1, 1])
+        .await
+        .tokens();
+}
+
+/// Per-client threshold 2, so the per-email limit across all IPs is 40.
+async fn trip_the_email_limit(h: &Harness) {
+    for i in 0..20u8 {
+        for _ in 0..2 {
+            let r = h
+                .login_from("a@b.c", "guess guess guess", [10, 7, 0, i + 1])
+                .await;
+            assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_botnet_guessing_one_account_trips_the_email_limit() {
+    let h = harness_with(|c| c.lockout_threshold = 2);
+    h.register("a@b.c").await;
+    trip_the_email_limit(&h).await;
+    let fresh = h.login_from("a@b.c", PASSWORD, [10, 8, 8, 8]).await;
+    assert_eq!(
+        fresh.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "fresh IP, right password"
+    );
+    // Other accounts are unaffected.
+    h.register("other@b.c").await;
+    h.login_from("other@b.c", PASSWORD, [10, 8, 8, 8])
+        .await
+        .tokens();
+}
+
+#[tokio::test]
+async fn the_real_user_still_logs_in_from_a_known_ip_while_the_email_limit_is_tripped() {
+    let h = harness_with(|c| c.lockout_threshold = 2);
+    h.register("a@b.c").await;
+    h.login_from("a@b.c", PASSWORD, [10, 1, 1, 1])
+        .await
+        .tokens();
+    trip_the_email_limit(&h).await;
+    h.login_from("a@b.c", PASSWORD, [10, 1, 1, 1])
+        .await
+        .tokens();
+    // The limit lapses after a quiet hour or so.
+    h.clock.advance(3 * 60 * 60);
+    h.login_from("a@b.c", PASSWORD, [10, 8, 8, 8])
+        .await
+        .tokens();
 }
 
 #[tokio::test]

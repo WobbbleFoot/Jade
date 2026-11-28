@@ -111,21 +111,25 @@ fn renames_bad_names_and_rewrites_references() {
     let dir = TempDir::new("rename");
     let mut col = open(&dir);
     let ntid = add_notetype(&mut col);
-    let nid = add_note(&mut col, ntid, "<img src=\"a:b.png\">", "");
-    write(&col, "a:b.png", b"img");
+    // Windows cannot create `a:b.png` (`:` is illegal there), so use a name it can store
+    // that still needs normalising: NFD `e` + combining acute -> NFC `\u{e9}`.
+    let (bad, good) = if cfg!(windows) {
+        ("cafe\u{301}.png", "caf\u{e9}.png")
+    } else {
+        ("a:b.png", "ab.png")
+    };
+    let nid = add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
+    write(&col, bad, b"img");
 
     let out = col.check_media(&JobContext::none()).unwrap();
-    assert_eq!(
-        out.renamed,
-        vec![("a:b.png".to_string(), "ab.png".to_string())]
-    );
+    assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
     assert!(out.missing.is_empty());
     assert!(out.unused.is_empty());
     let folder = col.media_folder().unwrap();
-    assert!(folder.join("ab.png").is_file());
-    assert!(!folder.join("a:b.png").exists());
+    assert!(folder.join(good).is_file());
+    assert!(!folder.join(bad).exists());
     let note = col.get_note(nid).unwrap().unwrap();
-    assert_eq!(note.fields[0], "<img src=\"ab.png\">");
+    assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
     // A second check is a no-op.
     let again = col.check_media(&JobContext::none()).unwrap();
     assert!(again.renamed.is_empty() && again.missing.is_empty() && again.unused.is_empty());

@@ -60,9 +60,10 @@ export type FrameToHost =
     }
   | { v: 1; type: "link:open"; url: string }
   /**
-   * A key pressed while the frame has focus and no text field is focused (P11.04), so the
-   * reviewer stays keyboard-complete after a click into the card. Card JS can forge these, like
-   * the reference reviewer's `pycmd` bridge; the host treats them exactly like keys pressed in the app.
+   * A real (trusted) key pressed while the frame has focus and no text field is focused (P11.04),
+   * so the reviewer stays keyboard-complete after a click into the card. F4: sent ONLY over the
+   * frame's private MessagePort (handed over in the first `ready`); a `key` posted on the window
+   * is forgeable by card JS and the host ignores it.
    */
   | ({ v: 1; type: "key" } & FrameKey);
 

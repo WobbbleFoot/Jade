@@ -41,13 +41,22 @@ app_changed() {
 }
 core_changed() { paths_match '^crates/core/' '^crates/testkit/' '^Cargo\.lock$'; }
 
-# Runs a command quietly; on failure prints the tail of its log. Usage: run_logged name cmd...
+# Runs a command quietly; on failure prints the log (all of it up to 400 lines, else the first
+# failing test's output in full plus the last 40 lines). Usage: run_logged name cmd...
 run_logged() {
   local name="$1"; shift
   local log="$LOGDIR/$name.log"
   if "$@" >"$log" 2>&1; then return 0; fi
-  echo "---- $name failed (last 40 lines of $log) ----" >&2
-  tail -n 40 "$log" >&2
+  if [ "$(wc -l <"$log")" -le 400 ]; then
+    echo "---- $name failed (full log: $log) ----" >&2
+    cat "$log" >&2
+  else
+    echo "---- $name failed (first failure + last 40 lines of $log) ----" >&2
+    # nextest prints each failure as "FAIL ..." then its STDOUT/STDERR (panic message included).
+    awk '/^ *(FAIL|--- STD(OUT|ERR))/ {on=1} on {print; if (++n>=400) exit}' "$log" >&2
+    echo "---- tail ----" >&2
+    tail -n 40 "$log" >&2
+  fi
   return 1
 }
 

@@ -148,20 +148,71 @@ describe("CardFrame", () => {
     ]);
   });
 
-  it("surfaces forwarded keys through onKey, not onAudio (P11.04)", () => {
-    const onKey = vi.fn();
-    const onAudio = vi.fn();
-    const { fromFrame } = mount({ onKey, onAudio });
+  describe("key channel (F4: scripted messages cannot reveal)", () => {
     const key = {
-      key: "1",
+      key: " ",
       ctrlKey: false,
       metaKey: false,
       altKey: false,
       shiftKey: false,
       repeat: false,
     };
-    fromFrame({ v: 1, type: "key", ...key });
-    expect(onKey).toHaveBeenCalledWith({ v: 1, type: "key", ...key });
-    expect(onAudio).not.toHaveBeenCalled();
+    interface FakePort {
+      onmessage: ((e: { data: unknown }) => void) | null;
+      close: () => void;
+    }
+    /** A `ready` message that transfers the frame's private key port. */
+    const readyWithPort = (iframe: HTMLIFrameElement): FakePort => {
+      const port: FakePort = { onmessage: null, close: () => undefined };
+      const ev = new MessageEvent("message", {
+        data: { v: 1, type: "ready" },
+        source: iframe.contentWindow,
+      });
+      Object.defineProperty(ev, "ports", { value: [port] });
+      act(() => {
+        window.dispatchEvent(ev);
+      });
+      return port;
+    };
+
+    it("ignores a key message posted on the window (forgeable by card JS)", () => {
+      const onKey = vi.fn();
+      const onAudio = vi.fn();
+      const { fromFrame } = mount({ onKey, onAudio });
+      fromFrame({ v: 1, type: "key", ...key });
+      expect(onKey).not.toHaveBeenCalled();
+      expect(onAudio).not.toHaveBeenCalled();
+    });
+
+    it("surfaces keys from the private port, not onAudio (P11.04)", () => {
+      const onKey = vi.fn();
+      const onAudio = vi.fn();
+      const { iframe } = mount({ onKey, onAudio });
+      const port = readyWithPort(iframe);
+      act(() => port.onmessage?.({ data: { v: 1, type: "key", ...key } }));
+      expect(onKey).toHaveBeenCalledWith({ v: 1, type: "key", ...key });
+      expect(onAudio).not.toHaveBeenCalled();
+    });
+
+    it("accepts only validated key messages on the port", () => {
+      const onKey = vi.fn();
+      const onLinkOpen = vi.fn();
+      const { iframe } = mount({ onKey, onLinkOpen });
+      const port = readyWithPort(iframe);
+      act(() => port.onmessage?.({ data: { v: 1, type: "link:open", url: "https://x.test" } }));
+      act(() => port.onmessage?.({ data: { v: 1, type: "key", key: 1 } }));
+      expect(onKey).not.toHaveBeenCalled();
+      expect(onLinkOpen).not.toHaveBeenCalled();
+    });
+
+    it("keeps the first port: a later forged ready cannot swap in card JS's own port", () => {
+      const onKey = vi.fn();
+      const { iframe } = mount({ onKey });
+      const first = readyWithPort(iframe);
+      const forged = readyWithPort(iframe);
+      expect(forged.onmessage).toBeNull();
+      act(() => first.onmessage?.({ data: { v: 1, type: "key", ...key } }));
+      expect(onKey).toHaveBeenCalledTimes(1);
+    });
   });
 });
