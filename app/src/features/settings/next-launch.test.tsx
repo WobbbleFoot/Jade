@@ -317,6 +317,18 @@ describe("Sync settings on the next launch", () => {
   });
 });
 
+describe("Language", () => {
+  it("is remembered on the device so the next start reads it before the first render", async () => {
+    localStorage.removeItem("athena.locale.v1");
+    await today({ ui: { language: "en-XA" } });
+    await tomorrow(<span>app</span>);
+    await waitFor(() => {
+      expect(localStorage.getItem("athena.locale.v1")).toBe("en-XA");
+    });
+    localStorage.removeItem("athena.locale.v1");
+  });
+});
+
 describe("Settings that are saved but control nothing yet", () => {
   it("Developer tools and Language are read back as saved", async () => {
     await today({ ui: { developerTools: true } });

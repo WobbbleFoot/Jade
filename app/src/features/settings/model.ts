@@ -2,6 +2,7 @@
  * Settings that have no typed `Preferences` field yet (DESIGN_SYSTEM §5.9) live in one JSON
  * config entry, `UI_PREFS_KEY`, synced with the collection. Pure helpers, unit-tested.
  */
+import { availableLocales } from "../../i18n/locales";
 import type { BackupLimits, Preferences } from "../../ipc/bindings";
 
 export const UI_PREFS_KEY = "athenaUiPrefs";
@@ -43,7 +44,8 @@ export const DEFAULT_UI_PREFS: Readonly<UiPrefs> = {
 const PASTE: readonly PasteBehavior[] = ["keepFormatting", "plainText"];
 const WIDTHS: readonly CardWidth[] = ["narrow", "default", "wide"];
 const STARTUP: readonly StartupView[] = ["home", "lastDeck"];
-export const LANGUAGES: readonly string[] = ["en"];
+/** English, bundled translations, and (dev builds only) the `en-XA` pseudo-locale. */
+export const LANGUAGES: readonly string[] = availableLocales();
 
 function oneOf<T extends string>(allowed: readonly T[], v: unknown, fallback: T): T {
   return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;

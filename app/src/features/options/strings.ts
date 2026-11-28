@@ -1,5 +1,5 @@
 /**
- * Every label the deck options screen shows (P11.11). Text lives in `i18n/locales/en.json`
+ * Every label the deck options screen shows (P11.11). Text lives in `i18n/locales/en/<feature>.json`
  * (P15.05a); keep the keys stable. Each option has a label, a one-line footnote and a fuller
  * `info` text for its ⓘ popover (DESIGN_SYSTEM §5.6).
  */

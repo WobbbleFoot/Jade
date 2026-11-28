@@ -17,7 +17,8 @@
  * setting at launch only once `loaded` is true. Without a provider (unit tests, the gallery) the
  * hook returns the defaults; wrap a test in `<AppSettingsContext value={…}>` to choose values.
  */
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect } from "react";
+import { rememberLocale } from "../../i18n/locales";
 import type { Preferences } from "../../ipc/bindings";
 import { useConfigGetJson, useConfigGetPreferences } from "../../ipc/queries";
 import { DEFAULT_UI_PREFS, sanitizeUiPrefs, UI_PREFS_KEY, type UiPrefs } from "./model";
@@ -53,6 +54,13 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     lastDeckId: typeof deck.data === "number" ? deck.data : null,
     loaded: !ui.isPending && !prefs.isPending && !deck.isPending,
   };
+  // Mirror the language to the device so the next start reads it before the first render (i18n/locales.ts).
+  // Only once a saved value exists: no collection (or no saved choice) must not reset the device's.
+  const saved = ui.data != null;
+  const { language } = value.ui;
+  useEffect(() => {
+    if (saved) rememberLocale(language);
+  }, [saved, language]);
   return <AppSettingsContext value={value}>{children}</AppSettingsContext>;
 }
 
