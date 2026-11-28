@@ -42,7 +42,7 @@ export function parse(src: string): Node[] {
       out.push(parseArg(body));
       i = next;
     } else {
-      text += c;
+      text += c ?? "";
       i++;
     }
   }
@@ -91,7 +91,8 @@ function render(nodes: Node[], params: Params, locale: string, hash?: string): s
       }
       if (n.kind === "number") return new Intl.NumberFormat(locale).format(Number(v));
       if (n.kind === "date") {
-        const style = (n.style || "medium") as "short" | "medium" | "long";
+        const style = (n.style === "" ? "medium" : (n.style ?? "medium")) as
+          "short" | "medium" | "long";
         return new Intl.DateTimeFormat(locale, { dateStyle: style }).format(v as Date | number);
       }
       return String(v);
