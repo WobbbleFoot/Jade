@@ -18,8 +18,11 @@
 ## For the Preact branches (not touched)
 Port `resize.ts` and the six call sites (a cherry-pick of this branch's design/ changes applies). Preact's setState has no render-phase same-value bailout guarantees, so the rAF deferral is what removes the WebKit "ResizeObserver loop" notice. Re-run the WebKit e2e after.
 
-## Visual snapshots
-See footer.
+## Visual snapshots (PW_VISUAL=1, --update-snapshots, bar/line/donut/retention-table x light/dark/hc + reduced-motion bar)
+Changed on disk: `donut-chart-light.png`, `donut-chart-dark.png`, `donut-chart-light-hc.png` (legend labels). Bar, line and retention-table baselines did not change (Playwright's pixel tolerance absorbed the shorter/longer title text; the strings did change). 25 playwright tests passed, a11y (axe) included.
 
 ## Gates
-See footer.
+- G0 PASS, G8 PASS. G1 FAIL under load on 2 tests outside my paths, both PASS when re-run alone (17s): `filtered.test.tsx` "validates, counts matches, and saves" (textbox /^Search/ not found in the full run) and `Reviewer.test.tsx` 50 ms budget (51.1 ms on a loaded machine). Treat as flakes; the master's merge-level run will tell.
+- eslint (design, app-frame, dev-gallery) clean; tsc --noEmit clean; vitest for app-frame, design, dev-gallery, stats: 623+ passed.
+- G7 startup bundle: one 20-line helper plus rAF; no new dependency. Not measured at merge level.
+- Expect a merge conflict with P15.05a in app-frame/palette and dev-gallery strings.
