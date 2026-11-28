@@ -159,6 +159,7 @@ mod tests {
         s.release(H).unwrap();
         assert_eq!(s.get(H).unwrap(), None);
         assert!(matches!(s.put("../etc", b"x"), Err(StoreError::BadKey)));
+        drop(s); // Windows can't delete the refs db while the connection is open
         fs::remove_dir_all(dir).unwrap();
     }
 }
