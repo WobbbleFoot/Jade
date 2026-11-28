@@ -1,4 +1,4 @@
-# Wave 3 dispatch briefs (written 2026-11-28T20:30Z real clock)
+# Wave 3 dispatch briefs (written 2026-11-28T20:08Z real clock)
 
 Sent after PR #1 (BATCH-4) merges. Every dispatch goes to a **fresh** agent at medium effort with the ORCHESTRATION §3 template and the common preamble in `notes/wave2-dispatch.md` (Skill calls first, quick gate only, Co-Authored-By trailer, stay out of the main checkout, TaskStop not pkill, read ANSWERS, write `reports/<STEP>.md`). Add to each: run cargo with a short TMPDIR, or `env -i HOME=$HOME PATH=$PATH cargo …` if sccache reports SUN_LEN.
 
