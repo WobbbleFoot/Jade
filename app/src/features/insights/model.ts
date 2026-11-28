@@ -1,0 +1,73 @@
+/**
+ * Display-only helpers for the Insights Dashboard. Every figure comes from core; this module
+ * only picks which rows are visible and formats numbers (CLAUDE.md: no logic in React).
+ */
+import type { InsightsNode, InsightsPeriod, InsightsTree } from "../../ipc/bindings";
+import { STRINGS } from "./strings";
+
+export interface VisibleRow {
+  node: InsightsNode;
+  hasChildren: boolean;
+  expanded: boolean;
+}
+
+/** Days in the selected window (core uses the same 7 and 30). */
+export const PERIOD_DAYS: Readonly<Record<InsightsPeriod, number>> = { week: 7, month: 30 };
+
+/**
+ * Rows to show, in tree order: a node is visible when every ancestor is expanded. `nodes` is
+ * depth-first with a parent before its children (the command's contract), so one pass suffices.
+ */
+export function visibleRows(
+  nodes: readonly InsightsNode[],
+  expanded: ReadonlySet<number>,
+): VisibleRow[] {
+  const rows: VisibleRow[] = [];
+  let hiddenBelow: number | null = null;
+  nodes.forEach((node, i) => {
+    if (hiddenBelow !== null) {
+      if (node.depth > hiddenBelow) return;
+      hiddenBelow = null;
+    }
+    const hasChildren = (nodes[i + 1]?.depth ?? 0) > node.depth;
+    const open = hasChildren && expanded.has(node.deckId);
+    rows.push({ node, hasChildren, expanded: open });
+    if (hasChildren && !open) hiddenBelow = node.depth;
+  });
+  return rows;
+}
+
+/** No deck has any card (the "No cards yet" state). */
+export const isEmptyTree = (tree: InsightsTree): boolean =>
+  tree.nodes.every((n) => n.cardCount === 0);
+
+export function percent(value: number | null, locale?: string): string {
+  if (value === null || !Number.isFinite(value)) return STRINGS.none;
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(
+    value,
+  );
+}
+
+export function secondsText(secs: number | null, locale?: string): string {
+  if (secs === null || !Number.isFinite(secs)) return STRINGS.none;
+  return STRINGS.seconds(
+    new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
+      secs,
+    ),
+  );
+}
+
+/** "< 1 min", "42 min", "3 h 5 min" (rounded to whole minutes; core gives milliseconds). */
+export function durationText(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return STRINGS.shortTime();
+  if (minutes < 60) return STRINGS.minutes(minutes);
+  return STRINGS.hours(Math.floor(minutes / 60), minutes % 60);
+}
+
+/** Status words next to the retention figure; none when there is no target or it is mixed. */
+export function retentionStatus(node: InsightsNode): string | null {
+  const { current, target, targetIsMixed } = node.retention;
+  if (current === null || target === null || targetIsMixed) return null;
+  return current >= target ? STRINGS.aboveTarget : STRINGS.belowTarget;
+}

@@ -80,4 +80,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Reverse-engineering Anki's SQL: `strings -n 4 /usr/lib/python3.14/site-packages/anki/_rsbridge.so | grep ...` finds the exact ORDER BY / format fragments (that is how the DUE order was found), then confirm with a probe script on real anki.
 - Regenerating one kind: `python3 -I tools/parity/generate.py crates/testkit/fixtures/parity <kind>`; a full regeneration differs only in `todayWeekday`, the default filtered deck name (HH:MM) and `packages.json` (crt/mtimes, outputNoScheduling).
 - Sandbox: `cat > f <<EOF` or `python - <<EOF` followed by more commands is refused; use the Write tool for scripts and run them as one plain command. Never `sleep` in a foreground command; use `until ...; do sleep; done` with run_in_background.
+## NEXTPOS-PARITY
+- Anki's due validation (`fix_due_new.sql`, `fix_due_other.sql`, `fix_odue.sql`) runs over ALL cards incl. `odid != 0`; Athena matches for filtered cards (`fix_filtered_due`, `dbcheck/check.rs`). Home-deck cards keep Athena's older, broader rules (known divergence, see report).
+- .apkg import never touches `nextPos`; import tests expect exactly one `dbcheck.nextPositionFixed` after a committed import. The kill-during-import test needs the 2000 ms round or it never sees a committed import.
+- Anki source: fetch raw files at tag 26.09.4 with a Python script using urllib (the wheel has no SQL). Write the script with the Write tool; inline compound git/curl commands trip the sandbox.
+- REAL values in `due`/`odue` used to make the nextPos query error (`Invalid column type Real`); it now CASTs.
 - Gate: `TMPDIR=$PWD/.claude/tmp PW_PORT=1511 tools/gates/run.sh --level merge --paths "..."` takes a long time; redirect to target/ and wait with a background until-loop.
