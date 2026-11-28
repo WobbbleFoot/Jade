@@ -137,6 +137,12 @@ impl Sessions {
         if !self.remove(user, session_id) {
             return true;
         }
+        self.released(user, wait).await
+    }
+
+    /// Waits (at most `wait`) until the session thread has closed the collection and dropped
+    /// the file lock.
+    async fn released(&self, user: i64, wait: Duration) -> bool {
         let lock = self.file_lock(user);
         tokio::time::timeout(wait, lock.lock_owned()).await.is_ok()
     }
@@ -183,8 +189,12 @@ impl Sessions {
             .await
             .unwrap_or_else(|_| Err(conflict("sync session ended")));
         if result.is_err() {
-            // Any error ends the session (the thread has rolled back).
-            self.remove(user, session_id);
+            // Any error ends the session (the thread has rolled back). The thread drops the
+            // file lock a moment after replying, so wait for it: a client that restarts right
+            // after this error must not get a 409 from the still-held lock.
+            if self.remove(user, session_id) {
+                self.released(user, ABORT_WAIT).await;
+            }
         }
         result
     }
@@ -689,6 +699,31 @@ mod abort_tests {
         // The session is gone even though the lock was still held.
         assert!(!sessions.remove(1, "s"));
         drop(held);
+    }
+
+    #[tokio::test]
+    async fn errored_call_returns_only_after_the_file_lock_is_released() {
+        let sessions = Sessions::default();
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        sessions.by_user.lock().unwrap().insert(
+            1,
+            Handle {
+                session_id: "s".into(),
+                tx,
+            },
+        );
+        let held = sessions.try_files(1).unwrap();
+        // Stand-in session thread: fails the command, then releases the lock a bit later.
+        let thread = std::thread::spawn(move || {
+            let cmd = rx.recv().unwrap();
+            drop(cmd); // dropped reply sender => "sync session ended" error
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        let r = sessions.call(1, "s", Cmd::Finish).await;
+        assert!(r.is_err());
+        assert!(sessions.try_files(1).is_ok(), "lock must be free on return");
+        thread.join().unwrap();
     }
 
     #[tokio::test]

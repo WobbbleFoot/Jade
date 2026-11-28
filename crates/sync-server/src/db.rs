@@ -329,6 +329,7 @@ mod tests {
         }
         let store = Store::open(&url).unwrap();
         assert_eq!(store.user_count().unwrap(), 1);
+        drop(store); // Windows can't delete a file while the connection is open
         std::fs::remove_dir_all(dir).unwrap();
     }
 
