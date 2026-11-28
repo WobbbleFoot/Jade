@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "linux = self-hosted runner only; all = also macOS and Windows (GitHub-hosted, uses paid minutes)"
+        description: "linux = Linux only; all = Linux, macOS and Windows (all GitHub-hosted; free on the public repo)"
         type: choice
         options: [linux, all]
-        default: linux
+        default: all
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -35,10 +35,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux runs on the self-hosted runner (owner, 2026-11-29); macOS/Windows only on a manual
-        # "all" dispatch, to save hosted minutes.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && '["self-hosted","macos-latest","windows-latest"]' || '["self-hosted"]') }}
-    runs-on: ${{ matrix.os == 'self-hosted' && fromJSON('["self-hosted","linux","athena-local"]') || matrix.os }}
+        # Public repo (owner, 2026-12-02): every job runs on GitHub-hosted runners, never on a
+        # machine of ours (fork pull requests could run code on it). All three platforms run on
+        # every push and pull request; a manual "linux" dispatch runs Linux only.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'linux' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
@@ -86,7 +87,7 @@ jobs:
 
   gates:
     name: safety gates (merge level)
-    runs-on: [self-hosted, linux, athena-local]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -129,10 +130,9 @@ jobs:
 
   deny:
     name: cargo deny
-    runs-on: [self-hosted, linux, athena-local]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # No Docker on the self-hosted runner: install cargo-deny directly instead of the container action.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
@@ -140,7 +140,7 @@ jobs:
 
   bindings-drift:
     name: bindings drift
-    runs-on: [self-hosted, linux, athena-local]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Free runner disk (Linux)
@@ -167,16 +167,17 @@ jobs:
   # Never reference `secrets.*` in this job; signing/updater are skipped by
   # tools/release-config.mjs when their variables are absent.
   fork-build:
-    # Release-time check (owner, 2026-11-29): runs only on a manual dispatch with platforms=all.
-    if: github.event_name == 'workflow_dispatch' && inputs.platforms == 'all'
+    # Release-time check: on a manual dispatch and on every push to main (hosted minutes are free).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: fork-build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        # Linux runs on the self-hosted runner (owner, 2026-11-29); macOS/Windows only on a manual
-        # "all" dispatch, to save hosted minutes.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && '["self-hosted","macos-latest","windows-latest"]' || '["self-hosted"]') }}
-    runs-on: ${{ matrix.os == 'self-hosted' && fromJSON('["self-hosted","linux","athena-local"]') || matrix.os }}
+        # Public repo (owner, 2026-12-02): every job runs on GitHub-hosted runners, never on a
+        # machine of ours (fork pull requests could run code on it). All three platforms run on
+        # every push and pull request; a manual "linux" dispatch runs Linux only.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'linux' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:
       contents: read
