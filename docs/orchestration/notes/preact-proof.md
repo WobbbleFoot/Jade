@@ -22,3 +22,4 @@ A real WKWebView on macOS: a manual 15-minute click-through on a Mac, or an hour
 
 ## Decision input for the owner
 A size and startup-time table (React against Preact) and every failure found, with a recommendation.
+- PREACT-RO follow-up (2026-12-01): if Preact is approved, port app/src/design/primitives/resize.ts + its 6 call sites from agent/design-system/PALETTE-BROWSE (cherry-pick applies cleanly), then re-run WebKit e2e.
