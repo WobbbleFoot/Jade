@@ -13,11 +13,11 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
 | design-system | AXE-HEAVY | in progress | 2026-11-28T23:19Z | PALETTE-OPENER + P18.06 approved, in PR #3 |
 | ui-study | P18.05c (critical path) | in progress | 2026-11-28T23:19Z | P18.05b1 + b2 approved, in PR #3 |
-| ui-authoring | P18.07 | in progress | 2026-11-28T23:19Z | P15.05b approved, in PR #3; I18N-SPLIT merged |
+| ui-authoring | — | idle (P18.07 approved, BATCH-7; next: WIRE-P18.07 after P18.05c, P15.05c) | — | P18.07 approved |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05c (ui-study) · DBCHECK-PARITY-2 (core-storage) · P18.07 (ui-authoring) · AXE-HEAVY (design-system). Base cd963f9.
+P18.05c (ui-study) · DBCHECK-PARITY-2 (core-storage) · AXE-HEAVY (design-system). Base cd963f9.
 
 ## In review / waiting to merge
 - **PR #3 = BATCH-6** (master/BATCH-6 cd963f9; all local gates done; hosted CI running): PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2, reviewed baselines, CI export-check fix.
