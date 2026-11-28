@@ -1,115 +1,120 @@
-/** Strings for the FSRS options (P11.12). Moves into `i18n/` with P15.05. */
-import type { OptionText } from "./strings";
+/** Strings for the FSRS options (P11.12). Text lives in `i18n/locales/en.json` (P15.05a). */
+import { t, type MessageKey } from "../../i18n";
 
-const o = (label: string, note: string, info: string): OptionText => ({ label, note, info });
-
-const PROGRESS: Readonly<Record<string, string>> = {
-  "progress.fsrsOptimizing": "Learning from your reviews…",
-  "progress.fsrsEvaluating": "Measuring how well the parameters fit…",
-  "progress.fsrsRecomputing": "Updating card memory…",
-};
+const PROGRESS_KEYS: ReadonlySet<string> = new Set([
+  "fsrsOptimizing",
+  "fsrsEvaluating",
+  "fsrsRecomputing",
+]);
 
 export const FSRS_STRINGS = {
-  section: "FSRS",
-  enable: o(
-    "Use FSRS",
-    "Plans reviews from a model of your memory instead of fixed ease factors.",
-    "FSRS estimates how stable each memory is and schedules the next review for just before you would forget it. It applies to every deck, not just this preset. Turning it on works out a memory estimate for each card from its review history, which can take a moment.",
-  ),
-  offNote: "FSRS is off. This preset uses the classic ease-based scheduler.",
-  recomputing: "Updating card memory…",
-  recomputeFailed:
-    "Card memory couldn’t be updated. FSRS is on, but older cards may lack estimates.",
-  toggleFailed: "That setting couldn’t be changed.",
-  retention: {
-    label: "Desired retention",
-    note: "The chance you want of remembering a card when it’s due.",
-    info: "Higher retention means shorter intervals and more reviews each day. The chart below shows the trade-off for this preset.",
+  section: t("fsrs.section"),
+  enable: {
+    label: t("fsrs.enable.label"),
+    note: t("fsrs.enable.note"),
+    info: t("fsrs.enable.info"),
   },
-  retentionValue: (r: number) => `${Math.round(r * 100)}%`,
-  deckRetention: o(
-    "Different retention for this deck",
-    "Overrides the preset’s retention for this deck only.",
-    "Handy for a deck you need to remember better, such as exam material, without changing the other decks that share this preset.",
-  ),
-  deckRetentionValue: o("This deck’s retention", "", "Desired retention used only for this deck."),
+  offNote: t("fsrs.offNote"),
+  recomputing: t("fsrs.recomputing"),
+  recomputeFailed: t("fsrs.recomputeFailed"),
+  toggleFailed: t("fsrs.toggleFailed"),
+  retention: {
+    label: t("fsrs.retention.label"),
+    note: t("fsrs.retention.note"),
+    info: t("fsrs.retention.info"),
+  },
+  retentionValue: (r: number) => t("fsrs.retentionValue", { percent: Math.round(r * 100) }),
+  deckRetention: {
+    label: t("fsrs.deckRetention.label"),
+    note: t("fsrs.deckRetention.note"),
+    info: t("fsrs.deckRetention.info"),
+  },
+  deckRetentionValue: {
+    label: t("fsrs.deckRetentionValue.label"),
+    note: t("fsrs.deckRetentionValue.note"),
+    info: t("fsrs.deckRetentionValue.info"),
+  },
   workload: {
-    title: "Workload and retention",
-    metricLabel: "Show",
+    title: t("fsrs.workload.title"),
+    metricLabel: t("fsrs.workload.metricLabel"),
     metrics: {
-      reviews: "Reviews per day",
-      minutes: "Minutes per day",
-      memorised: "Cards memorised",
+      reviews: t("fsrs.workload.metrics.reviews"),
+      minutes: t("fsrs.workload.metrics.minutes"),
+      memorised: t("fsrs.workload.metrics.memorised"),
     },
-    xLabel: "Desired retention",
-    loading: "Simulating your workload…",
-    failed: "The workload preview isn’t available right now.",
-    empty: "There’s nothing to simulate yet.",
+    xLabel: t("fsrs.workload.xLabel"),
+    loading: t("fsrs.workload.loading"),
+    failed: t("fsrs.workload.failed"),
+    empty: t("fsrs.workload.empty"),
     readout: (r: string, reviews: string, minutes: string) =>
-      `At ${r}: about ${reviews} reviews and ${minutes} minutes a day.`,
-    reviewsValue: (n: number) => n.toLocaleString("en", { maximumFractionDigits: 0 }),
-    minutesValue: (n: number) => n.toLocaleString("en", { maximumFractionDigits: 0 }),
-    note: "A simulation over the next year, based on this preset’s limits and your current cards.",
+      t("fsrs.workload.readout", { r, reviews, minutes }),
+    reviewsValue: (n: number) => t("fsrs.number", { n: Math.round(n) }),
+    minutesValue: (n: number) => t("fsrs.number", { n: Math.round(n) }),
+    note: t("fsrs.workload.note"),
   },
   params: {
-    label: "Parameters",
-    note: "The numbers FSRS uses to model your memory. Optimise them from your reviews.",
-    textLabel: "FSRS parameters",
-    badNumber: "Use numbers only, separated by commas.",
-    badCount: "FSRS needs 17, 19 or 21 numbers, or leave this empty for the defaults.",
-    info: "Leave empty to use the built-in defaults. Pasting parameters from another device is fine.",
+    label: t("fsrs.params.label"),
+    note: t("fsrs.params.note"),
+    textLabel: t("fsrs.params.textLabel"),
+    badNumber: t("fsrs.params.badNumber"),
+    badCount: t("fsrs.params.badCount"),
+    info: t("fsrs.params.info"),
   },
   ignoreBefore: {
-    label: "Ignore reviews before",
-    note: "Leave empty to use all reviews.",
-    info: "Skip old reviews, for example from before you changed how you study.",
-    invalid: "Enter a date as YYYY-MM-DD.",
-    placeholder: "YYYY-MM-DD",
+    label: t("fsrs.ignoreBefore.label"),
+    note: t("fsrs.ignoreBefore.note"),
+    info: t("fsrs.ignoreBefore.info"),
+    invalid: t("fsrs.ignoreBefore.invalid"),
+    placeholder: t("fsrs.ignoreBefore.placeholder"),
   },
   search: {
-    label: "Optimisation search",
-    note: "Only cards matching this search are used. Empty uses every card in this preset.",
-    info: "For example, deck:Medicine -is:suspended.",
-    placeholder: "deck:…",
+    label: t("fsrs.search.label"),
+    note: t("fsrs.search.note"),
+    info: t("fsrs.search.info"),
+    placeholder: t("fsrs.search.placeholder"),
   },
-  optimize: "Optimise",
-  evaluate: "Evaluate",
-  cancel: "Cancel",
-  cancelling: "Cancelling…",
-  cancelled: "Cancelled. Nothing was changed.",
-  failed: "That didn’t finish. Your options are unchanged.",
+  optimize: t("fsrs.optimize"),
+  evaluate: t("fsrs.evaluate"),
+  cancel: t("fsrs.cancel"),
+  cancelling: t("fsrs.cancelling"),
+  cancelled: t("fsrs.cancelled"),
+  failed: t("fsrs.failed"),
   progress: (label: string | null, current: number, total: number | null) => {
-    const text = (label !== null ? PROGRESS[label] : undefined) ?? "Working…";
-    return total === null
-      ? text
-      : `${text} ${current.toLocaleString("en")} of ${total.toLocaleString("en")}`;
+    const key = label?.replace(/^progress\./, "");
+    const text =
+      key !== undefined && PROGRESS_KEYS.has(key)
+        ? t(`fsrs.progressKey.${key}` as MessageKey)
+        : t("fsrs.progressFallback");
+    return total === null ? text : t("fsrs.progressOf", { text, current, total });
   },
   result: {
-    title: "Optimisation result",
-    notEnough:
-      "There aren’t enough reviews yet to improve on the defaults. Keep studying and try again later.",
-    metric: "Fit",
-    current: "Current",
-    optimised: "Optimised",
-    logLoss: "Log loss",
-    rmse: "RMSE",
-    lowerBetter:
-      "Lower is better. Log loss and RMSE measure how far the predictions are from what you remembered.",
-    items: (n: number) => `Trained on ${n.toLocaleString("en")} reviews.`,
-    apply: "Use These Parameters",
-    discard: "Discard",
-    unavailable: "—",
+    title: t("fsrs.result.title"),
+    notEnough: t("fsrs.result.notEnough"),
+    metric: t("fsrs.result.metric"),
+    current: t("fsrs.result.current"),
+    optimised: t("fsrs.result.optimised"),
+    logLoss: t("fsrs.result.logLoss"),
+    rmse: t("fsrs.result.rmse"),
+    lowerBetter: t("fsrs.result.lowerBetter"),
+    items: (n: number) => t("fsrs.result.items", { n }),
+    better: t("fsrs.result.better"),
+    same: t("fsrs.result.same"),
+    worse: t("fsrs.result.worse"),
+    details: t("fsrs.result.details"),
+    apply: t("fsrs.result.apply"),
+    discard: t("fsrs.result.discard"),
+    unavailable: t("fsrs.result.unavailable"),
   },
   evaluation: {
-    title: "Evaluation",
-    dismiss: "Dismiss",
+    title: t("fsrs.evaluation.title"),
+    dismiss: t("fsrs.evaluation.dismiss"),
   },
-  reschedule: o(
-    "Reschedule cards on change",
-    "When you save, move due dates to match the new parameters or retention.",
-    "Cards keep their review history. Only the next due date changes, and a review entry records the move. Leave this off to keep current due dates until each card is next reviewed.",
-  ),
-  rescheduling: "Rescheduling cards…",
-  rescheduleFailed: "Your options were saved, but the cards couldn’t be rescheduled.",
+  reschedule: {
+    label: t("fsrs.reschedule.label"),
+    note: t("fsrs.reschedule.note"),
+    info: t("fsrs.reschedule.info"),
+  },
+  rescheduling: t("fsrs.rescheduling"),
+  rescheduleFailed: t("fsrs.rescheduleFailed"),
   num: (n: number | null, digits = 3) => (n === null ? "—" : n.toFixed(digits)),
 };

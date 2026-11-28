@@ -68,8 +68,10 @@ describe("fsrs logic", () => {
 describe("FSRS section", { timeout: 20_000 }, () => {
   it("shows the toggle, retention and the workload chart from the simulator", async () => {
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
-    expect(await screen.findByRole("switch", { name: "Use FSRS" })).toBeChecked();
-    expect(await screen.findByRole("slider", { name: "Desired retention" })).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "Use smart scheduling" })).toBeChecked();
+    expect(
+      await screen.findByRole("slider", { name: "How much you want to remember" }),
+    ).toBeInTheDocument();
     expect(await screen.findByText(/At 90%: about/)).toBeInTheDocument();
   });
 
@@ -98,14 +100,14 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       configSetBool: set,
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    const sw = await screen.findByRole("switch", { name: "Use FSRS" });
+    const sw = await screen.findByRole("switch", { name: "Use smart scheduling" });
     await user.click(sw);
     await waitFor(() => {
       expect(set).toHaveBeenCalledWith("fsrs", false);
     });
-    expect(await screen.findByText(/FSRS is off/)).toBeVisible();
-    expect(screen.queryByRole("slider", { name: "Desired retention" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Use FSRS" }));
+    expect(await screen.findByText(/Smart scheduling is off/)).toBeVisible();
+    expect(screen.queryByRole("slider", { name: "How much you want to remember" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Use smart scheduling" }));
     await waitFor(() => {
       expect(recompute).toHaveBeenCalledTimes(1);
     });
@@ -114,12 +116,14 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   it("optimises, shows old vs new fit, and applies the parameters to the draft", async () => {
     const user = userEvent.setup();
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
-    await user.click(await screen.findByRole("button", { name: "Optimise" }));
-    expect(await screen.findByText("Optimisation result")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    expect(screen.getByText("Your new settings fit your history better.")).toBeVisible();
+    await user.click(screen.getByText("Details"));
     expect(screen.getByText("0.341")).toBeVisible();
     expect(screen.getByText("0.310")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Use These Parameters" }));
-    const box = screen.getByRole("textbox", { name: "Parameters" });
+    await user.click(screen.getByRole("button", { name: "Use these settings" }));
+    const box = screen.getByRole("textbox", { name: "Memory settings (FSRS parameters)" });
     await waitFor(() => {
       expect((box as HTMLTextAreaElement).value).toContain(String(MOCK_OPTIMISED_PARAMS[0]));
     });
@@ -136,9 +140,9 @@ describe("FSRS section", { timeout: 20_000 }, () => {
         }),
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    await user.click(await screen.findByRole("button", { name: "Optimise" }));
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
     expect(await screen.findByText(/aren’t enough reviews/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Use These Parameters" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use these settings" })).toBeNull();
   });
 
   it("cancels a running optimisation through jobsCancel", async () => {
@@ -153,18 +157,18 @@ describe("FSRS section", { timeout: 20_000 }, () => {
         }),
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    await user.click(await screen.findByRole("button", { name: "Optimise" }));
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(cancel).toHaveBeenCalledTimes(1);
     release({ status: "error", error: { kind: "Interrupted", message: "cancelled" } } as never);
     expect(await screen.findByText(/Cancelled\. Nothing was changed/)).toBeVisible();
-    expect(screen.queryByText("Optimisation result")).toBeNull();
+    expect(screen.queryByText("Result")).toBeNull();
   });
 
   it("evaluates the current parameters", async () => {
     const user = userEvent.setup();
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
-    await user.click(await screen.findByRole("button", { name: "Evaluate" }));
+    await user.click(await screen.findByRole("button", { name: "Check how well it fits" }));
     expect(await screen.findByText("Evaluation")).toBeVisible();
     expect(screen.getByText("0.341")).toBeVisible();
   });
@@ -172,10 +176,10 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   it("rejects bad parameters inline and keeps the draft clean", async () => {
     const user = userEvent.setup();
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
-    const box = await screen.findByRole("textbox", { name: "Parameters" });
+    const box = await screen.findByRole("textbox", { name: "Memory settings (FSRS parameters)" });
     await user.type(box, "1, 2, 3");
     await user.tab();
-    expect(await screen.findByText(/17, 19 or 21 numbers/)).toBeVisible();
+    expect(await screen.findByText(/full set of settings/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
@@ -187,7 +191,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       "2023-02-30",
     );
     expect(await screen.findByText("Enter a date as YYYY-MM-DD.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Optimise" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tune to my reviews" })).toBeDisabled();
   });
 
   it("trains on the search when one is set", async () => {
@@ -201,10 +205,10 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     const api = withApi({ schedulerFsrsComputeParams: compute });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     await user.type(
-      await screen.findByRole("textbox", { name: "Optimisation search" }),
+      await screen.findByRole("textbox", { name: "Cards to learn from" }),
       "deck:Med",
     );
-    await user.click(screen.getByRole("button", { name: "Optimise" }));
+    await user.click(screen.getByRole("button", { name: "Tune to my reviews" }));
     await waitFor(() => {
       expect(compute).toHaveBeenCalled();
     });
@@ -220,8 +224,8 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     );
     const api = withApi({ schedulerFsrsReschedule: reschedule as never });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    await user.click(await screen.findByRole("switch", { name: "Reschedule cards on change" }));
-    const slider = await screen.findByRole("slider", { name: "Desired retention" });
+    await user.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+    const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
     slider.focus();
     await user.keyboard("{ArrowRight}");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -235,7 +239,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     const reschedule = vi.fn();
     const api = withApi({ schedulerFsrsReschedule: reschedule as never });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
-    const slider = await screen.findByRole("slider", { name: "Desired retention" });
+    const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
     slider.focus();
     await user.keyboard("{ArrowRight}");
     await user.click(screen.getByRole("button", { name: "Save" }));
