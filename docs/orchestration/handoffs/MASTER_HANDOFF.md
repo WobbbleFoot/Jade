@@ -1,6 +1,6 @@
-# Master handoff: wave 2 in progress (2026-12-01)
+# Master handoff: wave 2 in progress (refreshed 2026-12-02T06:20Z)
 
-You are the new master. The previous master session was compacted once and handed off.
+You are the new master. The previous master session was compacted twice and handed off at the owner's request ("change masters time"). Address the owner as **wobbblefoot** (LOVE-1).
 
 **Compaction limit (owner, 2026-12-01):** you may be compacted once and keep working. Before a second compaction, hand off to a fresh master (ORCHESTRATION §12).
 
@@ -17,23 +17,27 @@ Trust the repo for code and the LOG for intent.
 - **Progress:** 137/155 plan steps. main `ae…` (see `git log`) is green locally; GitHub CI on main is red until PR #1 merges (pre-existing Windows/macOS issues it fixes).
 - **Repo is PUBLIC** (owner, A-Q1 overwritten). CI runs only on GitHub-hosted runners; the laptop runner was removed. Commits use the noreply email (repo git config).
 - **No agents running.** All agent work below is reported and approved.
-- **PR #1 = branch `master/BATCH-4`** (built in `.claude/integ`, branch `integ/P08.01`, HEAD a3efb1c). Contains FRAME-NO-REVEAL + SECURITY.md, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 (registered by master; CCR-33 TS name MapCardState), P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME, accepted public-api.txt, eslint fix, intended visual baselines (deck-options, settings-study). CI round 3 was running at handoff.
+- **PR #1 = branch `master/BATCH-4`** (built in `.claude/integ`, branch `integ/P08.01`, HEAD a3efb1c). Contains FRAME-NO-REVEAL + SECURITY.md, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 (registered by master; CCR-33 TS name MapCardState), P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME, accepted public-api.txt, eslint fix, intended visual baselines (deck-options, settings-study).
+- **CI round 3 (run 46177961887):** ubuntu ✓, windows ✓, safety gates ✓, cargo deny ✓, bindings drift ✓. **macOS ✗ on 1 of 480 e2e tests:** `app/e2e/image-occlusion-review.spec.ts:110` "IO review: real Space reveals; the next card masks the other shape". After `page.keyboard.press("Space")`, `#toggle` never appears in the active frame (5 s timeout). The test is new in this batch (IO-FRAME-CHECK, ui-study, commits 1845f7d/7091702/8f5b37b). It sits next to FRAME-NO-REVEAL (platform), which changed how the frame's key messages may reveal the answer, so a real macOS key-routing bug is possible, not only a flake. **`gh run rerun 46177961887 --failed` was queued at 06:18Z.** Full log of the failed job: `gh api repos/{owner}/{repo}/actions/jobs/141080956805/logs`.
 - **BATCH-5 (approved, not integrated; each based on master/BATCH-4 dbb774a or later):** A11Y-FOLLOWUPS (design-system), P15.05a-2 (ui-authoring; 6 baselines to review), PER-COMMAND-CAPS (platform), SCHEMA11-USN (interop-parity), P15.01b (queues-search).
 - **PREACT-MERGE** (owner A-PREACT-PROOF: merge now) waits for PR #1 and BATCH-5.
 
 ## Next actions (in order)
-1. PR #1: when CI is green on ubuntu/macos/windows + safety gates, `git merge --no-ff master/BATCH-4` into main (or merge the PR), push, tick P18.03 (`node tools/progress.ts --tick P18.03 …`), log MERGE. If red, read the job log (`gh api repos/{owner}/{repo}/actions/jobs/<id>/logs`) and send the failure to the owning agent.
+1. PR #1: check the macOS rerun (`gh run view 46177961887`).
+   - **Green:** log the macOS failure as a `RISK` (a one-off flake on a new test, to watch). Then `git merge --no-ff master/BATCH-4` into main (or merge the PR), push, tick P18.03 (`node tools/progress.ts --tick P18.03 …`) and log MERGE.
+   - **Red again:** treat it as a real bug. Dispatch a fresh **ui-study** agent (`IO-MAC-SPACE`, medium; skills: systematic-debugging, tdd). It reproduces with the Playwright trace from the CI artifact, or by checking which element has focus when Space is pressed, and fixes the root cause. If the cause is in FRAME-NO-REVEAL's host key handling, cc **platform**. Never skip or weaken the test (owner approval needed).
 2. Dispatch (fresh, medium): **P18.05 Insights screens (ui-study) — critical path**; P15.05a-3 (ui-authoring: 30 computed messages, helper/toast literals) + FLAKE-HTML-LANG; WIRE-P15.01b (ui-authoring, Browser uses browser_search_page, after BATCH-5).
 3. BATCH-5: reset `.claude/integ` to main, merge the 5 branches (both A11Y-FOLLOWUPS and P15.05a-2 emptied SIDEWAYS_AT_200 — trivial), register `browser_search_page` in `commands/mod.rs` **and** add it to a `cmds-*` set in `app/src-tauri/permissions/command-groups.toml` (PER-COMMAND-CAPS lock test), `just bindings`, accept public-api for approved items, run G6 visual locally (review P15.05a-2's 6 baselines), push `master/BATCH-5`, open PR, merge on green.
 4. PREACT-MERGE the same way (merge main into `agent/research/SIZE-2-preact`, keep observeResize, re-lock G7 +10%).
 5. After merges: delete `.claude/integ/target` and finished agents' `target/` (disk filled once; 89 GB free after cleanup).
 
 ## Open owner items
-- Preact merge decision (after the proof plus Dec 1 CI).
-- In OPEN_QUESTIONS awaiting a possible veto:
-  - G8 allowlist for `anki.imageOcclusion`;
-  - schema-11 usn fallback;
-  - the FSRS recompute undo/cancel design.
+- Already answered (no action left): Preact (A-PREACT-PROOF: merge now), schema-11 (Unify: fail), G8 (Allow), FSRS job (Keep).
+- Possible veto: Athena raises `nextPos` after an .apkg import (DATA-KILL-IMPORT entry in OPEN_QUESTIONS).
+- `just dev` checks for wobbblefoot:
+  - press Space and 1–4 on a card (private key port);
+  - open each window and look for "not allowed" errors (PER-COMMAND-CAPS).
+- The A11Y_WALKTHROUGH.md screen-reader pass (P15.04b, which closes P15.04).
 - SETTINGS-PERSIST leftovers: sync on close, Developer tools, Language.
 - A real-keychain sign-in check on a desktop session (SYNC-KEYCHAIN was tested only with a mock).
 
@@ -52,7 +56,7 @@ Trust the repo for code and the LOG for intent.
   - Every dispatch starts with "Your first tool calls are Skill(...)", with 2–3 skills.
   - Grep the transcript before accepting a report: `grep -o '"name":"Skill","input":{[^}]*}' ~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/<session>/subagents/agent-<id>.jsonl`.
 - **Commits:** every commit ends with `Co-Authored-By: Claude <noreply@anthropic.com>`. This repo only.
-- **Pushing:** main may be pushed. Never tags or releases, and never make the repo public (A-Q1).
+- **Pushing:** main may be pushed. Never push tags or releases. The repo is public (the owner overwrote A-Q1: GPL or better, non-commercial forever). Stage named files only, never `git add -A docs`: that once swept owner answers into a master commit.
 - **Testing:** keep MCP-based testing minimal.
 - **Anki compatibility, always both ways:** .apkg import, and Athena decks export to .apkg that real Anki imports. G2 checks this automatically. Any regression is a merge blocker.
 - **Deck stats lifecycle:**
@@ -62,7 +66,7 @@ Trust the repo for code and the LOG for intent.
   - Undoable.
 - **Design:** DESIGN_SYSTEM §1 rules 9–10. Plain language, with detail on demand. SM-2 also shows an Easy/Medium/Hard band (owner, 2026-12-01).
 - **Motion:** CSS springs, no animation library (owner, 2026-12-01; CLAUDE.md hard rule updated).
-- **Bundle:** G7 is locked at the SIZE-2 numbers with +10%. The 330 KB / 1.85 MB targets are met only by Preact, which is pending the owner's decision.
+- **Bundle:** G7 is locked at the SIZE-2 numbers with +10%. The 330 KB / 1.85 MB targets are met only by Preact; the owner said merge it now (A-PREACT-PROOF, next action 4).
 - **Agent reports:**
   - Agents often hand back while their gate is still running, or say "placeholder". Don't accept those.
   - Ask for a real report, or read `reports/<STEP>.md` on the branch.
