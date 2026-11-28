@@ -54,13 +54,13 @@ const frame = (page: Page) => page.frameLocator('[data-slot-role="active"] ifram
 /** RGBA of the frame's occlusion canvas at a normalised point (null until drawn). */
 async function maskPixel(page: Page, x: number, y: number): Promise<number[] | null> {
   const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
-  const f = await handle?.contentFrame();
-  const value = await f?.evaluate(`(() => {
+  const f = await handle.contentFrame();
+  const value = await f.evaluate<number[] | null>(`(() => {
     const c = document.getElementById("image-occlusion-canvas");
     if (!c || c.width === 0) return null;
     return Array.from(c.getContext("2d").getImageData(Math.floor(${String(x)} * c.width), Math.floor(${String(y)} * c.height), 1, 1).data);
   })()`);
-  return (value as number[] | null | undefined) ?? null;
+  return value;
 }
 
 const RECT = [0.25, 0.35] as const; // centre of c1's rect
@@ -122,20 +122,17 @@ test("IO review: the frame CSP is in force and the IO script still runs", async 
   await openReviewer(page);
   await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
   const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
-  const f = await handle?.contentFrame();
-  const probe = (await f?.evaluate(`(async () => {
+  const f = await handle.contentFrame();
+  const probe = await f.evaluate<Record<string, string>>(`(async () => {
     const out = {};
     out.origin = window.origin;
-    out.sandboxed = document.querySelector("meta") === null;
     try { await fetch("/media/x"); out.fetch = "allowed"; } catch { out.fetch = "blocked"; }
     try { window.parent.__TAURI_INTERNALS__.invoke("x"); out.ipc = "reachable"; } catch { out.ipc = "blocked"; }
-    const embed = document.createElement("object"); embed.data = "data:text/html,x"; document.body.append(embed);
-    out.object = embed.clientHeight === 0 ? "inert" : "rendered";
     return out;
-  })()`)) as Record<string, string>;
-  expect(probe["origin"]).toBe("null");
-  expect(probe["fetch"]).toBe("blocked");
-  expect(probe["ipc"]).toBe("blocked");
+  })()`);
+  expect(probe.origin).toBe("null");
+  expect(probe.fetch).toBe("blocked");
+  expect(probe.ipc).toBe("blocked");
 });
 
 test("IO review: axe finds no violations with an IO card (question and answer)", async ({

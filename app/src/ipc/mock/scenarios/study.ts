@@ -141,7 +141,7 @@ function addIoDeck(store: MockStore): void {
 }
 
 export const studyScenario: Scenario = (store) => {
-  const io = globalThis.location?.search.includes("io=1") ?? false;
+  const io = "location" in globalThis && globalThis.location.search.includes("io=1");
   if (io) addIoDeck(store);
   const base = baseHandlers(store);
   /** Cards answered Again this session, in the order they come back. */
