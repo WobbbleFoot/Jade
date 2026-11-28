@@ -187,6 +187,8 @@ describe("KpiCard", () => {
 // ───────────────────────────────────── TileGrid ─────────────────────────────────────
 
 const COLUMNS = 10;
+/** Rows in the DOM for an unmeasured (jsdom) viewport: pinned by "pins the DOM size". */
+const EXPECTED_WINDOW_ROWS = 22;
 
 function nth<T>(items: readonly T[], index: number): T {
   const item = items[index];
@@ -296,6 +298,21 @@ describe("TileGrid", () => {
     const grid = screen.getByRole("grid");
     expect(grid).toHaveAttribute("aria-rowcount", "5000");
     expect(within(grid).getAllByRole("gridcell").length).toBeLessThan(400);
+  });
+
+  it("pins the DOM size for 50,000 cards at the fallback size (AXE-HEAVY)", () => {
+    // jsdom has no layout: 10 columns (fixed), 24 px tiles and a 4 px gap, an unmeasured viewport.
+    // A page that renders more tiles than this makes every accessibility scan of the card map
+    // slower: raise it only on purpose.
+    renderGrid(50_000);
+    const grid = screen.getByRole("grid");
+    const cells = within(grid).getAllByRole("gridcell");
+    const rows = grid.querySelectorAll("[role=row]");
+    expect(rows).toHaveLength(EXPECTED_WINDOW_ROWS);
+    expect(cells).toHaveLength(EXPECTED_WINDOW_ROWS * COLUMNS);
+    // Per tile: the tile, its fill span, the glyph svg and its path; no other elements.
+    const perTile = (grid.querySelectorAll("*").length - rows.length - 4) / cells.length;
+    expect(perTile).toBeLessThanOrEqual(4);
   });
 
   it("className replaces the default height instead of fighting it", () => {
