@@ -1,5 +1,5 @@
 /** Strings for the FSRS options (P11.12). Text lives in `i18n/locales/en.json` (P15.05a). */
-import { t, type MessageKey } from "../../i18n";
+import { t } from "../../i18n/ns/fsrs";
 
 const PROGRESS_KEYS: ReadonlySet<string> = new Set([
   "fsrsOptimizing",
@@ -83,7 +83,7 @@ export const FSRS_STRINGS = {
     const key = label?.replace(/^progress\./, "");
     const text =
       key !== undefined && PROGRESS_KEYS.has(key)
-        ? t(`fsrs.progressKey.${key}` as MessageKey)
+        ? t(`fsrs.progressKey.${key}` as Parameters<typeof t>[0])
         : t("fsrs.progressFallback");
     return total === null ? text : t("fsrs.progressOf", { text, current, total });
   },

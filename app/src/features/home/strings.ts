@@ -2,7 +2,7 @@
  * Every label the Today screen shows (P11.01). English only until i18n lands (P15.05), which
  * replaces this module with message lookups; keep the keys stable.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/home";
 import type { TimeOfDay } from "./model";
 
 export const STRINGS = {

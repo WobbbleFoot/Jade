@@ -1,5 +1,5 @@
 /** Labels for the deck overview and completion screens (P11.02); i18n arrives with P15.05. */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/deck";
 import type { Wait } from "./model";
 
 export const STRINGS = {

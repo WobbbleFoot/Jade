@@ -3,7 +3,7 @@
  * (P15.05), which replaces this module with message lookups; keep the keys stable. Core reports
  * progress phases as i18n keys (`progress.*`); `progressLabel()` resolves them here.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/import";
 import type { CsvDelimiter, CsvDupeResolution, UpdateCondition } from "../../ipc/bindings";
 import type { CsvRole, ExportFormat, ImportKind } from "./logic";
 

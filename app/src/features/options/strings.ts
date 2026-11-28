@@ -3,7 +3,7 @@
  * (P15.05a); keep the keys stable. Each option has a label, a one-line footnote and a fuller
  * `info` text for its ⓘ popover (DESIGN_SYSTEM §5.6).
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/options";
 
 export interface OptionText {
   label: string;
