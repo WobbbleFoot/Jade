@@ -134,3 +134,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Feature galleries register via eager glob in dev-gallery/feature-sections.ts; ids in `FEATURE_GALLERIES` (section-ids.ts). Update when a feature changes its entries; e2e helper filters by file existence.
 - Frame handlers for openNoteTypes/openSettings/import/export/openCardInfo are registered only if the screen/overlay exists in the registry.
 - Guard rejects multi-line heredoc + git combos: write python scripts to scratchpad and run them.
+## P15.04a
+- a11y specs live in app/e2e/a11y (helpers: openApp seeds athena.appearance.v1; goTo uses the palette). Run with --workers=2 and a free PW_PORT; A11Y_SHOTS=<dir> writes screenshots.
+- Never put outline-none on a focusable element: it removes the global :focus-visible ring (Tabs, Disclosure and TAB_PANEL had it). SplitView and Table draw their own focus by design.
+- Mock app has no onboarding, Add or Deck options mounted; test those on gallery sections (onboarding is now one).
+- Known gaps: F1 sideways scroll at 200 percent on Settings and Note Types (SIDEWAYS_AT_200 in reflow.spec.ts). P15.04b walkthrough doc still to write.

@@ -16,7 +16,7 @@ async function runPalette(page: Page, query: string) {
   // A keyboard user has focus somewhere before they press the shortcut.
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
-  await expect(page.getByRole("dialog", { name: "Command Palette" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
   await page.keyboard.type(query);
   await expect(page.getByRole("option").first()).toBeVisible();
   await page.keyboard.press("Enter");

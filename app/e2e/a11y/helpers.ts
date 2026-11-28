@@ -23,20 +23,14 @@ export interface AppOptions {
   theme?: AppTheme;
   /** URL query, e.g. `window=about`. */
   query?: string;
-  /** `textSize` appearance preference (the frame scales type from it). */
-  textSize?: "small" | "default" | "large" | "xlarge";
 }
 
 /** Opens the mock app with the appearance preferences seeded (the real settings store). */
-export async function openApp(
-  page: Page,
-  { theme = "light", query = "", textSize = "default" }: AppOptions = {},
-) {
+export async function openApp(page: Page, { theme = "light", query = "" }: AppOptions = {}) {
   const prefs = {
     colorScheme: theme === "dark" ? "dark" : "light",
     increaseContrast: theme === "light-hc" ? "on" : "off",
     reduceMotion: "on",
-    textSize,
   };
   await page.addInitScript((p) => {
     localStorage.setItem("athena.appearance.v1", JSON.stringify(p));
@@ -54,8 +48,10 @@ export async function goTo(page: Page, screen: ScreenKey) {
   if (await main.isVisible()) return;
   await page.keyboard.press(`${await modKey(page)}+K`);
   const dialog = page.getByRole("dialog", { name: "Command Palette" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("combobox")).toBeFocused();
   await page.keyboard.type(title);
+  // Enter runs the first result: wait until the list has caught up with the query.
+  await expect(page.getByRole("option").first()).toContainText(title);
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(main).toBeVisible();
