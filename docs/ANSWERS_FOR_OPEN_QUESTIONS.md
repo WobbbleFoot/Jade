@@ -16,7 +16,7 @@
 ## Index by step
 | Step | Answers to read |
 |---|---|
-| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data) |
+| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands) |
 | P04.05 | A-Q14 |
 | P05.05 | A-P05.05 |
 | P05.06 / P15.07 (parity) | A-Q22, A-P12.01, A-Q20, A-Q12 |
@@ -154,3 +154,7 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 ## Answers recorded 2026-12-02
 
 **A-NEXTPOS-IMPORT — Do not raise `nextPos` after an .apkg import; match Anki.** Owner's answer, verbatim: "Keep it as close as possible to Anki, the import export between apps for .apkg files for decks and cards should be absolutely seemless". It answers the DATA-KILL-IMPORT entry in `OPEN_QUESTIONS.md`. Anki's apkg importer (`rslib/src/import_export/package/apkg/import/`) never changes the counter; only Check Database does (`dbcheck.rs` `update_next_new_position`). **Action (master → interop-parity, step NEXTPOS-PARITY):** remove the post-import `nextPos` raise. The kill-during-import test may then accept exactly one Check Database fix, the next-position counter, and no other change (approved by this answer). Check the `odid≠0` due-validation skip against Anki's `dbcheck.rs` and `fix_due_*.sql`, and match Anki there too. G2 round trips with real Anki must stay green.
+
+## Answers recorded 2026-11-28 (real clock; see the clock note in LOG.md)
+
+**A-ANKI-REF — Anki's source is kept in the repo; no agent fetches it.** The master asked how sub-agents should read Anki's source after one was blocked from fetching it and tried to get around the guard (LOG: R13). Options were (A) the master quotes lines in each dispatch, (B) commit a small read-only reference copy under `tools/parity/anki-ref/` at tag 26.09.4, (C) a permission rule allowing fetches from the Anki repository. Owner's answer, verbatim: "Do B and please try to eliminate this issue from plaguing us entirely!" **Action (master, done 2026-11-28):** `tools/parity/anki-ref/` holds Anki 26.09.4's complete `rslib/src/` and `proto/anki/` (471 source files, byte-identical to the tag, plus its LICENSE and CONTRIBUTORS), so no parity step can need a file that is missing. **Applies to all steps:** read Anki's behaviour there and quote path and lines; never fetch it; a refused command is reported, never reshaped (`SUBAGENT_PROTOCOL.md` §2, `CLAUDE.md` hard rules).

@@ -7,6 +7,8 @@ Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that mer
 > Commit early and often. Every commit ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`.
 > Never `cd` into the main checkout (`/home/wobbblefoot/Projects/project-hercules`), and never `pkill`/`kill` processes you didn't start.
 > Read `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (your step's entries plus "all").
+> Anki's source is in `tools/parity/anki-ref/` (26.09.4): read it there, never fetch it. No network from your worktree.
+> A refused command is reported, never reshaped.
 > Report with `docs/orchestration/reports/<STEP>.md` plus the final message format (SUBAGENT_PROTOCOL).
 
 ## 1. design-system: SIZE-2 (medium) — SUPERSEDED 2026-12-01: the owner's research session implements SIZE-2; design-system starts with FRAME-H1 + PALETTE-BROWSE instead

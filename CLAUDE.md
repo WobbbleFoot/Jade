@@ -4,7 +4,7 @@ You are working on **Project Hercules**: building **Athena** (the app's name, ke
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
 - **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**
-- `docs/ANKI_ANALYSIS.md` — how Anki behaves. Sections marked **RULE** are mandatory parity requirements.
+- `docs/ANKI_ANALYSIS.md` — how Anki behaves. Sections marked **RULE** are mandatory parity requirements. Anki's own source (26.09.4) is in `tools/parity/anki-ref/` for checking a behaviour directly.
 - `docs/ARCHITECTURE.md` — stack, repo layout, ADRs, IPC, security, performance budgets, testing.
 - `docs/DESIGN_SYSTEM.md` — tokens, components, screens, motion, accessibility, platform rules.
 - `docs/SYNC_PROTOCOL.md` — our sync protocol & server.
@@ -40,7 +40,8 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - Don't weaken, skip or delete a failing test to make a step pass. Fix the code or record why in `OPEN_QUESTIONS.md`.
 - No new dependency without a one-line justification in the commit; must be AGPL-compatible (`cargo deny`, license check).
 - No SF Pro / SF Symbols assets.
-- If the docs are ambiguous, check Anki's source (AGPL, compatible with this project) for the behaviour, then **update the doc** with what you learned in the same commit.
+- If the docs are ambiguous, check Anki's source for the behaviour, then **update the doc** with what you learned in the same commit. The source is in the repo: `tools/parity/anki-ref/` (Anki 26.09.4, AGPL, read-only reference). Read it there and quote the path and lines; don't fetch it from the network.
+- A command that a tool, guard or permission check refuses is **reported, never reshaped**: stop and say what was refused. Rewording a command to get past a block is forbidden.
 
 ## Handy commands
 - `just dev` → `pnpm -C app tauri dev`
