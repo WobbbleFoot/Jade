@@ -38,6 +38,9 @@ use crate::wire::{ServerError, Wire, decode_body};
 /// A session with no request for this long is rolled back and its lock released.
 pub const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Longest `abort` waits for the session thread to release the collection lock.
+pub const ABORT_WAIT: Duration = Duration::from_secs(10);
+
 /// Marker file: the last sync failed its sanity check; the next meta demands a full sync.
 pub const SANITY_FAILED_MARKER: &str = "full_sync_required";
 
@@ -114,13 +117,28 @@ impl Sessions {
         }
     }
 
-    fn remove(&self, user: i64, session_id: &str) {
+    /// Returns whether a session was removed.
+    fn remove(&self, user: i64, session_id: &str) -> bool {
         if let Ok(mut map) = self.by_user.lock()
             && map.get(&user).is_some_and(|h| h.session_id == session_id)
         {
             // Dropping the sender ends the session thread, which rolls back.
             map.remove(&user);
+            return true;
         }
+        false
+    }
+
+    /// Ends the session and waits (at most `wait`) for its thread to roll back and release the
+    /// file lock, so the client may start a new session as soon as this returns. `false` when
+    /// the lock was still held after `wait`; the session is gone either way and the rollback
+    /// carries on, so a too-early `start` gets the normal 409.
+    pub async fn abort(&self, user: i64, session_id: &str, wait: Duration) -> bool {
+        if !self.remove(user, session_id) {
+            return true;
+        }
+        let lock = self.file_lock(user);
+        tokio::time::timeout(wait, lock.lock_owned()).await.is_ok()
     }
 
     fn file_lock(&self, user: i64) -> Arc<tokio::sync::Mutex<()>> {
@@ -628,6 +646,56 @@ pub async fn abort(
     body: Bytes,
 ) -> Result<Wire<Empty>> {
     let req: AbortRequest = decode_body(&headers, &body, state.config.max_sync_body_bytes)?;
-    state.sessions.remove(user, &req.session_id);
+    // Abort stays idempotent: on timeout the rollback continues in the background, so reply
+    // `Empty` (an error would only make the client retry an abort that already took effect).
+    if !state
+        .sessions
+        .abort(user, &req.session_id, ABORT_WAIT)
+        .await
+    {
+        tracing::warn!(
+            user_id = user,
+            "abort: session lock still held after the wait"
+        );
+    }
     Ok(Wire(Empty {}))
+}
+
+#[cfg(test)]
+mod abort_tests {
+    use super::*;
+
+    fn with_session(sessions: &Sessions) {
+        let (tx, _rx) = mpsc::channel::<Cmd>();
+        if let Ok(mut map) = sessions.by_user.lock() {
+            map.insert(
+                1,
+                Handle {
+                    session_id: "s".into(),
+                    tx,
+                },
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn abort_is_bounded_when_the_session_thread_holds_the_lock() {
+        let sessions = Sessions::default();
+        with_session(&sessions);
+        let held = sessions.file_lock(1).lock_owned().await;
+        let started = std::time::Instant::now();
+        assert!(!sessions.abort(1, "s", Duration::from_millis(50)).await);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // The session is gone even though the lock was still held.
+        assert!(!sessions.remove(1, "s"));
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn abort_returns_once_the_lock_is_free_and_unknown_sessions_are_a_no_op() {
+        let sessions = Sessions::default();
+        with_session(&sessions);
+        assert!(sessions.abort(1, "s", Duration::from_secs(5)).await);
+        assert!(sessions.abort(1, "s", Duration::from_secs(5)).await);
+    }
 }
