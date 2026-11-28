@@ -33,8 +33,7 @@ pub async fn browser_search(
     .await
 }
 
-/// One page of sorted ids plus the total match count (CCR-25). Not yet registered: the master
-/// adds it to `commands/mod.rs` and regenerates the bindings. (core step P15.01b)
+/// One page of sorted ids plus the total match count (CCR-25). (core step P15.01b)
 #[tauri::command]
 #[specta::specta]
 pub async fn browser_search_page(

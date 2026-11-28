@@ -140,6 +140,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         search::search_notes,
         browser::browser_columns,
         browser::browser_search,
+        browser::browser_search_page,
         browser::browser_rows,
         browser::browser_set_deck,
         browser::browser_add_tags,

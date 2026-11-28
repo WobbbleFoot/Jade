@@ -124,6 +124,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 - Mutations return `OpOutput<T> { output: T, changes: OpChanges }`.
 - Events (Rust → UI): `progress {job_id, label, current, total}`, `op_changes`, `day_rolled_over`, `sync_state`, `deep_link`, `media_changed`.
 - Bindings generated at build time into `app/src/ipc/bindings.ts`; CI fails if regenerating changes the file.
+- **Per-window command permissions (P15.03 F5).** `build.rs` declares all commands from the `collect_commands!` registry, so Tauri denies app commands by default. Commands are granted by `cmds-*` permission sets (`permissions/command-groups.toml`) listed in `capabilities/`: `default.json` (main, all sets) and `commands-<label>.json` (one per secondary window, only the sets its screens call). Adding a command: add it to `commands/mod.rs` **and** to a set, or the build's lock test (`shell/capability_lock.rs`) fails. Adding a window: add a `commands-<label>.json`. Card and plugin frames get no capability.
 
 ---
 

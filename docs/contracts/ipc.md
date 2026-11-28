@@ -9,6 +9,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 - **Long jobs** take a caller-chosen `jobId: number` (unique per window), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
 - **Bodies** are thin adapters over `athena-core`, run on `spawn_blocking` with the collection lock (ADR-0007). The feature owner wires a body once both its core step and P09.02 (collection-access helper) are merged; anything merged earlier is wired by platform in P09.02.
 - i64 values (ids, timestamps) are TS `number` (OPEN_QUESTIONS Q6). Field names are camelCase. Paths are strings validated by the shell.
+- **Registering a command (PER-COMMAND-CAPS).** A command is callable only when it is in the registry (`commands/mod.rs`, master) **and** in a `cmds-*` set in `app/src-tauri/permissions/command-groups.toml` (platform's file; the master edits it at registration). The lock test `shell/capability_lock.rs` fails the build for a command in no set, a stale set entry, or a window without a command capability. Secondary windows get only the sets their screens call.
 - **Mock IPC (P00.08).** `app/src/ipc/mock/base.ts` (master) implements every command over an in-memory store seeded by `fixtures.ts`; the type `MockCommandHandlers` makes a missing command a compile error. Feature owners refine behaviour in `scenarios/<feature>.ts` (registry in `scenarios/index.ts`, master-owned). Run `just dev-mock` (or `VITE_IPC=mock`), choose data with `?dataset=typical|empty` and simulate slowness with `?latency=<ms>`. Mocks fail with `fail(kind, message)` to return typed `AppError`s. Playwright (`just test-e2e`) runs against the mock.
 
 ## Events (Rust → UI)
@@ -208,6 +209,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `browser_columns` | — | `Vec<BrowserColumnInfo>` | P06.03 | Column metadata. |
 | `browser_search` | text: String, mode: BrowserMode, column: BrowserColumn, reverse: bool | `Vec<i64>` | P06.03 | Sorted ids. |
+| `browser_search_page` | search: String, mode: BrowserMode, column: BrowserColumn, reverse: bool, offset: u32, limit: u32 | `BrowserPage { ids, total }` | P15.01b (CCR-25) | One page of sorted ids plus the total match count; the UI loads rows with `browser_rows`. |
 | `browser_rows` | ids: Vec<i64>, mode: BrowserMode, columns: Vec<BrowserColumn> | `Vec<BrowserRow>` | P06.03 | Rows for visible ids. |
 | `browser_set_deck` | card_ids: Vec<CardId>, deck_id: DeckId | `OpOutput<u32>` | P06.04 | Change Deck. |
 | `browser_add_tags` | note_ids: Vec<NoteId>, tags: String | `OpOutput<u32>` | P06.04 | Add tags. |
