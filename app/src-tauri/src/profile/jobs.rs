@@ -139,10 +139,14 @@ pub fn job_context(
     JobContext::new(guard.token().clone(), throttled(PROGRESS_INTERVAL, send))
 }
 
-fn emit_progress<R: tauri::Runtime>(
-    window: &tauri::Window<R>,
+pub(crate) fn emit_progress<R, E>(
+    window: &E,
     job_id: u32,
-) -> impl Fn(&Progress) + Send + Sync + 'static {
+) -> impl Fn(&Progress) + Send + Sync + 'static
+where
+    R: tauri::Runtime,
+    E: tauri::Emitter<R> + tauri::Manager<R> + Clone + Send + Sync + 'static,
+{
     let window = window.clone();
     move |p: &Progress| {
         let event = ProgressEvent {
@@ -169,7 +173,14 @@ where
     T: Send + 'static,
     F: FnOnce(&mut Collection, &JobContext) -> Result<T, AppError> + Send + 'static,
 {
-    run_job(state, jobs, job_id, emit_progress(window, job_id), f).await
+    run_job(
+        state,
+        jobs,
+        job_id,
+        emit_progress::<R, _>(window, job_id),
+        f,
+    )
+    .await
 }
 
 /// [`with_col_job`] for mutations: also broadcasts `op_changes` (see [`super::ops::mutate`]).
