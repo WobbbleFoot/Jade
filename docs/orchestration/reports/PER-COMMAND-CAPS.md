@@ -55,6 +55,7 @@ None today for rendered UI: secondary windows render only `AboutWindow` (appInfo
 - Any step that adds a command without touching the TOML now fails `cargo test` (intended).
 
 ## Gates
-See the final message (quick gate on `app/src-tauri app/src/card-frame`).
+- Quick gate (`app/src-tauri app/src/card-frame`): G8 PASS. G0 first run FAILED on `expect()` in `build.rs` (clippy), fixed in db3de6f; re-ran `cargo fmt --check` and `cargo clippy -p athena-app --all-targets -- -D warnings` by hand: PASS. G1 vitest 1456/1457: the one failure is the known `Reviewer.test.tsx` 50 ms timing test (68 ms under load, same as P15.03); card-frame suite 71/71, eslint and prettier clean on `src/card-frame`.
+- Rust lib tests by hand (`cargo test -p athena-app --lib`): 170 passed (includes 4 new lock tests and the bindings-drift test). The disk hit 100% mid-run (shared `/home`), so the full nextest G1 was not re-run after the last build.rs commit; the gate needs a re-run at merge level.
 
 Skills loaded: tauri-capabilities, tauri-permissions, security-audit (guidance mode), ponytail.
