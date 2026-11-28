@@ -95,3 +95,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Frame (card JS) keys go through `frameActionForKey` (no chords, never undo/redo/delete). New reviewer shortcuts must be checked against that list. Report: docs/orchestration/reports/P15.03.md (F1-F11, open: F4 reveal gap, F5 per-command capabilities, F8-F10 sync).
 - Capabilities test in shell/windows.rs bans fs/shell/http/remote/wildcards; add new plugin permissions deliberately.
 - Quick gate on a cold target takes ~40 min under load: run it in the background with CARGO_INCREMENTAL=0 and write to a file.
+
+## FRAME-NO-REVEAL (F4)
+- Frame keys travel only on a private MessagePort (`port2` transferred in the first `ready`), forwarded only if `event.isTrusted`. A window `key` message is ignored by `CardFrame`. Tests simulate the frame with `card-frame/test-key-port.ts` (`connectKeyPort`, `forgeWindowKey`). Any new frame->host message that triggers an action must also use the port.
+- SECURITY.md exists (private advisories, no email).

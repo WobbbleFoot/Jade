@@ -1,6 +1,7 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
 import { Reviewer } from "./Reviewer";
@@ -85,26 +86,7 @@ describe("Reviewer", () => {
 
   it("keys forwarded from the card frame drive the reviewer too", async () => {
     const t = await mount();
-    const win = activeFrame()?.contentWindow ?? null;
-    const key = (k: string) => {
-      act(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            source: win,
-            data: {
-              v: 1,
-              type: "key",
-              key: k,
-              ctrlKey: false,
-              metaKey: false,
-              altKey: false,
-              shiftKey: false,
-              repeat: false,
-            },
-          }),
-        );
-      });
-    };
+    const key = connectKeyPort(activeFrame());
     let clock = Date.now();
     const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
     try {
@@ -118,6 +100,22 @@ describe("Reviewer", () => {
       key("3");
       await flush();
       expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("forged window key messages cannot reveal or grade (F4)", async () => {
+    const t = await mount();
+    const frame = activeFrame();
+    const clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      forgeWindowKey(frame, " ");
+      forgeWindowKey(frame, "Enter");
+      await flush();
+      expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+      expect(t.answers).toHaveLength(0);
     } finally {
       now.mockRestore();
     }
