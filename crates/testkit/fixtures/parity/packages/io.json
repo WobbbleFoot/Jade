@@ -1,0 +1,16 @@
+{
+  "guid": "c@~S^a__C5",
+  "fields": [
+    "{{c1::image-occlusion:rect:left=.125:top=.25:width=.25:height=.125:oi=1}}<br>{{c1::image-occlusion:rect:left=.5:top=.5:width=.25:height=.125:oi=1}}<br>{{c2::image-occlusion:ellipse:left=.5:top=.25:rx=.0625:ry=.125:oi=1}}",
+    "<img src=\"heart.png\">",
+    "<b>Heart</b>",
+    "see p. 4",
+    ""
+  ],
+  "tags": [
+    "anatomy"
+  ],
+  "cards": 2,
+  "image_sha1_input": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "notetype": "Image Occlusion"
+}
