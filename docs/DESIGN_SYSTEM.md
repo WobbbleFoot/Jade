@@ -22,7 +22,7 @@
     | Retrievability | "Chance you remember it now: 87%" | "Retrievability (FSRS): 87%" in "Technical details" |
     | Stability | "Memory lasts about 24 days" | "Stability (FSRS): 24.1 days" |
     | Difficulty (FSRS) | "Difficulty: Easy / Medium / Hard" | "Difficulty (FSRS): 51%" |
-    | Ease (SM-2) | "Difficulty: Easy / Medium / Hard" band from the ease factor; the default 250% reads Medium, lower ease reads Hard, higher reads Easy (owner, 2026-12-01; exact thresholds set by SM2-BAND) | "Ease (SM-2): 250%"; chart "Ease" (SM-2 mode) with the subtitle "Cards further right are easier for you." |
+    | Ease (SM-2) | "Difficulty: Easy / Medium / Hard" band from the ease factor; the default 250% reads Medium, lower ease reads Hard, higher reads Easy (owner, 2026-12-01; thresholds: ease under 220% Hard, 220–279% Medium, 280% and up Easy) | "Ease (SM-2): 250%"; chart "Ease" (SM-2 mode) with the subtitle "Cards further right are easier for you." |
     | Lapses | "Times forgotten" | not needed |
     | Reviews (count) | "Times reviewed" | — |
     | Due | "Next review" | — |

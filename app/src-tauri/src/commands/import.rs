@@ -112,6 +112,8 @@ pub async fn import_colpkg(
     // The collection was replaced: every window drops its cached queries (CCR-15).
     if let Some(profile) = state.current()? {
         super::profiles::announce_switched(&app, profile);
+        // The restored collection may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
+        super::config::resume_pending_fsrs_on_open(&app);
     }
     Ok(restored)
 }
