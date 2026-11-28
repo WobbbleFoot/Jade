@@ -13,50 +13,20 @@ Read, in order:
 
 Trust the repo for code and the LOG for intent.
 
-## State at handoff
-- **Progress:** 137/155 steps merged (`docs/PROGRESS.md`; P18.11 added 2026-12-01, owner A-P18).
-- **main:** green and pushed (2051469). Merged this wave:
-  - UI batch;
-  - TEST-CMD-NOTES2;
-  - SIZE-2 + FRAME-H1;
-  - P15.03;
-  - the Rust stack (SYNC-KEYCHAIN + FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02);
-  - the UI stack (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST).
-- **Merge queue: EMPTY.** No agents running.
-- **DESIGN_SYSTEM §1 rule 10** now holds PLAIN-LANG's term table, plus the owner's SM-2 band row.
-- **G7 is LOCKED** at startup 475,509 B and total 1,904,972 B, **+10%** tolerance (owner). It is at 479,275 / 1,916,284 now.
-- **PREACT-PROOF part (a) is done** (`reports/PREACT-PROOF-a.md` on branch `agent/design-system/PREACT-PROOF`, evaluation only):
-  - no Preact regression;
-  - startup −41% (290 KB);
-  - first screen −28% in Chromium;
-  - one Preact-only WebKit ResizeObserver-loop notice to check (PREACT-RO).
-- **Never merge** `agent/research/SIZE-2-preact` or `agent/design-system/PREACT-PROOF` without the owner.
-- **Side session** `size-2-startup-reduction-plan` (the owner's research session, on this machine): it implemented SIZE-2 and SETTINGS-PERSIST. Review its branches like an agent's. It messages the master by session name.
+## State at handoff (2026-12-02T05:40Z)
+- **Progress:** 137/155 plan steps. main `ae…` (see `git log`) is green locally; GitHub CI on main is red until PR #1 merges (pre-existing Windows/macOS issues it fixes).
+- **Repo is PUBLIC** (owner, A-Q1 overwritten). CI runs only on GitHub-hosted runners; the laptop runner was removed. Commits use the noreply email (repo git config).
+- **No agents running.** All agent work below is reported and approved.
+- **PR #1 = branch `master/BATCH-4`** (built in `.claude/integ`, branch `integ/P08.01`, HEAD a3efb1c). Contains FRAME-NO-REVEAL + SECURITY.md, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 (registered by master; CCR-33 TS name MapCardState), P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME, accepted public-api.txt, eslint fix, intended visual baselines (deck-options, settings-study). CI round 3 was running at handoff.
+- **BATCH-5 (approved, not integrated; each based on master/BATCH-4 dbb774a or later):** A11Y-FOLLOWUPS (design-system), P15.05a-2 (ui-authoring; 6 baselines to review), PER-COMMAND-CAPS (platform), SCHEMA11-USN (interop-parity), P15.01b (queues-search).
+- **PREACT-MERGE** (owner A-PREACT-PROOF: merge now) waits for PR #1 and BATCH-5.
 
 ## Next actions (in order)
-1. Dispatch, all fresh, with skills first and the quick gate only (briefs in `notes/wave2-dispatch.md`):
-   - **queues-search:** P18.03.
-   - **ui-authoring:** P15.05 i18n (strings settled after PLAIN-LANG).
-   - **ui-study:** SM2-BAND (owner), then IO-FRAME-CHECK.
-   - **platform:**
-     - FRAME-NO-REVEAL (owner: key messages from card scripts can't reveal the answer; card buttons may reveal only after a real user click);
-     - SECURITY-MD (GitHub private advisories, no email);
-     - then PER-COMMAND-CAPS (F5).
-   - **sync:** SYNC-HARDEN (F8 lockout per email+IP, F9 prune + IPv4-mapped CIDRs, F10 Debug without hashes) and F11 token-storage recheck.
-   - **interop-parity:** IO-ROUNDTRIP (IO note → .apkg → re-import identical).
-   - **core-storage:** FSRS-RESUME-ON-OPEN (run a pending `fsrsRecomputePending` on profile open).
-   - **design-system:** PALETTE-BROWSE + PREACT-RO (Preact ResizeObserver check), then P15.04.
-   - PLAIN-LANG's 32 fixes for other owners (`reports/PLAIN-LANG.md`): fold each into that owner's next step. Insights items 1–6 go into P18.05.
-2. **Master small fixes:**
-   - DROP-PLUGIN-FS (F6: remove tauri-plugin-fs from lib.rs/Cargo);
-   - register `plugin_commands` (CCR-26) + bindings + ipc.md;
-   - IO mock fixture;
-   - mock onboardingDone seed;
-   - SyncButton default shortcut;
-   - `import_colpkg` → `announce_switched`.
-3. **UI follow-ups:** the FSRS job progress/cancel UI (job id `u32::MAX-1`), and Browser edit for IO notes.
-4. **Checkpoint (quiet machine):** benches including the new `deck_map` and `insights` (D16 < 200 ms @ 50k cards; if it misses → DeckMap cache CCR), G6 insights-grid axe recheck.
-5. **Dec 1 or later (minutes reset):** `gh workflow run ci.yml -f platforms=all`, plus the PREACT-PROOF CI jobs (Windows tauri-driver/WebView2, Linux tauri-driver, macOS Playwright WebKit). Then the owner decides on Preact.
+1. PR #1: when CI is green on ubuntu/macos/windows + safety gates, `git merge --no-ff master/BATCH-4` into main (or merge the PR), push, tick P18.03 (`node tools/progress.ts --tick P18.03 …`), log MERGE. If red, read the job log (`gh api repos/{owner}/{repo}/actions/jobs/<id>/logs`) and send the failure to the owning agent.
+2. Dispatch (fresh, medium): **P18.05 Insights screens (ui-study) — critical path**; P15.05a-3 (ui-authoring: 30 computed messages, helper/toast literals) + FLAKE-HTML-LANG; WIRE-P15.01b (ui-authoring, Browser uses browser_search_page, after BATCH-5).
+3. BATCH-5: reset `.claude/integ` to main, merge the 5 branches (both A11Y-FOLLOWUPS and P15.05a-2 emptied SIDEWAYS_AT_200 — trivial), register `browser_search_page` in `commands/mod.rs` **and** add it to a `cmds-*` set in `app/src-tauri/permissions/command-groups.toml` (PER-COMMAND-CAPS lock test), `just bindings`, accept public-api for approved items, run G6 visual locally (review P15.05a-2's 6 baselines), push `master/BATCH-5`, open PR, merge on green.
+4. PREACT-MERGE the same way (merge main into `agent/research/SIZE-2-preact`, keep observeResize, re-lock G7 +10%).
+5. After merges: delete `.claude/integ/target` and finished agents' `target/` (disk filled once; 89 GB free after cleanup).
 
 ## Open owner items
 - Preact merge decision (after the proof plus Dec 1 CI).
