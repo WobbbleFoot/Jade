@@ -5,7 +5,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | DBCHECK-PARITY-2 (A-DBCHECK) | in progress | 2026-11-28T23:19Z | DBCHECK-PARITY approved, in PR #3 |
+| core-storage | — | idle (DBCHECK-PARITY-2 approved, BATCH-7) | — | DBCHECK-PARITY-2 approved |
 | templates | — | idle (no ready step) | — | TEST-CMD-NOTES2 merged ✔ |
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged ✔ |
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
@@ -17,7 +17,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05c (ui-study) · DBCHECK-PARITY-2 (core-storage) · AXE-HEAVY (design-system). Base cd963f9.
+P18.05c (ui-study) · AXE-HEAVY (design-system). Base cd963f9. Approved for BATCH-7: P18.07, DBCHECK-PARITY-2.
 
 ## In review / waiting to merge
 - **PR #3 = BATCH-6** (master/BATCH-6 cd963f9; all local gates done; hosted CI running): PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2, reviewed baselines, CI export-check fix.
