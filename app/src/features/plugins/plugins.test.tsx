@@ -90,6 +90,8 @@ describe("PluginsSettings (P14.01b)", () => {
     expect(within(dialog).getByText("Install Hello?")).toBeInTheDocument();
     expect(within(dialog).getByText(/Change the text of your notes/)).toBeInTheDocument();
     expect(within(dialog).getByText("High risk")).toBeInTheDocument();
+    // PLAIN-LANG 32: the raw permission id is only under "Details".
+    expect(within(dialog).getByText("notes:write").closest("details")).not.toBeNull();
     expect(api.install).not.toHaveBeenCalled();
     // Cancel installs nothing.
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

@@ -26,6 +26,8 @@ import {
   validate,
   withSecondFilter,
 } from "./model";
+import { errorSentence } from "../../i18n/errors";
+import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { ORDER_LABELS, STRINGS } from "./strings";
 
 export interface FilteredDeckSheetProps {
@@ -119,7 +121,7 @@ function SheetBody({
       if (r.status === "error") {
         toast.show({
           title: STRINGS.sheet.saveFailed,
-          description: r.error.message,
+          description: errorSentence(r.error.kind),
           kind: "error",
         });
         return;
@@ -140,17 +142,20 @@ function SheetBody({
     body = (
       <EmptyState
         title={STRINGS.sheet.loadFailed}
-        description={load.error.message}
+        description={errorSentence(load.error.kind)}
         action={
-          <Button
-            variant="primary"
-            onClick={() => {
-              setLoad({ state: "loading" });
-              setAttempt((n) => n + 1);
-            }}
-          >
-            {STRINGS.common.retry}
-          </Button>
+          <div className="flex flex-col items-center gap-3">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLoad({ state: "loading" });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {STRINGS.common.retry}
+            </Button>
+            <ErrorDetails error={load.error} />
+          </div>
         }
       />
     );

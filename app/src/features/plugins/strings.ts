@@ -21,6 +21,7 @@ export const PERMISSION_TEXT: Readonly<Record<Permission, string>> = {
 
 export const STRINGS = {
   title: "Plugins",
+  details: "Details",
   intro:
     "Plugins add features to Athena. Each one runs in its own sealed box: it cannot use the internet or your files, only the abilities you allow below.",
   install: "Install from file…",
