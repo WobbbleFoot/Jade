@@ -42,6 +42,7 @@ export const SECTION_IDS = [
   "insights-kpi",
   "insights-tiles",
   "insights-grid",
+  "insights-dashboard",
   "frame",
   "about",
   "frame-preview",
