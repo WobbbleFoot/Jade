@@ -96,6 +96,67 @@ fn as_int(value: Option<&Value>) -> Option<i64> {
     }
 }
 
+/// SQLite `min(max(round(x), -2147483648), 2147483647)`; `None` when `x` is not a number.
+fn round_clamp_i32(value: &Value) -> Option<i64> {
+    let n = match value {
+        Value::Integer(v) => i64_to_f64(*v),
+        Value::Real(v) => *v,
+        _ => return None,
+    };
+    // `as` saturates, which is the clamp.
+    #[allow(clippy::cast_possible_truncation)]
+    Some(i64::from(n.round() as i32))
+}
+
+fn i64_to_f64(v: i64) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    {
+        v as f64
+    }
+}
+
+/// Anki's due repair for a card in a filtered deck (`odid != 0`). Like Anki's
+/// `fix_card_properties`, the statements run in sequence, each on the result of the previous:
+/// 1. `fix_due_new.sql`: new card (`type = 0`, `queue != 4`) with `due >= 1000000` ->
+///    `1000000 + due % 1000000` on the stored value (no rounding or clamping first; SQLite's `%`
+///    truncates a REAL operand toward zero);
+/// 2. `fix_due_other.sql`: `queue = 2` with `due > 100000` -> today, else round and clamp to i32.
+///
+/// `odue` is only rounded and clamped (`fix_odue.sql` zeroes it only `AND NOT odid`).
+fn fix_filtered_due(row: &mut [Value], ctype: i64, queue: i64, today: i64) {
+    let wraps = ctype == CardType::New as i64
+        && queue != 4
+        && value_f64(&row[C_DUE]).is_some_and(|due| due >= 1_000_000.0);
+    if wraps {
+        let whole = match &row[C_DUE] {
+            Value::Integer(v) => *v,
+            // Saturating truncation, as SQLite's CAST(real AS INTEGER).
+            #[allow(clippy::cast_possible_truncation)]
+            Value::Real(v) => v.trunc() as i64,
+            _ => 0,
+        };
+        row[C_DUE] = Value::Integer(1_000_000 + whole % 1_000_000);
+    }
+    if let Some(due) = value_f64(&row[C_DUE]) {
+        if queue == CardQueue::Review as i64 && due > i64_to_f64(MAX_REVIEW_DAY) {
+            row[C_DUE] = Value::Integer(today);
+        } else if let Some(d) = round_clamp_i32(&row[C_DUE]) {
+            row[C_DUE] = Value::Integer(d);
+        }
+    }
+    if let Some(odue) = round_clamp_i32(&row[C_ODUE]) {
+        row[C_ODUE] = Value::Integer(odue);
+    }
+}
+
+fn value_f64(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(v) => Some(i64_to_f64(*v)),
+        Value::Real(v) => Some(*v),
+        _ => None,
+    }
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -471,7 +532,7 @@ impl Collection {
     /// `nextPos` must be a number above every valid new-card position.
     fn check_next_position(&mut self, tally: &mut Tally) -> Result<()> {
         let max: Option<i64> = self.storage.db().query_row(
-            "SELECT max(CASE WHEN odid != 0 THEN odue ELSE due END) FROM cards \
+            "SELECT max(CAST(CASE WHEN odid != 0 THEN odue ELSE due END AS INTEGER)) FROM cards \
              WHERE type = 0 AND (CASE WHEN odid != 0 THEN odue ELSE due END) \
              BETWEEN 0 AND ?1",
             [MAX_NEW_POSITION],
@@ -572,11 +633,26 @@ impl Collection {
             }
             let queue = as_int(row.get(C_QUEUE)).unwrap_or(0);
 
-            // Due.
+            // Due. Cards in a filtered deck are repaired exactly like Anki does
+            // (`fix_due_new.sql`, `fix_due_other.sql`, `fix_odue.sql`): their negative
+            // placeholder dues are fine; only the out-of-range values named in
+            // `fix_filtered_due` change.
             let due = as_int(row.get(C_DUE));
-            // Cards in a filtered deck keep Anki's negative placeholder dues (their real due is
-            // in `odue`), so only home-deck cards are validated.
             let in_filtered = as_int(row.get(C_ODID)).is_some_and(|o| o != 0);
+            if in_filtered {
+                let day = match today {
+                    Some(day) => day,
+                    None => {
+                        let day = i64::from(self.timing_today()?.days_elapsed);
+                        today = Some(day);
+                        day
+                    }
+                };
+                fix_filtered_due(&mut row, ctype, queue, day);
+                if row[C_DUE] != original[C_DUE] || row[C_ODUE] != original[C_ODUE] {
+                    tally.add(keys::INVALID_DUE, 1);
+                }
+            }
             let new_due = if in_filtered {
                 None
             } else if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0)

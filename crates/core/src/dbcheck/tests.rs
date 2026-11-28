@@ -387,3 +387,128 @@ fn empty_cards_are_reported_and_removed_keeping_live_cards() {
         2
     );
 }
+
+// ---- filtered-deck due validation, matched to Anki 26.09.4 (NEXTPOS-PARITY) ----------------
+// Anki's `fix_card_properties` (rslib/src/storage/card/mod.rs) runs fix_due_new.sql,
+// fix_due_other.sql and fix_odue.sql over ALL cards, filtered or not. It never skips
+// `odid != 0` rows, and it only touches what those statements name.
+
+/// One card in a filtered deck (`odid` = Default, `did` = another deck), then raw edits on it.
+fn filtered_card(set: &str) -> (Collection, i64) {
+    let (col, _, _) = setup();
+    exec(
+        &col,
+        &format!("UPDATE cards SET did = 4242, odid = 1, {set} WHERE ord = 0"),
+    );
+    (col, 4242)
+}
+
+fn card_row(col: &Collection, column: &str) -> i64 {
+    int(col, &format!("SELECT {column} FROM cards WHERE ord = 0"))
+}
+
+#[test]
+fn filtered_new_card_with_negative_placeholder_due_is_left_alone() {
+    // fix_due_new.sql only matches due >= 1000000; fix_due_other.sql only queue = 2 with
+    // due > 100000 or a non-integer/out-of-range value. -100005 matches none of them.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = -100005, odue = 7");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 0);
+    assert_eq!(card_row(&col, "due"), -100005);
+    assert_eq!(card_row(&col, "odue"), 7);
+    assert_eq!(card_row(&col, "odid"), 1);
+}
+
+#[test]
+fn filtered_review_card_with_negative_due_is_left_alone() {
+    // Anki only resets review dues above 100000; negative ones stay.
+    let (mut col, _) = filtered_card("type = 2, queue = 2, due = -5, odue = 40, ivl = 10");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 0);
+    assert_eq!(card_row(&col, "due"), -5);
+    assert_eq!(card_row(&col, "odue"), 40);
+}
+
+#[test]
+fn filtered_review_card_with_due_above_100000_is_reset_to_today() {
+    // fix_due_other.sql: queue = 2 AND due > 100000 -> today.
+    let (mut col, _) = filtered_card("type = 2, queue = 2, due = 200000, odue = 40, ivl = 10");
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), today);
+    assert_eq!(card_row(&col, "odue"), 40);
+}
+
+#[test]
+fn filtered_new_card_with_due_at_or_above_two_million_wraps_into_the_1m_range() {
+    // fix_due_new.sql: type = 0 AND queue != 4 AND due >= 1000000 -> 1000000 + due % 1000000.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = 2500000, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), 1_500_000);
+}
+
+#[test]
+fn filtered_buried_new_card_is_not_wrapped() {
+    // The same statement excludes queue = 4 (scheduler-buried is -2/-3; 4 is the legacy
+    // preview queue). A due of 2500000 on queue 4 is untouched by fix_due_new.sql.
+    let (mut col, _) = filtered_card("type = 0, queue = 4, due = 2500000, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(card_row(&col, "due"), 2_500_000);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 0);
+}
+
+#[test]
+fn filtered_card_odue_is_only_rounded_and_clamped() {
+    // fix_odue.sql: for odid != 0 the odue is just round()ed and clamped to the i32 range.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = -100001, odue = 5.5");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "odue"), 6);
+    assert_eq!(card_row(&col, "due"), -100001);
+
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = -100001, odue = 3000000000");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "odue"), i64::from(i32::MAX));
+}
+
+#[test]
+fn filtered_card_with_positive_odue_on_a_review_card_keeps_it() {
+    // Anki's `AND NOT odid` clause: the odue>0 reset applies to home-deck cards only.
+    let (mut col, _) = filtered_card("type = 2, queue = 2, due = 10, odue = 99, ivl = 10");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 0);
+    assert_eq!(card_row(&col, "odue"), 99);
+}
+
+#[test]
+fn filtered_new_card_wrap_uses_the_stored_value_before_any_clamp() {
+    // Anki runs fix_due_new.sql first, on the raw stored value: 5000000000123 % 1000000 = 123.
+    // Clamping to i32 first would give 1483647.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = 5000000000123, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), 1_000_123);
+}
+
+#[test]
+fn filtered_new_card_wrap_truncates_a_real_due_instead_of_rounding_it() {
+    // SQLite `%` casts a REAL operand to INTEGER by truncation: 2500000.7 -> 2500000 -> 1500000.
+    let (mut col, _) = filtered_card("type = 0, queue = 0, due = 2500000.7, odue = 0");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), 1_500_000);
+}
+
+#[test]
+fn filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today() {
+    // Statements run in sequence: type 0 / queue 2 / due 2500000 -> 1500000 (new rule), then
+    // queue = 2 AND due > 100000 -> today.
+    let (mut col, _) = filtered_card("type = 0, queue = 2, due = 2500000, odue = 0");
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::INVALID_DUE), 1);
+    assert_eq!(card_row(&col, "due"), today);
+}
