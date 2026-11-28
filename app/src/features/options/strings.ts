@@ -1,10 +1,9 @@
 /**
- * Every label the deck options screen shows (P11.11). English only until i18n lands (P15.05),
- * which replaces this module with message lookups; keep the keys stable. Each option has a
- * label, a one-line footnote and a fuller `info` text for its ⓘ popover (DESIGN_SYSTEM §5.6).
+ * Every label the deck options screen shows (P11.11). Text lives in `i18n/locales/en.json`
+ * (P15.05a); keep the keys stable. Each option has a label, a one-line footnote and a fuller
+ * `info` text for its ⓘ popover (DESIGN_SYSTEM §5.6).
  */
-
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
+import { t } from "../../i18n";
 
 export interface OptionText {
   label: string;
@@ -12,327 +11,355 @@ export interface OptionText {
   info: string;
 }
 
-const o = (label: string, note: string, info: string): OptionText => ({ label, note, info });
-
 export const STRINGS = {
   window: {
-    title: (deck: string) => `Options for ${deck}`,
-    loading: "Loading options…",
-    errorTitle: "Options couldn’t be loaded",
-    errorBody: "The deck may have been deleted, or the collection is busy.",
-    retry: "Try Again",
-    saveFailed: "Your changes couldn’t be saved. They’re still here, so you can try again.",
-    sections: "Option sections",
+    title: (deck: string) => t("options.window.title", { deck }),
+    loading: t("options.window.loading"),
+    errorTitle: t("options.window.errorTitle"),
+    errorBody: t("options.window.errorBody"),
+    retry: t("options.window.retry"),
+    saveFailed: t("options.window.saveFailed"),
+    sections: t("options.window.sections"),
   },
   preset: {
-    label: "Preset",
-    usedBy: (n: number) => `Used by ${n.toLocaleString("en")} ${plural(n, "deck", "decks")}`,
-    save: "Save",
-    actions: "Preset actions",
-    add: "Add Preset…",
-    clone: "Clone Preset…",
-    rename: "Rename Preset…",
-    remove: "Delete Preset…",
-    saveSubdecks: "Save to All Subdecks",
-    nameLabel: "Preset name",
-    nameEmpty: "Enter a name.",
-    addTitle: "Add Preset",
-    cloneTitle: "Clone Preset",
-    renameTitle: "Rename Preset",
-    copyOf: (name: string) => `Copy of ${name}`,
-    newName: "New Preset",
-    confirm: { add: "Add", clone: "Clone", rename: "Rename" },
-    cancel: "Cancel",
-    removeTitle: (name: string) => `Delete “${name}”?`,
+    label: t("options.preset.label"),
+    usedBy: (n: number) => t("options.preset.usedBy", { n }),
+    save: t("options.preset.save"),
+    actions: t("options.preset.actions"),
+    add: t("options.preset.add"),
+    clone: t("options.preset.clone"),
+    rename: t("options.preset.rename"),
+    remove: t("options.preset.remove"),
+    saveSubdecks: t("options.preset.saveSubdecks"),
+    nameLabel: t("options.preset.nameLabel"),
+    nameEmpty: t("options.preset.nameEmpty"),
+    addTitle: t("options.preset.addTitle"),
+    cloneTitle: t("options.preset.cloneTitle"),
+    renameTitle: t("options.preset.renameTitle"),
+    copyOf: (name: string) => t("options.preset.copyOf", { name }),
+    newName: t("options.preset.newName"),
+    confirm: {
+      add: t("options.preset.confirm.add"),
+      clone: t("options.preset.confirm.clone"),
+      rename: t("options.preset.confirm.rename"),
+    },
+    cancel: t("options.preset.cancel"),
+    removeTitle: (name: string) => t("options.preset.removeTitle", { name }),
     removeBody: (n: number) =>
       n > 1
-        ? `${n - 1} other ${plural(n - 1, "deck uses", "decks use")} this preset and will switch to Default.`
-        : "Decks using it will switch to Default.",
-    removeConfirm: "Delete Preset",
-    defaultLocked: "The Default preset can’t be deleted.",
+        ? t("options.preset.removeBody", { others: n - 1 })
+        : t("options.preset.removeBodyAlone"),
+    removeConfirm: t("options.preset.removeConfirm"),
+    defaultLocked: t("options.preset.defaultLocked"),
   },
   guard: {
-    title: "Save changes to these options?",
-    body: "If you don’t save, your changes will be lost.",
-    save: "Save",
-    discard: "Don’t Save",
-    cancel: "Cancel",
-    unsaved: "Unsaved changes",
+    title: t("options.guard.title"),
+    body: t("options.guard.body"),
+    save: t("options.guard.save"),
+    discard: t("options.guard.discard"),
+    cancel: t("options.guard.cancel"),
+    unsaved: t("options.guard.unsaved"),
   },
-  info: (label: string) => `About ${label}`,
+  info: (label: string) => t("options.info", { label }),
   sections: {
-    limits: "Daily Limits",
-    newCards: "New Cards",
-    lapses: "Lapses",
-    order: "Display Order",
-    fsrs: "FSRS",
-    burying: "Burying",
-    audio: "Audio",
-    timers: "Timers",
-    autoAdvance: "Auto Advance",
-    easyDays: "Easy Days",
-    advanced: "Advanced",
+    limits: t("options.sections.limits"),
+    newCards: t("options.sections.newCards"),
+    lapses: t("options.sections.lapses"),
+    order: t("options.sections.order"),
+    fsrs: t("options.sections.fsrs"),
+    burying: t("options.sections.burying"),
+    audio: t("options.sections.audio"),
+    timers: t("options.sections.timers"),
+    autoAdvance: t("options.sections.autoAdvance"),
+    easyDays: t("options.sections.easyDays"),
+    advanced: t("options.sections.advanced"),
   },
   limits: {
-    scopes: "Limit applies to",
-    preset: "Preset",
-    deck: "This deck",
-    today: "Today only",
+    scopes: t("options.limits.scopes"),
+    preset: t("options.limits.preset"),
+    deck: t("options.limits.deck"),
+    today: t("options.limits.today"),
     scopeNote: {
-      preset: "Applies to every deck using this preset.",
-      deck: "Overrides the preset for this deck only.",
-      today: "Overrides the limits for this deck until tomorrow.",
+      preset: t("options.limits.scopeNote.preset"),
+      deck: t("options.limits.scopeNote.deck"),
+      today: t("options.limits.scopeNote.today"),
     },
-    todayUnavailable: "Today-only limits aren’t available in this version.",
-    useOverride: "Override",
-    newPerDay: o(
-      "New cards/day",
-      "The most new cards introduced in a day.",
-      "Introducing many new cards at once makes reviews pile up a few days later. A steady number each day keeps the workload even.",
-    ),
-    reviewsPerDay: o(
-      "Maximum reviews/day",
-      "The most review cards shown in a day.",
-      "If more reviews are due than this, the rest wait until tomorrow. A low limit can build a backlog when you add many new cards.",
-    ),
+    todayUnavailable: t("options.limits.todayUnavailable"),
+    useOverride: t("options.limits.useOverride"),
+    newPerDay: {
+      label: t("options.limits.newPerDay.label"),
+      note: t("options.limits.newPerDay.note"),
+      info: t("options.limits.newPerDay.info"),
+    },
+    reviewsPerDay: {
+      label: t("options.limits.reviewsPerDay.label"),
+      note: t("options.limits.reviewsPerDay.note"),
+      info: t("options.limits.reviewsPerDay.info"),
+    },
   },
   newCards: {
-    learnSteps: o(
-      "Learning steps",
-      "Delays between showings of a new card, e.g. 1m 10m 1d.",
-      "Type delays separated by spaces, using s, m, h or d. Again goes back to the first step; Good moves to the next one. After the last step the card graduates.",
-    ),
-    graduatingInterval: o(
-      "Graduating interval",
-      "Days until the next review after the last learning step.",
-      "When you press Good on the last learning step, the card's first review is scheduled this many days later.",
-    ),
-    easyInterval: o(
-      "Easy interval",
-      "Days until the next review when you press Easy on a new card.",
-      "Easy skips the remaining learning steps and schedules the first review this many days later.",
-    ),
-    insertOrder: o(
-      "Insertion order",
-      "Where newly added cards go in the queue.",
-      "Sequential shows cards in the order you added them. Random shuffles them as they're added.",
-    ),
-    insertOrders: { due: "Sequential (oldest first)", random: "Random" },
+    learnSteps: {
+      label: t("options.newCards.learnSteps.label"),
+      note: t("options.newCards.learnSteps.note"),
+      info: t("options.newCards.learnSteps.info"),
+    },
+    graduatingInterval: {
+      label: t("options.newCards.graduatingInterval.label"),
+      note: t("options.newCards.graduatingInterval.note"),
+      info: t("options.newCards.graduatingInterval.info"),
+    },
+    easyInterval: {
+      label: t("options.newCards.easyInterval.label"),
+      note: t("options.newCards.easyInterval.note"),
+      info: t("options.newCards.easyInterval.info"),
+    },
+    insertOrder: {
+      label: t("options.newCards.insertOrder.label"),
+      note: t("options.newCards.insertOrder.note"),
+      info: t("options.newCards.insertOrder.info"),
+    },
+    insertOrders: {
+      due: t("options.newCards.insertOrders.due"),
+      random: t("options.newCards.insertOrders.random"),
+    },
   },
   steps: {
-    invalid: (token: string) => `“${token}” isn’t a valid step. Use numbers with s, m, h or d.`,
+    invalid: (token: string) => t("options.steps.invalid", { token }),
     preview: (steps: string, days: number) =>
       steps === ""
-        ? `No learning steps: cards graduate straight to ${days} ${plural(days, "day", "days")}.`
-        : `${steps} → graduates to ${days} ${plural(days, "day", "days")}`,
+        ? t("options.steps.previewNone", { days })
+        : t("options.steps.previewSome", { steps, days }),
     relearnPreview: (steps: string) =>
-      steps === "" ? "No relearning steps." : `${steps} → back to review`,
-    tooLong: "A learning step is longer than the graduating interval.",
+      steps === "" ? t("options.steps.relearnNone") : t("options.steps.relearnSome", { steps }),
+    tooLong: t("options.steps.tooLong"),
   },
   lapses: {
-    relearnSteps: o(
-      "Relearning steps",
-      "Delays when you forget a review card.",
-      "After you press Again on a review card it's shown again after these delays before going back to normal reviews.",
-    ),
-    minimumInterval: o(
-      "Minimum interval",
-      "The shortest review interval after a lapse, in days.",
-      "After relearning, a forgotten card's interval is never shorter than this.",
-    ),
-    leechThreshold: o(
-      "Leech threshold",
-      "Lapses before a card is marked a leech.",
-      "Cards you keep forgetting waste time. After this many lapses the card is tagged “leech”.",
-    ),
-    leechAction: o(
-      "Leech action",
-      "What happens to a leech.",
-      "Tag Only adds the leech tag. Suspend Card also stops it from being shown until you unsuspend it.",
-    ),
-    leechActions: { suspend: "Suspend Card", tagOnly: "Tag Only" },
+    relearnSteps: {
+      label: t("options.lapses.relearnSteps.label"),
+      note: t("options.lapses.relearnSteps.note"),
+      info: t("options.lapses.relearnSteps.info"),
+    },
+    minimumInterval: {
+      label: t("options.lapses.minimumInterval.label"),
+      note: t("options.lapses.minimumInterval.note"),
+      info: t("options.lapses.minimumInterval.info"),
+    },
+    leechThreshold: {
+      label: t("options.lapses.leechThreshold.label"),
+      note: t("options.lapses.leechThreshold.note"),
+      info: t("options.lapses.leechThreshold.info"),
+    },
+    leechAction: {
+      label: t("options.lapses.leechAction.label"),
+      note: t("options.lapses.leechAction.note"),
+      info: t("options.lapses.leechAction.info"),
+    },
+    leechActions: {
+      suspend: t("options.lapses.leechActions.suspend"),
+      tagOnly: t("options.lapses.leechActions.tagOnly"),
+    },
   },
   order: {
-    gather: o(
-      "New card gather order",
-      "Which new cards are picked first.",
-      "Decides which new cards from this deck and its subdecks are chosen for today.",
-    ),
+    gather: {
+      label: t("options.order.gather.label"),
+      note: t("options.order.gather.note"),
+      info: t("options.order.gather.info"),
+    },
     gathers: {
-      deck: "Deck",
-      deckThenRandomNotes: "Deck, then random notes",
-      lowestPosition: "Ascending position",
-      highestPosition: "Descending position",
-      randomNotes: "Random notes",
-      randomCards: "Random cards",
+      deck: t("options.order.gathers.deck"),
+      deckThenRandomNotes: t("options.order.gathers.deckThenRandomNotes"),
+      lowestPosition: t("options.order.gathers.lowestPosition"),
+      highestPosition: t("options.order.gathers.highestPosition"),
+      randomNotes: t("options.order.gathers.randomNotes"),
+      randomCards: t("options.order.gathers.randomCards"),
     },
-    sort: o(
-      "New card sort order",
-      "How the chosen new cards are ordered.",
-      "Sorts the new cards picked for today, for example by card type or randomly.",
-    ),
+    sort: {
+      label: t("options.order.sort.label"),
+      note: t("options.order.sort.note"),
+      info: t("options.order.sort.info"),
+    },
     sorts: {
-      template: "Card type, then order gathered",
-      noSort: "Order gathered",
-      templateThenRandom: "Card type, then random",
-      randomNoteThenTemplate: "Random note, then card type",
-      randomCard: "Random",
+      template: t("options.order.sorts.template"),
+      noSort: t("options.order.sorts.noSort"),
+      templateThenRandom: t("options.order.sorts.templateThenRandom"),
+      randomNoteThenTemplate: t("options.order.sorts.randomNoteThenTemplate"),
+      randomCard: t("options.order.sorts.randomCard"),
     },
-    newMix: o(
-      "New/review order",
-      "When new cards appear relative to reviews.",
-      "Mix spreads new cards among reviews. You can also show them before or after all reviews.",
-    ),
-    interdayMix: o(
-      "Interday learning/review order",
-      "When multi-day learning cards appear relative to reviews.",
-      "Applies to learning cards whose next step is a day or more away.",
-    ),
+    newMix: {
+      label: t("options.order.newMix.label"),
+      note: t("options.order.newMix.note"),
+      info: t("options.order.newMix.info"),
+    },
+    interdayMix: {
+      label: t("options.order.interdayMix.label"),
+      note: t("options.order.interdayMix.note"),
+      info: t("options.order.interdayMix.info"),
+    },
     mixes: {
-      mixWithReviews: "Mix with reviews",
-      afterReviews: "After reviews",
-      beforeReviews: "Before reviews",
+      mixWithReviews: t("options.order.mixes.mixWithReviews"),
+      afterReviews: t("options.order.mixes.afterReviews"),
+      beforeReviews: t("options.order.mixes.beforeReviews"),
     },
-    review: o(
-      "Review sort order",
-      "The order review cards are shown in.",
-      "Due date is the usual choice. Other orders help when catching up on a backlog.",
-    ),
+    review: {
+      label: t("options.order.review.label"),
+      note: t("options.order.review.note"),
+      info: t("options.order.review.info"),
+    },
     reviews: {
-      day: "Due date, then random",
-      dayThenDeck: "Due date, then deck",
-      deckThenDay: "Deck, then due date",
-      intervalsAscending: "Ascending intervals",
-      intervalsDescending: "Descending intervals",
-      easeAscending: "Ascending ease",
-      easeDescending: "Descending ease",
-      relativeOverdueness: "Relative overdueness",
-      random: "Random",
-      added: "Order added",
-      reverseAdded: "Reverse order added",
-      retrievabilityAscending: "Ascending retrievability",
-      retrievabilityDescending: "Descending retrievability",
-    } as Record<string, string>,
+      day: t("options.order.reviews.day"),
+      dayThenDeck: t("options.order.reviews.dayThenDeck"),
+      deckThenDay: t("options.order.reviews.deckThenDay"),
+      intervalsAscending: t("options.order.reviews.intervalsAscending"),
+      intervalsDescending: t("options.order.reviews.intervalsDescending"),
+      easeAscending: t("options.order.reviews.easeAscending"),
+      easeDescending: t("options.order.reviews.easeDescending"),
+      relativeOverdueness: t("options.order.reviews.relativeOverdueness"),
+      random: t("options.order.reviews.random"),
+      added: t("options.order.reviews.added"),
+      reverseAdded: t("options.order.reviews.reverseAdded"),
+      retrievabilityAscending: t("options.order.reviews.retrievabilityAscending"),
+      retrievabilityDescending: t("options.order.reviews.retrievabilityDescending"),
+    },
   },
   burying: {
-    buryNew: o(
-      "Bury new siblings",
-      "Hide other new cards of the same note until tomorrow.",
-      "Siblings are cards made from the same note, such as front→back and back→front.",
-    ),
-    buryReviews: o(
-      "Bury review siblings",
-      "Hide other review cards of the same note until tomorrow.",
-      "Seeing one side of a note helps you answer the other, so burying keeps reviews honest.",
-    ),
-    buryInterday: o(
-      "Bury interday learning siblings",
-      "Hide sibling learning cards due on another day until tomorrow.",
-      "Applies to learning cards whose steps are a day or longer.",
-    ),
+    buryNew: {
+      label: t("options.burying.buryNew.label"),
+      note: t("options.burying.buryNew.note"),
+      info: t("options.burying.buryNew.info"),
+    },
+    buryReviews: {
+      label: t("options.burying.buryReviews.label"),
+      note: t("options.burying.buryReviews.note"),
+      info: t("options.burying.buryReviews.info"),
+    },
+    buryInterday: {
+      label: t("options.burying.buryInterday.label"),
+      note: t("options.burying.buryInterday.note"),
+      info: t("options.burying.buryInterday.info"),
+    },
   },
   audio: {
-    disableAutoplay: o(
-      "Don’t play audio automatically",
-      "Audio plays only when you press Replay.",
-      "Useful when studying in quiet places.",
-    ),
-    skipQuestion: o(
-      "Skip question audio when replaying the answer",
-      "Replay on the answer side plays only the answer’s audio.",
-      "By default the answer side includes the question, so replay plays both.",
-    ),
-    waitForAudio: o(
-      "Wait for audio",
-      "Auto advance waits for audio to finish.",
-      "When off, auto advance can move on while audio is still playing.",
-    ),
+    disableAutoplay: {
+      label: t("options.audio.disableAutoplay.label"),
+      note: t("options.audio.disableAutoplay.note"),
+      info: t("options.audio.disableAutoplay.info"),
+    },
+    skipQuestion: {
+      label: t("options.audio.skipQuestion.label"),
+      note: t("options.audio.skipQuestion.note"),
+      info: t("options.audio.skipQuestion.info"),
+    },
+    waitForAudio: {
+      label: t("options.audio.waitForAudio.label"),
+      note: t("options.audio.waitForAudio.note"),
+      info: t("options.audio.waitForAudio.info"),
+    },
   },
   timers: {
-    cap: o(
-      "Maximum answer seconds",
-      "Longer answers are recorded as this many seconds.",
-      "Stops a card you left on screen from distorting your statistics.",
-    ),
-    show: o(
-      "Show answer timer",
-      "Show how long you’ve spent on the current card.",
-      "The timer appears on the review screen.",
-    ),
-    stop: o(
-      "Stop timer on answer",
-      "The timer pauses when the answer is shown.",
-      "When off, the timer keeps counting while you read the answer.",
-    ),
+    cap: {
+      label: t("options.timers.cap.label"),
+      note: t("options.timers.cap.note"),
+      info: t("options.timers.cap.info"),
+    },
+    show: {
+      label: t("options.timers.show.label"),
+      note: t("options.timers.show.note"),
+      info: t("options.timers.show.info"),
+    },
+    stop: {
+      label: t("options.timers.stop.label"),
+      note: t("options.timers.stop.note"),
+      info: t("options.timers.stop.info"),
+    },
   },
   autoAdvance: {
-    question: o(
-      "Seconds to show question",
-      "0 turns auto advance off for the question.",
-      "After this many seconds the question action runs.",
-    ),
-    answer: o(
-      "Seconds to show answer",
-      "0 turns auto advance off for the answer.",
-      "After this many seconds the answer action runs.",
-    ),
-    questionAction: o(
-      "Question action",
-      "What happens when the question time is up.",
-      "Show the answer, or just remind you.",
-    ),
-    questionActions: { showAnswer: "Show Answer", showReminder: "Show Reminder" },
-    answerAction: o(
-      "Answer action",
-      "What happens when the answer time is up.",
-      "Bury the card, answer it automatically, or just remind you.",
-    ),
+    question: {
+      label: t("options.autoAdvance.question.label"),
+      note: t("options.autoAdvance.question.note"),
+      info: t("options.autoAdvance.question.info"),
+    },
+    answer: {
+      label: t("options.autoAdvance.answer.label"),
+      note: t("options.autoAdvance.answer.note"),
+      info: t("options.autoAdvance.answer.info"),
+    },
+    questionAction: {
+      label: t("options.autoAdvance.questionAction.label"),
+      note: t("options.autoAdvance.questionAction.note"),
+      info: t("options.autoAdvance.questionAction.info"),
+    },
+    questionActions: {
+      showAnswer: t("options.autoAdvance.questionActions.showAnswer"),
+      showReminder: t("options.autoAdvance.questionActions.showReminder"),
+    },
+    answerAction: {
+      label: t("options.autoAdvance.answerAction.label"),
+      note: t("options.autoAdvance.answerAction.note"),
+      info: t("options.autoAdvance.answerAction.info"),
+    },
     answerActions: {
-      buryCard: "Bury Card",
-      answerAgain: "Answer Again",
-      answerGood: "Answer Good",
-      answerHard: "Answer Hard",
-      showReminder: "Show Reminder",
+      buryCard: t("options.autoAdvance.answerActions.buryCard"),
+      answerAgain: t("options.autoAdvance.answerActions.answerAgain"),
+      answerGood: t("options.autoAdvance.answerActions.answerGood"),
+      answerHard: t("options.autoAdvance.answerActions.answerHard"),
+      showReminder: t("options.autoAdvance.answerActions.showReminder"),
     },
   },
   easyDays: {
-    intro: "Lower a day to schedule fewer reviews on it. Changes apply to future scheduling.",
-    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    level: (v: number) => (v >= 1 ? "Normal" : v <= 0 ? "Minimum" : `${Math.round(v * 100)}%`),
+    intro: t("options.easyDays.intro"),
+    days: [
+      t("options.easyDays.days.0"),
+      t("options.easyDays.days.1"),
+      t("options.easyDays.days.2"),
+      t("options.easyDays.days.3"),
+      t("options.easyDays.days.4"),
+      t("options.easyDays.days.5"),
+      t("options.easyDays.days.6"),
+    ],
+    level: (v: number) =>
+      v >= 1
+        ? t("options.easyDays.levelNormal")
+        : v <= 0
+          ? t("options.easyDays.levelMinimum")
+          : t("options.easyDays.levelPercent", { percent: Math.round(v * 100) }),
   },
   advanced: {
-    maxInterval: o(
-      "Maximum interval",
-      "The longest review interval, in days.",
-      "Cards are never scheduled further ahead than this.",
-    ),
-    initialEase: o(
-      "Starting ease",
-      "Ease given to new cards when they graduate (SM-2).",
-      "Used only when FSRS is off. Ease controls how fast intervals grow.",
-    ),
-    easyBonus: o(
-      "Easy bonus",
-      "Extra multiplier when you press Easy (SM-2).",
-      "Used only when FSRS is off.",
-    ),
-    intervalModifier: o(
-      "Interval modifier",
-      "Multiplier applied to every review interval (SM-2).",
-      "Used only when FSRS is off. Values below 1 mean more frequent reviews.",
-    ),
-    hardInterval: o(
-      "Hard interval",
-      "Multiplier for the interval when you press Hard (SM-2).",
-      "Used only when FSRS is off.",
-    ),
-    newInterval: o(
-      "New interval",
-      "Multiplier for the interval after a lapse (SM-2).",
-      "Used only when FSRS is off. 0 restarts the card from the minimum interval.",
-    ),
+    maxInterval: {
+      label: t("options.advanced.maxInterval.label"),
+      note: t("options.advanced.maxInterval.note"),
+      info: t("options.advanced.maxInterval.info"),
+    },
+    initialEase: {
+      label: t("options.advanced.initialEase.label"),
+      note: t("options.advanced.initialEase.note"),
+      info: t("options.advanced.initialEase.info"),
+    },
+    easyBonus: {
+      label: t("options.advanced.easyBonus.label"),
+      note: t("options.advanced.easyBonus.note"),
+      info: t("options.advanced.easyBonus.info"),
+    },
+    intervalModifier: {
+      label: t("options.advanced.intervalModifier.label"),
+      note: t("options.advanced.intervalModifier.note"),
+      info: t("options.advanced.intervalModifier.info"),
+    },
+    hardInterval: {
+      label: t("options.advanced.hardInterval.label"),
+      note: t("options.advanced.hardInterval.note"),
+      info: t("options.advanced.hardInterval.info"),
+    },
+    newInterval: {
+      label: t("options.advanced.newInterval.label"),
+      note: t("options.advanced.newInterval.note"),
+      info: t("options.advanced.newInterval.info"),
+    },
   },
-  units: { days: "days", seconds: "s", percent: "%" },
-  decrement: (label: string) => `Decrease ${label}`,
-  increment: (label: string) => `Increase ${label}`,
-} as const;
+  units: {
+    days: t("options.units.days"),
+    seconds: t("options.units.seconds"),
+    percent: t("options.units.percent"),
+  },
+  decrement: (label: string) => t("options.decrement", { label }),
+  increment: (label: string) => t("options.increment", { label }),
+};

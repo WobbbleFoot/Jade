@@ -222,6 +222,12 @@ interface Optimised {
   after: FsrsEvaluation | null;
 }
 
+/** Plain verdict for the fit comparison; lower log loss is better, tiny differences count as the same. */
+function fitVerdict({ before, after }: Optimised): "better" | "same" | "worse" {
+  const delta = (after?.logLoss ?? 0) - (before?.logLoss ?? 0);
+  return Math.abs(delta) < 0.001 ? "same" : delta < 0 ? "better" : "worse";
+}
+
 function ResultTable({
   before,
   after,
@@ -477,7 +483,13 @@ export function FsrsOptions({
             <p className="text-callout text-label-2">{S.result.notEnough}</p>
           ) : (
             <>
-              <ResultTable before={optimised.before} after={optimised.after} />
+              <p className="text-callout text-label">{S.result[fitVerdict(optimised)]}</p>
+              <details>
+                <summary className="cursor-default text-footnote text-label-2">
+                  {S.result.details}
+                </summary>
+                <ResultTable before={optimised.before} after={optimised.after} />
+              </details>
               <p className="text-footnote text-label-2">
                 {S.result.items(optimised.response.fsrsItems)} {S.result.lowerBetter}
               </p>

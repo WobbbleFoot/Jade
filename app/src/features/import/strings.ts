@@ -93,8 +93,9 @@ export const STRINGS = {
     groupHint: {
       added: "New notes in your collection.",
       updated: "Existing notes changed to match the file.",
-      duplicates: "Already in your collection; left as they were.",
-      skipped: "Not imported: older than your copy, missing a note type or an empty first field.",
+      duplicates: "Skipped because they already exist; left as they were.",
+      skipped:
+        "Skipped because the file’s copy is older than yours, its note type is missing or its first field is empty.",
     },
     browse: "Browse Imported",
     lastBackup: (when: string) => `Backup made ${when}.`,

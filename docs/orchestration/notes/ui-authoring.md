@@ -107,3 +107,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Gate runs ~5+ min; run in background and wait for the task notification (no Monitor tool).
 
 - P12.03b r1: Add window hosts the IO editor (isOcclusionNotetype in editor/occlusion/host.ts); headless-gate flakiness under load comes from Playwright global-setup 30 s goto; heredocs in Bash can be refused by the worktree guard, use Write.
+
+## i18n (P15.05a)
+- `app/src/i18n/`: `t(key, params)`, ICU subset in `format.ts`, English source `locales/en.json` (flat, sorted).
+  Extracted so far: app-frame, options, fsrs. Pattern: feature `strings.ts` keeps its exported shape and calls `t()`;
+  function strings become ICU messages. `hardcoded.test.ts` is a ratchet (empty baseline) for JSX literals.
+- Mechanical extraction: node 24 can import `.ts` directly (`node x.mts`); walk the STRINGS object, emit `t("area.path")` source
+  + JSON, hand-write function strings. Scripts were scratch, not committed. Locale switch needs a reload (module-level STRINGS).
+- Worktrees start without node_modules: `pnpm -C app install --offline --frozen-lockfile`. Compound `cd x && git ...` is refused; use plain separate calls.

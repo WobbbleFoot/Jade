@@ -9,10 +9,10 @@ export const STRINGS = {
   common: {
     retry: "Try Again",
     cancel: "Cancel",
-    loadError: "This couldn’t be loaded. Your collection may be busy.",
+    loadError: "This couldn’t be loaded. Try again in a moment.",
   },
   profiles: {
-    intro: "Each profile has its own collection, media and settings. Nothing needs an account.",
+    intro: "Each profile has its own cards, media and settings. Nothing needs an account.",
     list: "Profiles",
     empty: "No profiles yet",
     emptyBody: "Create a profile to get started.",
@@ -33,7 +33,7 @@ export const STRINGS = {
     deleteNamed: (n: string) => `Delete ${n}`,
     deleteTitle: (n: string) => `Delete profile “${n}”?`,
     deleteMessage:
-      "Its collection, media and backups are deleted from this computer. This can’t be undone.",
+      "Its cards, media and backups are deleted from this computer. This can’t be undone.",
     deleteConfirm: "Delete profile",
     deleteBlocked: "The open profile can’t be deleted. Open another profile first.",
     switchFailed: "The profile couldn’t be opened.",
@@ -61,9 +61,9 @@ export const STRINGS = {
     restoreTitle: (d: string) => `Restore the backup from ${d}?`,
     restoreMessage: (d: string) =>
       `Everything in this profile is replaced with the backup from ${d}. Anything you did since then is lost. A backup of the current state is made first, so you can go back.`,
-    restoreConfirm: "Replace collection",
+    restoreConfirm: "Replace my cards",
     restored: "Backup restored.",
-    restoreFailed: "The backup couldn’t be restored. Your collection was left as it was.",
+    restoreFailed: "The backup couldn’t be restored. Your cards were left as they were.",
     safetyFailed: "A backup of the current state couldn’t be made, so nothing was restored.",
   },
 } as const;

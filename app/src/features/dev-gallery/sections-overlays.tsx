@@ -138,7 +138,7 @@ function ToastDemo() {
       { duration: Infinity },
     );
     toaster.show({
-      title: "Sync failed",
+      title: "Sync didn't finish",
       description: "The server could not be reached.",
       kind: "error",
       duration: Infinity,

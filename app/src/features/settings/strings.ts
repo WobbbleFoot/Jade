@@ -44,9 +44,9 @@ export const STRINGS = {
     rollover: "Next day starts at",
     rolloverNote: "Cards due “today” become available at this hour.",
     hour: (h: number) => `${String(h).padStart(2, "0")}:00`,
-    learnAhead: "Learn ahead limit",
+    learnAhead: "Show learning cards early by",
     learnAheadNote:
-      "If nothing else is due, learning cards due within this many minutes are shown early.",
+      "If nothing else is due, cards you are still learning are shown up to this many minutes early.",
     timeLimit: "Session time limit",
     timeLimitNote: "Stop the session after this many minutes. 0 turns it off.",
     sectionReview: "Reviewing",

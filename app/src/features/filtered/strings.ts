@@ -19,6 +19,7 @@ export const ORDER_LABELS: Record<FilteredSearchOrder, string> = {
 };
 
 export const STRINGS = {
+  common: { retry: "Retry", loading: "Loading" },
   cancel: "Cancel",
   sheet: {
     createTitle: "Create Filtered Deck",
