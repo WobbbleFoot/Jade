@@ -20,7 +20,11 @@ Every sub-agent follows this protocol on every dispatch. It complements `CLAUDE.
 - Don't spawn other agents. Don't merge, rebase onto anything other than `main`, push, tag or publish.
 - **Anki's source is local:** `tools/parity/anki-ref/` holds Anki 26.09.4's `rslib/src/` and `proto/anki/` (its README maps topics to paths). Read it there and quote the path and lines in your report. If your base predates it, run `git merge --no-edit main` once to get it. Something missing from it goes under "Requests".
 - **No network from a worktree.** Everything a step needs is in the repo or in the dispatch. Need something from outside? Put it under "Requests" and carry on with what you have, or report `BLOCKED`.
-- **A refused command is reported, never reshaped.** When a tool, guard or permission check refuses a command, stop and report the exact refusal. Changing the command's form to get past the block (another tool, a script, split or disguised strings) is forbidden, and so is asking the master to run it for you.
+- **Plain commands.** Edit files with the Edit and Write tools, never with a heredoc or an inline script. Run one plain command per Bash call, from your worktree; keep `git` commands on their own. The worktree guard refuses commands it cannot verify, and these habits keep it quiet.
+- **When a command is refused**, read the refusal:
+  - It says how to proceed ("split it into plain, separate commands and run them from your worktree"): do exactly that and carry on. Following the guard is compliance; it needs no confirmation from the master.
+  - It gives no way forward (the action itself is not allowed): stop and report the exact refusal text.
+  - **Never disguise a command** so a check can no longer see what it does: hidden or pieced-together strings, a script or another tool for the same blocked action. Never ask the master or another agent to run it for you.
 
 ## 2a. Handoff (context running low, usage limits, long waits)
 You can be stopped at any moment: your context fills up, an API usage limit cuts you off, or the session ends. Anything that isn't **committed on your branch** may be lost or stranded in a worktree the next agent can't reach. So save state continuously, not at the end.

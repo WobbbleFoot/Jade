@@ -41,7 +41,7 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - No new dependency without a one-line justification in the commit; must be AGPL-compatible (`cargo deny`, license check).
 - No SF Pro / SF Symbols assets.
 - If the docs are ambiguous, check Anki's source for the behaviour, then **update the doc** with what you learned in the same commit. The source is in the repo: `tools/parity/anki-ref/` (Anki 26.09.4, AGPL, read-only reference). Read it there and quote the path and lines; don't fetch it from the network.
-- A command that a tool, guard or permission check refuses is **reported, never reshaped**: stop and say what was refused. Rewording a command to get past a block is forbidden.
+- When a tool, guard or permission check refuses a command: if the refusal says how to proceed (for example "split it into plain, separate commands"), do exactly that. Otherwise stop and report what was refused. **Never disguise a command** so a check can no longer see what it does (hidden or split-up strings, a script or another tool for the same blocked action), and never ask someone else to run it for you.
 
 ## Handy commands
 - `just dev` → `pnpm -C app tauri dev`
