@@ -4,6 +4,21 @@
  */
 
 import { currentLocale, t } from "../../i18n";
+import { availableLocales, PSEUDO_LOCALE, SOURCE_LOCALE } from "../../i18n/locales";
+
+/** Language list labels: English and the pseudo-language from the catalogue, others in their own language. */
+function languageNames(): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const code of availableLocales()) {
+    names[code] =
+      code === SOURCE_LOCALE
+        ? t("settings.general.languages.en")
+        : code === PSEUDO_LOCALE
+          ? t("settings.general.languages.en-XA")
+          : (new Intl.DisplayNames(code, { type: "language" }).of(code) ?? code);
+  }
+  return names;
+}
 
 /** One fixed decimal in the active locale ("4.5", "4,5"). */
 const oneDecimal = (n: number): string =>
@@ -40,7 +55,7 @@ export const STRINGS = {
     sectionApp: t("settings.general.sectionApp"),
     language: t("settings.general.language"),
     languageNote: t("settings.general.languageNote"),
-    languages: { en: t("settings.general.languages.en") } as Record<string, string>,
+    languages: languageNames(),
     startup: t("settings.general.startup"),
     startupHome: t("settings.general.startupHome"),
     startupLastDeck: t("settings.general.startupLastDeck"),

@@ -6,6 +6,7 @@
  */
 import en from "./locales/en.json";
 import { format, type Params } from "./format";
+import { resolveLocale, storedLocale } from "./locales";
 
 export type MessageKey = keyof typeof en;
 
@@ -22,4 +23,12 @@ export const currentLocale = (): string => locale;
 
 export function t(key: MessageKey, params: Params = {}): string {
   return format(overrides[key] ?? en[key], params, locale);
+}
+
+// The stored locale applies on first import, before any feature `STRINGS` module evaluates (they
+// all import `t` from here), so nothing renders in English first. See `locales.ts`.
+{
+  const initial = resolveLocale(storedLocale());
+  setLocale(initial.code, initial.messages);
+  if (typeof document !== "undefined") document.documentElement.lang = initial.code;
 }

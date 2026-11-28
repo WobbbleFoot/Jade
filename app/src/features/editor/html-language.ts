@@ -54,9 +54,10 @@ function isClosed(doc: Text, element: Node, name: string): boolean {
 /**
  * CodeMirror parses each edit with a 20 ms wall-clock budget, so on a busy machine the tag just
  * typed may not be in the tree yet and the completion would be silently missed (FLAKE-HTML-LANG).
- * Fields and templates are short; wait for the parse up to this long instead.
+ * Wait for the parse up to this long instead. The cap keeps a keystroke responsive on a very large
+ * template; when it runs out the completion is skipped (a missed close tag, never a doubled one).
  */
-const PARSE_WAIT_MS = 1000;
+const PARSE_WAIT_MS = 100;
 
 export const autoCloseTags = EditorView.inputHandler.of((view, from, to, text, insert) => {
   if (
@@ -73,16 +74,23 @@ export const autoCloseTags = EditorView.inputHandler.of((view, from, to, text, i
   const closeTags = state.changeByRange((range) => {
     const didType = state.doc.sliceString(range.from - 1, range.to) === text;
     const { head } = range;
-    const tree = ensureSyntaxTree(state, state.doc.length, PARSE_WAIT_MS) ?? syntaxTree(state);
+    // Most `>` and `/` are typed in plain text: parse only up to the cursor to rule those out.
+    const upToCursor = ensureSyntaxTree(state, head, PARSE_WAIT_MS) ?? syntaxTree(state);
+    const kind = upToCursor.resolveInner(head, -1).name;
+    if (!didType || kind !== (text === ">" ? "EndTag" : "IncompleteCloseTag")) return { range };
+    // Whether the element is closed already depends on what follows the cursor, so a real
+    // completion needs the whole document (a partial tree would double the closing tag).
+    const tree = ensureSyntaxTree(state, state.doc.length, PARSE_WAIT_MS);
+    if (!tree) return { range };
     const after = tree.resolveInner(head, -1);
     const skip = state.doc.sliceString(head, head + 1) === ">" ? 1 : 0;
-    if (didType && text === ">" && after.name === "EndTag") {
+    if (text === ">" && after.name === "EndTag") {
       const element = after.parent?.parent ?? null;
       const name = elementName(state.doc, element, head);
       if (element && name && !SELF_CLOSERS.has(name) && !isClosed(state.doc, element, name)) {
         return { range, changes: { from: head, to: head + skip, insert: `</${name}>` } };
       }
-    } else if (didType && text === "/" && after.name === "IncompleteCloseTag") {
+    } else if (text === "/" && after.name === "IncompleteCloseTag") {
       const element = after.parent;
       const name = elementName(state.doc, element, head);
       if (
