@@ -270,3 +270,16 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `windows_open` | window: WindowKind | `()` | P09.05 | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). |
+
+### `plugins_*` — `protocols/plugin_commands.rs` — owner: platform (CCR-26)
+
+Registered by the master on 2026-12-01. The package path always comes from the user's own file dialog (Settings window only, capability `settings-dialogs`), never from a plugin.
+
+| Command | Arguments | Returns | Core step | Purpose |
+|---|---|---|---|---|
+| `plugins_list` | — | `PluginInfo[]` | P14.01b | Installed plugins for the open profile, with enabled state and approved permissions. |
+| `plugins_inspect` | path: string | `InstallPlan` | P14.01b | Validates a `.athenaplugin` package (size, zip-slip, symlinks, manifest) and lists the permissions it asks for, without installing. |
+| `plugins_install` | path: string, approved: Permission[] | `PluginInfo` | P14.01b | Installs the package with the permissions the user approved. |
+| `plugins_approve` | id: string, approved: Permission[] | `PluginInfo` | P14.01b | Records approval for new permissions after an update. |
+| `plugins_set_enabled` | id: string, enabled: boolean | `PluginInfo` | P14.01b | Turns a plugin on or off for this profile. |
+| `plugins_uninstall` | id: string | `()` | P14.01b | Removes the plugin and its state. |

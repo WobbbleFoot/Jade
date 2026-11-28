@@ -20,7 +20,7 @@ const ICONS: Record<SyncButtonState, React.ReactNode> = {
 export function SyncButton({
   state,
   onClick,
-  shortcut = "Mod+Y",
+  shortcut = "Mod+Shift+Y",
 }: {
   state: SyncButtonState;
   onClick: () => void;

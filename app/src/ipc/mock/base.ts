@@ -54,7 +54,8 @@ export function createStore(dataset: DatasetName): MockStore {
     deckConfigs: [
       { id: 1, name: "Default", mtime: NOW_SECS, usn: 0, inner: defaultDeckConfigInner() },
     ],
-    config: new Map(),
+    // A mock with data is a returning user, so the welcome flow stays closed; "empty" is first launch.
+    config: new Map<string, Value>(dataset === "empty" ? [] : [["onboardingDone", true]]),
     bools: new Map([["fsrs", true]]),
     nextId: 1_800_000_000_000,
     undo: [],
@@ -359,6 +360,14 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
     // Deep links (platform, P09.06): the browser mock never has queued file opens.
     appTakeDeepLinks: () => [],
+    // Plugins (platform, CCR-26): the browser mock has no plugin store or file dialog, so no
+    // plugins are installed and package operations fail like a missing package would.
+    pluginsList: () => [],
+    pluginsInspect: () => fail("NotFound", "plugin packages are not available in the mock"),
+    pluginsInstall: () => fail("NotFound", "plugin packages are not available in the mock"),
+    pluginsApprove: ({ id }) => fail("NotFound", `plugin ${id} not found`),
+    pluginsSetEnabled: ({ id }) => fail("NotFound", `plugin ${id} not found`),
+    pluginsUninstall: ({ id }) => fail("NotFound", `plugin ${id} not found`),
     appLegal: () => ({
       licenseSpdx: "AGPL-3.0-or-later",
       sourceOffer:
