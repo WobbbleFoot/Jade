@@ -181,9 +181,8 @@ export function Menu(props: MenuProps) {
 const earlyContextMenus = new Map<string, { x: number; y: number; path: number[] }>();
 
 export function ContextMenu(props: ContextMenuProps) {
-  const { impl, marker, element, force } = useLazyTrigger(menuPopup);
+  const { impl, marker, element, force, key } = useLazyTrigger(menuPopup);
   const target = props.children as ReactElement<TriggerProps>;
-  const key = marker["data-lazy-popup"];
   const loaded = impl !== null;
   useLayoutEffect(() => {
     const point = earlyContextMenus.get(key);
