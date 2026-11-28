@@ -9,6 +9,7 @@ use prost::Message;
 use serde_json::{Value, json};
 
 use super::proto::*;
+use super::validate::MAX_SAFE_INTEGER;
 use super::*;
 use crate::cards::{CardQueue, CardType};
 use crate::deckconfig::DeckConfigInner;
@@ -338,6 +339,74 @@ fn legacy_collection_with(update: &str, params: &[&dyn rusqlite::ToSql]) -> Resu
         db.execute(update, params).unwrap();
     }
     ImportSet::read_collection_file(&path)
+}
+
+/// Sets `usn` on every object of a schema-11 JSON column (`models`, `decks`, `dconf`).
+fn legacy_with_json_usn(column: &str, usn: i64) -> Result<ImportSet> {
+    let mut reader = PackageReader::open(&fixture("legacy.apkg")).unwrap();
+    let temp = reader.extract_collection().unwrap();
+    let dir = TestDir::new();
+    let path = dir.file("edited.anki2");
+    std::fs::copy(temp.path(), &path).unwrap();
+    {
+        let db = Connection::open(&path).unwrap();
+        let text: String = db
+            .query_row(&format!("SELECT {column} FROM col"), [], |r| r.get(0))
+            .unwrap();
+        let mut v: Value = serde_json::from_str(&text).unwrap();
+        for o in v.as_object_mut().unwrap().values_mut() {
+            o["usn"] = json!(usn);
+        }
+        db.execute(&format!("UPDATE col SET {column} = ?1"), [v.to_string()])
+            .unwrap();
+    }
+    ImportSet::read_collection_file(&path)
+}
+
+#[test]
+fn schema_11_usn_matches_the_schema_18_range_rule() {
+    let max = i64::from(i32::MAX);
+    for (column, object) in [
+        ("models", "note type "),
+        ("decks", "deck "),
+        ("dconf", "preset "),
+    ] {
+        for ok in [-1, 0, max, i64::from(i32::MIN)] {
+            assert!(legacy_with_json_usn(column, ok).is_ok(), "{column} {ok}");
+        }
+        for bad in [max + 1, i64::from(i32::MIN) - 1, MAX_SAFE_INTEGER, 1 << 60] {
+            let err = legacy_with_json_usn(column, bad).unwrap_err();
+            let d = err.details.clone().unwrap();
+            assert_eq!(d["reason"], "idOutOfRange", "{column} {bad}");
+            assert_eq!(d["field"], "usn", "{column} {bad}");
+            assert_eq!(d["value"], bad.to_string(), "{column} {bad}");
+            assert!(
+                d["object"].as_str().unwrap().starts_with(object),
+                "{column}: {d}"
+            );
+        }
+    }
+}
+
+#[test]
+fn schema_11_row_usn_out_of_range_is_reported() {
+    let big = i64::from(i32::MAX) + 1;
+    for (sql, object) in [
+        (format!("UPDATE notes SET usn = {big}"), "note "),
+        (format!("UPDATE cards SET usn = {big}"), "card "),
+        (
+            format!("UPDATE revlog SET usn = {big}"),
+            "review log entry ",
+        ),
+    ] {
+        let err = legacy_collection_with(&sql, &[]).unwrap_err();
+        let d = err.details.clone().unwrap();
+        assert_eq!(d["reason"], "idOutOfRange", "{sql}");
+        assert!(
+            d["object"].as_str().unwrap().starts_with(object),
+            "{sql}: {d}"
+        );
+    }
 }
 
 fn first_preset_json() -> Value {

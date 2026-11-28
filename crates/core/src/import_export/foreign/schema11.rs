@@ -40,7 +40,7 @@ pub(super) fn read(db: &Connection) -> Result<ImportSet> {
             .map(|o| deck(keep(OtherKind::Deck, DECK_KEYS, o)))
             .collect::<Result<_>>()?,
         presets: objects(&dconf, "dconf")?
-            .map(|o| Ok(preset(keep(OtherKind::Preset, PRESET_KEYS, o))))
+            .map(|o| preset(keep(OtherKind::Preset, PRESET_KEYS, o)))
             .collect::<Result<_>>()?,
         ..ImportSet::default()
     };
@@ -203,6 +203,18 @@ fn get_f32_list(o: &Map<String, Value>, key: &str) -> Option<Vec<f32>> {
     )
 }
 
+/// A-FIX-IMPORT-2: a usn outside i32 is `idOutOfRange` naming the object, as for schema 18.
+/// A missing or non-integer usn stays tolerated as 0.
+fn usn_of(o: &Map<String, Value>, label: &str) -> Result<Usn> {
+    match get_i64(o, "usn") {
+        None => Ok(Usn(0)),
+        Some(v) => i32::try_from(v).map(Usn).map_err(|_| {
+            let id = get_i64(o, "id").unwrap_or(1);
+            super::validate::out_of_range(&format!("{label} {id}"), "usn", v)
+        }),
+    }
+}
+
 fn id_of(o: &Map<String, Value>, what: &str) -> Result<i64> {
     get_i64(o, "id").ok_or_else(|| corrupt(format!("a {what} in col has no id")))
 }
@@ -261,9 +273,7 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
         id: NotetypeId(id),
         name: get_str(&o, "name"),
         mtime: TimestampSecs(get_i64(&o, "mod").unwrap_or(0)),
-        usn: Usn(get_i64(&o, "usn")
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(0)),
+        usn: usn_of(&o, "note type")?,
         config: NotetypeConfig {
             kind: if get_i64(&o, "type") == Some(1) {
                 NotetypeKind::Cloze
@@ -354,9 +364,7 @@ fn deck(o: Map<String, Value>) -> Result<Deck> {
         id: DeckId(id),
         name: get_str(&o, "name"),
         mtime: TimestampSecs(get_i64(&o, "mod").unwrap_or(0)),
-        usn: Usn(get_i64(&o, "usn")
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(0)),
+        usn: usn_of(&o, "deck")?,
         common: DeckCommon {
             study_collapsed: get_bool(&o, "collapsed").unwrap_or(false),
             browser_collapsed: get_bool(&o, "browserCollapsed").unwrap_or(false),
@@ -377,7 +385,7 @@ fn desired_retention(o: &Map<String, Value>) -> Option<f32> {
     Some(if v > 1.0 { v / 100.0 } else { v })
 }
 
-fn preset(o: Map<String, Value>) -> DeckConfig {
+fn preset(o: Map<String, Value>) -> Result<DeckConfig> {
     let d = DeckConfigInner::default();
     let empty = Map::new();
     let new = get_obj(&o, "new").unwrap_or(&empty);
@@ -459,13 +467,11 @@ fn preset(o: Map<String, Value>) -> DeckConfig {
         param_search: get_str(&o, "weightSearch"),
         easy_days_percentages: easy_days,
     };
-    DeckConfig {
+    Ok(DeckConfig {
         id: DeckConfigId(get_i64(&o, "id").unwrap_or(1)),
         name: get_str(&o, "name"),
         mtime: TimestampSecs(get_i64(&o, "mod").unwrap_or(0)),
-        usn: Usn(get_i64(&o, "usn")
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(0)),
+        usn: usn_of(&o, "preset")?,
         inner,
-    }
+    })
 }
