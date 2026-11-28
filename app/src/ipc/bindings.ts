@@ -275,6 +275,12 @@ export const commands = {
 	statsInsightsTree: (period: InsightsPeriod, options?: InvokeOptions) => typedError<InsightsTree, AppError>(__TAURI_INVOKE("stats_insights_tree", { period }, options)),
 	/**  Insights deck screen KPIs and series (CCR-30). (core step P18.01) */
 	statsInsightsDeck: (deckId: DeckId, period: InsightsPeriod, includeStreak: boolean, options?: InvokeOptions) => typedError<DeckInsights, AppError>(__TAURI_INVOKE("stats_insights_deck", { deckId, period, includeStreak }, options)),
+	/**  Insights trouble spots: leeches, hardest cards and tags. (core step P18.02) */
+	statsTroubleSpots: (deckId: DeckId, options?: InvokeOptions) => typedError<TroubleSpots, AppError>(__TAURI_INVOKE("stats_trouble_spots", { deckId }, options)),
+	/**  Insights Card Map, columnar. (core step P18.02) */
+	statsDeckMap: (deckId: DeckId, options?: InvokeOptions) => typedError<DeckMap, AppError>(__TAURI_INVOKE("stats_deck_map", { deckId }, options)),
+	/**  Insights per-card right/wrong tally. (core step P18.02) */
+	statsCardInsights: (cardId: CardId, options?: InvokeOptions) => typedError<CardInsights, AppError>(__TAURI_INVOKE("stats_card_insights", { cardId }, options)),
 	/**  Detects package version. (core step P08.01) */
 	importInspectPackage: (path: string, options?: InvokeOptions) => typedError<PackageVersion, AppError>(__TAURI_INVOKE("import_inspect_package", { path }, options)),
 	/**  Imports an .apkg. (core step P08.03) */
@@ -581,6 +587,18 @@ export type CardData = {
 
 /**  `cards.id`. */
 export type CardId = number;
+
+/**  One card's right/wrong statistics (filled by P18.02). */
+export type CardInsights = {
+	cardId: CardId,
+	right: number,
+	wrong: number,
+	lastResult: LastResult,
+	lastAnsweredMs: number | null,
+	rightStreak: number,
+	lapses: number,
+	avgMs: number | null,
+};
 
 /**  `cards.queue` (exact integer values). */
 export type CardQueue = "new" | 
@@ -972,6 +990,17 @@ export type DeckInsights = {
 /**  Normal or filtered. */
 export type DeckKind = ({ normal: NormalDeck }) & { filtered?: never } | ({ filtered: FilteredDeck }) & { normal?: never };
 
+/**  The Card Map, columnar: every vector has the same length (filled by P18.02). */
+export type DeckMap = {
+	deckId: DeckId,
+	cardIds: CardId[],
+	right: number[],
+	wrong: number[],
+	lastResult: LastResult[],
+	state: MapCardState[],
+	dueDay: number[],
+};
+
 /**  A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`). */
 export type DeckTreeNode = {
 	deckId: DeckId,
@@ -1282,6 +1311,9 @@ export type InstallPlan = {
 	highRisk: Permission[],
 };
 
+/**  The result of a card's latest counted answer. */
+export type LastResult = "none" | "wrong" | "right";
+
 export type LatexOutput = {
 	/**  Images generated. */
 	generated: number,
@@ -1321,6 +1353,9 @@ export type LogNote = {
 	id: NoteId,
 	preview: string,
 };
+
+/**  Whether a card is studyable. */
+export type MapCardState = "active" | "suspended" | "buried";
 
 /**  How `mastery` was computed. */
 export type MasteryMethod = "fsrs" | "maturity";
@@ -1951,6 +1986,22 @@ export type TodayStats = {
 	earlyReviewCount: number,
 };
 
+/**  One trouble-spot entry (filled by P18.02). */
+export type TroubleItem = {
+	cardId: CardId | null,
+	label: string,
+	wrongRate: number | null,
+	lapses: number | null,
+	search: string,
+};
+
+/**  Trouble spots of a deck (filled by P18.02). */
+export type TroubleSpots = {
+	leeches: TroubleItem[],
+	hardestCards: TroubleItem[],
+	hardestTags: TroubleItem[],
+};
+
 /**  True retention: young/mature pass rates per period. */
 export type TrueRetentionRow = {
 	young: RetentionCell,
@@ -2173,6 +2224,9 @@ export type MockCommandHandlers = {
     statsCard: (args: { cardId: CardId }) => CardStats | Promise<CardStats>,
     statsInsightsTree: (args: { period: InsightsPeriod }) => InsightsTree | Promise<InsightsTree>,
     statsInsightsDeck: (args: { deckId: DeckId; period: InsightsPeriod; includeStreak: boolean }) => DeckInsights | Promise<DeckInsights>,
+    statsTroubleSpots: (args: { deckId: DeckId }) => TroubleSpots | Promise<TroubleSpots>,
+    statsDeckMap: (args: { deckId: DeckId }) => DeckMap | Promise<DeckMap>,
+    statsCardInsights: (args: { cardId: CardId }) => CardInsights | Promise<CardInsights>,
     importInspectPackage: (args: { path: string }) => PackageVersion | Promise<PackageVersion>,
     importApkg: (args: { path: string; options: ImportAnkiPackageOptions; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null }) => CsvMetadata | Promise<CsvMetadata>,
@@ -2345,6 +2399,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "stats_card": return mockCommandHandler(mockHandlers.statsCard, "stats_card", args);
             case "stats_insights_tree": return mockCommandHandler(mockHandlers.statsInsightsTree, "stats_insights_tree", args);
             case "stats_insights_deck": return mockCommandHandler(mockHandlers.statsInsightsDeck, "stats_insights_deck", args);
+            case "stats_trouble_spots": return mockCommandHandler(mockHandlers.statsTroubleSpots, "stats_trouble_spots", args);
+            case "stats_deck_map": return mockCommandHandler(mockHandlers.statsDeckMap, "stats_deck_map", args);
+            case "stats_card_insights": return mockCommandHandler(mockHandlers.statsCardInsights, "stats_card_insights", args);
             case "import_inspect_package": return mockCommandHandler(mockHandlers.importInspectPackage, "import_inspect_package", args);
             case "import_apkg": return mockCommandHandler(mockHandlers.importApkg, "import_apkg", args);
             case "import_csv_metadata": return mockCommandHandler(mockHandlers.importCsvMetadata, "import_csv_metadata", args);

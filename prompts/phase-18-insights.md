@@ -147,7 +147,7 @@ All structs derive `Serialize`, `specta::Type`, `Clone`, `Debug`, `PartialEq` li
 pub enum InsightsPeriod { Week, Month }              // 7 and 30 study days
 pub enum MasteryMethod { Fsrs, Maturity }
 pub enum LastResult { None, Wrong, Right }
-pub enum CardState { Active, Suspended, Buried }
+pub enum CardState { Active, Suspended, Buried } // TS name MapCardState (CCR-33)
 
 pub struct RetentionKpi {
     pub current: Option<f32>,        // 0.0..=1.0

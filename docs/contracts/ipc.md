@@ -229,7 +229,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `stats_deck_map` | deck_id: DeckId | `DeckMap` | P18.02 | Columnar card map (right/wrong/last result/state/due). |
 | `stats_card_insights` | card_id: CardId | `CardInsights` | P18.02 | Per-card right/wrong tally, streak, last answered, avg time. |
 
-Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by owner via master; exact field lists in `prompts/phase-18-insights.md` §6): `InsightsPeriod {Week, Month}`, `MasteryMethod {Fsrs, Maturity}`, `LastResult {None, Wrong, Right}`, `CardState {Active, Suspended, Buried}`, `RetentionKpi`, `InsightsNode`, `InsightsTree`, `DailySeries`, `DeckInsights`, `TroubleItem`, `TroubleSpots`, `DeckMap` (columnar, equal-length vecs), `CardInsights`. Ids use `CardId`/`DeckId` newtypes (VERIFY-5). Bodies stay stubs until P09.02 + P18.03.
+Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by owner via master; exact field lists in `prompts/phase-18-insights.md` §6): `InsightsPeriod {Week, Month}`, `MasteryMethod {Fsrs, Maturity}`, `LastResult {None, Wrong, Right}`, `CardState {Active, Suspended, Buried}` (exported to TypeScript as `MapCardState`, CCR-33), `RetentionKpi`, `InsightsNode`, `InsightsTree`, `DailySeries`, `DeckInsights`, `TroubleItem`, `TroubleSpots`, `DeckMap` (columnar, equal-length vecs), `CardInsights`. Ids use `CardId`/`DeckId` newtypes (VERIFY-5). Bodies stay stubs until P09.02 + P18.03.
 
 ### `import_*` — `commands/import.rs` — owner: interop-parity
 
