@@ -6,6 +6,7 @@ import { FEATURE_SECTIONS } from "./feature-sections";
 import { FRAME_SECTIONS } from "./sections-frame";
 import { INPUT_SECTIONS } from "./sections-inputs";
 import { INSIGHTS_SECTIONS } from "./sections-insights";
+import { INSIGHTS_DASHBOARD_SECTIONS } from "./sections-insights-dashboard";
 import { OVERLAY_SECTIONS } from "./sections-overlays";
 import { STRUCTURE_SECTIONS } from "./sections-structure";
 import { MAINTENANCE_SECTIONS } from "../maintenance/gallery";
@@ -19,6 +20,7 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...STRUCTURE_SECTIONS,
   ...CHART_SECTIONS,
   ...INSIGHTS_SECTIONS,
+  ...INSIGHTS_DASHBOARD_SECTIONS,
   ...FRAME_SECTIONS,
   ...MOTION_SECTIONS,
   ...MAINTENANCE_SECTIONS,

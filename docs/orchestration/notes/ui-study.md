@@ -81,3 +81,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `estimatedMinutes` is gone (CCR-18 `estimatedSecs: number | null`); home `Summary.estimatedMinutes` is now derived.
 - Compound `cd && python heredoc` commands get refused: write scripts with Write to the scratchpad, then splice with head/tail.
 - Card Info window needs a card-id hand-off (P09.05 window params).
+
+## P18.05a (Insights Dashboard)
+- `features/insights/`: `InsightsScreen` (sub-view `SubView`, period, expanded set, scroll/focus restore; `headingLevel` prop for galleries), `Dashboard` (virtualised treegrid, roving tabindex, arrow keys), `columns.tsx` (COLUMNS + container-query drop classes), `useInsightsTree` (api prop + effect, not TanStack: no insights key in `READ_QUERIES`), `model.ts`, `strings.ts` (`insights.*` in en.json, one contiguous block).
+- Row = stretched-link pattern: the open button's `::after` covers the row, chevron is `relative z-10`. Virtualised rows beyond the window are only reachable by arrows (roving tabindex), so keep those keys.
+- Column drop thresholds are `@min-[Nrem]` container queries sized as name 16rem + columns; change widths and thresholds together.
+- Mock: `sampleInsightsTree()` / `worstCaseInsightsTree()` exported from `scenarios/stats.ts`; the scenario serves `statsInsightsTree` from store decks.
+- Gallery entry `insights-dashboard` in `dev-gallery/sections-insights-dashboard.tsx` (five screens on one page, so `headingLevel={4}` and no landmarks, or axe fails landmark-unique / heading-order).
+- Axe runs in Playwright only: `PW_PORT=148xx npx playwright test e2e/gallery.a11y.spec.ts -g insights-dashboard`.
+- Bash tool refuses chained `sed ... && sed ...` with newlines in the worktree; use Edit for multi-line changes.
+- P18.05b/c: replace the placeholder in `InsightsScreen`; `load.tree` already holds the deck's node (fullName). Add `card` to `SubView`.
