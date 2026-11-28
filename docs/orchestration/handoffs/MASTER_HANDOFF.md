@@ -12,30 +12,27 @@ Read, in order:
 Trust the repo for code and the LOG for intent.
 
 ## State at handoff
-- **Progress:** 136/155 steps merged (`docs/PROGRESS.md`). P18.11 was added on 2026-12-01 (owner A-P18), so the total is now 155.
-- **main:** green and pushed. Merged this wave:
+- **Progress:** 137/155 steps merged (`docs/PROGRESS.md`; P18.11 added 2026-12-01, owner A-P18).
+- **main:** green and pushed (2051469). Merged this wave:
   - UI batch;
   - TEST-CMD-NOTES2;
-  - SIZE-2 + FRAME-H1 (startup 688→476 KB);
+  - SIZE-2 + FRAME-H1;
   - P15.03;
-  - the Rust stack (SYNC-KEYCHAIN + FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02).
-- **G7 is LOCKED** at startup 475,509 B and total 1,904,972 B, with **+10%** tolerance (owner).
-- **The UI stack is gating now:** PLAIN-LANG + P12.03b-r1 + SETTINGS-PERSIST.
-  - Checkout: `.claude/integ` (branch `integ/P08.01`). Log: `.claude/gates-UIS.log`.
-  - The G8 allowlist for the Image Occlusion API is already committed in the stack.
-  - Merge checklist if the gate is green (re-run flaky tests alone first):
-    - merge `--no-ff`;
-    - tick PLAIN-LANG/P12.03b/SETTINGS-PERSIST via LOG; tick P12.03b in PROGRESS with `node tools/progress.ts --tick P12.03b ...`;
-    - push;
-    - apply PLAIN-LANG's term table (in `reports/PLAIN-LANG.md`) to DESIGN_SYSTEM §1 rule 10, including SM-2 band thresholds once SM2-BAND lands.
-- **Agents:**
-  - Only design-system **PREACT-PROOF part (a)** is still running (agent id in LOG 06:05Z). Its result is evaluation only: **never merge `agent/research/SIZE-2-preact`** without the owner.
-  - All other wave-2 agents have reported and been merged, or are part of the UI stack.
+  - the Rust stack (SYNC-KEYCHAIN + FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02);
+  - the UI stack (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST).
+- **Merge queue: EMPTY.** No agents running.
+- **DESIGN_SYSTEM §1 rule 10** now holds PLAIN-LANG's term table, plus the owner's SM-2 band row.
+- **G7 is LOCKED** at startup 475,509 B and total 1,904,972 B, **+10%** tolerance (owner). It is at 479,275 / 1,916,284 now.
+- **PREACT-PROOF part (a) is done** (`reports/PREACT-PROOF-a.md` on branch `agent/design-system/PREACT-PROOF`, evaluation only):
+  - no Preact regression;
+  - startup −41% (290 KB);
+  - first screen −28% in Chromium;
+  - one Preact-only WebKit ResizeObserver-loop notice to check (PREACT-RO).
+- **Never merge** `agent/research/SIZE-2-preact` or `agent/design-system/PREACT-PROOF` without the owner.
 - **Side session** `size-2-startup-reduction-plan` (the owner's research session, on this machine): it implemented SIZE-2 and SETTINGS-PERSIST. Review its branches like an agent's. It messages the master by session name.
 
 ## Next actions (in order)
-1. Finish the UI-stack merge (above).
-2. Dispatch, all fresh, with skills first and the quick gate only (briefs in `notes/wave2-dispatch.md`):
+1. Dispatch, all fresh, with skills first and the quick gate only (briefs in `notes/wave2-dispatch.md`):
    - **queues-search:** P18.03.
    - **ui-authoring:** P15.05 i18n (strings settled after PLAIN-LANG).
    - **ui-study:** SM2-BAND (owner), then IO-FRAME-CHECK.
@@ -46,17 +43,18 @@ Trust the repo for code and the LOG for intent.
    - **sync:** SYNC-HARDEN (F8 lockout per email+IP, F9 prune + IPv4-mapped CIDRs, F10 Debug without hashes) and F11 token-storage recheck.
    - **interop-parity:** IO-ROUNDTRIP (IO note → .apkg → re-import identical).
    - **core-storage:** FSRS-RESUME-ON-OPEN (run a pending `fsrsRecomputePending` on profile open).
-   - **design-system:** PALETTE-BROWSE, then P15.04 (after PREACT-PROOF a).
-3. **Master small fixes:**
+   - **design-system:** PALETTE-BROWSE + PREACT-RO (Preact ResizeObserver check), then P15.04.
+   - PLAIN-LANG's 32 fixes for other owners (`reports/PLAIN-LANG.md`): fold each into that owner's next step. Insights items 1–6 go into P18.05.
+2. **Master small fixes:**
    - DROP-PLUGIN-FS (F6: remove tauri-plugin-fs from lib.rs/Cargo);
    - register `plugin_commands` (CCR-26) + bindings + ipc.md;
    - IO mock fixture;
    - mock onboardingDone seed;
    - SyncButton default shortcut;
    - `import_colpkg` → `announce_switched`.
-4. **UI follow-ups:** the FSRS job progress/cancel UI (job id `u32::MAX-1`), and Browser edit for IO notes.
-5. **Checkpoint (quiet machine):** benches including the new `deck_map` and `insights` (D16 < 200 ms @ 50k cards; if it misses → DeckMap cache CCR), G6 insights-grid axe recheck.
-6. **Dec 1 or later (minutes reset):** `gh workflow run ci.yml -f platforms=all`, plus the PREACT-PROOF CI jobs (Windows tauri-driver/WebView2, Linux tauri-driver, macOS Playwright WebKit). Then the owner decides on Preact.
+3. **UI follow-ups:** the FSRS job progress/cancel UI (job id `u32::MAX-1`), and Browser edit for IO notes.
+4. **Checkpoint (quiet machine):** benches including the new `deck_map` and `insights` (D16 < 200 ms @ 50k cards; if it misses → DeckMap cache CCR), G6 insights-grid axe recheck.
+5. **Dec 1 or later (minutes reset):** `gh workflow run ci.yml -f platforms=all`, plus the PREACT-PROOF CI jobs (Windows tauri-driver/WebView2, Linux tauri-driver, macOS Playwright WebKit). Then the owner decides on Preact.
 
 ## Open owner items
 - Preact merge decision (after the proof plus Dec 1 CI).
