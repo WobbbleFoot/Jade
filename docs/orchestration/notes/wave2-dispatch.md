@@ -8,6 +8,7 @@ Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that mer
 > Never `cd` into the main checkout (`/home/wobbblefoot/Projects/project-hercules`), and never `pkill`/`kill` processes you didn't start.
 > Read `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (your step's entries plus "all").
 > Anki's source is in `tools/parity/anki-ref/` (26.09.4): read it there, never fetch it. No network from your worktree.
+> Scratch files stay inside your own worktree under `.claude/tmp/`, named with your step id (the session scratch folder is shared by all agents).
 > Edit files with Edit/Write, one plain command per Bash call. If a command is refused and the refusal says how to proceed, do that; otherwise stop and report. Never disguise a command to get it past a check.
 > Report with `docs/orchestration/reports/<STEP>.md` plus the final message format (SUBAGENT_PROTOCOL).
 

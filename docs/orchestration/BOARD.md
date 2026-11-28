@@ -11,16 +11,18 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | P18.06 | in progress | 2026-11-28T21:25Z | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
-| ui-study | P18.05b1 (critical path) | in progress | 2026-11-28T21:21Z | IO-FRAME-CHECK approved, in PR #1 |
+| design-system | PALETTE-OPENER (R16) | in progress | 2026-11-28T21:45Z | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
+| ui-study | P18.05b1 r1 (critical path) | in progress | 2026-11-28T21:45Z | IO-FRAME-CHECK approved, in PR #1 |
 | ui-authoring | P15.05b | in progress | 2026-11-28T21:21Z | P15.05a-2 approved (BATCH-5) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05b1 (ui-study) · P15.05b (ui-authoring) · P18.06 (design-system) · DBCHECK-PARITY (core-storage).
+P18.05b1 r1 (ui-study) · P15.05b (ui-authoring) · PALETTE-OPENER (design-system) · DBCHECK-PARITY (core-storage, full scope).
 
 ## In review / waiting to merge
-- **BATCH-5** (`.claude/integ`, master/BATCH-5 f2537ee; G0,G5 re-running, then local G6, PR): SCHEMA11-USN, P15.01b (+ `browser_search_page` registered, public API accepted), PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY.
+- **PR #2 = BATCH-5** (master/BATCH-5 0a8e74a; hosted CI running; local G6 waits for a quiet machine): SCHEMA11-USN, P15.01b (+ `browser_search_page`), PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source (A-ANKI-REF).
+- **Next batch (approved):** P18.06.
+- **main CI:** run 46189974799 failed 1 e2e on Windows (R16 focus return; rerun queued).
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
