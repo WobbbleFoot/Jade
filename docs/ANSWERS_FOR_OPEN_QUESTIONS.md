@@ -142,3 +142,9 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 - Default: **off**.
 - When the user turns it on, the choice persists for every later session.
 - Store it through the undoable config path (D11), never `Op::SkipUndo`.
+
+## Answers to the remaining open entries (owner, 2026-12-01)
+
+**A-PREACT-PROOF — Merge SIZE-2-preact now.** The owner decided this before the local proof and the Dec 1 platform CI results were in. **Action (master):** merge `agent/research/SIZE-2-preact` to `main` through the normal gates. Record it in `LOG.md` as a DECISION, quoting this answer. Note that the earlier rule "never merge SIZE-2-preact without owner" is now met by this answer.
+
+**A-FSRS-RECOMPUTE-JOB — Accepted, with the app-open gap fixed.** The design stays: a pending marker, a background job, two-step undo, and cancel that keeps the marker. **Action (core-storage):** on app open, re-run any leftover `fsrsRecomputePending` marker. Add a test that covers a marker left by a cancelled run.
