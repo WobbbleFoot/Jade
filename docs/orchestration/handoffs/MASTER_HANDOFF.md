@@ -43,6 +43,7 @@ Trust the repo for code and the LOG for intent.
 - Commits use 178921203+WobbbleFoot@users.noreply.github.com.
 
 ## Owner policies you must apply (all in LOG as DECISION; most are in ORCHESTRATION §12 or memory)
+- **LOVE-1 (owner, 2026-12-02):** address the owner as **wobbblefoot**.
 - **Agents:**
   - Run all 10 sub-agents concurrently, fresh agents only.
   - Effort: **medium** for all ten sub-agents (owner, 2026-12-01).
