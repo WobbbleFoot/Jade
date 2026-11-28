@@ -1,6 +1,6 @@
 /** Every label the Add window shows (P11.07). English only until i18n lands (P15.05). */
 
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/add";
 
 export const STRINGS = {
   title: t("add.title"),

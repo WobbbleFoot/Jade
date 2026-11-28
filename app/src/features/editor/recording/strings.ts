@@ -1,5 +1,5 @@
 /** Every label of the audio recorder (P12.06). English only until i18n lands (P15.05). */
-import { t } from "../../../i18n";
+import { t } from "../../../i18n/ns/recording";
 export const RECORDING_STRINGS = {
   record: (name: string) => t("recording.record", { name }),
   title: t("recording.title"),

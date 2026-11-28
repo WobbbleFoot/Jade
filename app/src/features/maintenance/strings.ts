@@ -4,7 +4,7 @@
  * progress phases as i18n keys (`dbcheck.*`); `message()` resolves them here.
  */
 
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/maintenance";
 
 /** `dbcheck.*` problem keys from core (P12.07a) → "count" sentence. */
 const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {

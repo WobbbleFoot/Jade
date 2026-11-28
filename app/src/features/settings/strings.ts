@@ -3,7 +3,8 @@
  * replaces this module with message lookups; keep the keys stable.
  */
 
-import { currentLocale, t } from "../../i18n";
+import { currentLocale } from "../../i18n";
+import { t } from "../../i18n/ns/settings";
 
 /** One fixed decimal in the active locale ("4.5", "4,5"). */
 const oneDecimal = (n: number): string =>

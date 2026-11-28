@@ -1,8 +1,8 @@
 /**
  * Every label the Insights Dashboard shows (P18.05a, plan §8.6 with the plain-language rule of
- * DESIGN_SYSTEM §1 rule 10). Text lives in `i18n/locales/en.json` under `insights.*`.
+ * DESIGN_SYSTEM §1 rule 10). Text lives in `i18n/locales/en/insights.json` (keys `insights.*`).
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/insights";
 
 export const STRINGS = {
   title: t("insights.title"),

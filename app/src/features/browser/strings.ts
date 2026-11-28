@@ -3,7 +3,7 @@
  * this module with message lookups; keep the keys stable. Column headers arrive from core as
  * i18n keys (`browser.column.*`) and are resolved by `columnLabel`.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/browser";
 import type { Flag, StateSearch } from "../../ipc/bindings";
 
 const COLUMNS: Readonly<Record<string, string>> = {

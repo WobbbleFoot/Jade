@@ -1,5 +1,5 @@
 /** Labels for in-context note editing (P11.08), resolved through the message catalogue. */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/editor";
 
 export const EDIT_STRINGS = {
   title: t("editor.edit.title"),

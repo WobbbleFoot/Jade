@@ -2,7 +2,7 @@
  * Display formatting for Card Info (P11.18). Every figure comes from `stats_card`; these helpers
  * only change units and wording (no scheduling, no FSRS maths).
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/cardInfo";
 import type { RevlogEntry } from "../../ipc/bindings";
 
 const DAY_SECS = 86_400;

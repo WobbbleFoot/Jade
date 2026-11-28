@@ -3,7 +3,7 @@
  * this module with message lookups; keep the keys stable. Core reports progress phases as
  * `sync-*` labels (`sync_client::session::progress_labels`); `phaseLabel()` resolves them.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/sync";
 import type { FullSyncReason } from "../../ipc/bindings";
 
 const PHASES: Readonly<Record<string, string>> = {

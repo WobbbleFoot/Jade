@@ -2,7 +2,7 @@
  * Every label Card Info shows (P11.18). English only until i18n lands (P15.05), which replaces
  * this module with message lookups; keep the keys stable.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/cardInfo";
 import type { RevlogReviewKind } from "../../ipc/bindings";
 
 export const STRINGS = {
