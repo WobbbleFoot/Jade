@@ -40,4 +40,4 @@ Owner answers applied: A-P11.04, A-P13.02 (n/a), all; LOG DECISIONS 2026-12-01T1
 - Follow-up: PER-COMMAND-CAPS (F5). Add a repo-level link to SECURITY.md in README if wanted.
 
 ## Gates
-See final message.
+G0 app (prettier, eslint, tsc): PASS (after prettier fix). G8: PASS. G1 vitest: 1435/1436; the one failure is the load-sensitive `Reviewer.test.tsx` "measures under the 50 ms budget" (52.7 ms), the same flaky test as in P15.03, not touched by this change (needs idle-machine rerun). Rust gates not run (no Rust changed).
