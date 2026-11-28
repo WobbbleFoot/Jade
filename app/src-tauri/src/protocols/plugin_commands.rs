@@ -1,8 +1,7 @@
 //! `plugins_*` command adapters (P14.01b). Thin: all logic is in [`super::plugin_store`].
 //!
-//! NOT YET REGISTERED: `commands/mod.rs` and `bindings.ts` are master-owned, so these are
-//! exported for the master to add to `commands::all()` (see the P14.01b report, CCR-1). They
-//! live here, not under `commands/`, so this step stays inside the platform-owned paths.
+//! Registered in `commands::all()` by the master (CCR-26, 2026-12-01). They live here, not
+//! under `commands/`, so they stay inside the platform-owned paths.
 //! The package path comes from the user's own file dialog; it is never read from a plugin.
 
 use std::path::{Path, PathBuf};

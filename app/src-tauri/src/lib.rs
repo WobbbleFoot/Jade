@@ -76,7 +76,6 @@ pub fn run() {
     let result = app
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         // Registers `athena://` with the OS (P09.06). Opened links arrive as argv (Linux,
         // Windows; forwarded by single-instance) or `RunEvent::Opened` (macOS), both handled in
         // `shell::open`, so no `on_open_url` handler (it would deliver each link twice).
@@ -109,6 +108,7 @@ pub fn run() {
                 shell::open::links_from_args(std::env::args().skip(1)),
             );
             app.manage(profile::JobRegistry::new());
+            commands::config::resume_pending_fsrs_on_open(app.handle());
             // Linux: let the main window's recorder use the microphone (P12.06).
             shell::media_permission::install(app.handle());
             // Day rollover + automatic backups (P09.07).

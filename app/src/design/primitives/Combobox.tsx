@@ -12,6 +12,7 @@
  * COMBOBOX_VIRTUALIZE_AT render only the visible rows through the `useVirtualRows` seam
  * (virtual.ts), so 10k-deck collections stay smooth.
  */
+import { observeResize } from "./resize";
 import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { Check, ChevronDown, CircleX } from "lucide-react";
 import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState } from "react";
@@ -117,14 +118,13 @@ function useMeasuredRow(fallback: number) {
   const [height, setHeight] = useState<number | null>(null);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
+    if (!element) return;
+    const stop = observeResize([element], () => {
       const measured = element.getBoundingClientRect().height;
       setHeight(measured > 0 ? measured : null);
     });
-    observer.observe(element);
     return () => {
-      observer.disconnect();
+      stop?.();
     };
   }, [element]);
   return [height ?? fallback, setElement] as const;

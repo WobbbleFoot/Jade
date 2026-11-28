@@ -331,7 +331,7 @@ export function AppFrame({
         },
       };
     }),
-    ...(bus.handles("openBrowse")
+    ...(bus.handles("openBrowseWindow")
       ? [
           {
             id: "action:openBrowseWindow",
@@ -339,7 +339,7 @@ export function AppFrame({
             group: "actions",
             keywords: ["detach", "window", "browser"],
             run: () => {
-              bus.dispatch("openBrowse", "palette");
+              bus.dispatch("openBrowseWindow", "palette");
             },
           } satisfies PaletteItem,
         ]

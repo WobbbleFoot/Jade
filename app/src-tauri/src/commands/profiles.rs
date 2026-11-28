@@ -44,6 +44,8 @@ pub async fn profiles_open(
         .await?;
     if let Some(profile) = switched {
         announce_switched(&app, profile);
+        // Background job: the switch returns without waiting for it.
+        super::config::resume_pending_fsrs_on_open(&app);
     }
     Ok(())
 }

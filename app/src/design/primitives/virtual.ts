@@ -3,6 +3,7 @@
  * virtualisation seam: `useVirtualRows` exposes the essentials of TanStack Virtual (visible range,
  * total size, scrollToIndex), so it can be swapped for it later without touching callers.
  */
+import { observeResize } from "./resize";
 import { type RefObject, useEffect, useState } from "react";
 
 export interface VirtualRange {
@@ -93,11 +94,10 @@ export function useVirtualRows({
       );
     };
     element.addEventListener("scroll", update, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(element);
+    const stop = observeResize([element], update);
     return () => {
       element.removeEventListener("scroll", update);
-      observer?.disconnect();
+      stop?.();
     };
   }, [scrollRef]);
 
