@@ -7,7 +7,7 @@ export function ErrorDetails({ error }: { error: AppError }) {
     <details>
       <summary>{t("error.details")}</summary>
       <code className="select-text break-words">{error.message}</code>{" "}
-      <button type="button" onClick={() => void navigator.clipboard?.writeText(error.message)}>
+      <button type="button" onClick={() => void navigator.clipboard.writeText(error.message)}>
         {t("error.copy")}
       </button>
     </details>
