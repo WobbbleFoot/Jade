@@ -234,11 +234,14 @@ describe("CardFrame", () => {
       readyWithPort(iframe);
       readyWithPort(iframe);
       expect(container.querySelector("iframe")).toHaveAttribute("src", "about:blank");
-      rerender(<CardFrame card={{ ...card }} side="question" theme="light" platform="mac" onKey={onKey} />);
-      const fresh = container.querySelector("iframe");
+      rerender(
+        <CardFrame card={{ ...card }} side="question" theme="light" platform="mac" onKey={onKey} />,
+      );
+      const fresh = container.querySelector<HTMLIFrameElement>("iframe");
+      if (!fresh) throw new Error("no frame");
       expect(fresh).not.toBe(iframe);
       expect(fresh).toHaveAttribute("src", cardFrameUrl());
-      const port = readyWithPort(fresh as HTMLIFrameElement);
+      const port = readyWithPort(fresh);
       act(() => port.onmessage?.({ data: { v: 1, type: "key", ...key } }));
       expect(onKey).toHaveBeenCalledTimes(1);
     });
