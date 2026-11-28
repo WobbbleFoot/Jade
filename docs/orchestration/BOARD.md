@@ -5,22 +5,22 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | — | idle (DBCHECK-PARITY approved, BATCH-6) | — | WINDOWS-MEDIA-PATH approved, in PR #1 |
+| core-storage | DBCHECK-PARITY-2 (A-DBCHECK) | in progress | 2026-11-28T23:19Z | DBCHECK-PARITY approved, in PR #3 |
 | templates | — | idle (no ready step) | — | TEST-CMD-NOTES2 merged ✔ |
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged ✔ |
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | — | idle (PALETTE-OPENER approved, BATCH-6) | — | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
-| ui-study | — | idle (P18.05b2 approved; P18.05c next, once BATCH-6's G0 passes) | — | IO-FRAME-CHECK approved, in PR #1 |
-| ui-authoring | — | idle (I18N-SPLIT in PR #2; P15.05b approved, BATCH-6) | — | P15.05a-2 approved (BATCH-5) |
+| design-system | AXE-HEAVY | in progress | 2026-11-28T23:19Z | PALETTE-OPENER + P18.06 approved, in PR #3 |
+| ui-study | P18.05c (critical path) | in progress | 2026-11-28T23:19Z | P18.05b1 + b2 approved, in PR #3 |
+| ui-authoring | P18.07 | in progress | 2026-11-28T23:19Z | P15.05b approved, in PR #3; I18N-SPLIT merged |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-No agent running. Master: BATCH-6 local gates; PR #2 CI.
+P18.05c (ui-study) · DBCHECK-PARITY-2 (core-storage) · P18.07 (ui-authoring) · AXE-HEAVY (design-system). Base cd963f9.
 
 ## In review / waiting to merge
-- **BATCH-6 (approved; integ branch master/BATCH-6 494799b; local G0,G5,G7 running):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2.
+- **PR #3 = BATCH-6** (master/BATCH-6 cd963f9; all local gates done; hosted CI running): PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2, reviewed baselines, CI export-check fix.
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
