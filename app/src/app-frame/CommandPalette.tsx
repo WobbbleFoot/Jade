@@ -33,8 +33,10 @@ export interface CommandPaletteProps {
 
 export const PALETTE_VIEWPORT = "fixed inset-0 z-50 flex justify-center px-6 pt-24";
 export const PALETTE_POPUP =
+  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: focus is moved into the input, never rests on the popup
   "material flex h-fit max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl bg-material-popover text-label shadow-sheet outline-none transition-[opacity,scale] spring-smooth data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96";
 export const PALETTE_INPUT =
+  // eslint-disable-next-line athena/no-bare-outline-none -- the field shows focus through the palette frame, not its own outline
   "h-12 min-w-0 flex-1 bg-transparent text-title-3 text-label outline-none placeholder:text-label-3";
 export const PALETTE_OPTION =
   "flex h-9 cursor-default items-center gap-3 rounded-md px-3 text-body text-label data-active:bg-fill-2";
@@ -110,6 +112,15 @@ function PaletteBody({
     // An action that opens a sheet or dialog must see the opener as the focused element, or its
     // own focus restore lands on the unmounting palette input and focus falls to <body> (P15.04a).
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    // The popup fades out for a moment and keeps its input mounted. If the opener was <body>,
+    // focus would stay in that input and swallow the next key (the reviewer ignores keys typed
+    // into text fields): drop focus now, so the chosen screen gets the keyboard at once.
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      listRef.current?.closest("[data-command-palette]")?.contains(focused)
+    )
+      focused.blur();
     entry.item.run();
   };
 

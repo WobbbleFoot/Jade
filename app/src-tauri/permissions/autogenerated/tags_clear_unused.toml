@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tags-clear-unused"
+description = "Enables the tags_clear_unused command without any pre-configured scope."
+commands.allow = ["tags_clear_unused"]
+
+[[permission]]
+identifier = "deny-tags-clear-unused"
+description = "Denies the tags_clear_unused command without any pre-configured scope."
+commands.deny = ["tags_clear_unused"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stats-insights-tree"
+description = "Enables the stats_insights_tree command without any pre-configured scope."
+commands.allow = ["stats_insights_tree"]
+
+[[permission]]
+identifier = "deny-stats-insights-tree"
+description = "Denies the stats_insights_tree command without any pre-configured scope."
+commands.deny = ["stats_insights_tree"]

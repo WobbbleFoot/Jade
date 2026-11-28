@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-legal"
+description = "Enables the app_legal command without any pre-configured scope."
+commands.allow = ["app_legal"]
+
+[[permission]]
+identifier = "deny-app-legal"
+description = "Denies the app_legal command without any pre-configured scope."
+commands.deny = ["app_legal"]

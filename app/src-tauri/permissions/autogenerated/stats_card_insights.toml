@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stats-card-insights"
+description = "Enables the stats_card_insights command without any pre-configured scope."
+commands.allow = ["stats_card_insights"]
+
+[[permission]]
+identifier = "deny-stats-card-insights"
+description = "Denies the stats_card_insights command without any pre-configured scope."
+commands.deny = ["stats_card_insights"]

@@ -18,6 +18,8 @@ import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
 import { amountRange, buildsDeck, requestOf, type CustomForm, type StudyKind } from "./model";
+import { errorSentence } from "../../i18n/errors";
+import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS } from "./strings";
 
 const S = STRINGS.custom;
@@ -99,7 +101,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
     try {
       const r = await api.schedulerCustomStudy(deckId, requestOf(form));
       if (r.status === "error") {
-        toast.show({ title: S.failed, description: r.error.message, kind: "error" });
+        toast.show({ title: S.failed, description: errorSentence(r.error.kind), kind: "error" });
         return;
       }
       onOpenChange(false);
@@ -118,17 +120,20 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
     body = (
       <EmptyState
         title={S.loadFailed}
-        description={load.error.message}
+        description={errorSentence(load.error.kind)}
         action={
-          <Button
-            variant="primary"
-            onClick={() => {
-              setLoad({ state: "loading" });
-              setAttempt((n) => n + 1);
-            }}
-          >
-            {STRINGS.common.retry}
-          </Button>
+          <div className="flex flex-col items-center gap-3">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLoad({ state: "loading" });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {STRINGS.common.retry}
+            </Button>
+            <ErrorDetails error={load.error} />
+          </div>
         }
       />
     );

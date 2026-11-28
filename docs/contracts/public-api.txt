@@ -14,9 +14,11 @@ crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Seri
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(tag = "kind", content = "value", rename_all = "camelCase")] pub enum CellValue { Empty, Text(String), Number(u32), Date(String), New { position: i32 }, NotStudied, Learning, Filtered, Due { date: String, hidden: bool }, Interval { days: u32 }, Ease { percent: u32 }, Difficulty { percent: u32 }, Stability { days: u32 }, Retrievability { percent: u32 }, Flag(crate::cards::Flag), Decks { count: u32 }, }
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserCell { pub value: CellValue, pub is_rtl: bool, }
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserRow { pub id: i64, pub cells: Vec<BrowserCell>, pub state: RowState, }
+crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserPage { pub ids: Vec<i64>, pub total: u32, }
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FindReplaceRequest { pub note_ids: Vec<NoteId>, pub search: String, pub replacement: String, pub regex: bool, pub match_case: bool, pub field_name: Option<String>, }
 crates/core/src/browser/mod.rs: pub fn browser_columns(&self) -> Vec<BrowserColumnInfo>
 crates/core/src/browser/mod.rs: pub fn browser_search( &mut self, search: &str, mode: BrowserMode, column: BrowserColumn, reverse: bool, ) -> Result<Vec<i64>>
+crates/core/src/browser/mod.rs: pub fn browser_search_page( &mut self, search: &str, mode: BrowserMode, column: BrowserColumn, reverse: bool, offset: u32, limit: u32, ) -> Result<BrowserPage>
 crates/core/src/browser/mod.rs: pub fn browser_rows( &mut self, ids: &[i64], mode: BrowserMode, columns: &[BrowserColumn], ) -> Result<Vec<BrowserRow>>
 crates/core/src/browser/mod.rs: pub fn set_deck(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<OpOutput<u32>>
 crates/core/src/browser/mod.rs: pub fn add_tags_to_notes(&mut self, note_ids: &[NoteId], tags: &str) -> Result<OpOutput<u32>>
@@ -484,7 +486,7 @@ crates/core/src/storage/inspect.rs: pub fn inspect_query(&self, sql: &str, limit
 crates/core/src/storage/mod.rs: pub use inspect::{CollectionInfo, QueryResult};
 crates/core/src/storage/mod.rs: pub const SCHEMA_VERSION: u8 = 18;
 crates/core/src/storage/mod.rs: pub const SCHEMA_MIN_READ: u8 = 11;
-crates/core/src/storage/mod.rs: pub const APP_SCHEMA_VERSION: u32 = 1;
+crates/core/src/storage/mod.rs: pub const APP_SCHEMA_VERSION: u32 = 2;
 crates/core/src/storage/mod.rs: #[derive(Debug)] pub struct SqliteStorage { }
 crates/core/src/storage/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[repr(u8)] pub enum GraveKind { Card = 0, Note = 1, Deck = 2, }
 crates/core/src/sync_client/account.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SyncIdentity { pub server_url: String, pub username: String, }
@@ -636,6 +638,7 @@ app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn ap
 app/src-tauri/src/commands/app.rs: #[tauri::command] #[specta::specta] pub fn app_take_deep_links( pending: tauri::State<'_, crate::shell::open::PendingLinks>, ) -> Vec<String>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_columns( state: State<'_, AppState>, ) -> Result<Vec<athena_core::browser::BrowserColumnInfo>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_search( state: State<'_, AppState>, text: String, mode: athena_core::browser::BrowserMode, column: athena_core::browser::BrowserColumn, reverse: bool, ) -> Result<Vec<i64>, AppError>
+app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_search_page( state: State<'_, AppState>, search: String, mode: athena_core::browser::BrowserMode, column: athena_core::browser::BrowserColumn, reverse: bool, offset: u32, limit: u32, ) -> Result<athena_core::browser::BrowserPage, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_rows( state: State<'_, AppState>, ids: Vec<i64>, mode: athena_core::browser::BrowserMode, columns: Vec<athena_core::browser::BrowserColumn>, ) -> Result<Vec<athena_core::browser::BrowserRow>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_set_deck( window: tauri::Window, state: State<'_, AppState>, card_ids: Vec<athena_core::ids::CardId>, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_add_tags( window: tauri::Window, state: State<'_, AppState>, note_ids: Vec<athena_core::ids::NoteId>, tags: String, ) -> Result<athena_core::ops::OpOutput<u32>, AppError>

@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { RECENTS_KEY } from "./palette-model";
+import type { Route } from "./navigation";
 import { CommandBusContext } from "./useActionHandlers";
 
 function memoryStorage(): FrameStorage & { data: Map<string, string> } {
@@ -28,6 +29,7 @@ function renderFrame(
   storage = memoryStorage(),
   screens: ScreenRegistry = {},
   overlays: OverlayRegistry = {},
+  initialRoute?: Route,
 ) {
   bus = createCommandBus();
   // The browser mock has no native menu: the keyboard layer handles every shortcut (linux).
@@ -40,6 +42,7 @@ function renderFrame(
         storage={storage}
         screens={screens}
         overlays={overlays}
+        initialRoute={initialRoute}
       />
     </CommandBusContext>,
     { platform: "linux" },
@@ -140,6 +143,57 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(storage.data.get(SIDEBAR_COLLAPSED_KEY)).toBe("false");
+  });
+
+  describe("narrow window", () => {
+    const listeners = new Set<() => void>();
+    let narrow = true;
+    const setNarrow = (value: boolean) => {
+      narrow = value;
+      act(() => {
+        for (const listener of listeners) listener();
+      });
+    };
+    beforeEach(() => {
+      listeners.clear();
+      narrow = true;
+      vi.stubGlobal("matchMedia", () => ({
+        get matches() {
+          return narrow;
+        },
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      }));
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("folds the sidebar away, opens it from the toggle, and restores the saved state when widened", async () => {
+      const user = userEvent.setup();
+      const { storage } = renderFrame();
+      const toggle = screen.getByRole("button", { name: "Toggle Sidebar" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      // A peek in a narrow window is not the saved choice.
+      expect(storage.data.has(SIDEBAR_COLLAPSED_KEY)).toBe(false);
+      setNarrow(false);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      setNarrow(true);
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("closes the peeking sidebar after a choice", async () => {
+      const user = userEvent.setup();
+      renderFrame();
+      await user.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+      await user.click(screen.getByRole("treeitem", { name: "Decks" }));
+      expect(screen.getByRole("button", { name: "Toggle Sidebar" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    });
   });
 
   it("says when a toolbar action has no handler yet", async () => {
@@ -298,6 +352,30 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
       exits.at(-1)?.();
     });
     expect(await screen.findByText("fake today")).toBeInTheDocument();
+  });
+
+  it("passes the viewed deck's full name to Study", async () => {
+    mockIPC((cmd, args) =>
+      cmd === "decks_get" && (args as { id: number }).id === 42
+        ? { id: 42, name: "Spanish::Vocabulary" }
+        : null,
+    );
+    renderFrame(memoryStorage(), registry, {}, { screen: "deck", param: "42" });
+    act(() => {
+      bus.dispatch("studyNow", "menu");
+    });
+    expect(await screen.findByText("fake study")).toBeInTheDocument();
+    expect(params.at(-1)).toBe("Spanish::Vocabulary");
+  });
+
+  it("opens Study with no name when no deck is known", async () => {
+    mockIPC(() => null);
+    renderFrame(memoryStorage(), registry);
+    act(() => {
+      bus.dispatch("studyNow", "menu");
+    });
+    expect(await screen.findByText("fake study")).toBeInTheDocument();
+    expect(params.at(-1)).toBeUndefined();
   });
 
   it("opens Browse in this window on a search from Statistics", async () => {

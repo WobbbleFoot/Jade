@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-card-ids"
+description = "Enables the notes_card_ids command without any pre-configured scope."
+commands.allow = ["notes_card_ids"]
+
+[[permission]]
+identifier = "deny-notes-card-ids"
+description = "Denies the notes_card_ids command without any pre-configured scope."
+commands.deny = ["notes_card_ids"]

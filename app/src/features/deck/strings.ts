@@ -1,69 +1,59 @@
 /** Labels for the deck overview and completion screens (P11.02); i18n arrives with P15.05. */
+import { t } from "../../i18n/ns/deck";
 import type { Wait } from "./model";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-
 export const STRINGS = {
-  back: "Decks",
-  fullName: (name: string) => `In ${name}`,
+  back: t("deck.back"),
+  fullName: (name: string) => t("deck.fullName", { name }),
   counts: {
-    label: "Cards due today",
-    new: "New",
-    learning: "Learning",
-    review: "To Review",
+    label: t("deck.counts.label"),
+    new: t("deck.counts.new"),
+    learning: t("deck.counts.learning"),
+    review: t("deck.counts.review"),
   },
-  estimate: (text: string) => `Estimated time: ${text}`,
+  estimate: (text: string) => t("deck.estimate", { text }),
   actions: {
-    study: "Study Now",
-    customStudy: "Custom Study…",
-    options: "Options",
-    browse: "Browse deck",
+    study: t("deck.actions.study"),
+    customStudy: t("deck.actions.customStudy"),
+    options: t("deck.actions.options"),
+    browse: t("deck.actions.browse"),
   },
-  description: { label: "Description" },
+  description: { label: t("deck.description.label") },
   comingUp: {
-    title: "Coming up",
+    title: t("deck.comingUp.title"),
     label: (counts: readonly number[]) =>
-      `Cards due in the next ${String(counts.length)} days: ${counts.join(", ")}`,
-    today: "Today",
+      t("deck.comingUp.label", { days: counts.length, counts: counts.join(", ") }),
+    today: t("deck.comingUp.today"),
     day: (i: number, n: number) =>
-      `${i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${String(i)} days`}: ${String(n)} ${plural(n, "card", "cards")}`,
-    none: "Nothing is due in the next week.",
+      t("deck.comingUp.day", { when: i === 0 ? "today" : i === 1 ? "tomorrow" : "later", i, n }),
+    none: t("deck.comingUp.none"),
   },
   done: {
-    title: "Done for today",
-    body: "You’ve finished the cards due in this deck.",
-    learning: (cards: number) =>
-      `${String(cards)} ${plural(cards, "card is", "cards are")} still learning.`,
-    wait: (w: Wait) =>
-      w.unit === "seconds"
-        ? `Next one in ${String(w.value)} ${plural(w.value, "second", "seconds")}`
-        : w.unit === "minutes"
-          ? `Next one in ${String(w.value)} ${plural(w.value, "minute", "minutes")}`
-          : `Next one in ${String(w.value)} ${plural(w.value, "hour", "hours")}`,
+    title: t("deck.done.title"),
+    body: t("deck.done.body"),
+    learning: (cards: number) => t("deck.done.learning", { cards }),
+    wait: (w: Wait) => t("deck.done.wait", { unit: w.unit, value: w.value }),
     nextDay: (when: "today" | "tomorrow" | "later", time: string) =>
-      `New cards arrive ${when === "later" ? "after" : when} at ${time}.`,
-    reviewLimit:
-      "More reviews are waiting, but today’s review limit is reached. Raise it in Options, or use Custom Study.",
-    newLimit:
-      "More new cards are waiting, but today’s new-card limit is reached. Raise it in Options, or use Custom Study.",
-    buried: "Some cards are buried until tomorrow.",
-    unbury: "Unbury cards",
-    unburied: (n: number) => `Unburied ${String(n)} ${plural(n, "card", "cards")}`,
-    undo: "Undo",
-    unburyFailed: "Couldn’t unbury the cards.",
-    filtered:
-      "This is a filtered deck. It only holds cards matching its search; open Options to rebuild it.",
-    backToDecks: "Back to Decks",
+      t("deck.done.nextDay", { when, time }),
+    reviewLimit: t("deck.done.reviewLimit"),
+    newLimit: t("deck.done.newLimit"),
+    buried: t("deck.done.buried"),
+    unbury: t("deck.done.unbury"),
+    unburied: (n: number) => t("deck.done.unburied", { n }),
+    undo: t("deck.done.undo"),
+    unburyFailed: t("deck.done.unburyFailed"),
+    filtered: t("deck.done.filtered"),
+    backToDecks: t("deck.done.backToDecks"),
   },
   empty: {
-    title: "This deck has no cards yet",
-    body: "Add cards to it, or import a deck.",
+    title: t("deck.empty.title"),
+    body: t("deck.empty.body"),
   },
   error: {
-    title: "Couldn’t open this deck",
-    retry: "Try again",
-    notFound: "This deck no longer exists.",
+    title: t("deck.error.title"),
+    retry: t("deck.error.retry"),
+    notFound: t("deck.error.notFound"),
   },
-  loading: "Loading deck",
-  studyFailed: "Couldn’t start studying.",
+  loading: t("deck.loading"),
+  studyFailed: t("deck.studyFailed"),
 } as const;

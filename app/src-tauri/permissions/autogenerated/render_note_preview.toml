@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-render-note-preview"
+description = "Enables the render_note_preview command without any pre-configured scope."
+commands.allow = ["render_note_preview"]
+
+[[permission]]
+identifier = "deny-render-note-preview"
+description = "Denies the render_note_preview command without any pre-configured scope."
+commands.deny = ["render_note_preview"]

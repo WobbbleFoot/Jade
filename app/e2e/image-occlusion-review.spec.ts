@@ -25,7 +25,7 @@ const FRAME_CSP = [
   "sandbox allow-scripts",
 ].join("; ");
 
-async function openReviewer(page: Page, query = "?io=1") {
+async function openReviewer(page: Page, query = "?io=1", slowPaletteExit = false) {
   // The opaque-origin frame loads module scripts with CORS (the security spec does the same).
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -43,6 +43,12 @@ async function openReviewer(page: Page, query = "?io=1") {
   });
   await page.goto(`/${query}`);
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  // A starved machine stretches the palette's fade-out; stretch it here so the reviewer is ready
+  // while the palette is still closing (IO-MAC-SPACE).
+  if (slowPaletteExit)
+    await page.addStyleTag({
+      content: "[data-command-palette] { transition-duration: 4s !important; }",
+    });
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
   await page.keyboard.press("Enter");
@@ -117,6 +123,15 @@ test("IO review: real Space reveals; the next card masks the other shape", async
   // Card 2 (c2): the ellipse is the active mask now, the rect the inactive one.
   await expect.poll(() => maskPixel(page, ...ELLIPSE)).toEqual([255, 99, 71, 255]);
   expect((await maskPixel(page, ...RECT))?.slice(0, 3)).toEqual([105, 105, 105]);
+});
+
+test("IO review: Space reveals while the palette is still fading out", async ({ page }) => {
+  await openReviewer(page, "?io=1", true);
+  await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
+  // The reviewer is ready and visible, and the palette is still on screen, fading out.
+  await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toHaveCount(1);
+  await page.keyboard.press("Space");
+  await expect(frame(page).locator("#toggle")).toBeVisible();
 });
 
 test("IO review: the frame CSP is in force and the IO script still runs", async ({ page }) => {

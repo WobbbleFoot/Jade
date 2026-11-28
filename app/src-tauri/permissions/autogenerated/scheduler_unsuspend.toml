@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-unsuspend"
+description = "Enables the scheduler_unsuspend command without any pre-configured scope."
+commands.allow = ["scheduler_unsuspend"]
+
+[[permission]]
+identifier = "deny-scheduler-unsuspend"
+description = "Denies the scheduler_unsuspend command without any pre-configured scope."
+commands.deny = ["scheduler_unsuspend"]

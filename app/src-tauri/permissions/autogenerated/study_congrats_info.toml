@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-congrats-info"
+description = "Enables the study_congrats_info command without any pre-configured scope."
+commands.allow = ["study_congrats_info"]
+
+[[permission]]
+identifier = "deny-study-congrats-info"
+description = "Denies the study_congrats_info command without any pre-configured scope."
+commands.deny = ["study_congrats_info"]

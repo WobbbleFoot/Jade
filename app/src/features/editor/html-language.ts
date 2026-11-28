@@ -12,7 +12,7 @@
  * others), unchanged in behaviour: typing `>` after an opening tag inserts its closing tag, and
  * typing `/` after `<` completes the closing tag of the open element.
  */
-import { LanguageSupport, LRLanguage, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, LanguageSupport, LRLanguage, syntaxTree } from "@codemirror/language";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { parser } from "@lezer/html";
@@ -51,6 +51,13 @@ function isClosed(doc: Text, element: Node, name: string): boolean {
   }
 }
 
+/**
+ * CodeMirror parses each edit with a 20 ms wall-clock budget, so on a busy machine the tag just
+ * typed may not be in the tree yet and the completion would be silently missed (FLAKE-HTML-LANG).
+ * Fields and templates are short; wait for the parse up to this long instead.
+ */
+const PARSE_WAIT_MS = 1000;
+
 export const autoCloseTags = EditorView.inputHandler.of((view, from, to, text, insert) => {
   if (
     view.composing ||
@@ -66,7 +73,8 @@ export const autoCloseTags = EditorView.inputHandler.of((view, from, to, text, i
   const closeTags = state.changeByRange((range) => {
     const didType = state.doc.sliceString(range.from - 1, range.to) === text;
     const { head } = range;
-    const after = syntaxTree(state).resolveInner(head, -1);
+    const tree = ensureSyntaxTree(state, state.doc.length, PARSE_WAIT_MS) ?? syntaxTree(state);
+    const after = tree.resolveInner(head, -1);
     const skip = state.doc.sliceString(head, head + 1) === ">" ? 1 : 0;
     if (didType && text === ">" && after.name === "EndTag") {
       const element = after.parent?.parent ?? null;

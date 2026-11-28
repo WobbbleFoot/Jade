@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "commands-settings",
+  "description": "App commands for the settings window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "cmds-base",
+    "cmds-config-write",
+    "cmds-backups",
+    "cmds-sync",
+    "cmds-jobs",
+    "cmds-plugins"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-clone"
+description = "Enables the notetypes_clone command without any pre-configured scope."
+commands.allow = ["notetypes_clone"]
+
+[[permission]]
+identifier = "deny-notetypes-clone"
+description = "Denies the notetypes_clone command without any pre-configured scope."
+commands.deny = ["notetypes_clone"]

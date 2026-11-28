@@ -1,6 +1,15 @@
 import { format } from "./format";
-import { setLocale, t } from "./index";
-import en from "./locales/en.json";
+import { setLocale, translate } from "./index";
+import { t } from "./ns/frame";
+
+/** Every English message of every feature file, key to message. */
+const files = import.meta.glob<Record<string, string>>("./locales/en/*.json", {
+  eager: true,
+  import: "default",
+});
+const en: Record<string, string> = Object.fromEntries(
+  Object.values(files).flatMap((messages) => Object.entries(messages)),
+);
 
 const f = (m: string, p = {}, l = "en") => format(m, p, l);
 
@@ -46,5 +55,21 @@ describe("catalogue", () => {
       expect(typeof v, k).toBe("string");
       expect(() => f(v), k).not.toThrow();
     }
+  });
+  it("shows a key that no registered file has, as the key itself", () => {
+    expect(translate("nowhere.at.all")).toBe("nowhere.at.all");
+    expect(translate("nowhere.at.all", { n: 1 })).toBe("nowhere.at.all");
+  });
+  it("has one file per namespace, every key in its file's namespace, no key twice", () => {
+    const seen = new Set<string>();
+    for (const [path, messages] of Object.entries(files)) {
+      const ns = /([^/]+)\.json$/.exec(path)?.[1];
+      for (const key of Object.keys(messages)) {
+        expect(key.startsWith(`${String(ns)}.`), `${key} in ${path}`).toBe(true);
+        expect(seen.has(key), `${key} twice`).toBe(false);
+        seen.add(key);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(2000);
   });
 });

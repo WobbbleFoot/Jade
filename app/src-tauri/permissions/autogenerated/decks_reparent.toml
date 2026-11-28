@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-reparent"
+description = "Enables the decks_reparent command without any pre-configured scope."
+commands.allow = ["decks_reparent"]
+
+[[permission]]
+identifier = "deny-decks-reparent"
+description = "Denies the decks_reparent command without any pre-configured scope."
+commands.deny = ["decks_reparent"]

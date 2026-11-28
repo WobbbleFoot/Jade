@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-full-sync-summary"
+description = "Enables the sync_full_sync_summary command without any pre-configured scope."
+commands.allow = ["sync_full_sync_summary"]
+
+[[permission]]
+identifier = "deny-sync-full-sync-summary"
+description = "Denies the sync_full_sync_summary command without any pre-configured scope."
+commands.deny = ["sync_full_sync_summary"]

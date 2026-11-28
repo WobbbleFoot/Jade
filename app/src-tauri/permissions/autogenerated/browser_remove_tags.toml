@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-remove-tags"
+description = "Enables the browser_remove_tags command without any pre-configured scope."
+commands.allow = ["browser_remove_tags"]
+
+[[permission]]
+identifier = "deny-browser-remove-tags"
+description = "Denies the browser_remove_tags command without any pre-configured scope."
+commands.deny = ["browser_remove_tags"]

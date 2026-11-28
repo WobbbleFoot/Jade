@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-columns"
+description = "Enables the browser_columns command without any pre-configured scope."
+commands.allow = ["browser_columns"]
+
+[[permission]]
+identifier = "deny-browser-columns"
+description = "Denies the browser_columns command without any pre-configured scope."
+commands.deny = ["browser_columns"]

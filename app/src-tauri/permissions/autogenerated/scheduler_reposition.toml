@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-reposition"
+description = "Enables the scheduler_reposition command without any pre-configured scope."
+commands.allow = ["scheduler_reposition"]
+
+[[permission]]
+identifier = "deny-scheduler-reposition"
+description = "Denies the scheduler_reposition command without any pre-configured scope."
+commands.deny = ["scheduler_reposition"]

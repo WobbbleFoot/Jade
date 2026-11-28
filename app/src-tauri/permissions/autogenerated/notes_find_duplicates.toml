@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-find-duplicates"
+description = "Enables the notes_find_duplicates command without any pre-configured scope."
+commands.allow = ["notes_find_duplicates"]
+
+[[permission]]
+identifier = "deny-notes-find-duplicates"
+description = "Denies the notes_find_duplicates command without any pre-configured scope."
+commands.deny = ["notes_find_duplicates"]

@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "commands-deck-options",
+  "description": "App commands for the deck-options window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "windows": [
+    "deck-options"
+  ],
+  "permissions": [
+    "cmds-base",
+    "cmds-catalog-read",
+    "cmds-config-write",
+    "cmds-deck-config",
+    "cmds-fsrs",
+    "cmds-jobs",
+    "cmds-export-apkg"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "commands-browse",
+  "description": "App commands for the browse window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "windows": [
+    "browse"
+  ],
+  "permissions": [
+    "cmds-base",
+    "cmds-undo",
+    "cmds-catalog-read",
+    "cmds-render",
+    "cmds-notes",
+    "cmds-search",
+    "cmds-browse-actions"
+  ]
+}

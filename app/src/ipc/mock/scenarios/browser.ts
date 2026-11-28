@@ -4,6 +4,7 @@
  * override here to add richer data, error cases or latency for this feature's screens.
  */
 import type { SearchTerm } from "../../bindings";
+import type { MockStore } from "../base";
 import type { Scenario } from "./types";
 
 const FLAG_NUMBER = {
@@ -38,7 +39,43 @@ function idList(text: string, prefix: "cid" | "nid"): number[] | null {
   return m?.[1] ? m[1].split(",").map(Number) : null;
 }
 
+/** Search text that makes `browserSearchPage` pretend the collection has 50 000 matches. */
+export const WORST_CASE_SEARCH = "__50k__";
+const WORST_CASE_TOTAL = 50_000;
+
+/**
+ * `browser_search_page` (CCR-25, P15.01b): one page of ids plus the total. Typed loosely and
+ * spread in below because `bindings.ts` only learns the command at the master's next regeneration.
+ */
+const browserSearchPage = (store: MockStore) => ({
+  browserSearchPage: (args: {
+    search: string;
+    mode: "cards" | "notes";
+    offset: number;
+    limit: number;
+  }) => {
+    if (args.search === WORST_CASE_SEARCH) {
+      const ids = Array.from(
+        { length: Math.max(0, Math.min(args.limit, WORST_CASE_TOTAL - args.offset)) },
+        (_, i) => 1_000_000 + args.offset + i,
+      );
+      return { ids, total: WORST_CASE_TOTAL };
+    }
+    const q = args.search
+      .toLowerCase()
+      .replace(/deck:\S+/g, "")
+      .trim();
+    const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+    const all =
+      args.mode === "notes"
+        ? notes.map((n) => n.id)
+        : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+    return { ids: all.slice(args.offset, args.offset + args.limit), total: all.length };
+  },
+});
+
 export const browserScenario: Scenario = (store) => ({
+  ...browserSearchPage(store),
   searchCards: ({ text }) => {
     const cids = idList(text, "cid");
     if (cids) return store.cards.filter((c) => cids.includes(c.id)).map((c) => c.id);

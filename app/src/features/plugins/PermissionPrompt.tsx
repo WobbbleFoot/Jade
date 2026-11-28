@@ -23,6 +23,10 @@ function PermissionList({ items }: { items: readonly Permission[] }) {
         <li key={p} className="flex flex-wrap items-center gap-2 text-body text-label">
           <span>{PERMISSION_TEXT[p]}</span>
           {HIGH_RISK.has(p) && <Badge tone="danger">{STRINGS.highRisk}</Badge>}
+          <details className="basis-full text-footnote text-label-2">
+            <summary>{STRINGS.details}</summary>
+            <code>{p}</code>
+          </details>
         </li>
       ))}
     </ul>

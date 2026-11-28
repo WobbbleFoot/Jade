@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-filtered-save"
+description = "Enables the scheduler_filtered_save command without any pre-configured scope."
+commands.allow = ["scheduler_filtered_save"]
+
+[[permission]]
+identifier = "deny-scheduler-filtered-save"
+description = "Denies the scheduler_filtered_save command without any pre-configured scope."
+commands.deny = ["scheduler_filtered_save"]

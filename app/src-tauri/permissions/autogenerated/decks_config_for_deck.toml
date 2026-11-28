@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-config-for-deck"
+description = "Enables the decks_config_for_deck command without any pre-configured scope."
+commands.allow = ["decks_config_for_deck"]
+
+[[permission]]
+identifier = "deny-decks-config-for-deck"
+description = "Denies the decks_config_for_deck command without any pre-configured scope."
+commands.deny = ["decks_config_for_deck"]

@@ -7,7 +7,7 @@
  * intervals, one lapse and relearning) instead of the base's random revlog, so Card Info's
  * interval chart and review table look like a real card.
  */
-import type { RevlogEntry } from "../../bindings";
+import type { InsightsNode, InsightsPeriod, InsightsTree, RevlogEntry } from "../../bindings";
 import { fail, type MockStore } from "../base";
 import { NOW_SECS, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
@@ -235,8 +235,145 @@ function insightsHandlers(store: MockStore) {
   };
 }
 
+// ---- Insights Dashboard tree (P18.05a) ------------------------------------------------------
+
+const hash = (i: number, salt: number) => ((i * 9301 + salt * 49297) % 233280) / 233280;
+
+/** One deterministic Dashboard row; `i` seeds every figure. Some rows are sparse on purpose. */
+function treeNode(
+  i: number,
+  fullName: string,
+  parentId: number | null,
+  depth: number,
+  cardCount: number,
+  period: InsightsPeriod,
+): InsightsNode {
+  const days = period === "week" ? 7 : 30;
+  const sparse = cardCount === 0 || i % 11 === 5;
+  const current = sparse ? null : 0.78 + hash(i, 1) * 0.2;
+  const previous = sparse ? null : 0.78 + hash(i, 2) * 0.2;
+  const target = i % 7 === 3 ? null : 0.9;
+  return {
+    deckId: 10_000 + i,
+    name: fullName.split("::").at(-1) ?? fullName,
+    fullName,
+    parentId,
+    depth,
+    cardCount,
+    retention: {
+      current,
+      previous,
+      deltaPp: current !== null && previous !== null ? (current - previous) * 100 : null,
+      target,
+      targetIsMixed: i % 13 === 4,
+      reviewsCurrent: sparse ? 0 : Math.round(hash(i, 3) * 900),
+      reviewsPrevious: sparse ? 0 : Math.round(hash(i, 4) * 900),
+    },
+    mastery: sparse ? null : hash(i, 5),
+    dueToday: Math.round(hash(i, 6) * Math.min(cardCount, 400)),
+    overdue: i % 4 === 0 ? Math.round(hash(i, 7) * 60) : 0,
+    forecast7: Math.round(hash(i, 8) * Math.min(cardCount, 2000)),
+    estMinutesToday: null,
+    avgSecs: sparse ? null : 3 + hash(i, 9) * 14,
+    timeTodayMs: Math.round(hash(i, 10) * 2_400_000),
+    timeTotalMs: Math.round(hash(i, 11) * 900_000_000),
+    activeDays: Math.round(hash(i, 12) * days),
+    activeDaysPrevious: Math.round(hash(i, 13) * days),
+  };
+}
+
+/** The mock store's own decks, with figures (the realistic dataset behind the mock IPC). */
+function storeInsightsTree(store: MockStore, period: InsightsPeriod): InsightsTree {
+  // Sorted by full name, a parent always precedes its children.
+  const decks = store.decks
+    .filter((d) => !("filtered" in d.kind))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const idOf = new Map(decks.map((d) => [d.name, d.id]));
+  const nodes = decks.map((d, i) => {
+    const cut = d.name.lastIndexOf("::");
+    const parentId = cut < 0 ? null : (idOf.get(d.name.slice(0, cut)) ?? null);
+    const inside = new Set(
+      decks.filter((x) => x.id === d.id || x.name.startsWith(`${d.name}::`)).map((x) => x.id),
+    );
+    const count = store.cards.filter((c) => inside.has(c.deckId)).length;
+    const node = treeNode(i, d.name, parentId, d.name.split("::").length - 1, count, period);
+    return { ...node, deckId: d.id };
+  });
+  return { period, fsrsEnabled: false, masteryMethod: "maturity", nodes };
+}
+
+const SAMPLE_DECKS = [
+  "Languages",
+  "Languages::Spanish",
+  "Languages::Spanish::Verbs",
+  "Languages::Spanish::Vocabulary",
+  "Languages::Japanese",
+  "Medicine",
+  "Medicine::Anatomy",
+  "Medicine::Pharmacology",
+  "History",
+  "Default",
+] as const;
+
+/** A small, realistic tree for the gallery and tests (the last deck has no cards). */
+export function sampleInsightsTree(period: InsightsPeriod = "week"): InsightsTree {
+  const nodes = SAMPLE_DECKS.map((fullName, i) => {
+    const depth = fullName.split("::").length - 1;
+    const parent = fullName.includes("::") ? fullName.slice(0, fullName.lastIndexOf("::")) : null;
+    const parentIndex = parent === null ? -1 : SAMPLE_DECKS.indexOf(parent as never);
+    return treeNode(
+      i,
+      fullName,
+      parentIndex < 0 ? null : 10_000 + parentIndex,
+      depth,
+      i === SAMPLE_DECKS.length - 1 ? 0 : 300 + i * 150,
+      period,
+    );
+  });
+  return { period, fsrsEnabled: false, masteryMethod: "maturity", nodes };
+}
+
+const LONG_NAMES = [
+  "Pharmacology & Therapeutics: résumé of every drug class examined across the final year",
+  "日本語能力試験 N1 文法・読解・聴解のための長いデッキ名",
+  "Ünïcödé — ÅÄÖ — Ελληνικά — العربية — עברית 🧠",
+  "A",
+];
+
+/**
+ * Worst case (plan §8.2): 500 decks, depth 8, 200,000 cards, long and non-Latin names, rows with
+ * no data. Depth-first with a parent before its children, like the real command.
+ */
+export function worstCaseInsightsTree(period: InsightsPeriod = "week"): InsightsTree {
+  const nodes: InsightsNode[] = [];
+  const path: string[] = [];
+  const ids: number[] = [];
+  let depth = 0;
+  for (let i = 0; i < 500; i++) {
+    if (i > 0) {
+      depth = hash(i, 21) < 0.6 ? Math.min(depth + 1, 8) : Math.floor(hash(i, 22) * (depth + 1));
+    }
+    path.length = depth;
+    ids.length = depth;
+    const name = `${LONG_NAMES[Math.floor(hash(i, 23) * LONG_NAMES.length)] ?? "Deck"} ${String(i)}`;
+    path.push(name);
+    const node = treeNode(
+      i,
+      path.join("::"),
+      depth === 0 ? null : (ids[depth - 1] ?? null),
+      depth,
+      400 - Math.floor(hash(i, 24) * 400),
+      period,
+    );
+    ids.push(node.deckId);
+    nodes.push({ ...node, name, cardCount: i % 9 === 0 ? 0 : 200_000 / 500 });
+  }
+  return { period, fsrsEnabled: false, masteryMethod: "maturity", nodes };
+}
+
 export const statsScenario: Scenario = (store: MockStore) => ({
   ...insightsHandlers(store),
+  statsInsightsTree: ({ period }) => storeInsightsTree(store, period),
   statsCard: ({ cardId }) => {
     const card =
       store.cards.find((c) => c.id === cardId) ??

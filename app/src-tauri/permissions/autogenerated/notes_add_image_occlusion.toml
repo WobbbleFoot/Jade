@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-add-image-occlusion"
+description = "Enables the notes_add_image_occlusion command without any pre-configured scope."
+commands.allow = ["notes_add_image_occlusion"]
+
+[[permission]]
+identifier = "deny-notes-add-image-occlusion"
+description = "Denies the notes_add_image_occlusion command without any pre-configured scope."
+commands.deny = ["notes_add_image_occlusion"]

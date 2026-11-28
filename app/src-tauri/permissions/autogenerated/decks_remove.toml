@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-remove"
+description = "Enables the decks_remove command without any pre-configured scope."
+commands.allow = ["decks_remove"]
+
+[[permission]]
+identifier = "deny-decks-remove"
+description = "Denies the decks_remove command without any pre-configured scope."
+commands.deny = ["decks_remove"]

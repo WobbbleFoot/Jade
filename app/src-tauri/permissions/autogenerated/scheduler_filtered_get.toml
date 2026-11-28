@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-filtered-get"
+description = "Enables the scheduler_filtered_get command without any pre-configured scope."
+commands.allow = ["scheduler_filtered_get"]
+
+[[permission]]
+identifier = "deny-scheduler-filtered-get"
+description = "Denies the scheduler_filtered_get command without any pre-configured scope."
+commands.deny = ["scheduler_filtered_get"]

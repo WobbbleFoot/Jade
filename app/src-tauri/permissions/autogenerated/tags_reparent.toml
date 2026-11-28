@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tags-reparent"
+description = "Enables the tags_reparent command without any pre-configured scope."
+commands.allow = ["tags_reparent"]
+
+[[permission]]
+identifier = "deny-tags-reparent"
+description = "Denies the tags_reparent command without any pre-configured scope."
+commands.deny = ["tags_reparent"]

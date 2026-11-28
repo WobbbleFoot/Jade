@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-stock"
+description = "Enables the notetypes_stock command without any pre-configured scope."
+commands.allow = ["notetypes_stock"]
+
+[[permission]]
+identifier = "deny-notetypes-stock"
+description = "Denies the notetypes_stock command without any pre-configured scope."
+commands.deny = ["notetypes_stock"]
