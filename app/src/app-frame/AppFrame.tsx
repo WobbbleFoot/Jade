@@ -29,7 +29,8 @@ import { Toolbar, type ToolbarAction } from "../design/primitives/Toolbar";
 import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
-import type { MenuAction } from "../ipc/bindings";
+import { commands, type MenuAction } from "../ipc/bindings";
+import { useNarrowWindow } from "./useNarrowWindow";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
@@ -165,7 +166,17 @@ export function AppFrame({
 
   const [store] = useState(() => (storage === undefined ? defaultStorage() : storage));
   const [nav, setNav] = useState<NavigationState>(() => initialNavigation(initialRoute));
-  const [collapsed, setCollapsed] = useState(() => readCollapsed(store));
+  const [savedCollapsed, setCollapsed] = useState(() => readCollapsed(store));
+  // Narrow window: the sidebar folds away and each time the window narrows it starts closed;
+  // widening again brings back the saved state.
+  const narrow = useNarrowWindow();
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  const [wasNarrow, setWasNarrow] = useState(narrow);
+  if (wasNarrow !== narrow) {
+    setWasNarrow(narrow);
+    setNarrowOpen(false);
+  }
+  const collapsed = narrow ? !narrowOpen : savedCollapsed;
 
   // Settings › General, read back from the collection (`useAppSettings`).
   const settings = useAppSettings();
@@ -186,7 +197,7 @@ export function AppFrame({
     if (sidebarSetting === null) return;
     try {
       store?.setItem(SIDEBAR_SETTING_KEY, sidebarSetting);
-      store?.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+      store?.setItem(SIDEBAR_COLLAPSED_KEY, String(savedCollapsed));
     } catch {
       // Not remembered; the sidebar still follows the setting in this session.
     }
@@ -220,7 +231,23 @@ export function AppFrame({
   const go = (screen: ScreenId, param?: string) => {
     setNav((state) => navigate(state, { screen, param }));
   };
+  // Study opens on the deck being looked at, else the collection's current deck; its full name is
+  // the Reviewer's heading. A name that cannot be read leaves the heading out.
+  const study = () => {
+    const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
+    const id = viewed ?? settings.lastDeckId;
+    if (id === null) go("study");
+    else
+      void deckName(id).then((name) => {
+        go("study", name);
+      });
+  };
   const changeCollapsed = (next: boolean) => {
+    // In a narrow window the sidebar is a temporary peek: the saved choice is for wide windows.
+    if (narrow) {
+      setNarrowOpen(!next);
+      return;
+    }
     setCollapsed(next);
     try {
       store?.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
@@ -259,9 +286,7 @@ export function AppFrame({
       go("browse");
     },
     // Study and Statistics live in the main window (A-Q24); Browse also has its own window.
-    studyNow: () => {
-      go("study");
-    },
+    studyNow: study,
     openStats: () => {
       go("stats");
     },
@@ -446,6 +471,7 @@ export function AppFrame({
         selectedId={SIDEBAR_SCREENS.includes(route.screen as SidebarScreen) ? route.screen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
+          setNarrowOpen(false);
         }}
         className="min-h-0 flex-1"
       />
@@ -479,9 +505,7 @@ export function AppFrame({
           onOpenDeck={(deckId) => {
             go("deck", String(deckId));
           }}
-          onStudy={() => {
-            go("study");
-          }}
+          onStudy={study}
         />
       </main>
     </div>
@@ -579,6 +603,16 @@ function MenuEntries({
       })}
     </>
   );
+}
+
+/** The full "A::B" name of a deck, or "" when it is unreadable. */
+async function deckName(id: number): Promise<string> {
+  try {
+    const result = await commands.decksGet(id);
+    return result.status === "ok" ? (result.data?.name ?? "") : "";
+  } catch {
+    return "";
+  }
 }
 
 /** Windows' in-window menu bar replacement (§6). */

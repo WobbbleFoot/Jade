@@ -78,6 +78,7 @@ export const INPUT_SIZES: Readonly<Record<TextFieldSize, string>> = {
 
 /** The bare input inside a frame. */
 export const INPUT_CONTROL =
+  // eslint-disable-next-line athena/no-bare-outline-none -- the frame shows focus (focus-within ring), the bare input does not
   "min-w-0 flex-1 self-stretch bg-transparent text-inherit outline-none placeholder:text-label-3 disabled:cursor-default";
 
 export const INPUT_ADORNMENT = "flex shrink-0 items-center text-label-2";

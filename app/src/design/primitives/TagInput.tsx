@@ -200,6 +200,7 @@ export function TagInput({
         />
       </Autocomplete.InputGroup>
       <Autocomplete.Portal>
+        {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
         <Autocomplete.Positioner sideOffset={MENU_OFFSET} className="z-50 outline-none">
           <Autocomplete.Popup className={COMBOBOX_POPUP}>
             {suggestionsLabel !== undefined && (
@@ -209,6 +210,7 @@ export function TagInput({
             )}
             <Autocomplete.List
               aria-label={suggestionsLabel}
+              // eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
               className={cx(COMBOBOX_SCROLL, "outline-none")}
             >
               {(item: Item) => (

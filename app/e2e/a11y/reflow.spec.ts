@@ -4,11 +4,12 @@ import { type ScreenKey, SCREEN_TITLES, goTo, openApp } from "./helpers";
 
 /**
  * Documented exceptions (owner-reviewable): screens whose own scroll area still scrolls sideways at
- * 200 %. The sidebar keeps its 220 px width, so a 640 px window leaves the screen ~420 px.
+ * 200 %. Empty since the sidebar folds away below 700 px (A11Y-FOLLOWUPS); it was Settings and
+ * Note Types, squeezed to ~420 px beside the 220 px sidebar.
  * Each entry must still reproduce: when a fix lands the test fails and the entry is deleted.
  * See docs/orchestration/reports/P15.04a.md finding F1.
  */
-const SIDEWAYS_AT_200: readonly ScreenKey[] = ["notetypes", "settings"];
+const SIDEWAYS_AT_200: readonly ScreenKey[] = [];
 
 /**
  * P15.04a: text size and zoom (WCAG 1.4.4 Resize Text, 1.4.10 Reflow) and the increased-contrast
