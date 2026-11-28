@@ -149,3 +149,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Command palette: the popup keeps its input mounted and focused during the fade-out, so keys pressed right after choosing an item are typed into it (reviewer ignores editable targets). `run` now blurs focus inside the popup. Red test: stretch `[data-command-palette]` transition to 4s via addStyleTag, press Space.
 - CPU throttling (CDP) does not reproduce timing races where polls outlast the window; stretch the specific transition instead. `pkill -f` on a pattern in your own command kills your shell (again).
 - Quick gate paths are comma separated: `--paths app/src,app/e2e`.
+## P18.06
+- Insights nav: ScreenId `insights` after stats; `INSIGHTS_ENABLED` constant in app-frame/insights-enabled.ts is the one line P18.11 changes; AppFrame prop `insightsEnabled` overrides it (tests). Off: no sidebar/palette entry, `go("insights")` ignored, an insights route shows Today.
+- InsightsScreen owns its h1 (in SCREENS_WITH_OWN_H1). Stats has no Go-menu entry/shortcut, so Insights has none either.
+- A fresh worktree has no node_modules: `pnpm install --offline --frozen-lockfile` in app/ takes about 1 s. Heredocs are refused by the tool in worktrees: use Write for scripts.

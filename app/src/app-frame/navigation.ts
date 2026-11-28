@@ -9,13 +9,14 @@
 
 /** Screens of the main window (modules in `screens.tsx`). About is a window, not a screen (A-Q8). */
 export type ScreenId =
-  "today" | "decks" | "browse" | "stats" | "study" | "deck" | "notetypes" | "settings";
+  "today" | "decks" | "browse" | "stats" | "insights" | "study" | "deck" | "notetypes" | "settings";
 
 export const SCREENS: readonly ScreenId[] = [
   "today",
   "decks",
   "browse",
   "stats",
+  "insights",
   "study",
   "deck",
   "notetypes",

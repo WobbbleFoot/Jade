@@ -58,6 +58,7 @@ import {
   type ScreenRegistry,
 } from "./screens";
 import { useAppSettings } from "../features/settings/AppSettings";
+import { INSIGHTS_ENABLED } from "./insights-enabled";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
@@ -71,8 +72,8 @@ export const SIDEBAR_COLLAPSED_KEY = "athena.frame.sidebarCollapsed";
 /** The value of Settings › "Show sidebar" this device last acted on (see `AppFrame`). */
 export const SIDEBAR_SETTING_KEY = "athena.frame.sidebarSetting";
 
-type SidebarScreen = "today" | "decks" | "browse" | "stats";
-const SIDEBAR_SCREENS: readonly SidebarScreen[] = ["today", "decks", "browse", "stats"];
+type SidebarScreen = "today" | "decks" | "browse" | "stats" | "insights";
+const SIDEBAR_SCREENS: readonly SidebarScreen[] = ["today", "decks", "browse", "stats", "insights"];
 
 /** Navigation shortcuts shown in the palette for the screens that have one. */
 const SCREEN_ACTIONS: Partial<Record<ScreenId, MenuAction>> = {
@@ -84,6 +85,7 @@ const SCREEN_ACTIONS: Partial<Record<ScreenId, MenuAction>> = {
 const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
   today: ["home", "study", "due"],
   stats: ["statistics", "charts", "graphs"],
+  insights: ["statistics", "progress", "retention", "forecast", "heatmap"],
 };
 
 /**
@@ -116,6 +118,8 @@ export interface AppFrameProps {
   screens?: ScreenRegistry | undefined;
   /** Sheets for import, export and card info (tests, gallery). Default: the modules in the tree. */
   overlays?: OverlayRegistry | undefined;
+  /** Shows the Insights screens (default `INSIGHTS_ENABLED`). Off hides the sidebar entry, the palette entry and the route. */
+  insightsEnabled?: boolean | undefined;
   /** Welcome flow, plugin runtime, Profiles/Backups sheet, sync button. Default: all real, unless `screens` is given or `tauri` is false (tests, gallery). */
   mounts?: FrameMounts | undefined;
 }
@@ -152,6 +156,7 @@ export function AppFrame({
   screens,
   overlays,
   mounts,
+  insightsEnabled = INSIGHTS_ENABLED,
 }: AppFrameProps) {
   // An explicit `tauri={false}` (tests, the gallery) means no native-backed hosts either.
   const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
@@ -226,9 +231,14 @@ export function AppFrame({
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
-  const route = currentRoute(nav);
+  // A route to Insights while it is switched off shows Today.
+  const current = currentRoute(nav);
+  const route: Route =
+    current.screen === "insights" && !insightsEnabled ? { screen: "today" } : current;
+  const sidebarScreens = SIDEBAR_SCREENS.filter((id) => id !== "insights" || insightsEnabled);
 
   const go = (screen: ScreenId, param?: string) => {
+    if (screen === "insights" && !insightsEnabled) return;
     setNav((state) => navigate(state, { screen, param }));
   };
   // Study opens on the deck being looked at, else the collection's current deck; its full name is
@@ -343,7 +353,7 @@ export function AppFrame({
   });
 
   const getPaletteItems = (): PaletteItem[] => [
-    ...SIDEBAR_SCREENS.map((screen): PaletteItem => {
+    ...sidebarScreens.map((screen): PaletteItem => {
       const action = SCREEN_ACTIONS[screen];
       return {
         id: `go:${screen}`,
@@ -382,7 +392,7 @@ export function AppFrame({
     ),
   ];
 
-  const nodes: TreeNode[] = SIDEBAR_SCREENS.map((screen) => ({
+  const nodes: TreeNode[] = sidebarScreens.map((screen) => ({
     id: screen,
     label: STRINGS.screens[screen],
     icon: SCREEN_ICONS[screen],
@@ -468,7 +478,7 @@ export function AppFrame({
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={SIDEBAR_SCREENS.includes(route.screen as SidebarScreen) ? route.screen : null}
+        selectedId={sidebarScreens.includes(route.screen as SidebarScreen) ? route.screen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
           setNarrowOpen(false);
