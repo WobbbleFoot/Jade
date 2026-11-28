@@ -23,7 +23,8 @@ export const STRINGS = {
   col: {
     deck: t("insights.col.deck"),
     retention: t("insights.col.retention"),
-    mastery: t("insights.col.mastery"),
+    masteryFsrs: t("insights.col.masteryFsrs"),
+    masteryMaturity: t("insights.col.masteryMaturity"),
     due: t("insights.col.due"),
     avg: t("insights.col.avg"),
     timeToday: t("insights.col.timeToday"),

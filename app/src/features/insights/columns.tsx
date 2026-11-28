@@ -6,13 +6,13 @@
  */
 import type { ReactNode } from "react";
 import { DeltaBadge } from "../../design/insights/DeltaBadge";
-import type { InsightsNode, InsightsPeriod } from "../../ipc/bindings";
+import type { InsightsNode, InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
 import { durationText, PERIOD_DAYS, percent, retentionStatus, secondsText } from "./model";
 import { STRINGS } from "./strings";
 
 export interface Column {
   id: "retention" | "mastery" | "due" | "avg" | "timeToday" | "timeTotal" | "activeDays";
-  header: string;
+  header: (method: MasteryMethod) => string;
   /** Width and visibility classes (full strings so Tailwind sees them). */
   className: string;
   /** Column drops below this container width (rem); null = never. */
@@ -25,7 +25,7 @@ const SUB = "text-footnote text-label-2";
 export const COLUMNS: readonly Column[] = [
   {
     id: "retention",
-    header: STRINGS.col.retention,
+    header: () => STRINGS.col.retention,
     className: "flex w-40",
     dropsBelowRem: null,
     cell: (node) => {
@@ -46,14 +46,14 @@ export const COLUMNS: readonly Column[] = [
   },
   {
     id: "mastery",
-    header: STRINGS.col.mastery,
+    header: (method) => (method === "fsrs" ? STRINGS.col.masteryFsrs : STRINGS.col.masteryMaturity),
     className: "hidden @min-[53rem]:flex w-28",
     dropsBelowRem: 53,
     cell: (node) => <span>{percent(node.mastery)}</span>,
   },
   {
     id: "due",
-    header: STRINGS.col.due,
+    header: () => STRINGS.col.due,
     className: "flex w-32",
     dropsBelowRem: null,
     cell: (node) => (
@@ -68,28 +68,28 @@ export const COLUMNS: readonly Column[] = [
   },
   {
     id: "avg",
-    header: STRINGS.col.avg,
+    header: () => STRINGS.col.avg,
     className: "hidden @min-[60rem]:flex w-28",
     dropsBelowRem: 60,
     cell: (node) => <span>{secondsText(node.avgSecs)}</span>,
   },
   {
     id: "timeToday",
-    header: STRINGS.col.timeToday,
+    header: () => STRINGS.col.timeToday,
     className: "flex w-24",
     dropsBelowRem: null,
     cell: (node) => <span>{durationText(node.timeTodayMs)}</span>,
   },
   {
     id: "timeTotal",
-    header: STRINGS.col.timeTotal,
+    header: () => STRINGS.col.timeTotal,
     className: "hidden @min-[76rem]:flex w-28",
     dropsBelowRem: 76,
     cell: (node) => <span>{durationText(node.timeTotalMs)}</span>,
   },
   {
     id: "activeDays",
-    header: STRINGS.col.activeDays,
+    header: () => STRINGS.col.activeDays,
     className: "hidden @min-[68rem]:flex w-28",
     dropsBelowRem: 68,
     cell: (node, period) => <span>{STRINGS.activeDays(node.activeDays, PERIOD_DAYS[period])}</span>,

@@ -39,6 +39,9 @@ const SKELETON_ROWS = 8;
 
 const ROW =
   "relative flex h-14 items-center gap-3 border-b border-separator px-3 text-body text-label hover:bg-fill-1";
+// outline-none is deliberate: the focus ring is drawn on the stretched ::after (the whole row).
+const OPEN_BUTTON =
+  "min-w-0 truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus-ring";
 const NAME_CELL = "flex min-w-24 flex-1 items-center gap-1";
 
 export interface DashboardProps {
@@ -258,7 +261,7 @@ function DashboardTree({
             role="columnheader"
             className={cx(c.className, "shrink-0 items-center gap-1")}
           >
-            <span className="line-clamp-2 leading-tight">{c.header}</span>
+            <span className="line-clamp-2 leading-tight">{c.header(tree.masteryMethod)}</span>
             {c.id === "retention" && (
               <Tooltip content={STRINGS.retentionHelp}>
                 <button
@@ -324,7 +327,7 @@ function DashboardTree({
                     onClick={() => {
                       onOpenDeck(node);
                     }}
-                    className="min-w-0 truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus-ring"
+                    className={OPEN_BUTTON}
                   >
                     {node.name}
                   </button>

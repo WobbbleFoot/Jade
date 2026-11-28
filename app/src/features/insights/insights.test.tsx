@@ -192,6 +192,20 @@ describe("Insights Dashboard", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["fsrs", "Remembered now"],
+    ["maturity", "Well-known cards"],
+  ] as const)("labels the mastery column for %s", async (method, header) => {
+    const { api } = fakeApi((p) => ({ ...tree(NODES, p), masteryMethod: method }));
+    renderThemed(<InsightsScreen api={api} />);
+    await screen.findByRole("treegrid");
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers).toContain(header);
+    expect(headers).not.toContain(
+      header === "Remembered now" ? "Well-known cards" : "Remembered now",
+    );
+  });
+
   it("formats a row from the figures core returned", async () => {
     const { api } = fakeApi();
     renderThemed(<InsightsScreen api={api} />);
