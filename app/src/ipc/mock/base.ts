@@ -54,8 +54,7 @@ export function createStore(dataset: DatasetName): MockStore {
     deckConfigs: [
       { id: 1, name: "Default", mtime: NOW_SECS, usn: 0, inner: defaultDeckConfigInner() },
     ],
-    // A mock with data is a returning user, so the welcome flow stays closed; "empty" is first launch.
-    config: new Map<string, Value>(dataset === "empty" ? [] : [["onboardingDone", true]]),
+    config: new Map(),
     bools: new Map([["fsrs", true]]),
     nextId: 1_800_000_000_000,
     undo: [],
