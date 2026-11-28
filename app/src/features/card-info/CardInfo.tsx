@@ -22,6 +22,7 @@ import {
 } from "../../ipc/bindings";
 import {
   difficultyLevel,
+  easeLevel,
   formatDate,
   formatDateTime,
   formatDifficulty,
@@ -273,23 +274,28 @@ function Details({
         </Disclosure>
       </section>
 
-      {stats.memoryState && (
+      {(stats.memoryState !== null || (!fsrs && stats.ease > 0)) && (
         <section aria-labelledby="card-info-memory" className={SECTION}>
           <h2 id="card-info-memory" className="mb-3 text-headline text-label">
             {STRINGS.memory.label}
           </h2>
           <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
-            {stats.retrievability !== null && (
+            {!stats.memoryState && (
+              <Fact term={STRINGS.memory.difficulty}>
+                {STRINGS.memory.levels[easeLevel(stats.ease)]}
+              </Fact>
+            )}
+            {stats.retrievability !== null && stats.memoryState && (
               <Fact term={STRINGS.memory.retrievability}>
                 {formatPercent(stats.retrievability, locale)}
               </Fact>
             )}
-            {stats.memoryState.stability !== null && (
+            {stats.memoryState?.stability != null && (
               <Fact term={STRINGS.memory.stability}>
                 {formatSpan(stats.memoryState.stability * DAY)}
               </Fact>
             )}
-            {stats.memoryState.difficulty !== null && (
+            {stats.memoryState?.difficulty != null && (
               <Fact term={STRINGS.memory.difficulty}>
                 {STRINGS.memory.levels[difficultyLevel(stats.memoryState.difficulty)]}
               </Fact>

@@ -65,6 +65,11 @@ export function difficultyLevel(difficulty: number): "easy" | "medium" | "hard" 
   return fraction < 1 / 3 ? "easy" : fraction < 2 / 3 ? "medium" : "hard";
 }
 
+/** SM-2 ease permille in three plain bands: under 220 % hard, 280 % and up easy, so the 250 % start is medium. */
+export function easeLevel(permille: number): "easy" | "medium" | "hard" {
+  return permille < 2200 ? "hard" : permille < 2800 ? "medium" : "easy";
+}
+
 /** Revlog `easeFactor` under FSRS is difficulty scaled to 100–1100 (0–100 %). */
 export function formatRevlogEase(entry: RevlogEntry, fsrs: boolean, locale?: string): string {
   if (entry.easeFactor === 0) return "—";

@@ -93,6 +93,7 @@ describe("Card Info", () => {
     };
     const { user } = setup({ api });
     await screen.findByRole("heading", { level: 1 });
+    expect(term("Difficulty")).toBe("Medium");
     await user.click(screen.getByRole("button", { name: "Technical details" }));
     expect(term("Ease (SM-2)")).toBe("250%");
     expect(screen.getByRole("columnheader", { name: "Ease" })).toBeInTheDocument();

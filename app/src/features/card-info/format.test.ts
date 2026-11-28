@@ -1,6 +1,7 @@
 import type { RevlogEntry } from "../../ipc/bindings";
 import {
   difficultyLevel,
+  easeLevel,
   formatDifficulty,
   formatDuration,
   formatEase,
@@ -51,5 +52,17 @@ describe("difficultyLevel", () => {
     expect(difficultyLevel(5.5)).toBe("medium");
     expect(difficultyLevel(7.1)).toBe("hard");
     expect(difficultyLevel(10)).toBe("hard");
+  });
+});
+
+describe("easeLevel", () => {
+  it("reads the default 250% as medium, lower as hard, higher as easy", () => {
+    expect(easeLevel(1300)).toBe("hard");
+    expect(easeLevel(2199)).toBe("hard");
+    expect(easeLevel(2200)).toBe("medium");
+    expect(easeLevel(2500)).toBe("medium");
+    expect(easeLevel(2799)).toBe("medium");
+    expect(easeLevel(2800)).toBe("easy");
+    expect(easeLevel(3500)).toBe("easy");
   });
 });
