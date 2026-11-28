@@ -21,7 +21,7 @@ for path in files:
         nid = col.find_notes("")[0]
         note = col.get_note(nid)
         nt = col.models.get(note.mid)
-        assert nt["originalStockKind"] == 6 or nt["name"].startswith("Image Occlusion"), nt["name"]
+        assert nt["originalStockKind"] == 6, (nt["originalStockKind"], nt["name"])
         io = col.get_image_occlusion_note(nid)
         assert "heart.png" in note.fields[1], note.fields
         assert os.path.exists(os.path.join(col.media.dir(), "heart.png"))
