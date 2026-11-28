@@ -8,25 +8,22 @@ You are the master (or its successor after a compaction). Address the owner as *
 
 Read, in order: this file → the LOG from the `resume` NOTE of 2026-11-28T20:06Z on → ORCHESTRATION §12 → `notes/wave3-dispatch.md` → `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (new: A-NEXTPOS-IMPORT, A-ANKI-REF).
 
-## State (2026-11-28T22:03Z)
-- **Progress:** 138/155. main = BATCH-4 merge e90e46b + docs/tooling commits (local main is ~20 commits ahead of origin/main; they are all inside PR #2 and go up with its merge).
-- **PR #2 = `master/BATCH-5` @ 0a8e74a** (built in `.claude/integ`): SCHEMA11-USN, P15.01b (+ `browser_search_page` registered, public API accepted, mock base default), PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source + A-ANKI-REF rules. Local G0 + G5 PASS. Hosted CI run 46192039040: ubuntu ✓ deny ✓ bindings ✓; **windows ✗** 1/492 e2e (`keyboard.flows.spec.ts:53`, light: focus lost from the "Menu" button at cold start); macOS + safety gates were still running. **Local G6 has NOT run** (stopped: machine overloaded).
-- **main CI** (run 46189974799, BATCH-4 merge): all green except windows ✗ 1/480 e2e (`keyboard.flows.spec.ts:143` sync sheet: focus on `<body>` after close, R16). Rerun of the failed job queued.
-- **Approved, waiting for the next batch (BATCH-6):** P18.06 (design-system, b0a62bd on f2537ee; tick at merge), DBCHECK-PARITY (core-storage, 50476bb).
-- **In flight (agent ids for SendMessage):**
-  - ui-study **P18.05b1** r1 `a2cc606bc02a18313` (branch agent/ui-study/P18.05b1, base 852f650; told to merge 0a8e74a once; fixing A-P05.05 estimate on the Workload tile, re-running quick gate + axe).
-  - ui-authoring **P15.05b** `a3c10447a2d247a00` (base 852f650; told to merge 0a8e74a once).
-  - design-system **PALETTE-OPENER** `a46b8afa7e9b39282` (base 0a8e74a; R16) with add-on **FOCUS-COLD-START** (the PR #2 Windows failure).
-- **Idle, no ready step:** templates, scheduler, queues-search, platform, sync, interop-parity, core-storage.
+## State (2026-11-28T23:12Z)
+- **Progress:** 138/155. main = BATCH-5 merge 09c6652 + docs (pushed; origin/main is current).
+- **PR #3 = `master/BATCH-6`** (built in `.claude/integ`): PALETTE-OPENER + FOCUS-COLD-START, P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2, reviewed visual baselines (15), main merged in, CI fix for the real-Anki export check (R20). Local: G0, G5, G7 PASS (startup 491,374 B; total +9.2 % of +10 %), G6 reviewed, G2 (export check OK) + G3 PASS. Hosted CI running.
+- **No agent is running.** All ten are idle.
+- **Risks open:** R12/R16/R17 focus fixes (watching CI runs), R15 checkpoint debt, R19 total bundle near budget, R20 export check in CI (fix in PR #3).
 
 ## Next actions (in order)
-1. **PR #2:** when run 46192039040 finishes, `gh run rerun 46192039040 --failed`. The Windows failure is a cold-start focus race (not caused by a BATCH-5 change as far as known); if the rerun is green, merge may proceed with R17 logged; if it fails again on the same test, wait for FOCUS-COLD-START.
-2. **Local G6 for BATCH-5** on a quiet machine (load < ~12, no agent building): in `.claude/integ`, `PW_PORT=5391 TMPDIR=$PWD/.claude/tmp tools/gates/run.sh --level merge --only G6 --paths "app"` WITHOUT `PW_VISUAL` first; view every new/changed screenshot (expected: insights-dashboard gallery baselines, P15.05a-2's 6, wording changes); then `PW_VISUAL=1` only for intended ones, commit baselines on integ, push.
-3. **Merge PR #2** `--no-ff` into main, push, raise `metrics.json` test baseline from the PR's CI counts, mark OPEN_QUESTIONS DATA-KILL-IMPORT "answered → A-NEXTPOS-IMPORT", R12 → watching (close after 5 green macOS runs), delete `.claude/integ/target` and merged agents' `target/`.
-4. **CP-05 checkpoint** right after (overdue since 57/134, R15): checkpoint-level gates on a quiet machine, `metrics.json`, `checkpoints/CP-05.md`, ponytail-debt + improve-codebase-architecture, security-audit (whole repo). The owner was asked whether agents pause for it; no answer yet → default: no NEW dispatches while it runs, running agents finish.
-5. **BATCH-6:** P18.06, DBCHECK-PARITY, then P18.05b1, P15.05b, PALETTE-OPENER (+FOCUS-COLD-START) as approved. Cut agent bases only from a commit whose G0 passed.
-6. **PREACT-MERGE** (A-PREACT-PROOF) after BATCH-6: merge main into `agent/research/SIZE-2-preact`, keep observeResize, re-lock G7 +10 %.
-7. **Queue:** P18.05b2 (Card Map), P18.05c (Card Detail + flows + wire onOpenBrowser/onOpenCharts in the frame), P18.07, P18.11 (default-off toggle; must land before P18.09 and any release), P18.08, P18.09 · P15.05c (RTL pass), WIRE-P15.01b, FRAME-STRINGS (host passes 3 labels into the card frame) · overlay focus audit (design-system, with P15.06).
+1. **PR #3:** on green, merge `--no-ff` into main, push, **tick P18.06** (`node tools/progress.ts --tick P18.06 --commit <sha> --note "…"`), raise `metrics.json` tests from the CI G1 line, R20 closed if CI's G2 line says "export check OK". If CI's new pip step fails (unknown runner layout), fix the step, never drop `GATES_REQUIRE_EXPORT_CHECK`.
+2. **PREACT-MERGE** (A-PREACT-PROOF; R19): in `.claude/integ`, merge main into `agent/research/SIZE-2-preact`, keep observeResize and the lazy-popup/opener-memory fixes working under Preact (re-run the focus e2e specs), full local G0/G5/G6/G7 + CI, then re-lock G7 at the new numbers +10 %.
+3. **CP-05 checkpoint** (R15) while no agent runs: checkpoint-level gates, `checkpoints/CP-05.md`, ponytail-debt + improve-codebase-architecture, security-audit (whole repo).
+4. **Dispatch** (fresh agents, medium, bases only from a commit whose G0 passed; OWNER ANSWERS always include A-ANKI-REF; bundle-affecting steps run `--only G7`):
+   - ui-study: **INSIGHTS-POLISH-1** (KPI value wrapping with a KpiCard grant, map height, sample data, gallery frame), then **P18.05c** (Card Detail in the sandboxed CardFrame, previous/next from `onOpenCard(cardId, orderedIds)`, Playwright flows, and wiring `onOpenBrowser` / `onOpenCharts` / `onOpenCard` in the app frame with design-system).
+   - ui-authoring: **P18.07** Insights settings (feeds `showDeckStreak`, `mapTheme`, card stat rows), **P15.05c** RTL pass, **WIRE-P15.01b**; later P18.11.
+   - design-system: **AXE-HEAVY** (cheap scans for the 50k entries), overlay focus audit; later P18.08.
+   - platform: palette/menu titles from `platform/actions.json` into the catalogue.
+   - core-storage / interop-parity: only after the owner answers the four DBCHECK-PARITY differences.
 
 ## Open owner items
 - **Asked, unanswered:** run CP-05 before any further dispatch after BATCH-5, or alongside the Insights steps?
