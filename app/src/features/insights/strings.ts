@@ -1,6 +1,6 @@
 /**
  * Every label the Insights Dashboard shows (P18.05a, plan §8.6 with the plain-language rule of
- * DESIGN_SYSTEM §1 rule 10). Text lives in `i18n/locales/en.json` under `insights.*`.
+ * DESIGN_SYSTEM §1 rule 10). Text lives in `i18n/locales/en/insights.json` (keys `insights.*`).
  */
 import { t } from "../../i18n/ns/insights";
 
@@ -9,11 +9,8 @@ export const STRINGS = {
   back: t("insights.back"),
   loading: t("insights.loading"),
   empty: t("insights.empty"),
-  errorTitle: t("insights.errorTitle"),
-  errorBody: t("insights.errorBody"),
   retry: t("insights.retry"),
   treeLabel: t("insights.treeLabel"),
-  deckPlaceholder: t("insights.deckPlaceholder"),
   none: t("insights.none"),
   period: {
     label: t("insights.period"),
@@ -31,6 +28,93 @@ export const STRINGS = {
     timeTotal: t("insights.col.timeTotal"),
     activeDays: t("insights.col.activeDays"),
   },
+  deck: {
+    path: t("insights.deck.path"),
+    charts: t("insights.deck.charts"),
+    browser: t("insights.deck.browser"),
+    empty: t("insights.deck.empty"),
+    loading: t("insights.deck.loading"),
+  },
+  tile: {
+    workload: t("insights.tile.workload"),
+    next7: t("insights.tile.next7"),
+    time: t("insights.tile.time"),
+    today: t("insights.tile.today"),
+    days7: t("insights.tile.days7"),
+    days30: t("insights.tile.days30"),
+    allTime: t("insights.tile.allTime"),
+    consistency: t("insights.tile.consistency"),
+    targetMixed: t("insights.tile.targetMixed"),
+    target: (p: string) => t("insights.tile.target", { p }),
+    next7Label: (list: string) => t("insights.tile.next7Label", { list }),
+    median: (n: string) => t("insights.tile.median", { n }),
+    reviewsPerDay: (n: string) => t("insights.tile.reviewsPerDay", { n }),
+    streak: (n: number) => t("insights.tile.streak", { n }),
+    longest: (n: number) => t("insights.tile.longest", { n }),
+  },
+  trouble: {
+    title: t("insights.trouble.title"),
+    leeches: t("insights.trouble.leeches"),
+    hardestCards: t("insights.trouble.hardestCards"),
+    hardestTags: t("insights.trouble.hardestTags"),
+    nothing: t("insights.trouble.nothing"),
+    loading: t("insights.trouble.loading"),
+    wrong: (p: string) => t("insights.trouble.wrong", { p }),
+    forgotten: (n: number) => t("insights.trouble.forgotten", { n }),
+  },
+  map: {
+    title: t("insights.map.title"),
+    loading: t("insights.map.loading"),
+    none: t("insights.map.none"),
+    legend: t("insights.map.legend"),
+    filters: t("insights.map.filters"),
+    filter: {
+      wrongOnly: t("insights.map.filter.wrongOnly"),
+      neverAnswered: t("insights.map.filter.neverAnswered"),
+      hideInactive: t("insights.map.filter.hideInactive"),
+    },
+    sort: {
+      label: t("insights.map.sort"),
+      added: t("insights.map.sort.added"),
+      due: t("insights.map.sort.due"),
+      mostWrong: t("insights.map.sort.mostWrong"),
+    },
+    theme: {
+      label: t("insights.map.theme"),
+      lastAnswer: t("insights.map.theme.lastAnswer"),
+      ratio: t("insights.map.theme.ratio"),
+    },
+    table: t("insights.map.table"),
+    tableLabel: t("insights.map.tableLabel"),
+    col: {
+      id: t("insights.map.col.id"),
+      state: t("insights.map.col.state"),
+      right: t("insights.map.col.right"),
+      wrong: t("insights.map.col.wrong"),
+    },
+    legendItem: {
+      mostlyRight: t("insights.map.legend.mostlyRight"),
+      mostlyWrong: t("insights.map.legend.mostlyWrong"),
+      inactive: t("insights.map.legend.inactive"),
+    },
+    count: (shown: number, total: number) => t("insights.map.count", { shown, total }),
+    /** Tile names and tooltips (the design component takes them as `messages`). */
+    tile: {
+      stateRight: t("insights.map.state.right"),
+      stateWrong: t("insights.map.state.wrong"),
+      stateUnseen: t("insights.map.state.unseen"),
+      rightCount: t("insights.map.rightCount", { n: "{n}" }),
+      wrongCount: t("insights.map.wrongCount", { n: "{n}" }),
+      suspended: t("insights.map.state.suspended"),
+      buried: t("insights.map.state.buried"),
+      suspendedTip: t("insights.map.tipSuspended"),
+      buriedTip: t("insights.map.tipBuried"),
+      loading: t("insights.loading"),
+    },
+  },
+  daysUnit: t("insights.daysUnit"),
+  trend: (name: string, n: number, from: string, to: string) =>
+    t("insights.trend", { name, n, from, to }),
   retentionHelp: t("insights.retentionHelp"),
   retentionHelpLabel: t("insights.retentionHelpLabel"),
   aboveTarget: t("insights.aboveTarget"),
@@ -42,6 +126,7 @@ export const STRINGS = {
   overdue: (n: number) => t("insights.overdue", { n }),
   nextSeven: (n: number) => t("insights.nextSeven", { n }),
   activeDays: (a: number, b: number) => t("insights.activeDays", { a, b }),
+  estimate: (n: number) => t("insights.estimate", { n }),
   seconds: (n: string) => t("insights.seconds", { n }),
   shortTime: () => t("insights.shortTime"),
   minutes: (n: number) => t("insights.minutes", { n }),

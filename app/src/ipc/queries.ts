@@ -69,6 +69,11 @@ export const READ_QUERIES = {
   browserRows: ["browser", "rows"],
   statsGraphs: ["stats", "graphs"],
   statsCard: ["stats", "card"],
+  statsInsightsTree: ["stats", "insightsTree"],
+  statsInsightsDeck: ["stats", "insightsDeck"],
+  statsTroubleSpots: ["stats", "troubleSpots"],
+  statsDeckMap: ["stats", "deckMap"],
+  statsCardInsights: ["stats", "cardInsights"],
   importInspectPackage: ["import", "inspectPackage"],
   importCsvMetadata: ["import", "csvMetadata"],
   exportListBackups: ["export", "backups"],
@@ -189,6 +194,11 @@ export const useBrowserSearch = hook("browserSearch");
 export const useBrowserRows = hook("browserRows");
 export const useStatsGraphs = hook("statsGraphs");
 export const useStatsCard = hook("statsCard");
+export const useStatsInsightsTree = hook("statsInsightsTree");
+export const useStatsInsightsDeck = hook("statsInsightsDeck");
+export const useStatsTroubleSpots = hook("statsTroubleSpots");
+export const useStatsDeckMap = hook("statsDeckMap");
+export const useStatsCardInsights = hook("statsCardInsights");
 export const useImportInspectPackage = hook("importInspectPackage");
 export const useImportCsvMetadata = hook("importCsvMetadata");
 export const useExportListBackups = hook("exportListBackups");

@@ -1,12 +1,17 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import type { ReactElement } from "react";
 import { renderThemed } from "../../design/testing";
-import type { InsightsNode, InsightsPeriod, InsightsTree } from "../../ipc/bindings";
+import { mockCommands } from "../../ipc/bindings";
+import { fail } from "../../ipc/mock/base";
+import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import type { InsightsNode, InsightsPeriod, InsightsTree, OpChanges } from "../../ipc/bindings";
 import { worstCaseInsightsTree } from "../../ipc/mock/scenarios/stats";
+import { errorSentence } from "../../i18n/errors";
 import { COLUMNS } from "./columns";
 import { Dashboard } from "./Dashboard";
 import { InsightsScreen } from "./InsightsScreen";
-import type { InsightsApi } from "./useInsightsTree";
 
 const node = (deckId: number, name: string, depth: number, parentId: number | null) =>
   ({
@@ -54,14 +59,41 @@ const tree = (nodes: InsightsNode[], period: InsightsPeriod = "week"): InsightsT
 
 function fakeApi(make: (period: InsightsPeriod) => InsightsTree = (p) => tree(NODES, p)) {
   const periods: InsightsPeriod[] = [];
-  const api: InsightsApi = {
-    statsInsightsTree: (period) => {
+  mockCommands({
+    statsInsightsTree: ({ period }) => {
       periods.push(period);
-      return Promise.resolve({ status: "ok", data: make(period) });
+      return make(period);
     },
-  };
-  return { api, periods };
+  });
+  return { periods };
 }
+
+afterEach(() => {
+  clearMocks();
+});
+
+/** Renders inside the query provider the app frame supplies, with a fresh cache per test. */
+function renderScreen(ui: ReactElement = <InsightsScreen />) {
+  const client = createQueryClient();
+  return {
+    client,
+    ...renderThemed(<IpcQueryProvider client={client}>{ui}</IpcQueryProvider>),
+  };
+}
+
+const NO_CHANGES: OpChanges = {
+  cards: false,
+  notes: false,
+  decks: false,
+  tags: false,
+  notetypes: false,
+  config: false,
+  deckConfig: false,
+  studyQueues: false,
+  browserTable: false,
+  noteText: false,
+  mtime: false,
+};
 
 const rowNames = () =>
   screen
@@ -71,8 +103,8 @@ const rowNames = () =>
 
 describe("Insights Dashboard", () => {
   it("shows top-level decks collapsed; the chevron and the row are separate targets", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     await screen.findByRole("treegrid", { name: "Deck Insights" });
     expect(rowNames()).toEqual(["Languages", "Anatomy"]);
 
@@ -88,8 +120,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("opens the deck sub-view from the row and Back restores expansion and scroll", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Expand Languages" }));
     const grid = screen.getByRole("treegrid");
@@ -110,8 +142,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("keeps the period (default week) across the deck view and does not persist it", async () => {
-    const { api, periods } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    const { periods } = fakeApi();
+    renderScreen();
     const user = userEvent.setup();
     await screen.findByRole("treegrid");
     expect(screen.getByRole("radio", { name: "This week" })).toBeChecked();
@@ -128,8 +160,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("is keyboard operable: arrows move, Right/Left expand and collapse, Enter opens", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     const user = userEvent.setup();
     const first = await screen.findByRole("button", { name: "Open Insights for Languages" });
     first.focus();
@@ -146,8 +178,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("keeps exactly one tab stop per kind in the grid (roving tabindex)", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     await screen.findByRole("treegrid");
     const stops = screen
       .getAllByRole("button")
@@ -160,8 +192,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("lists columns in plan order and drops them in plan order", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     await screen.findByRole("treegrid");
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers.slice(0, 4)).toEqual([
@@ -196,8 +228,8 @@ describe("Insights Dashboard", () => {
     ["fsrs", "Remembered now"],
     ["maturity", "Well-known cards"],
   ] as const)("labels the mastery column for %s", async (method, header) => {
-    const { api } = fakeApi((p) => ({ ...tree(NODES, p), masteryMethod: method }));
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi((p) => ({ ...tree(NODES, p), masteryMethod: method }));
+    renderScreen();
     await screen.findByRole("treegrid");
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toContain(header);
@@ -207,8 +239,8 @@ describe("Insights Dashboard", () => {
   });
 
   it("formats a row from the figures core returned", async () => {
-    const { api } = fakeApi();
-    renderThemed(<InsightsScreen api={api} />);
+    fakeApi();
+    renderScreen();
     const row = (await screen.findAllByRole("row"))[1];
     if (!row) throw new Error("no data row");
     const r = within(row);
@@ -225,8 +257,8 @@ describe("Insights Dashboard", () => {
 
 describe("Insights Dashboard states", () => {
   it("loading: skeleton rows in a busy status", () => {
-    const api: InsightsApi = { statsInsightsTree: () => new Promise(() => undefined) };
-    renderThemed(<InsightsScreen api={api} />);
+    mockCommands({ statsInsightsTree: () => new Promise(() => undefined) });
+    renderScreen();
     expect(screen.getByRole("status", { name: "Loading Insights…" })).toHaveAttribute(
       "aria-busy",
       "true",
@@ -234,40 +266,58 @@ describe("Insights Dashboard states", () => {
   });
 
   it("empty: the plain text", async () => {
-    const { api } = fakeApi((p) =>
+    fakeApi((p) =>
       tree(
         NODES.map((n) => ({ ...n, cardCount: 0 })),
         p,
       ),
     );
-    renderThemed(<InsightsScreen api={api} />);
+    renderScreen();
     expect(
       await screen.findByText("No cards yet. Study some cards and your Insights will appear here."),
     ).toBeInTheDocument();
   });
 
-  it("error: a message and a Try again that works", async () => {
-    let fail = true;
-    const api: InsightsApi = {
-      statsInsightsTree: (period) =>
-        Promise.resolve(
-          fail
-            ? { status: "error", error: { kind: "Db", message: "boom" } }
-            : { status: "ok", data: tree(NODES, period) },
-        ),
-    };
-    renderThemed(<InsightsScreen api={api} />);
+  it("error: the plain sentence, raw message under Details, and a Try again that works", async () => {
+    let failing = true;
+    mockCommands({
+      statsInsightsTree: ({ period }) => {
+        if (failing) fail("Db", "boom: SQLITE_BUSY");
+        return tree(NODES, period);
+      },
+    });
+    renderScreen();
     const user = userEvent.setup();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Insights couldn't be loaded");
-    fail = false;
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(errorSentence("Db"));
+    expect(alert).toHaveTextContent("boom: SQLITE_BUSY");
+    expect(within(alert).getByText("Details")).toBeInTheDocument();
+    failing = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("treegrid")).toBeInTheDocument();
   });
 
   it("a rejected command is an error too", async () => {
-    const api: InsightsApi = { statsInsightsTree: () => Promise.reject(new Error("offline")) };
-    renderThemed(<InsightsScreen api={api} />);
+    mockCommands({
+      statsInsightsTree: () => {
+        throw new Error("offline");
+      },
+    });
+    renderScreen();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("a card change refetches the tree (the stats prefix is invalidated)", async () => {
+    const { periods } = fakeApi();
+    const { client } = renderScreen();
+    await screen.findByRole("treegrid");
+    expect(periods).toEqual(["week"]);
+    await act(async () => {
+      await applyChanges(client, { ...NO_CHANGES, cards: true });
+    });
+    await waitFor(() => {
+      expect(periods).toEqual(["week", "week"]);
+    });
   });
 
   it("worst case: 500 decks to depth 8 render a window of rows, not all of them", () => {
