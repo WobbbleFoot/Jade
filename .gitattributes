@@ -3,3 +3,6 @@
 *.ico binary
 *.icns binary
 *.woff2 binary
+# Anki reference source: byte-identical to the upstream tag, not our code (tools/parity/anki-ref/README.md).
+tools/parity/anki-ref/** -text linguist-vendored
+tools/parity/anki-ref/README.md text eol=lf -linguist-vendored

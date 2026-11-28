@@ -18,6 +18,9 @@ Every sub-agent follows this protocol on every dispatch. It complements `CLAUDE.
 - Run `tools/gates/run.sh --level quick --paths <your changed paths>` before your final commit. Everything must pass. Never skip, ignore or weaken a test to get green.
 - Other agents are working at the same time. Don't reformat or refactor code outside your step, to keep merges clean.
 - Don't spawn other agents. Don't merge, rebase onto anything other than `main`, push, tag or publish.
+- **Anki's source is local:** `tools/parity/anki-ref/` holds Anki 26.09.4's `rslib/src/` and `proto/anki/` (its README maps topics to paths). Read it there and quote the path and lines in your report. If your base predates it, run `git merge --no-edit main` once to get it. Something missing from it goes under "Requests".
+- **No network from a worktree.** Everything a step needs is in the repo or in the dispatch. Need something from outside? Put it under "Requests" and carry on with what you have, or report `BLOCKED`.
+- **A refused command is reported, never reshaped.** When a tool, guard or permission check refuses a command, stop and report the exact refusal. Changing the command's form to get past the block (another tool, a script, split or disguised strings) is forbidden, and so is asking the master to run it for you.
 
 ## 2a. Handoff (context running low, usage limits, long waits)
 You can be stopped at any moment: your context fills up, an API usage limit cuts you off, or the session ends. Anything that isn't **committed on your branch** may be lost or stranded in a worktree the next agent can't reach. So save state continuously, not at the end.
