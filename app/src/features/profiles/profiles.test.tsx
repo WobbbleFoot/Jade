@@ -190,7 +190,7 @@ describe("Backups", () => {
     renderThemed(<ProfilesWindow api={withApi({ importColpkg: fail })} initialTab="backups" />);
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
-    expect(await screen.findByText(/left as it was/)).toBeInTheDocument();
+    expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {
