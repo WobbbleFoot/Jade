@@ -12,4 +12,4 @@ Image Occlusion notes survive `.apkg` export and re-import in both formats and b
 None in other lanes. Notes: the IO notetype is created lazily on first `add_image_occlusion_note`; import into a fresh collection brings it in as the stock kind with no `+` copy.
 
 ## Gates
-Quick gate not run via run.sh (see below); targeted: `cargo nextest run -p athena-core io_tests` 5/5 pass, `cargo fmt` applied.
+GATES quick: PASS G0 G1 (1265 tests) G8 (2375s); SKIP none; FAIL none. Targeted `io_tests` 5/5.
