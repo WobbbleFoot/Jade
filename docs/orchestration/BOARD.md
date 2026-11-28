@@ -5,7 +5,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | FSRS-RESUME-ON-OPEN | working (a1df43acec3528947) | 2026-12-01T16:45Z | FSRS-RECOMPUTE-JOB merged ✔ |
+| core-storage | — | idle | — | FSRS-RESUME-ON-OPEN approved, awaiting merge gate |
 | templates | — | idle | — | TEST-CMD-NOTES2 merged ✔ |
 | scheduler | — | idle | — | WIRE-CMD-SCHED merged ✔ |
 | queues-search | P18.03 | working (abe88761e222cad8e) | 2026-12-01T16:45Z | P18.02 merged ✔ |
@@ -23,7 +23,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-12-
 - Dec 1+: platforms=all CI + PREACT-PROOF CI jobs → owner Preact decision
 
 ## In review
-SM2-BAND (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
+SM2-BAND (approved) · FSRS-RESUME-ON-OPEN (approved) · PALETTE-BROWSE (approved) · master/SMALL-FIXES — merge gate when load allows
 
 ## Merged (last 10)
 UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
