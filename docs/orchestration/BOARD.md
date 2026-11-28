@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 138/155. Last event: BATCH-4 merged (e90e46b)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 138/155. Last event: BATCH-5 merged (2026-11-28T23:11Z)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -20,9 +20,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 No agent running. Master: BATCH-6 local gates; PR #2 CI.
 
 ## In review / waiting to merge
-- **PR #2 = BATCH-5** (master/BATCH-5 02ef2c7 = batch + I18N-SPLIT; local G0 + G7 pass, startup 487,637 B; hosted CI running).
 - **BATCH-6 (approved; integ branch master/BATCH-6 494799b; local G0,G5,G7 running):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2.
-- **main CI:** run 46189974799 failed 1 e2e on Windows (R16 focus return; rerun queued).
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
@@ -41,5 +39,6 @@ None.
 - Real-keychain sign-in check; SETTINGS-PERSIST leftovers (sync on close, Developer tools, Language).
 
 ## Merged (last 10)
+BATCH-5 = PR #2 (SCHEMA11-USN, P15.01b, PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, I18N-SPLIT, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source) ·
 BATCH-4 = PR #1 (FRAME-NO-REVEAL, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 ✔ ticked, P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME) ·
 BATCH-3 (SMALL-FIXES, FSRS-RESUME-ON-OPEN, SM2-BAND, PALETTE-BROWSE) · UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
