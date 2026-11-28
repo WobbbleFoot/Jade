@@ -1,7 +1,7 @@
 /**
  * Fails when a component hard-codes user-facing text (P15.05a). Flags JSX text nodes and the
  * string attributes `aria-label`, `title`, `placeholder`, `alt` that contain letters. Strings
- * belong in a feature `strings.ts` backed by `i18n/locales/en.json`.
+ * belong in a feature `strings.ts` backed by `i18n/locales/en/<feature>.json`.
  *
  * `BASELINE` lists files that still contain literals (counted per file, so new ones fail even in
  * those files). Shrink it as screens are converted; never raise a count.
@@ -94,7 +94,7 @@ describe("hard-coded user-facing strings", () => {
     const sandboxed = join("card-frame", "frame-strings.ts");
     const bare = files(SRC, /strings\.ts$/)
       .filter((file) => relative(SRC, file) !== sandboxed)
-      .filter((file) => !/from "(\.\.\/)+i18n"/.test(readFileSync(file, "utf8")))
+      .filter((file) => !/from "(?:\.\.?\/)+(?:i18n\/)?ns\/\w+"/.test(readFileSync(file, "utf8")))
       .map((file) => relative(SRC, file));
     expect(bare, "these strings modules never call t()").toEqual([]);
   });

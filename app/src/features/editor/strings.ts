@@ -3,7 +3,7 @@
  * the keys stable. Toolbar button labels are their accessible names (icon-only buttons).
  */
 
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/editor";
 export const STRINGS = {
   fields: t("editor.fields"),
   field: {

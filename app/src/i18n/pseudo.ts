@@ -102,8 +102,3 @@ function transformArgument(body: string): string {
 export function pseudoMessage(message: string): string {
   return `[${transform(message)}]`;
 }
-
-/** The whole pseudo catalogue for an English one. */
-export function pseudoCatalogue(en: Readonly<Record<string, string>>): Record<string, string> {
-  return Object.fromEntries(Object.entries(en).map(([key, value]) => [key, pseudoMessage(value)]));
-}

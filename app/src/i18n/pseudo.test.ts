@@ -1,5 +1,13 @@
 import { format } from "./format";
-import en from "./locales/en.json";
+
+/** Every English message of every feature file. */
+const files = import.meta.glob<Record<string, string>>("./locales/en/*.json", {
+  eager: true,
+  import: "default",
+});
+const en: Record<string, string> = Object.fromEntries(
+  Object.values(files).flatMap((messages) => Object.entries(messages)),
+);
 import {
   availableLocales,
   LOCALE_STORAGE_KEY,
@@ -7,7 +15,7 @@ import {
   rememberLocale,
   resolveLocale,
 } from "./locales";
-import { pseudoCatalogue, pseudoMessage } from "./pseudo";
+import { pseudoMessage } from "./pseudo";
 
 const f = (m: string, p = {}) => format(m, p, PSEUDO_LOCALE);
 
@@ -47,9 +55,8 @@ describe("pseudo-locale", () => {
   });
 
   it("is generated from every English message and every one still parses", () => {
-    const all = pseudoCatalogue(en);
-    expect(Object.keys(all)).toEqual(Object.keys(en));
-    for (const [key, value] of Object.entries(all)) {
+    for (const [key, message] of Object.entries(en)) {
+      const value = pseudoMessage(message);
       expect(value, key).toMatch(/^\[.*\]$/s);
       expect(() => f(value), key).not.toThrow();
     }
@@ -65,14 +72,18 @@ describe("locale selection", () => {
 
   it("resolves en-XA in dev and falls back to English in a release build", () => {
     expect(resolveLocale(PSEUDO_LOCALE, true).code).toBe(PSEUDO_LOCALE);
-    expect(resolveLocale(PSEUDO_LOCALE, false)).toEqual({ code: "en", messages: {} });
-    expect(resolveLocale("xx", true)).toEqual({ code: "en", messages: {} });
+    expect(resolveLocale(PSEUDO_LOCALE, false)).toEqual({
+      code: "en",
+      messages: {},
+      pseudo: false,
+    });
+    expect(resolveLocale("xx", true)).toEqual({ code: "en", messages: {}, pseudo: false });
     expect(resolveLocale(null, true).code).toBe("en");
   });
 
   it("uses a bundled translation when one exists", () => {
     const fr = { "frame.loading": "Chargement…" };
-    expect(resolveLocale("fr", false, { fr })).toEqual({ code: "fr", messages: fr });
+    expect(resolveLocale("fr", false, { fr })).toEqual({ code: "fr", messages: fr, pseudo: false });
   });
 
   it("remembers the choice on the device", () => {
@@ -93,8 +104,9 @@ describe("start-up locale", () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, PSEUDO_LOCALE);
     vi.resetModules();
     const fresh = await import("./index");
+    const { t } = await import("./ns/frame");
     expect(fresh.currentLocale()).toBe(PSEUDO_LOCALE);
-    expect(fresh.t("frame.loading")).toBe(pseudoMessage(en["frame.loading"]));
+    expect(t("frame.loading")).toBe(pseudoMessage(en["frame.loading"] ?? ""));
     expect(document.documentElement.lang).toBe(PSEUDO_LOCALE);
   });
 
@@ -102,7 +114,8 @@ describe("start-up locale", () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "xx");
     vi.resetModules();
     const fresh = await import("./index");
+    const { t } = await import("./ns/frame");
     expect(fresh.currentLocale()).toBe("en");
-    expect(fresh.t("frame.loading")).toBe(en["frame.loading"]);
+    expect(t("frame.loading")).toBe(en["frame.loading"]);
   });
 });

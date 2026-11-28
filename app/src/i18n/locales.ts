@@ -7,12 +7,12 @@
  * time the app starts (the Language control says so): the feature `STRINGS` modules call `t()`
  * once at import, so a live switch would need every module re-evaluated.
  *
- * Translations are partial JSON files `locales/<code>.json` of the same shape as `en.json`. They
- * are bundled (eager glob), so the locale is known before first render; there are none yet.
- * `en-XA` is generated and exists only in dev builds and tests.
+ * Translations mirror the English layout: `locales/<code>/<feature>.json`, flat, partial (one
+ * Weblate component per file). They are bundled (eager glob) so the locale is known before first
+ * render; there are none yet. When they exist, load them per feature like the English ones.
+ * `en-XA` is generated at lookup from the registered English messages (so it covers every
+ * feature as it loads) and exists only in dev builds and tests.
  */
-import en from "./locales/en.json";
-import { pseudoCatalogue } from "./pseudo";
 
 export const SOURCE_LOCALE = "en";
 export const PSEUDO_LOCALE = "en-XA";
@@ -21,14 +21,17 @@ export const LOCALE_STORAGE_KEY = "athena.locale.v1";
 /** True in `vite dev` and in tests, false in a production build (the flag is replaced at build time). */
 export const DEV_BUILD = import.meta.env.DEV || import.meta.env.MODE === "test";
 
-const bundled = import.meta.glob<Record<string, string>>("./locales/*.json", {
-  eager: true,
-  import: "default",
-});
+const bundled = import.meta.glob<Record<string, string>>(
+  ["./locales/*/*.json", "!./locales/en/*.json"],
+  {
+    eager: true,
+    import: "default",
+  },
+);
 const translations: Record<string, Record<string, string>> = {};
 for (const [path, messages] of Object.entries(bundled)) {
-  const code = /([^/]+)\.json$/.exec(path)?.[1];
-  if (code && code !== SOURCE_LOCALE) translations[code] = messages;
+  const code = /locales\/([^/]+)\/[^/]+\.json$/.exec(path)?.[1];
+  if (code && code !== SOURCE_LOCALE) translations[code] = { ...translations[code], ...messages };
 }
 
 /** The locales the Language list offers. */
@@ -41,10 +44,12 @@ export function resolveLocale(
   code: string | null,
   dev: boolean = DEV_BUILD,
   extra: Readonly<Record<string, Record<string, string>>> = translations,
-): { code: string; messages: Record<string, string> } {
-  if (code === PSEUDO_LOCALE && dev) return { code, messages: pseudoCatalogue(en) };
+): { code: string; messages: Record<string, string>; pseudo: boolean } {
+  if (code === PSEUDO_LOCALE && dev) return { code, messages: {}, pseudo: true };
   const messages = code === null ? undefined : extra[code];
-  return code !== null && messages ? { code, messages } : { code: SOURCE_LOCALE, messages: {} };
+  return code !== null && messages
+    ? { code, messages, pseudo: false }
+    : { code: SOURCE_LOCALE, messages: {}, pseudo: false };
 }
 
 export function storedLocale(): string | null {

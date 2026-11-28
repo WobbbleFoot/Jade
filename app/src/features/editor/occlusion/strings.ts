@@ -1,5 +1,6 @@
 /** Every label of the image-occlusion editor (P12.03b). English only until i18n lands (P15.05). */
-import { currentLocale, t } from "../../../i18n";
+import { currentLocale } from "../../../i18n";
+import { t } from "../../../i18n/ns/occlusion";
 export const OCC_STRINGS = {
   title: t("occlusion.title"),
   canvas: t("occlusion.canvas"),

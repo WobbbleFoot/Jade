@@ -1,9 +1,9 @@
 /**
- * Every label the app frame shows (P10.08). Text lives in `i18n/locales/en.json` (P15.05a);
+ * Every label the app frame shows (P10.08). Text lives in `i18n/locales/en/<feature>.json` (P15.05a);
  * keep the keys stable. Action titles come from the platform catalogue
  * (`platform/actions.json`), not from here.
  */
-import { t } from "../i18n";
+import { t } from "../i18n/ns/frame";
 
 export const STRINGS = {
   sidebar: {

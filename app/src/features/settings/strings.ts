@@ -3,7 +3,8 @@
  * replaces this module with message lookups; keep the keys stable.
  */
 
-import { currentLocale, t } from "../../i18n";
+import { currentLocale } from "../../i18n";
+import { t } from "../../i18n/ns/settings";
 import { availableLocales, PSEUDO_LOCALE, SOURCE_LOCALE } from "../../i18n/locales";
 
 /** Language list labels: English and the pseudo-language from the catalogue, others in their own language. */

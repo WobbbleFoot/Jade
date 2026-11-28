@@ -1,8 +1,8 @@
 /** Plain-language sentence for every core error kind (CCR-32, PLAIN-LANG 29): what happened plus a next step. */
 import type { AppErrorKind } from "../ipc/bindings";
-import { t, type MessageKey } from "./index";
+import { t } from "./ns/error";
 
-const KEYS: Record<AppErrorKind, MessageKey> = {
+const KEYS: Record<AppErrorKind, Parameters<typeof t>[0]> = {
   NotFound: "error.NotFound",
   InvalidInput: "error.InvalidInput",
   Conflict: "error.Conflict",

@@ -2,7 +2,7 @@
  * Labels for Browser bulk actions (P11.10), resolved through the message catalogue (P15.05a).
  * Every action label is also the accessible name of its button/menu item.
  */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/browser";
 
 /** `“a”, “b”` for a list of names (the messages that use it supply the surrounding words). */
 const quoted = (names: readonly string[]) => names.map((n) => `“${n}”`).join(", ");

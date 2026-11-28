@@ -1,5 +1,5 @@
 /** Labels for filtered decks and Custom Study (P12.02); i18n arrives with P15.05. */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/filtered";
 import type { CramKind, FilteredSearchOrder } from "../../ipc/bindings";
 import type { StudyKind } from "./model";
 

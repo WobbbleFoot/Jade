@@ -1,5 +1,5 @@
 /** Onboarding labels (P11.17). English until i18n lands (P15.05); keep keys stable. */
-import { t } from "../../i18n";
+import { t } from "../../i18n/ns/onboarding";
 export const STRINGS = {
   title: t("onboarding.title"),
   progress: (n: number, total: number) => t("onboarding.progress", { n, total }),
