@@ -2,8 +2,7 @@
  * Every label of the study screens. English only until i18n lands (P15.05), which replaces this
  * module with message lookups; keep the keys stable.
  */
-import { t } from "../../i18n";
-const n = (amount: number) => String(amount);
+import { currentLocale, t } from "../../i18n";
 
 export const STUDY_STRINGS = {
   region: t("study.region"),
@@ -80,7 +79,8 @@ export const STUDY_STRINGS = {
     buriedNote: t("study.actions.buriedNote"),
     suspendedCard: t("study.actions.suspendedCard"),
     suspendedNote: t("study.actions.suspendedNote"),
-    flagged: (colour: string) => `Flagged ${colour.toLowerCase()}`,
+    flagged: (colour: string) =>
+      t("study.actions.flagged", { colour: colour.toLocaleLowerCase(currentLocale()) }),
     flagCleared: t("study.actions.flagCleared"),
     marked: t("study.actions.marked"),
     unmarked: t("study.actions.unmarked"),
@@ -109,8 +109,7 @@ export const STUDY_STRINGS = {
     remindQuestion: t("study.modes.remindQuestion"),
     remindAnswer: t("study.modes.remindAnswer"),
     timeUpTitle: t("study.modes.timeUpTitle"),
-    timeUpBody: (cards: number, minutes: number) =>
-      `You studied ${n(cards)} ${cards === 1 ? "card" : "cards"} in ${n(minutes)} ${minutes === 1 ? "minute" : "minutes"}. Keep going or stop here.`,
+    timeUpBody: (cards: number, minutes: number) => t("study.modes.timeUpBody", { cards, minutes }),
     continue: t("study.modes.continue"),
     end: t("study.modes.end"),
     leech: t("study.modes.leech"),

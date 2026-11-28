@@ -3,7 +3,14 @@
  * replaces this module with message lookups; keep the keys stable.
  */
 
-import { t } from "../../i18n";
+import { currentLocale, t } from "../../i18n";
+
+/** One fixed decimal in the active locale ("4.5", "4,5"). */
+const oneDecimal = (n: number): string =>
+  new Intl.NumberFormat(currentLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(n);
 
 export const STRINGS = {
   window: { tabs: t("settings.window.tabs"), title: t("settings.window.title") },
@@ -43,7 +50,7 @@ export const STRINGS = {
     sectionDay: t("settings.study.sectionDay"),
     rollover: t("settings.study.rollover"),
     rolloverNote: t("settings.study.rolloverNote"),
-    hour: (h: number) => `${String(h).padStart(2, "0")}:00`,
+    hour: (h: number) => t("settings.study.hour", { h: String(h).padStart(2, "0") }),
     learnAhead: t("settings.study.learnAhead"),
     learnAheadNote: t("settings.study.learnAheadNote"),
     timeLimit: t("settings.study.timeLimit"),
@@ -111,7 +118,11 @@ export const STRINGS = {
     contrastTitle: (n: number) => t("settings.appearance.contrastTitle", { n }),
     contrastBody: t("settings.appearance.contrastBody"),
     contrastRow: (pair: string, ratio: number, required: number) =>
-      `${pair}: ${ratio.toFixed(1)}:1 (needs ${required.toFixed(1)}:1)`,
+      t("settings.appearance.contrastRow", {
+        pair,
+        ratio: oneDecimal(ratio),
+        required: oneDecimal(required),
+      }),
   },
   sync: {
     title: t("settings.sync.title"),
@@ -154,8 +165,8 @@ export const STRINGS = {
 } as const;
 
 /** Formats a byte size for the backups list. */
-export function formatBytes(bytes: number, locale = "en"): string {
-  const units = ["B", "KB", "MB", "GB"];
+export function formatBytes(bytes: number, locale = currentLocale()): string {
+  const units = ["B", "KB", "MB", "GB"] as const;
   let value = bytes;
   let unit = 0;
   while (value >= 1000 && unit < units.length - 1) {
@@ -163,10 +174,10 @@ export function formatBytes(bytes: number, locale = "en"): string {
     unit++;
   }
   const n = new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 });
-  return `${n.format(value)} ${units[unit] ?? "B"}`;
+  return t("settings.bytes", { n: n.format(value), unit: units[unit] ?? "B" });
 }
 
-export function formatDate(secs: number, locale = "en"): string {
+export function formatDate(secs: number, locale = currentLocale()): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
     new Date(secs * 1000),
   );

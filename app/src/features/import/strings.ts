@@ -7,9 +7,6 @@ import { t } from "../../i18n";
 import type { CsvDelimiter, CsvDupeResolution, UpdateCondition } from "../../ipc/bindings";
 import type { CsvRole, ExportFormat, ImportKind } from "./logic";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-const notes = (n: number) => `${n.toLocaleString()} ${plural(n, "note", "notes")}`;
-
 const PROGRESS: Readonly<Record<string, string>> = {
   "progress.importingNotes": t("import.PROGRESS.progress.importingNotes"),
   "progress.importingCards": t("import.PROGRESS.progress.importingCards"),
@@ -61,7 +58,7 @@ export const STRINGS = {
     errorBody: t("import.import.errorBody"),
     cancelledBody: t("import.import.cancelledBody"),
     resultTitle: t("import.import.resultTitle"),
-    resultFound: (n: number) => `${notes(n)} found in the file.`,
+    resultFound: (n: number) => t("import.import.resultFound", { n }),
     fixedValues: (n: number) => t("import.import.fixedValues", { n }),
     droppedExtra: (n: number) => t("import.import.droppedExtra", { n }),
     idOutOfRange: (what: string) => t("import.import.idOutOfRange", { what }),
@@ -136,7 +133,10 @@ export const STRINGS = {
     target: t("import.csv.target"),
     source: t("import.csv.source"),
     nothing: t("import.csv.nothing"),
-    column: (i: number, label: string) => (label ? `${i + 1}: ${label}` : `Column ${i + 1}`),
+    column: (i: number, label: string) =>
+      label
+        ? t("import.csv.columnLabelled", { n: i + 1, label })
+        : t("import.csv.column", { n: i + 1 }),
     roles: {
       tagsColumn: t("import.csv.roles.tagsColumn"),
       deckColumn: t("import.csv.roles.deckColumn"),
@@ -153,7 +153,7 @@ export const STRINGS = {
     scope: t("import.export.scope"),
     scopeCollection: t("import.export.scopeCollection"),
     scopeDeck: (name: string) => t("import.export.scopeDeck", { name }),
-    scopeNotes: (n: number) => `Selected ${notes(n)}`,
+    scopeNotes: (n: number) => t("import.export.scopeNotes", { n }),
     format: t("import.export.format"),
     formats: {
       apkg: t("import.export.formats.apkg"),
@@ -181,7 +181,7 @@ export const STRINGS = {
     errorBody: t("import.export.errorBody"),
     cancelledBody: t("import.export.cancelledBody"),
     doneTitle: t("import.export.doneTitle"),
-    doneNotes: (n: number) => `Exported ${notes(n)}.`,
+    doneNotes: (n: number) => t("import.export.doneNotes", { n }),
     doneCollection: t("import.export.doneCollection"),
     reveal: t("import.export.reveal"),
     defaultName: t("import.export.defaultName"),

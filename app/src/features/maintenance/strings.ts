@@ -5,7 +5,6 @@
  */
 
 import { t } from "../../i18n";
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
 
 /** `dbcheck.*` problem keys from core (P12.07a) → "count" sentence. */
 const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
@@ -46,7 +45,7 @@ const PHASES: Readonly<Record<string, string>> = {
 /** Resolves a core problem key; unknown keys fall back to a generic sentence (never the raw key). */
 export function problemMessage(key: string, count: number): string {
   const fn = PROBLEMS[key];
-  return fn ? fn(count) : `Fixed ${count} other ${plural(count, "problem", "problems")}.`;
+  return fn ? fn(count) : t("maintenance.problemOther", { n: count });
 }
 
 /** Resolves a core progress-phase key. */
