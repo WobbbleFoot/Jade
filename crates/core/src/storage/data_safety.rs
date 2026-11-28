@@ -168,6 +168,7 @@ fn schema_has_every_table_and_index() {
         "ix_cards_sched",
         "ix_revlog_cid",
         "ix_notes_csum",
+        "ix_notes_sfld_nocase",
         "idx_graves_pending",
         "idx_fields_name_ntid",
         "idx_templates_name_ntid",
@@ -314,14 +315,15 @@ fn reopening_a_file_repeatedly_is_idempotent() {
 fn pending_migrations_apply_in_order_on_open() {
     const EXTRA: &[Migration] = &[
         MIGRATIONS[0],
+        MIGRATIONS[1],
         Migration {
-            version: 2,
-            name: "0002_test_a",
+            version: 3,
+            name: "0003_test_a",
             sql: "CREATE TABLE test_a (x integer)",
         },
         Migration {
-            version: 3,
-            name: "0003_test_b",
+            version: 4,
+            name: "0004_test_b",
             sql: "INSERT INTO test_a VALUES (3)",
         },
     ];
@@ -330,10 +332,10 @@ fn pending_migrations_apply_in_order_on_open() {
     storage.upgrade_or_create(&clock).unwrap();
     clock.advance_secs(5);
     assert!(!storage.upgrade_or_create_with(EXTRA, &clock).unwrap());
-    assert_eq!(storage.app_schema_version().unwrap(), 3);
+    assert_eq!(storage.app_schema_version().unwrap(), 4);
     assert_eq!(int(&storage, "SELECT x FROM test_a"), 3);
     assert_eq!(
-        storage.get_meta("migration:0002_test_a").unwrap(),
+        storage.get_meta("migration:0003_test_a").unwrap(),
         Some(((NOW + 5) * 1000).to_string())
     );
     // Running again applies nothing (the INSERT would otherwise duplicate).
@@ -346,9 +348,10 @@ fn pending_migrations_apply_in_order_on_open() {
 fn failing_migration_rolls_back_everything() {
     const BROKEN: &[Migration] = &[
         MIGRATIONS[0],
+        MIGRATIONS[1],
         Migration {
-            version: 2,
-            name: "0002_broken",
+            version: 3,
+            name: "0003_broken",
             sql: "CREATE TABLE half_done (x integer); THIS IS NOT SQL;",
         },
     ];
@@ -358,7 +361,7 @@ fn failing_migration_rolls_back_everything() {
     let before = schema_snapshot(&storage);
     let err = storage.upgrade_or_create_with(BROKEN, &clock).unwrap_err();
     assert_eq!(err.kind, AppErrorKind::Db);
-    assert_eq!(storage.app_schema_version().unwrap(), 1);
+    assert_eq!(storage.app_schema_version().unwrap(), 2);
     assert_eq!(schema_snapshot(&storage), before);
     assert!(storage.db().is_autocommit(), "transaction left open");
 }

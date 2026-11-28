@@ -5,7 +5,7 @@
 //! (`SearchNode`) is the owner's to design; other agents pass search strings.
 
 mod builder;
-mod parser;
+pub(crate) mod parser;
 pub(crate) mod sqlfuncs;
 pub(crate) mod sqlwriter;
 #[cfg(test)]

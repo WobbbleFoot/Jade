@@ -47,6 +47,19 @@ pub(crate) fn build_query(
     let mut writer = SqlWriter::new(col)?;
     writer.write_nodes(nodes)?;
     let mut sql = match mode {
+        // Sorting by sort field: walk `ix_notes_sfld_nocase` (notes first, so LIMIT can stop
+        // early; SQLite only partial-sorts the `ord, id` tie-break). `CROSS JOIN` pins the order.
+        SearchMode::Cards
+            if matches!(
+                order,
+                SearchOrder::Column {
+                    column: BrowserColumn::SortField,
+                    ..
+                }
+            ) =>
+        {
+            "SELECT c.id FROM notes n CROSS JOIN cards c ON c.nid = n.id WHERE ".to_string()
+        }
         SearchMode::Cards => {
             "SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ".to_string()
         }

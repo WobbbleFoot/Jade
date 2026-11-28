@@ -559,6 +559,36 @@ fn page_total_counts_matches_and_hostile_text_stays_a_parameter() {
     assert_eq!(f.sorted(BrowserColumn::Due, false).len(), 3);
 }
 
+// P15.01b: the sort-field page query must walk the NOCASE index (no full sort of all notes).
+#[test]
+fn sort_field_page_query_uses_the_nocase_index() {
+    let f = Fixture::new();
+    let order = SearchOrder::Column {
+        column: BrowserColumn::SortField,
+        reverse: false,
+    };
+    let (sql, _) = crate::search::sqlwriter::build_query(
+        &f.col,
+        &crate::search::parser::parse("").unwrap(),
+        crate::search::sqlwriter::SearchMode::Cards,
+        &order,
+    )
+    .unwrap();
+    let plan: Vec<String> = f
+        .col
+        .storage
+        .db()
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql} LIMIT 50"))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let plan = plan.join(" | ");
+    assert!(plan.contains("ix_notes_sfld_nocase"), "{plan}");
+    assert!(!plan.contains("FOR ORDER BY"), "full sort: {plan}");
+}
+
 // Anki sorts the sort-field column `n.sfld collate nocase asc, c.ord asc` and leaves ties between
 // notes with equal sort fields to SQLite (rslib/src/search/mod.rs, `Column::SortField`). We
 // keep `sfld, ord` and break remaining ties by card id, so pages never overlap.
