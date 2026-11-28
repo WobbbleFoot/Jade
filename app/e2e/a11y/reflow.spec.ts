@@ -8,7 +8,7 @@ import { type ScreenKey, SCREEN_TITLES, goTo, openApp } from "./helpers";
  * Each entry must still reproduce: when a fix lands the test fails and the entry is deleted.
  * See docs/orchestration/reports/P15.04a.md finding F1.
  */
-const SIDEWAYS_AT_200: readonly ScreenKey[] = ["notetypes", "settings"];
+const SIDEWAYS_AT_200: readonly ScreenKey[] = [];
 
 /**
  * P15.04a: text size and zoom (WCAG 1.4.4 Resize Text, 1.4.10 Reflow) and the increased-contrast

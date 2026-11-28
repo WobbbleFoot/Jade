@@ -30,7 +30,7 @@ import { OptionsTab } from "./OptionsTab";
 import { STOCK_NAMES, STRINGS } from "./strings";
 
 /** Panels fill their container whatever they hold (P12.07b review). */
-const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
+const PANEL = "@container flex min-h-0 w-full min-w-0 flex-1 flex-col";
 const STOCK_KINDS = Object.keys(STOCK_NAMES) as StockNotetypeKind[];
 
 type Pending =
@@ -72,183 +72,187 @@ export function NotetypesManager({
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 bg-window">
-      <nav
-        aria-label={STRINGS.list.label}
-        className="flex min-h-0 w-64 shrink-0 flex-col gap-2 border-e border-separator bg-sidebar p-3"
-      >
-        <div className="flex min-h-0 flex-1 flex-col">
-          {list.state === "loading" && <Loading label={STRINGS.list.loading} />}
-          {list.state === "error" && <ErrorView error={list.error} onRetry={() => void reload()} />}
-          {list.state === "ok" && items.length === 0 && (
-            <EmptyState
-              size="inline"
-              title={STRINGS.list.emptyTitle}
-              description={STRINGS.list.emptyBody}
-            />
-          )}
-          {items.length > 0 && (
-            <ul
-              aria-label={STRINGS.list.label}
-              className="flex min-h-0 flex-col gap-0.5 overflow-y-auto"
-            >
-              {items.map((nt) => (
-                <li
-                  key={nt.id}
-                  className={`group flex items-center rounded-sm ${
-                    nt.id === selected ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-current={nt.id === selected ? "true" : undefined}
-                    onClick={() => {
-                      setChosen(nt.id);
-                    }}
-                    className="flex min-w-0 flex-1 flex-col items-start px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:ring-accent"
+    <div className="@container h-full min-h-0 w-full min-w-0 flex-1">
+      <div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-window @2xl:flex-row">
+        <nav
+          aria-label={STRINGS.list.label}
+          className="flex min-h-0 w-full shrink-0 flex-col gap-2 border-b border-separator bg-sidebar p-3 @2xl:w-64 @2xl:border-b-0 @2xl:border-e"
+        >
+          <div className="flex min-h-0 flex-1 flex-col">
+            {list.state === "loading" && <Loading label={STRINGS.list.loading} />}
+            {list.state === "error" && (
+              <ErrorView error={list.error} onRetry={() => void reload()} />
+            )}
+            {list.state === "ok" && items.length === 0 && (
+              <EmptyState
+                size="inline"
+                title={STRINGS.list.emptyTitle}
+                description={STRINGS.list.emptyBody}
+              />
+            )}
+            {items.length > 0 && (
+              <ul
+                aria-label={STRINGS.list.label}
+                className="flex max-h-40 min-h-0 flex-col gap-0.5 overflow-y-auto @2xl:max-h-none"
+              >
+                {items.map((nt) => (
+                  <li
+                    key={nt.id}
+                    className={`group flex items-center rounded-sm ${
+                      nt.id === selected ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
+                    }`}
                   >
-                    <span className="w-full truncate text-body" title={nt.name}>
-                      {nt.name}
-                    </span>
-                    <span
-                      className={`text-footnote ${nt.id === selected ? "text-accent-fg" : "text-label-2"}`}
+                    <button
+                      type="button"
+                      aria-current={nt.id === selected ? "true" : undefined}
+                      onClick={() => {
+                        setChosen(nt.id);
+                      }}
+                      className="flex min-w-0 flex-1 flex-col items-start px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {STRINGS.list.notes(nt.useCount)}
-                    </span>
-                  </button>
-                  <Menu
-                    trigger={
-                      <IconButton
-                        label={STRINGS.list.actionsFor(nt.name)}
-                        size="sm"
-                        variant="plain"
-                        className={nt.id === selected ? "text-accent-fg" : "text-label-2"}
+                      <span className="w-full truncate text-body" title={nt.name}>
+                        {nt.name}
+                      </span>
+                      <span
+                        className={`text-footnote ${nt.id === selected ? "text-accent-fg" : "text-label-2"}`}
                       >
-                        <MoreIcon />
-                      </IconButton>
-                    }
-                  >
-                    <MenuItem
-                      onSelect={() => {
-                        setPending({ kind: "rename", nt });
-                      }}
+                        {STRINGS.list.notes(nt.useCount)}
+                      </span>
+                    </button>
+                    <Menu
+                      trigger={
+                        <IconButton
+                          label={STRINGS.list.actionsFor(nt.name)}
+                          size="sm"
+                          variant="plain"
+                          className={nt.id === selected ? "text-accent-fg" : "text-label-2"}
+                        >
+                          <MoreIcon />
+                        </IconButton>
+                      }
                     >
-                      {STRINGS.list.rename}
-                    </MenuItem>
-                    <MenuItem
-                      onSelect={() => {
-                        setPending({ kind: "add", cloneFrom: nt.id });
-                      }}
-                    >
-                      {STRINGS.list.clone}
-                    </MenuItem>
-                    <MenuSeparator />
-                    <MenuItem
-                      destructive
-                      disabled={items.length <= 1}
-                      onSelect={() => {
-                        setPending({ kind: "delete", nt });
-                      }}
-                    >
-                      {STRINGS.list.delete}
-                    </MenuItem>
-                  </Menu>
-                </li>
-              ))}
-            </ul>
+                      <MenuItem
+                        onSelect={() => {
+                          setPending({ kind: "rename", nt });
+                        }}
+                      >
+                        {STRINGS.list.rename}
+                      </MenuItem>
+                      <MenuItem
+                        onSelect={() => {
+                          setPending({ kind: "add", cloneFrom: nt.id });
+                        }}
+                      >
+                        {STRINGS.list.clone}
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem
+                        destructive
+                        disabled={items.length <= 1}
+                        onSelect={() => {
+                          setPending({ kind: "delete", nt });
+                        }}
+                      >
+                        {STRINGS.list.delete}
+                      </MenuItem>
+                    </Menu>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <Button
+            fullWidth
+            disabled={list.state !== "ok"}
+            onClick={() => {
+              setPending({ kind: "add", cloneFrom: null });
+            }}
+          >
+            {STRINGS.list.add}
+          </Button>
+        </nav>
+
+        <div className={PANEL}>
+          {selected === null ? (
+            list.state === "ok" && (
+              <EmptyState
+                size="page"
+                title={STRINGS.list.selectTitle}
+                description={STRINGS.list.selectBody}
+              />
+            )
+          ) : (
+            <NotetypeDetail
+              key={`${selected}-${version}`}
+              api={api}
+              id={selected}
+              onSaved={refresh}
+            />
           )}
         </div>
-        <Button
-          fullWidth
-          disabled={list.state !== "ok"}
-          onClick={() => {
-            setPending({ kind: "add", cloneFrom: null });
-          }}
-        >
-          {STRINGS.list.add}
-        </Button>
-      </nav>
 
-      <div className={PANEL}>
-        {selected === null ? (
-          list.state === "ok" && (
-            <EmptyState
-              size="page"
-              title={STRINGS.list.selectTitle}
-              description={STRINGS.list.selectBody}
-            />
-          )
-        ) : (
-          <NotetypeDetail
-            key={`${selected}-${version}`}
-            api={api}
-            id={selected}
-            onSaved={refresh}
+        {pending?.kind === "add" && (
+          <AddDialog
+            items={items}
+            cloneFrom={pending.cloneFrom}
+            onClose={() => {
+              setPending(null);
+            }}
+            onAdd={async (from, name) => {
+              setPending(null);
+              if (from.startsWith("clone:")) {
+                const r = await after(
+                  api.notetypesClone(Number(from.slice(6)), name),
+                  STRINGS.add.added,
+                );
+                if (r.status === "ok") setChosen(r.data.output as NotetypeId);
+                return;
+              }
+              const stock = await api.notetypesStock(from as StockNotetypeKind);
+              if (stock.status !== "ok") {
+                toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
+                return;
+              }
+              const r = await after(api.notetypesAdd({ ...stock.data, name }), STRINGS.add.added);
+              if (r.status === "ok") setChosen(r.data.output as NotetypeId);
+            }}
           />
         )}
+        {pending?.kind === "rename" && (
+          <RenameDialog
+            nt={pending.nt}
+            onClose={() => {
+              setPending(null);
+            }}
+            onRename={async (name) => {
+              const id = pending.nt.id;
+              setPending(null);
+              const got = await api.notetypesGet(id);
+              if (got.status !== "ok" || !got.data) {
+                toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
+                return;
+              }
+              await after(api.notetypesUpdate({ ...got.data, name }), STRINGS.rename.done);
+            }}
+          />
+        )}
+        <Alert
+          open={pending?.kind === "delete"}
+          onOpenChange={(open) => {
+            if (!open) setPending(null);
+          }}
+          title={STRINGS.remove.title(pending?.kind === "delete" ? pending.nt.name : "")}
+          message={STRINGS.remove.body(pending?.kind === "delete" ? pending.nt.useCount : 0)}
+          confirmLabel={STRINGS.remove.confirm}
+          cancelLabel={STRINGS.common.cancel}
+          destructive
+          onConfirm={() => {
+            if (pending?.kind === "delete")
+              void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done);
+            setPending(null);
+          }}
+        />
       </div>
-
-      {pending?.kind === "add" && (
-        <AddDialog
-          items={items}
-          cloneFrom={pending.cloneFrom}
-          onClose={() => {
-            setPending(null);
-          }}
-          onAdd={async (from, name) => {
-            setPending(null);
-            if (from.startsWith("clone:")) {
-              const r = await after(
-                api.notetypesClone(Number(from.slice(6)), name),
-                STRINGS.add.added,
-              );
-              if (r.status === "ok") setChosen(r.data.output as NotetypeId);
-              return;
-            }
-            const stock = await api.notetypesStock(from as StockNotetypeKind);
-            if (stock.status !== "ok") {
-              toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
-              return;
-            }
-            const r = await after(api.notetypesAdd({ ...stock.data, name }), STRINGS.add.added);
-            if (r.status === "ok") setChosen(r.data.output as NotetypeId);
-          }}
-        />
-      )}
-      {pending?.kind === "rename" && (
-        <RenameDialog
-          nt={pending.nt}
-          onClose={() => {
-            setPending(null);
-          }}
-          onRename={async (name) => {
-            const id = pending.nt.id;
-            setPending(null);
-            const got = await api.notetypesGet(id);
-            if (got.status !== "ok" || !got.data) {
-              toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
-              return;
-            }
-            await after(api.notetypesUpdate({ ...got.data, name }), STRINGS.rename.done);
-          }}
-        />
-      )}
-      <Alert
-        open={pending?.kind === "delete"}
-        onOpenChange={(open) => {
-          if (!open) setPending(null);
-        }}
-        title={STRINGS.remove.title(pending?.kind === "delete" ? pending.nt.name : "")}
-        message={STRINGS.remove.body(pending?.kind === "delete" ? pending.nt.useCount : 0)}
-        confirmLabel={STRINGS.remove.confirm}
-        cancelLabel={STRINGS.common.cancel}
-        destructive
-        onConfirm={() => {
-          if (pending?.kind === "delete")
-            void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done);
-          setPending(null);
-        }}
-      />
     </div>
   );
 }
