@@ -93,3 +93,4 @@ Decisions taken during the build that the owner should review. Agents propose en
   2. **Card whose original deck is missing:** Athena restores `due` from `odue` before clearing the link; Anki clears both and the original due is lost. Athena's way keeps more of the user's data. Master recommends keeping it.
   3. **Cloze cards with ordinal above 499:** Athena deletes them, Anki never deletes cloze cards by ordinal. Master recommends matching Anki (never delete).
   4. **Not ported yet:** Anki's `last_review_time` repair from the review log; Athena also resets an invalid card type or queue, which Anki does not.
+- **Insights Card Map, "Wrong only" chip (ui-study + master, 2026-11-28):** the plan names the chip but not its meaning. Interim decision: it keeps cards whose last answer was wrong (the red tiles), not cards ever answered wrong. One line to change if the owner meant the other.

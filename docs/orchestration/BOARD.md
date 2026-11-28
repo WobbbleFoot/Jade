@@ -12,16 +12,16 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
 | design-system | — | idle (PALETTE-OPENER approved, BATCH-6) | — | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
-| ui-study | P18.05b2 (critical path) | in progress | 2026-11-28T22:07Z | IO-FRAME-CHECK approved, in PR #1 |
+| ui-study | — | idle (P18.05b2 approved; P18.05c next, once BATCH-6's G0 passes) | — | IO-FRAME-CHECK approved, in PR #1 |
 | ui-authoring | — | idle (I18N-SPLIT in PR #2; P15.05b approved, BATCH-6) | — | P15.05a-2 approved (BATCH-5) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05b2 (ui-study).
+No agent running. Master: BATCH-6 local gates; PR #2 CI.
 
 ## In review / waiting to merge
 - **PR #2 = BATCH-5** (master/BATCH-5 02ef2c7 = batch + I18N-SPLIT; local G0 + G7 pass, startup 487,637 B; hosted CI running).
-- **BATCH-6 (approved, pre-integrated as master/BATCH-6-next a08cfaa):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b; P18.05b1 arrives with P18.05b2's tip.
+- **BATCH-6 (approved; integ branch master/BATCH-6 494799b; local G0,G5,G7 running):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2.
 - **main CI:** run 46189974799 failed 1 e2e on Windows (R16 focus return; rerun queued).
 
 ## Queued next (in order)
