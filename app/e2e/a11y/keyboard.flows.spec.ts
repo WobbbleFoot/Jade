@@ -42,7 +42,14 @@ for (const theme of THEMES) {
 
     test("every screen: Tab walks the page and never traps", async ({ page }) => {
       await openApp(page, { theme });
-      for (const screen of ["today", "decks", "browse", "stats", "notetypes", "settings"] as const) {
+      for (const screen of [
+        "today",
+        "decks",
+        "browse",
+        "stats",
+        "notetypes",
+        "settings",
+      ] as const) {
         await goTo(page, screen);
         const stops = await tabThrough(page, 14);
         expect(stops.length, `${screen}: Tab reaches several controls`).toBeGreaterThan(3);

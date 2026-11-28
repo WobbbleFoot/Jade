@@ -7,7 +7,16 @@ import { APP_THEMES, type ScreenKey, SCREEN_TITLES, axeViolations, goTo, openApp
  * Statistics screen is a known load flake (R-axe-50k): a timeout there is not a finding.
  */
 const SCREENS = Object.keys(SCREEN_TITLES) as ScreenKey[];
-const WINDOWS = ["about", "add", "browse", "note-types", "settings", "card-info", "deck-options", "stats"];
+const WINDOWS = [
+  "about",
+  "add",
+  "browse",
+  "note-types",
+  "settings",
+  "card-info",
+  "deck-options",
+  "stats",
+];
 
 for (const theme of APP_THEMES) {
   test.describe(`app axe ${theme}`, { tag: "@a11y" }, () => {

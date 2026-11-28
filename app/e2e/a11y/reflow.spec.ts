@@ -43,7 +43,7 @@ async function layoutProblems(page: Page): Promise<Problems> {
       if (!visible(el) || !el.textContent.trim()) continue;
       const s = getComputedStyle(el);
       const hides = s.overflowX === "hidden" || s.overflowX === "clip";
-      const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
       // Truncation with an ellipsis or a line clamp is the design; silent clipping is the bug.
       const ellipsis = s.textOverflow === "ellipsis" || s.webkitLineClamp !== "none";
       if (hides && ownText && !ellipsis && el.scrollWidth > el.clientWidth + 1) {
@@ -122,7 +122,9 @@ test.describe("reflow", { tag: "@a11y" }, () => {
       await openApp(page, { theme: "light-hc" });
       await goTo(page, screen);
       await shot(page, `${screen}-light-hc`);
-      expect(await page.evaluate(() => document.documentElement.classList.contains("contrast-more"))).toBe(true);
+      expect(
+        await page.evaluate(() => document.documentElement.classList.contains("contrast-more")),
+      ).toBe(true);
     });
   }
 });
