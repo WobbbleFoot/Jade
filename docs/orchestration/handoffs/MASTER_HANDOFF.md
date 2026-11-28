@@ -26,6 +26,13 @@ Trust the repo for code and the LOG for intent.
 1. PR #1: check the macOS rerun (`gh run view 46177961887`).
    - **Green:** log the macOS failure as a `RISK` (a one-off flake on a new test, to watch). Then `git merge --no-ff master/BATCH-4` into main (or merge the PR), push, tick P18.03 (`node tools/progress.ts --tick P18.03 …`) and log MERGE.
    - **Red again:** treat it as a real bug. Dispatch a fresh **ui-study** agent (`IO-MAC-SPACE`, medium; skills: systematic-debugging, tdd). It reproduces with the Playwright trace from the CI artifact, or by checking which element has focus when Space is pressed, and fixes the root cause. If the cause is in FRAME-NO-REVEAL's host key handling, cc **platform**. Never skip or weaken the test (owner approval needed).
+2a. **NEXTPOS-PARITY (interop-parity, fresh, medium; OWNER ANSWERS: A-NEXTPOS-IMPORT, A-Q6, A-Q22; skills: tdd, test-scenarios).** Dispatch it after PR #1 merges; it changes DATA-KILL-IMPORT code that is in PR #1. Work:
+   - remove the post-import `nextPos` raise;
+   - the kill-during-import test accepts exactly one Check Database fix (the next-position counter), nothing looser;
+   - check the `odid≠0` due-validation skip against Anki's `dbcheck.rs` and `fix_due_*.sql`, and match Anki there too;
+   - fix the ANKI_ANALYSIS nextPos note;
+   - keep G2 green.
+   At merge, mark the DATA-KILL-IMPORT entry in OPEN_QUESTIONS "answered → A-NEXTPOS-IMPORT".
 2. Dispatch (fresh, medium): **P18.05 Insights screens (ui-study) — critical path**; P15.05a-3 (ui-authoring: 30 computed messages, helper/toast literals) + FLAKE-HTML-LANG; WIRE-P15.01b (ui-authoring, Browser uses browser_search_page, after BATCH-5).
 3. BATCH-5: reset `.claude/integ` to main, merge the 5 branches (both A11Y-FOLLOWUPS and P15.05a-2 emptied SIDEWAYS_AT_200 — trivial), register `browser_search_page` in `commands/mod.rs` **and** add it to a `cmds-*` set in `app/src-tauri/permissions/command-groups.toml` (PER-COMMAND-CAPS lock test), `just bindings`, accept public-api for approved items, run G6 visual locally (review P15.05a-2's 6 baselines), push `master/BATCH-5`, open PR, merge on green.
 4. PREACT-MERGE the same way (merge main into `agent/research/SIZE-2-preact`, keep observeResize, re-lock G7 +10%).
@@ -33,7 +40,7 @@ Trust the repo for code and the LOG for intent.
 
 ## Open owner items
 - Already answered (no action left): Preact (A-PREACT-PROOF: merge now), schema-11 (Unify: fail), G8 (Allow), FSRS job (Keep).
-- Possible veto: Athena raises `nextPos` after an .apkg import (DATA-KILL-IMPORT entry in OPEN_QUESTIONS).
+- ~~Possible veto on nextPos~~ **Answered 06:35Z: match Anki (A-NEXTPOS-IMPORT).** See next action 2a.
 - `just dev` checks for wobbblefoot:
   - press Space and 1–4 on a card (private key port);
   - open each window and look for "not allowed" errors (PER-COMMAND-CAPS).

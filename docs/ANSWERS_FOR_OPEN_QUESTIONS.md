@@ -35,6 +35,7 @@
 | P15.03 | A-P11.04, A-P13.02 |
 | P15.05 (i18n) | A-P06.03, A-P12.01 |
 | P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
+| NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
 
 ---
 
@@ -149,3 +150,7 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 **A-PREACT-PROOF — Merge SIZE-2-preact now.** The owner decided this before the local proof and the Dec 1 platform CI results were in. **Action (master):** merge `agent/research/SIZE-2-preact` to `main` through the normal gates. Record it in `LOG.md` as a DECISION, quoting this answer. Note that the earlier rule "never merge SIZE-2-preact without owner" is now met by this answer.
 
 **A-FSRS-RECOMPUTE-JOB — Accepted, with the app-open gap fixed.** The design stays: a pending marker, a background job, two-step undo, and cancel that keeps the marker. **Action (core-storage):** on app open, re-run any leftover `fsrsRecomputePending` marker. Add a test that covers a marker left by a cancelled run.
+
+## Answers recorded 2026-12-02
+
+**A-NEXTPOS-IMPORT — Do not raise `nextPos` after an .apkg import; match Anki.** Owner's answer, verbatim: "Keep it as close as possible to Anki, the import export between apps for .apkg files for decks and cards should be absolutely seemless". It answers the DATA-KILL-IMPORT entry in `OPEN_QUESTIONS.md`. Anki's apkg importer (`rslib/src/import_export/package/apkg/import/`) never changes the counter; only Check Database does (`dbcheck.rs` `update_next_new_position`). **Action (master → interop-parity, step NEXTPOS-PARITY):** remove the post-import `nextPos` raise. The kill-during-import test may then accept exactly one Check Database fix, the next-position counter, and no other change (approved by this answer). Check the `odid≠0` due-validation skip against Anki's `dbcheck.rs` and `fix_due_*.sql`, and match Anki there too. G2 round trips with real Anki must stay green.
