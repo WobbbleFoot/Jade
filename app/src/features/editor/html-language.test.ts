@@ -59,3 +59,25 @@ describe("closing-tag completion", () => {
     });
   }
 });
+
+/**
+ * FLAKE-HTML-LANG. CodeMirror parses an edit with a 20 ms wall-clock budget; on a loaded machine
+ * the budget runs out before the new tag is in the syntax tree and the completion was silently
+ * missed. The handler now waits for the tree (`ensureSyntaxTree`). Here the clock advances 10 ms
+ * per read, so the budget always runs out after a step or two, which is the loaded-machine case
+ * made deterministic: every case must still complete.
+ */
+describe("closing-tag completion on a starved parser", () => {
+  let clock = 0;
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => (clock += 10));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  for (const [name, doc, at, text, expected] of CASES) {
+    it(name, () => {
+      expect(typed(htmlSupport(), doc, at, text)).toBe(expected);
+    });
+  }
+});
