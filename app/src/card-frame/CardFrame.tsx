@@ -128,6 +128,7 @@ export function CardFrame({
   const engine = tts === undefined ? defaultTts() : tts;
   const iframe = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
+  const keyPort = useRef<MessagePort | null>(null);
   const [height, setHeight] = useState(0);
   const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
   useEffect(() => {
@@ -162,6 +163,16 @@ export function CardFrame({
       const h = handlers.current;
       switch (msg.type) {
         case "ready":
+          // F4: the first `ready` carries the frame's private key port. Keys are accepted only
+          // from that port; a later (forged) `ready` cannot replace it.
+          if (!keyPort.current && event.ports[0]) {
+            const port = event.ports[0];
+            keyPort.current = port;
+            port.onmessage = (e: MessageEvent) => {
+              const m = parseFrameMessage(e.data);
+              if (m?.type === "key") handlers.current.onKey?.(m);
+            };
+          }
           setReady(true);
           break;
         case "resize":
@@ -175,7 +186,7 @@ export function CardFrame({
           h.onLinkOpen?.(msg.url);
           break;
         case "key":
-          h.onKey?.(msg);
+          // F4: a `key` posted on the window is forgeable by card JS: never acted on.
           break;
         case "audio:tts": {
           h.onAudio?.(msg);
@@ -197,6 +208,7 @@ export function CardFrame({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
+      keyPort.current?.close();
       handlers.current.engine?.stop();
     };
   }, []);

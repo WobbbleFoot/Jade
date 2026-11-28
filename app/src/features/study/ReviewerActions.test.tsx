@@ -1,6 +1,7 @@
 // Reviewer II (P11.05): actions via shortcuts, the ••• menu and frame keys; undo toast; timer.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
@@ -127,26 +128,10 @@ describe("Reviewer actions", () => {
 
   it("keys pressed inside the card frame run actions", async () => {
     const t = await mount();
-    const frame = document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe');
-    const win = frame?.contentWindow;
-    if (!win) throw new Error("no frame");
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: win,
-          data: {
-            v: 1,
-            type: "key",
-            key: "-",
-            ctrlKey: false,
-            metaKey: false,
-            altKey: false,
-            shiftKey: false,
-            repeat: false,
-          },
-        }),
-      );
-    });
+    const key = connectKeyPort(
+      document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
+    );
+    key("-");
     await waitFor(() => {
       expect(t.calls).toEqual(["bury:buryUser:1"]);
     });
@@ -154,32 +139,12 @@ describe("Reviewer actions", () => {
 
   it("forged frame keys cannot undo, redo or delete (A-P11.04)", async () => {
     const t = await mount();
-    const win = document.querySelector<HTMLIFrameElement>(
-      '[data-slot-role="active"] iframe',
-    )?.contentWindow;
-    if (!win) throw new Error("no frame");
-    const send = (key: string, ctrlKey = false) => {
-      act(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            source: win,
-            data: {
-              v: 1,
-              type: "key",
-              key,
-              ctrlKey,
-              metaKey: false,
-              altKey: false,
-              shiftKey: false,
-              repeat: false,
-            },
-          }),
-        );
-      });
-    };
+    const send = connectKeyPort(
+      document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
+    );
     send("z");
-    send("Backspace", true);
-    send("z", true);
+    send("Backspace", { ctrlKey: true });
+    send("z", { ctrlKey: true });
     await new Promise((r) => setTimeout(r, 50));
     expect(t.calls).toEqual([]);
   });

@@ -27,6 +27,10 @@ export interface MathJaxLike {
 export interface FrameRuntimeDeps {
   doc: Document;
   post: (msg: FrameToHost) => void;
+  /** Private channel to the host used only for real key presses (F4); `post` is forgeable. */
+  postKey: (msg: FrameToHost) => void;
+  /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
+  isTrusted?: (event: Event) => boolean;
   audio: AudioBackend;
   mathJax?: () => MathJaxLike | undefined;
 }
@@ -59,7 +63,14 @@ function runScripts(root: Element, doc: Document): void {
   }
 }
 
-export function createFrameRuntime({ doc, post, audio, mathJax }: FrameRuntimeDeps) {
+export function createFrameRuntime({
+  doc,
+  post,
+  postKey,
+  isTrusted = (e) => e.isTrusted,
+  audio,
+  mathJax,
+}: FrameRuntimeDeps) {
   const queue = new AudioQueue(audio, post);
   let current: RenderPayload | null = null;
   let lastHeight = -1;
@@ -139,7 +150,9 @@ export function createFrameRuntime({ doc, post, audio, mathJax }: FrameRuntimeDe
       t instanceof HTMLSelectElement ||
       (t instanceof HTMLElement && t.isContentEditable);
     if (!editable) {
-      post({
+      // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
+      if (!isTrusted(event)) return;
+      postKey({
         v: 1,
         type: "key",
         key: event.key,
