@@ -137,4 +137,29 @@ impl Collection {
             .collect::<std::result::Result<Vec<i64>, _>>()?;
         Ok(ids)
     }
+
+    /// One page of `search_ids` (`LIMIT/OFFSET` are integers, inlined) plus the match count.
+    pub(crate) fn search_ids_page(
+        &self,
+        search: &str,
+        mode: sqlwriter::SearchMode,
+        order: &SearchOrder,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<i64>, u32)> {
+        let nodes = parser::parse(search).map_err(|err| err.into_app_error(search))?;
+        let db = self.storage.db();
+        let (sql, args) = sqlwriter::build_query(self, &nodes, mode, order)?;
+        let ids = db
+            .prepare(&format!("{sql} LIMIT {limit} OFFSET {offset}"))?
+            .query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        let (sql, args) = sqlwriter::build_query(self, &nodes, mode, &SearchOrder::None)?;
+        let total = db.query_row(
+            &format!("SELECT COUNT(*) FROM ({sql})"),
+            rusqlite::params_from_iter(args.iter()),
+            |row| row.get(0),
+        )?;
+        Ok((ids, total))
+    }
 }
