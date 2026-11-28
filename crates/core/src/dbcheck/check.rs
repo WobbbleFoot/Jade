@@ -14,7 +14,7 @@ use rusqlite::types::Value;
 use serde_json::json;
 
 use super::CheckDatabaseOutput;
-use crate::cards::{CardQueue, CardType};
+use crate::cards::{CardData, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::{BackupLimits, BoolKey, ConfigKey};
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
@@ -25,13 +25,14 @@ use crate::notes::split_tags;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeKind};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
+use crate::revlog::RevlogReviewKind;
 use crate::storage::Table;
+use crate::time::TimestampSecs;
 
 /// A review/day-learning `due` (day number) above this is invalid (~270 years).
 const MAX_REVIEW_DAY: i64 = 100_000;
-/// `nextPos` of a collection without new cards (Athena's default; Anki computes 0).
-const DEFAULT_NEXT_POSITION: i64 = 1;
-/// Cloze cards use ords 0..499 (`c1`–`c500`).
+/// Highest cloze ord (`c500`) a recovery note type is given templates for. Cards of a cloze
+/// note type are never deleted for their ord.
 const MAX_CLOZE_ORD: i64 = 499;
 /// Name given to decks and note types recreated for orphaned rows.
 const RECOVERED_NAME: &str = "Recovered";
@@ -49,6 +50,7 @@ const C_DUE: usize = 8;
 const C_IVL: usize = 9;
 const C_ODUE: usize = 14;
 const C_ODID: usize = 15;
+const C_DATA: usize = 17;
 
 /// i18n keys of the problems Check Database reports (`dbcheck.*`).
 pub(crate) mod keys {
@@ -60,7 +62,10 @@ pub(crate) mod keys {
     pub(crate) const NOTETYPE_ORDS_FIXED: &str = "dbcheck.notetypeOrdsFixed";
     pub(crate) const MISSING_NOTETYPES: &str = "dbcheck.missingNotetypes";
     pub(crate) const FIELD_COUNT_FIXED: &str = "dbcheck.fieldCountFixed";
+    /// Defined for the UI's string table but never emitted: Anki updates `nextPos` silently.
+    #[allow(dead_code)]
     pub(crate) const NEXT_POSITION_FIXED: &str = "dbcheck.nextPositionFixed";
+    pub(crate) const LAST_REVIEW_TIME_FIXED: &str = "dbcheck.lastReviewTimeFixed";
     pub(crate) const CARDS_WITHOUT_NOTES: &str = "dbcheck.cardsWithoutNotes";
     pub(crate) const INVALID_CARD_TYPE: &str = "dbcheck.invalidCardType";
     pub(crate) const INVALID_DUE: &str = "dbcheck.invalidDue";
@@ -268,7 +273,7 @@ impl Collection {
         self.check_cards(job, tally)?;
         self.check_notes_without_cards(job, tally)?;
         // Anki's `update_next_new_position` runs after all card and note repairs.
-        self.check_next_position(tally)?;
+        self.check_next_position()?;
         job.check_cancelled()?;
         job.report("dbcheck.progress.tags", 0, None);
         self.check_tags(tally)?;
@@ -581,28 +586,16 @@ impl Collection {
     /// `max_new_card_position().unwrap_or(0)` = `select max(due)+1 from cards where type=0`
     /// (no range filter, `odue` ignored), set on every run, so it can go down as well as up. The
     /// query yields an error (hence `0`) for no new card (NULL) and for a negative result,
-    /// because Anki reads it as `u32`.
-    ///
-    /// One deliberate difference: with no new card Athena keeps its collection default `1`
-    /// (ANALYSIS §3.5) instead of Anki's `0`. Athena creates every collection with `nextPos = 1`,
-    /// and the data-safety tests require an empty collection to need no repair.
-    fn check_next_position(&mut self, tally: &mut Tally) -> Result<()> {
+    /// because Anki reads it as `u32`. Like Anki, the update is silent: it is not reported as a
+    /// problem (`keys::NEXT_POSITION_FIXED` is never emitted).
+    fn check_next_position(&mut self) -> Result<()> {
         let max: Option<i64> = self.storage.db().query_row(
             "SELECT CAST(max(due) AS INTEGER) FROM cards WHERE type = 0",
             [],
             |row| row.get(0),
         )?;
-        let needed = max.map_or(DEFAULT_NEXT_POSITION, |m| {
-            (m + 1).clamp(0, i64::from(u32::MAX))
-        });
-        let stored = self
-            .get_config_json(ConfigKey::NextNewCardPosition.as_str())?
-            .and_then(|v| v.as_i64());
-        if stored == Some(needed) {
-            return Ok(());
-        }
+        let needed = max.map_or(0, |m| (m + 1).clamp(0, i64::from(u32::MAX)));
         self.put_config_json_if_changed(ConfigKey::NextNewCardPosition.as_str(), &json!(needed))?;
-        tally.add(keys::NEXT_POSITION_FIXED, 1);
         Ok(())
     }
 
@@ -639,6 +632,77 @@ impl Collection {
         tally.add(keys::INVALID_DUE, due_fixed);
         tally.add(keys::INVALID_INTERVAL, ivl_fixed);
         tally.add(keys::INVALID_CARD_TYPE, other_fixed);
+        self.fix_last_review_times(job, tally)
+    }
+
+    /// The tail of Anki's `fix_card_properties` (`storage/card/mod.rs`): for every card with
+    /// revlog entries (`get_last_revlog_info`, `scheduler/fsrs/memory_state.rs`), `lrt` in
+    /// `cards.data` becomes the id (seconds) of its last entry that has a rating and is not
+    /// cramming; an unrated Manual entry with `factor = 0` (a reset) clears it. Cards of type
+    /// new are skipped. Like Anki's `update_card`, `mod` and `usn` are not touched; a fix marks
+    /// the schema modified (`dbcheck.rs` `check_card_properties`: one-way sync).
+    fn fix_last_review_times(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT id, cid, ease, factor, type FROM revlog ORDER BY cid, id")?;
+        let entries = stmt
+            .query_map([], |row| {
+                Ok([0, 1, 2, 3, 4].map(|i| row.get::<_, Value>(i).ok()))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        // (cid, last reviewed at), in card order.
+        let mut last: Vec<(i64, Option<i64>)> = Vec::new();
+        for [id, cid, ease, factor, kind] in &entries {
+            let (Some(id), Some(cid)) = (as_int(id.as_ref()), as_int(cid.as_ref())) else {
+                continue;
+            };
+            let ease = as_int(ease.as_ref()).unwrap_or(0);
+            let factor = as_int(factor.as_ref()).unwrap_or(0);
+            let kind = as_int(kind.as_ref()).unwrap_or(0);
+            if last.last().map(|(c, _)| *c) != Some(cid) {
+                last.push((cid, None));
+            }
+            let Some((_, at)) = last.last_mut() else {
+                continue;
+            };
+            let cramming = kind == RevlogReviewKind::Filtered as i64 && factor == 0;
+            if ease > 0 && !cramming {
+                *at = Some(id / 1000);
+            } else if kind == RevlogReviewKind::Manual as i64 && factor == 0 {
+                *at = None;
+            }
+        }
+        let mut fixed = 0;
+        for (i, (cid, at)) in last.into_iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+            }
+            let Some(mut row) = self.storage.get_row(Table::Cards, &[Value::Integer(cid)])? else {
+                continue;
+            };
+            if as_int(row.get(C_TYPE)) == Some(CardType::New as i64) {
+                continue;
+            }
+            let text = match row.get(C_DATA) {
+                Some(Value::Text(t)) => t.clone(),
+                _ => String::new(),
+            };
+            let mut data = CardData::from_json(&text);
+            let at = at.map(TimestampSecs);
+            if data.last_review_time == at {
+                continue;
+            }
+            data.last_review_time = at;
+            row[C_DATA] = Value::Text(data.to_json());
+            self.storage.put_row(Table::Cards, &row)?;
+            fixed += 1;
+        }
+        if fixed > 0 {
+            self.set_schema_modified()?;
+            tally.add(keys::LAST_REVIEW_TIME_FIXED, fixed);
+        }
         Ok(())
     }
 
@@ -751,8 +815,12 @@ impl Collection {
             let Some(&(cloze, n)) = templates.get(&mid) else {
                 continue;
             };
-            let limit = if cloze { MAX_CLOZE_ORD } else { n - 1 };
-            if !as_int(Some(&ord)).is_some_and(|o| (0..=limit).contains(&o)) {
+            // Anki's `remove_cards_without_template` returns early for cloze note types: their
+            // cards are never deleted for their ord.
+            if cloze {
+                continue;
+            }
+            if !as_int(Some(&ord)).is_some_and(|o| (0..n).contains(&o)) {
                 self.storage
                     .remove_card_with_grave(CardId(id), Usn::PENDING)?;
                 missing_template += 1;
