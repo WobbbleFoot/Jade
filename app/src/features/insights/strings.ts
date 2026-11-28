@@ -77,6 +77,7 @@ export const STRINGS = {
   overdue: (n: number) => t("insights.overdue", { n }),
   nextSeven: (n: number) => t("insights.nextSeven", { n }),
   activeDays: (a: number, b: number) => t("insights.activeDays", { a, b }),
+  estimate: (n: number) => t("insights.estimate", { n }),
   seconds: (n: string) => t("insights.seconds", { n }),
   shortTime: () => t("insights.shortTime"),
   minutes: (n: number) => t("insights.minutes", { n }),

@@ -79,6 +79,16 @@ export function countText(value: number | null, locale?: string): string {
 }
 
 /**
+ * The "About N min" estimate for today's reviews (A-P05.05, computed by core). Nothing at all
+ * when core has none (no answers in the last 30 days), "< 1 min" below a minute.
+ */
+export function estimateText(minutes: number | null): string | null {
+  if (minutes === null || !Number.isFinite(minutes)) return null;
+  if (minutes < 1) return STRINGS.shortTime();
+  return STRINGS.estimate(Math.round(minutes));
+}
+
+/**
  * The points of a daily series worth drawing: days without a figure are dropped (a retention gap
  * is not a 0 %). Fewer than two points is not a trend, so no sparkline.
  */

@@ -195,7 +195,6 @@ describe("Insights Deck screen: tiles", () => {
     expect(
       workload.getByRole("img", { name: /^Next 7 days, one bar per day: / }),
     ).toBeInTheDocument();
-    expect(workload.queryByText(/About .* min/)).not.toBeInTheDocument();
 
     const speed = within(tile("Average time per card"));
     expect(speed.getByText(/^\d+\.\d s$/)).toBeInTheDocument();
@@ -254,6 +253,25 @@ describe("Insights Deck screen: tiles", () => {
       within(tile("Active days")).getByText("Reviews per active day: No data"),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/NaN|undefined/);
+  });
+});
+
+describe("Insights Deck screen: Workload estimate (A-P05.05)", () => {
+  it.each([
+    [null, null],
+    [0.4, "< 1 min"],
+    [12, "About 12 min"],
+  ] as const)("estMinutesToday %s shows %s", async (minutes, text) => {
+    const base = sample("week");
+    install({ deck: (p) => deckInsightsFor({ ...base, estMinutesToday: minutes }, p) });
+    renderDeck();
+    const workload = within(await screen.findByRole("group", { name: "Workload" }));
+    if (text === null) {
+      expect(workload.queryByText(/min$/)).not.toBeInTheDocument();
+      expect(workload.queryByText(/About/)).not.toBeInTheDocument();
+    } else {
+      expect(workload.getByText(text)).toBeInTheDocument();
+    }
   });
 });
 

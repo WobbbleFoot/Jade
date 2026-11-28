@@ -876,6 +876,7 @@
   "insights.deck.loading": "Loading this deck…",
   "insights.deck.path": "Deck path",
   "insights.empty": "No cards yet. Study some cards and your Insights will appear here.",
+  "insights.estimate": "About {n, number} min",
   "insights.expand": "Expand {deck}",
   "insights.hours": "{h} h {m} min",
   "insights.loading": "Loading Insights…",

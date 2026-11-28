@@ -3,7 +3,8 @@
  * figure is what core returned; this file only formats and lays out. A missing figure reads
  * "No data" (never 0 or NaN) and a series with fewer than two days draws no sparkline.
  *
- * `estMinutesToday` is deliberately not shown (owner answer A-P05.05: no time estimates).
+ * The Workload tile shows `estMinutesToday` as "About N min" (owner answer A-P05.05: accepted;
+ * nothing when core has none, "< 1 min" below a minute).
  */
 import { DeltaBadge } from "../../design/insights/DeltaBadge";
 import { KpiCard, type KpiCardProps } from "../../design/insights/KpiCard";
@@ -12,6 +13,7 @@ import type { DailySeries, DeckInsights, InsightsPeriod, MasteryMethod } from ".
 import {
   countText,
   durationText,
+  estimateText,
   PERIOD_DAYS,
   percent,
   retentionStatus,
@@ -88,6 +90,7 @@ export function DeckTiles({
   const common = { headingLevel } satisfies Partial<KpiCardProps>;
   const status = retentionStatus(node);
   const noData = STRINGS.none;
+  const estimate = estimateText(node.estMinutesToday);
 
   const targetFooter = r.targetIsMixed
     ? STRINGS.tile.targetMixed
@@ -127,7 +130,12 @@ export function DeckTiles({
         unit={STRINGS.col.due}
         status={node.overdue > 0 ? STRINGS.overdue(node.overdue) : undefined}
         sparkline={<ForecastBars days={data.forecastNext7} />}
-        footer={STRINGS.tile.next7}
+        footer={
+          <>
+            <p>{STRINGS.tile.next7}</p>
+            {estimate !== null && <p>{estimate}</p>}
+          </>
+        }
       />
       <KpiCard
         {...common}
