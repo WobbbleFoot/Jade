@@ -7,7 +7,15 @@
  * intervals, one lapse and relearning) instead of the base's random revlog, so Card Info's
  * interval chart and review table look like a real card.
  */
-import type { InsightsNode, InsightsPeriod, InsightsTree, RevlogEntry } from "../../bindings";
+import type {
+  DailySeries,
+  DeckInsights,
+  InsightsNode,
+  InsightsPeriod,
+  InsightsTree,
+  RevlogEntry,
+  TroubleSpots,
+} from "../../bindings";
 import { fail, type MockStore } from "../base";
 import { NOW_SECS, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
@@ -371,9 +379,134 @@ export function worstCaseInsightsTree(period: InsightsPeriod = "week"): Insights
   return { period, fsrsEnabled: false, masteryMethod: "maturity", nodes };
 }
 
+// ---- Insights Deck screen (P18.05b1) -------------------------------------------------------
+
+const series = (len: number, f: (i: number) => number | null): DailySeries => ({
+  firstDay: -(len - 1),
+  values: Array.from({ length: len }, (_, i) => f(i)),
+});
+
+/** One deck's KPIs and daily series, derived from its Dashboard row (so the two always agree). */
+export function deckInsightsFor(
+  node: InsightsNode,
+  period: InsightsPeriod,
+  includeStreak = false,
+): DeckInsights {
+  const len = period === "week" ? 7 : 30;
+  const seed = node.deckId;
+  const sparse = node.cardCount === 0 || node.retention.current === null;
+  const r = node.retention.current ?? 0.9;
+  return {
+    node,
+    medianSecs: sparse ? null : (node.avgSecs ?? 6) * 0.85,
+    time7dMs: Math.round(hash(seed, 31) * 9_000_000),
+    time30dMs: Math.round(hash(seed, 32) * 36_000_000),
+    reviewsPerActiveDay: sparse ? null : 20 + Math.round(hash(seed, 33) * 60),
+    forecast30: Math.round(hash(seed, 34) * 900),
+    forecastNext7: Array.from({ length: 7 }, (_, i) => Math.round(hash(seed + i, 35) * 80)),
+    streakDays: includeStreak && !sparse ? 12 : null,
+    longestStreakDays: includeStreak && !sparse ? 31 : null,
+    retentionDaily: series(len, (i) =>
+      sparse || i % 6 === 5 ? null : Math.min(1, Math.max(0, r - 0.04 + hash(seed + i, 36) * 0.08)),
+    ),
+    reviewsDaily: series(len, (i) => (sparse ? 0 : Math.round(hash(seed + i, 37) * 90))),
+    timeDailyMs: series(len, (i) => (sparse ? 0 : Math.round(hash(seed + i, 38) * 1_500_000))),
+    avgSecsDaily: series(len, (i) => (sparse ? null : 4 + hash(seed + i, 39) * 8)),
+  };
+}
+
+export const SAMPLE_DECK_ID = 10_001;
+
+export function sampleDeckInsights(
+  period: InsightsPeriod = "week",
+  includeStreak = false,
+): DeckInsights {
+  const node = sampleInsightsTree(period).nodes.find((n) => n.deckId === SAMPLE_DECK_ID);
+  if (!node) return fail("NotFound", "sample deck missing");
+  return deckInsightsFor(node, period, includeStreak);
+}
+
+/** An existing deck with no cards at all (the empty state). */
+export function emptyDeckInsights(period: InsightsPeriod = "week"): DeckInsights {
+  const node = sampleInsightsTree(period).nodes.at(-1);
+  if (!node) return fail("NotFound", "sample deck missing");
+  return deckInsightsFor({ ...node, cardCount: 0, dueToday: 0, overdue: 0 }, period);
+}
+
+const WORST_PATH = Array.from(
+  { length: 6 },
+  (_, i) => `${LONG_NAMES[i % LONG_NAMES.length] ?? "Deck"} ${String(i)}`,
+).join("::");
+
+/** Worst case: a six-level path with long and CJK names, huge counts, zero retention, no data. */
+export function worstCaseDeckInsights(
+  period: InsightsPeriod = "week",
+  includeStreak = true,
+): DeckInsights {
+  const base = treeNode(7, WORST_PATH, null, 5, 12_345_678, period);
+  const node: InsightsNode = {
+    ...base,
+    deckId: WORST_CASE_DECK_ID,
+    name: WORST_PATH.split("::").at(-1) ?? WORST_PATH,
+    dueToday: 9_876_543,
+    overdue: 1_234_567,
+    timeTotalMs: 9_000_000_000_000,
+    activeDays: 0,
+    activeDaysPrevious: 7,
+    retention: { ...base.retention, current: 0, previous: 1, deltaPp: -100, targetIsMixed: true },
+    avgSecs: null,
+    mastery: null,
+  };
+  return {
+    ...deckInsightsFor(node, period, includeStreak),
+    medianSecs: null,
+    reviewsPerActiveDay: null,
+    time7dMs: 0,
+    time30dMs: 3_000_000_000_000,
+    forecastNext7: [0, 0, 9_876_543, 0, 1, 0, 0],
+  };
+}
+
+export function sampleTroubleSpots(): TroubleSpots {
+  const card = (i: number, label: string, wrong: number, lapses: number) => ({
+    cardId: 1_700_000_000_000 + i,
+    label,
+    wrongRate: wrong,
+    lapses,
+    search: `cid:${String(1_700_000_000_000 + i)}`,
+  });
+  return {
+    leeches: [
+      card(1, "Subjunctive after 'es posible que'", 0.62, 11),
+      card(2, "ser vs estar", 0.55, 9),
+    ],
+    hardestCards: [card(3, "Irregular preterite: andar", 0.48, 6), card(4, "por vs para", 0.41, 5)],
+    hardestTags: [
+      {
+        cardId: null,
+        label: "grammar::subjunctive",
+        wrongRate: 0.39,
+        lapses: null,
+        search: 'tag:"grammar::subjunctive"',
+      },
+    ],
+  };
+}
+
+export function emptyTroubleSpots(): TroubleSpots {
+  return { leeches: [], hardestCards: [], hardestTags: [] };
+}
+
 export const statsScenario: Scenario = (store: MockStore) => ({
   ...insightsHandlers(store),
   statsInsightsTree: ({ period }) => storeInsightsTree(store, period),
+  statsInsightsDeck: ({ deckId, period, includeStreak }) => {
+    if (deckId === WORST_CASE_DECK_ID) return worstCaseDeckInsights(period, includeStreak);
+    const node =
+      storeInsightsTree(store, period).nodes.find((n) => n.deckId === deckId) ??
+      fail("NotFound", `deck ${String(deckId)} not found`);
+    return deckInsightsFor(node, period, includeStreak);
+  },
   statsCard: ({ cardId }) => {
     const card =
       store.cards.find((c) => c.id === cardId) ??

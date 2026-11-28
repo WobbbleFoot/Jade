@@ -71,3 +71,18 @@ export function retentionStatus(node: InsightsNode): string | null {
   if (current === null || target === null || targetIsMixed) return null;
   return current >= target ? STRINGS.aboveTarget : STRINGS.belowTarget;
 }
+
+/** Plain count with grouping ("1,284"); null or non-finite shows "No data", never 0 or NaN. */
+export function countText(value: number | null, locale?: string): string {
+  if (value === null || !Number.isFinite(value)) return STRINGS.none;
+  return new Intl.NumberFormat(locale).format(value);
+}
+
+/**
+ * The points of a daily series worth drawing: days without a figure are dropped (a retention gap
+ * is not a 0 %). Fewer than two points is not a trend, so no sparkline.
+ */
+export function trendValues(series: { values: readonly (number | null)[] }): number[] | null {
+  const kept = series.values.filter((v): v is number => v !== null && Number.isFinite(v));
+  return kept.length >= 2 ? kept : null;
+}

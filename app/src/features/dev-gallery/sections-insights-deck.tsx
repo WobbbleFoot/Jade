@@ -1,0 +1,159 @@
+import { type ReactNode, useState } from "react";
+import type { AppError } from "../../ipc/bindings";
+import {
+  CommandError,
+  createQueryClient,
+  IpcQueryProvider,
+  queryKey,
+  type ReadCommand,
+} from "../../ipc/queries";
+import {
+  emptyDeckInsights,
+  SAMPLE_DECK_ID,
+  sampleDeckInsights,
+  sampleTroubleSpots,
+  WORST_CASE_DECK_ID,
+  worstCaseDeckInsights,
+  worstCaseTroubleSpots,
+} from "../../ipc/mock/scenarios/stats";
+import { DeckScreen } from "../insights/DeckScreen";
+import { type GallerySection, Variant } from "./layout";
+
+/** What a gallery variant's query cache starts with (one cache per variant, so states differ). */
+export type Seed =
+  | { kind: "data"; name: ReadCommand; args: unknown[]; data: unknown }
+  | { kind: "loading"; name: ReadCommand; args: unknown[] }
+  | { kind: "error"; name: ReadCommand; args: unknown[]; error: AppError };
+
+/**
+ * An `IpcQueryProvider` whose cache is pre-seeded: data is there, loading never settles, and an
+ * error arrives right after mount. Anything not seeded (another Period) uses the mock backend.
+ */
+export function SeededQueries({ seeds, children }: { seeds: Seed[]; children: ReactNode }) {
+  const [client] = useState(() => {
+    const c = createQueryClient();
+    for (const seed of seeds) {
+      const key = queryKey(seed.name, seed.args);
+      if (seed.kind === "data") c.setQueryData(key, seed.data);
+      else {
+        void c
+          .query({
+            queryKey: key,
+            queryFn: () =>
+              seed.kind === "loading"
+                ? new Promise<never>(() => undefined)
+                : new Promise<never>((_, reject) => {
+                    setTimeout(() => {
+                      reject(new CommandError(seed.error));
+                    }, 0);
+                  }),
+          })
+          .catch(() => undefined);
+      }
+    }
+    return c;
+  });
+  return <IpcQueryProvider client={client}>{children}</IpcQueryProvider>;
+}
+
+function Box({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex h-[32rem] w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content">
+      {children}
+    </div>
+  );
+}
+
+const ID = SAMPLE_DECK_ID;
+const EMPTY_ID = 10_009;
+const LOADING_ID = 10_002;
+const ERROR_ID = 10_003;
+
+function Deck({ id, seeds, streak = false }: { id: number; seeds: Seed[]; streak?: boolean }) {
+  return (
+    <Box>
+      <SeededQueries seeds={seeds}>
+        <DeckScreen
+          headingLevel={4}
+          deckId={id}
+          period="week"
+          showDeckStreak={streak}
+          onOpenBrowser={() => undefined}
+          onOpenCharts={() => undefined}
+        />
+      </SeededQueries>
+    </Box>
+  );
+}
+
+const deck = (id: number, streak: boolean, data: unknown): Seed => ({
+  kind: "data",
+  name: "statsInsightsDeck",
+  args: [id, "week", streak],
+  data,
+});
+const trouble = (id: number, data: unknown): Seed => ({
+  kind: "data",
+  name: "statsTroubleSpots",
+  args: [id],
+  data,
+});
+
+export const INSIGHTS_DECK_SECTIONS: GallerySection[] = [
+  {
+    id: "insights-deck",
+    title: "Insights Deck screen",
+    group: "Insights",
+    covers: [],
+    render: () => (
+      <>
+        <Variant label="Data (streak shown: the Settings switch is on)">
+          <Deck
+            id={ID}
+            streak
+            seeds={[
+              deck(ID, true, sampleDeckInsights("week", true)),
+              trouble(ID, sampleTroubleSpots()),
+            ]}
+          />
+        </Variant>
+        <Variant label="Loading: tile skeletons">
+          <Deck
+            id={LOADING_ID}
+            seeds={[
+              { kind: "loading", name: "statsInsightsDeck", args: [LOADING_ID, "week", false] },
+              { kind: "loading", name: "statsTroubleSpots", args: [LOADING_ID] },
+            ]}
+          />
+        </Variant>
+        <Variant label="Empty: a deck with no cards">
+          <Deck id={EMPTY_ID} seeds={[deck(EMPTY_ID, false, emptyDeckInsights())]} />
+        </Variant>
+        <Variant label="Error: plain sentence, Details, Try again">
+          <Deck
+            id={ERROR_ID}
+            seeds={[
+              {
+                kind: "error",
+                name: "statsInsightsDeck",
+                args: [ERROR_ID, "week", false],
+                error: { kind: "Db", message: "gallery error: database is locked" },
+              },
+              trouble(ERROR_ID, sampleTroubleSpots()),
+            ]}
+          />
+        </Variant>
+        <Variant label="Worst case: six-level path, long and CJK names, 0 and very large counts, no data">
+          <Deck
+            id={WORST_CASE_DECK_ID}
+            streak
+            seeds={[
+              deck(WORST_CASE_DECK_ID, true, worstCaseDeckInsights("week", true)),
+              trouble(WORST_CASE_DECK_ID, { ...worstCaseTroubleSpots(), leeches: [] }),
+            ]}
+          />
+        </Variant>
+      </>
+    ),
+  },
+];

@@ -1,36 +1,39 @@
 import { type ReactNode } from "react";
-import type { InsightsPeriod, InsightsTree } from "../../ipc/bindings";
-import { InsightsScreen } from "../insights/InsightsScreen";
-import type { InsightsApi } from "../insights/useInsightsTree";
 import { sampleInsightsTree, worstCaseInsightsTree } from "../../ipc/mock/scenarios/stats";
+import type { InsightsTree } from "../../ipc/bindings";
+import { InsightsScreen } from "../insights/InsightsScreen";
 import { type GallerySection, Variant } from "./layout";
+import { type Seed, SeededQueries } from "./sections-insights-deck";
 
-const ok = (make: (period: InsightsPeriod) => InsightsTree): InsightsApi => ({
-  statsInsightsTree: (period) => Promise.resolve({ status: "ok", data: make(period) }),
+const tree = (data: InsightsTree): Seed => ({
+  kind: "data",
+  name: "statsInsightsTree",
+  args: ["week"],
+  data,
 });
-const LOADING: InsightsApi = { statsInsightsTree: () => new Promise(() => undefined) };
-const EMPTY: InsightsApi = {
-  statsInsightsTree: (period) =>
-    Promise.resolve({
-      status: "ok",
-      data: {
-        ...sampleInsightsTree(period),
-        nodes: sampleInsightsTree(period).nodes.map((n) => ({ ...n, cardCount: 0 })),
-      },
-    }),
-};
-const FAILING: InsightsApi = {
-  statsInsightsTree: () =>
-    Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery error" } }),
+const LOADING: Seed = { kind: "loading", name: "statsInsightsTree", args: ["week"] };
+const FAILING: Seed = {
+  kind: "error",
+  name: "statsInsightsTree",
+  args: ["week"],
+  error: { kind: "Db", message: "gallery error" },
 };
 
-function Box({ children }: { children: ReactNode }) {
+function Box({ seed, children }: { seed: Seed; children?: ReactNode }) {
   return (
     <div className="flex h-96 w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content">
-      {children}
+      <SeededQueries seeds={[seed]}>
+        {children ?? <InsightsScreen headingLevel={4} />}
+      </SeededQueries>
     </div>
   );
 }
+
+const SAMPLE = sampleInsightsTree("week");
+const EMPTY: InsightsTree = {
+  ...SAMPLE,
+  nodes: SAMPLE.nodes.map((n) => ({ ...n, cardCount: 0 })),
+};
 
 export const INSIGHTS_DASHBOARD_SECTIONS: GallerySection[] = [
   {
@@ -41,36 +44,19 @@ export const INSIGHTS_DASHBOARD_SECTIONS: GallerySection[] = [
     render: () => (
       <>
         <Variant label="Data (FSRS on: Remembered now): expand a deck with its chevron, open it from the row">
-          <Box>
-            <InsightsScreen
-              headingLevel={4}
-              api={ok((p) => ({
-                ...sampleInsightsTree(p),
-                fsrsEnabled: true,
-                masteryMethod: "fsrs",
-              }))}
-            />
-          </Box>
+          <Box seed={tree({ ...SAMPLE, fsrsEnabled: true, masteryMethod: "fsrs" })} />
         </Variant>
         <Variant label="Loading: skeleton rows">
-          <Box>
-            <InsightsScreen headingLevel={4} api={LOADING} />
-          </Box>
+          <Box seed={LOADING} />
         </Variant>
         <Variant label="Empty: no cards yet">
-          <Box>
-            <InsightsScreen headingLevel={4} api={EMPTY} />
-          </Box>
+          <Box seed={tree(EMPTY)} />
         </Variant>
-        <Variant label="Error: message and Try again">
-          <Box>
-            <InsightsScreen headingLevel={4} api={FAILING} />
-          </Box>
+        <Variant label="Error: plain sentence, Details and Try again">
+          <Box seed={FAILING} />
         </Variant>
         <Variant label="Worst case (maturity: Well-known cards): 500 decks, depth 8, long and non-Latin names">
-          <Box>
-            <InsightsScreen headingLevel={4} api={ok(worstCaseInsightsTree)} />
-          </Box>
+          <Box seed={tree(worstCaseInsightsTree())} />
         </Variant>
       </>
     ),

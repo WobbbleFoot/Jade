@@ -1,0 +1,169 @@
+/**
+ * Insights Deck screen (P18.05b1, plan §8.3): breadcrumb with the full deck path, the two links,
+ * the KPI tiles and Trouble spots. The Period control and Back live in the screen header
+ * (`InsightsScreen`) because the period is shared with the Dashboard.
+ *
+ * Data comes through the shared read hooks (`stats` prefix, so a card change refetches).
+ * Navigation is by callbacks: the app frame wires them in P18.06.
+ */
+import { Fragment, type ReactNode } from "react";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import { Skeleton } from "../../design/primitives/Skeleton";
+import { KpiCard } from "../../design/insights/KpiCard";
+import type { InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
+import { deckSearch } from "../deck/model";
+import { DeckTiles } from "./DeckTiles";
+import { LoadError } from "./LoadError";
+import { STRINGS } from "./strings";
+import { LINK_CLASS, TroublePanel } from "./TroublePanel";
+import { useDeckInsightsLoad, useTroubleSpotsLoad } from "./useInsightsTree";
+
+export interface DeckScreenProps {
+  deckId: number;
+  period: InsightsPeriod;
+  /** The deck's full name when the caller already has it (the Dashboard tree does). */
+  fullName?: string | undefined;
+  masteryMethod?: MasteryMethod | undefined;
+  /** Shows the streak line on the Consistency tile (Settings, P18.07). Default off. */
+  showDeckStreak?: boolean | undefined;
+  onOpenBrowser: (search: string) => void;
+  onOpenCharts: (deckId: number) => void;
+  /** Level of the deck title (the screen title level in the app). */
+  headingLevel?: 1 | 2 | 3 | 4 | undefined;
+}
+
+const TILE_COUNT = 6;
+
+function Breadcrumb({ fullName }: { fullName: string }) {
+  const parts = fullName.split("::");
+  return (
+    <nav aria-label={STRINGS.deck.path} className="min-w-0 text-footnote text-label-2">
+      <ol className="flex flex-wrap items-center gap-x-1.5">
+        {parts.map((part, i) => {
+          const last = i === parts.length - 1;
+          return (
+            <Fragment key={i}>
+              <li
+                aria-current={last ? "page" : undefined}
+                className="min-w-0 [overflow-wrap:anywhere]"
+              >
+                {part}
+              </li>
+              {!last && (
+                <li aria-hidden="true" className="text-label-3">
+                  ›
+                </li>
+              )}
+            </Fragment>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+export function DeckScreen({
+  deckId,
+  period,
+  fullName: givenName,
+  masteryMethod = "maturity",
+  showDeckStreak = false,
+  onOpenBrowser,
+  onOpenCharts,
+  headingLevel = 1,
+}: DeckScreenProps) {
+  const deck = useDeckInsightsLoad(deckId, period, showDeckStreak);
+  const trouble = useTroubleSpotsLoad(deckId);
+  const Heading = ({ 1: "h1", 2: "h2", 3: "h3", 4: "h4" } as const)[headingLevel];
+  const inner = Math.min(headingLevel + 1, 4) as 2 | 3 | 4;
+
+  const data = deck.load.state === "ok" ? deck.load.data : null;
+  const fullName = data?.node.fullName ?? givenName;
+  const leaf = data?.node.name ?? fullName?.split("::").at(-1) ?? STRINGS.title;
+  const empty = data !== null && data.node.cardCount === 0;
+
+  let body: ReactNode;
+  if (deck.load.state === "loading") {
+    body = (
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={STRINGS.deck.loading}
+        className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[64rem]:grid-cols-3"
+      >
+        {Array.from({ length: TILE_COUNT }, (_, i) => (
+          <KpiCard key={i} loading label="" value="" />
+        ))}
+      </div>
+    );
+  } else if (deck.load.state === "error") {
+    body = <LoadError error={deck.load.error} onRetry={deck.reload} headingLevel={inner} />;
+  } else if (empty) {
+    body = <EmptyState size="inline" headingLevel={inner} title={STRINGS.deck.empty} />;
+  } else {
+    body = (
+      <>
+        {data !== null && (
+          <section aria-label={STRINGS.deck.figures}>
+            <DeckTiles
+              data={data}
+              period={period}
+              masteryMethod={masteryMethod}
+              showDeckStreak={showDeckStreak}
+              headingLevel={inner}
+            />
+          </section>
+        )}
+        <TroublePanel
+          load={trouble.load}
+          onRetry={trouble.reload}
+          onOpenBrowser={onOpenBrowser}
+          headingLevel={inner}
+        />
+        {/* P18.05b2 mounts the Card Map here (below Trouble spots). */}
+      </>
+    );
+  }
+
+  return (
+    <div className="@container min-h-0 min-w-0 flex-1 overflow-auto">
+      <div className="flex flex-col gap-4 p-4">
+        <header className="flex flex-col gap-2">
+          {fullName !== undefined ? (
+            <Breadcrumb fullName={fullName} />
+          ) : (
+            <Skeleton className="h-4 w-40" />
+          )}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+            <Heading className="min-w-0 text-title-2 [overflow-wrap:anywhere]">{leaf}</Heading>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-callout">
+              <a
+                href="#charts"
+                className={LINK_CLASS}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenCharts(deckId);
+                }}
+              >
+                {STRINGS.deck.charts}
+              </a>
+              {fullName !== undefined && (
+                <a
+                  href="#browser"
+                  className={LINK_CLASS}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenBrowser(deckSearch(fullName));
+                  }}
+                >
+                  {STRINGS.deck.browser}
+                </a>
+              )}
+            </div>
+          </div>
+        </header>
+        {body}
+      </div>
+    </div>
+  );
+}
