@@ -75,8 +75,7 @@ Trust the repo for code and the LOG for intent.
 ## Owner policies you must apply (all in LOG as DECISION; most are in ORCHESTRATION §12 or memory)
 - **Agents:**
   - Run all 10 sub-agents concurrently, fresh agents only.
-  - Effort: **medium** for queues-search, platform, sync, design-system and ui-study; **low** for the others.
-  - A low-effort agent that needs a revision round for a missed rule is re-dispatched **fresh at medium** (done for P12.03b).
+  - Effort: **medium** for all ten sub-agents (owner, 2026-12-01).
 - **Load:** this is an 8-core T480 with 15 GB of RAM. Wave 2 hit load 35–50 and out-of-memory, which made G6 fail at the dev-server warm-up. Don't dispatch while a G6 merge gate runs, and merge before you build (owner merge-priority rule).
 - **Skills, verified:**
   - Every dispatch starts with "Your first tool calls are Skill(...)", with 2–3 skills.
