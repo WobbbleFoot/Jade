@@ -115,3 +115,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Mechanical extraction: node 24 can import `.ts` directly (`node x.mts`); walk the STRINGS object, emit `t("area.path")` source
   + JSON, hand-write function strings. Scripts were scratch, not committed. Locale switch needs a reload (module-level STRINGS).
 - Worktrees start without node_modules: `pnpm -C app install --offline --frozen-lockfile`. Compound `cd x && git ...` is refused; use plain separate calls.
+- P15.05a-2: AST converter (typescript API, edits by position, `t("area.path")`, template spans to ICU) cleared ~1300 strings in one pass; bail on conditionals/blocks and finish by hand. Narrow layouts: Tailwind v4 container queries (`@container` + `@2xl:`), not viewport breakpoints. A scrolled-out list item still counts as overlapping in `reflow.spec.ts` (rect-based), so cap list height only where items do not overflow in the mock.
