@@ -9,7 +9,7 @@
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { KpiCard } from "../../design/insights/KpiCard";
+import { KPI_CARD } from "../../design/insights/KpiCard";
 import type { InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
 import { deckSearch } from "../deck/model";
 import { DeckTiles } from "./DeckTiles";
@@ -37,28 +37,31 @@ const TILE_COUNT = 6;
 function Breadcrumb({ fullName }: { fullName: string }) {
   const parts = fullName.split("::");
   return (
-    <nav aria-label={STRINGS.deck.path} className="min-w-0 text-footnote text-label-2">
-      <ol className="flex flex-wrap items-center gap-x-1.5">
-        {parts.map((part, i) => {
-          const last = i === parts.length - 1;
-          return (
-            <Fragment key={i}>
-              <li
-                aria-current={last ? "page" : undefined}
-                className="min-w-0 [overflow-wrap:anywhere]"
-              >
-                {part}
+    // A labelled list, not a `nav` landmark: the app already has its navigation landmarks, and
+    // several Deck screens on one page (the gallery) would repeat the same landmark name.
+    <ol
+      aria-label={STRINGS.deck.path}
+      className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-footnote text-label-2"
+    >
+      {parts.map((part, i) => {
+        const last = i === parts.length - 1;
+        return (
+          <Fragment key={i}>
+            <li
+              aria-current={last ? "page" : undefined}
+              className="min-w-0 [overflow-wrap:anywhere]"
+            >
+              {part}
+            </li>
+            {!last && (
+              <li aria-hidden="true" className="text-label-3">
+                ›
               </li>
-              {!last && (
-                <li aria-hidden="true" className="text-label-3">
-                  ›
-                </li>
-              )}
-            </Fragment>
-          );
-        })}
-      </ol>
-    </nav>
+            )}
+          </Fragment>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -92,7 +95,12 @@ export function DeckScreen({
         className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[64rem]:grid-cols-3"
       >
         {Array.from({ length: TILE_COUNT }, (_, i) => (
-          <KpiCard key={i} loading label="" value="" />
+          // Not a `KpiCard`: an empty tile title would be an empty heading.
+          <div key={i} className={KPI_CARD}>
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-8 w-24 rounded-sm" />
+            <Skeleton className="h-4 w-32 rounded-xs" />
+          </div>
         ))}
       </div>
     );
@@ -104,15 +112,13 @@ export function DeckScreen({
     body = (
       <>
         {data !== null && (
-          <section aria-label={STRINGS.deck.figures}>
-            <DeckTiles
-              data={data}
-              period={period}
-              masteryMethod={masteryMethod}
-              showDeckStreak={showDeckStreak}
-              headingLevel={inner}
-            />
-          </section>
+          <DeckTiles
+            data={data}
+            period={period}
+            masteryMethod={masteryMethod}
+            showDeckStreak={showDeckStreak}
+            headingLevel={inner}
+          />
         )}
         <TroublePanel
           load={trouble.load}

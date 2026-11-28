@@ -21,8 +21,9 @@ export function LoadError({
         size="inline"
         headingLevel={headingLevel}
         title={errorSentence(error.kind)}
-        description={<ErrorDetails error={error} />}
         action={<Button onClick={onRetry}>{STRINGS.retry}</Button>}
+        // Not `description`: that is a <p>, and <details> cannot sit inside a paragraph.
+        secondaryAction={<ErrorDetails error={error} />}
       />
     </div>
   );

@@ -34,7 +34,6 @@ export const STRINGS = {
     browser: t("insights.deck.browser"),
     empty: t("insights.deck.empty"),
     loading: t("insights.deck.loading"),
-    figures: t("insights.deck.figures"),
   },
   tile: {
     workload: t("insights.tile.workload"),

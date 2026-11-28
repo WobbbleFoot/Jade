@@ -115,7 +115,7 @@ describe("Insights Deck screen: header", () => {
     await user.click(await screen.findByRole("button", { name: "Expand Languages" }));
     await user.click(screen.getByRole("button", { name: "Open Insights for Spanish" }));
 
-    const path = await screen.findByRole("navigation", { name: "Deck path" });
+    const path = await screen.findByRole("list", { name: "Deck path" });
     expect(
       within(path)
         .getAllByRole("listitem", { hidden: false })
@@ -363,7 +363,7 @@ describe("Insights Deck screen: states", () => {
       trouble: worstCaseTroubleSpots,
     });
     renderDeck({ deckId: 999_999, showDeckStreak: true });
-    const path = await screen.findByRole("navigation", { name: "Deck path" });
+    const path = await screen.findByRole("list", { name: "Deck path" });
     expect(within(path).getAllByRole("listitem")).toHaveLength(6);
     const workload = within(tile("Workload"));
     expect(workload.getByText("9,876,543")).toBeInTheDocument();
