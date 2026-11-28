@@ -504,3 +504,105 @@ fn browser_first_page_budget() {
         assert!(elapsed.as_millis() < 150, "first page took {elapsed:?}");
     }
 }
+
+// P15.01b (CCR-25): a page is exactly a slice of the full sorted search, plus the total.
+#[test]
+fn page_is_a_slice_of_the_full_search() {
+    let mut f = Fixture::new();
+    for mode in [BrowserMode::Cards, BrowserMode::Notes] {
+        for reverse in [false, true] {
+            let all = f
+                .col
+                .browser_search("", mode, BrowserColumn::SortField, reverse)
+                .unwrap();
+            for (offset, limit) in [(0u32, 2u32), (1, 2), (2, 5), (3, 1), (9, 4)] {
+                let page = f
+                    .col
+                    .browser_search_page("", mode, BrowserColumn::SortField, reverse, offset, limit)
+                    .unwrap();
+                let from = (offset as usize).min(all.len());
+                let to = (from + limit as usize).min(all.len());
+                assert_eq!(
+                    page.ids,
+                    all[from..to],
+                    "{mode:?} {reverse} {offset}+{limit}"
+                );
+                assert_eq!(page.total as usize, all.len());
+            }
+        }
+    }
+}
+
+#[test]
+fn page_total_counts_matches_and_hostile_text_stays_a_parameter() {
+    let mut f = Fixture::new();
+    let page = f
+        .col
+        .browser_search_page(
+            "tag:fruit",
+            BrowserMode::Notes,
+            BrowserColumn::SortField,
+            false,
+            0,
+            50,
+        )
+        .unwrap();
+    assert_eq!((page.ids, page.total), (vec![f.notes[0].0], 1));
+    let page = f
+        .col
+        .browser_search_page(
+            "\"x'); DROP TABLE cards; --\"",
+            BrowserMode::Cards,
+            BrowserColumn::Due,
+            false,
+            0,
+            5,
+        )
+        .unwrap();
+    assert_eq!(page.total, 0);
+    assert_eq!(f.sorted(BrowserColumn::Due, false).len(), 3);
+}
+
+// P15.01b: the sort-field page query must walk the NOCASE index (no full sort of all notes).
+#[test]
+fn sort_field_page_query_uses_the_nocase_index() {
+    let f = Fixture::new();
+    let order = SearchOrder::Column {
+        column: BrowserColumn::SortField,
+        reverse: false,
+    };
+    let (sql, _) = crate::search::sqlwriter::build_query(
+        &f.col,
+        &crate::search::parser::parse("").unwrap(),
+        crate::search::sqlwriter::SearchMode::Cards,
+        &order,
+    )
+    .unwrap();
+    let plan: Vec<String> = f
+        .col
+        .storage
+        .db()
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql} LIMIT 50"))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let plan = plan.join(" | ");
+    assert!(plan.contains("ix_notes_sfld_nocase"), "{plan}");
+    assert!(!plan.contains("FOR ORDER BY"), "full sort: {plan}");
+}
+
+// Anki sorts the sort-field column `n.sfld collate nocase asc, c.ord asc` and leaves ties between
+// notes with equal sort fields to SQLite (rslib/src/search/mod.rs, `Column::SortField`). We
+// keep `sfld, ord` and break remaining ties by card id, so pages never overlap.
+#[test]
+fn sort_field_order_follows_anki_then_card_id() {
+    let mut f = Fixture::new();
+    let nt = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+    let a2 = add(&mut f.col, nt, "APPLE", "dup", &[]);
+    let a2c = f.col.card_ids_of_note(a2).unwrap()[0];
+    let ids = f.sorted(BrowserColumn::SortField, false);
+    // "apple" and "APPLE" tie under NOCASE: card id decides; banana, cherry follow.
+    assert_eq!(ids, vec![f.a, a2c, f.b, f.c]);
+}

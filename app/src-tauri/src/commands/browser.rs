@@ -33,6 +33,25 @@ pub async fn browser_search(
     .await
 }
 
+/// One page of sorted ids plus the total match count (CCR-25). Not yet registered: the master
+/// adds it to `commands/mod.rs` and regenerates the bindings. (core step P15.01b)
+#[tauri::command]
+#[specta::specta]
+pub async fn browser_search_page(
+    state: State<'_, AppState>,
+    search: String,
+    mode: athena_core::browser::BrowserMode,
+    column: athena_core::browser::BrowserColumn,
+    reverse: bool,
+    offset: u32,
+    limit: u32,
+) -> Result<athena_core::browser::BrowserPage, AppError> {
+    with_col(&state, move |col| {
+        col.browser_search_page(&search, mode, column, reverse, offset, limit)
+    })
+    .await
+}
+
 /// Rows for visible ids. Cells are typed `CellValue`s the UI formats through i18n
 /// (A-P06.03). (core step P06.03)
 #[tauri::command]

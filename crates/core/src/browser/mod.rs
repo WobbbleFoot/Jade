@@ -137,6 +137,15 @@ pub struct BrowserRow {
     pub state: RowState,
 }
 
+/// One page of ids from `browser_search_page` and the total number of matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPage {
+    pub ids: Vec<i64>,
+    pub total: u32,
+}
+
 /// Find & Replace (P06.04).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -169,6 +178,26 @@ impl Collection {
         reverse: bool,
     ) -> Result<Vec<i64>> {
         self.browser_search_inner(search, mode, column, reverse)
+    }
+
+    /// One page (`offset`, `limit`) of the sorted search plus the total match count, so the
+    /// Browser never materialises every id (CCR-25). Feed `ids` to `browser_rows`.
+    pub fn browser_search_page(
+        &mut self,
+        search: &str,
+        mode: BrowserMode,
+        column: BrowserColumn,
+        reverse: bool,
+        offset: u32,
+        limit: u32,
+    ) -> Result<BrowserPage> {
+        let mode = match mode {
+            BrowserMode::Cards => crate::search::sqlwriter::SearchMode::Cards,
+            BrowserMode::Notes => crate::search::sqlwriter::SearchMode::Notes,
+        };
+        let order = crate::search::SearchOrder::Column { column, reverse };
+        let (ids, total) = self.search_ids_page(search, mode, &order, offset, limit)?;
+        Ok(BrowserPage { ids, total })
     }
 
     /// Rows for a visible slice of ids (virtualised table).
