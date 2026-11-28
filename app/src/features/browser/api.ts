@@ -72,11 +72,17 @@ export type SearchState =
   | { state: "error"; error: AppError; invalid: boolean };
 
 /** Search + paged row cache for the table. */
-export function useBrowserTable(api: BrowserApi, initial: Query) {
+export function useBrowserTable(
+  api: BrowserApi,
+  initial: Query,
+  /** Columns the user chose in an earlier session, per mode. */
+  initialColumns: Partial<Record<BrowserMode, BrowserColumn[]>> = {},
+) {
   const [columnsInfo] = useAsync(() => api.browserColumns(), true);
   const info: BrowserColumnInfo[] = columnsInfo.state === "ok" ? columnsInfo.data : NO_COLUMNS;
   const [query, setQuery] = useState<Query>(initial);
-  const [userColumns, setUserColumns] = useState<Partial<Record<BrowserMode, BrowserColumn[]>>>({});
+  const [userColumns, setUserColumns] =
+    useState<Partial<Record<BrowserMode, BrowserColumn[]>>>(initialColumns);
   // Stable identity: a new array every render would re-render every table row.
   const columns = useMemo(
     () => userColumns[query.mode] ?? defaultColumns(info, query.mode),
@@ -122,6 +128,8 @@ export function useBrowserTable(api: BrowserApi, initial: Query) {
     query,
     info,
     columns,
+    /** The user's own column choice per mode (remembered by the Browser). */
+    userColumns,
     search,
     generation,
     apply,

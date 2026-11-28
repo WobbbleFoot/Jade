@@ -50,6 +50,12 @@ export const SECTION_IDS = [
   "maintenance-tags",
   "maintenance-media-worst",
   "maintenance-error",
+  "occlusion-empty",
+  "occlusion-filled",
+  "occlusion-image-error",
+  "occlusion-worst",
+  "occlusion-load-error",
+  "occlusion-note",
 ] as const;
 
 /**

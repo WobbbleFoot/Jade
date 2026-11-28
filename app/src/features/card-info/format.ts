@@ -59,6 +59,12 @@ export function formatDifficulty(difficulty: number, locale?: string): string {
   return formatPercent((difficulty - 1) / 9, locale);
 }
 
+/** Difficulty (1-10) in three plain bands: the same linear 0-100 % figure, split in thirds. */
+export function difficultyLevel(difficulty: number): "easy" | "medium" | "hard" {
+  const fraction = (difficulty - 1) / 9;
+  return fraction < 1 / 3 ? "easy" : fraction < 2 / 3 ? "medium" : "hard";
+}
+
 /** Revlog `easeFactor` under FSRS is difficulty scaled to 100–1100 (0–100 %). */
 export function formatRevlogEase(entry: RevlogEntry, fsrs: boolean, locale?: string): string {
   if (entry.easeFactor === 0) return "—";

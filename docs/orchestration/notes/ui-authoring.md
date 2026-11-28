@@ -99,3 +99,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Run commands as simple, separate Bash calls: `cd … && a; b` chains with `&` or `pkill` get refused in the worktree.
 - `eslint --fix` turns `x as T` into `x!`, which the config then forbids; write a throwing helper instead.
 - opener plugin exports function is `revealItemInDir`. `profiles/api.ts` has the injectable `Reveal`.
+
+- P12.03b: IO editor in `features/editor/occlusion/` (model.ts pure; `OcclusionNoteEditorLazy` is the lazy entry;
+  `OCCLUSION_SECTIONS` unregistered). Card script `card-frame/image-occlusion.ts` installs `anki.imageOcclusion.setup`
+  (HTML lower-cases `data-occludeInactive` -> read `dataset.occludeinactive`). `TextField` uses `onValueChange`, not
+  `onChange`; Spinner has no label prop. Test names: list buttons also match `/^Rectangle 1/`, use `/^Rectangle 1, group/`.
+  Gate runs ~5+ min; run in background and wait for the task notification (no Monitor tool).
+
+- P12.03b r1: Add window hosts the IO editor (isOcclusionNotetype in editor/occlusion/host.ts); headless-gate flakiness under load comes from Playwright global-setup 30 s goto; heredocs in Bash can be refused by the worktree guard, use Write.

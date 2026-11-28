@@ -6,6 +6,7 @@ import type { AudioBackend } from "./audio-queue";
 import type { FrameToHost } from "./protocol";
 import { createFrameRuntime, type MathJaxLike } from "./runtime";
 import { mediaUrl } from "./media-url";
+import { installImageOcclusion } from "./image-occlusion";
 
 const parent = window.parent;
 const post = (msg: FrameToHost) => {
@@ -30,6 +31,8 @@ const audio: AudioBackend = {
     player = null;
   },
 };
+
+installImageOcclusion(window);
 
 const runtime = createFrameRuntime({
   doc: document,

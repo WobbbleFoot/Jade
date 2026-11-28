@@ -4,7 +4,7 @@
  * the rows in view (a page at a time), so 200k results scroll without loading every row.
  */
 import { formatCell } from "./cells";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -38,6 +38,12 @@ import {
   toggleColumn,
 } from "./model";
 import { columnLabel, FLAG_NAMES, STRINGS } from "./strings";
+import {
+  defaultViewStorage,
+  loadBrowserView,
+  saveBrowserView,
+  type ViewStorage,
+} from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
 import { commandBus, currentWindowKind } from "../../platform";
 
@@ -82,24 +88,40 @@ const NO_ACTIVE = { id: null, row: null } as const;
 export function Browser({
   api = defaultApi,
   initialSearch = "",
-  initialMode = "cards",
+  initialMode,
   onExport,
+  storage,
 }: {
   api?: BrowserApi;
   initialSearch?: string;
+  /** Default: the mode the browser was last left in. */
   initialMode?: BrowserMode;
+  /** Where the view (density, mode, sort, columns) is remembered. Default localStorage. */
+  storage?: ViewStorage | null;
   /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
   onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
 }) {
-  const t = useBrowserTable(api, {
-    text: initialSearch,
-    mode: initialMode,
-    column: "sortField",
-    reverse: false,
-  });
+  // The view as the user left it, on this device (view-prefs.ts).
+  const [store] = useState(() => (storage === undefined ? defaultViewStorage() : storage));
+  const [remembered] = useState(() => loadBrowserView(store));
+  const t = useBrowserTable(
+    api,
+    {
+      text: initialSearch,
+      mode: initialMode ?? remembered.mode,
+      column: remembered.column,
+      reverse: remembered.reverse,
+    },
+    remembered.columns,
+  );
   const [sidebar] = useAsync(() => loadSidebar(api), true);
   const [text, setText] = useState(initialSearch);
-  const [density, setDensity] = useState<TableDensity>("regular");
+  const [density, setDensity] = useState<TableDensity>(remembered.density);
+  const { mode, column, reverse } = t.query;
+  const { userColumns } = t;
+  useEffect(() => {
+    saveBrowserView(store, { density, mode, column, reverse, columns: userColumns });
+  }, [store, density, mode, column, reverse, userColumns]);
   const [selection, setSelection] = useState<ReadonlySet<number | string>>(new Set());
   const [active, setActive] = useState<{ id: number | null; row: BrowserRow | null }>(NO_ACTIVE);
   const [recents, setRecents] = useState<string[]>([]);

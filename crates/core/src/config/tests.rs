@@ -426,3 +426,63 @@ fn timing_today_works_on_a_new_collection() {
     assert_eq!(midnight.next_day_at.0 % TimestampSecs::DAY, 0);
     assert!(midnight.next_day_at > midnight.now);
 }
+
+/// "Tweak a setting today, close the app, open it tomorrow": every kind of setting the Settings
+/// window writes (typed preferences, the UI preferences' JSON entry, a boolean) is read back
+/// unchanged from the collection file after it was closed and opened again.
+#[test]
+fn config_survives_reopen() {
+    let dir = std::env::temp_dir().join(format!("athena-config-reopen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("collection.db");
+    let _ = std::fs::remove_file(&path);
+    let clock = || std::sync::Arc::new(FixedClock::at_secs(NOW));
+
+    let saved = Preferences {
+        rollover: 6,
+        learn_ahead_mins: 45,
+        time_limit_mins: 25,
+        add_to_current_deck: false,
+        new_cards_ignore_review_limit: true,
+        apply_all_parent_limits: true,
+        fsrs: false,
+        load_balancer: false,
+        backups: BackupLimits {
+            daily: 3,
+            weekly: 2,
+            monthly: 1,
+            minimum_interval_mins: 90,
+        },
+    };
+    let ui_prefs = serde_json::json!({
+        "twoButtonMode": true,
+        "showTimer": true,
+        "cardWidth": "wide",
+        "startupView": "lastDeck",
+        "showSidebar": false,
+        "pasteBehavior": "plainText",
+        "autoSyncOnOpenClose": false,
+        "syncMedia": false,
+    });
+
+    // Today.
+    let mut col = Collection::open(&path, clock()).unwrap();
+    assert_ne!(col.get_preferences().unwrap(), saved);
+    col.set_preferences(saved.clone()).unwrap();
+    col.set_config_json("athenaUiPrefs", ui_prefs.clone())
+        .unwrap();
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    col.close(false).unwrap();
+
+    // Tomorrow.
+    let col = Collection::open(&path, clock()).unwrap();
+    assert_eq!(col.get_preferences().unwrap(), saved);
+    assert_eq!(
+        col.get_config_json("athenaUiPrefs").unwrap(),
+        Some(ui_prefs)
+    );
+    assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
+    col.close(false).unwrap();
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

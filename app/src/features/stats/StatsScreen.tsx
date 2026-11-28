@@ -297,6 +297,7 @@ export function StatsScreen({
             data={histogramData(g.intervals, (s, i) => daysLabel(s, i, g.intervals))}
             headingLevel={2}
           />
+          <p className="mt-2 text-footnote text-label-2">{STRINGS.intervals.subtitle}</p>
         </Card>
 
         {g.fsrs ? (
@@ -318,6 +319,7 @@ export function StatsScreen({
                 data={histogramData(g.stability, (s, i) => daysLabel(s, i, g.stability))}
                 headingLevel={2}
               />
+              <p className="mt-2 text-footnote text-label-2">{STRINGS.stability.subtitle}</p>
             </Card>
             <Card>
               <Histogram
@@ -328,6 +330,7 @@ export function StatsScreen({
                 )}
                 headingLevel={2}
               />
+              <p className="mt-2 text-footnote text-label-2">{STRINGS.retrievability.subtitle}</p>
             </Card>
           </>
         ) : (
@@ -380,6 +383,7 @@ export function StatsScreen({
             labels={STRINGS.retention}
             headingLevel={2}
           />
+          <p className="mt-2 text-footnote text-label-2">{STRINGS.retention.subtitle}</p>
         </Card>
       </div>
     );

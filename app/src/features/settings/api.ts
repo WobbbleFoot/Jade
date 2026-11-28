@@ -2,8 +2,10 @@
  * The IPC surface Settings uses, and `useSettings`: loads Preferences + UI prefs, applies each
  * change immediately (no Save button, as in system settings) and rolls it back if the save fails.
  */
-import { useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useRef, useState } from "react";
 import { type BackupLimits, commands, type Preferences } from "../../ipc/bindings";
+import { queryKey } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY, type UiPrefs } from "./model";
 
@@ -47,6 +49,14 @@ export function useSettings(api: SettingsApi) {
   const [state, reload, setState] = useAsync(() => load(api), true);
   const [status, setStatus] = useState<SaveStatus>("idle");
   const seq = useRef(0);
+  // The rest of the app reads settings through the query cache (`useAppSettings`): a saved change
+  // is put there at once, so it applies in this window without a restart. Other windows hear of
+  // it through the collection's change events. No client: a test or the gallery.
+  const client = useContext(QueryClientContext);
+  const publish = (saved: SettingsData) => {
+    client?.setQueryData(queryKey("configGetJson", [UI_PREFS_KEY]), { ...saved.ui });
+    client?.setQueryData(queryKey("configGetPreferences", []), saved.prefs);
+  };
   const data = state.state === "ok" ? state.data : null;
 
   const commit = (
@@ -59,6 +69,8 @@ export function useSettings(api: SettingsApi) {
     setStatus("saving");
     void save().then(
       (r) => {
+        // Published even when a newer change is already on its way: this one is saved.
+        if (r.status === "ok") publish(next);
         if (id !== seq.current) return;
         if (r.status === "ok") {
           setStatus("saved");

@@ -48,18 +48,18 @@ describe("Statistics screen", () => {
     setup();
     for (const name of [
       "Today",
-      "Future due",
+      "Coming up",
       "Calendar",
       "Reviews",
       "Card counts",
-      "Review intervals",
+      "Time between reviews",
       "Difficulty",
-      "Card stability",
-      "Card retrievability",
-      "Hourly breakdown",
+      "How long memories last",
+      "Chance you remember it",
+      "Time of day",
       "Answer buttons",
       "Added",
-      "True retention",
+      "How often you remember",
     ])
       expect(await heading(name)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Ease" })).not.toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("Statistics screen", () => {
   it("shows Difficulty with a plain-language subtitle under FSRS", async () => {
     setup();
     expect(await heading("Difficulty")).toBeInTheDocument();
-    expect(screen.getByText("How hard cards are for you")).toBeInTheDocument();
+    expect(screen.getByText("Cards further right are harder for you.")).toBeInTheDocument();
   });
 
   it("shows Ease instead of the FSRS graphs under SM-2", async () => {
@@ -102,7 +102,7 @@ describe("Statistics screen", () => {
     };
     setup({ api });
     expect(await heading("Ease")).toBeInTheDocument();
-    expect(screen.getByText("How hard cards are for you")).toBeInTheDocument();
+    expect(screen.getByText("Cards further right are easier for you.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Difficulty" })).not.toBeInTheDocument();
   });
 

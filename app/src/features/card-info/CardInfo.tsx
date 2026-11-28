@@ -11,6 +11,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { LineChart } from "../../design/charts/CartesianChart";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { Disclosure } from "../../design/primitives/Disclosure";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import {
   type AppError,
@@ -20,6 +21,7 @@ import {
   type NoteId,
 } from "../../ipc/bindings";
 import {
+  difficultyLevel,
   formatDate,
   formatDateTime,
   formatDifficulty,
@@ -228,9 +230,6 @@ function Details({
           <Fact term={STRINGS.facts.interval}>
             {isNew ? STRINGS.facts.newCard : formatSpan(stats.intervalDays * DAY)}
           </Fact>
-          {!fsrs && stats.ease > 0 && (
-            <Fact term={STRINGS.facts.ease}>{formatEase(stats.ease, locale)}</Fact>
-          )}
           <Fact term={STRINGS.facts.reviews}>{stats.reviews}</Fact>
           <Fact term={STRINGS.facts.lapses}>{stats.lapses}</Fact>
           <Fact term={STRINGS.facts.averageTime}>{formatDuration(stats.averageMillis)}</Fact>
@@ -238,13 +237,40 @@ function Details({
           <Fact term={STRINGS.facts.notetype}>{stats.notetype}</Fact>
           <Fact term={STRINGS.facts.template}>{stats.template}</Fact>
           <Fact term={STRINGS.facts.deck}>{stats.deck}</Fact>
-          <Fact term={STRINGS.facts.cardId}>
-            <span className="font-mono select-text">{stats.cardId}</span>
-          </Fact>
-          <Fact term={STRINGS.facts.noteId}>
-            <span className="font-mono select-text">{stats.noteId}</span>
-          </Fact>
         </dl>
+        <Disclosure title={STRINGS.technical.title} className="mt-3">
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3 pt-1">
+            {stats.memoryState?.difficulty != null && (
+              <Fact term={STRINGS.technical.difficulty}>
+                {formatDifficulty(stats.memoryState.difficulty, locale)}
+              </Fact>
+            )}
+            {stats.memoryState?.stability != null && (
+              <Fact term={STRINGS.technical.stability}>
+                {formatSpan(stats.memoryState.stability * DAY)}
+              </Fact>
+            )}
+            {stats.retrievability !== null && (
+              <Fact term={STRINGS.technical.retrievability}>
+                {formatPercent(stats.retrievability, locale)}
+              </Fact>
+            )}
+            {stats.desiredRetention !== null && (
+              <Fact term={STRINGS.technical.desiredRetention}>
+                {formatPercent(stats.desiredRetention, locale)}
+              </Fact>
+            )}
+            {!fsrs && stats.ease > 0 && (
+              <Fact term={STRINGS.technical.ease}>{formatEase(stats.ease, locale)}</Fact>
+            )}
+            <Fact term={STRINGS.facts.cardId}>
+              <span className="font-mono select-text">{stats.cardId}</span>
+            </Fact>
+            <Fact term={STRINGS.facts.noteId}>
+              <span className="font-mono select-text">{stats.noteId}</span>
+            </Fact>
+          </dl>
+        </Disclosure>
       </section>
 
       {stats.memoryState && (
@@ -253,9 +279,9 @@ function Details({
             {STRINGS.memory.label}
           </h2>
           <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
-            {stats.memoryState.difficulty !== null && (
-              <Fact term={STRINGS.memory.difficulty}>
-                {formatDifficulty(stats.memoryState.difficulty, locale)}
+            {stats.retrievability !== null && (
+              <Fact term={STRINGS.memory.retrievability}>
+                {formatPercent(stats.retrievability, locale)}
               </Fact>
             )}
             {stats.memoryState.stability !== null && (
@@ -263,9 +289,9 @@ function Details({
                 {formatSpan(stats.memoryState.stability * DAY)}
               </Fact>
             )}
-            {stats.retrievability !== null && (
-              <Fact term={STRINGS.memory.retrievability}>
-                {formatPercent(stats.retrievability, locale)}
+            {stats.memoryState.difficulty !== null && (
+              <Fact term={STRINGS.memory.difficulty}>
+                {STRINGS.memory.levels[difficultyLevel(stats.memoryState.difficulty)]}
               </Fact>
             )}
             {stats.desiredRetention !== null && (

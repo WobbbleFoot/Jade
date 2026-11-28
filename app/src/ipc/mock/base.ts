@@ -329,7 +329,11 @@ function graphs(store: MockStore, days: number): GraphsData {
   };
 }
 
+/** Where the mock keeps what Settings saved (the real core stores each field in the collection). */
+const SAVED_PREFERENCES = "mock:preferences";
+
 function preferences(store: MockStore): Preferences {
+  const saved = store.config.get(SAVED_PREFERENCES) as Partial<Preferences> | undefined;
   return {
     rollover: 4,
     learnAheadMins: 20,
@@ -337,9 +341,10 @@ function preferences(store: MockStore): Preferences {
     addToCurrentDeck: true,
     newCardsIgnoreReviewLimit: false,
     applyAllParentLimits: false,
-    fsrs: store.bools.get("fsrs") ?? true,
     loadBalancer: false,
     backups: { daily: 12, weekly: 10, monthly: 9, minimumIntervalMins: 30 },
+    ...saved,
+    fsrs: store.bools.get("fsrs") ?? true,
   };
 }
 
@@ -496,6 +501,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     configGetPreferences: () => preferences(store),
     configSetPreferences: ({ prefs }) => {
       store.bools.set("fsrs", prefs.fsrs);
+      // Every field is kept, as in the core: a saved setting reads back the same.
+      store.config.set(SAVED_PREFERENCES, prefs);
       return op(store, "updateConfig", null, "config", "studyQueues");
     },
     configGetBool: ({ key }) => store.bools.get(key) ?? false,
