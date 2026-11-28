@@ -19,16 +19,28 @@
 
     | Internal term | What the user sees first | Detail on demand |
     |---|---|---|
-    | Retrievability | "Chance you remember it now: 87%" | "Retrievability (FSRS)" |
-    | Stability | "Memory lasts about 24 days" | "Stability: 24.1 days" |
-    | Difficulty (FSRS) | "Difficulty: hard / medium / easy" | the 1–10 value |
-    | Lapses | "Times forgotten" | — |
-    | Desired retention | "How much you want to remember: 90%" | live workload preview |
+    | Retrievability | "Chance you remember it now: 87%" | "Retrievability (FSRS): 87%" in "Technical details" |
+    | Stability | "Memory lasts about 24 days" | "Stability (FSRS): 24.1 days" |
+    | Difficulty (FSRS) | "Difficulty: Easy / Medium / Hard" | "Difficulty (FSRS): 51%" |
+    | Ease (SM-2) | "Difficulty: Easy / Medium / Hard" band from the ease factor; the default 250% reads Medium, lower ease reads Hard, higher reads Easy (owner, 2026-12-01; exact thresholds set by SM2-BAND) | "Ease (SM-2): 250%"; chart "Ease" (SM-2 mode) with the subtitle "Cards further right are easier for you." |
+    | Lapses | "Times forgotten" | not needed |
+    | Reviews (count) | "Times reviewed" | — |
+    | Due | "Next review" | — |
+    | Interval | "Time between reviews" | revlog column "Next review in" |
+    | Position (new card) | "Place in the new cards" | — |
+    | Desired retention | "How much you want to remember: 90%" | live workload preview; "Desired retention" under Technical details |
+    | True retention | "How often you remember" (+ subtitle "…Also called true retention") | the per-period table |
+    | Young / Mature | "Recently learned" / "Well known" | tooltip: "under / over 21 days between reviews" |
+    | Leech | "You keep forgetting this card" | tag `leech` in the browser |
     | Revlog | "Review history" | — |
     | Preset / deck config | "Options group" | — |
-    | Learning steps, intervals | "When you'll see it again" with plain times ("in 10 minutes", "tomorrow") | the raw steps |
-    | Log loss / RMSE (optimiser) | "Your settings now fit your history better / about the same" | the numbers |
-    | Errors | what happened and what to do next, never error codes | technical details (copyable) |
+    | Learning steps | "When you'll see it again" with plain times | the raw steps |
+    | Log loss / RMSE | "Your settings now fit your history better / about the same" | the numbers under "Details" |
+    | Parameters (FSRS) | "Memory settings" | the 17/19/21 numbers under "Advanced" |
+    | Optimise | "Tune to my reviews" | — |
+    | Reschedule cards on change | "Update due dates to match" | — |
+    | Filtered-deck sort orders | "Most overdue first", "Least likely remembered first", "Shortest wait first" | — |
+    | Errors | what happened and what to do next, never codes | technical details (copyable) |
 
     Anki's own nouns that users meet everywhere (card, note, deck, note type, tag) stay as they are, for compatibility and familiarity. Every screen review checks rule 10 (§9 checklist and `/design-review`).
 
