@@ -14,6 +14,7 @@ import {
   sampleTroubleSpots,
   WORST_CASE_DECK_ID,
   worstCaseDeckInsights,
+  worstCaseDeckMap,
   worstCaseTroubleSpots,
 } from "../../ipc/mock/scenarios/stats";
 import { DeckScreen } from "../insights/DeckScreen";
@@ -72,7 +73,13 @@ const ERROR_ID = 10_003;
 function Deck({ id, seeds, streak = false }: { id: number; seeds: Seed[]; streak?: boolean }) {
   return (
     <Box>
-      <SeededQueries seeds={seeds}>
+      {/* A small Card Map keeps the page light enough for axe (the 50k map has its own entry). */}
+      <SeededQueries
+        seeds={[
+          ...seeds,
+          { kind: "data", name: "statsDeckMap", args: [id], data: worstCaseDeckMap(id, 60) },
+        ]}
+      >
         <DeckScreen
           headingLevel={4}
           deckId={id}

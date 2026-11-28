@@ -10,7 +10,8 @@ import { ChevronLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
-import type { InsightsNode, InsightsPeriod } from "../../ipc/bindings";
+import type { MapTheme } from "../../design/insights/tile-logic";
+import type { CardId, InsightsNode, InsightsPeriod } from "../../ipc/bindings";
 import { Dashboard } from "./Dashboard";
 import { DeckScreen } from "./DeckScreen";
 import { STRINGS } from "./strings";
@@ -28,6 +29,10 @@ export interface InsightsScreenProps {
   onOpenCharts?: ((deckId: number) => void) | undefined;
   /** Shows the streak on the Consistency tile; P18.07 feeds it from settings. Default off. */
   showDeckStreak?: boolean | undefined;
+  /** Card Map colour theme; P18.07 feeds it from settings. The on-screen control sits on top. */
+  mapTheme?: MapTheme | undefined;
+  /** A Card Map tile or row was opened, with the filtered and sorted card ids (P18.05c). */
+  onOpenCard?: ((cardId: CardId, orderedIds: readonly CardId[]) => void) | undefined;
 }
 
 const PERIODS = [
@@ -42,6 +47,8 @@ export function InsightsScreen({
   onOpenBrowser = NOOP,
   onOpenCharts = NOOP,
   showDeckStreak = false,
+  mapTheme = "lastAnswer",
+  onOpenCard,
 }: InsightsScreenProps) {
   const Heading = ({ 1: "h1", 2: "h2", 3: "h3", 4: "h4" } as const)[headingLevel];
   const [period, setPeriod] = useState<InsightsPeriod>("week");
@@ -116,6 +123,8 @@ export function InsightsScreen({
           showDeckStreak={showDeckStreak}
           onOpenBrowser={onOpenBrowser}
           onOpenCharts={onOpenCharts}
+          mapTheme={mapTheme}
+          onOpenCard={onOpenCard}
           headingLevel={headingLevel}
         />
       )}

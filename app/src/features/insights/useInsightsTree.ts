@@ -2,6 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { type AppError, type InsightsPeriod, type InsightsTree } from "../../ipc/bindings";
 import {
   CommandError,
+  useStatsDeckMap,
   useStatsInsightsDeck,
   useStatsInsightsTree,
   useStatsTroubleSpots,
@@ -51,3 +52,5 @@ export const useDeckInsightsLoad = (
 ) => toLoad(useStatsInsightsDeck(deckId, period, includeStreak));
 
 export const useTroubleSpotsLoad = (deckId: number) => toLoad(useStatsTroubleSpots(deckId));
+
+export const useDeckMapLoad = (deckId: number) => toLoad(useStatsDeckMap(deckId));

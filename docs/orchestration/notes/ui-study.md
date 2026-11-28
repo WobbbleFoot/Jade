@@ -99,3 +99,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Mock helpers in `scenarios/stats.ts`: `deckInsightsFor`, `sampleDeckInsights`, `emptyDeckInsights`, `worstCaseDeckInsights`, `sampleTroubleSpots`; `statsInsightsDeck` handler added (worst case = `WORST_CASE_DECK_ID`).
 - Estimated minutes are not shown (A-P05.05). Tile labels follow PLAIN-LANG items 4-6.
 - No `node_modules` in a fresh worktree: `pnpm -C app install --offline --frozen-lockfile`.
+
+## P18.05b2 (Insights Card Map)
+- `features/insights/card-map.ts` = pure arrange (filters AND, sorts, stable ties by server order) returning positions into the columnar `DeckMap`; `CardMap.tsx` = controls + `TileGrid` / kit `Table` ("Show as table"); `useDeckMapLoad` hook. Seams: `onOpenCard(cardId, orderedIds)` and `mapTheme` on `InsightsScreen`/`DeckScreen`/`CardMap`; picking a theme on screen overrides the prop for the session.
+- "Wrong only" = last answer wrong (theme-independent); chosen because §8.3 only names it. Confirm with owner if wanted as "ever answered wrong".
+- Table view is the kit `Table` primitive (role=grid, virtualised, Enter/double-click activates), not a role=table.
+- Axe has a 30 s budget per gallery entry: a full window of tiles is ~1500 nodes, so the 50k worst case has its own entry `insights-map-worst` (17 s under load); keep sample variants at 60 cards.
+- Playwright port collisions: use `PW_PORT=14377`. `pkill -f` on a command line kills your own shell; never use it.
+- Heredocs with `cd` and relative paths get refused; Write the script file, then run it.

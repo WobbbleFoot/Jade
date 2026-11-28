@@ -11,7 +11,9 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { KPI_CARD } from "../../design/insights/KpiCard";
 import type { InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
+import type { MapTheme } from "../../design/insights/tile-logic";
 import { deckSearch } from "../deck/model";
+import { CardMap, type CardMapProps } from "./CardMap";
 import { DeckTiles } from "./DeckTiles";
 import { LoadError } from "./LoadError";
 import { STRINGS } from "./strings";
@@ -28,6 +30,10 @@ export interface DeckScreenProps {
   showDeckStreak?: boolean | undefined;
   onOpenBrowser: (search: string) => void;
   onOpenCharts: (deckId: number) => void;
+  /** Card Map colour theme from Settings (P18.07). Default "lastAnswer". */
+  mapTheme?: MapTheme | undefined;
+  /** A Card Map tile or table row was opened (P18.05c shows the card). */
+  onOpenCard?: CardMapProps["onOpenCard"];
   /** Level of the deck title (the screen title level in the app). */
   headingLevel?: 1 | 2 | 3 | 4 | undefined;
 }
@@ -73,6 +79,8 @@ export function DeckScreen({
   showDeckStreak = false,
   onOpenBrowser,
   onOpenCharts,
+  mapTheme,
+  onOpenCard,
   headingLevel = 1,
 }: DeckScreenProps) {
   const deck = useDeckInsightsLoad(deckId, period, showDeckStreak);
@@ -126,7 +134,7 @@ export function DeckScreen({
           onOpenBrowser={onOpenBrowser}
           headingLevel={inner}
         />
-        {/* P18.05b2 mounts the Card Map here (below Trouble spots). */}
+        <CardMap deckId={deckId} mapTheme={mapTheme} onOpenCard={onOpenCard} headingLevel={inner} />
       </>
     );
   }
