@@ -12,16 +12,16 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | interop-parity | NEXTPOS-PARITY r1 (changes requested) | in progress | 2026-11-28T21:10Z | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
 | design-system | IO-MAC-SPACE (R12) | in progress | 2026-11-28T20:55Z | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
-| ui-study | P18.05a (critical path) | in progress | 2026-11-28T20:40Z | IO-FRAME-CHECK approved, in PR #1 |
-| ui-authoring | P15.05a-3 (+ FLAKE-HTML-LANG) | in progress | 2026-11-28T20:40Z | P15.05a-2 approved (BATCH-5) |
+| ui-study | P18.05b1 (critical path) | in progress | 2026-11-28T21:21Z | IO-FRAME-CHECK approved, in PR #1 |
+| ui-authoring | P15.05b | in progress | 2026-11-28T21:21Z | P15.05a-2 approved (BATCH-5) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-P18.05a (ui-study) · NEXTPOS-PARITY (interop-parity) · P15.05a-3 (ui-authoring) · IO-MAC-SPACE (design-system). Bases: master/BATCH-4 30db441; P15.05a-3 on P15.05a-2 0ca347e.
+P18.05b1 (ui-study) · P15.05b (ui-authoring) · NEXTPOS-PARITY r1 (interop-parity) · IO-MAC-SPACE (design-system). Base for new work: master/BATCH-5-next 852f650.
 
 ## In review / waiting to merge
 - **NEXTPOS-PARITY** (interop-parity, 94b2c41): CHANGES_REQUESTED r1 — apply Anki's two due-repair statements in sequence (3 hand-checked cases differ). Then DBCHECK-PARITY (core-storage).
-- **BATCH-5** (all approved, not integrated): A11Y-FOLLOWUPS (3c41a1a), P15.05a-2 (0ca347e; 6 baselines to review), PER-COMMAND-CAPS (6b687b2), SCHEMA11-USN (506b707), P15.01b (b137682; master registers `browser_search_page` + `cmds-search`).
+- **BATCH-5** (integrated in `.claude/integ`, gates running): A11Y-FOLLOWUPS, P15.05a-2, PER-COMMAND-CAPS, SCHEMA11-USN, P15.01b (+ `browser_search_page` registered), P15.05a-3, P18.05a (side branch master/BATCH-5-next 852f650). Local G6 and PR still to do.
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
