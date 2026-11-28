@@ -2,6 +2,7 @@
  * Display formatting for Card Info (P11.18). Every figure comes from `stats_card`; these helpers
  * only change units and wording (no scheduling, no FSRS maths).
  */
+import { t } from "../../i18n";
 import type { RevlogEntry } from "../../ipc/bindings";
 
 const DAY_SECS = 86_400;
@@ -15,13 +16,13 @@ export function intervalInDays(interval: number): number {
 export function formatSpan(seconds: number): string {
   const s = Math.abs(seconds);
   const round1 = (n: number) => (Math.round(n * 10) / 10).toString();
-  if (s < 60) return `${String(Math.round(s))} s`;
-  if (s < 3600) return `${String(Math.round(s / 60))} min`;
-  if (s < DAY_SECS) return `${String(Math.round(s / 3600))} h`;
+  if (s < 60) return t("cardInfo.span.s", { n: Math.round(s) });
+  if (s < 3600) return t("cardInfo.span.min", { n: Math.round(s / 60) });
+  if (s < DAY_SECS) return t("cardInfo.span.h", { n: Math.round(s / 3600) });
   const days = s / DAY_SECS;
-  if (days < 30) return `${String(Math.round(days))} d`;
-  if (days < 365) return `${round1(days / 30)} mo`;
-  return `${round1(days / 365)} y`;
+  if (days < 30) return t("cardInfo.span.d", { n: Math.round(days) });
+  if (days < 365) return t("cardInfo.span.mo", { n: round1(days / 30) });
+  return t("cardInfo.span.y", { n: round1(days / 365) });
 }
 
 /** A revlog interval in words. 0 (manual reset) shows as "—". */
@@ -33,10 +34,10 @@ export function formatRevlogInterval(interval: number): string {
 /** Answer time: "6.2 s", "1 min 5 s". */
 export function formatDuration(ms: number): string {
   const s = ms / 1000;
-  if (s < 60) return `${(Math.round(s * 10) / 10).toString()} s`;
+  if (s < 60) return t("cardInfo.span.s", { n: (Math.round(s * 10) / 10).toString() });
   const min = Math.floor(s / 60);
   const rest = Math.round(s - min * 60);
-  return rest ? `${String(min)} min ${String(rest)} s` : `${String(min)} min`;
+  return rest ? t("cardInfo.span.minSec", { min, s: rest }) : t("cardInfo.span.min", { n: min });
 }
 
 /** Percentage with no decimals: 0.934 → "93%". */

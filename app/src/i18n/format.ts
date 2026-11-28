@@ -72,6 +72,14 @@ function parseArg(body: string): Node {
   return { arg, kind, cases };
 }
 
+const plurals = new Map<string, Intl.PluralRules>();
+const numbers = new Map<string, Intl.NumberFormat>();
+function cached<T>(map: Map<string, T>, locale: string, make: (l: string) => T): T {
+  let v = map.get(locale);
+  if (!v) map.set(locale, (v = make(locale)));
+  return v;
+}
+
 function render(nodes: Node[], params: Params, locale: string, hash?: string): string {
   return nodes
     .map((n) => {
@@ -82,14 +90,20 @@ function render(nodes: Node[], params: Params, locale: string, hash?: string): s
         const num = Number(v);
         const chosen =
           n.cases.get(`=${num}`) ??
-          n.cases.get(new Intl.PluralRules(locale).select(num)) ??
+          n.cases.get(cached(plurals, locale, (l) => new Intl.PluralRules(l)).select(num)) ??
           n.cases.get("other");
-        return render(chosen ?? [], params, locale, new Intl.NumberFormat(locale).format(num));
+        return render(
+          chosen ?? [],
+          params,
+          locale,
+          cached(numbers, locale, (l) => new Intl.NumberFormat(l)).format(num),
+        );
       }
       if (n.kind === "select" && n.cases) {
         return render(n.cases.get(String(v)) ?? n.cases.get("other") ?? [], params, locale, hash);
       }
-      if (n.kind === "number") return new Intl.NumberFormat(locale).format(Number(v));
+      if (n.kind === "number")
+        return cached(numbers, locale, (l) => new Intl.NumberFormat(l)).format(Number(v));
       if (n.kind === "date") {
         const style = (n.style === "" ? "medium" : (n.style ?? "medium")) as
           "short" | "medium" | "long";

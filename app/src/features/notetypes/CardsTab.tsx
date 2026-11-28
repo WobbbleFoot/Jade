@@ -78,8 +78,8 @@ export function CardsTab({
   ];
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 gap-5 overflow-hidden p-5">
-      <div className="flex min-h-0 w-48 shrink-0 flex-col gap-2">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-5 @2xl:flex-row @2xl:overflow-hidden">
+      <div className="flex min-h-0 w-full shrink-0 flex-col gap-2 @2xl:w-48">
         <ItemList
           label={S.list}
           names={names}

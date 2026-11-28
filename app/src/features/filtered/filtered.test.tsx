@@ -1,3 +1,4 @@
+import { errorSentence } from "../../i18n/errors";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -97,6 +98,9 @@ describe("FilteredDeckSheet", () => {
     );
     expect(await screen.findByText("Couldn’t load the filtered deck")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    // CCR-32: the plain sentence is the description; the raw message sits under Details.
+    expect(screen.getByText(errorSentence("Internal"))).toBeInTheDocument();
+    expect(screen.getByText("Busy").closest("details")).not.toBeNull();
   });
 });
 

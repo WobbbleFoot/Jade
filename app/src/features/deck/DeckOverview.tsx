@@ -24,6 +24,8 @@ import type {
 import { CustomStudyDialog } from "../filtered/CustomStudyDialog";
 import { FilteredDeckSheet } from "../filtered/FilteredDeckSheet";
 import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/api";
+import { errorSentence } from "../../i18n/errors";
+import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf } from "../home/model";
 import { STRINGS as HOME } from "../home/strings";
@@ -168,7 +170,11 @@ export function DeckOverview({
   const rebuild = async () => {
     const r = await filteredApi.schedulerFilteredRebuild(deckId);
     if (r.status === "error") {
-      toast.show({ title: FILTERED.actions.failed, description: r.error.message, kind: "error" });
+      toast.show({
+        title: FILTERED.actions.failed,
+        description: errorSentence(r.error.kind),
+        kind: "error",
+      });
       return;
     }
     toast.show({ title: FILTERED.actions.rebuilt(r.data.output), kind: "success" });
@@ -178,7 +184,11 @@ export function DeckOverview({
   const empty = async () => {
     const r = await filteredApi.schedulerFilteredEmpty(deckId);
     if (r.status === "error") {
-      toast.show({ title: FILTERED.actions.failed, description: r.error.message, kind: "error" });
+      toast.show({
+        title: FILTERED.actions.failed,
+        description: errorSentence(r.error.kind),
+        kind: "error",
+      });
       return;
     }
     toast.undoable(FILTERED.actions.emptied, {
@@ -230,17 +240,20 @@ export function DeckOverview({
     body = (
       <EmptyState
         title={STRINGS.error.title}
-        description={load.error.message}
+        description={errorSentence(load.error.kind)}
         action={
-          <Button
-            variant="primary"
-            onClick={() => {
-              setLoad({ state: "loading" });
-              void reload();
-            }}
-          >
-            {STRINGS.error.retry}
-          </Button>
+          <div className="flex flex-col items-center gap-3">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLoad({ state: "loading" });
+                void reload();
+              }}
+            >
+              {STRINGS.error.retry}
+            </Button>
+            <ErrorDetails error={load.error} />
+          </div>
         }
         secondaryAction={<Button onClick={back}>{STRINGS.done.backToDecks}</Button>}
       />
