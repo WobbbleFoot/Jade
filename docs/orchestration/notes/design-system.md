@@ -154,3 +154,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Each lazy trigger now marks its element with its own attribute `data-lazy-popup-<id>`; before, a Menu button inside a Tooltip shared one attribute and the loser of the overwrite could not restore focus on its swap. Use `useLazyTrigger(...).key` for the id.
 - Red loops: hold the chunk with `page.route(/TooltipPopup/, ...)` and release it while the palette / sheet is open. Poll `window.__x.isConnected` to know the swap happened. Under CI-style load the natural flake is rare (0/24 under 8 workers locally), so deterministic holding is the loop.
 - Tooling: worktree has no node_modules; `pnpm -C app install --frozen-lockfile --offline` works. Compound commands (heredocs, `mkdir && ...`) get refused: use Write/Edit.
+## P18.06
+- Insights nav: ScreenId `insights` after stats; `INSIGHTS_ENABLED` constant in app-frame/insights-enabled.ts is the one line P18.11 changes; AppFrame prop `insightsEnabled` overrides it (tests). Off: no sidebar/palette entry, `go("insights")` ignored, an insights route shows Today.
+- InsightsScreen owns its h1 (in SCREENS_WITH_OWN_H1). Stats has no Go-menu entry/shortcut, so Insights has none either.
+- A fresh worktree has no node_modules: `pnpm install --offline --frozen-lockfile` in app/ takes about 1 s. Heredocs are refused by the tool in worktrees: use Write for scripts.

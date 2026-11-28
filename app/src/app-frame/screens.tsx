@@ -6,6 +6,7 @@
  *   today  → features/home/TodayScreen      (P11.01)
  *   study  → features/study/StudyScreen     (P11.04)
  *   stats  → features/stats/StatsScreen     (P11.14, main window only: A-Q24)
+ *   insights → features/insights/InsightsScreen (P18.06, main window: A-Q24)
  *   browse → features/browser/Browser       (P11.09, also detachable: A-Q24)
  *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
  *   notetypes → features/notetypes/NotetypesManager (P11.13)
@@ -20,6 +21,7 @@ import {
   CalendarCheck,
   ChartColumn,
   GraduationCap,
+  Lightbulb,
   Layers,
   Search,
   Settings,
@@ -36,6 +38,7 @@ export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   decks: <Layers aria-hidden="true" />,
   browse: <Search aria-hidden="true" />,
   stats: <ChartColumn aria-hidden="true" />,
+  insights: <Lightbulb aria-hidden="true" />,
   study: <GraduationCap aria-hidden="true" />,
   deck: <Layers aria-hidden="true" />,
   notetypes: <SquareStack aria-hidden="true" />,
@@ -68,6 +71,7 @@ interface FeatureProps {
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void };
   stats: { onBrowse?: (search: string) => void };
+  insights: Record<string, never>;
   browse: { initialSearch?: string };
 }
 
@@ -78,6 +82,7 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/home/TodayScreen.tsx",
   "../features/study/StudyScreen.tsx",
   "../features/stats/StatsScreen.tsx",
+  "../features/insights/InsightsScreen.tsx",
   "../features/browser/Browser.tsx",
   "../features/deck/DeckOverview.tsx",
   "../features/notetypes/NotetypesManager.tsx",
@@ -118,6 +123,10 @@ export function preloadScreen(screen: keyof typeof PRELOADABLE): void {
 const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
 const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
+const Insights = feature<FeatureProps["insights"]>(
+  "../features/insights/InsightsScreen.tsx",
+  "InsightsScreen",
+);
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
 const Deck = feature<FeatureProps["deck"]>("../features/deck/DeckOverview.tsx", "DeckOverview");
@@ -148,6 +157,7 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
   }),
   ...(Stats && { stats: ({ onBrowse }: ScreenContext) => <Stats onBrowse={onBrowse} /> }),
+  ...(Insights && { insights: () => <Insights /> }),
   ...(Browse && {
     browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
   }),
@@ -226,7 +236,7 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
  * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
  * gets a screen-reader-only h1 from `Screen`.
  */
-const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set(["today", "stats", "deck"]);
+const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set(["today", "stats", "insights", "deck"]);
 
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
