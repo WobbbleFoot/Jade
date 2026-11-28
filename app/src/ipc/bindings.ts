@@ -31,6 +31,18 @@ export const commands = {
 	profilesRename: (oldName: string, newName: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_rename", { oldName, newName }, options)),
 	/**  Deletes a profile and its data (UI confirms first). (core step P09.01) */
 	profilesRemove: (name: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_remove", { name }, options)),
+	/**  Installed plugins and their state in the open profile. */
+	pluginsList: (options?: InvokeOptions) => typedError<PluginInfo[], AppError>(__TAURI_INVOKE("plugins_list", undefined, options)),
+	/**  Validates a package and returns what the permission prompt must show. Writes nothing. */
+	pluginsInspect: (path: string, options?: InvokeOptions) => typedError<InstallPlan, AppError>(__TAURI_INVOKE("plugins_inspect", { path }, options)),
+	/**  Installs or updates a package; `approved` must cover everything it requests. */
+	pluginsInstall: (path: string, approved: Permission[], options?: InvokeOptions) => typedError<PluginInfo, AppError>(__TAURI_INVOKE("plugins_install", { path, approved }, options)),
+	/**  Approves an installed plugin's permissions in this profile (after the prompt). */
+	pluginsApprove: (id: string, approved: Permission[], options?: InvokeOptions) => typedError<PluginInfo, AppError>(__TAURI_INVOKE("plugins_approve", { id, approved }, options)),
+	/**  Enables or disables a plugin in this profile. */
+	pluginsSetEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<PluginInfo, AppError>(__TAURI_INVOKE("plugins_set_enabled", { id, enabled }, options)),
+	/**  Deletes a plugin (UI confirms first). */
+	pluginsUninstall: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("plugins_uninstall", { id }, options)),
 	/**
 	 *  Requests cooperative cancellation of a running job. (core step P09.03)
 	 *  Unknown or already finished ids are a no-op; the job's own command then fails with
@@ -1255,6 +1267,21 @@ export type InsightsTree = {
 	nodes: InsightsNode[],
 };
 
+/**  Everything the install prompt shows. */
+export type InstallPlan = {
+	id: string,
+	name: string,
+	version: string,
+	description: string,
+	author: string,
+	/**  Version currently installed, if this is an update. */
+	installedVersion: string | null,
+	permissions: Permission[],
+	/**  Permissions the user has not approved yet (all of them on a fresh install). */
+	newPermissions: Permission[],
+	highRisk: Permission[],
+};
+
 export type LatexOutput = {
 	/**  Images generated. */
 	generated: number,
@@ -1559,6 +1586,26 @@ export type PackageVersion =
 "legacy2" | 
 /**  `collection.anki21b`, schema 18, zstd, protobuf media map. */
 "latest";
+
+/**  A capability a plugin must declare and the user must approve. Anything not listed is denied. */
+export type Permission = "search:read" | "cards:read" | "notes:read" | "tags:write" | "notes:write" | "reviewer:hooks" | "editor:toolbar" | "decklist:menu" | "cardframe:css" | "cardframe:js";
+
+/**  An installed plugin as the settings tab shows it. */
+export type PluginInfo = {
+	id: string,
+	name: string,
+	version: string,
+	description: string,
+	author: string,
+	permissions: Permission[],
+	highRisk: Permission[],
+	/**  The user switched it on in this profile. */
+	enabled: boolean,
+	/**  Approval missing or outdated: the plugin does not run until the user approves. */
+	needsApproval: boolean,
+	/**  Runs now: enabled and fully approved. The UI starts a sandbox only for these. */
+	running: boolean,
+};
 
 /**  Settings shown in the Preferences window (P11.15), read and written as one object. */
 export type Preferences = {
@@ -2009,6 +2056,12 @@ export type MockCommandHandlers = {
     profilesCreate: (args: { name: string }) => null | Promise<null>,
     profilesRename: (args: { oldName: string; newName: string }) => null | Promise<null>,
     profilesRemove: (args: { name: string }) => null | Promise<null>,
+    pluginsList: () => PluginInfo[] | Promise<PluginInfo[]>,
+    pluginsInspect: (args: { path: string }) => InstallPlan | Promise<InstallPlan>,
+    pluginsInstall: (args: { path: string; approved: Permission[] }) => PluginInfo | Promise<PluginInfo>,
+    pluginsApprove: (args: { id: string; approved: Permission[] }) => PluginInfo | Promise<PluginInfo>,
+    pluginsSetEnabled: (args: { id: string; enabled: boolean }) => PluginInfo | Promise<PluginInfo>,
+    pluginsUninstall: (args: { id: string }) => null | Promise<null>,
     jobsCancel: (args: { jobId: number }) => null | Promise<null>,
     collectionUndo: () => OpOutput<null> | Promise<OpOutput<null>>,
     collectionRedo: () => OpOutput<null> | Promise<OpOutput<null>>,
@@ -2175,6 +2228,12 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "profiles_create": return mockCommandHandler(mockHandlers.profilesCreate, "profiles_create", args);
             case "profiles_rename": return mockCommandHandler(mockHandlers.profilesRename, "profiles_rename", args);
             case "profiles_remove": return mockCommandHandler(mockHandlers.profilesRemove, "profiles_remove", args);
+            case "plugins_list": return mockCommandHandler(mockHandlers.pluginsList, "plugins_list", args);
+            case "plugins_inspect": return mockCommandHandler(mockHandlers.pluginsInspect, "plugins_inspect", args);
+            case "plugins_install": return mockCommandHandler(mockHandlers.pluginsInstall, "plugins_install", args);
+            case "plugins_approve": return mockCommandHandler(mockHandlers.pluginsApprove, "plugins_approve", args);
+            case "plugins_set_enabled": return mockCommandHandler(mockHandlers.pluginsSetEnabled, "plugins_set_enabled", args);
+            case "plugins_uninstall": return mockCommandHandler(mockHandlers.pluginsUninstall, "plugins_uninstall", args);
             case "jobs_cancel": return mockCommandHandler(mockHandlers.jobsCancel, "jobs_cancel", args);
             case "collection_undo": return mockCommandHandler(mockHandlers.collectionUndo, "collection_undo", args);
             case "collection_redo": return mockCommandHandler(mockHandlers.collectionRedo, "collection_redo", args);

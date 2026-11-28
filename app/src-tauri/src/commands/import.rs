@@ -4,7 +4,7 @@
 //! one is a CCR.
 
 use athena_core::AppError;
-use tauri::State;
+use tauri::{Manager, State};
 use tauri_specta::Event;
 
 use crate::events::ProgressEvent;
@@ -93,6 +93,7 @@ pub async fn import_colpkg(
     job_id: u32,
 ) -> Result<u32, AppError> {
     let guard = jobs.start(job_id)?;
+    let app = window.app_handle().clone();
     let job = crate::profile::jobs::job_context(&guard, move |p| {
         let event = ProgressEvent {
             job_id,
@@ -102,12 +103,17 @@ pub async fn import_colpkg(
             eprintln!("progress emit failed: {err}");
         }
     });
-    state
+    let restored = state
         .run_blocking(move |s| {
             let _guard = guard; // unregisters when the job ends
             restore_colpkg(s, std::path::Path::new(&path), &job)
         })
-        .await
+        .await?;
+    // The collection was replaced: every window drops its cached queries (CCR-15).
+    if let Some(profile) = state.current()? {
+        super::profiles::announce_switched(&app, profile);
+    }
+    Ok(restored)
 }
 
 fn restore_colpkg(
