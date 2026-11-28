@@ -574,8 +574,13 @@ impl Collection {
 
             // Due.
             let due = as_int(row.get(C_DUE));
-            let new_due =
-                if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0) {
+            // Cards in a filtered deck keep Anki's negative placeholder dues (their real due is
+            // in `odue`), so only home-deck cards are validated.
+            let in_filtered = as_int(row.get(C_ODID)).is_some_and(|o| o != 0);
+            let new_due = if in_filtered {
+                None
+            } else if queue == CardQueue::New as i64 || (ctype == CardType::New as i64 && queue < 0)
+            {
                     match due {
                         Some(d) if (0..=MAX_NEW_POSITION).contains(&d) => None,
                         _ => Some(i64::from(self.next_new_card_position()?)),
