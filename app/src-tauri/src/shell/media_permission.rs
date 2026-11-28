@@ -7,9 +7,12 @@
 //! denied) and never grants video.
 
 /// The one window that may record audio.
+// Platform-neutral policy, unit-tested everywhere; only the Linux handler calls it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const MIC_WINDOW: &str = "main";
 
 /// Whether a media-capture request is granted: audio only, from the main window.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn allow_capture(window_label: &str, wants_audio: bool, wants_video: bool) -> bool {
     window_label == MIC_WINDOW && wants_audio && !wants_video
 }

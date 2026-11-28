@@ -237,6 +237,8 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 
 **Sub-agent effort (human, 2026-12-01):** every sub-agent runs at **medium** effort for every new task (all ten `.claude/agents/*.md` set to `effort: medium`). This replaces the earlier low/medium split.
 
+**Public repo and hosted CI (human, 2026-12-02):** the repository is public (supersedes A-Q1). All CI runs on GitHub-hosted runners (free for public repos); no self-hosted runner may be attached to this repo. Merge gates run in CI on a PR from the integration branch; the master runs only G6 visual locally. Commits use the owner's GitHub noreply email.
+
 **Master compaction limit (human, 2026-12-01):** a master session may be compacted **once** and keep working, filling its context again. A second compaction is not allowed. Before context runs out a second time, the master writes a HANDOFF entry, rewrites `handoffs/MASTER_HANDOFF.md`, commits and pushes, and the work moves to a fresh master (`claude --agent master`). This replaces the earlier "hand off after the first compaction" practice.
 
 **Agent gate level (human, 2026-11-30):** sub-agents run only the QUICK gate (`--level quick`) plus their own targeted tests, and report every G-line. The master runs the full MERGE level once per branch at merge time. Reason: ten concurrent merge-level runs (≈700 Playwright tests each) saturated the 8-core machine and never finished.

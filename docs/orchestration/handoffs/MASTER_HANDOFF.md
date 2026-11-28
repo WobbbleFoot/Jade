@@ -68,9 +68,9 @@ Trust the repo for code and the LOG for intent.
 - A real-keychain sign-in check on a desktop session (SYNC-KEYCHAIN was tested only with a mock).
 
 ## CI (owner decisions)
-- Hosted Actions minutes are exhausted until **2026-12-01**. Self-hosted runner `athena-thinkpad` (systemd user service `actions-runner`, `~/actions-runner`).
-- On push: check, safety gates, cargo deny and bindings drift, all on self-hosted Linux. Docs-only pushes skip.
-- **All large CI runs wait for Dec 1** (owner).
+- **Repo is PUBLIC (owner, 2026-12-02).** CI runs only on GitHub-hosted runners (free). The laptop runner was removed; never attach a self-hosted runner again.
+- Merge gates run in CI on a PR from the integration branch; the master runs G6 visual locally only.
+- Commits use 178921203+WobbbleFoot@users.noreply.github.com.
 
 ## Owner policies you must apply (all in LOG as DECISION; most are in ORCHESTRATION §12 or memory)
 - **Agents:**

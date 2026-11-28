@@ -40,7 +40,7 @@
 
 ## Answers to Q1–Q25
 
-**A-Q1 — CI on GitHub.** Resolved. The repo `WobbbleFoot/project-hercules` stays private until the first distribution, then becomes public (see A-P16.01).
+**A-Q1 — CI on GitHub.** **Overwritten by the owner on 2026-12-02:** the repo `WobbbleFoot/project-hercules` is **public now**. The old "never public" / "private until the first distribution" rule no longer applies. CI runs on GitHub-hosted runners.
 
 **A-Q2 — TypeScript 7.** Confirmed: stay on TS 6.0.x. Move to 7 only when typescript-eslint supports it, as its own step.
 
@@ -102,6 +102,7 @@
 - **Action (P13.08):** `TRUST_PROXY` is **off by default**. When it's on, `X-Forwarded-For` is honoured only from configured proxy CIDRs (`TRUSTED_PROXIES`). Otherwise any client can spoof its IP and get around per-IP lockout. This must ship before any public deploy, and P15.03 verifies it.
 
 **A-P16.01 — Name, source URL, copyright, licences. Applies to all steps.**
+- **Owner, 2026-12-02:** "Athena is now public with GPL license or better. Non commercial forever." Athena is public; its licence stays in the GPL family or stronger (the project is AGPL-3.0-or-later, which meets this); Athena is never commercialised.
 - **Athena is non-commercial.** No paywalls, ads, telemetry, upsells or required accounts anywhere. Any hosted sync server is optional and self-hostable.
 - (1) **Name:** no formal trademark search is needed. Before publishing, check that no other study or flashcard app uses the name where we publish. Renaming stays cheap as long as `APP_NAME` is the single source.
 - (2) **Source:** the AGPL applies even though nothing is sold. `WobbbleFoot/project-hercules` itself becomes public on GitHub at the **first** distribution, beta testers included. There's no separate mirror, so `legal::SOURCE_URL` stays as it is. **Action (P16.05):** tag every build handed out (GitHub Releases attach the source archive), make release CI fail if `SOURCE_URL` doesn't respond, and run `gitleaks git --log-opts="--all"` before the repo goes public. The full-history scan on 2026-11-26 was clean. The owner accepts that the author email in commit metadata becomes public, so no history rewrite.
