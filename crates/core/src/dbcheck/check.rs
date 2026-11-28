@@ -29,6 +29,8 @@ use crate::storage::Table;
 
 /// A review/day-learning `due` (day number) above this is invalid (~270 years).
 const MAX_REVIEW_DAY: i64 = 100_000;
+/// `nextPos` of a collection without new cards (Athena's default; Anki computes 0).
+const DEFAULT_NEXT_POSITION: i64 = 1;
 /// Cloze cards use ords 0..499 (`c1`–`c500`).
 const MAX_CLOZE_ORD: i64 = 499;
 /// Name given to decks and note types recreated for orphaned rows.
@@ -580,13 +582,19 @@ impl Collection {
     /// (no range filter, `odue` ignored), set on every run, so it can go down as well as up. The
     /// query yields an error (hence `0`) for no new card (NULL) and for a negative result,
     /// because Anki reads it as `u32`.
+    ///
+    /// One deliberate difference: with no new card Athena keeps its collection default `1`
+    /// (ANALYSIS §3.5) instead of Anki's `0`. Athena creates every collection with `nextPos = 1`,
+    /// and the data-safety tests require an empty collection to need no repair.
     fn check_next_position(&mut self, tally: &mut Tally) -> Result<()> {
         let max: Option<i64> = self.storage.db().query_row(
             "SELECT CAST(max(due) AS INTEGER) FROM cards WHERE type = 0",
             [],
             |row| row.get(0),
         )?;
-        let needed = max.map_or(0, |m| (m + 1).clamp(0, i64::from(u32::MAX)));
+        let needed = max.map_or(DEFAULT_NEXT_POSITION, |m| {
+            (m + 1).clamp(0, i64::from(u32::MAX))
+        });
         let stored = self
             .get_config_json(ConfigKey::NextNewCardPosition.as_str())?
             .and_then(|v| v.as_i64());

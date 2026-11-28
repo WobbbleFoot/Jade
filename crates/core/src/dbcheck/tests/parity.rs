@@ -129,7 +129,10 @@ fn next_pos_ignores_odue_and_has_no_range_filter() {
     assert_eq!(next_pos(&col), 11);
 
     // A buried-new (queue 4) card at 1500000 is not wrapped, and counts: no 0..=1000000 filter.
-    exec(&col, "UPDATE cards SET queue = 4, due = 1500000 WHERE ord = 1");
+    exec(
+        &col,
+        "UPDATE cards SET queue = 4, due = 1500000 WHERE ord = 1",
+    );
     check(&mut col);
     assert_eq!(next_pos(&col), 1_500_001);
 }
@@ -144,13 +147,18 @@ fn next_pos_is_computed_from_the_repaired_dues() {
 }
 
 #[test]
-fn next_pos_without_new_cards_is_zero() {
-    // Anki: `max_new_card_position().unwrap_or(0)` then `set_next_card_position(pos)`:
-    // max(due)+1 over no rows is NULL -> 0.
+fn next_pos_without_new_cards_keeps_the_athena_default() {
+    // Anki: `max_new_card_position().unwrap_or(0)`: max(due)+1 over no rows is NULL -> 0.
+    // Deliberate difference (flagged in the report): an Athena collection starts at 1 and the
+    // data-safety tests require an empty collection to need no repair, so 1 is kept.
     let (mut col, _, _) = setup();
     exec(&col, "DELETE FROM cards; DELETE FROM notes;");
+    let out = check(&mut col);
+    assert_eq!(next_pos(&col), 1);
+    assert_eq!(problem(&out, keys::NEXT_POSITION_FIXED), 0);
+    exec(&col, "UPDATE config SET val = '40' WHERE key = 'nextPos'");
     check(&mut col);
-    assert_eq!(next_pos(&col), 0);
+    assert_eq!(next_pos(&col), 1);
 }
 
 #[test]
@@ -185,11 +193,8 @@ fn ord_is_clamped_and_real_mod_is_cast_like_fix_ordinal_and_fix_mod() {
     assert_eq!(
         col.storage
             .db()
-            .query_row::<String, _, _>(
-                "SELECT typeof(mod) FROM cards WHERE ord = 0",
-                [],
-                |r| r.get(0)
-            )
+            .query_row::<String, _, _>("SELECT typeof(mod) FROM cards WHERE ord = 0", [], |r| r
+                .get(0))
             .unwrap(),
         "integer"
     );
@@ -357,5 +362,5 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
             max_new = Some(max_new.map_or(want_due, |m| m.max(want_due)));
         }
     }
-    assert_eq!(next_pos(&col), max_new.map_or(0, |m| (m + 1).max(0)));
+    assert_eq!(next_pos(&col), max_new.map_or(1, |m| (m + 1).max(0)));
 }
