@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-custom-study-defaults"
+description = "Enables the scheduler_custom_study_defaults command without any pre-configured scope."
+commands.allow = ["scheduler_custom_study_defaults"]
+
+[[permission]]
+identifier = "deny-scheduler-custom-study-defaults"
+description = "Denies the scheduler_custom_study_defaults command without any pre-configured scope."
+commands.deny = ["scheduler_custom_study_defaults"]

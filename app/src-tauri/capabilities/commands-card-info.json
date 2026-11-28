@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "commands-card-info",
+  "description": "App commands for the card-info window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "windows": [
+    "card-info"
+  ],
+  "permissions": [
+    "cmds-base",
+    "cmds-stats-card"
+  ]
+}

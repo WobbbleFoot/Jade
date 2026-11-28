@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-tree"
+description = "Enables the decks_tree command without any pre-configured scope."
+commands.allow = ["decks_tree"]
+
+[[permission]]
+identifier = "deny-decks-tree"
+description = "Denies the decks_tree command without any pre-configured scope."
+commands.deny = ["decks_tree"]

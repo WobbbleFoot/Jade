@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-maintenance-empty-cards-report"
+description = "Enables the maintenance_empty_cards_report command without any pre-configured scope."
+commands.allow = ["maintenance_empty_cards_report"]
+
+[[permission]]
+identifier = "deny-maintenance-empty-cards-report"
+description = "Denies the maintenance_empty_cards_report command without any pre-configured scope."
+commands.deny = ["maintenance_empty_cards_report"]

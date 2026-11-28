@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-find-replace-tag"
+description = "Enables the browser_find_replace_tag command without any pre-configured scope."
+commands.allow = ["browser_find_replace_tag"]
+
+[[permission]]
+identifier = "deny-browser-find-replace-tag"
+description = "Denies the browser_find_replace_tag command without any pre-configured scope."
+commands.deny = ["browser_find_replace_tag"]

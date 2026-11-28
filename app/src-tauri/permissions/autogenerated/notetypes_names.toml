@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-names"
+description = "Enables the notetypes_names command without any pre-configured scope."
+commands.allow = ["notetypes_names"]
+
+[[permission]]
+identifier = "deny-notetypes-names"
+description = "Denies the notetypes_names command without any pre-configured scope."
+commands.deny = ["notetypes_names"]

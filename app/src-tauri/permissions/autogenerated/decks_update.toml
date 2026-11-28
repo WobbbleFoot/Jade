@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-decks-update"
+description = "Enables the decks_update command without any pre-configured scope."
+commands.allow = ["decks_update"]
+
+[[permission]]
+identifier = "deny-decks-update"
+description = "Denies the decks_update command without any pre-configured scope."
+commands.deny = ["decks_update"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scheduler-fsrs-simulate"
+description = "Enables the scheduler_fsrs_simulate command without any pre-configured scope."
+commands.allow = ["scheduler_fsrs_simulate"]
+
+[[permission]]
+identifier = "deny-scheduler-fsrs-simulate"
+description = "Denies the scheduler_fsrs_simulate command without any pre-configured scope."
+commands.deny = ["scheduler_fsrs_simulate"]

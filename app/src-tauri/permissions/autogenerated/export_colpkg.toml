@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-colpkg"
+description = "Enables the export_colpkg command without any pre-configured scope."
+commands.allow = ["export_colpkg"]
+
+[[permission]]
+identifier = "deny-export-colpkg"
+description = "Denies the export_colpkg command without any pre-configured scope."
+commands.deny = ["export_colpkg"]

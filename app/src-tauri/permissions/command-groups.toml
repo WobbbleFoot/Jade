@@ -1,0 +1,138 @@
+# Command groups (P15.03 F5). An app command reaches a window only through one of these
+# sets, listed in capabilities/*.json. The lock test in shell/capability_lock.rs keeps them
+# complete (every command in at least one set, every set granted to a window).
+
+[[set]]
+identifier = "cmds-base"
+description = "Every window: app info, legal text, UI preferences (every window mounts the settings provider) and open-or-focus of other windows."
+permissions = ["allow-app-info", "allow-app-legal", "allow-config-get-json", "allow-config-get-preferences", "allow-windows-open"]
+
+[[set]]
+identifier = "cmds-main-shell"
+description = "Main window shell: deep links and profile management."
+permissions = ["allow-app-take-deep-links", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename"]
+
+[[set]]
+identifier = "cmds-undo"
+description = "Undo and redo of collection operations."
+permissions = ["allow-collection-redo", "allow-collection-undo", "allow-collection-undo-status"]
+
+[[set]]
+identifier = "cmds-catalog-read"
+description = "Read-only deck, tag and note type lists."
+permissions = ["allow-config-get-bool", "allow-decks-get", "allow-decks-get-all", "allow-decks-tree", "allow-notetypes-get", "allow-notetypes-names", "allow-notetypes-stock", "allow-study-deck-tree", "allow-tags-all", "allow-tags-tree"]
+
+[[set]]
+identifier = "cmds-config-write"
+description = "Write preferences and config values."
+permissions = ["allow-config-set-bool", "allow-config-set-json", "allow-config-set-preferences"]
+
+[[set]]
+identifier = "cmds-render"
+description = "Card and note rendering for previews."
+permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-compare-answer", "allow-render-note-preview"]
+
+[[set]]
+identifier = "cmds-notes"
+description = "Create, read, edit and delete notes; add media files."
+permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image-occlusion", "allow-notes-card-ids", "allow-notes-fields-check", "allow-notes-find-duplicates", "allow-notes-generate-latex", "allow-notes-get", "allow-notes-get-image-occlusion", "allow-notes-new", "allow-notes-remove", "allow-notes-update", "allow-notes-update-image-occlusion"]
+
+[[set]]
+identifier = "cmds-search"
+description = "Search and browse queries (read only)."
+permissions = ["allow-browser-columns", "allow-browser-rows", "allow-browser-search", "allow-search-build", "allow-search-cards", "allow-search-normalize", "allow-search-notes"]
+
+[[set]]
+identifier = "cmds-browse-actions"
+description = "Bulk edits and card actions from Browse."
+permissions = ["allow-browser-add-tags", "allow-browser-clear-tags", "allow-browser-find-and-replace", "allow-browser-find-replace-tag", "allow-browser-remove-tags", "allow-browser-set-deck", "allow-browser-toggle-mark", "allow-notetypes-change", "allow-scheduler-bury-notes", "allow-scheduler-bury-or-suspend", "allow-scheduler-forget", "allow-scheduler-reposition", "allow-scheduler-set-due-date", "allow-scheduler-set-flag", "allow-scheduler-unsuspend"]
+
+[[set]]
+identifier = "cmds-deck-admin"
+description = "Create, rename, move, delete and select decks."
+permissions = ["allow-decks-add", "allow-decks-remove", "allow-decks-rename", "allow-decks-reparent", "allow-decks-set-collapsed", "allow-decks-set-current"]
+
+[[set]]
+identifier = "cmds-deck-config"
+description = "Deck option presets."
+permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-config-for-deck", "allow-decks-config-remove", "allow-decks-config-update", "allow-decks-set-current", "allow-decks-update"]
+
+[[set]]
+identifier = "cmds-notetype-admin"
+description = "Create, edit, clone and delete note types."
+permissions = ["allow-notetypes-add", "allow-notetypes-card-removals", "allow-notetypes-clone", "allow-notetypes-remove", "allow-notetypes-update"]
+
+[[set]]
+identifier = "cmds-tags-admin"
+description = "Rename, move and delete tags."
+permissions = ["allow-tags-clear-unused", "allow-tags-remove", "allow-tags-rename", "allow-tags-reparent", "allow-tags-set-collapsed"]
+
+[[set]]
+identifier = "cmds-study"
+description = "Review queue and answering."
+permissions = ["allow-scheduler-answer-card", "allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set", "allow-scheduler-states", "allow-scheduler-unbury-deck", "allow-study-congrats-info", "allow-study-counts", "allow-study-deck-tree", "allow-study-queued-cards"]
+
+[[set]]
+identifier = "cmds-filtered"
+description = "Filtered decks and custom study."
+permissions = ["allow-scheduler-custom-study", "allow-scheduler-custom-study-defaults", "allow-scheduler-filtered-empty", "allow-scheduler-filtered-get", "allow-scheduler-filtered-rebuild", "allow-scheduler-filtered-save"]
+
+[[set]]
+identifier = "cmds-fsrs"
+description = "FSRS parameter tools."
+permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-evaluate", "allow-scheduler-fsrs-recompute", "allow-scheduler-fsrs-reschedule", "allow-scheduler-fsrs-simulate"]
+
+[[set]]
+identifier = "cmds-stats"
+description = "Statistics."
+permissions = ["allow-stats-card", "allow-stats-card-insights", "allow-stats-deck-map", "allow-stats-graphs", "allow-stats-insights-deck", "allow-stats-insights-tree", "allow-stats-trouble-spots"]
+
+[[set]]
+identifier = "cmds-stats-card"
+description = "Single-card statistics (Card Info)."
+permissions = ["allow-stats-card", "allow-stats-card-insights"]
+
+[[set]]
+identifier = "cmds-media-admin"
+description = "Media check, trash and repair."
+permissions = ["allow-media-check", "allow-media-empty-trash", "allow-media-restore-trash", "allow-media-tag-missing", "allow-media-trash-unused"]
+
+[[set]]
+identifier = "cmds-maintenance"
+description = "Database checks and empty-card cleanup."
+permissions = ["allow-maintenance-check-database", "allow-maintenance-empty-cards-report", "allow-maintenance-remove-empty-cards"]
+
+[[set]]
+identifier = "cmds-import"
+description = "Import packages and CSV (destructive: colpkg replaces the collection)."
+permissions = ["allow-import-apkg", "allow-import-colpkg", "allow-import-csv", "allow-import-csv-metadata", "allow-import-inspect-package"]
+
+[[set]]
+identifier = "cmds-export"
+description = "Export the whole collection and notes."
+permissions = ["allow-export-colpkg", "allow-export-note-csv"]
+
+[[set]]
+identifier = "cmds-export-apkg"
+description = "Export a deck as .apkg."
+permissions = ["allow-export-apkg"]
+
+[[set]]
+identifier = "cmds-backups"
+description = "Backups."
+permissions = ["allow-export-backup-now", "allow-export-list-backups"]
+
+[[set]]
+identifier = "cmds-sync"
+description = "Sync account and sessions."
+permissions = ["allow-sync-collection", "allow-sync-full", "allow-sync-full-sync-summary", "allow-sync-login", "allow-sync-logout", "allow-sync-media", "allow-sync-register", "allow-sync-status", "allow-sync-whoami"]
+
+[[set]]
+identifier = "cmds-jobs"
+description = "Cancel background jobs."
+permissions = ["allow-jobs-cancel"]
+
+[[set]]
+identifier = "cmds-plugins"
+description = "Plugin install and approval."
+permissions = ["allow-plugins-approve", "allow-plugins-inspect", "allow-plugins-install", "allow-plugins-list", "allow-plugins-set-enabled", "allow-plugins-uninstall"]

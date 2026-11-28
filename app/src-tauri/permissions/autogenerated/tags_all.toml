@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tags-all"
+description = "Enables the tags_all command without any pre-configured scope."
+commands.allow = ["tags_all"]
+
+[[permission]]
+identifier = "deny-tags-all"
+description = "Denies the tags_all command without any pre-configured scope."
+commands.deny = ["tags_all"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-change"
+description = "Enables the notetypes_change command without any pre-configured scope."
+commands.allow = ["notetypes_change"]
+
+[[permission]]
+identifier = "deny-notetypes-change"
+description = "Denies the notetypes_change command without any pre-configured scope."
+commands.deny = ["notetypes_change"]

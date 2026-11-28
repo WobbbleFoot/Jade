@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-deck-tree"
+description = "Enables the study_deck_tree command without any pre-configured scope."
+commands.allow = ["study_deck_tree"]
+
+[[permission]]
+identifier = "deny-study-deck-tree"
+description = "Denies the study_deck_tree command without any pre-configured scope."
+commands.deny = ["study_deck_tree"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stats-deck-map"
+description = "Enables the stats_deck_map command without any pre-configured scope."
+commands.allow = ["stats_deck_map"]
+
+[[permission]]
+identifier = "deny-stats-deck-map"
+description = "Denies the stats_deck_map command without any pre-configured scope."
+commands.deny = ["stats_deck_map"]

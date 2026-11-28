@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-rows"
+description = "Enables the browser_rows command without any pre-configured scope."
+commands.allow = ["browser_rows"]
+
+[[permission]]
+identifier = "deny-browser-rows"
+description = "Denies the browser_rows command without any pre-configured scope."
+commands.deny = ["browser_rows"]

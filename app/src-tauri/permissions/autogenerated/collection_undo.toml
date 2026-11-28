@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-collection-undo"
+description = "Enables the collection_undo command without any pre-configured scope."
+commands.allow = ["collection_undo"]
+
+[[permission]]
+identifier = "deny-collection-undo"
+description = "Denies the collection_undo command without any pre-configured scope."
+commands.deny = ["collection_undo"]
