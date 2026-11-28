@@ -3,8 +3,6 @@ import { t } from "../../i18n";
 import type { CramKind, FilteredSearchOrder } from "../../ipc/bindings";
 import type { StudyKind } from "./model";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-
 export const ORDER_LABELS: Record<FilteredSearchOrder, string> = {
   oldestReviewedFirst: t("filtered.ORDER_LABELS.oldestReviewedFirst"),
   random: t("filtered.ORDER_LABELS.random"),
@@ -54,7 +52,7 @@ export const STRINGS = {
     counting: t("filtered.sheet.counting"),
     badSearch: t("filtered.sheet.badSearch"),
     noMatchLimit: (limit: number, n: number) =>
-      n > limit ? `Only the first ${limit.toLocaleString("en-US")} will be used.` : "",
+      n > limit ? t("filtered.sheet.noMatchLimit", { limit }) : "",
     errors: {
       name: t("filtered.sheet.errors.name"),
       search: t("filtered.sheet.errors.search"),
@@ -84,12 +82,7 @@ export const STRINGS = {
       preview: t("filtered.custom.kinds.preview"),
       cram: t("filtered.custom.kinds.cram"),
     } satisfies Record<StudyKind, string>,
-    available: (kind: StudyKind, n: number) =>
-      kind === "newLimit"
-        ? `${n.toLocaleString("en-US")} new cards available`
-        : kind === "reviewLimit"
-          ? `${n.toLocaleString("en-US")} reviews available`
-          : "",
+    available: (kind: StudyKind, n: number) => t("filtered.custom.available", { kind, n }),
     amount: {
       newLimit: t("filtered.custom.amount.newLimit"),
       reviewLimit: t("filtered.custom.amount.reviewLimit"),
@@ -98,12 +91,7 @@ export const STRINGS = {
       preview: t("filtered.custom.amount.preview"),
       cram: t("filtered.custom.amount.cram"),
     } satisfies Record<StudyKind, string>,
-    unit: (kind: StudyKind, n: number) =>
-      kind === "newLimit" || kind === "cram"
-        ? plural(n, "card", "cards")
-        : kind === "reviewLimit"
-          ? plural(n, "review", "reviews")
-          : plural(n, "day", "days"),
+    unit: (kind: StudyKind, n: number) => t("filtered.custom.unit", { kind, n }),
     cramKinds: {
       new: t("filtered.custom.cramKinds.new"),
       due: t("filtered.custom.cramKinds.due"),

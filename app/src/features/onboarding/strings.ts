@@ -4,18 +4,9 @@ export const STRINGS = {
   title: t("onboarding.title"),
   progress: (n: number, total: number) => t("onboarding.progress", { n, total }),
   slides: [
-    {
-      title: "Remember more, review less",
-      body: "Spaced repetition shows you a card just before you would forget it. Easy cards come back rarely, hard ones more often.",
-    },
-    {
-      title: "Answer honestly",
-      body: "Read the front, recall the answer, reveal it, then say how it went: Again, Hard, Good or Easy. Press Space to reveal and 1 to 4 to answer.",
-    },
-    {
-      title: "What the numbers mean",
-      body: "On the Today screen, blue is new cards, orange is cards you are learning, and green is reviews that are due. Study a little every day and the numbers shrink.",
-    },
+    { title: t("onboarding.slides.remember.title"), body: t("onboarding.slides.remember.body") },
+    { title: t("onboarding.slides.answer.title"), body: t("onboarding.slides.answer.body") },
+    { title: t("onboarding.slides.numbers.title"), body: t("onboarding.slides.numbers.body") },
   ],
   next: t("onboarding.next"),
   back: t("onboarding.back"),

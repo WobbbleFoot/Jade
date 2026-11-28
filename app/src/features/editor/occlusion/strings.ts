@@ -1,5 +1,5 @@
 /** Every label of the image-occlusion editor (P12.03b). English only until i18n lands (P15.05). */
-import { t } from "../../../i18n";
+import { currentLocale, t } from "../../../i18n";
 export const OCC_STRINGS = {
   title: t("occlusion.title"),
   canvas: t("occlusion.canvas"),
@@ -18,7 +18,7 @@ export const OCC_STRINGS = {
     text: t("occlusion.kind.text"),
   },
   defaultText: t("occlusion.defaultText"),
-  add: (kind: string) => `Add ${kind.toLowerCase()}`,
+  add: (kind: string) => t("occlusion.add", { kind: kind.toLocaleLowerCase(currentLocale()) }),
   undo: t("occlusion.undo"),
   redo: t("occlusion.redo"),
   group: t("occlusion.group"),
@@ -50,10 +50,10 @@ export const OCC_STRINGS = {
   noMasks: t("occlusion.noMasks"),
   status: {
     added: (kind: string) => t("occlusion.status.added", { kind }),
-    removed: (n: number) => (n === 1 ? "Mask deleted" : `${n} masks deleted`),
+    removed: (n: number) => t("occlusion.status.removed", { n }),
     grouped: t("occlusion.status.grouped"),
     ungrouped: t("occlusion.status.ungrouped"),
-    selected: (n: number) => (n === 1 ? "1 mask selected" : `${n} masks selected`),
+    selected: (n: number) => t("occlusion.status.selected", { n }),
     undone: t("occlusion.status.undone"),
     redone: t("occlusion.status.redone"),
   },

@@ -6,9 +6,6 @@
 import { t } from "../../i18n";
 import type { Flag, StateSearch } from "../../ipc/bindings";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-const fmt = (n: number) => n.toLocaleString("en");
-
 const COLUMNS: Readonly<Record<string, string>> = {
   "browser.column.sortField": t("browser.COLUMNS.browser.column.sortField"),
   "browser.column.question": t("browser.COLUMNS.browser.column.question"),
@@ -119,7 +116,7 @@ export const STRINGS = {
   },
   status: {
     shown: (n: number, notes: boolean) =>
-      `${fmt(n)} ${notes ? plural(n, "note", "notes") : plural(n, "card", "cards")} shown`,
+      t("browser.status.shown", { n, mode: notes ? "notes" : "cards" }),
     selected: (n: number) => t("browser.status.selected", { n }),
   },
   inspector: {

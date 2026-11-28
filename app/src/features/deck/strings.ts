@@ -2,8 +2,6 @@
 import { t } from "../../i18n";
 import type { Wait } from "./model";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-
 export const STRINGS = {
   back: t("deck.back"),
   fullName: (name: string) => t("deck.fullName", { name }),
@@ -24,24 +22,19 @@ export const STRINGS = {
   comingUp: {
     title: t("deck.comingUp.title"),
     label: (counts: readonly number[]) =>
-      `Cards due in the next ${String(counts.length)} days: ${counts.join(", ")}`,
+      t("deck.comingUp.label", { days: counts.length, counts: counts.join(", ") }),
     today: t("deck.comingUp.today"),
     day: (i: number, n: number) =>
-      `${i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${String(i)} days`}: ${String(n)} ${plural(n, "card", "cards")}`,
+      t("deck.comingUp.day", { when: i === 0 ? "today" : i === 1 ? "tomorrow" : "later", i, n }),
     none: t("deck.comingUp.none"),
   },
   done: {
     title: t("deck.done.title"),
     body: t("deck.done.body"),
     learning: (cards: number) => t("deck.done.learning", { cards }),
-    wait: (w: Wait) =>
-      w.unit === "seconds"
-        ? `Next one in ${String(w.value)} ${plural(w.value, "second", "seconds")}`
-        : w.unit === "minutes"
-          ? `Next one in ${String(w.value)} ${plural(w.value, "minute", "minutes")}`
-          : `Next one in ${String(w.value)} ${plural(w.value, "hour", "hours")}`,
+    wait: (w: Wait) => t("deck.done.wait", { unit: w.unit, value: w.value }),
     nextDay: (when: "today" | "tomorrow" | "later", time: string) =>
-      `New cards arrive ${when === "later" ? "after" : when} at ${time}.`,
+      t("deck.done.nextDay", { when, time }),
     reviewLimit: t("deck.done.reviewLimit"),
     newLimit: t("deck.done.newLimit"),
     buried: t("deck.done.buried"),

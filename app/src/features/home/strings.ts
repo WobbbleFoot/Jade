@@ -5,8 +5,6 @@
 import { t } from "../../i18n";
 import type { TimeOfDay } from "./model";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-
 export const STRINGS = {
   greeting: {
     morning: t("home.greeting.morning"),
@@ -20,7 +18,11 @@ export const STRINGS = {
     new: t("home.summary.new"),
     /** A-P05.05: nothing when core has no estimate; "< 1 min" below a minute. */
     aboutMinutes: (n: number | null) =>
-      n === null ? null : n < 1 ? "< 1 min" : `about ${String(Math.round(n))} min`,
+      n === null
+        ? null
+        : n < 1
+          ? t("home.summary.underOneMinute")
+          : t("home.summary.aboutMinutes", { n: Math.round(n) }),
     studyAll: t("home.summary.studyAll"),
     allDone: t("home.summary.allDone"),
     allDoneBody: t("home.summary.allDoneBody"),
@@ -67,10 +69,7 @@ export const STRINGS = {
     cancel: t("home.deleteConfirm.cancel"),
   },
   toast: {
-    deleted: (name: string, cards: number) =>
-      cards > 0
-        ? `Deleted “${name}” and ${String(cards)} ${plural(cards, "card", "cards")}`
-        : `Deleted “${name}”`,
+    deleted: (name: string, cards: number) => t("home.toast.deleted", { name, cards }),
     undo: t("home.toast.undo"),
     restored: (name: string) => t("home.toast.restored", { name }),
     created: (name: string) => t("home.toast.created", { name }),

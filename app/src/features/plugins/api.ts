@@ -6,6 +6,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { t } from "../../i18n";
 import type { AppError } from "../../ipc/bindings";
 import type { Permission } from "../../plugins/capabilities";
 
@@ -64,7 +65,7 @@ export const defaultApi: PluginsApi = {
     const picked = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: "Athena plugin", extensions: ["athenaplugin"] }],
+      filters: [{ name: t("plugins.packageFilter"), extensions: ["athenaplugin"] }],
     });
     return typeof picked === "string" ? picked : null;
   },

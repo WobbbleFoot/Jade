@@ -19,7 +19,7 @@ export const STRINGS = {
     add: t("notetypes.list.add"),
     emptyTitle: t("notetypes.list.emptyTitle"),
     emptyBody: t("notetypes.list.emptyBody"),
-    notes: (n: number) => (n === 1 ? "1 note" : `${n.toLocaleString()} notes`),
+    notes: (n: number) => t("notetypes.list.notes", { n }),
     actionsFor: (name: string) => t("notetypes.list.actionsFor", { name }),
     rename: t("notetypes.list.rename"),
     clone: t("notetypes.list.clone"),
@@ -46,10 +46,7 @@ export const STRINGS = {
   },
   remove: {
     title: (name: string) => t("notetypes.remove.title", { name }),
-    body: (notes: number) =>
-      notes === 0
-        ? "No notes use this note type."
-        : `This deletes ${notes === 1 ? "1 note" : `${notes.toLocaleString()} notes`} and all their cards. You can undo this from the Edit menu.`,
+    body: (notes: number) => t("notetypes.remove.body", { notes }),
     confirm: t("notetypes.remove.confirm"),
     done: t("notetypes.remove.done"),
     lastOne: t("notetypes.remove.lastOne"),
@@ -68,8 +65,7 @@ export const STRINGS = {
   schema: {
     title: t("notetypes.schema.title"),
     body: t("notetypes.schema.body"),
-    removals: (n: number) =>
-      n === 1 ? "1 card will be deleted." : `${n.toLocaleString()} cards will be deleted.`,
+    removals: (n: number) => t("notetypes.schema.removals", { n }),
     confirm: t("notetypes.schema.confirm"),
     badge: t("notetypes.schema.badge"),
   },
@@ -165,16 +161,16 @@ export const STOCK_NAMES: Record<StockNotetypeKind, string> = {
 export function lintMessage(issue: LintIssue): string {
   switch (issue.kind) {
     case "unknownField":
-      return `There’s no field called “${issue.name}”.`;
+      return t("notetypes.lint.unknownField", { name: issue.name });
     case "unclosedSection":
-      return `{{#${issue.name}}} is missing its {{/${issue.name}}}.`;
+      return t("notetypes.lint.unclosedSection", { name: issue.name });
     case "unexpectedClose":
-      return `{{/${issue.name}}} doesn’t close an open section.`;
+      return t("notetypes.lint.unexpectedClose", { name: issue.name });
     case "unclosedTag":
-      return "A {{ isn’t closed with }}.";
+      return t("notetypes.lint.unclosedTag");
     case "noFrontField":
-      return "The front template doesn’t show any field, so no cards would be created.";
+      return t("notetypes.lint.noFrontField");
     case "noCloze":
-      return "A cloze front template needs a {{cloze:Field}} replacement.";
+      return t("notetypes.lint.noCloze");
   }
 }

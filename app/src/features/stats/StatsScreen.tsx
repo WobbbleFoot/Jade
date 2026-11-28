@@ -186,7 +186,7 @@ export function StatsScreen({
           ) : (
             <>
               <p className="text-body text-label">
-                {STRINGS.today.studied(today.studied, today.minutes, (x) => number.format(x))}
+                {STRINGS.today.studied(today.studied, today.minutes)}
               </p>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-body tabular-nums">
                 {(

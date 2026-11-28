@@ -91,6 +91,12 @@ export const STRINGS = {
       manual: t("cardInfo.revlog.kinds.manual"),
       rescheduled: t("cardInfo.revlog.kinds.rescheduled"),
     } satisfies Record<RevlogReviewKind, string>,
-    buttons: ["Manual", "Again", "Hard", "Good", "Easy"] as const,
+    buttons: [
+      t("cardInfo.revlog.buttons.manual"),
+      t("cardInfo.revlog.buttons.again"),
+      t("cardInfo.revlog.buttons.hard"),
+      t("cardInfo.revlog.buttons.good"),
+      t("cardInfo.revlog.buttons.easy"),
+    ] as const,
   },
 } as const;

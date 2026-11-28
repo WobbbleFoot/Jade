@@ -5,8 +5,6 @@
 import { t } from "../../i18n";
 import type { CardCountKind, RetentionPeriod, ReviewKind } from "../../design/charts/adapters";
 
-const plural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-
 export const STRINGS = {
   title: t("stats.title"),
   scope: {
@@ -43,8 +41,7 @@ export const STRINGS = {
   today: {
     title: t("stats.today.title"),
     none: t("stats.today.none"),
-    studied: (n: number, min: number, format: (x: number) => string = String) =>
-      `Studied ${format(n)} ${plural(n, "card", "cards")} in ${format(min)} ${plural(min, "minute", "minutes")}.`,
+    studied: (n: number, min: number) => t("stats.today.studied", { n, min }),
     again: t("stats.today.again"),
     correct: t("stats.today.correct"),
     matureCorrect: t("stats.today.matureCorrect"),
@@ -68,7 +65,7 @@ export const STRINGS = {
     count: t("stats.reviews.count"),
     time: t("stats.reviews.time"),
     xLabel: t("stats.reviews.xLabel"),
-    minutes: (n: number) => `${String(Math.round(n))} min`,
+    minutes: (n: number) => t("stats.reviews.minutes", { n: Math.round(n) }),
   },
   reviewKinds: {
     learn: t("stats.reviewKinds.learn"),
