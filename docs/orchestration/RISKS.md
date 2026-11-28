@@ -13,3 +13,4 @@
 | R9 | CI workflow has never run on GitHub (no push without owner go-ahead) | M | M | master | Local `just check` + merge gates on every merge; owner pushes when ready (OPEN_QUESTIONS Q1) | open |
 | R10 | Disk exhaustion from per-worktree target/ dirs (~7 GB each) | M | H | master | Remove worktrees immediately after merge/rescue; check df at each checkpoint | open |
 | R11 | Screenshot baselines are host-specific (font rendering): CI cannot enforce @visual | M | M | master/design-system | @visual enforced in master merge gates (baseline host); CI runs a11y only; consider Playwright Docker image for baselines later | open |
+| R12 | A real Space press after opening the reviewer from the command palette is sometimes not acted on (e2e `image-occlusion-review.spec.ts:110` failed 2 of 3 macOS CI runs, both on slow runners) | M | M | design-system | IO-MAC-SPACE: reproduce under CPU throttling, fix at the cause; test stays enabled | open |
