@@ -342,9 +342,16 @@ fn data_safety_abort_at_each_import_step_rolls_everything_back() {
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("ABORTING"), "step {at} never reached: {stdout}");
+        assert!(
+            stdout.contains("ABORTING"),
+            "step {at} never reached: {stdout}"
+        );
         assert!(!out.status.success());
         assert_healthy(&path);
-        assert_eq!(before, counts(&path), "abort at note {at} left a partial import");
+        assert_eq!(
+            before,
+            counts(&path),
+            "abort at note {at} left a partial import"
+        );
     }
 }
