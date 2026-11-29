@@ -20,9 +20,13 @@ def walk(suite):
         if "a11y" in spec.get("tags", []):
             for test in spec["tests"]:
                 seen += 1
-                if test.get("status") not in ("expected", "flaky"):
+                status = test.get("status")
+                if status == "flaky":
+                    # Passed on a retry: not a failure, but printed for the flake register (RISKS).
+                    print(f"  FLAKY {spec.get('file')}: {spec['title']}")
+                elif status != "expected":
                     bad += 1
-                    print(f"  {spec.get('file')}: {spec['title']} -> {test.get('status')}")
+                    print(f"  {spec.get('file')}: {spec['title']} -> {status}")
     for child in suite.get("suites", []):
         walk(child)
 for suite in report["suites"]:
