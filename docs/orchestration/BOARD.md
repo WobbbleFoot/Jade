@@ -11,7 +11,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | REAL-WEBVIEW-SMOKE | running (a7306bcde2836b5cb, medium; resumed 15:18Z after the plan-mode leak) | 15:00Z | PARTIAL: (a) pass, (c) red on base (R27) |
-| design-system | — | idle; ready: P18.08 | — | RTL-DS merged (BATCH-8) |
+| design-system | P18.08 | phase 1 plan (a8eebb4612beca9a7, medium) | 15:19Z | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
 | ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
