@@ -34,3 +34,7 @@ None. (An unconditional Escape handler in our own popups was considered and reje
 
 ## Gates
 See the final message of the step (quick and G7 results are appended below once run).
+
+### Gate results
+- quick (`--paths app/src/app-frame,app/src/design,app/e2e`): G0 PASS (78 s), G8 PASS (2 s), G1 FAIL (132 s): 3 failed of 1598 vitest tests, all in `src/features/editor/occlusion/occlusion-ui.test.tsx` (arrow keys, Space/G grouping, Delete/Mod+Z): the known PREACT-IO-KEYS tests, not touched by this step (only an e2e spec changed).
+- G7: PASS, bundle total 1848927 B (baseline 1904972), startup 293157 B (baseline 475509).
