@@ -11,13 +11,13 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | — | idle (PREACT-FOCUS r1 approved, in PR #4; next: RTL-DS, overlay focus audit, P18.08) | — | type-ahead + spec race fixes |
+| design-system | RTL-DS | in progress | 2026-11-29T05:06Z | PREACT-FOCUS r1 merged in BATCH-7 |
 | ui-study | REVIEWER-SHOT-STABLE (R28; effort high) | in progress | 2026-11-29T04:23Z | DECK-EMPTY-ADD in PR #4 |
-| ui-authoring | — | idle (PREACT-IO-KEYS approved, on master/PREACT; next: P18.11, WIRE-P15.01b) | — | P15.05c + P18.07 in BATCH-7 |
+| ui-authoring | P18.11 (Insights on/off, default off) | in progress | 2026-11-29T05:06Z | P18.07 + P15.05 merged ✔ |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-REVIEWER-SHOT-STABLE (ui-study, high effort). Master: watching main's push run after the BATCH-7 merge; then the Preact branch (merge main + PREACT-FOCUS, full suites), CP-05 part 2.
+REVIEWER-SHOT-STABLE (ui-study, high effort) · P18.11 (ui-authoring) · RTL-DS (design-system). Master: watching main's push run 46227515329.
 
 ## In review / waiting to merge
 

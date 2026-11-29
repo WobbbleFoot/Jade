@@ -8,23 +8,21 @@ You are the master (or its successor after a compaction). Address the owner as *
 
 Read, in order: this file → the LOG from the `resume` NOTE of 2026-11-28T20:06Z on → ORCHESTRATION §12 → `notes/wave3-dispatch.md` → `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (new: A-NEXTPOS-IMPORT, A-ANKI-REF).
 
-## State (2026-11-29T02:08Z)
-- **Progress:** 139/155. main = BATCH-6 merge ad9a4d7 + docs (pushed; origin/main current). CI on main after the merge: check the latest run (`gh run list --branch main --limit 1`).
-- **No agent is running.** All ten are idle.
-- **BATCH-7** = `.claude/integ` on branch `master/BATCH-7` @ 4cd2579 (based on the old BATCH-6 head 3da6a49): P18.07, DBCHECK-PARITY-2, P18.05c, INSIGHTS-POLISH-1, P15.05c. tsc, eslint and 310 unit tests pass there. **Still to add:** AXE-HEAVY (approved, branch agent/design-system/AXE-HEAVY d9b66f7, base cd963f9) and main (BATCH-6 merge incl. PALETTE-OPENER r1 + the vite dev CORS fix). Its total bundle is +10.3 % → over the limit until PREACT-MERGE.
-- **Owner is running manual checks.** First result: in `just dev` the card frame was blank (R23). Fixed on main (vite dev server now answers the frame's null origin); **owner has not yet confirmed** the card renders. A-DBCHECK and "checkpoint alongside" answered.
-- **Risks open:** R15 checkpoint part 2 owed · R19 total bundle · R16/R17/R21 focus fixes merged, watching (close after 5 green runs each) · R22 sidebar-narrow macOS (test race fixed, cause unproven) · R23 dev card frame (await owner).
+## State (2026-11-29T05:06Z)
+- **Progress:** 142/155. main = BATCH-7 merge b02a949 + docs (pushed). Remaining plan steps (13): P18.11 (in flight), P18.08, P18.09 · P15.04 (owner's screen-reader walkthrough), P15.06 · P16.03–P16.07 · P17.01, P17.02 · P13.02b (deferred after 1.0).
+- **main push CI:** run 46227515329 on d83d700 is being watched (background b3t4f8jcd). The three push runs before it were red on focus e2e tests (R25); BATCH-7 carries the fixes.
+- **In flight (agent ids):** ui-study REVIEWER-SHOT-STABLE `afdb9216bc2043261` (effort high, base 90a2001) · ui-authoring P18.11 `aa0cd59c3874da84d` (base b02a949) · design-system RTL-DS `a0be06225def36a79` (base b02a949).
+- **Preact:** local branch `master/PREACT` 45e6e10 = old main + Preact trial + PREACT-IO-KEYS. Still to do: merge current main (which already has PREACT-FOCUS r1's commits via BATCH-7), full vitest + e2e + G6 under Preact, then give the owner the key-window table (R26) and the remaining Base UI window for sheets/dialogs; merge only on the owner's word; then re-lock G7 at the new numbers +10 % and remove the temporary 112 in `tools/gates/g07-performance.sh` (A-BUNDLE-TEMP).
+- **`.claude/integ`** is on branch `master/BATCH-7` (merged; free to reuse).
+- **Owner rules added this session:** A-NEXTPOS-IMPORT, A-ANKI-REF, A-DBCHECK, A-BUNDLE-TEMP (ANSWERS); fix work is dispatched to a fresh agent at **high effort** (ORCHESTRATION §12, memory).
 
 ## Next actions (in order)
-1. **PREACT-MERGE** (A-PREACT-PROOF; R19). Branch `agent/research/SIZE-2-preact`. In `.claude/integ` (save BATCH-7 first: it is the local branch `master/BATCH-7`): new branch from main, merge the Preact branch, resolve; keep `observeResize`; check under preact/compat: `lazy-popup.ts` now uses react-dom `flushSync`, `opener-memory.tsx` uses Base UI `finalFocus`, the i18n `ns/` registration. Run G0, G5, G7 and the focus e2e specs (palette-opener ×3, focus-cold-start, keyboard.flows, image-occlusion-review, e2e/insights) plus full local G6; PR; on green merge and **re-lock G7** in metrics.json at the new numbers (+10 %).
-2. **BATCH-7 PR:** merge main (with Preact) and AXE-HEAVY into `master/BATCH-7`; local G0/G5/G7, G6 with baseline review (KPI tiles, insights-map, insights-deck, insights-card, settings-appearance; the 50k sample data changed), G2/G3; PR; on green merge and tick **P18.05, P18.07, P15.05**.
-3. **CP-05 part 2:** gate audit first (which specs and checks each gate level runs locally vs in hosted CI; `e2e/i18n` was not in the local G6 grep), then checkpoint-level gates in a quiet gap; security-audit, ponytail-debt and architecture passes in a fresh master session.
-4. **Dispatch queue** (fresh agents, medium; bases only from a commit whose tsc passed and that contains the answers the step names; OWNER ANSWERS always include A-ANKI-REF; bundle-affecting steps run `--only G7`):
-   - ui-study + platform: **FRAME-DEV-REAL** (drop the page.route CORS workaround from image-occlusion-review and insights-flow specs; guard test for the dev server's null-origin header; a real-webview smoke test of the reviewer incl. the packaged athena-card path). Insights/Stats RTL review.
-   - ui-authoring: **P18.11** (Insights on/off, default off, A-P18), WIRE-P15.01b.
-   - design-system: **RTL-DS** (sidebar toggle icon, charts logical properties, `<bdi>` in Sidebar/CommandPalette/SearchField), overlay focus audit, then **P18.08**.
-   - platform: action titles from `platform/actions.json` into the catalogue; FRAME-STRINGS with ui-study.
-   - master: P18.09 acceptance after P18.08 and P18.11.
+1. Read the main push run's result; if a focus test fails again, dispatch a fix at high effort with the trace (`gh run download <run> -n playwright-failures-<OS>`).
+2. Reviews as reports arrive. REVIEWER-SHOT-STABLE: afterwards regenerate and view the reviewer and insights-card baselines on a quiet machine. P18.11 → then dispatch **P18.08** (design-system: Insights e2e, axe, final baselines) and after it **P18.09** (master: acceptance in the real app, section 13 of the plan).
+3. Preact branch as described above.
+4. **CP-05 part 2:** gate audit (what each gate level runs locally vs hosted; `GATES_SKIP_VISUAL`; which e2e folders the G6 grep covers), checkpoint-level gates in a quiet gap, then security-audit / ponytail-debt / architecture passes in a fresh master session.
+5. Queue: WIRE-P15.01b (ui-authoring), platform action titles into the catalogue, FRAME-STRINGS, Add-window deck parameter (CCR: platform + ui-authoring), Insights settings gallery entry, late-echo tests for the tag input and HtmlSourceEditor, overlay focus audit (design-system, with P15.06), real-webview smoke test of the reviewer incl. the packaged athena-card path (platform).
+6. Prune: delete `target/` of finished agents' worktrees (disk 80 %); remove worktrees whose branches are in main only with the owner's OK.
 
 ## Open owner items
 - **Asked, unanswered:** run CP-05 before any further dispatch after BATCH-5, or alongside the Insights steps?
