@@ -1,0 +1,77 @@
+# vitest: slowest 25 tests (ms)
+    2569  features/options/options.test.tsx  adds, renames and deletes presets
+    2212  features/browser/bulk.test.tsx  reports failures and leaves the selection
+    2078  features/stats/stats.test.tsx  asks the backend for the chosen scope and period
+    1979  features/options/fsrs.test.tsx  trains on the search when one is set
+    1927  features/browser/view-prefs.test.tsx  reopens with the row density and sort order it was closed with
+    1839  features/options/fsrs.test.tsx  flags an invalid ignore-before date and blocks optimising
+    1766  features/add/add.test.tsx  adds through notes_add, toasts with Edit, keeps sticky fields and records history
+    1686  features/filtered/filtered.test.tsx  validates, counts matches, and saves what core asked for
+    1552  features/options/fsrs.test.tsx  shows the toggle, retention and the workload chart from the simulator
+    1546  features/options/options.test.tsx  loads the deck's preset with its use count and every section
+    1443  features/study/Reviewer.test.tsx  records answer → next card measures under the 50 ms budget
+    1376  features/add/add.test.tsx  keeps pinned fields and their values across restarts (A-Q25)
+    1345  features/options/fsrs.test.tsx  optimises, shows old vs new fit, and applies the parameters to the draft
+    1256  features/options/options.test.tsx  edits learning steps with inline validation and saves with ⌘S
+    1217  features/options/options.test.tsx  guards unsaved changes on close
+    1192  features/browser/bulk.test.tsx  flags with ⌘1 and shows an undo toast that undoes through core
+    1179  features/browser/bulk.test.tsx  adds tags through the dialog
+    1125  App.test.tsx  deckOptions: ?window=deck-options shows the screen, not the placeholder
+    1074  features/insights/deck-screen.test.tsx  shows the full deck path, the period control and the two links
+    1051  features/options/options.test.tsx  keeps edits and explains a failed save
+    1046  App.test.tsx  add: ?window=add shows the screen, not the placeholder
+    1040  features/options/options.test.tsx  this-deck and today-only limit overrides
+    1039  features/maintenance/maintenance.test.tsx  validates rename input
+    1034  features/options/fsrs.test.tsx  does not reschedule when the toggle is off
+    1016  features/options/fsrs.test.tsx  explains an unavailable preview instead of leaving a blank
+
+# vitest: slowest 10 files (ms)
+   13434  features/options/fsrs.test.tsx
+   10551  features/options/options.test.tsx
+    8656  features/browser/bulk.test.tsx
+    7809  App.test.tsx
+    7003  features/add/add.test.tsx
+    6642  features/stats/stats.test.tsx
+    5860  features/home/home.test.tsx
+    5634  features/notetypes/notetypes.test.tsx
+    4733  features/browser/browser.test.tsx
+    4463  features/sync/sync.test.tsx
+
+# playwright: slowest 25 tests (ms)
+   11896  a11y/keyboard.flows.spec.ts  every screen: Tab walks the page and never traps
+   11543  a11y/keyboard.flows.spec.ts  every screen: Tab walks the page and never traps
+   11185  a11y/keyboard.flows.spec.ts  every screen: Tab walks the page and never traps
+    9114  insights/insights-flow.spec.ts  Insights: off on a fresh profile; the Settings switch shows and hides the entry
+    8078  insights/insights-flow.spec.ts  Insights: deck, card, next, previous, Back twice, axe (light-hc)
+    7603  insights/insights-flow.spec.ts  Insights: deck, card, next, previous, Back twice, axe (dark)
+    7312  insights/insights-flow.spec.ts  Insights: deck, card, next, previous, Back twice, axe (light)
+    5991  insights/card-map-height.spec.ts  a 60-card map is short; the 50,000-card map is capped and virtualised
+    5687  image-occlusion-review.spec.ts  IO review: axe finds no violations with an IO card (question and answer)
+    5492  gallery.a11y.spec.ts  insights-grid
+    5450  windows/windows.spec.ts  window deck-options shows its screen and is axe-clean
+    5374  a11y/axe.screens.spec.ts  screen stats
+    5196  a11y/keyboard.flows.spec.ts  deck options: change a value and save
+    5177  gallery.a11y.spec.ts  card-info-worst
+    5122  a11y/axe.screens.spec.ts  screen browse
+    5081  a11y/axe.screens.spec.ts  screen stats
+    5053  a11y/axe.screens.spec.ts  screen stats
+    5001  a11y/axe.screens.spec.ts  screen browse
+    4907  a11y/axe.screens.spec.ts  screen browse
+    4890  gallery.a11y.spec.ts  insights-map-worst
+    4883  a11y/keyboard.flows.spec.ts  deck options: change a value and save
+    4862  gallery.a11y.spec.ts  stats-worst
+    4786  gallery.a11y.spec.ts  insights-card
+    4775  gallery.a11y.spec.ts  deck-options-empty
+    4762  a11y/keyboard.flows.spec.ts  deck options: change a value and save
+
+# playwright: summed time by spec file, top 10 (ms)
+ 1215164  gallery.a11y.spec.ts
+  137115  a11y/axe.screens.spec.ts
+  129326  a11y/keyboard.flows.spec.ts
+   72977  i18n/pseudo-locale.spec.ts
+   67731  i18n/rtl.spec.ts
+   63985  a11y/axe.insights.spec.ts
+   53352  a11y/reflow.spec.ts
+   41866  insights/insights-flow.spec.ts
+   37059  insights/insights-zoom-rtl.spec.ts
+   34996  insights/insights-states.spec.ts

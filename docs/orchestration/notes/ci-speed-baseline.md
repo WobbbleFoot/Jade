@@ -114,6 +114,22 @@ Report: `ci-speed/before-cargo-timing-clean.html`.
 - A 30k-note import takes 52.2 s; with a guid map (Anki's approach) it takes 9.4 s.
 - That also speeds up the import fuzz tests. Queued as IMPORT-GUID-MAP for interop-parity.
 
-## Before: local app suites (master, quiet window)
+## Before: local app suites (master, quiet window 21:54–22:11Z, main 79b970d)
 
-_To be filled: `vitest --reporter=json` and `playwright --reporter=json --workers=2`._
+**vitest: 88 s wall, 1740/1740.**
+- No single slow test: the slowest is 2.6 s (options presets).
+- Slowest files: fsrs.test.tsx 13.4 s, options.test.tsx 10.6 s, bulk.test.tsx 8.7 s, App.test.tsx 7.8 s, add.test.tsx 7.0 s.
+- In CI, about 25 % of vitest's time goes to jsdom environment setup (vitest's own hint: 139 environments created).
+
+**Playwright: 1013 s wall (16.9 min) with `--workers=2`. 645/645, 0 flaky.**
+- 1982 s of summed test time, so the 2 workers are almost fully used.
+- **`gallery.a11y.spec.ts` alone accounts for 1215 s of the 1982 s (61 %).** It runs 399 tests, one per gallery entry × theme, with a median of 2.9 s. Each test boots a fresh page and opens its section before axe runs.
+- In CI, G6 then runs these 399 a second time (`--grep @a11y`).
+- Next spec files: axe.screens 137 s, keyboard.flows 129 s (each "every screen: Tab walks" case about 11.5 s), pseudo-locale 73 s, rtl 68 s.
+
+Lists of the slowest tests and files: `ci-speed/before-app-slowest.txt`.
+
+**Reading for the plan:**
+1. Run the a11y gallery scans once per CI run (G6 reuses G1's results). That saves about 14 min per PR.
+2. Proposed step **GALLERY-AXE-FAST** (design-system, plan-first, `app/e2e` is apple-designer's lane): keep all 399 tests and their results, but reuse one page per worker and theme, switching sections in the app instead of a fresh page load each time. It needs a measured before and after with the seeded-violation control kept.
+3. Playwright `--workers` on the 4-vCPU hosted runner: measured in Step 1, not assumed.
