@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 138/155. Last event: BATCH-5 merged (2026-11-28T23:11Z)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 139/155. Last event: BATCH-6 merged (2026-11-29T02:07Z)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -17,10 +17,9 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-No agent running. PR #3 (master/BATCH-6 3eb4c31, with the R21 fix) in hosted CI. BATCH-7 (integ master/BATCH-7 4cd2579): P18.07, DBCHECK-PARITY-2, P18.05c, INSIGHTS-POLISH-1, P15.05c; AXE-HEAVY to add.
+No agent running. Next: PREACT-MERGE (master), then BATCH-7 (integ master/BATCH-7 4cd2579 + AXE-HEAVY): P18.07, DBCHECK-PARITY-2, P18.05c, INSIGHTS-POLISH-1, P15.05c.
 
 ## In review / waiting to merge
-- **PR #3 = BATCH-6** (master/BATCH-6 3eb4c31 = batch + palette ranking fix + PALETTE-OPENER r1; hosted CI running).
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
@@ -39,6 +38,7 @@ None.
 - Real-keychain sign-in check; SETTINGS-PERSIST leftovers (sync on close, Developer tools, Language).
 
 ## Merged (last 10)
+BATCH-6 = PR #3 (PALETTE-OPENER + FOCUS-COLD-START + r1, P18.06 ✔ ticked, DBCHECK-PARITY, P15.05b, P18.05b1, P18.05b2, palette ranking fix, CI export check) ·
 BATCH-5 = PR #2 (SCHEMA11-USN, P15.01b, PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, I18N-SPLIT, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source) ·
 BATCH-4 = PR #1 (FRAME-NO-REVEAL, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 ✔ ticked, P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME) ·
 BATCH-3 (SMALL-FIXES, FSRS-RESUME-ON-OPEN, SM2-BAND, PALETTE-BROWSE) · UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch
