@@ -456,10 +456,15 @@ It re-ran my commands and got the same counts (341 noreply; 1223 by one other ad
 **20:45Z | READ | checked A-P16.01 myself**
 `docs/ANSWERS_FOR_OPEN_QUESTIONS.md:112` on `origin/main`, verbatim: "The owner accepts that the author email in commit metadata becomes public, so no history rewrite." So the question I left with wobbblefoot at 20:45Z ("any decision about the history") was already answered by them earlier; I had read A-P16.01 in the earlier session and did not connect it. Open item closed. My mistake stands as a break of the newer convention on one commit, not as a new exposure.
 
+**21:21Z (exact) | GATE | §12 step 5: `main`'s push run green**
+The watcher (task `bo19iap14`) ended with exit code 0. `gh run view 46307624961`: status completed, conclusion success, head `b9a74e9…`. Every job success: `check (ubuntu-latest)`, `check (macos-latest)`, `check (windows-latest)`, `safety gates (merge level)`, `bindings drift`, `cargo deny`, and `fork-build` on ubuntu, macOS and windows (these run on push to `main`; on the PR they were skipped). No re-run on this run: the Insights axe test passed on Windows at the first attempt here.
+
+**21:21Z | MSG-OUT | §12 step 6: `MERGE-UNLOCK P19.02`**
+Sent to the master with the run's result per job. Also: I now do only AW-EXPLORE (P19.11), nothing under `app/`, no builds or Playwright, so it need not ask me for quiet. **P19.02 AW-TOKENS is finished: merged, `main` green, lock returned.**
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| `main`'s push run 46307624961 for `b9a74e9` green → `MERGE-UNLOCK`; red → fix or revert at once | hosted CI, then me | 20:38Z |
 | Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
 | AW-EXPLORE (P19.11): three prototypes → report → wobbblefoot's choice (friction walk done) | me | 20:39Z |
 | New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
