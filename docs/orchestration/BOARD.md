@@ -13,11 +13,11 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
 | design-system | AXE-HEAVY r1 (changes requested) | in progress | 2026-11-29T00:02Z | PALETTE-OPENER + P18.06 in PR #3 |
 | ui-study | INSIGHTS-POLISH-1 (closes P18.05 with P18.05c) | in progress | 2026-11-29T00:02Z | P18.05c approved (merges with the polish tip) |
-| ui-authoring | P15.05c (RTL; closes P15.05) | in progress | 2026-11-29T00:02Z | P18.07 approved, BATCH-7 |
+| ui-authoring | — | idle (P15.05c + P18.07 approved, BATCH-7; next: P18.11 after INSIGHTS-POLISH-1, WIRE-P15.01b) | — | P15.05c approved |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-INSIGHTS-POLISH-1 (ui-study) · P15.05c (ui-authoring) · AXE-HEAVY r1 (design-system). Approved for BATCH-7 (master/BATCH-7-next 8bcb708): P18.07, DBCHECK-PARITY-2, P18.05c.
+INSIGHTS-POLISH-1 (ui-study) · AXE-HEAVY r1 (design-system). Approved for BATCH-7: P18.07, DBCHECK-PARITY-2, P18.05c (with the polish tip), P15.05c.
 
 ## In review / waiting to merge
 - **PR #3 = BATCH-6** (master/BATCH-6 3da6a49 = batch + palette ranking fix; first run failed on the pseudo-locale stats tests, fixed; hosted CI re-running).
