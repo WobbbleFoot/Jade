@@ -103,6 +103,20 @@ describe("Card Map data helpers", () => {
     expect(mapLength({ ...map, wrong: [1, 2] })).toBe(2);
     expect(arrangeCards(mapOf([]), NO_FILTERS, "mostWrong")).toEqual([]);
   });
+  it("the 60-card sample shows every tile kind: right, wrong, unseen, suspended, buried", () => {
+    const sample = worstCaseDeckMap(1, 60);
+    const kinds = new Set<string>();
+    for (let i = 0; i < mapLength(sample); i++) {
+      const tile = tileAt(sample, i);
+      kinds.add(tile.inactive ?? tile.state);
+    }
+    expect([...kinds].sort()).toEqual(["buried", "right", "suspended", "unseen", "wrong"]);
+    // The red tile also appears among the plain (active) cards, not only as a buried one.
+    const plainWrong = Array.from({ length: 60 }, (_, i) => tileAt(sample, i)).filter(
+      (t) => t.state === "wrong" && t.inactive === null,
+    );
+    expect(plainWrong.length).toBeGreaterThan(0);
+  });
   it("arranges the 50,000-card worst case quickly and completely", () => {
     const big = worstCaseDeckMap();
     const start = performance.now();

@@ -103,7 +103,8 @@ export function worstCaseDeckMap(
   let seed = 12_345; // small LCG: stable across runs, no Math.random
   const next = (n: number) => {
     seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
-    return seed % n;
+    // Mid bits: the low bits of this LCG repeat with a short period (a 1-in-4 draw never came up).
+    return (seed >>> 8) % n;
   };
   for (let i = 0; i < cards; i++) {
     const isNew = next(10) === 0; // zero-revlog cards must render
@@ -116,6 +117,21 @@ export function worstCaseDeckMap(
     const s = next(50);
     map.state.push(s === 0 ? "suspended" : s === 1 ? "buried" : "active");
     map.dueDay.push(isNew ? NEW_DUE_DAY : next(400) - 60);
+  }
+  // Whatever the draws gave, a deck of a dozen or more shows every tile kind near the start:
+  // wrong last time, suspended, buried and never answered (right comes up everywhere).
+  if (cards >= 12) {
+    const set = (i: number, right: number, wrong: number, last: LastResult, state: MapState) => {
+      map.right[i] = right;
+      map.wrong[i] = wrong;
+      map.lastResult[i] = last;
+      map.state[i] = state;
+      map.dueDay[i] = right + wrong === 0 ? NEW_DUE_DAY : 3;
+    };
+    set(4, 2, 5, "wrong", "active");
+    set(5, 6, 1, "right", "suspended");
+    set(6, 1, 3, "wrong", "buried");
+    set(7, 0, 0, "none", "active");
   }
   return map;
 }
