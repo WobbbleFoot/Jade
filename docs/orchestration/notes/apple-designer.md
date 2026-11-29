@@ -2,7 +2,10 @@
 
 ## Where things stand
 - Plan approved by wobbblefoot 2026-11-29: `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` (full token and motion design, step table).
-- AW-SPEC reported (`reports/AW-SPEC.md`). Next: AW-TOKENS. **wobbblefoot wants a pause before the first code step to set effort to medium.**
+- AW-SPEC (P19.01) merged as 6e5b644; A-APPLE-WEB is in the answers file. Steps are P19.01–P19.10: name both ids ("AW-TOKENS (P19.02)").
+- AW-TOKENS (P19.02) reported (`reports/AW-TOKENS.md`). Next: AW-PRIM (P19.03), only after the master says P18.08a/b and WIRE-WINDOWS have merged. Effort is medium since AW-TOKENS (owner).
+- Playwright `-g` through `pnpm exec`: no spaces in the pattern (use `'\stype(\s|$)'`). A full visual + gallery axe run is 805 tests, 45 min at load 20+.
+- Edit files with Edit/Write only: a `sed -i` slip in AW-TOKENS produced a half-applied change.
 - Worktree: `.claude/worktrees/apple-designer`. One branch per step, `agent/apple-designer/<STEP>`, each from current `main`.
 
 ## Owner answers (not yet in the answers file; the master transcribes A-APPLE-WEB)
