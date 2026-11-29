@@ -22,3 +22,16 @@ test("a 60-card map is short; the 50,000-card map is capped and virtualised", as
   expect(tiles).toBeGreaterThan(0);
   expect(tiles).toBeLessThan(1000); // a window, not 50,000
 });
+
+test("the Deck gallery entry shows Trouble spots and the top of the Card Map", async ({ page }) => {
+  await openSection(page, "insights-deck");
+  for (const name of ["Trouble spots", "Card map"]) {
+    const heading = page.getByRole("heading", { name }).first();
+    await expect(heading).toBeVisible();
+    const frame = heading.locator('xpath=ancestor::div[contains(@class,"overflow-hidden")][1]');
+    const inner = await heading.boundingBox();
+    const outer = await frame.boundingBox();
+    expect(inner && outer).toBeTruthy();
+    if (inner && outer) expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+  }
+});

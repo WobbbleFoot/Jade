@@ -57,9 +57,12 @@ export function SeededQueries({ seeds, children }: { seeds: Seed[]; children: Re
   return <IpcQueryProvider client={client}>{children}</IpcQueryProvider>;
 }
 
-function Box({ children }: { children: ReactNode }) {
+/** `tall` leaves room for Trouble spots and the top of the Card Map under the tiles. */
+function Box({ children, tall = false }: { children: ReactNode; tall?: boolean }) {
   return (
-    <div className="flex h-[32rem] w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content">
+    <div
+      className={`flex ${tall ? "h-[60rem]" : "h-[32rem]"} w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content`}
+    >
       {children}
     </div>
   );
@@ -70,9 +73,19 @@ const EMPTY_ID = 10_009;
 const LOADING_ID = 10_002;
 const ERROR_ID = 10_003;
 
-function Deck({ id, seeds, streak = false }: { id: number; seeds: Seed[]; streak?: boolean }) {
+function Deck({
+  id,
+  seeds,
+  streak = false,
+  tall = false,
+}: {
+  id: number;
+  seeds: Seed[];
+  streak?: boolean;
+  tall?: boolean;
+}) {
   return (
-    <Box>
+    <Box tall={tall}>
       {/* A small Card Map keeps the page light enough for axe (the 50k map has its own entry). */}
       <SeededQueries
         seeds={[
@@ -117,6 +130,7 @@ export const INSIGHTS_DECK_SECTIONS: GallerySection[] = [
         <Variant label="Data (streak shown: the Settings switch is on)">
           <Deck
             id={ID}
+            tall
             streak
             seeds={[
               deck(ID, true, sampleDeckInsights("week", true)),
@@ -153,6 +167,7 @@ export const INSIGHTS_DECK_SECTIONS: GallerySection[] = [
         <Variant label="Worst case: six-level path, long and CJK names, 0 and very large counts, no data">
           <Deck
             id={WORST_CASE_DECK_ID}
+            tall
             streak
             seeds={[
               deck(WORST_CASE_DECK_ID, true, worstCaseDeckInsights("week", true)),
