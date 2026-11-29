@@ -1,4 +1,4 @@
-# GALLERY-AXE-FAST — report (PARTIAL: build done, timed proofs waiting for a quiet slot)
+# GALLERY-AXE-FAST — report (complete; proofs run in the quiet slot 18:13-18:38 local)
 
 Branch `agent/design-system/GALLERY-AXE-FAST`, commit 578660e (+ this report). Quick gate: PASS (G0, G1 vitest 1770, G8).
 
@@ -31,9 +31,22 @@ State wait (no fixed time): fonts ready, then 3 consecutive animation frames wit
 - 3 cold-boot tests exist and pass (light, dark, light-hc).
 - Full new spec at `--workers=1`, niced, loaded machine: 405 passed in 9.6 min wall (an earlier 402-test run: 5.8 min). Not a timing result.
 
-## Proofs NOT done yet (need the quiet slot; I have no SendMessage tool, so I could not ask)
-1. Timed before/after at `--workers=2` (wall, summed, median of non-iframe sections).
-2. 399-result equivalence diff old (per-page, scratch copy of the HEAD spec) vs new, JSON reporter, with violation summaries.
-3. Planted violation (scratch, reverted) x light/dark/light-hc: exactly that test fails, 396 others pass.
-4. 1/2/4 workers.
-5. Isolation: failing test then a passing one on the same worker.
+## Proofs (quiet slot; load was only my own processes, checked with ps)
+Command for all: `pnpm exec playwright test e2e/<spec> --workers=N --reporter=json` (old spec = scratch copy of `git show 5fce5f4:app/e2e/gallery.a11y.spec.ts`, never committed, deleted).
+
+| Run | tests | wall | summed | median | p90 |
+|---|---|---|---|---|---|
+| BEFORE, old per-page, 2 workers | 399 pass | 602 s | 1159 s | 2738 ms | 3631 ms |
+| AFTER, 2 workers | 402 pass (399 + 3 cold) | 151 s | 266 s | 521 ms | 1298 ms |
+| AFTER, 1 worker | 402 pass | 258 s | 238 s | 482 ms | 1138 ms |
+| AFTER, 4 workers | 402 pass | 110 s | 368 s | 652 ms | 1878 ms |
+
+Wall 602 s -> 151 s (4.0x) at 2 workers; summed 1159 -> 266 s; median 2.7 s -> 0.52 s (target about 1 s met; median over all 399, iframe sections included). Order independence: 1, 2 and 4 workers all 402/402.
+
+1. **Equivalence (2 workers, JSON, old vs new):** 399 common tests, all pass in both, 0 status differences; the only differences are the 3 added cold-boot tests.
+2. **Planted violation** (`<button type="button" />` in the `badge` section, scratch, reverted; `git status` clean): new spec fails exactly `axe light > badge`, `axe dark > badge`, `axe light-hc > badge`, each `button-name: Buttons must have discernible text (button)`; the other 399 pass (3 failed, 399 passed of 402). The old spec on the same tree gives the same 3 failures with the identical summary text.
+3. **Isolation** (planted, `--workers=1`, JSON): `badge` failed on workerIndex 0; `menu-open`, `toast`, `tabs`, `disclosure` all ran on workerIndex 1 and passed. The worker (and its walker page) is discarded after a failure.
+4. Reuse self-tests red against a no-op reset (3 failed), green after revert; 3 cold-boot tests exist.
+5. Quick gate: PASS (G0, G1 vitest 1770, G8). No code changed after it (only this report and notes).
+
+No difference between old and new on any of the 399; the two timing differences found earlier (finding 1) were fixed before these runs.

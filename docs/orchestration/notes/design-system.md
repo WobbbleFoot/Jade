@@ -215,3 +215,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Heredocs and `git -C ..` are refused; compound `&&` chains with playwright get refused sometimes. Use Write plus a scratchpad python script.
 - No SendMessage tool in this sub-agent: cannot ask the master for a quiet slot; hand back with the proofs pending.
 - Scratch old-spec copy for the equivalence diff: `git show 5fce5f4:app/e2e/gallery.a11y.spec.ts > app/e2e/zz-old-axe.spec.ts` (never commit).
+- Proofs ran in the quiet slot: wall 602 s -> 151 s at 2 workers, median 2.7 s -> 0.52 s; 0 diffs in 399; planted violation (badge) gives the same 3 failures old and new; isolation via workerIndex in the JSON reporter (--reporter=json, grep workerIndex). The Step 0 command is the plain playwright run at --workers=2; an.py/fails.py scratch scripts parse the JSON.
