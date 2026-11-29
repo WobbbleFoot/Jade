@@ -163,6 +163,12 @@ wobbblefoot, verbatim: "status report". Checked before answering:
 - My worktree: branch `agent/apple-designer/AW-TOKENS`, clean. `git diff --stat f4f3665..HEAD`: `notes/apple-designer-log.md` (+163) and `notes/apple-designer.md` (+10), nothing else.
 - No AW-PRIM preparation reading has been done yet since the 18:32Z decision; nothing built, run or spawned.
 
+**18:33Z (exact) | OWNER | how to talk to them**
+wobbblefoot, verbatim, after my status report: "talk to me like im 5".
+
+**18:33Z | ASSUME | what that changes**
+I read it as a standing wish for how I write to wobbblefoot, not only for one answer: short sentences, everyday words, no step ids or tool names unless they ask, one thing to do at a time. It changes nothing in what I log, report to the master or build; those stay exact. I repeated the status in those words and did no other work.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
