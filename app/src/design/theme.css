@@ -141,6 +141,7 @@
 
   --ease-*: initial;
   --ease-out: var(--motion-ease-out);
+  --ease-fade: var(--motion-ease-fade);
   --ease-spring-snappy: var(--spring-snappy-easing);
   --ease-spring-smooth: var(--spring-smooth-easing);
   --ease-spring-gentle: var(--spring-gentle-easing);
@@ -148,7 +149,46 @@
   --default-transition-duration: var(--spring-snappy-duration);
   --default-transition-timing-function: var(--spring-snappy-easing);
 
+  /* Layout widths (§2.3): max-w-page (tile grids), max-w-measure (prose). */
+  --container-page: var(--width-page);
+  --container-measure: var(--width-measure);
+
   --text-*: initial;
+  /* The apple.com scale (§2.2): text-display text-screen-title text-section-title
+     text-tile-title text-lead text-reading text-ui text-fine. New code uses only these. */
+  --text-display: var(--type-display-size);
+  --text-display--line-height: var(--type-display-leading);
+  --text-display--font-weight: var(--type-display-weight);
+  --text-display--letter-spacing: var(--type-display-tracking);
+  --text-screen-title: var(--type-screen-title-size);
+  --text-screen-title--line-height: var(--type-screen-title-leading);
+  --text-screen-title--font-weight: var(--type-screen-title-weight);
+  --text-screen-title--letter-spacing: var(--type-screen-title-tracking);
+  --text-section-title: var(--type-section-title-size);
+  --text-section-title--line-height: var(--type-section-title-leading);
+  --text-section-title--font-weight: var(--type-section-title-weight);
+  --text-section-title--letter-spacing: var(--type-section-title-tracking);
+  --text-tile-title: var(--type-tile-title-size);
+  --text-tile-title--line-height: var(--type-tile-title-leading);
+  --text-tile-title--font-weight: var(--type-tile-title-weight);
+  --text-tile-title--letter-spacing: var(--type-tile-title-tracking);
+  --text-lead: var(--type-lead-size);
+  --text-lead--line-height: var(--type-lead-leading);
+  --text-lead--font-weight: var(--type-lead-weight);
+  --text-lead--letter-spacing: var(--type-lead-tracking);
+  --text-reading: var(--type-reading-size);
+  --text-reading--line-height: var(--type-reading-leading);
+  --text-reading--font-weight: var(--type-reading-weight);
+  --text-reading--letter-spacing: var(--type-reading-tracking);
+  --text-ui: var(--type-ui-size);
+  --text-ui--line-height: var(--type-ui-leading);
+  --text-ui--font-weight: var(--type-ui-weight);
+  --text-ui--letter-spacing: var(--type-ui-tracking);
+  --text-fine: var(--type-fine-size);
+  --text-fine--line-height: var(--type-fine-leading);
+  --text-fine--font-weight: var(--type-fine-weight);
+  --text-fine--letter-spacing: var(--type-fine-tracking);
+  /* The old scale, kept until AW-CLEAN. */
   --text-large-title: var(--type-large-title-size);
   --text-large-title--line-height: var(--type-large-title-leading);
   --text-large-title--font-weight: var(--type-large-title-weight);
