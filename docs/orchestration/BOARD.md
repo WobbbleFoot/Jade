@@ -10,7 +10,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged |
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
-| platform | REAL-WEBVIEW-SMOKE | running (a7306bcde2836b5cb, medium; resumed 15:18Z after the plan-mode leak) | 15:00Z | PARTIAL: (a) pass, (c) red on base (R27) |
+| platform | — | idle | — | REAL-WEBVIEW-SMOKE approved (waits for WIRE-WINDOWS batch) |
 | design-system | P18.08a | building (a53321f9ef458a3e0, medium; plan by a8eebb4612beca9a7 approved with changes) | 15:19Z | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
 | ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
@@ -22,7 +22,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 - platform REAL-WEBVIEW-SMOKE (real-app smoke test; its Add-window case is red until WIRE-WINDOWS).
 
 ## In review / waiting to merge
-None.
+- REAL-WEBVIEW-SMOKE (platform) — APPROVED; batch with WIRE-WINDOWS; fix case (c) fixed sleep at integration.
 
 ## Queued next (in order)
 2. P18.08b (design-system: zoom, ar-XB, axe) after P18.08a; then tell apple-designer (P19.03 AW-PRIM needs P18.08 + WIRE-WINDOWS).
