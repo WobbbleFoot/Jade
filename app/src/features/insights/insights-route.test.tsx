@@ -123,7 +123,9 @@ describe("Insights screen follows the Insights settings, with no reload", () => 
   it("card statistics: rows follow the saved list on Card Detail", async () => {
     const { change, openDeck, user } = setup();
     await openDeck();
-    await user.click((await screen.findAllByRole("gridcell"))[0] as HTMLElement);
+    const [first] = await screen.findAllByRole("gridcell");
+    if (!first) throw new Error("no tiles");
+    await user.click(first);
     const group = await screen.findByRole("group", { name: "Card statistics" });
     expect(within(group).queryByText("Average time")).not.toBeInTheDocument();
     await change("insights.cardStatRows", [

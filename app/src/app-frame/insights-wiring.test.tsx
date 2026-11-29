@@ -88,7 +88,7 @@ describe("Insights links in the app frame", () => {
         return handler(args);
       };
     }
-    mockCommands(recorded as typeof handlers);
+    mockCommands(recorded);
     const before = await commands.collectionUndoStatus();
     const bus: CommandBus = createCommandBus();
     renderThemed(
