@@ -53,6 +53,10 @@ for (const { rebuiltWhile, slowExit, slowFrames } of CASES) {
     await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
     if (rebuiltWhile === "palette") await rebuild(page, release);
     await page.keyboard.type("Sync");
+    // Typed text is only in the input once the page has handled every key: wait for the value.
+    await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toHaveValue(
+      "Sync",
+    );
     await expect(page.getByRole("option").first()).toBeVisible();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Sign in to sync" });

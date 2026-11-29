@@ -169,3 +169,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Deterministic loop: `palette-opener.spec.ts` case "(late frames)" wraps `requestAnimationFrame` with +1000 ms in an init script, so Preact falls back to its 100 ms timer. React is unaffected by the stub.
 - Running React locally: delete lines 78-84 (the `react*` aliases) of `vite.config.ts`, run, then `git checkout app/vite.config.ts`. Never commit that.
 - App code had no ordering dependence on this path: the palette's `ranRef` reset (passive effect) cannot race a run, because the run needs focus in the input and Base UI moves it in the same effect flush.
+- Palette type-ahead (PREACT-FOCUS r1): `app-frame/type-ahead.ts` is armed by the shortcut action and drained by `PaletteBody` (layout effect + input onFocus). Never disarm in an effect cleanup (StrictMode). For other overlays, tests wait for focus inside before keys (`toHaveValue` after typing, focus-inside before Escape).

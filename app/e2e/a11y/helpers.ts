@@ -50,6 +50,7 @@ export async function goTo(page: Page, screen: ScreenKey) {
   const dialog = page.getByRole("dialog", { name: "Command Palette" });
   await expect(dialog.getByRole("combobox")).toBeFocused();
   await page.keyboard.type(title);
+  await expect(dialog.getByRole("combobox")).toHaveValue(title); // every key has been handled
   // Enter runs the first result: wait until the list has caught up with the query.
   await expect(page.getByRole("option").first()).toContainText(title);
   await page.keyboard.press("Enter");

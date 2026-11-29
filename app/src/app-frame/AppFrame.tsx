@@ -34,6 +34,7 @@ import { useNarrowWindow } from "./useNarrowWindow";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
+import { armTypeAhead } from "./type-ahead";
 import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
@@ -147,6 +148,12 @@ function defaultStorage(): FrameStorage | null {
   } catch {
     return null;
   }
+}
+
+/** Keys typed right after the shortcut wait for the palette instead of going to the page. */
+function armPaletteTypeAhead(): void {
+  // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
+  if (!document.querySelector("[data-command-palette]")) armTypeAhead();
 }
 
 export function AppFrame({
@@ -308,6 +315,7 @@ export function AppFrame({
     },
     commandPalette: () => {
       preload(commandPalette);
+      armPaletteTypeAhead();
       setPaletteOpen((open) => !open);
     },
     // Screens that exist in this tree; a missing one leaves the action unhandled ("isn't available").
@@ -352,6 +360,7 @@ export function AppFrame({
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
     find: () => {
       preload(commandPalette);
+      armPaletteTypeAhead();
       setPaletteOpen(true);
     },
   });

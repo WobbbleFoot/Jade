@@ -8,6 +8,10 @@ test.use({
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
 });
 
+/** Visible is not usable: Base UI moves focus in and listens for Escape in passive effects, which
+ * Preact runs after the next frame. Focus inside the popup says both have happened. */
+const hasFocusInside = (el: Element) => el.contains(document.activeElement);
+
 // The audit path: Tab onto the button, then Enter at once, before the menu code has loaded.
 test("Menu button opens with Enter straight after Tab", { tag: "@a11y" }, async ({ page }) => {
   await openApp(page);
@@ -34,7 +38,9 @@ for (const key of ["Enter", "Space", "ArrowDown"]) {
       const button = page.getByRole("button", { name: "Menu" });
       await button.focus();
       await page.keyboard.press(key);
-      await expect(page.getByRole("menu").first()).toBeVisible({ timeout: 10_000 });
+      const menu = page.getByRole("menu").first();
+      await expect(menu).toBeVisible({ timeout: 10_000 });
+      await expect.poll(() => menu.evaluate(hasFocusInside)).toBe(true); // Escape is live by now
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(button).toBeFocused();
@@ -53,6 +59,7 @@ for (const key of ["Enter", "Space", "ArrowDown"]) {
       await page.keyboard.press(key);
       const menu = page.getByRole("menu").first();
       await expect(menu).toBeVisible();
+      await expect.poll(() => menu.evaluate(hasFocusInside)).toBe(true); // Escape is live by now
       await page.keyboard.press("Escape");
       await expect(menu).toBeHidden();
       await expect(button).toBeFocused();

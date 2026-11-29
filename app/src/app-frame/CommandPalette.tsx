@@ -8,7 +8,7 @@
  */
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { Search } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { MODAL_BACKDROP } from "../design/primitives/Dialog";
 import { Kbd } from "../design/primitives/Kbd";
 import { useOpenerMemory } from "../design/primitives/opener-memory";
@@ -22,6 +22,7 @@ import {
   readRecents,
 } from "./palette-model";
 import { STRINGS } from "./strings";
+import { disarmTypeAhead, drainTypeAhead } from "./type-ahead";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -104,6 +105,26 @@ function PaletteBody({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   // What had focus before the palette opened (read during the first render, before focus moves in).
+
+  // Keys typed between the shortcut and this input getting focus (type-ahead.ts): taken once now,
+  // and again when the input takes focus, since focus arrives in a later effect.
+  const takeTypeAhead = () => {
+    const typed = drainTypeAhead();
+    if (typed.text !== "") {
+      setQuery((current) => current + typed.text);
+      setActive(0);
+    }
+    if (typed.escape) onClose();
+  };
+  const takeTypeAheadRef = useRef(takeTypeAhead);
+  useEffect(() => {
+    takeTypeAheadRef.current = takeTypeAhead;
+  });
+  useLayoutEffect(() => {
+    // No cleanup that disarms: StrictMode mounts, unmounts and mounts again, and the keys typed in
+    // between must still be caught. The input's focus (or the give-up timer) disarms.
+    takeTypeAheadRef.current();
+  }, []);
 
   const sections = rankPalette(items, query, recents);
   const flat = sections.flatMap((section) => section.items);
@@ -210,6 +231,10 @@ function PaletteBody({
             setActive(0);
           }}
           onKeyDown={onKeyDown}
+          onFocus={() => {
+            takeTypeAhead();
+            disarmTypeAhead();
+          }}
           className={PALETTE_INPUT}
         />
       </div>
