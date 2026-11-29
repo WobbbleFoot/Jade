@@ -144,7 +144,7 @@ function Choice({ value, label, body }: { value: FullSyncDirection; label: strin
   return (
     <div className="flex flex-col gap-0.5 rounded-md border border-separator p-3">
       <Radio value={value} label={label} />
-      <p className="pl-6 text-callout text-label-2">{body}</p>
+      <p className="ps-6 text-callout text-label-2">{body}</p>
     </div>
   );
 }

@@ -331,7 +331,12 @@ export function DeckOverview({
       <div className={COLUMN}>
         <header className="flex flex-col gap-1">
           <div>
-            <Button variant="plain" size="sm" icon={<ChevronLeft />} onClick={back}>
+            <Button
+              variant="plain"
+              size="sm"
+              icon={<ChevronLeft className="rtl:-scale-x-100" />}
+              onClick={back}
+            >
               {STRINGS.back}
             </Button>
           </div>

@@ -111,7 +111,7 @@ export function NotetypesManager({
                       className="flex min-w-0 flex-1 flex-col items-start px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <span className="w-full truncate text-body" title={nt.name}>
-                        {nt.name}
+                        <bdi>{nt.name}</bdi>
                       </span>
                       <span
                         className={`text-footnote ${nt.id === selected ? "text-accent-fg" : "text-label-2"}`}

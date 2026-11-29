@@ -1,0 +1,260 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from "@playwright/test";
+import { SCREENS, SIZE_KEYS, SIZES, WINDOWS, goToScreen, layout, openLocale } from "./helpers";
+
+/**
+ * P15.05c: the right-to-left pass, as assertions. Every main screen and secondary window is opened
+ * in the `ar-XB` development locale (English text inside a right-to-left embedding, each message in
+ * `[` `]`) at its default and minimum window size, and must:
+ *   - have `dir="rtl"` and `lang="ar-XB"` on the document before React renders anything;
+ *   - show no sideways page scroll and no clipped label (same detector as `pseudo-locale.spec.ts`);
+ *   - put the sidebar on the right of the content;
+ *   - read every toolbar from right to left (first action rightmost);
+ *   - mirror directional icons (chevrons, arrows, undo/redo, panel toggles) and leave the others
+ *     (check marks, media controls, the app's own marks) as drawn;
+ *   - keep numbers, dates and deck paths readable: text that mixes user content and UI text is
+ *     isolated (`dir="auto"`, `unicode-bidi: isolate` or `plaintext`), never run into its neighbours.
+ */
+const LOCALE = "ar-XB";
+const SHOTS = process.env.A11Y_SHOTS;
+
+/**
+ * Documented exceptions: a problem (by its text) that still reproduces in a file we do not own,
+ * with the owner and the fix. Each must still reproduce (see the "still reproduce" test): when the
+ * fix lands that test fails and the entry is deleted.
+ */
+const KNOWN_PROBLEMS: Readonly<Record<string, string>> = {
+  "icon panel-left not mirrored":
+    'design-system, app-frame/AppFrame.tsx: the sidebar toggle <PanelLeft /> needs className="rtl:-scale-x-100" (the sidebar is on the right)',
+};
+const isKnown = (problem: string) => Object.keys(KNOWN_PROBLEMS).some((k) => problem.startsWith(k));
+
+/** Lucide icons whose meaning is a direction (back, forward, expand, indent, history). */
+const DIRECTIONAL = [
+  "chevron-left",
+  "chevron-right",
+  "chevrons-left",
+  "chevrons-right",
+  "arrow-left",
+  "arrow-right",
+  "undo",
+  "undo-2",
+  "redo",
+  "redo-2",
+  "panel-left",
+  "panel-right",
+  "indent",
+  "outdent",
+  "align-left",
+  "align-right",
+  "skip-back",
+  "skip-forward",
+] as const;
+/** Icons that must not be mirrored: they have no reading direction. */
+const NEUTRAL = ["check", "play", "pause", "mic", "square", "x", "plus", "search", "settings"];
+
+async function report(page: Page) {
+  return page.evaluate(
+    ({ directional, neutral }) => {
+      const problems: string[] = [];
+      const html = document.documentElement;
+      if (html.dir !== "rtl" || html.lang !== "ar-XB") problems.push("document dir/lang");
+
+      // Horizontal flip of an element, as drawn: scale, the individual `scale`/`rotate` properties.
+      const flipped = (svg: Element): boolean => {
+        let flips = 0;
+        for (let el: Element | null = svg; el && el !== document.body; el = el.parentElement) {
+          const s = getComputedStyle(el);
+          const m = /^matrix\(([^,]+),/.exec(s.transform);
+          if (m && Number(m[1]) < 0) flips++;
+          const sc = s.scale.split(" ")[0];
+          if (s.scale !== "none" && Number(sc) < 0) flips++;
+          const rot = /^(-?[\d.]+)deg$/.exec(s.rotate);
+          if (rot && Math.abs(Math.abs(Number(rot[1])) - 180) < 1) flips++;
+          // rotate(180deg) written as a matrix: a = -1, d = -1
+          const full = /^matrix\(([^,]+),[^,]+,[^,]+,([^,]+),/.exec(s.transform);
+          if (full && Number(full[1]) < 0 && Number(full[2]) < 0) flips++;
+          if (flips > 0 && el !== svg && el.tagName !== "SPAN" && el.tagName !== "DIV") break;
+        }
+        return flips % 2 === 1;
+      };
+      // Pointing down (an expanded disclosure) or up is not a left/right meaning: skip it.
+      const vertical = (svg: Element): boolean => {
+        for (let el: Element | null = svg; el && el !== document.body; el = el.parentElement) {
+          const rot = /^(-?[\d.]+)deg$/.exec(getComputedStyle(el).rotate);
+          if (rot && Math.abs(Math.abs(Number(rot[1])) - 90) < 1) return true;
+          if (el.tagName === "BUTTON") break;
+        }
+        return false;
+      };
+      const visible = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
+      };
+      const describe = (el: Element) =>
+        `${
+          el
+            .getAttribute("class")
+            ?.replace(/\s*lucide\S*\s*/g, " ")
+            .trim() ?? ""
+        }`.slice(0, 40);
+
+      for (const name of directional) {
+        for (const svg of document.querySelectorAll(`svg.lucide-${name}`)) {
+          if (!visible(svg) || vertical(svg)) continue;
+          if (!flipped(svg)) problems.push(`icon ${name} not mirrored [${describe(svg)}]`);
+        }
+      }
+      for (const name of neutral) {
+        for (const svg of document.querySelectorAll(`svg.lucide-${name}`)) {
+          if (visible(svg) && flipped(svg)) problems.push(`icon ${name} mirrored`);
+        }
+      }
+
+      // Toolbars read right to left: within a row, DOM order is right-to-left.
+      for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+        if (!visible(bar)) continue;
+        const items = [...bar.querySelectorAll("button, [role=button], input, a")]
+          .filter(visible)
+          .map((el) => el.getBoundingClientRect());
+        for (let i = 1; i < items.length; i++) {
+          const a = items[i - 1];
+          const b = items[i];
+          if (!a || !b) continue;
+          const sameRow = Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < a.height / 2;
+          if (sameRow && b.left > a.left + 1) {
+            problems.push(
+              `toolbar "${bar.getAttribute("aria-label") ?? ""}" item ${i} is right of item ${i - 1}`,
+            );
+            break;
+          }
+        }
+      }
+
+      // The sidebar (a tree in the main window) sits on the right of the screen's content.
+      const tree = document.querySelector('[role="tree"]');
+      const main = document.querySelector("main");
+      if (tree && main && visible(tree) && visible(main) && !main.contains(tree)) {
+        const t = tree.getBoundingClientRect();
+        const m = main.getBoundingClientRect();
+        if (t.left < m.left) problems.push("sidebar is left of the content");
+      }
+
+      // Text mixing user content and UI text must be isolated so it cannot be reordered.
+      for (const el of document.querySelectorAll("[data-user-text]")) {
+        if (!visible(el)) continue;
+        const bidi = getComputedStyle(el).unicodeBidi;
+        const auto = el.closest("[dir=auto]") !== null;
+        if (!auto && !["isolate", "plaintext", "isolate-override"].includes(bidi)) {
+          problems.push(`user text not isolated [${(el.textContent ?? "").slice(0, 30)}]`);
+        }
+      }
+      return problems;
+    },
+    { directional: DIRECTIONAL as readonly string[], neutral: NEUTRAL },
+  );
+}
+
+async function check(page: Page, name: string, minMessages = 3) {
+  await expect
+    .poll(() => page.evaluate(() => document.body.innerText.includes("[")), {
+      message: "pseudo text",
+    })
+    .toBe(true);
+  // Let the first paint's transitions finish (motion is reduced, so this is a short settle).
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(true))));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/rtl-${name}.png` });
+  const result = await layout(page);
+  const problems = (await report(page)).filter((p) => !isKnown(p));
+  expect(result.messages, "the locale is active").toBeGreaterThanOrEqual(minMessages);
+  expect(result.scrollX, "page scrolls sideways").toBeLessThanOrEqual(1);
+  expect(result.mainScrollX, "screen scrolls sideways").toBeLessThanOrEqual(1);
+  expect(result.clipped, "label clipped (closing bracket not visible)").toEqual([]);
+  expect(problems, "right-to-left problems").toEqual([]);
+}
+
+test("direction and language are set before React renders", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __atFirstRender?: string };
+    new MutationObserver((_, obs) => {
+      const root = document.getElementById("root");
+      if (root && root.childNodes.length > 0) {
+        w.__atFirstRender = `${document.documentElement.dir}/${document.documentElement.lang}`;
+        obs.disconnect();
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openLocale(page, LOCALE, SIZES.main.default);
+  expect(
+    await page.evaluate(() => (window as unknown as { __atFirstRender?: string }).__atFirstRender),
+  ).toBe("rtl/ar-XB");
+});
+
+test("known exceptions still reproduce (delete an entry when its fix lands)", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  const all = await report(page);
+  for (const [problem, owner] of Object.entries(KNOWN_PROBLEMS)) {
+    expect(
+      all.some((p) => p.startsWith(problem)),
+      `${problem} no longer reproduces: delete its entry (${owner})`,
+    ).toBe(true);
+  }
+});
+
+test("the Today summary keeps each count next to its label", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  await expect(page.locator("section bdi").first()).toBeVisible();
+  const pairs = await page.evaluate(() =>
+    [...document.querySelectorAll("section bdi")].map((b) => {
+      const strong = b.querySelector("strong")?.getBoundingClientRect();
+      const box = b.getBoundingClientRect();
+      // The count opens its island (leftmost, reading left to right inside it) and the island
+      // holds nothing else but the label: a scrambled run puts the count past the label.
+      return { text: b.textContent, ok: !strong || strong.left <= box.left + 1 };
+    }),
+  );
+  expect(pairs.filter((p) => !p.ok)).toEqual([]);
+});
+
+test("the deck overview's back arrow is mirrored", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  await page.getByText("Biology", { exact: true }).first().click();
+  await page.keyboard.press("Enter");
+  // The overview's own Back button (inside the main region; the toolbar's arrows are outside it).
+  await expect(page.locator("main button svg.lucide-chevron-left")).toBeVisible();
+  const problems = (await report(page)).filter((p) => !isKnown(p));
+  expect(problems).toEqual([]);
+});
+
+test("the detector sees an unmirrored directional icon", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  await page.evaluate(() => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "lucide lucide-chevron-left");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    document.body.append(svg);
+  });
+  expect((await report(page)).join()).toContain("icon chevron-left not mirrored");
+});
+
+test.describe("right-to-left layout", () => {
+  for (const [label, key] of SIZE_KEYS) {
+    for (const screen of SCREENS) {
+      test(`${screen} at ${label} size`, async ({ page }) => {
+        test.setTimeout(90_000);
+        await openLocale(page, LOCALE, SIZES.main[key]);
+        await goToScreen(page, screen);
+        await check(page, `${screen}-${label}`);
+      });
+    }
+    for (const win of WINDOWS) {
+      test(`window ${win} at ${label} size`, async ({ page }) => {
+        test.setTimeout(90_000);
+        await openLocale(page, LOCALE, SIZES[win][key], `window=${win}`);
+        // Secondary windows are placeholders in the browser build: one message each.
+        await check(page, `window-${win}-${label}`, 1);
+      });
+    }
+  }
+});
