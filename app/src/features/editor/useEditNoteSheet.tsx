@@ -9,7 +9,10 @@ const LazyEditNoteSheet = lazy(() =>
 );
 
 /** For hosts: `const { open, sheet } = useEditNoteSheet({ onSaved })`; render `sheet`. */
-export function useEditNoteSheet(options: { onSaved?: () => void; api?: EditNoteApi }) {
+export function useEditNoteSheet(options: {
+  onSaved?: (() => void) | undefined;
+  api?: EditNoteApi;
+}) {
   const [noteId, setNoteId] = useState<NoteId | null>(null);
   const sheet =
     noteId === null ? null : (
