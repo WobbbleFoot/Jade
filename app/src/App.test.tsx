@@ -6,10 +6,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, screen } from "@testing-library/react";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderThemed } from "./design/testing";
-import { type MockCommandHandlers, mockCommands, type WindowKind } from "./ipc/bindings";
+import { commands, type MockCommandHandlers, mockCommands, type WindowKind } from "./ipc/bindings";
 import { buildMockHandlers } from "./ipc/mock/install";
 import { IpcQueryProvider } from "./ipc/queries";
 import { windowLabel, windowTitle } from "./platform";
@@ -58,11 +58,11 @@ function openWindow(
 /** What proves the real screen (not the placeholder) is on show in each window. */
 const SCREENS: Readonly<Record<Exclude<WindowKind, "main" | "about" | "stats">, () => Promise<unknown>>> = {
   add: () => screen.findByText("Note type", undefined, TIMEOUT),
-  browse: () => screen.findByRole("searchbox", undefined, TIMEOUT),
+  browse: () => screen.findByRole("tree", { name: "Browser sidebar" }, TIMEOUT),
   noteTypes: () => screen.findByRole("heading", { level: 2, name: "Basic" }, TIMEOUT),
   settings: () => screen.findByRole("tablist", undefined, TIMEOUT),
   cardInfo: () => screen.findByText("No card selected", undefined, TIMEOUT),
-  deckOptions: () => screen.findByText("Preset", undefined, TIMEOUT),
+  deckOptions: () => screen.findByRole("combobox", { name: "Preset" }, TIMEOUT),
 };
 
 describe("secondary windows mount their screen (R27)", () => {
@@ -124,6 +124,66 @@ describe("each window's screen only calls commands its capability allows", () =>
       const ok = allowed(kind);
       const denied = [...run.commands].filter((c) => !ok.has(kebab(c)));
       expect(denied, `${kind} calls commands its capability denies`).toEqual([]);
+    });
+  }
+});
+
+/**
+ * The mount-time check above only sees what a screen calls while loading. This one reads the
+ * source: any `api.<command>(` / `commands.<command>(` in the folders a window's screen lives in
+ * must be allowed for that window, so a call behind a button cannot fail silently in the real app
+ * ("not allowed" in the console). It over-approximates on purpose (a folder may hold code the
+ * window never reaches): if it flags something, either the capability or this map needs a look.
+ */
+describe("static: commands used by each window's feature folders are allowed", () => {
+  const FOLDERS: Readonly<Record<keyof typeof SCREENS, string[]>> = {
+    add: ["add", "editor"],
+    browse: ["browser"],
+    noteTypes: ["notetypes"],
+    settings: ["settings"],
+    cardInfo: ["card-info"],
+    deckOptions: ["options"],
+  };
+  const root = resolve(process.cwd(), "src-tauri");
+  const groups = new Map<string, Set<string>>();
+  const toml = readFileSync(resolve(root, "permissions/command-groups.toml"), "utf8");
+  for (const block of toml.split("[[set]]").slice(1)) {
+    const id = /identifier\s*=\s*"([^"]+)"/.exec(block)?.[1];
+    const perms = /permissions\s*=\s*\[([^\]]*)\]/.exec(block)?.[1] ?? "";
+    if (id) groups.set(id, new Set([...perms.matchAll(/"allow-([^"]+)"/g)].map((m) => m[1] ?? "")));
+  }
+  const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const known = new Set(Object.keys(commands));
+
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = resolve(dir, e.name);
+      if (e.isDirectory()) return sources(path);
+      return /\.tsx?$/.test(e.name) && !/\.test\.|gallery/.test(e.name) ? [path] : [];
+    });
+  }
+
+  for (const kind of Object.keys(FOLDERS) as (keyof typeof FOLDERS)[]) {
+    it(`${kind} (${windowLabel(kind)})`, () => {
+      const cap = JSON.parse(
+        readFileSync(resolve(root, `capabilities/commands-${windowLabel(kind)}.json`), "utf8"),
+      ) as { permissions: string[] };
+      const ok = new Set<string>();
+      for (const p of cap.permissions) for (const c of groups.get(p) ?? []) ok.add(c);
+      const used = new Map<string, string>();
+      for (const folder of FOLDERS[kind]) {
+        for (const file of sources(resolve(process.cwd(), "src/features", folder))) {
+          const text = readFileSync(file, "utf8");
+          for (const m of text.matchAll(/\b(?:api|commands|mediaApi)\.(\w+)\(/g)) {
+            const name = m[1] ?? "";
+            if (known.has(name)) used.set(name, file.replace(process.cwd(), ""));
+          }
+        }
+      }
+      // card-info only reads one command; every other screen calls several.
+      expect(used.size, "the scan found no command calls").toBeGreaterThanOrEqual(1);
+      const denied = [...used].filter(([c]) => !ok.has(kebab(c))).map(([c, f]) => `${c} (${f})`);
+      expect(denied, `${kind} may call commands its capability denies`).toEqual([]);
     });
   }
 });
