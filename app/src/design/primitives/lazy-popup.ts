@@ -24,6 +24,7 @@
  * swap happens within moments of first paint, before anyone can be typing in a sidebar row.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 export interface LazyModule<M> {
   /** The module once it has loaded, else null. */
@@ -338,7 +339,10 @@ export function useLazyTrigger<M>(module: LazyModule<M>): LazyTrigger<M> {
         focus: root && active && root.contains(active) ? pathWithin(root, active) : null,
         hovered: root?.matches(":hover") ?? false,
       };
-      setUpgraded(true);
+      // Rebuild now: focus that lands between recording it and a later commit would be lost.
+      flushSync(() => {
+        setUpgraded(true);
+      });
     };
     const upgrade = () => {
       cancelWait();
