@@ -1,0 +1,32 @@
+# INSIGHTS-POLISH-1: Insights polish (non-mutating Detailed charts, settings wired in, four fixes)
+
+All six items done and proven. Branch `agent/ui-study/INSIGHTS-POLISH-1` on 8bcb708. G7 total is over the limit (see below); everything else is green.
+
+## Summary
+- Status: done, 6 of 6 items; quick gate PASS (G0, G1 1650 tests, G8); `e2e/insights` 8 of 8; gallery axe for all 8 Insights entries x light/dark/light-hc passes (3 timeouts at `--workers=2` under load passed alone at `--workers=1`).
+- G7: **FAIL on total** `bundle total 2101053B > baseline 1904972B +10%` (limit 2095469, over by 5584 B, +10.30%). Startup passes: 494938 B vs baseline 475509 B (+4.09%, limit 523060). Benches: not run at merge level. Expected on this base until the Preact merge lands; this step adds the lazy `InsightsRoute` chunk (59.78 kB raw; mostly the Insights screens that were already in the total) and no new startup code beyond two import-free modules.
+- Visual baselines: none regenerated. The KPI worst-case variant, `insights-map` sample data and the taller `insights-deck` entry will differ from existing baselines: master regenerates.
+
+## Items (one commit each)
+1. **Detailed charts writes nothing** (edcff62). `decksSetCurrent` is gone. The frame reads the deck name (`decksGet`, a read) and opens `stats` with the route parameter `deck:"Full::Name"` (escaped like Browse's). `features/stats/pinned-deck.ts` (no imports, so the startup chunk does not pull Statistics strings) parses it; `StatsScreen` takes `deckSearch`, starts on the deck scope, labels the scope option with the deck name, and uses that search for `stats_graphs` and for "Browse cards due". If the name cannot be read it opens the whole collection, not a wrong deck. The old param `"deck"` (current deck) still works. Tests: `insights-wiring.test.tsx` records every command during the click: no Set/Undo/Redo/Add/Remove/Rename/Update command ran, `collectionUndoStatus` equal before and after, Statistics got `deck:"<name>"`; `stats.test.tsx` (scope shown, search sent, picker still switches to Whole collection, due browse uses the deck); `pinned-deck.test.ts`; `model.test.ts`. The existing e2e flow "Detailed charts opens Statistics" still passes.
+2. **Settings wired in** (f97b23f). New `features/insights/InsightsRoute.tsx` calls `useInsightsSettings()` and passes `mapTheme`, `showDeckStreak`, `cardStatRows`; the frame mounts it (`screens.tsx`; it landed in commit 1 because `screens.tsx` changed once). `features/settings/insightsModel.ts` lost its copy of the row ids, defaults and normaliser and uses `normalizeCardStatRows` from `features/insights/card-stat-rows.ts` (still exports `normaliseCardStatRows` as an alias; settings tests unchanged and green). `insights-route.test.tsx` proves live updates for each of the three through the query cache: map legend/radio switches to Ratio, the streak line appears and disappears, Card Detail rows follow the saved list. A saved map theme follows live until the user picks one on the map (existing behaviour). Startup: the hook lives in the lazy Insights chunk; the frame imports only the import-free `pinned-deck.ts` and `deck/model.ts` (types only). `i18n/startup.test.ts` passes (it walks static imports from `main.tsx`); G7 startup grew to 494,938 B, +4.09% against the baseline, inside the limit.
+3. **KPI values never wrap** (3743a5b). `KpiCard` (value/sparkline layout only): tile is an `@container`, value is `whitespace-nowrap`, the row is `flex-wrap` so the sparkline drops below, and the headline size steps down by length (value+unit: <=8 `numeral-xl`, <=13 `title-1`, else `title-2`) and one more step below a 15 rem tile. Gallery variant "worst case: a value never wraps" at 15, 18 and 20 rem: "6 min", "4 of 7 days", "No data", "9,876,543 Due today" with delta and sparkline. Screenshot checked light (and the deck worst case in dark). Unit test on classes.
+4. **Card Map height** (cc400e1). Tile grid `max-h-96` instead of `h-96` via `className` (TileGrid untouched). Playwright `card-map-height.spec.ts`: the 60-card map is under half the max, the 50,000-card map is 384 px and renders a window (416 tiles). Unit test on classes. The table view keeps its fixed height.
+5. **Every tile kind in the sample** (21476ab). Cause: the mock generator's `seed % n` used the LCG's low bits, so the 1-in-4 "wrong last" draw never came up (and suspended never did). Now `seed >>> 8`, and decks of 12+ cards always carry wrong, suspended, buried and unseen tiles at positions 4-7. `card-map.test.ts` asserts all five kinds; screenshots in light and dark show all (also changes the 50k data slightly).
+6. **Deck gallery entry** (722b293). The data and worst-case variants use a 60 rem box (`tall`); Trouble spots and the top of the Card Map are inside the data variant (Playwright asserts both headings sit inside the box; screenshot checked in dark).
+
+## Findings (break-ui)
+- KPI value wrap (Broken -> fixed), Card Map empty box (Ugly -> fixed), red tile missing in samples (Fragile -> fixed). Held up: 12 s time, long deck names, No data, 50,000 cards.
+- Remaining and not in scope: in the worst-case deck variant the Trouble spots list is long, so the Card Map is below the 60 rem box; the Card Map table view still has a fixed 24 rem box.
+
+## Checks run
+- Quick gate `--paths features/insights,features/stats,app-frame,design/insights`: first run G0 lint failed on two lint errors in my new tests (fixed) and one perf test (`structure-logic` "selection builds a 200k range quickly") timed out under load and passed alone; second run `GATES quick: PASS G0 G1 G8` (G1 1650 tests).
+- `pnpm exec tsc --noEmit`, `prettier --check` clean.
+- `e2e/insights` (`--workers=2`): 8 passed.
+- Gallery axe `-g insights` (`--workers=2`): 21 passed, 3 timeouts at the 30 s budget (`insights-map-worst` dark and light-hc, `insights-grid` light-hc); `--workers=1` for those and the other themes: all 6 passed (14.9 to 25 s). Those entries' cost is AXE-HEAVY's job; this step changed neither.
+
+## Owner answers applied
+A-P18 (plain language, Insights read-only, settings D11), A-Q24 (Statistics stays a screen in the main window), A-P05.05, A-P11.04, A-Q13, A-Q17, A-P16.01, A-ANKI-REF: no conflicts with these.
+
+## Follow-ups
+- WIRE-style: none needed (mock only). If `did:` search is supported in core, Detailed charts could pass the deck id instead of its name; today the name search includes subdecks like the Insights tiles do.

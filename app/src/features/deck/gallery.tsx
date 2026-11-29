@@ -45,12 +45,33 @@ const doneApi = (congrats: CongratsInfo): DeckApi => ({
       newCount: 0,
       learnCount: 0,
       reviewCount: 0,
+      // Done means the deck has cards, none due (the mock counts only due cards).
+      totalCards: Math.max(n.totalCards, 1),
       children: n.children.map(zero),
     });
     return { status: "ok", data: zero(r.data) };
   },
   studyCongratsInfo: () => ok(congrats),
 });
+
+/** A deck with no cards at all, in any queue: the "Add cards" empty state. */
+const emptyApi: DeckApi = {
+  ...commands,
+  studyDeckTree: async () => {
+    const r = await commands.studyDeckTree();
+    if (r.status === "error") return r;
+    const none = (n: typeof r.data): typeof r.data => ({
+      ...n,
+      newCount: 0,
+      learnCount: 0,
+      reviewCount: 0,
+      estimatedSecs: null,
+      totalCards: 0,
+      children: n.children.map(none),
+    });
+    return { status: "ok", data: none(r.data) };
+  },
+};
 
 const worstApi: DeckApi = {
   ...commands,
@@ -109,6 +130,7 @@ export const DECK_SECTIONS: GallerySection[] = [
     "Deck overview — done (limits reached)",
     doneApi(info({ reviewRemaining: true, newRemaining: true, isFilteredDeck: true })),
   ),
+  entry("deck-empty", "Deck overview — empty (no cards)", emptyApi),
   entry("deck-worst", "Deck overview — worst case", worstApi),
   entry("deck-loading", "Deck overview — loading", loadingApi),
   entry("deck-error", "Deck overview — error", failingApi),

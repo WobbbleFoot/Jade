@@ -10,15 +10,27 @@ import { openApp } from "./helpers";
  * real (rebuilt) button when it closes, not to <body>.
  */
 const CASES = [
-  { rebuiltWhile: "palette", slowExit: false },
-  { rebuiltWhile: "sheet", slowExit: false },
+  { rebuiltWhile: "palette", slowExit: false, slowFrames: false },
+  { rebuiltWhile: "sheet", slowExit: false, slowFrames: false },
   // A slow machine: the sheet is open and focused long before the palette has finished closing.
-  { rebuiltWhile: "palette", slowExit: true },
+  { rebuiltWhile: "palette", slowExit: true, slowFrames: false },
+  // A slow machine: frames arrive late, so effects that wait for the next frame (Preact's) run late.
+  { rebuiltWhile: "palette", slowExit: false, slowFrames: true },
 ] as const;
-for (const { rebuiltWhile, slowExit } of CASES) {
-  test(`a sheet opened from the palette returns focus to the opener, rebuilt while the ${rebuiltWhile} is open${slowExit ? " (palette exit stretched)" : ""}`, async ({
+for (const { rebuiltWhile, slowExit, slowFrames } of CASES) {
+  test(`a sheet opened from the palette returns focus to the opener, rebuilt while the ${rebuiltWhile} is open${slowExit ? " (palette exit stretched)" : ""}${slowFrames ? " (late frames)" : ""}`, async ({
     page,
   }) => {
+    if (slowFrames)
+      await page.addInitScript(() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) =>
+          frame(() => {
+            setTimeout(() => {
+              callback(performance.now());
+            }, 1000);
+          });
+      });
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -41,10 +53,20 @@ for (const { rebuiltWhile, slowExit } of CASES) {
     await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
     if (rebuiltWhile === "palette") await rebuild(page, release);
     await page.keyboard.type("Sync");
+    // Typed text is only in the input once the page has handled every key: wait for the value.
+    await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toHaveValue(
+      "Sync",
+    );
     await expect(page.getByRole("option").first()).toBeVisible();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
     await expect(dialog).toBeVisible();
+    // Visible is not yet usable: Base UI moves focus in and starts listening for Escape in passive
+    // effects, which React runs before the next key but Preact runs after the next frame (up to
+    // ~100 ms later, more under load). Focus inside the sheet is the signal that both have run.
+    await expect
+      .poll(() => dialog.evaluate((el) => el.contains(document.activeElement)))
+      .toBe(true);
     if (slowExit) {
       // The palette goes away only now. It must not take focus back from the sheet on its way out.
       await expect(page.locator("[data-command-palette]")).toHaveCount(0, { timeout: 15_000 });

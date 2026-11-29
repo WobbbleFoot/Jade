@@ -40,6 +40,7 @@ import {
   descriptionOf,
   findDeck,
   isDone,
+  isEmptyDeck,
   remaining,
   waitOf,
 } from "./model";
@@ -101,7 +102,7 @@ export function DeckOverview({
         api.statsGraphs(deckSearch(hit.fullName), 30).catch(() => null),
       ]);
       let congrats: CongratsInfo | null = null;
-      if (isDone(hit.node)) {
+      if (isDone(hit.node) && !isEmptyDeck(hit.node)) {
         // Congrats info for this deck (CCR-22).
         const cur = await api.decksSetCurrent(deckId);
         const info = cur.status === "ok" ? await api.studyCongratsInfo(deckId) : null;
@@ -200,8 +201,22 @@ export function DeckOverview({
     await reload();
   };
 
-  const done = load.state === "ok" && isDone(load.node);
+  const emptyDeck = load.state === "ok" && !load.node.filtered && isEmptyDeck(load.node);
+  const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
+
+  /**
+   * Opens the Add window for this deck. The deck is made current first: the Add window starts on
+   * the current deck (its "add to current deck" preference), so this is the preselection.
+   */
+  const addCards = useCallback(async () => {
+    const r = await api.decksSetCurrent(deckId);
+    if (r.status === "error") {
+      toast.show({ title: STRINGS.empty.addFailed, kind: "error" });
+      return;
+    }
+    dispatch("openAdd");
+  }, [api, deckId, dispatch]);
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;
@@ -214,13 +229,14 @@ export function DeckOverview({
       )
         return;
       e.preventDefault();
-      void study();
+      if (emptyDeck) void addCards();
+      else void study();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [okId, done, study]);
+  }, [okId, done, emptyDeck, study, addCards]);
 
   const back = () => {
     if (onBack) onBack();
@@ -309,7 +325,24 @@ export function DeckOverview({
             <Description blocks={descriptionBlocks(desc.text, desc.markdown)} />
           </section>
         )}
-        {done ? (
+        {emptyDeck ? (
+          <section aria-label={STRINGS.empty.title} className={CARD}>
+            <EmptyState
+              size="inline"
+              headingLevel={2}
+              title={STRINGS.empty.title}
+              description={STRINGS.empty.body}
+              action={
+                <Button variant="primary" size="lg" onClick={() => void addCards()}>
+                  {STRINGS.empty.addCards}
+                </Button>
+              }
+              secondaryAction={
+                <Button onClick={() => dispatch("import")}>{STRINGS.empty.import}</Button>
+              }
+            />
+          </section>
+        ) : done ? (
           <Completion
             info={load.congrats}
             filteredDeck={load.node.filtered}
@@ -321,7 +354,7 @@ export function DeckOverview({
         ) : (
           <Counts node={load.node} onStudy={() => void study()} actions={actions} />
         )}
-        {load.upcoming && <ComingUp counts={load.upcoming} />}
+        {!emptyDeck && load.upcoming && <ComingUp counts={load.upcoming} />}
       </>
     );
   }
@@ -331,7 +364,12 @@ export function DeckOverview({
       <div className={COLUMN}>
         <header className="flex flex-col gap-1">
           <div>
-            <Button variant="plain" size="sm" icon={<ChevronLeft />} onClick={back}>
+            <Button
+              variant="plain"
+              size="sm"
+              icon={<ChevronLeft className="rtl:-scale-x-100" />}
+              onClick={back}
+            >
               {STRINGS.back}
             </Button>
           </div>

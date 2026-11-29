@@ -107,3 +107,29 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Axe has a 30 s budget per gallery entry: a full window of tiles is ~1500 nodes, so the 50k worst case has its own entry `insights-map-worst` (17 s under load); keep sample variants at 60 cards.
 - Playwright port collisions: use `PW_PORT=14377`. `pkill -f` on a command line kills your own shell; never use it.
 - Heredocs with `cd` and relative paths get refused; Write the script file, then run it.
+
+## P18.05c (Insights Card Detail)
+- `features/insights/CardDetail.tsx` (sandboxed `CardFrame` via `useRenderCard`, stats via `useStatsCardInsights`, memory via `useCommandQuery("statsCard", …, {enabled})`), `card-stat-rows.ts` (`DEFAULT_CARD_STAT_ROWS`, `normalizeCardStatRows` for P18.07), `toLoad` is now exported from `useInsightsTree.ts`.
+- InsightsScreen keeps the Deck screen mounted but `invisible` + `inert` + `aria-hidden` (absolute inset-0 in a relative body) while a card is open: same size, so scroll, filters, sort, view and the opener tile all survive Back with no snapshot code. `display:none` would resize the virtual grid to 0 and unmount the opener.
+- Arrow keys are a document-level listener (inside the root or on body): while the next card loads, the focused button used to unmount and focus fell to body. The loading fragment keeps the same shape (button in the same slot) so focus also stays.
+- Prev/next use `aria-disabled` + `DIMMED` classes, not `disabled`, so focus stays at the ends.
+- Frame wiring: `ScreenContext` gained `onOpenStats(deckId)` (sets the current deck with `decksSetCurrent`, then `stats` route with param "deck" which the Stats adapter turns into `defaultScope="deck"`) and `onOpenCardInfo(cardId)` (OverlayProps got `cardId`, `CardInfoOverlay` passes it on; the plain `openCardInfo` action clears it).
+- Dev-server Playwright: the opaque-origin card frame needs the CORS `page.route` workaround to become ready (copy `allowFrameScripts` from `e2e/insights/insights-flow.spec.ts`); without it `data-ready` stays false and the frame is blank (axe still passes).
+- mockCommands replaces all handlers: pass everything in one call (see `install(h, extra)` in `card-detail.test.tsx`).
+- In the mock app `tree.fsrsEnabled` is false, so the memory row is only visible in unit tests and the gallery.
+- Bash tool in the worktree refuses `python3 - <<EOF` chained with other commands; use Edit.
+
+## INSIGHTS-POLISH-1
+- "Detailed charts": the route param for `stats` is a `deck:"Name"` search (`features/stats/pinned-deck.ts`, import-free so the frame can read it at startup); `StatsScreen` takes `deckSearch`, the "deck" scope option shows that deck's name, and `scopeSearch`/`dueSearch` take the pinned search. The frame reads only the deck name (`decksGet`) and writes nothing. Old param `"deck"` still means the current deck.
+- Settings: the frame mounts `features/insights/InsightsRoute.tsx` (lazy chunk) which calls `useInsightsSettings()` and passes the three values to `InsightsScreen`. `insightsModel.ts` re-exports `normalizeCardStatRows` as `normaliseCardStatRows`. A saved `mapTheme` follows live until the user picks a theme on the map.
+- KpiCard sizes the headline by text length (value + unit) and the tile is an `@container`; value is `whitespace-nowrap`, sparkline wraps below.
+- Card Map tile grid: `max-h-96` (the scroller's content has an explicit height), not `h-96`.
+- `worstCaseDeckMap` LCG: low bits repeat (a 1-in-4 draw never came up); use `seed >>> 8`. Decks of 12+ cards get forced wrong/suspended/buried/unseen at indexes 4-7.
+- Scratch Playwright spec for screenshots: put a throwaway spec in `app/e2e/insights/`, write PNGs to `.claude/tmp/`, do not commit it.
+- Bash tool refuses `python3 -I - <<EOF` and heredoc appends chained with other commands; use Edit/Write.
+## DECK-EMPTY-ADD (empty deck offers Add cards)
+- Empty vs done: `isEmptyDeck(node)` = core's `totalCards === 0` (subtree, any queue). Filtered decks never show the empty state (they hold no cards of their own; Rebuild/Empty live in the done view).
+- Add window deck: it starts on the current deck (`curDeck` config, when "add to current deck" is on; otherwise the last deck used for the note type). So "Add cards" = `decksSetCurrent(deckId)` then `dispatch("openAdd")`; same pattern as `current("openBrowse")`. No change to `windows.ts` or the frame was needed.
+- Deck row menu on Today has "Add cards…" (not on filtered decks) via `DeckActions.onAddCards`.
+- Mock base `totalCards` counts only DUE cards (base.ts, master): a deck with only non-due cards looks empty in the dev app. Test/gallery `doneApi` set `totalCards >= 1` to model "has cards, none due". Ask master to fix base.ts.
+- New gallery id needs a line in `dev-gallery/section-ids.ts` (master-owned file; added `deck-empty`).

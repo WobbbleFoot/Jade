@@ -5,7 +5,12 @@
 
 import { currentLocale } from "../../i18n";
 import { t } from "../../i18n/ns/settings";
-import { availableLocales, PSEUDO_LOCALE, SOURCE_LOCALE } from "../../i18n/locales";
+import {
+  availableLocales,
+  BIDI_PSEUDO_LOCALE,
+  PSEUDO_LOCALE,
+  SOURCE_LOCALE,
+} from "../../i18n/locales";
 
 /** Language list labels: English and the pseudo-language from the catalogue, others in their own language. */
 function languageNames(): Record<string, string> {
@@ -16,7 +21,9 @@ function languageNames(): Record<string, string> {
         ? t("settings.general.languages.en")
         : code === PSEUDO_LOCALE
           ? t("settings.general.languages.en-XA")
-          : (new Intl.DisplayNames(code, { type: "language" }).of(code) ?? code);
+          : code === BIDI_PSEUDO_LOCALE
+            ? t("settings.general.languages.ar-XB")
+            : (new Intl.DisplayNames(code, { type: "language" }).of(code) ?? code);
   }
   return names;
 }
@@ -139,6 +146,29 @@ export const STRINGS = {
         ratio: oneDecimal(ratio),
         required: oneDecimal(required),
       }),
+  },
+  insights: {
+    section: t("settings.insights.section"),
+    loadFailed: t("settings.insights.loadFailed"),
+    mapTheme: t("settings.insights.mapTheme"),
+    mapThemeNote: t("settings.insights.mapThemeNote"),
+    mapThemeLastAnswer: t("settings.insights.mapTheme.lastAnswer"),
+    mapThemeRatio: t("settings.insights.mapTheme.ratio"),
+    statRows: t("settings.insights.statRows"),
+    statRowsNote: t("settings.insights.statRowsNote"),
+    statRowsNoneShown: t("settings.insights.statRowsNoneShown"),
+    rows: {
+      lastReviewed: t("settings.insights.row.lastReviewed"),
+      fsrsState: t("settings.insights.row.fsrsState"),
+      rightStreak: t("settings.insights.row.rightStreak"),
+      lapses: t("settings.insights.row.lapses"),
+      avgTime: t("settings.insights.row.avgTime"),
+    },
+    moveUp: (label: string) => t("settings.insights.moveUp", { label }),
+    moveDown: (label: string) => t("settings.insights.moveDown", { label }),
+    moved: (label: string, pos: number, total: number) =>
+      t("settings.insights.moved", { label, pos, total }),
+    streak: t("settings.insights.streak"),
   },
   sync: {
     title: t("settings.sync.title"),

@@ -11,6 +11,10 @@ for (const theme of THEMES) {
     for (const section of SECTION_IDS) {
       test(section, async ({ page }) => {
         await openSection(page, section, { theme });
+        // A card frame (sandboxed iframe) reports `data-ready` once its card is drawn. Wait for
+        // every frame on the page: without this the screenshot races the frame and captures the
+        // loading placeholder on some runs and the card on others.
+        await expect(page.locator('iframe[data-ready="false"]')).toHaveCount(0);
         await expect(page).toHaveScreenshot(`${section}-${theme}.png`, { fullPage: true });
       });
     }

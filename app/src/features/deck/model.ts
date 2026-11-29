@@ -35,6 +35,14 @@ export function isDone(node: DeckTreeNodeWithCounts): boolean {
   return node.newCount + node.learnCount + node.reviewCount === 0;
 }
 
+/**
+ * No cards at all in the deck or its subdecks, in any queue (core's `totalCards`). Not the same
+ * as "done": a deck can have cards and nothing due.
+ */
+export function isEmptyDeck(node: DeckTreeNodeWithCounts): boolean {
+  return node.totalCards === 0;
+}
+
 /** The next `days` days of the forecast as a dense array (missing days are 0). */
 export function comingUp(futureDue: readonly DayCount[], days = 7): number[] {
   const out = Array.from({ length: days }, () => 0);

@@ -6,7 +6,7 @@ import type { OverlayProps } from "./screens";
 import { STRINGS } from "./strings";
 
 /** Card Info over the current screen; shows its "no card" state until a card is selected. */
-export default function CardInfoOverlay({ open, onOpenChange }: OverlayProps) {
+export default function CardInfoOverlay({ open, onOpenChange, cardId }: OverlayProps) {
   return (
     <Sheet
       open={open}
@@ -26,7 +26,7 @@ export default function CardInfoOverlay({ open, onOpenChange }: OverlayProps) {
           </p>
         }
       >
-        <CardInfo cardId={null} />
+        <CardInfo cardId={cardId ?? null} />
       </Suspense>
     </Sheet>
   );

@@ -128,7 +128,8 @@ function childIds(store: MockStore, id: number): number[] {
 
 function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
   const node = (deck: Deck, level: number): DeckTreeNodeWithCounts => {
-    const cards = dueCards(store, childIds(store, deck.id));
+    const subtree = childIds(store, deck.id);
+    const cards = dueCards(store, subtree);
     const children = store.decks
       .filter(
         (d) =>
@@ -148,7 +149,9 @@ function treeWithCounts(store: MockStore): DeckTreeNodeWithCounts {
       learnCount: 0,
       reviewCount,
       estimatedSecs: newCount + reviewCount > 0 ? newCount * 20 + reviewCount * 8 : null,
-      totalCards: cards.length + children.reduce((n, c) => n + c.totalCards, 0),
+      // Every card of the deck and its subdecks, in any queue (the binding's meaning): not only
+      // the due ones, or a deck with nothing due would look empty.
+      totalCards: store.cards.filter((c) => subtree.includes(c.deckId)).length,
       children,
     };
   };

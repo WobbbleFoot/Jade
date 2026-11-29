@@ -30,7 +30,7 @@ const SLIDES = STRINGS.slides;
 const LAST = SLIDES.length; // index of the choice step
 
 const CHOICE =
-  "flex w-full items-start gap-3 rounded-md bg-content p-3 text-left shadow-raised focus-visible:outline-2 focus-visible:outline-accent disabled:text-label-disabled";
+  "flex w-full items-start gap-3 rounded-md bg-content p-3 text-start shadow-raised focus-visible:outline-2 focus-visible:outline-accent disabled:text-label-disabled";
 
 export function OnboardingFlow({
   open,

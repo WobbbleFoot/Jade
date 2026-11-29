@@ -16,7 +16,8 @@ const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
   "dbcheck.notetypeOrdsFixed": (n) => t("maintenance.PROBLEMS.dbcheck.notetypeOrdsFixed", { n }),
   "dbcheck.missingNotetypes": (n) => t("maintenance.PROBLEMS.dbcheck.missingNotetypes", { n }),
   "dbcheck.fieldCountFixed": (n) => t("maintenance.PROBLEMS.dbcheck.fieldCountFixed", { n }),
-  "dbcheck.nextPositionFixed": (n) => t("maintenance.PROBLEMS.dbcheck.nextPositionFixed", { n }),
+  "dbcheck.lastReviewTimeFixed": (n) =>
+    t("maintenance.PROBLEMS.dbcheck.lastReviewTimeFixed", { n }),
   "dbcheck.cardsWithoutNotes": (n) => t("maintenance.PROBLEMS.dbcheck.cardsWithoutNotes", { n }),
   "dbcheck.invalidCardType": (n) => t("maintenance.PROBLEMS.dbcheck.invalidCardType", { n }),
   "dbcheck.invalidDue": (n) => t("maintenance.PROBLEMS.dbcheck.invalidDue", { n }),

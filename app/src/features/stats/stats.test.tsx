@@ -126,6 +126,26 @@ describe("Statistics screen", () => {
     });
   });
 
+  it("opens on the deck it is given, asks for that deck, and the picker still switches", async () => {
+    const { api, calls } = recording();
+    const { user } = setup({ api, deckSearch: 'deck:"Spanish::Verbs"' });
+    await heading("Reviews");
+    expect(calls.at(-1)).toEqual(['deck:"Spanish::Verbs"', 30]);
+    expect(screen.getByRole("combobox", { name: "Scope" })).toHaveTextContent("Spanish::Verbs");
+    await user.click(screen.getByRole("combobox", { name: "Scope" }));
+    await user.click(await screen.findByRole("option", { name: "Whole collection" }));
+    await waitFor(() => {
+      expect(calls.at(-1)).toEqual(["", 30]);
+    });
+  });
+
+  it("browses the given deck's due cards", async () => {
+    const onBrowse = vi.fn();
+    const { user } = setup({ onBrowse, deckSearch: 'deck:"Spanish"' });
+    await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));
+    expect(onBrowse).toHaveBeenCalledWith('deck:"Spanish" prop:due<=0');
+  });
+
   it("gives every chart a data table fallback with the backend's numbers", async () => {
     setup();
     const section = (await heading("Answer buttons")).closest("section");

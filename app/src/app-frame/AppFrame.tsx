@@ -34,6 +34,7 @@ import { useNarrowWindow } from "./useNarrowWindow";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
+import { armTypeAhead } from "./type-ahead";
 import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
@@ -57,6 +58,7 @@ import {
   Screen,
   type ScreenRegistry,
 } from "./screens";
+import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { INSIGHTS_ENABLED } from "./insights-enabled";
 import { markStartup } from "./startup-marks";
@@ -148,6 +150,12 @@ function defaultStorage(): FrameStorage | null {
   }
 }
 
+/** Keys typed right after the shortcut wait for the palette instead of going to the page. */
+function armPaletteTypeAhead(): void {
+  // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
+  if (!document.querySelector("[data-command-palette]")) armTypeAhead();
+}
+
 export function AppFrame({
   platform,
   tauri,
@@ -163,6 +171,8 @@ export function AppFrame({
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
+  /** The card the Card Info sheet was opened on (from Insights), if any. */
+  const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -305,6 +315,7 @@ export function AppFrame({
     },
     commandPalette: () => {
       preload(commandPalette);
+      armPaletteTypeAhead();
       setPaletteOpen((open) => !open);
     },
     // Screens that exist in this tree; a missing one leaves the action unhandled ("isn't available").
@@ -342,12 +353,14 @@ export function AppFrame({
     }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
+        setCardInfoId(undefined);
         setOverlay("cardInfo");
       },
     }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
     find: () => {
       preload(commandPalette);
+      armPaletteTypeAhead();
       setPaletteOpen(true);
     },
   });
@@ -516,6 +529,18 @@ export function AppFrame({
             go("deck", String(deckId));
           }}
           onStudy={study}
+          onOpenStats={(deckId) => {
+            // The deck is handed to Statistics in the route, as its search. Only its name is read;
+            // nothing is written, so no undo entry and "Study" still starts where it did. An
+            // unreadable name opens the whole collection rather than the wrong deck.
+            void deckName(deckId).then((name) => {
+              go("stats", name === "" ? undefined : deckSearch(name));
+            });
+          }}
+          onOpenCardInfo={(cardId) => {
+            setCardInfoId(cardId);
+            setOverlay("cardInfo");
+          }}
         />
       </main>
     </div>
@@ -553,6 +578,7 @@ export function AppFrame({
           <Overlay
             open
             deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            cardId={cardInfoId}
             onOpenDeck={(id) => {
               go("deck", String(id));
             }}

@@ -10,12 +10,14 @@ const en: Record<string, string> = Object.fromEntries(
 );
 import {
   availableLocales,
+  BIDI_PSEUDO_LOCALE,
+  directionOf,
   LOCALE_STORAGE_KEY,
   PSEUDO_LOCALE,
   rememberLocale,
   resolveLocale,
 } from "./locales";
-import { pseudoMessage } from "./pseudo";
+import { bidiMessage, pseudoMessage } from "./pseudo";
 
 const f = (m: string, p = {}) => format(m, p, PSEUDO_LOCALE);
 
@@ -117,5 +119,72 @@ describe("start-up locale", () => {
     const { t } = await import("./ns/frame");
     expect(fresh.currentLocale()).toBe("en");
     expect(t("frame.loading")).toBe(en["frame.loading"]);
+  });
+});
+
+describe("right-to-left pseudo-locale ar-XB", () => {
+  afterEach(() => {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+    document.documentElement.lang = "";
+    document.documentElement.removeAttribute("dir");
+    vi.resetModules();
+  });
+
+  it("is offered and resolved only in a dev build", () => {
+    expect(availableLocales(true)).toContain(BIDI_PSEUDO_LOCALE);
+    expect(availableLocales(false)).not.toContain(BIDI_PSEUDO_LOCALE);
+    expect(resolveLocale(BIDI_PSEUDO_LOCALE, true).pseudo).toBe(true);
+    expect(resolveLocale(BIDI_PSEUDO_LOCALE, false)).toEqual({
+      code: "en",
+      messages: {},
+      pseudo: false,
+    });
+  });
+
+  it("wraps the message in an embedding and keeps ICU intact", () => {
+    expect(bidiMessage("Due {n, number}")).toBe("\u202B[Due {n, number}]\u202C");
+    for (const [key, message] of Object.entries(en)) {
+      expect(() => format(bidiMessage(message), {}, "en"), key).not.toThrow();
+    }
+  });
+
+  it("derives direction from the locale code, one list", () => {
+    for (const code of ["ar", "ar-XB", "he", "he-IL", "fa", "ur", "ar-EG"]) {
+      expect(directionOf(code), code).toBe("rtl");
+    }
+    for (const code of ["en", "en-XA", "de", "pt-BR", "ja", "hi"]) {
+      expect(directionOf(code), code).toBe("ltr");
+    }
+  });
+
+  it("sets dir and lang on the document on first import, and looks up transformed text", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, BIDI_PSEUDO_LOCALE);
+    vi.resetModules();
+    const fresh = await import("./index");
+    const { t } = await import("./ns/frame");
+    expect(fresh.currentLocale()).toBe(BIDI_PSEUDO_LOCALE);
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(document.documentElement.lang).toBe(BIDI_PSEUDO_LOCALE);
+    expect(t("frame.loading")).toBe(bidiMessage(en["frame.loading"] ?? ""));
+  });
+
+  it("keeps left-to-right for English and for en-XA", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, PSEUDO_LOCALE);
+    vi.resetModules();
+    await import("./index");
+    expect(document.documentElement.dir).toBe("ltr");
+  });
+
+  it("is absent when the build is not a dev build", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("MODE", "production");
+    vi.resetModules();
+    localStorage.setItem(LOCALE_STORAGE_KEY, BIDI_PSEUDO_LOCALE);
+    const fresh = await import("./index");
+    const { t } = await import("./ns/frame");
+    expect(fresh.currentLocale()).toBe("en");
+    expect(document.documentElement.dir).toBe("ltr");
+    expect(t("frame.loading")).toBe(en["frame.loading"]);
+    vi.unstubAllEnvs();
   });
 });

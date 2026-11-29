@@ -180,7 +180,7 @@ function ProfileRow({
       <div className="flex min-w-0 flex-col">
         <span className="flex items-center gap-2">
           <span className="min-w-0 truncate text-body text-label" title={profile.name}>
-            {profile.name}
+            <bdi>{profile.name}</bdi>
           </span>
           {isCurrent && <Badge tone="accent">{s.current}</Badge>}
         </span>

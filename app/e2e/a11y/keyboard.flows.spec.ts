@@ -25,6 +25,9 @@ async function runPalette(page: Page, query: string) {
   await page.keyboard.press(`${await modKey(page)}+K`);
   await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
   await page.keyboard.type(query);
+  await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toHaveValue(
+    query,
+  ); // every key has been handled
   await expect(page.getByRole("option").first()).toBeVisible();
   await page.keyboard.press("Enter");
 }

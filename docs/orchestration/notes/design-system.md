@@ -154,7 +154,19 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Each lazy trigger now marks its element with its own attribute `data-lazy-popup-<id>`; before, a Menu button inside a Tooltip shared one attribute and the loser of the overwrite could not restore focus on its swap. Use `useLazyTrigger(...).key` for the id.
 - Red loops: hold the chunk with `page.route(/TooltipPopup/, ...)` and release it while the palette / sheet is open. Poll `window.__x.isConnected` to know the swap happened. Under CI-style load the natural flake is rare (0/24 under 8 workers locally), so deterministic holding is the loop.
 - Tooling: worktree has no node_modules; `pnpm -C app install --frozen-lockfile --offline` works. Compound commands (heredocs, `mkdir && ...`) get refused: use Write/Edit.
+## AXE-HEAVY (axe cost on tile grids)
+- Time was NOT the DOM: in-page `axe.run` on 560 tiles is 0.5-0.8 s. The cost was AxeBuilder's default partial-results mode (`runPartial` per frame + `finishRun` in a second page), which carries every rule result for every node, passes included. `gallery.a11y.spec.ts` now uses `.setLegacyMode(true).options({ resultTypes: ["violations"] })`: same rules, same elements, same violations (seeded control incl. iframe). Any new axe spec on a big page should do the same.
+- A lighter `InsightsTile` (fill painted on the tile, no fill span) was measured and gained nothing in-page; reverted. Don't retry.
+- Unit pin: `insights.test.tsx` "pins the DOM size for 50,000 cards" (22 rows x 10 columns in jsdom).
+- Measuring: scratch Playwright spec timing `analyze()`, plus a node worker_threads busy-loop script for CPU load (`yes`/`pkill` are awkward in the guarded shell). Other agents' load on this host was 8-20 during runs; compare before/after in the same session.
+
 ## P18.06
 - Insights nav: ScreenId `insights` after stats; `INSIGHTS_ENABLED` constant in app-frame/insights-enabled.ts is the one line P18.11 changes; AppFrame prop `insightsEnabled` overrides it (tests). Off: no sidebar/palette entry, `go("insights")` ignored, an insights route shows Today.
 - InsightsScreen owns its h1 (in SCREENS_WITH_OWN_H1). Stats has no Go-menu entry/shortcut, so Insights has none either.
 - A fresh worktree has no node_modules: `pnpm install --offline --frozen-lockfile` in app/ takes about 1 s. Heredocs are refused by the tool in worktrees: use Write for scripts.
+## PREACT-FOCUS
+- Preact runs passive effects (`useEffect`) after the next frame (rAF, 100 ms fallback timer); React runs them before it handles the next discrete event. Base UI starts listening for Escape and moves focus into a popup in passive effects, so "the sheet is visible" is NOT "the sheet is usable" under Preact: an Escape sent right after `toBeVisible()` can be lost. Synchronise on focus inside the popup (same effect flush), not on visibility.
+- Deterministic loop: `palette-opener.spec.ts` case "(late frames)" wraps `requestAnimationFrame` with +1000 ms in an init script, so Preact falls back to its 100 ms timer. React is unaffected by the stub.
+- Running React locally: delete lines 78-84 (the `react*` aliases) of `vite.config.ts`, run, then `git checkout app/vite.config.ts`. Never commit that.
+- App code had no ordering dependence on this path: the palette's `ranRef` reset (passive effect) cannot race a run, because the run needs focus in the input and Base UI moves it in the same effect flush.
+- Palette type-ahead (PREACT-FOCUS r1): `app-frame/type-ahead.ts` is armed by the shortcut action and drained by `PaletteBody` (layout effect + input onFocus). Never disarm in an effect cleanup (StrictMode). For other overlays, tests wait for focus inside before keys (`toHaveValue` after typing, focus-inside before Escape).

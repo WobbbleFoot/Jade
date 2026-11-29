@@ -142,7 +142,7 @@ export function BackupsPanel({
                   {when}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className="pr-2 text-callout text-label-2 tabular-nums">
+                  <span className="pe-2 text-callout text-label-2 tabular-nums">
                     {formatBytes(b.sizeBytes)}
                   </span>
                   <Button

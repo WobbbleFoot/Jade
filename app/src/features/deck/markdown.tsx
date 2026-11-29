@@ -108,7 +108,7 @@ export function Description({ blocks }: { blocks: readonly Block[] }) {
           );
         if (b.kind === "ul")
           return (
-            <ul key={i} className="list-disc pl-5">
+            <ul key={i} className="list-disc ps-5">
               {b.items.map((it, j) => (
                 <li key={j}>{renderInline(it)}</li>
               ))}

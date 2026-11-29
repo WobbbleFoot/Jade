@@ -236,7 +236,7 @@ function Preview({ meta }: { meta: CsvMetadata }) {
         <p className="text-footnote text-label-2">{T.previewEmpty}</p>
       ) : (
         <div className="max-h-48 overflow-auto rounded-md border border-separator bg-content">
-          <table className="w-full border-collapse text-left text-callout">
+          <table className="w-full border-collapse text-start text-callout">
             <caption className="sr-only">{T.preview}</caption>
             <thead className="sticky top-0 bg-grouped-row">
               <tr>

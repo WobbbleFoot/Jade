@@ -178,6 +178,24 @@ describe("KpiCard", () => {
     expect(screen.getByText("5", { exact: false })).toHaveTextContent("5of 7 days");
   });
 
+  it("keeps a value and its unit on one line and sets longer numbers smaller", () => {
+    const valuePart = (name: string) =>
+      screen.getByRole("group", { name }).querySelector<HTMLElement>('[data-part="value"]');
+    renderThemed(
+      <>
+        <KpiCard label="Short" value="6" unit="min" />
+        <KpiCard label="Medium" value="4" unit="of 7 days" />
+        <KpiCard label="Long" value="9,876,543" unit="Due today" />
+      </>,
+    );
+    for (const name of ["Short", "Medium", "Long"]) {
+      expect(valuePart(name)).toHaveClass("whitespace-nowrap");
+    }
+    expect(valuePart("Short")).toHaveClass("text-numeral-xl");
+    expect(valuePart("Medium")).toHaveClass("text-title-1");
+    expect(valuePart("Long")).toHaveClass("text-title-2");
+  });
+
   it("heading level follows the prop", () => {
     renderThemed(<KpiCard label="Workload" value="3" headingLevel={2} />);
     expect(screen.getByRole("heading", { level: 2, name: "Workload" })).toBeInTheDocument();
@@ -187,6 +205,8 @@ describe("KpiCard", () => {
 // ───────────────────────────────────── TileGrid ─────────────────────────────────────
 
 const COLUMNS = 10;
+/** Rows in the DOM for an unmeasured (jsdom) viewport: pinned by "pins the DOM size". */
+const EXPECTED_WINDOW_ROWS = 22;
 
 function nth<T>(items: readonly T[], index: number): T {
   const item = items[index];
@@ -296,6 +316,21 @@ describe("TileGrid", () => {
     const grid = screen.getByRole("grid");
     expect(grid).toHaveAttribute("aria-rowcount", "5000");
     expect(within(grid).getAllByRole("gridcell").length).toBeLessThan(400);
+  });
+
+  it("pins the DOM size for 50,000 cards at the fallback size (AXE-HEAVY)", () => {
+    // jsdom has no layout: 10 columns (fixed), 24 px tiles and a 4 px gap, an unmeasured viewport.
+    // A page that renders more tiles than this makes every accessibility scan of the card map
+    // slower: raise it only on purpose.
+    renderGrid(50_000);
+    const grid = screen.getByRole("grid");
+    const cells = within(grid).getAllByRole("gridcell");
+    const rows = grid.querySelectorAll("[role=row]");
+    expect(rows).toHaveLength(EXPECTED_WINDOW_ROWS);
+    expect(cells).toHaveLength(EXPECTED_WINDOW_ROWS * COLUMNS);
+    // Per tile: the tile, its fill span, the glyph svg and its path; no other elements.
+    const perTile = (grid.querySelectorAll("*").length - rows.length - 4) / cells.length;
+    expect(perTile).toBeLessThanOrEqual(4);
   });
 
   it("className replaces the default height instead of fighting it", () => {

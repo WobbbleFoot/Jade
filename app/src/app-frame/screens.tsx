@@ -6,7 +6,7 @@
  *   today  → features/home/TodayScreen      (P11.01)
  *   study  → features/study/StudyScreen     (P11.04)
  *   stats  → features/stats/StatsScreen     (P11.14, main window only: A-Q24)
- *   insights → features/insights/InsightsScreen (P18.06, main window: A-Q24)
+ *   insights → features/insights/InsightsRoute (P18.06, main window: A-Q24)
  *   browse → features/browser/Browser       (P11.09, also detachable: A-Q24)
  *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
  *   notetypes → features/notetypes/NotetypesManager (P11.13)
@@ -28,6 +28,7 @@ import {
   SquareStack,
 } from "lucide-react";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { Spinner } from "../design/primitives/Spinner";
 import type { ScreenId } from "./navigation";
@@ -57,6 +58,10 @@ export interface ScreenContext {
   onOpenDeck: (deckId: number) => void;
   /** Start studying (the current deck). */
   onStudy: () => void;
+  /** Open Statistics for a deck (Insights "Detailed charts"). */
+  onOpenStats: (deckId: number) => void;
+  /** Open the Card Info sheet on a card (Insights "Full card info"). */
+  onOpenCardInfo: (cardId: number) => void;
 }
 
 /** A screen component as the frame mounts it. */
@@ -70,8 +75,16 @@ interface FeatureProps {
   notetypes: Record<string, never>;
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void };
-  stats: { onBrowse?: (search: string) => void };
-  insights: Record<string, never>;
+  stats: {
+    onBrowse?: (search: string) => void;
+    defaultScope?: "collection" | "deck";
+    deckSearch?: string;
+  };
+  insights: {
+    onOpenBrowser?: (search: string) => void;
+    onOpenCharts?: (deckId: number) => void;
+    onOpenCardInfo?: (cardId: number) => void;
+  };
   browse: { initialSearch?: string };
 }
 
@@ -82,7 +95,7 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/home/TodayScreen.tsx",
   "../features/study/StudyScreen.tsx",
   "../features/stats/StatsScreen.tsx",
-  "../features/insights/InsightsScreen.tsx",
+  "../features/insights/InsightsRoute.tsx",
   "../features/browser/Browser.tsx",
   "../features/deck/DeckOverview.tsx",
   "../features/notetypes/NotetypesManager.tsx",
@@ -124,8 +137,8 @@ const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
 const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Insights = feature<FeatureProps["insights"]>(
-  "../features/insights/InsightsScreen.tsx",
-  "InsightsScreen",
+  "../features/insights/InsightsRoute.tsx",
+  "InsightsRoute",
 );
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
@@ -156,8 +169,29 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Study && {
     study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
   }),
-  ...(Stats && { stats: ({ onBrowse }: ScreenContext) => <Stats onBrowse={onBrowse} /> }),
-  ...(Insights && { insights: () => <Insights /> }),
+  // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that
+  // deck without touching the collection; the older "deck" means the current deck.
+  ...(Stats && {
+    stats: ({ param, onBrowse }: ScreenContext) => {
+      const deck = pinnedDeck(param);
+      return (
+        <Stats
+          onBrowse={onBrowse}
+          {...(deck !== null && { deckSearch: deck })}
+          {...(param === "deck" && { defaultScope: "deck" as const })}
+        />
+      );
+    },
+  }),
+  ...(Insights && {
+    insights: ({ onBrowse, onOpenStats, onOpenCardInfo }: ScreenContext) => (
+      <Insights
+        onOpenBrowser={onBrowse}
+        onOpenCharts={onOpenStats}
+        onOpenCardInfo={onOpenCardInfo}
+      />
+    ),
+  }),
   ...(Browse && {
     browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
   }),
@@ -173,6 +207,8 @@ export interface OverlayProps {
   onOpenDeck?: ((id: number) => void) | undefined;
   /** Goes to Study (after custom study built a deck). */
   onStudy?: (() => void) | undefined;
+  /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
+  cardId?: number | undefined;
 }
 export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;

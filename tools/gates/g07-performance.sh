@@ -10,11 +10,13 @@ if app_changed || [ "$LEVEL" = checkpoint ]; then
   printf 'BUNDLE_BYTES=%s\nBUNDLE_STARTUP_BYTES=%s\n' "$bytes" "$startup" >"$LOGDIR/bundle.env"
   # Two budgets (SIZE-1), each +10% over its baseline (owner lock after SIZE-2, 2026-12-01): startup (entry chunk + its static imports +
   # entry CSS) and total (every .js/.css file).
-  for pair in "total:$bytes:bundle.bytes" "startup:$startup:bundle.startup_bytes"; do
-    IFS=: read -r name now key <<<"$pair"
+  # TEMPORARY (owner answer A-BUNDLE-TEMP): the total may be +12% until the Preact merge lands; the
+  # startup budget stays +10%. PREACT-MERGE re-locks both at +10% of the new numbers and puts 110 back.
+  for pair in "total:$bytes:bundle.bytes:112" "startup:$startup:bundle.startup_bytes:110"; do
+    IFS=: read -r name now key pct <<<"$pair"
     base=$(metric "$key")
-    if [ -n "$base" ] && [ "$base" -gt 0 ] && [ "$now" -gt $(( base * 110 / 100 )) ]; then
-      fail "bundle $name ${now}B > baseline ${base}B +10%"
+    if [ -n "$base" ] && [ "$base" -gt 0 ] && [ "$now" -gt $(( base * pct / 100 )) ]; then
+      fail "bundle $name ${now}B > baseline ${base}B +$(( pct - 100 ))%"
     fi
     notes+=("bundle $name ${now}B (baseline ${base:-none})")
   done
