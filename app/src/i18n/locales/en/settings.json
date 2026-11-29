@@ -87,6 +87,7 @@
   "settings.general.languageNote": "Takes effect the next time the app starts.",
   "settings.general.languages.en": "English",
   "settings.general.languages.en-XA": "Pseudo-language (for testing)",
+  "settings.general.languages.ar-XB": "Right-to-left pseudo-language (for testing)",
   "settings.general.sectionApp": "App",
   "settings.general.sidebar": "Show sidebar",
   "settings.general.startup": "On launch, show",
