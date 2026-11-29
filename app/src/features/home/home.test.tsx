@@ -253,4 +253,15 @@ describe("Today screen", () => {
     ).toBeGreaterThan(0);
     expect(row("Spanish")).toBeInTheDocument();
   });
+
+  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
+    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: /Add cards/ }));
+    await waitFor(() => {
+      expect(dispatched).toEqual(["openAdd"]);
+    });
+  });
 });

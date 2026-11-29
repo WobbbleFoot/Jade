@@ -107,3 +107,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Axe has a 30 s budget per gallery entry: a full window of tiles is ~1500 nodes, so the 50k worst case has its own entry `insights-map-worst` (17 s under load); keep sample variants at 60 cards.
 - Playwright port collisions: use `PW_PORT=14377`. `pkill -f` on a command line kills your own shell; never use it.
 - Heredocs with `cd` and relative paths get refused; Write the script file, then run it.
+
+## DECK-EMPTY-ADD (empty deck offers Add cards)
+- Empty vs done: `isEmptyDeck(node)` = core's `totalCards === 0` (subtree, any queue). Filtered decks never show the empty state (they hold no cards of their own; Rebuild/Empty live in the done view).
+- Add window deck: it starts on the current deck (`curDeck` config, when "add to current deck" is on; otherwise the last deck used for the note type). So "Add cards" = `decksSetCurrent(deckId)` then `dispatch("openAdd")`; same pattern as `current("openBrowse")`. No change to `windows.ts` or the frame was needed.
+- Deck row menu on Today has "Add cards…" (not on filtered decks) via `DeckActions.onAddCards`.
+- Mock base `totalCards` counts only DUE cards (base.ts, master): a deck with only non-due cards looks empty in the dev app. Test/gallery `doneApi` set `totalCards >= 1` to model "has cards, none due". Ask master to fix base.ts.
+- New gallery id needs a line in `dev-gallery/section-ids.ts` (master-owned file; added `deck-empty`).

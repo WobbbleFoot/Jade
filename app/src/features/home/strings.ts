@@ -48,6 +48,7 @@ export const STRINGS = {
   },
   menu: {
     study: t("home.menu.study"),
+    addCards: t("home.menu.addCards"),
     options: t("home.menu.options"),
     rename: t("home.menu.rename"),
     export: t("home.menu.export"),

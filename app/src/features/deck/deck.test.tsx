@@ -39,6 +39,8 @@ function doneApi(congrats: CongratsInfo, extra: Partial<DeckApi> = {}): DeckApi 
         newCount: 0,
         learnCount: 0,
         reviewCount: 0,
+        // Done means the deck has cards, none due (the mock counts only due cards).
+        totalCards: Math.max(n.totalCards, 1),
         children: n.children.map(zero),
       });
       return { status: "ok", data: zero(r.data) };
@@ -189,5 +191,92 @@ describe("Deck overview", () => {
   it("reports a deck that no longer exists", async () => {
     setup(987654);
     expect(await screen.findByText("This deck no longer exists.")).toBeInTheDocument();
+  });
+
+  describe("empty deck (DECK-EMPTY-ADD)", () => {
+    /** Zero counts everywhere; `totalCards` as core would report it for the deck's subtree. */
+    const treeApi = (total: (deckId: number) => number, extra: Partial<DeckApi> = {}): DeckApi => ({
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error") return r;
+        const reshape = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          newCount: 0,
+          learnCount: 0,
+          reviewCount: 0,
+          totalCards: total(n.deckId),
+          children: n.children.map(reshape),
+        });
+        return { status: "ok", data: reshape(r.data) };
+      },
+      studyCongratsInfo: () => ok(info()),
+      ...extra,
+    });
+
+    it("says the deck is empty, offers Add cards and Import, and never says done", async () => {
+      setup(1, { api: treeApi(() => 0) });
+      expect(
+        await screen.findByRole("heading", { name: "This deck has no cards yet" }),
+      ).toBeVisible();
+      expect(screen.getByText("Add cards to it, or import a deck.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add cards" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Import…" })).toBeInTheDocument();
+      expect(screen.queryByText("Done for today")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
+    });
+
+    it("a freshly created deck in the mock backend shows the empty state", async () => {
+      const added = await commands.decksAdd("sugoi");
+      if (added.status === "error") throw new Error(added.error.message);
+      const created = store.decks.find((d) => d.name === "sugoi");
+      if (!created) throw new Error("deck not created");
+      setup(created.id);
+      expect(await screen.findByRole("button", { name: "Add cards" })).toBeInTheDocument();
+      expect(screen.queryByText("Done for today")).not.toBeInTheDocument();
+    });
+
+    it("still says done for a deck that has cards but nothing due", async () => {
+      setup(1, { api: treeApi(() => 12) });
+      expect(await screen.findByText("Done for today")).toBeInTheDocument();
+      expect(screen.queryByText("This deck has no cards yet")).not.toBeInTheDocument();
+    });
+
+    it("is not empty when its only cards are in a subdeck", async () => {
+      // Core's totalCards covers the subtree, so the parent reports the subdeck's cards.
+      setup(1, { api: treeApi((id) => (id === 1 ? 3 : 0)) });
+      expect(await screen.findByText("Done for today")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add cards" })).not.toBeInTheDocument();
+    });
+
+    it("Add cards makes this deck current, then opens the Add window", async () => {
+      const setCurrent = vi.fn(commands.decksSetCurrent);
+      const { user, dispatched } = setup(1, {
+        api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
+      });
+      await user.click(await screen.findByRole("button", { name: "Add cards" }));
+      await waitFor(() => {
+        expect(dispatched).toEqual(["openAdd"]);
+      });
+      expect(setCurrent).toHaveBeenCalledWith(1);
+    });
+
+    it("Import… opens the import flow", async () => {
+      const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
+      await user.click(await screen.findByRole("button", { name: "Import…" }));
+      expect(dispatched).toEqual(["import"]);
+    });
+
+    it("Add cards is the first tab stop of the state and Return activates it", async () => {
+      const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
+      await screen.findByRole("button", { name: "Add cards" });
+      await user.tab(); // Back to Decks
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Add cards" })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => {
+        expect(dispatched).toEqual(["openAdd"]);
+      });
+    });
   });
 });
