@@ -160,7 +160,13 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
           if (onBrowse) onBrowse(current.stats.cardId);
           else bus.dispatch("openBrowse", "program");
         }}
-        {...(onEdit ? { onEdit: () => onEdit(current.stats.noteId) } : {})}
+        {...(onEdit
+          ? {
+              onEdit: () => {
+                onEdit(current.stats.noteId);
+              },
+            }
+          : {})}
       />
     );
   }
