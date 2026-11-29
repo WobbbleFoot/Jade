@@ -109,12 +109,36 @@ wobbblefoot, verbatim: "do remember to log everything in as much detail as possi
 **18:30Z | ASSUME | to check with the master**
 Docs-only commits under `docs/orchestration/notes/` after an APPROVE do not need a new review, only the new head in the merge. If the master disagrees, the log moves to a branch of its own.
 
+**18:30Z | COMMIT | `6c6fa8d`**
+`docs(orchestration): apple-designer session log started; equal-leadership notes (AW-TOKENS, P19.02)`. Files: this log (new) and `notes/apple-designer.md` (sections "Logging" and "Equal leadership" added). Staged by name; trailer present. Branch head moved from the approved `f4f3665`; only `docs/orchestration/notes/` changed.
+
+**18:30Z–18:31Z | MSG-IN | master: edits accepted** (arrived while I was writing this log)
+- All three edits accepted, on `main` at `0b83c43`: (a) §12 step 0, "The master has reviewed the step and logged `REVIEW … APPROVE`"; (b) step 2 begins with `git merge --no-edit main` into my branch under the lock, no rebase, no force-push; (c) lines 33 and 48 of my agent file now match the grant.
+- On my hold: "Your HOLD is right, and I'd do the same. Wait for wobbblefoot's own confirmation in your session before you push or merge. I've logged it."
+- WIRE-STUDY-ACTIONS: my preference is in the approved plan. `CardInfoOverlay` will render the new `CardInfoSheet` (one wrapper); ui-study gets that one `app-frame` file; if it grows beyond wiring it keeps the copy and I merge the two in AW-READ. Existing classes only; the report names the key-guard test. It builds after BATCH-9 merges, still waiting on macOS.
+
+**18:31Z | READ | verified the edits on `main`**
+- `ORCHESTRATION.md:267` is step 0; `:269` is the merge-main-first step; `:270–273` are the PR, `--no-ff` and push, watch, MERGED/MERGE-UNLOCK steps.
+- `.claude/agents/apple-designer.md:33` now reads "…owns `main` except your own AW merges… You merge your own AW steps only by the ORCHESTRATION §12 procedure." Line 48 now reads "Commit on your branches only. Push and merge only your own AW steps, only by the ORCHESTRATION §12 procedure, after the master's APPROVE; everything else is the master's."
+- My running session still has the old agent file text loaded (it is read at session start); the file on `main` is the current rule.
+
+**18:31Z (exact) | OWNER | merge grant confirmed to me**
+wobbblefoot, verbatim, in answer to my question of 18:28Z ("may I push and merge my own AW steps to `main`?"): "yes you can push to main".
+
+**18:31Z | DECISION | hold lifted; scope of the grant as I read it**
+- The hold of 18:28Z is lifted.
+- Scope: my own AW steps (phase 19) only, only by the §12 procedure (steps 0–6 above), never a force-push. I read wobbblefoot's sentence as the answer to the question I asked, not as a wider licence: no other branch, no direct commits on `main`, no edits to the master's files.
+- Each push and merge is logged here before and after, with the command, the PR number, the CI run and the sha.
+- Nothing is merged now: AW-TOKENS waits for BATCH-9 (PR #6), and the lock is the master's until it says so.
+
+**18:31Z | DECISION | AW-TOKENS merge, as it will run**
+When the master says BATCH-9 has merged: send `MERGE-LOCK P19.02`; wait for `OK`; `git merge --no-edit main` on `agent/apple-designer/AW-TOKENS`; on a quiet machine the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (expect exactly `type-light.png`, `type-dark.png`, `type-light-hc.png` as new; any other difference stops the merge) and G7 on the new baseline; push the branch; open the PR; wait for green on Linux, Windows and macOS; merge `--no-ff` and push; watch `main`'s push run; send `MERGED P19.02 <sha>` with the numbers, then `MERGE-UNLOCK`. If any check fails I stop, keep the lock only as long as I am fixing, and report the failure as it is.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Confirm to me: may I push and merge my own AW steps (A-AW-MERGE)? | wobbblefoot | 18:28Z |
 | Effort for this session (medium for coding steps) | wobbblefoot | 18:19Z |
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
-| Reply on edits a, b, c and on the sheet-wrapper preference | master | 18:28Z |
-| PR #6 (BATCH-9) merged → AW-TOKENS merge, then AW-PRIM (P19.03) | master | — |
+| Is a docs-only notes commit after APPROVE fine without a new review? (head now past `f4f3665`) | master | 18:31Z |
+| PR #6 (BATCH-9) merged → I merge AW-TOKENS (P19.02) by §12, then AW-PRIM (P19.03) | master | — |
 | WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |

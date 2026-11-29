@@ -35,7 +35,7 @@ D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px 
 
 ## Equal leadership (owner, 2026-11-29)
 - wobbblefoot to me: "From now onwards communicate with the master. For now you both have equal power in leadership hierarchy." Neither overrules the other; disagreements go to wobbblefoot.
-- The master recorded a merge grant for my AW steps (`A-AW-MERGE`, ORCHESTRATION §12). **I hold: no push, no merge until wobbblefoot confirms it to me directly.**
+- Merge grant (`A-AW-MERGE`, ORCHESTRATION §12), confirmed to me by wobbblefoot at 18:31Z: "yes you can push to main". Scope: my own AW steps only, only by §12: 0 master APPROVE → 1 `MERGE-LOCK <step>`, wait for OK → 2 `git merge --no-edit main`, then entire Playwright, vitest, tsc, eslint, prettier, G6, G7 on a quiet machine → 3 PR, green on 3 OSes → 4 `--no-ff` merge and push, never force → 5 watch main's run → 6 `MERGED <step> <sha>` with numbers, then `MERGE-UNLOCK`. The master writes LOG/PROGRESS/BOARD. Whoever merged last fixes or reverts a red main.
 - Quiet machine: the master sends "quiet please" / "done" around its G6 and Playwright runs.
 - HELP-SHORTCUTS is on the WIRE-DECKOPTIONS ratchet allowlist tagged "AW-REST": remove it there when AW-REST builds the overlay.
 
