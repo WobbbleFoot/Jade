@@ -7,6 +7,7 @@ import { type CardStats, commands, type MenuAction } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
 import { CardInfo, type CardInfoApi } from "./CardInfo";
+import { CardInfoSheet } from "./CardInfoSheet";
 
 /** Fixture cards: note i → card 1_790_000_000_000 + i*1000 + 1; every third one is new. */
 const REVIEW_CARD = 1_790_000_001_001;
@@ -114,6 +115,23 @@ describe("Card Info", () => {
     await user.click(screen.getByRole("button", { name: "Edit Note" }));
     expect(onBrowse).toHaveBeenCalledWith(REVIEW_CARD);
     expect(onEdit).toHaveBeenCalledWith(REVIEW_CARD - 1);
+  });
+
+  it("CardInfoSheet is a titled dialog around Card Info and closes through onOpenChange", async () => {
+    const onOpenChange = vi.fn();
+    const bus = createCommandBus();
+    const user = userEvent.setup();
+    renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <CardInfoSheet open onOpenChange={onOpenChange} cardId={REVIEW_CARD} />
+      </CommandBusContext.Provider>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    expect(
+      await within(dialog).findByRole("table", { name: "Review history" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("shows the no-card state", () => {

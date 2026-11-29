@@ -484,6 +484,10 @@ export function Reviewer({
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open) return;
+      // A sheet or dialog over the reviewer (Card Info, Edit) owns its keys: Space or 1–4 there
+      // must not answer the card behind it.
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]'))
+        return;
       if (handleStudyKey(session, e, twoButton) || runKey.current(e, platform, true))
         e.preventDefault();
     };

@@ -144,3 +144,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Verifying screenshots without touching committed baselines: scratch config in `app/` with `snapshotPathTemplate` pointing at `.claude/tmp/` (delete it afterwards); `--update-snapshots` on the repo baselines is refused.
 - Edits with `python3 -I - <<EOF` are accepted for a single command but refused when chained (cd, &&, git): split into plain calls.
 - IO-FADE: a fixed time budget racing the card is never a precondition: stretch the palette exit to 3600 s and assert `toHaveCSS("transition-duration","3600s")`. Delay the frame's `main.ts` via `page.route` in a scratch spec to prove it. A page whose `frame.html` is answered by `route.fulfill` needs `grantPermissions(["local-network-access"])` (Chromium LNA) or its scripts never load.
+
+## WIRE-STUDY-ACTIONS (+ DECK-SETCURRENT-TOAST)
+- The bus runs only the TOP handler per action. A screen that registers a handler (the reviewer registers `openCardInfo` and `openDeckOptions`) shadows the frame's and the platform's. The screen must supply the real behaviour through its props and must never re-dispatch the same action (recursion).
+- `StudyScreen` now passes `onDeckOptions` (`openWindow("deckOptions")`, toast `study.actions.windowFailed` on rejection) and `onCardInfo` (local state + lazy `CardInfoSheet`, unmounts on close).
+- One Card Info sheet: `features/card-info/CardInfoSheet.tsx` (default + named export, lazy-loadable); `app-frame/CardInfoOverlay.tsx` just renders it. Its loading text is now card-info's "Loading card info…" (was the frame's "Loading…"); the fallback is effectively never shown because `CardInfo` is a static import.
+- Reviewer keydown guard: keys whose target is inside `[role="dialog"], [role="alertdialog"]` are ignored by the reviewer's window handler (covers Card Info and the Edit sheet). It does NOT cover catalogue shortcuts that arrive through `installKeyboardShortcuts` (O, E, flags, bury...): those still reach the bus while a sheet is open. Pre-existing for the Edit sheet; follow-up.
+- Key-guard test: `StudyScreen.test.tsx` > "StudyScreen actions" > "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind". Verified red with the guard neutralised.
+- Toast text is rendered twice (toast + live region): assert with `findAllByText(...).length > 0`.
+- Test pattern for a screen that needs windows + stats: `buildMockHandlers("typical")`, override `windowsOpen` / `statsCard` in `mockCommands`, `installCommandBus(bus, {platform:"linux", tauri:false})` so keys and default handlers are real.
+- Bash tool refuses chained `python3 - <<EOF`; use Edit/Write. No Monitor tool for sub-agents: a backgrounded gate notifies on completion.

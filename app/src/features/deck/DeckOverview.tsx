@@ -151,6 +151,7 @@ export function DeckOverview({
   const current = async (action: MenuAction) => {
     const r = await api.decksSetCurrent(deckId);
     if (r.status === "ok") dispatch(action);
+    else toast.show({ title: STRINGS.error.title, kind: "error" });
   };
 
   const unbury = async () => {

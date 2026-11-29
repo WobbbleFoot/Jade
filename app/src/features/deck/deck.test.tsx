@@ -116,6 +116,27 @@ describe("Deck overview", () => {
     });
   });
 
+  it("says so, and dispatches nothing, when the deck cannot be made current (Options, Browse)", async () => {
+    const api: DeckApi = {
+      ...commands,
+      decksSetCurrent: () =>
+        Promise.resolve({ status: "error", error: { kind: "Db", message: "locked" } }),
+    };
+    const { user, dispatched } = setup(dueDeck().id, { api });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Options" }));
+    expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
+    act(() => {
+      toast.dismiss();
+    });
+    await waitFor(() => {
+      expect(screen.queryAllByText("Couldn’t open this deck")).toHaveLength(0);
+    });
+    await user.click(screen.getByRole("button", { name: "Browse deck" }));
+    expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
+    expect(dispatched).toEqual([]);
+  });
+
   it("opens the Custom Study dialog from the Custom Study button (P12.02)", async () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
