@@ -2,7 +2,7 @@
  * Card frame runtime (P11.03): runs inside `<iframe sandbox="allow-scripts">` only (ADR-0006).
  * Renders `RenderPayload`s into `<div id="qa" class="card cardN …">` (ANALYSIS §14), runs card
  * scripts, wires replay buttons and the audio playlist, hosts the type-in answer, forwards link
- * clicks and reports its height. DOM-only and dependency-injected so it is testable in jsdom.
+ * clicks, tells the host when a render is drawn and reports its height. DOM-only and dependency-injected so it is testable in jsdom.
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
@@ -63,6 +63,29 @@ function runScripts(root: Element, doc: Document): void {
   }
 }
 
+/** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
+const SETTLE_MS = 1500;
+
+/** Resolves when an image has loaded or failed (a broken image is as settled as it gets). */
+function imageSettled(img: HTMLImageElement): Promise<void> {
+  return new Promise((resolve) => {
+    img.addEventListener(
+      "load",
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+    img.addEventListener(
+      "error",
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
 export function createFrameRuntime({
   doc,
   post,
@@ -74,6 +97,8 @@ export function createFrameRuntime({
   const queue = new AudioQueue(audio, post);
   let current: RenderPayload | null = null;
   let lastHeight = -1;
+  /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
+  let awaiting: RenderPayload | null = null;
 
   const style = doc.createElement("style");
   style.id = "athena-notetype-css";
@@ -84,15 +109,36 @@ export function createFrameRuntime({
   qa.id = "qa";
   doc.body.appendChild(qa);
 
-  function reportSize(force = false): void {
+  /** The content size, or null while the frame has no width (hidden, collapsed, dragged shut). */
+  function measure(): { height: number; answerTop: number | null } | null {
+    // At zero width every word wraps: the height would be nonsense and stretch the host's stage.
+    if ((doc.defaultView?.innerWidth ?? 1) < 1) return null;
     const height = Math.ceil(doc.body.scrollHeight);
-    if (!force && height === lastHeight) return;
-    lastHeight = height;
     const marker = current?.side === "answer" ? doc.getElementById("answer") : null;
     const answerTop = marker
       ? marker.getBoundingClientRect().top + (doc.defaultView?.scrollY ?? 0)
       : null;
-    post({ v: 1, type: "resize", height, answerTop });
+    return { height, answerTop };
+  }
+
+  /**
+   * Called when the body's size may have changed. The first call after a render settles sends
+   * `drawn` (with the size); later calls send `resize` when the height changed.
+   */
+  function reportSize(): void {
+    const size = measure();
+    if (!size) return;
+    if (awaiting) {
+      const p = awaiting;
+      awaiting = null;
+      lastHeight = size.height;
+      post({ v: 1, type: "drawn", seq: p.seq, ...size });
+      if (p.autoplay && p.avTags.length > 0) queue.play(p.avTags);
+      return;
+    }
+    if (size.height === lastHeight) return;
+    lastHeight = size.height;
+    post({ v: 1, type: "resize", ...size });
   }
 
   function itemFor(ref: string): FrameAvTag | undefined {
@@ -103,6 +149,7 @@ export function createFrameRuntime({
   function render(p: RenderPayload): void {
     queue.stop();
     current = p;
+    awaiting = null;
     base.href = p.mediaBase;
     style.textContent = p.css;
     qa.className = classesFor(p);
@@ -117,12 +164,33 @@ export function createFrameRuntime({
     runScripts(qa, doc);
     const typeans = qa.querySelector<HTMLInputElement>("input#typeans");
     if (typeans && p.side === "question") typeans.focus();
-    const done = () => {
-      reportSize(true);
-      if (p.autoplay && p.avTags.length > 0) queue.play(p.avTags);
+    const settle = () => {
+      // A newer render replaced this one while it was settling: it acks for itself.
+      if (current !== p) return;
+      awaiting = p;
+      reportSize();
     };
-    if (mj?.typesetPromise) void mj.typesetPromise([qa]).then(done, done);
-    else done();
+    // Reading the height lays the card out, which starts its font and image loads.
+    doc.body.getBoundingClientRect();
+    const images = Array.from(qa.getElementsByTagName("img")).filter((img) => !img.complete);
+    const fonts = (doc as Partial<Pick<Document, "fonts">>).fonts;
+    const waits: Promise<unknown>[] = images.map(imageSettled);
+    if (fonts?.status === "loading") waits.push(fonts.ready);
+    if (mj?.typesetPromise) waits.push(mj.typesetPromise([qa]).catch(() => undefined));
+    if (waits.length === 0) {
+      settle();
+      return;
+    }
+    // A card with an image that never answers must still appear: its size follows via `resize`.
+    const win = doc.defaultView;
+    let timer = 0;
+    const giveUp = new Promise<void>((resolve) => {
+      timer = (win ?? window).setTimeout(resolve, SETTLE_MS);
+    });
+    void Promise.race([Promise.all(waits), giveUp]).then(() => {
+      (win ?? window).clearTimeout(timer);
+      settle();
+    });
   }
 
   function onClick(event: MouseEvent): void {

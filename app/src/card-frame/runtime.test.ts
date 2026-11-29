@@ -15,6 +15,7 @@ const base: RenderPayload = {
   avTags: [],
   autoplay: false,
   mediaBase: "/media/",
+  seq: 1,
 };
 
 function fakeAudio() {
@@ -79,13 +80,13 @@ describe("card classes", () => {
 });
 
 describe("frame runtime", () => {
-  it("renders html and notetype css, then reports its size", () => {
+  it("renders html and notetype css, then reports it drawn with its size", () => {
     const { posted, render, qa } = setup();
     render({ theme: "dark" });
     expect(qa()?.innerHTML).toBe("<p>Front</p>");
     expect(qa()?.className).toBe("card card2 mac nightMode night_mode");
     expect(document.getElementById("athena-notetype-css")?.textContent).toBe(base.css);
-    expect(posted.at(-1)).toMatchObject({ type: "resize", answerTop: null });
+    expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 1, answerTop: null });
   });
 
   it("sets the colour scheme so the frame stays transparent in dark mode (P11.04)", () => {
@@ -213,7 +214,7 @@ describe("frame runtime", () => {
   it("reports the #answer offset on the answer side", () => {
     const { render, posted } = setup();
     render({ side: "answer", html: 'front<hr id="answer">back' });
-    expect(posted.at(-1)).toMatchObject({ type: "resize", answerTop: 0 });
+    expect(posted.at(-1)).toMatchObject({ type: "drawn", answerTop: 0 });
   });
 
   it("typesets with MathJax before reporting size when available", async () => {
@@ -230,9 +231,89 @@ describe("frame runtime", () => {
     });
     rt.receive({ v: 1, type: "render", payload: { ...base, html: "\\(x^2\\)" } });
     expect(typesetPromise).toHaveBeenCalledOnce();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(posted.some((m) => m.type === "resize")).toBe(true);
+    expect(posted.some((m) => m.type === "drawn")).toBe(false);
+    await vi.waitFor(() => {
+      expect(posted.some((m) => m.type === "drawn")).toBe(true);
+    });
+  });
+});
+
+describe("drawn (REVIEWER-SHOT-STABLE: the one honest 'this card is drawn' signal)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+  });
+
+  const drawn = (posted: FrameToHost[]) => posted.filter((m) => m.type === "drawn");
+
+  it("acks each render once, with the host's seq, and sends no separate resize for it", () => {
+    const { render, posted } = setup();
+    render({ seq: 4 });
+    render({ seq: 5, html: "<p>Next</p>" });
+    expect(drawn(posted).map((m) => (m as { seq: number }).seq)).toEqual([4, 5]);
+    expect(posted.some((m) => m.type === "resize")).toBe(false);
+  });
+
+  it("waits for images that are still loading, then acks", async () => {
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+    const { render, posted, qa } = setup();
+    render({ html: '<img src="a.png"><img src="b.png">' });
+    expect(drawn(posted)).toEqual([]);
+    const [a, b] = Array.from(qa()?.querySelectorAll("img") ?? []);
+    a?.dispatchEvent(new Event("load"));
+    expect(drawn(posted)).toEqual([]);
+    b?.dispatchEvent(new Event("error")); // a broken image is settled too
+    await vi.waitFor(() => {
+      expect(drawn(posted)).toHaveLength(1);
+    });
+  });
+
+  it("gives up on an image that never settles, so the card is not hidden forever", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+    const { render, posted } = setup();
+    render({ html: '<img src="slow.png">' });
+    expect(drawn(posted)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(drawn(posted)).toHaveLength(1);
+  });
+
+  it("does not ack a render that a newer one replaced while it was settling", async () => {
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+    const { render, posted, qa } = setup();
+    render({ seq: 1, html: '<img src="a.png">' });
+    const old = qa()?.querySelector("img");
+    render({ seq: 2, html: "<p>text</p>" });
+    vi.restoreAllMocks();
+    old?.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => {
+      expect(drawn(posted).map((m) => (m as { seq: number }).seq)).toEqual([2]);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(drawn(posted)).toHaveLength(1);
+  });
+
+  it("measures nothing while the frame has no width, and acks once it has one", () => {
+    Object.defineProperty(window, "innerWidth", { value: 0, configurable: true });
+    const { render, posted, rt } = setup();
+    render({ seq: 3 });
+    // Zero width (hidden, collapsed or dragged to nothing) wraps every word: not a real size.
+    expect(posted.filter((m) => m.type === "drawn" || m.type === "resize")).toEqual([]);
+    Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+    rt.reportSize();
+    expect(drawn(posted).map((m) => (m as { seq: number }).seq)).toEqual([3]);
+  });
+
+  it("reports later size changes as resize, only when the height changed", () => {
+    const { render, posted, rt } = setup();
+    render({});
+    rt.reportSize();
+    expect(posted.filter((m) => m.type === "resize")).toEqual([]);
+    Object.defineProperty(document.body, "scrollHeight", { value: 300, configurable: true });
+    rt.reportSize();
+    expect(posted.at(-1)).toMatchObject({ type: "resize", height: 300 });
+    delete (document.body as unknown as { scrollHeight?: number }).scrollHeight;
   });
 });
 

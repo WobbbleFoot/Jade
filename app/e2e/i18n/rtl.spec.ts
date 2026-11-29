@@ -19,17 +19,6 @@ import { SCREENS, SIZE_KEYS, SIZES, WINDOWS, goToScreen, layout, openLocale } fr
 const LOCALE = "ar-XB";
 const SHOTS = process.env.A11Y_SHOTS;
 
-/**
- * Documented exceptions: a problem (by its text) that still reproduces in a file we do not own,
- * with the owner and the fix. Each must still reproduce (see the "still reproduce" test): when the
- * fix lands that test fails and the entry is deleted.
- */
-const KNOWN_PROBLEMS: Readonly<Record<string, string>> = {
-  "icon panel-left not mirrored":
-    'design-system, app-frame/AppFrame.tsx: the sidebar toggle <PanelLeft /> needs className="rtl:-scale-x-100" (the sidebar is on the right)',
-};
-const isKnown = (problem: string) => Object.keys(KNOWN_PROBLEMS).some((k) => problem.startsWith(k));
-
 /** Lucide icons whose meaning is a direction (back, forward, expand, indent, history). */
 const DIRECTIONAL = [
   "chevron-left",
@@ -162,7 +151,7 @@ async function check(page: Page, name: string, minMessages = 3) {
   );
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/rtl-${name}.png` });
   const result = await layout(page);
-  const problems = (await report(page)).filter((p) => !isKnown(p));
+  const problems = await report(page);
   expect(result.messages, "the locale is active").toBeGreaterThanOrEqual(minMessages);
   expect(result.scrollX, "page scrolls sideways").toBeLessThanOrEqual(1);
   expect(result.mainScrollX, "screen scrolls sideways").toBeLessThanOrEqual(1);
@@ -187,15 +176,20 @@ test("direction and language are set before React renders", async ({ page }) => 
   ).toBe("rtl/ar-XB");
 });
 
-test("known exceptions still reproduce (delete an entry when its fix lands)", async ({ page }) => {
+test("time charts keep time running left to right", async ({ page }) => {
   await openLocale(page, LOCALE, SIZES.main.default);
-  const all = await report(page);
-  for (const [problem, owner] of Object.entries(KNOWN_PROBLEMS)) {
-    expect(
-      all.some((p) => p.startsWith(problem)),
-      `${problem} no longer reproduces: delete its entry (${owner})`,
-    ).toBe(true);
-  }
+  await expect(page.getByTestId("heat-cell").first()).toBeVisible();
+  const order = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll<SVGRectElement>('[data-testid="heat-cell"]')];
+    const x = (el: Element) => el.getBoundingClientRect().left;
+    const first = cells[0];
+    const last = cells.at(-1);
+    return {
+      svgDir: first?.ownerSVGElement ? getComputedStyle(first.ownerSVGElement).direction : "",
+      firstBeforeLast: first && last ? x(first) < x(last) : false,
+    };
+  });
+  expect(order).toEqual({ svgDir: "ltr", firstBeforeLast: true });
 });
 
 test("the Today summary keeps each count next to its label", async ({ page }) => {
@@ -219,8 +213,7 @@ test("the deck overview's back arrow is mirrored", async ({ page }) => {
   await page.keyboard.press("Enter");
   // The overview's own Back button (inside the main region; the toolbar's arrows are outside it).
   await expect(page.locator("main button svg.lucide-chevron-left")).toBeVisible();
-  const problems = (await report(page)).filter((p) => !isKnown(p));
-  expect(problems).toEqual([]);
+  expect(await report(page)).toEqual([]);
 });
 
 test("the detector sees an unmirrored directional icon", async ({ page }) => {

@@ -20,6 +20,7 @@
 import { createContext, type ReactNode, useContext, useEffect } from "react";
 import { rememberLocale } from "../../i18n/locales";
 import type { Preferences } from "../../ipc/bindings";
+import { INSIGHTS_ENABLED_KEY, normaliseInsightsEnabled } from "../../app-frame/insights-enabled";
 import { useConfigGetJson, useConfigGetPreferences } from "../../ipc/queries";
 import { DEFAULT_UI_PREFS, sanitizeUiPrefs, UI_PREFS_KEY, type UiPrefs } from "./model";
 
@@ -30,6 +31,8 @@ export interface AppSettings {
   prefs: Preferences | null;
   /** The deck last selected for study (the collection's `curDeck`), if known. */
   lastDeckId: number | null;
+  /** Whether the Insights feature is switched on (A-P18). Off until loaded and by default (absent = off). */
+  insightsEnabled?: boolean | undefined;
   /** True once the saved values have arrived (or could not be read: no collection open). */
   loaded: boolean;
 }
@@ -38,6 +41,7 @@ export const AppSettingsContext = createContext<AppSettings>({
   ui: DEFAULT_UI_PREFS,
   prefs: null,
   lastDeckId: null,
+  insightsEnabled: false,
   loaded: false,
 });
 
@@ -48,10 +52,12 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const ui = useConfigGetJson(UI_PREFS_KEY);
   const prefs = useConfigGetPreferences();
   const deck = useConfigGetJson(CURRENT_DECK_KEY);
+  const insights = useConfigGetJson(INSIGHTS_ENABLED_KEY);
   const value: AppSettings = {
     ui: sanitizeUiPrefs(ui.data ?? null),
     prefs: prefs.data ?? null,
     lastDeckId: typeof deck.data === "number" ? deck.data : null,
+    insightsEnabled: normaliseInsightsEnabled(insights.data),
     loaded: !ui.isPending && !prefs.isPending && !deck.isPending,
   };
   // Mirror the language to the device so the next start reads it before the first render (i18n/locales.ts).

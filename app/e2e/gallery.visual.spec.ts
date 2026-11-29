@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { SECTION_IDS, THEMES, openSection } from "./gallery-helpers";
+import { SECTION_IDS, THEMES, openSection, waitForCardFrames } from "./gallery-helpers";
 
 /**
  * Screenshot diffs of every gallery entry in light, dark and increased contrast (P10.07, gate G6).
@@ -11,15 +11,24 @@ for (const theme of THEMES) {
     for (const section of SECTION_IDS) {
       test(section, async ({ page }) => {
         await openSection(page, section, { theme });
-        // A card frame (sandboxed iframe) reports `data-ready` once its card is drawn. Wait for
-        // every frame on the page: without this the screenshot races the frame and captures the
-        // loading placeholder on some runs and the card on others.
-        await expect(page.locator('iframe[data-ready="false"]')).toHaveCount(0);
+        await waitForCardFrames(page);
         await expect(page).toHaveScreenshot(`${section}-${theme}.png`, { fullPage: true });
       });
     }
   });
 }
+
+test.describe("card frames in the gallery", () => {
+  // The Card Detail "error" variant once showed the "card no longer exists" state: its seeded
+  // failure arrived before the screen had mounted, the mount retried the query and the mock
+  // backend answered NotFound. Each variant must show its own state, on every run.
+  test("insights-card: the error and the deleted variants differ", async ({ page }) => {
+    await openSection(page, "insights-card");
+    await waitForCardFrames(page);
+    await expect(page.getByText("This card no longer exists.")).toHaveCount(1);
+    await expect(page.getByRole("alert").getByText(/couldn.t be read or saved/)).toHaveCount(1);
+  });
+});
 
 test.describe("reduced motion", { tag: "@visual" }, () => {
   // Reduce Motion swaps travel for fades: progress bars pulse in place, charts fade in, springs

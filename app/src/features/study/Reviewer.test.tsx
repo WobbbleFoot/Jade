@@ -146,6 +146,67 @@ describe("Reviewer", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(3);
   });
 
+  it("keeps the placeholder until the active frame says its card is drawn (REVIEWER-SHOT-STABLE)", async () => {
+    await mount();
+    const frame = activeFrame();
+    const win = frame?.contentWindow;
+    if (!win) throw new Error("no active frame");
+    const sent = vi.spyOn(win, "postMessage");
+    const fromFrame = (data: unknown) => {
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+      });
+    };
+    const busy = () => document.querySelector('[aria-busy="true"]');
+    expect(busy()).toBeInTheDocument();
+    fromFrame({ v: 1, type: "ready" });
+    // The old race: a size report (or `ready`) before the card is on screen must not swap it.
+    fromFrame({ v: 1, type: "resize", height: 120, answerTop: null });
+    expect(busy()).toBeInTheDocument();
+    const renders = sent.mock.calls.map((c) => c[0] as { type: string; payload?: { seq: number } });
+    const seq = renders.filter((m) => m.type === "render").at(-1)?.payload?.seq;
+    expect(seq).toBeDefined();
+    fromFrame({ v: 1, type: "drawn", seq, height: 120, answerTop: null });
+    expect(busy()).not.toBeInTheDocument();
+    expect(frame.style.opacity).toBe("");
+  });
+
+  it("scrolls to #answer only after the stage has taken the answer's height (REVIEWER-SHOT-STABLE)", async () => {
+    await mount();
+    const frame = activeFrame();
+    const win = frame?.contentWindow;
+    if (!win) throw new Error("no active frame");
+    const sent = vi.spyOn(win, "postMessage");
+    const fromFrame = (data: unknown) => {
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+      });
+    };
+    const lastSeq = () =>
+      sent.mock.calls
+        .map((c) => c[0] as { type: string; payload?: { seq: number } })
+        .filter((m) => m.type === "render")
+        .at(-1)?.payload?.seq;
+    const area = screen.getByRole("region", { name: "Card area" });
+    const stage = frame.closest("[data-slot-role]")?.parentElement;
+    const heightWhenScrolled: (string | undefined)[] = [];
+    let top = 0;
+    Object.defineProperty(area, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+        if (v > 0) heightWhenScrolled.push(stage?.style.height);
+      },
+    });
+    fromFrame({ v: 1, type: "ready" });
+    fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop: 1800 });
+    expect(top).toBe(1800);
+    expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
   // Budget unchanged (p95 < 50 ms) with the full 40 samples; only the test timeout is longer so
   // a loaded gate machine doesn't hit the 5 s default (FIX-UI-1).
   it(

@@ -399,7 +399,9 @@ export function Sidebar({
           onKeyDown={onKeyDown}
           className={SIDEBAR_SECTION}
         >
-          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+          <span className="min-w-0 flex-1 truncate">
+            <bdi>{node.label}</bdi>
+          </span>
           {row.hasChildren && chevron}
         </div>
       );
@@ -439,7 +441,9 @@ export function Sidebar({
             }}
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+          <span className="min-w-0 flex-1 truncate">
+            <bdi>{node.label}</bdi>
+          </span>
         )}
         {node.badge !== undefined && <span className="ms-auto shrink-0">{node.badge}</span>}
       </div>

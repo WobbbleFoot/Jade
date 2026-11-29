@@ -15,6 +15,7 @@ const payload: RenderPayload = {
   ],
   autoplay: true,
   mediaBase: "/media/",
+  seq: 7,
 };
 
 describe("parseHostMessage", () => {
@@ -41,6 +42,9 @@ describe("parseHostMessage", () => {
     ["fontScale NaN", { fontScale: Number.NaN }],
     ["avTags", { avTags: [{ kind: "video", filename: "x" }] }],
     ["html type", { html: 1 }],
+    ["seq missing", { seq: undefined }],
+    ["seq negative", { seq: -1 }],
+    ["seq fractional", { seq: 1.5 }],
   ])("rejects a render payload with a bad %s", (_name, patch) => {
     expect(
       parseHostMessage({ v: 1, type: "render", payload: { ...payload, ...patch } }),
@@ -82,6 +86,28 @@ describe("parseFrameMessage", () => {
         speed: 1.2,
       }),
     ).toMatchObject({ type: "audio:tts", voices: ["Alex"] });
+  });
+
+  it("accepts a drawn message with the final size and echoes the render seq", () => {
+    expect(parseFrameMessage({ v: 1, type: "drawn", seq: 7, height: 171, answerTop: 92 })).toEqual({
+      v: 1,
+      type: "drawn",
+      seq: 7,
+      height: 171,
+      answerTop: 92,
+    });
+    expect(
+      parseFrameMessage({ v: 1, type: "drawn", seq: 0, height: 0, answerTop: null }),
+    ).toMatchObject({ type: "drawn", height: 0, answerTop: null });
+    for (const bad of [
+      { seq: -1, height: 1, answerTop: null },
+      { seq: 1.5, height: 1, answerTop: null },
+      { seq: 1, height: -1, answerTop: null },
+      { seq: 1, height: "1", answerTop: null },
+      { seq: 1, height: 1 },
+      { height: 1, answerTop: null },
+    ])
+      expect(parseFrameMessage({ v: 1, type: "drawn", ...bad })).toBeNull();
   });
 
   it("only forwards http(s) and mailto links", () => {

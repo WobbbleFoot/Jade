@@ -4,6 +4,7 @@
  * Kept free of messages so Insights screens can import the hook without pulling in Settings.
  */
 
+import { INSIGHTS_ENABLED_KEY } from "../../app-frame/insights-enabled";
 import {
   type CardStatRow,
   DEFAULT_CARD_STAT_ROWS,
@@ -11,6 +12,7 @@ import {
 } from "../insights/card-stat-rows";
 
 export const INSIGHTS_KEYS = {
+  enabled: INSIGHTS_ENABLED_KEY,
   mapTheme: "insights.mapTheme",
   cardStatRows: "insights.cardStatRows",
   showDeckStreak: "insights.showDeckStreak",
@@ -25,12 +27,15 @@ export type MapTheme = "lastAnswer" | "ratio";
 export const MAP_THEMES: readonly MapTheme[] = ["lastAnswer", "ratio"];
 
 export interface InsightsSettings {
+  /** The feature switch: off by default (A-P18). */
+  enabled: boolean;
   mapTheme: MapTheme;
   cardStatRows: readonly CardStatRow[];
   showDeckStreak: boolean;
 }
 
 export const DEFAULT_INSIGHTS_SETTINGS: InsightsSettings = {
+  enabled: false,
   mapTheme: "lastAnswer",
   cardStatRows: DEFAULT_CARD_STAT_ROWS,
   showDeckStreak: false,

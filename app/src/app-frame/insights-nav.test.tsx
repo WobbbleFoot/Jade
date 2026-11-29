@@ -5,7 +5,8 @@ import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame } from "./AppFrame";
-import { INSIGHTS_ENABLED } from "./insights-enabled";
+import { AppSettingsContext, type AppSettings } from "../features/settings/AppSettings";
+import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { currentRoute, initialNavigation } from "./navigation";
 import { DEFAULT_SCREENS, type ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
@@ -17,7 +18,10 @@ const registry: ScreenRegistry = {
   insights: () => <h1>Insights</h1>,
 };
 
-function renderFrame(insightsEnabled?: boolean, initialRoute = initialNavigation().stack[0]) {
+function renderFrame(
+  insightsEnabled: boolean | undefined = true,
+  initialRoute = initialNavigation().stack[0],
+) {
   const bus: CommandBus = createCommandBus();
   uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
   return renderThemed(
@@ -48,8 +52,64 @@ const sidebar = () => screen.getByRole("tree", { name: "Sidebar" });
 const h1 = () => screen.getByRole("heading", { level: 1 });
 
 describe("Insights navigation (P18.06)", () => {
-  it("is on by default until Settings controls it (P18.11)", () => {
-    expect(INSIGHTS_ENABLED).toBe(true);
+  const settings = (insightsEnabled: boolean, loaded = true): AppSettings => ({
+    ui: DEFAULT_UI_PREFS,
+    prefs: null,
+    lastDeckId: null,
+    insightsEnabled,
+    loaded,
+  });
+  function renderWithSettings(value: AppSettings, route = initialNavigation().stack[0]) {
+    const bus: CommandBus = createCommandBus();
+    uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
+    const ui = (v: AppSettings) => (
+      <AppSettingsContext value={v}>
+        <CommandBusContext value={bus}>
+          <AppFrame
+            platform="linux"
+            tauri={false}
+            storage={null}
+            screens={registry}
+            overlays={{}}
+            initialRoute={route}
+          />
+        </CommandBusContext>
+      </AppSettingsContext>
+    );
+    const view = renderThemed(ui(value), { platform: "linux" });
+    return {
+      ...view,
+      set: (v: AppSettings) => {
+        view.rerender(ui(v));
+      },
+    };
+  }
+
+  it("is off on a fresh profile: no entry, and a stored Insights route shows Today (P18.11)", () => {
+    renderWithSettings(settings(false), { screen: "insights" });
+    expect(screen.queryByRole("treeitem", { name: "Insights" })).not.toBeInTheDocument();
+    expect(h1()).toHaveTextContent("Today");
+  });
+
+  it("is off while the setting has not loaded: no entry flashing in", () => {
+    renderWithSettings({ ...settings(false, false) });
+    expect(screen.queryByRole("treeitem", { name: "Insights" })).not.toBeInTheDocument();
+  });
+
+  it("shows the entry as soon as the setting turns on, and leaves the user on Today when it turns off", async () => {
+    const user = userEvent.setup();
+    const { set } = renderWithSettings(settings(false));
+    expect(screen.queryByRole("treeitem", { name: "Insights" })).not.toBeInTheDocument();
+    set(settings(true));
+    await user.click(await screen.findByRole("treeitem", { name: "Insights" }));
+    await waitFor(() => {
+      expect(h1()).toHaveTextContent("Insights");
+    });
+    set(settings(false));
+    await waitFor(() => {
+      expect(h1()).toHaveTextContent("Today");
+    });
+    expect(screen.queryByRole("treeitem", { name: "Insights" })).not.toBeInTheDocument();
   });
 
   it("lists Insights right after Statistics and opens it on click", async () => {

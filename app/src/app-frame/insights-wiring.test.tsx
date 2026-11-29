@@ -66,6 +66,7 @@ describe("Insights links in the app frame", () => {
           screens={registry}
           overlays={overlays}
           initialRoute={initialNavigation({ screen: "insights" }).stack[0]}
+          insightsEnabled
         />
       </CommandBusContext>,
       { platform: "linux" },
@@ -100,6 +101,7 @@ describe("Insights links in the app frame", () => {
           screens={registry}
           overlays={overlays}
           initialRoute={initialNavigation({ screen: "insights" }).stack[0]}
+          insightsEnabled
         />
       </CommandBusContext>,
       { platform: "linux" },

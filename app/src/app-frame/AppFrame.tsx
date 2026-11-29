@@ -60,7 +60,6 @@ import {
 } from "./screens";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
-import { INSIGHTS_ENABLED } from "./insights-enabled";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
@@ -120,7 +119,7 @@ export interface AppFrameProps {
   screens?: ScreenRegistry | undefined;
   /** Sheets for import, export and card info (tests, gallery). Default: the modules in the tree. */
   overlays?: OverlayRegistry | undefined;
-  /** Shows the Insights screens (default `INSIGHTS_ENABLED`). Off hides the sidebar entry, the palette entry and the route. */
+  /** Shows the Insights screens (default: the saved Settings switch, off until it is on). Off hides the sidebar entry, the palette entry and the route. */
   insightsEnabled?: boolean | undefined;
   /** Welcome flow, plugin runtime, Profiles/Backups sheet, sync button. Default: all real, unless `screens` is given or `tauri` is false (tests, gallery). */
   mounts?: FrameMounts | undefined;
@@ -164,7 +163,7 @@ export function AppFrame({
   screens,
   overlays,
   mounts,
-  insightsEnabled = INSIGHTS_ENABLED,
+  insightsEnabled: insightsEnabledProp,
 }: AppFrameProps) {
   // An explicit `tauri={false}` (tests, the gallery) means no native-backed hosts either.
   const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
@@ -195,6 +194,7 @@ export function AppFrame({
 
   // Settings › General, read back from the collection (`useAppSettings`).
   const settings = useAppSettings();
+  const insightsEnabled = insightsEnabledProp ?? settings.insightsEnabled === true;
 
   // "Show sidebar". The sidebar has two controls: this setting, which lives in the collection, and
   // the toolbar toggle (⌘⌃S), which is remembered on this device. The most recent of the two wins:
@@ -457,7 +457,7 @@ export function AppFrame({
           run("toggleSidebar");
         }}
       >
-        <PanelLeft />
+        <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
       <IconButton
         label={STRINGS.toolbar.back}
