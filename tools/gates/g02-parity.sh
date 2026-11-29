@@ -7,9 +7,19 @@ source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 core_changed || [ "$LEVEL" = checkpoint ] || skip "no core paths changed"
 SUMMARY="$ROOT/target/parity/summary"
-rm -rf "$SUMMARY"
 replay_ok=1
-run_logged g2-parity just parity || replay_ok=0
+if g1_ran nextest; then
+  # G1 just replayed the fixtures (the testkit `parity` binary is part of --workspace; G1 cleared
+  # the summary first): check its JUnit report instead of replaying again (CI-SPEED).
+  if out=$(junit_passed 'binary_id(athena-testkit::parity)'); then
+    echo "  parity replay: $out tests passed in G1's run (not re-run)"
+  else
+    echo "$out"; replay_ok=0
+  fi
+else
+  rm -rf "$SUMMARY"
+  run_logged g2-parity just parity || replay_ok=0
+fi
 missing=()
 for fixture in crates/testkit/fixtures/parity/*.json; do
   kind="$(basename "$fixture" .json)"

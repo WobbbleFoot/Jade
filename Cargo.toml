@@ -68,3 +68,17 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# CI-SPEED (owner, 2026-11-29): dependencies (fsrs, ndarray, rusqlite, zstd, argon2, …) are
+# optimised in dev and test builds, so tests spend less time in unoptimised library code. Our own
+# crates stay at opt-level 0 for fast rebuilds and full debug behaviour.
+[profile.dev.package."*"]
+opt-level = 2
+
+# CI-SPEED: CI release-style builds (fork-build). Faster to build than [profile.release]; never
+# used for real releases. Tauri's bundler only builds `release`, so fork-build applies the same
+# two settings to the app through CARGO_PROFILE_RELEASE_LTO / _CODEGEN_UNITS (.github/workflows/ci.yml).
+[profile.ci-release]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

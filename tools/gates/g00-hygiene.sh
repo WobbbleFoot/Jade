@@ -15,5 +15,10 @@ if app_changed; then
   run_logged g0-prettier pnpm -C app format:check || fail "prettier --check"
   did+=(app)
 fi
+if paths_match '^tools/gates/'; then
+  # The gates' own self-tests (seconds): run_logged and the JUnit reuse check (CI-SPEED).
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh' || fail "gate self-tests"
+  did+=(gates)
+fi
 [ ${#did[@]} -eq 0 ] && skip "no Rust or app paths changed"
 pass "${did[*]}"
