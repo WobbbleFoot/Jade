@@ -291,6 +291,14 @@ describe("Card Map: states", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("the grid is as tall as its rows up to a maximum, then scrolls (never a fixed box)", async () => {
+    install();
+    renderMap();
+    const grid = await screen.findByRole("grid", { name: "Card map" });
+    expect(grid).toHaveClass("max-h-96");
+    expect(grid).not.toHaveClass("h-96");
+  });
+
   it("50,000 cards: only a window of tiles is in the DOM", async () => {
     const calls = install(() => worstCaseDeckMap());
     const user = userEvent.setup();

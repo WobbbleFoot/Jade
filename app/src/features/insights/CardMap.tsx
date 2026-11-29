@@ -234,7 +234,7 @@ export function CardMap({
         theme={theme}
         onOpen={open}
         messages={M.tile}
-        className="h-96 border border-separator bg-grouped-row"
+        className="max-h-96 border border-separator bg-grouped-row"
       />
     );
   }
