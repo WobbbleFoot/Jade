@@ -99,3 +99,20 @@ test.describe("insights extras", { tag: "@visual" }, () => {
     });
   }
 });
+
+// P18.08b: right-to-left layout of the Insights entries (light). The gallery does not load the
+// locale catalogue, so direction is set on the document the way the app does (`dir="rtl"`): the
+// layout mirrors, the text stays English. Baselines are new; the master creates them.
+test.describe("insights right to left", { tag: "@visual" }, () => {
+  for (const section of ["insights-dashboard", "insights-deck"]) {
+    test(`${section}-rtl (light)`, async ({ page }) => {
+      await openSection(page, section, { theme: "light" });
+      await page.evaluate(() => {
+        document.documentElement.dir = "rtl";
+      });
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await waitForCardFrames(page);
+      await expect(page).toHaveScreenshot(`${section}-rtl-light.png`, { fullPage: true });
+    });
+  }
+});

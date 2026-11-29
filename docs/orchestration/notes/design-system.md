@@ -183,3 +183,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Settings > Appearance tab holds the Insights section. `@visual` tests need PW_VISUAL=1; use `--update-snapshots=none` to avoid writing baselines.
 - `document.getAnimations()` keyframe property names are a timing-free way to assert "nothing moves" under Reduce Motion; keep a control with the class removed.
 - Heredocs with `&&` chains are refused in worktrees: use Edit/Write.
+
+## P18.08b
+- AxeBuilder legacy mode: call `.options({resultTypes})` BEFORE `withTags/disableRules` (options() replaces the object, `region` returns otherwise). Legacy cannot see the sandboxed card iframe: Card level uses default mode.
+- Insights levels have no plot svg yet; chart direction is asserted on Statistics. Statistics `chart-bar` `<g>` is hidden to Playwright: wait on x-axis `text[text-anchor=middle]`.
+- Measure title start side with a Range on the text (the heading is a full-width block).
+- The gallery does not load i18n; RTL visual entries set `document.documentElement.dir` by hand.
+- A failed `@visual` run with no baseline writes the PNG into `e2e/__screenshots__/` as well: delete it.
+- `tools/gates/run.sh --paths` takes a comma-separated list.
+- Dashboard deck-name buttons are not in `<bdi>` (pinned, finding 1 in the report).
