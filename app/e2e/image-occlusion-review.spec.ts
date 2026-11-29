@@ -40,14 +40,19 @@ async function openReviewer(page: Page, query = "?io=1", slowPaletteExit = false
   });
   await page.goto(`/${query}`);
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
-  // A starved machine stretches the palette's fade-out; stretch it here so the reviewer is ready
-  // while the palette is still closing (IO-MAC-SPACE).
+  // The case under test needs the reviewer ready while the palette is still closing (IO-MAC-SPACE).
+  // A fixed budget (4 s) lost that race whenever the card took longer than the budget to draw, so
+  // the exit lasts an hour instead: it outlasts every timeout in this test, however late the card
+  // draws. The shorthand form is the one that takes effect here (see palette-opener.spec.ts).
   if (slowPaletteExit)
     await page.addStyleTag({
-      content: "[data-command-palette] { transition-duration: 4s !important; }",
+      content: "[data-command-palette] { transition: opacity 3600s linear !important; }",
     });
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
+  // Proof that the stretch applies in this setup, on every run (not just assumed).
+  if (slowPaletteExit)
+    await expect(page.locator("[data-command-palette]")).toHaveCSS("transition-duration", "3600s");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Show Answer" })).toBeVisible();
 }
