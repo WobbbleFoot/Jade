@@ -59,6 +59,20 @@ test-app:
 test-e2e:
     pnpm -C app test:e2e
 
+# Real-webview smoke test: the real app in WebKitGTK via WebKitWebDriver (tools/smoke/README.md).
+smoke: smoke-dev smoke-dist
+
+# Smoke, dev flavour: debug binary + Vite dev server on :1420, like `just dev`.
+smoke-dev:
+    cargo build -p athena-app
+    SMOKE_MODE=dev node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
+
+# Smoke, packaged flavour: frontend dist embedded (custom-protocol), no dev server.
+smoke-dist:
+    pnpm -C app build
+    cargo build -p athena-app --features tauri/custom-protocol --target-dir target/smoke-dist
+    SMOKE_MODE=dist SMOKE_BIN=target/smoke-dist/debug/athena-app node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
+
 # Run the UI in a browser against the mock backend (no Rust needed).
 dev-mock:
     pnpm -C app dev:mock

@@ -1,7 +1,7 @@
 {
   "benches": {},
   "bundle": {
-    "bytes": 1904972,
+    "bytes": 2263753,
     "startup_bytes": 475509
   },
   "gate_first_try": {
@@ -56,9 +56,9 @@
     "value": 2
   },
   "tests": {
-    "e2e": 590,
+    "e2e": 642,
     "rust": 1322,
-    "vitest": 1694
+    "vitest": 1714
   },
   "updated": "2026-11-29T08:18Z"
 }

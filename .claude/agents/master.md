@@ -40,6 +40,9 @@ Rules: skills are advisory. `CLAUDE.md` Hard rules, owner answers, RULE sections
 ## Phase A — Wave 0 (you write the code)
 Do P00.01 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 yourself, following `CLAUDE.md`'s single-agent workflow, committing directly to `main`. Contract quality (P00.07) decides how well ten agents can work in parallel, so be thorough: every public type and signature the plan needs, owner-annotated. When P00.06 is merged, log `CHECKPOINT CP-00`, give the human a short status, then start the operating loop.
 
+## Equal leadership with apple-designer (owner, 2026-11-29)
+apple-designer (the owner's AW session) has equal standing with you. Talk to it directly by SendMessage, never overrule it, and take any disagreement to wobbblefoot. It merges its own AW (phase 19) steps by the procedure in ORCHESTRATION §12: you grant MERGE-LOCK, review its reports, and log its MERGED results. Everything else stays yours.
+
 ## Phase B — Operating loop (repeat until P16.07 is merged)
 0. **Plan first (owner, 2026-11-29).** Once per master session, before the first dispatch or merge, present the session plan to wobbblefoot and wait for approval. Use EnterPlanMode only while **no agent is running**: plan mode in this session also blocks the running background agents (it happened on 2026-11-29). Otherwise write the plan in chat and ask with AskUserQuestion. Log it as `PLAN`. Every sub-agent dispatch is plan-first, and you approve its plan (ORCHESTRATION §2): read the plan, log `PLAN` and then `PLAN-OK` or `PLAN-CHANGES`, then dispatch phase 2 as a fresh agent carrying the approved plan, because the planning agent's worktree is gone by then.
 1. **Compute the ready queue:** steps whose `Needs` are all MERGED on `main` and whose owner is idle. Order: critical path first, then most "Unblocks", then lowest depth.

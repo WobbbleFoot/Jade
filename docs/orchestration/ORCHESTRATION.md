@@ -258,3 +258,17 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 - `apple-designer` is the owner's own session and has the owner approve its plans.
 
 **Log everything (human, 2026-11-29):** see §8. It is the most important rule for the master and every agent.
+
+**Equal leadership: master and apple-designer (owner, 2026-11-29).** Owner's words to the master, verbatim: "From now onwards communicate with the apple designer. For now you both have equal power in leadership hierarchy." Owner's words to apple-designer: "From now onwards communicate with the master. For now you both have equal power in leadership hierarchy." Asked how this applies to merges, the owner chose "apple-designer also merges" (option text: "apple-designer may merge its own AW steps to main after the same checks pass. I keep everything else.").
+- The two talk directly by SendMessage. Neither overrules the other. A disagreement goes to wobbblefoot, written as a short options brief by whichever of the two raises it.
+- **apple-designer** owns the AW design, its branches, its path grant (A-APPLE-WEB), and **merging its own AW steps (phase 19) to `main`**.
+- **The master** owns everything else: all other merges, the ten sub-agents, LOG/BOARD/PROGRESS/ASSIGNMENTS/RISKS/metrics, `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, and the gates themselves.
+- **The AW merge procedure (same checks as every batch):**
+  0. The master has reviewed the step and logged `REVIEW … APPROVE`.
+  1. apple-designer sends `MERGE-LOCK <step>` and waits for the master's `OK`. The master grants it only when no batch of its own is between PR and merge.
+  2. Under the lock, it runs `git merge --no-edit main` into its branch (no rebase, no force-push), so the local run and the PR both test the merge result. Then it runs these checks on that result, on a quiet machine: the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (every changed image viewed; the AW baseline rule) and G7.
+  3. It opens a PR from its branch. All hosted CI jobs must be green on Linux, Windows and macOS.
+  4. It merges with `--no-ff` into main and pushes; never force-push (A-BRANCH-PROTECT).
+  5. It watches main's push run.
+  6. It sends the master `MERGED <step> <sha>` with the gate results, then `MERGE-UNLOCK`.
+  The master logs GATE and MERGE, ticks PROGRESS and updates BOARD, metrics and RISKS, so the shared files keep one writer. A red main is fixed or reverted at once by whichever of the two merged last.
