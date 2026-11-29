@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 139/155. Last event: BATCH-6 merged (2026-11-29T02:07Z)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 142/155. Last event: BATCH-7 merged (2026-11-29T05:04Z)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -17,7 +17,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-REVIEWER-SHOT-STABLE (ui-study, high effort). PR #4 = master/BATCH-7 90a2001 in hosted CI (all local checks done on a quiet machine).
+REVIEWER-SHOT-STABLE (ui-study, high effort). Master: watching main's push run after the BATCH-7 merge; then the Preact branch (merge main + PREACT-FOCUS, full suites), CP-05 part 2.
 
 ## In review / waiting to merge
 
@@ -38,6 +38,7 @@ None.
 - Real-keychain sign-in check; SETTINGS-PERSIST leftovers (sync on close, Developer tools, Language).
 
 ## Merged (last 10)
+BATCH-7 = PR #4 (P18.05 ✔, P18.07 ✔, P15.05 ✔ ticked; P18.05c, INSIGHTS-POLISH-1, P15.05c, DBCHECK-PARITY-2, AXE-HEAVY, DECK-EMPTY-ADD, PREACT-FOCUS r1) ·
 BATCH-6 = PR #3 (PALETTE-OPENER + FOCUS-COLD-START + r1, P18.06 ✔ ticked, DBCHECK-PARITY, P15.05b, P18.05b1, P18.05b2, palette ranking fix, CI export check) ·
 BATCH-5 = PR #2 (SCHEMA11-USN, P15.01b, PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, I18N-SPLIT, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source) ·
 BATCH-4 = PR #1 (FRAME-NO-REVEAL, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 ✔ ticked, P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME) ·
