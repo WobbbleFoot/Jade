@@ -61,6 +61,8 @@ test("card scripts cannot reach the parent window or IPC @security", async ({ pa
             avTags: [],
             autoplay: false,
             mediaBase: "/media/",
+            // The render number the frame echoes in its "drawn" message (required by the protocol).
+            seq: 1,
           },
         },
         "*",
