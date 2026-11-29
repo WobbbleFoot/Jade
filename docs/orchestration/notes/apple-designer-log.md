@@ -154,6 +154,15 @@ The message asks nothing and settles my question, so I did not answer it; an ack
 **18:32Z | DECISION | what I do while waiting**
 Read-only preparation for AW-PRIM (P19.03) as the resume plan says: `DESIGN_SYSTEM.md` §2–§4 and the primitives against the six parts. No builds, no Playwright, no sub-agents, so the machine stays quiet for the master's BATCH-9 and BATCH-10 runs.
 
+**18:32Z | COMMIT | log entry for the master's rule** (the commit after `5253a71`; sha in `git log`)
+
+**18:32Z (exact) | OWNER | status report asked**
+wobbblefoot, verbatim: "status report". Checked before answering:
+- PR #6 (BATCH-9): OPEN, not merged. `check (macos-latest)` IN_PROGRESS; ubuntu, windows, safety gates, cargo deny and bindings drift SUCCESS.
+- `main` at `d858d98` ("apple-designer merge grant confirmed by owner; notes-only commits rule").
+- My worktree: branch `agent/apple-designer/AW-TOKENS`, clean. `git diff --stat f4f3665..HEAD`: `notes/apple-designer-log.md` (+163) and `notes/apple-designer.md` (+10), nothing else.
+- No AW-PRIM preparation reading has been done yet since the 18:32Z decision; nothing built, run or spawned.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
