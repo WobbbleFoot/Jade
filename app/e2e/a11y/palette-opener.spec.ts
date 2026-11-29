@@ -9,8 +9,14 @@ import { openApp } from "./helpers";
  * the palette is replaced. A sheet opened from the palette must still hand focus back to the
  * real (rebuilt) button when it closes, not to <body>.
  */
-for (const rebuiltWhile of ["palette", "sheet"] as const) {
-  test(`a sheet opened from the palette returns focus to the opener, rebuilt while the ${rebuiltWhile} is open`, async ({
+const CASES = [
+  { rebuiltWhile: "palette", slowExit: false },
+  { rebuiltWhile: "sheet", slowExit: false },
+  // A slow machine: the sheet is open and focused long before the palette has finished closing.
+  { rebuiltWhile: "palette", slowExit: true },
+] as const;
+for (const { rebuiltWhile, slowExit } of CASES) {
+  test(`a sheet opened from the palette returns focus to the opener, rebuilt while the ${rebuiltWhile} is open${slowExit ? " (palette exit stretched)" : ""}`, async ({
     page,
   }) => {
     let release: () => void = () => undefined;
@@ -23,6 +29,10 @@ for (const rebuiltWhile of ["palette", "sheet"] as const) {
       await route.continue();
     });
     await openApp(page);
+    if (slowExit)
+      await page.addStyleTag({
+        content: "[data-command-palette] { transition: opacity 4s linear !important; }",
+      });
     await page.getByRole("button", { name: "Add" }).focus();
     await page.evaluate(() => {
       (window as unknown as { __opener: Element | null }).__opener = document.activeElement;
@@ -35,6 +45,14 @@ for (const rebuiltWhile of ["palette", "sheet"] as const) {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
     await expect(dialog).toBeVisible();
+    if (slowExit) {
+      // The palette goes away only now. It must not take focus back from the sheet on its way out.
+      await expect(page.locator("[data-command-palette]")).toHaveCount(0, { timeout: 15_000 });
+      expect(
+        await dialog.evaluate((el) => el.contains(document.activeElement)),
+        "focus is still inside the sheet after the palette unmounted",
+      ).toBe(true);
+    }
     if (rebuiltWhile === "sheet") await rebuild(page, release);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

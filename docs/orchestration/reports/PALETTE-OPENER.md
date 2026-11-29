@@ -35,3 +35,19 @@ G8 PASS — brand clean · Rust licences ok (2s)
 GATES quick: PASS G0 G1 G8 · SKIP — · FAIL —
 
 Runs (--workers=2): keyboard.flows.spec.ts + image-occlusion-review.spec.ts + palette-opener + focus-cold-start + menu-keyboard = 43 passed (4.3m). The flows test at line 143 (light-hc) passed.
+
+## Round 1 (review: palette-opener "rebuilt while the palette is open" failed on hosted macOS and Windows)
+Owner answers re-read (How to use + "all": A-P16.01, A-Q6, A-ANKI-REF): none changes this fix.
+
+**Cause (confirmed, red on my machine).** My own change made the palette's popup return focus to the opener through `finalFocus` when it finished closing. On a slow runner the sheet is already open and focused by then; the late focus call hit the opener behind the modal (inert), and focus fell to `<body>`, so Escape went nowhere. Before my change the stored opener was a dead node in this case, so the call did nothing.
+
+**Red loop.** New third case in `e2e/a11y/palette-opener.spec.ts`: the palette's exit transition is stretched to 4 s (`transition: opacity 4s linear !important`; the `transition-duration` form used by the IO spec did not take effect here under Reduce Motion from `openApp`), the sheet opens and is focused, then the test waits for the palette to unmount and asserts focus is still inside the sheet. Red on 4b03594: "focus is still inside the sheet after the palette unmounted".
+
+**Fix.** Once an item has been run, the palette no longer moves focus when it closes. `run()` already put focus on the opener before the item ran, and the item's modal records that opener (it has its own opener memory). `CommandPalette` keeps a `ranRef`; `finalFocus` returns `false` when it is set, else the opener memory (dismissing with Escape still returns focus to the opener, rebuilt or not). One source of the opener (`useOpenerMemory`).
+
+**Results.** palette-opener 3 cases x 10 = 30 of 30; the stretched case alone 30 of 30 (4 workers).
+
+## Round 1, item 5: sidebar-narrow.spec.ts:6
+Code read: `useNarrowWindow` (matchMedia plus change event) and the derived `narrowOpen` reset in `AppFrame` are correct for every real sequence. What I found:
+1. Test race (test fixed): after widening, "Today visible" is true for both the wide sidebar and the leftover peek, so the test could narrow again before the page had seen the wide window. Widen then narrow back to back is then no media change at all, and the peek rightly stays open. The test now waits for the media query change and two frames before narrowing (browser state, no sleep, no platform condition). I could not reproduce that exact failure (0 of 30 on a back-to-back variant), so this is a race I can see in the code path, not a proven match for the macOS trace.
+2. Product race (found by looping, fixed): in a 90-run loop of "focus Toggle Sidebar, press Enter", 1 run lost focus right after `focus()` (active element body), so Enter did nothing. Cause: `useLazyTrigger.swap` recorded focus, then scheduled the rebuild; focus that landed in between was never restored. Fix: `flushSync` the rebuild in `swap`, so recording and rebuilding are one step. Deterministic red test (unit): `lazy-shared-element.test.tsx` "keeps focus when focus moves onto it between the swap being decided and the rebuild" (red before, green after).
