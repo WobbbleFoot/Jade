@@ -131,3 +131,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   while Settings is open (reload on reopen). Moving a keyed row drops focus: refocus in an effect, and at a list end
   focus the partner button. Room for the P18.11 on/off switch: top of `InsightsSection`'s FormSection.
   Gallery/axe: `settings-appearance` already covers it; temp spec trick for en-XA = localStorage `athena.locale.v1`.
+
+- P18.11: Insights on/off. Key `insights.enabled` lives in import-free `app-frame/insights-enabled.ts` (`INSIGHTS_ENABLED_KEY`, `normaliseInsightsEnabled`); `AppSettingsProvider` reads it through the query cache (field `insightsEnabled`, optional, absent/not loaded = off) and `AppFrame` uses `insightsEnabledProp ?? settings.insightsEnabled === true`. The section publishes into the same cache key, so the sidebar entry appears without restart. Mock seed for e2e: `?insights=on` (scenarios/settings.ts). Unit tests that open the Insights section must seed the key on first (see `beforeEach` in insights.test.tsx). Compound python heredoc + other commands in one Bash call is refused: split.

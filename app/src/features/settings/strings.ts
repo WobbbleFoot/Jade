@@ -149,6 +149,9 @@ export const STRINGS = {
   },
   insights: {
     section: t("settings.insights.section"),
+    enabled: t("settings.insights.enabled"),
+    enabledNote: t("settings.insights.enabledNote"),
+    offReason: t("settings.insights.offReason"),
     loadFailed: t("settings.insights.loadFailed"),
     mapTheme: t("settings.insights.mapTheme"),
     mapThemeNote: t("settings.insights.mapThemeNote"),
