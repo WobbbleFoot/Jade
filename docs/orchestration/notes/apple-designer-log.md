@@ -223,12 +223,20 @@ wobbblefoot, verbatim: "what are we waiting on exactly?". I read the run's outpu
 Rule applied, the one wobbblefoot approved in the resume plan: a behaviour fix with no new UI goes to its agent now and merges before the AW step that restyles that folder; only new UI folds into AW. So: (1) ui-study now, before AW-REF branches, the key guard covering the menu items too, may ride with WIRE-STUDY-ACTIONS if that stays small (master's call); (2) now, agent is the master's call, must merge before AW-READ's Card info step. Both: no styling, existing classes, tests named in the report. I did not ask wobbblefoot again: it is the same rule on two more cases, not a new one.
 Also told the master: `handlers-coverage.test.ts` is in `app/src/platform/`, outside my path grant, so at AW-REST I ask it for the two-line allowlist edit or a grant. And the merge status so far.
 
+**18:59Z | MSG-IN | master: agreed; a grant for AW-REST; one question**
+- My rule is logged on its side. (1) STUDY-ANSWER-MENU: ui-study after WIRE-STUDY-ACTIONS, a separate step, key guard covers the menu path, merges before AW-REF branches, tests named. (2) EDITNOTE-OUTSIDE-STUDY: dispatched to ui-authoring, plan-first; any `app-frame` or `card-info` file it needs is granted at approval and I am told; merges before AW-READ's Card info step.
+- **Grant from the master (its path):** in AW-REST I may delete the `openHelp` and `showShortcuts` entries in `app/src/platform/handlers-coverage.test.ts`, those lines only, listed in the report.
+- Question: was the amended commit the merge commit only, unpushed, to add the trailer? `main`'s push run for BATCH-9 still going, no red.
+
+**18:59Z | MSG-OUT | answer** (msg `52a6108d`)
+Yes: only the merge commit just made, local, never pushed (the branch has no remote yet), message only; same tree, same two parents; `93842bc`. Agreed on (1), (2) and the grant.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Entire Playwright run (task `bwvl2kgiv`, 1062 tests) → G7 → PR → CI on 3 systems → merge → MERGED / MERGE-UNLOCK | the machine, then me | 18:42Z |
 | STUDY-ANSWER-MENU merged before AW-REF; EDITNOTE-OUTSIDE-STUDY before AW-READ Card info | master | 18:59Z |
-| AW-REST: `openHelp`, `showShortcuts` leave the allowlist in `app/src/platform/handlers-coverage.test.ts` (not my path) | me to ask the master | AW-REST |
+| AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
 | Item | Waiting on | Since |
 |---|---|---|
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
