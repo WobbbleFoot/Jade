@@ -82,6 +82,7 @@ export const FEATURE_GALLERIES = [
       "deck-done",
       "deck-done-learning",
       "deck-done-limits",
+      "deck-empty",
       "deck-worst",
       "deck-loading",
       "deck-error",

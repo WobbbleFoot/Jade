@@ -48,6 +48,9 @@ export const STRINGS = {
   empty: {
     title: t("deck.empty.title"),
     body: t("deck.empty.body"),
+    addCards: t("deck.empty.addCards"),
+    addFailed: t("deck.empty.addFailed"),
+    import: t("deck.empty.import"),
   },
   error: {
     title: t("deck.error.title"),

@@ -389,6 +389,7 @@ export function TodayScreen({
                 else void study(id);
               }}
               onStudy={(id) => void study(id)}
+              onAddCards={(id) => void withCurrent(id, "openAdd")}
               onOptions={(id) => void withCurrent(id, "openDeckOptions")}
               onExport={(id) => void withCurrent(id, "export")}
               onDelete={(id) => {

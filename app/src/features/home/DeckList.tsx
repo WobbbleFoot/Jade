@@ -6,7 +6,7 @@
  * the deck; Return renames inline (macOS Finder); ⌘⌫ / Delete deletes (undoable via the toast);
  * the context-menu key opens Options · Rename · Export · Delete.
  */
-import { Filter, MoreHorizontal, Play } from "lucide-react";
+import { Filter, MoreHorizontal, Play, Plus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CountPill } from "../../design/primitives/Badge";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -19,6 +19,8 @@ import { STRINGS } from "./strings";
 export interface DeckActions {
   onOpen: (id: DeckId) => void;
   onStudy: (id: DeckId) => void;
+  /** Open the Add window with this deck as the target. */
+  onAddCards: (id: DeckId) => void;
   onOptions: (id: DeckId) => void;
   onExport: (id: DeckId) => void;
   onDelete: (id: DeckId) => void;
@@ -50,10 +52,13 @@ function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
 
 function DeckMenuItems({
   id,
+  filtered,
   actions,
   onRename,
 }: {
   id: DeckId;
+  /** Filtered decks hold no cards of their own, so they can't be added to. */
+  filtered: boolean;
   actions: DeckActions;
   onRename: () => void;
 }) {
@@ -67,6 +72,16 @@ function DeckMenuItems({
       >
         {STRINGS.menu.study}
       </MenuItem>
+      {!filtered && (
+        <MenuItem
+          icon={<Plus />}
+          onSelect={() => {
+            actions.onAddCards(id);
+          }}
+        >
+          {STRINGS.menu.addCards}
+        </MenuItem>
+      )}
       <MenuSeparator />
       <MenuItem
         onSelect={() => {
@@ -121,6 +136,9 @@ export function DeckList({ root, ...props }: DeckListProps) {
     () => ({
       onOpen: (id) => {
         latest.current.onOpen(id);
+      },
+      onAddCards: (id) => {
+        latest.current.onAddCards(id);
       },
       onStudy: (id) => {
         latest.current.onStudy(id);
@@ -186,6 +204,7 @@ export function DeckList({ root, ...props }: DeckListProps) {
             >
               <DeckMenuItems
                 id={deck.deckId}
+                filtered={deck.filtered}
                 actions={actions}
                 onRename={() => {
                   setRenamingId(id);
@@ -260,6 +279,7 @@ export function DeckList({ root, ...props }: DeckListProps) {
           node && (
             <DeckMenuItems
               id={Number(node.id)}
+              filtered={index.get(Number(node.id))?.node.filtered ?? false}
               actions={actions}
               onRename={() => {
                 setRenamingId(node.id);
