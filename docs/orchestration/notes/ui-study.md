@@ -107,3 +107,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Axe has a 30 s budget per gallery entry: a full window of tiles is ~1500 nodes, so the 50k worst case has its own entry `insights-map-worst` (17 s under load); keep sample variants at 60 cards.
 - Playwright port collisions: use `PW_PORT=14377`. `pkill -f` on a command line kills your own shell; never use it.
 - Heredocs with `cd` and relative paths get refused; Write the script file, then run it.
+
+## P18.05c (Insights Card Detail)
+- `features/insights/CardDetail.tsx` (sandboxed `CardFrame` via `useRenderCard`, stats via `useStatsCardInsights`, memory via `useCommandQuery("statsCard", …, {enabled})`), `card-stat-rows.ts` (`DEFAULT_CARD_STAT_ROWS`, `normalizeCardStatRows` for P18.07), `toLoad` is now exported from `useInsightsTree.ts`.
+- InsightsScreen keeps the Deck screen mounted but `invisible` + `inert` + `aria-hidden` (absolute inset-0 in a relative body) while a card is open: same size, so scroll, filters, sort, view and the opener tile all survive Back with no snapshot code. `display:none` would resize the virtual grid to 0 and unmount the opener.
+- Arrow keys are a document-level listener (inside the root or on body): while the next card loads, the focused button used to unmount and focus fell to body. The loading fragment keeps the same shape (button in the same slot) so focus also stays.
+- Prev/next use `aria-disabled` + `DIMMED` classes, not `disabled`, so focus stays at the ends.
+- Frame wiring: `ScreenContext` gained `onOpenStats(deckId)` (sets the current deck with `decksSetCurrent`, then `stats` route with param "deck" which the Stats adapter turns into `defaultScope="deck"`) and `onOpenCardInfo(cardId)` (OverlayProps got `cardId`, `CardInfoOverlay` passes it on; the plain `openCardInfo` action clears it).
+- Dev-server Playwright: the opaque-origin card frame needs the CORS `page.route` workaround to become ready (copy `allowFrameScripts` from `e2e/insights/insights-flow.spec.ts`); without it `data-ready` stays false and the frame is blank (axe still passes).
+- mockCommands replaces all handlers: pass everything in one call (see `install(h, extra)` in `card-detail.test.tsx`).
+- In the mock app `tree.fsrsEnabled` is false, so the memory row is only visible in unit tests and the gallery.
+- Bash tool in the worktree refuses `python3 - <<EOF` chained with other commands; use Edit.

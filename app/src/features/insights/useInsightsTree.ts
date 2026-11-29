@@ -15,7 +15,7 @@ export type Load<T> =
 export type TreeLoad =
   { state: "loading" } | { state: "error"; error: AppError } | { state: "ok"; tree: InsightsTree };
 
-function toLoad<T>(query: UseQueryResult<T>): { load: Load<T>; reload: () => void } {
+export function toLoad<T>(query: UseQueryResult<T>): { load: Load<T>; reload: () => void } {
   const reload = () => {
     void query.refetch();
   };
