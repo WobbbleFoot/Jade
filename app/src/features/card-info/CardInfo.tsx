@@ -46,7 +46,7 @@ export interface CardInfoProps {
   api?: CardInfoApi | undefined;
   /** Browse this card. Default: dispatch `openBrowse`. */
   onBrowse?: ((cardId: CardId) => void) | undefined;
-  /** Edit its note. Default: dispatch `editNote`. */
+  /** Edit its note. Without it there is no Edit button (the bus has no payload for `editNote`). */
   onEdit?: ((noteId: NoteId) => void) | undefined;
   locale?: string | undefined;
 }
@@ -160,10 +160,13 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
           if (onBrowse) onBrowse(current.stats.cardId);
           else bus.dispatch("openBrowse", "program");
         }}
-        onEdit={() => {
-          if (onEdit) onEdit(current.stats.noteId);
-          else bus.dispatch("editNote", "program");
-        }}
+        {...(onEdit
+          ? {
+              onEdit: () => {
+                onEdit(current.stats.noteId);
+              },
+            }
+          : {})}
       />
     );
   }
@@ -184,7 +187,7 @@ function Details({
   stats: CardStats;
   locale: string | undefined;
   onBrowse: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   const fsrs = stats.memoryState !== null;
   const isNew = stats.reviews === 0 && stats.duePosition !== null;
@@ -210,9 +213,11 @@ function Details({
           <Button icon={<Search />} onClick={onBrowse}>
             {STRINGS.actions.browse}
           </Button>
-          <Button icon={<Pencil />} onClick={onEdit}>
-            {STRINGS.actions.edit}
-          </Button>
+          {onEdit && (
+            <Button icon={<Pencil />} onClick={onEdit}>
+              {STRINGS.actions.edit}
+            </Button>
+          )}
         </div>
       </header>
 

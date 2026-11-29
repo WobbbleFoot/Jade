@@ -90,6 +90,7 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
           <LazyCardInfoSheet
             open={info.open}
             cardId={info.cardId}
+            onNoteSaved={() => void session.refreshCurrent()}
             onOpenChange={(next) => {
               if (!next) setInfo({ cardId: info.cardId, open: false });
             }}
