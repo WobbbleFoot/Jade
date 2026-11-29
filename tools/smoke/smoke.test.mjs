@@ -181,8 +181,17 @@ describe(`real webview (${mode})`, () => {
       return now.find((h) => !before.has(h));
     });
     await wd.switchTo(handle);
-    await sleep(1500);
+    // Wait for a positive sign of the Add screen (WIRE-WINDOWS's landmark), not a fixed time.
+    await wd.waitFor("the Add screen or the placeholder", async () => {
+      const t = await bodyText();
+      const real = await wd.exec("return !!document.querySelector('main[data-window=\"add\"]')");
+      return real || t.includes(PLACEHOLDER);
+    });
     const text = await bodyText();
+    assert.ok(
+      await wd.exec("return !!document.querySelector('main[data-window=\"add\"]')"),
+      "Add window has no main[data-window=add] landmark",
+    );
     assert.ok(!text.includes(PLACEHOLDER), `Add window shows the placeholder: ${JSON.stringify(text.slice(0, 120))}`);
     assert.ok(text.trim().length > 0, "Add window is blank");
   });

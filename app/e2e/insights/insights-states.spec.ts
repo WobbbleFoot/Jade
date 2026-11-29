@@ -41,7 +41,10 @@ test("Insights switched off (fresh profile): no entry, no palette option, no Ins
   await expect(dialog).toBeHidden();
 
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
-  expect((await ipcCalls(page)).filter((c) => c.startsWith("stats_insights_"))).toEqual([]);
+  const calls = await ipcCalls(page);
+  // Non-vacuity: the recorder really saw the app's calls, so "no Insights call" means something.
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.filter((c) => c.startsWith("stats_insights_"))).toEqual([]);
 });
 
 test("Wrong only keeps the tiles whose last answer was wrong, not every card ever wrong", async ({
