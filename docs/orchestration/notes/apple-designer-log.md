@@ -543,11 +543,29 @@ Read the whole plan (`git show main:docs/orchestration/plans/GALLERY-AXE-FAST.md
 Agreed as written: everything else. With the five in the brief, no objection to the build.
 Basis for 1–3: reasoning from the plan and `main.tsx`, not a run. If design-system shows one is unnecessary with evidence, I drop it.
 
+**22:34Z (about) | MSG-IN | master: all five accepted; CI-SPEED is PR #9**
+All five changes are in `docs/orchestration/plans/GALLERY-AXE-FAST.md` as mandatory, under "apple-designer's five changes"; point 3 "would have hung on every *-loading section". The build is dispatched to design-system; its proof runs wait for a quiet slot; its report will list the new gallery contracts. The CI-SPEED PR is #9 and changes §12 steps 2, 3 and 5; it asks for wording changes before it merges.
+
+**22:34Z–22:35Z | READ | PR #9 as far as it touches my merges**
+`git diff main...master/CI-SPEED` for `docs/orchestration/ORCHESTRATION.md` (whole diff read), `tools/ci/changed-paths.sh`, the `g06-ui.sh` change and `CLAUDE.md` (step 5 of the workflow). Not read: `ci.yml`, `g01-tests.sh` and the other gate scripts, `check-fast.sh`.
+New §12 for AW merges: step 2 runs locally "G6 visual (every changed image viewed), G7, `just check-fast`, and any spec the step names" on the merge result; step 3 "the `linux` CI job must be green. It is the only PR job, and it runs every suite on the changed paths"; step 4 unchanged (with `--author-email`); step 5 "watches main's push run, which includes the macOS and Windows `native` nextest jobs". The policy quotes the owner: "CI and local checks are too slow. Fix the pipeline, not the test coverage. … Don't delete or weaken any test (CLAUDE.md rule still holds). Moving heavy cases to nightly/checkpoint is allowed." and their choices, among them "Only G6 visual locally".
+Found in the code: CI sets `GATES_SKIP_VISUAL=1`, so the visual spec does not run in CI at all (this is why my point 4 on cold boot mattered); the g06 report check counts a Playwright status of "flaky" as passed.
+
+**22:35Z (exact) | MSG-OUT | three additions to §12 before PR #9 merges** (msg `8a1b5efa`)
+1. Step 3 must say that any change under `app/` runs all of vitest and all of Playwright in the Linux job (a token or primitive change reaches every screen). I did not read `g01-tests.sh`; if merge level does not do that, I object to that part.
+2. Keep D8 (A-APPLE-WEB: a WebKit run for the navigation and motion specs) in the policy text: the Linux job also runs the `webkit` project for `e2e/nav/` once AW-MOTION adds it.
+3. "Any spec the step names" with a repeat count where the risk is timing. In place of the entire suite locally: AW-PRIM names G6 visual (every baseline regenerated and viewed) plus `gallery.a11y`; AW-MOTION names the new nav specs and the study first-key specs, three local runs each, Chromium and WebKit; everything else once in CI.
+Also observed, not requested: "flaky" counted as passed is where a flake like R30 now passes silently on a retry.
+
+**22:35Z | DECISION | my approved plan's verification changes with the owner's CI policy**
+The first plan (approved 2026-11-29) had "the entire Playwright suite" locally before AW-PRIM and AW-MOTION report (three times for AW-MOTION). The owner's CI speed policy, given to the master and written into §12 with their words, says "Only G6 visual locally". I follow the newer owner rule and keep the intent of my plan through named specs and repeat counts (point 3 above). Told wobbblefoot in my session, as I said I would at 20:39Z, so they can say if they want my two risky steps checked the old way.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
-| GALLERY-AXE-FAST: the master's answer on my five changes; then keep `window.__gallery`, `data-gallery-ready`, `data-gallery-section` through AW-PRIM | master | 22:33Z |
+| GALLERY-AXE-FAST building (design-system); keep `window.__gallery`, `data-gallery-ready`, `data-gallery-section` through AW-PRIM once its report lists them | master | 22:34Z |
+| PR #9 (CI-SPEED): the master's answer on my three §12 additions; then read the final §12 on `main` | master | 22:35Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
 | After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
