@@ -7,6 +7,7 @@
 
 use super::{add_note, card_row, check, exec, int, keys, problem, setup};
 use crate::collection::Collection;
+use crate::ids::DeckId;
 
 /// A home-deck card (`odid = 0`), raw edits on card ord 0.
 fn home_card(set: &str) -> Collection {
@@ -112,8 +113,8 @@ fn next_pos_is_lowered_to_max_new_due_plus_one() {
     );
     let out = check(&mut col);
     assert_eq!(next_pos(&col), 11);
-    assert_eq!(problem(&out, keys::NEXT_POSITION_FIXED), 1);
-    assert_eq!(problem(&check(&mut col), keys::NEXT_POSITION_FIXED), 0);
+    // Anki updates the counter silently: it is not a reported problem.
+    assert_eq!(out.problems, Vec::<(String, u32)>::new());
 }
 
 #[test]
@@ -147,21 +148,176 @@ fn next_pos_is_computed_from_the_repaired_dues() {
 }
 
 #[test]
-fn next_pos_without_new_cards_keeps_the_athena_default() {
+fn next_pos_without_new_cards_is_set_to_zero_like_anki() {
     // Anki: `max_new_card_position().unwrap_or(0)`: max(due)+1 over no rows is NULL -> 0.
-    // Deliberate difference (flagged in the report): an Athena collection starts at 1 and the
-    // data-safety tests require an empty collection to need no repair, so 1 is kept.
     let (mut col, _, _) = setup();
     exec(
         &col,
-        "DELETE FROM cards; DELETE FROM notes; UPDATE config SET val = '1' WHERE key = 'nextPos'",
+        "DELETE FROM cards; DELETE FROM notes; DELETE FROM tags; \
+         UPDATE config SET val = '1' WHERE key = 'nextPos'",
     );
     let out = check(&mut col);
-    assert_eq!(next_pos(&col), 1);
-    assert_eq!(problem(&out, keys::NEXT_POSITION_FIXED), 0);
+    assert_eq!(next_pos(&col), 0);
+    assert_eq!(out.problems, Vec::<(String, u32)>::new());
     exec(&col, "UPDATE config SET val = '40' WHERE key = 'nextPos'");
+    let out = check(&mut col);
+    assert_eq!(next_pos(&col), 0);
+    assert_eq!(out.problems, Vec::<(String, u32)>::new());
+}
+
+#[test]
+fn next_pos_is_never_reported() {
+    let (mut col, _, _) = setup();
+    exec(&col, "UPDATE config SET val = '5000' WHERE key = 'nextPos'");
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::NEXT_POSITION_FIXED), 0);
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+}
+
+#[test]
+fn cloze_card_with_a_high_ord_survives_with_its_data() {
+    // Anki's `remove_cards_without_template` returns early for a cloze note type: never deleted.
+    use crate::notetype::StockNotetypeKind;
+    let (mut col, _, _) = setup();
+    let mut nt = col.stock_notetype(StockNotetypeKind::Cloze).unwrap();
+    col.transact(crate::ops::Op::AddNotetype, |col| {
+        col.add_notetype_inner(&mut nt)
+    })
+    .unwrap();
+    let mut note = crate::notes::Note {
+        notetype_id: nt.id,
+        fields: vec!["{{c1::a}}".into(), String::new()],
+        ..crate::notes::Note::default()
+    };
+    col.add_note(&mut note, DeckId::DEFAULT).unwrap();
+    exec(
+        &col,
+        &format!(
+            "UPDATE cards SET ord = 600, ivl = 33, reps = 4, due = 77, type = 2, queue = 2 \
+             WHERE nid = {}",
+            note.id.0
+        ),
+    );
+    let out = check(&mut col);
+    assert_eq!(problem(&out, keys::CARDS_WITH_MISSING_TEMPLATE), 0);
+    let row: (i64, i64, i64, i64) = col
+        .storage
+        .db()
+        .query_row(
+            &format!(
+                "SELECT ord, ivl, reps, due FROM cards WHERE nid = {}",
+                note.id.0
+            ),
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (600, 33, 4, 77));
+}
+
+// ---- last_review_time repair (storage/card/mod.rs `fix_card_properties`) -----------------
+
+fn insert_revlog(col: &Collection, id: i64, cid: i64, ease: i64, kind: i64, factor: i64) {
+    exec(
+        col,
+        &format!(
+            "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+             VALUES ({id}, {cid}, 1, {ease}, 1, 0, {factor}, 0, {kind})"
+        ),
+    );
+}
+
+fn lrt(col: &Collection, cid: i64) -> Option<i64> {
+    let data: String = col
+        .storage
+        .db()
+        .query_row(
+            &format!("SELECT data FROM cards WHERE id = {cid}"),
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    crate::cards::CardData::from_json(&data)
+        .last_review_time
+        .map(|t| t.0)
+}
+
+fn first_card_id(col: &Collection) -> i64 {
+    int(col, "SELECT id FROM cards WHERE ord = 0")
+}
+
+#[test]
+fn last_review_time_is_set_from_the_last_rated_revlog_entry() {
+    // Anki's own test: a review card with lrt 999 and a revlog row at id 2000 -> lrt 2.
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 3, odue = 0");
+    let cid = first_card_id(&col);
+    exec(
+        &col,
+        &format!("UPDATE cards SET data = '{{\"lrt\":999}}' WHERE id = {cid}"),
+    );
+    insert_revlog(&col, 2000, cid, 2, 1, 2500);
+    insert_revlog(&col, 1000, cid, 3, 1, 2500);
+    let out = check(&mut col);
+    assert_eq!(lrt(&col, cid), Some(2));
+    assert_eq!(problem(&out, keys::LAST_REVIEW_TIME_FIXED), 1);
+    // Idempotent.
+    assert!(check(&mut col).problems.is_empty());
+}
+
+#[test]
+fn last_review_time_ignores_cramming_and_resets_on_manual_reset() {
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 3, odue = 0");
+    let cid = first_card_id(&col);
+    // Rated review at 5s; later cramming (type 3, factor 0) and an unrated entry (ease 0)
+    // do not count.
+    insert_revlog(&col, 5000, cid, 3, 1, 2500);
+    insert_revlog(&col, 6000, cid, 3, 3, 0);
+    insert_revlog(&col, 7000, cid, 0, 5, 2500);
     check(&mut col);
-    assert_eq!(next_pos(&col), 1);
+    assert_eq!(lrt(&col, cid), Some(5));
+
+    // A manual reset (type 4, ease 0, factor 0) clears it; a later rating sets it again.
+    insert_revlog(&col, 8000, cid, 0, 4, 0);
+    check(&mut col);
+    assert_eq!(lrt(&col, cid), None);
+    insert_revlog(&col, 9000, cid, 1, 2, 2500);
+    check(&mut col);
+    assert_eq!(lrt(&col, cid), Some(9));
+}
+
+#[test]
+fn last_review_time_of_a_new_card_is_left_alone() {
+    let mut col = home_card("type = 0, queue = 0, due = 3, odue = 0");
+    let cid = first_card_id(&col);
+    insert_revlog(&col, 5000, cid, 3, 0, 2500);
+    let out = check(&mut col);
+    assert_eq!(lrt(&col, cid), None);
+    assert_eq!(problem(&out, keys::LAST_REVIEW_TIME_FIXED), 0);
+}
+
+#[test]
+fn last_review_time_repair_keeps_the_other_data_keys() {
+    let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 3, odue = 0");
+    let cid = first_card_id(&col);
+    exec(
+        &col,
+        &format!("UPDATE cards SET data = '{{\"pos\":7,\"s\":3.25}}' WHERE id = {cid}"),
+    );
+    insert_revlog(&col, 5000, cid, 3, 1, 2500);
+    check(&mut col);
+    let data: String = col
+        .storage
+        .db()
+        .query_row(
+            &format!("SELECT data FROM cards WHERE id = {cid}"),
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let data = crate::cards::CardData::from_json(&data);
+    assert_eq!(data.original_position, Some(7));
+    assert_eq!(data.fsrs_stability, Some(3.25));
+    assert_eq!(data.last_review_time.map(|t| t.0), Some(5));
 }
 
 #[test]
@@ -313,6 +469,7 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
         ((seed >> 33) as usize) % n
     };
     let mut generated = Vec::new();
+    let mut lrt_expected = Vec::new();
     for i in 0..300 {
         let nid = add_note(&mut col, nt, &format!("f{i}"), "b");
         exec(
@@ -338,9 +495,44 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
             ),
         );
         generated.push((nid.0, ty, queue, due, odue, odid, ivl));
+
+        // 0..=4 revlog entries (ease 0..=4, kind 0..=5, factor 0 or 2500), with an old `lrt`.
+        let cid = int(&col, &format!("SELECT id FROM cards WHERE nid = {}", nid.0));
+        exec(
+            &col,
+            &format!("UPDATE cards SET data = '{{\"lrt\":12345,\"pos\":3}}' WHERE id = {cid}"),
+        );
+        let mut entries = Vec::new();
+        for k in 0..next(5) {
+            let id = (i as i64 * 10 + k as i64 + 1) * 1000 + next(1000) as i64;
+            let (ease, kind, factor) = (next(5) as i64, next(6) as i64, [0, 2500][next(2)]);
+            insert_revlog(&col, id, cid, ease, kind, factor);
+            entries.push((id, ease, kind, factor));
+        }
+        lrt_expected.push((cid, ty, entries));
     }
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
     check(&mut col);
+
+    // `get_last_revlog_info` (scheduler/fsrs/memory_state.rs), applied in id order; cards of type
+    // new and cards without entries keep their stored `lrt` (12345).
+    for (cid, ty, entries) in lrt_expected {
+        let mut want = if entries.is_empty() || ty == 0 {
+            Some(12345)
+        } else {
+            None
+        };
+        if !entries.is_empty() && ty != 0 {
+            for (id, ease, kind, factor) in entries {
+                if ease > 0 && !(kind == 3 && factor == 0) {
+                    want = Some(id / 1000);
+                } else if kind == 4 && factor == 0 {
+                    want = None;
+                }
+            }
+        }
+        assert_eq!(lrt(&col, cid), want, "card {cid} type {ty}");
+    }
 
     let mut max_new: Option<i64> = None;
     for (nid, ty, queue, due, odue, odid, ivl) in generated {
@@ -365,5 +557,5 @@ fn due_and_odue_repair_matches_anki_rules_on_generated_rows() {
             max_new = Some(max_new.map_or(want_due, |m| m.max(want_due)));
         }
     }
-    assert_eq!(next_pos(&col), max_new.map_or(1, |m| (m + 1).max(0)));
+    assert_eq!(next_pos(&col), max_new.map_or(0, |m| (m + 1).max(0)));
 }
