@@ -37,6 +37,8 @@
 | P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
 | DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
+| AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB |
+| P18.05–P18.09 and any Insights step | A-INSIGHTS-COLUMNS, A-INSIGHTS-WRONG-ONLY, A-INSIGHTS-RTL-CHARTS |
 
 ---
 
@@ -182,3 +184,18 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 **A-INSIGHTS-WRONG-ONLY — Card Map "Wrong only" chip.** It keeps cards whose last answer was wrong (the red tiles), not cards ever answered wrong.
 
 **A-INSIGHTS-RTL-CHARTS — Charts in right-to-left languages.** Time-axis charts (review history, forecast, heatmap) keep time running left to right in RTL locales. Cards, legends and labels mirror with the rest of the screen.
+
+## Answers recorded 2026-11-29 — Apple-web redesign (master session project-hercules-03)
+
+**A-APPLE-WEB — Athena takes its visual language from apple.com.** wobbblefoot found the UI clunky and asked a side session how to make it look like Apple's website. Owner's request, verbatim: "The UI for Athena is so clunky. […] make the UI look like Apple's websites? While also being smooth and seamless and readable". Confirmed to Apple Designer on 2026-11-29 by choosing, in its dialogs: "Yes, app-wide", "One kind, all 17 px", "17 px rows, opt-in compact, no hero", "Black page", "Yes, incl. the ones found", "Opus, high", "Gate after three screens", "Wait for the new UI", "Yes, nav + motion specs", "Install after I read it", "Yes, plus the i18n catalogues", "I regenerate, master verifies". **Confirmed to the master on 2026-11-29T15:22Z**, owner verbatim (chosen option, asked whether they agree with A-APPLE-WEB as written in reports/AW-SPEC.md): "I agree, as written".
+- **Supersedes:** `DESIGN_SYSTEM.md` §2.2 type table, §2.3 radii and resting shadows, §3 Button shapes, §6 body sizes (13/14 px), and the "no strict Apple emulation" part of A-Q17 as far as visual language goes.
+- **One kind of screen.** Content is 17 px on every screen and platform; chrome and labels are 14 px; nothing is under 12 px. The Browse table defaults to 17 px text in 44 px rows; its compact setting is 14 px in 32 px rows. Tool screens (Browse, editors, options, Settings) keep toolbar-then-content with no large title.
+- **Dark mode** is a black page (`#000000`) with `#1d1d1f` tiles; the built-in themes keep that order in their own hues.
+- **Unchanged:** no macOS private API (A-Q17); no SF Pro or SF Symbols files; no Apple logos, product imagery or copy; no faked macOS chrome on Windows or Linux; tokens only; Base UI; CSS-only motion with no animation library; bundle and startup budgets; WCAG 2.2 AA; i18n; RTL; the accent picker; the text-size preference; built-in and user themes; plain coloured count numbers (A-Q19); every Hard rule in `CLAUDE.md`. Card content inside the iframe keeps its note-type styling (parity).
+- **Contrast tests outrank Apple's values.** Where a measured value fails a test, take the nearest passing value.
+- **Tests:** a test that pins a superseded value, class name or position of a control is updated to the new spec and listed, with before and after, in the step's report; the 400 visual baselines are regenerated. No other test is changed to pass, and none is skipped, deleted or weakened.
+- **Baselines:** Apple Designer regenerates them on its branch on a quiet machine, looks at every changed image and attaches contact sheets; the master's G6 at merge must show zero differences. Its sub-agents never update baselines.
+- **Agents:** Apple Designer (Fable 5.2, high effort; the owner sets its effort per step) does the AW steps and may spawn sub-agents (Opus, high effort) for smaller tasks. Its paths on its own branches: `app/src/design/`, `app/src/app-frame/`, every folder under `app/src/features/`, `app/e2e/`, `app/src/i18n/locales/`, `app/src/i18n/ns/`, `docs/DESIGN_SYSTEM.md`, `docs/orchestration/SKILLS.md`, and its own reports, notes and handoffs. The master keeps `main`, the gates, the log and this file, and tells Apple Designer before dispatching another agent onto those paths.
+- **Also decided:** the screen-reader walkthrough (P15.04b) waits until the AW screens have merged; hosted CI gains a WebKit run for the navigation and motion specs only (no second baseline set); `make-interfaces-feel-better` may be installed after Apple Designer has read it in full.
+- **Action (Apple Designer; steps AW-…):** `DESIGN_SYSTEM.md` is rewritten (AW-SPEC); then the AW steps in `ASSIGNMENTS.md`, with an owner gate after the three reference screens. The master merges each step.
+- **Index:** the AW steps, P15.04, P15.06, P16.06 and every later UI step.
