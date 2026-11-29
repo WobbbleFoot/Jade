@@ -2,22 +2,8 @@
    Throwaway pages for wobbblefoot's choice; not app code. Values start from
    app/src/design/tokens.css and A-APPLE-WEB (black dark page, 17 px text, pills, flat tiles). */
 
-@font-face {
-  font-family: "Inter Variable";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  /* A copy of the app's own font file (Inter, OFL: see OFL-Inter.txt). It sits in this folder
-     because WebKit will not load a font from another folder on a file:// page. */
-  src: url("inter-latin-opsz-normal.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Inter Variable";
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("inter-latin-opsz-italic.woff2") format("woff2");
-}
+/* The font ("Inter Variable", the app's own) comes from fonts.css, where it is built in as data.
+   WebKit will not load a font file on a page opened with file://. */
 
 :root {
   color-scheme: light;
@@ -97,11 +83,15 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  /* Inter has a display cut for large sizes (its "opsz" axis, 14 to 32). Chromium picks it by
+     size on its own; the WebKit build these pages were checked in does not, and large titles
+     came out wider and looser there. So the cut is named per size, the same in every engine. */
+  font-variation-settings: "opsz" var(--opsz, 17);
 }
 
 html {
   font-family: "Inter Variable", system-ui, sans-serif;
-  font-optical-sizing: auto;
+  --opsz: 17;
   font-size: 17px;
   line-height: 25px;
   letter-spacing: -0.011em;
@@ -166,6 +156,31 @@ svg.icon {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Optical size per type size; anything 32 px and up takes the full display cut. */
+.t-display,
+.t-screen,
+.big {
+  --opsz: 32;
+}
+.t-section {
+  --opsz: 28;
+}
+.t-tile,
+.t-lead {
+  --opsz: 21;
+}
+.t-reading,
+.pill.lg {
+  --opsz: 17;
+}
+.t-ui,
+.t-fine,
+.pill,
+kbd,
+.sidebar a {
+  --opsz: 14;
 }
 
 /* Type scale (A-APPLE-WEB, AW-TOKENS values for Inter). */

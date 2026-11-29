@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>C · Alive — Athena prototype</title>
+    <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="shared.css" />
     <style>
       /* C — Alive. The app is your progress: streak, today's ring and the 12-week map lead;
@@ -313,6 +314,7 @@
         font-size: 44px;
         line-height: 52px;
         letter-spacing: -0.012em;
+        --opsz: 32;
         box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.18);
       }
       :root[data-theme="dark"] .card {
@@ -353,6 +355,7 @@
         line-height: 29px;
         font-style: italic;
         color: var(--label-2);
+        --opsz: 21;
       }
       .study footer {
         display: grid;

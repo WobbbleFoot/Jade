@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>B · Focus — Athena prototype</title>
+    <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="shared.css" />
     <style>
       /* B — Focus. The app is one thing: your next card. Everything else steps back.
@@ -55,6 +56,7 @@
         font-size: clamp(44px, 6.4cqi, 72px);
         line-height: 1.06;
         letter-spacing: -0.022em;
+        --opsz: 32;
       }
       .invite .pill {
         margin-top: 20px;
@@ -276,6 +278,7 @@
         padding: 24px 48px;
         text-align: center;
         cursor: default;
+        --opsz: 32;
       }
       button.face {
         cursor: pointer;
@@ -306,6 +309,7 @@
         line-height: 29px;
         font-style: italic;
         color: var(--label-2);
+        --opsz: 21;
       }
       .study footer {
         display: grid;

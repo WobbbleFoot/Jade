@@ -489,10 +489,40 @@ The WebKit pictures show the system font, not Inter: WebKit does not load a font
 
 **21:38Z | REPORT | `docs/orchestration/reports/AW-EXPLORE.md`** written, status PARTIAL: what was checked and the numbers; what is not verified (the font fix, GNOME Web itself, smoothness, screen readers, RTL, 125 %); the friction list; the three versions side by side; what each needs that the screens lack; where each collides with a rule or an owner answer (B's "4 due" against A-Q19; B's card without a tile; C's turn against the frequency rule; the ring's stroke animation against the transform-and-opacity rule; interval wording and the "<" meaning; two-line buttons); my recommendation: **B for Today and Study, C's end of session, A's deck table for the Decks page**.
 
+**21:38Z | COMMIT | `d81d306`** — prototypes, check scripts, two copied font files with the OFL text, report, log, notes. Told wobbblefoot: the path to `index.html`, the three ideas, what was and was not checked, my pick, and the A-Q19 point for B's Today.
+
+**after 21:38Z | MSG-IN | master: "done"** — the quiet window is over; screenshots may resume.
+
+**after "done" | CHECK | re-run with the copied font files**
+`click.cjs`: `chromium: 189 checks, 0 failed`, `webkit: 189 checks, 0 failed`. `shoot.cjs` in both engines: no errors. **But WebKit's `b-today-light` still showed the wide letters.** The "fix" of 21:38Z had changed nothing.
+
+**after "done" | MSG-IN | master: BATCH-10 merged; a new step in my lane**
+BATCH-10 merged as `c17463f` (docs on top at `a5537fd`): WIRE-STUDY-ACTIONS and DECK-SETCURRENT-TOAST are on `main` before AW-REF, and WIRE-DECKOPTIONS with its ratchet test. The key-guard test is `StudyScreen.test.tsx › "StudyScreen actions" › "key guard: Space and 1 inside the Card Info sheet …"` (named in `reports/WIRE-STUDY-ACTIONS.md`). Building now, both before AW-REF: STUDY-ANSWER-MENU and EDITNOTE-OUTSIDE-STUDY. New: its Step 0 measured that `gallery.a11y.spec.ts` takes 61 % of all browser-test time (399 tests × about 2.9 s, a fresh page each); it wants to dispatch GALLERY-AXE-FAST (design-system): same 399 tests and results, one page reused per worker and theme. Plan-first, plan sent to me. Numbers in `docs/orchestration/notes/ci-speed-baseline.md` (not read by me).
+
+**after "done" | MISTAKE, corrected | I guessed at the font twice before measuring**
+- Guess 1 (21:38Z): "WebKit will not load a font from another folder on `file://`" → copied the files into the folder. No change.
+- Guess 2: "WebKit will not load any font file on a `file://` page" → wrote `check/embed-font.cjs`, which builds the font into `fonts.css` as data. No change: the WebKit picture was the same to the pixel.
+- Then I measured (a throwaway script in the scratchpad that asks each engine): in WebKit `document.fonts` listed "Inter Variable normal loaded", and the test text was 631 px wide in the declared family against 652 px in the fallback alone. **The font had been loading all along.** In Chromium the same text was 587 px.
+- Cause: **Playwright's WebKit build does not apply Inter's optical-size axis by size; Chromium does.** With `font-variation-settings` left at normal, Chromium draws the display cut at large sizes and this WebKit draws the text cut.
+- Fix that worked: the axis is named per type size in `shared.css` (`--opsz` 14, 17, 21, 28, 32) and on the large card and headline text in `a.html`, `b.html`, `c.html`. Evidence: B's headline measures 458.25 px in Chromium and 461.13 px in WebKit, both reporting `"opsz" 32`; before, about 460 px against about 500 px. WebKit's `b-today-light` looked at again: the tight display cut.
+- What I told people wrongly: wobbblefoot (21:38Z reply) and the report's first version said the font did not load in WebKit. The report is corrected. In my message to the master I wrote that I had given it the wrong diagnosis too; I had not messaged it about the font before, so that sentence was inaccurate, though the correction itself stands.
+- Lesson kept in the notes: measure before the first fix, not after the second.
+- Kept from the detour: `fonts.css` with the font as data (works on a checkout without `app/node_modules`); the two copied `.woff2` files are removed with `git rm` (they stay in this branch's history, 153 KB).
+
+**22:1xZ | CHECK | final run on the pages as committed**
+`click.cjs`: `chromium: 189 checks, 0 failed`; `webkit: 189 checks, 0 failed`. `shoot.cjs`: `no console errors, no page errors, no failed requests` in both engines. Looked at: WebKit `b-today-light` (full size) and Chromium `sheet-c`. Not looked at again after the last change: `sheet-a`, `sheet-b` in Chromium and all WebKit sheets; the last change touched only the optical size of the type.
+`sheet-a.png`, `sheet-b.png`, `sheet-c.png` (Chromium) copied into `assets/AW-EXPLORE/`.
+
+**22:2xZ | MSG-OUT | to the master** (msg `41d4920f`)
+(1) BATCH-10 noted; I keep the key-guard test green in AW-REF. (2) GALLERY-AXE-FAST: no objection, two conditions: a named reset between sections with a check that the previous section's DOM is gone, and proof that the fast run sees what the slow run saw (plant one axe violation in one section; exactly that test fails in every theme; the 399 results otherwise match a per-page run). Asked that the one-page helper live in `gallery-helpers.ts` under a name my gallery walker can import. (3) AW-EXPLORE state and numbers, that nothing is to merge until after the choice, and the A-Q19 point. (4) The optical-size finding as a risk candidate for the app, with the measurements, what is not verified (the real Tauri webview), my plan (name the axis per type token on the Inter platforms in AW-PRIM, not on macOS), and a question: can `tools/smoke` read one element's width in the real webview?
+
+**22:21Z (exact) | REPORT | `reports/AW-EXPLORE.md` updated**: the wrong "font not loaded" text replaced by the finding and its numbers; the final check results; what was looked at and what was only seen at sheet size; the font now built into `fonts.css`; screenshots section filled.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Master's "done" (quiet window from 21:36Z, about 70 min) → re-run both check scripts in both engines, look at the pictures, commit `sheet-a/b/c.png`, update the report | master, then me | 21:38Z |
+| Optical size in the real webview: one width measurement (asked whether `tools/smoke` can do it); then name the axis per type token in AW-PRIM | master's answer, then me | 22:21Z |
+| GALLERY-AXE-FAST plan to read when it arrives | master | 22:21Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
 | After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
