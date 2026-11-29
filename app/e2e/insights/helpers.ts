@@ -28,6 +28,23 @@ export async function openInsightsDashboard(page: Page) {
   await expect(page.getByRole("treegrid")).toBeVisible();
 }
 
+export type InsightsLevel = "dashboard" | "deck" | "card";
+
+/**
+ * Walks from the opened app to an Insights level: the Dashboard, a deck (Biology), or a card from
+ * the map. The sidebar must be reachable, so open the app wide and resize afterwards.
+ */
+export async function openInsightsLevel(page: Page, level: InsightsLevel) {
+  await openInsightsDashboard(page);
+  if (level === "dashboard") return;
+  await page.getByRole("button", { name: "Open Insights for Biology", exact: true }).click();
+  const map = page.getByRole("grid", { name: "Card map" });
+  await expect(map).toBeVisible();
+  if (level === "deck") return;
+  await map.getByRole("gridcell").first().click();
+  await expect(page.getByTitle("Card, question")).toBeVisible();
+}
+
 /** Records every IPC command name into `window.__ipcCalls` (call before the first navigation). */
 export async function recordIpc(page: Page) {
   await page.addInitScript(() => {
