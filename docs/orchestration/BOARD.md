@@ -11,13 +11,13 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | RTL-DS | in progress | 2026-11-29T05:06Z | PREACT-FOCUS r1 merged in BATCH-7 |
+| design-system | — | idle (RTL-DS approved, BATCH-8; next: P18.08 once P18.11 + REVIEWER-SHOT-STABLE are on its base) | — | RTL-DS approved |
 | ui-study | REVIEWER-SHOT-STABLE (R28; effort high) | in progress | 2026-11-29T04:23Z | DECK-EMPTY-ADD in PR #4 |
 | ui-authoring | — | idle (P18.11 approved, BATCH-8; next: WIRE-P15.01b) | — | P18.11 approved |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-REVIEWER-SHOT-STABLE + IO-FADE-PRECONDITION (ui-study, high effort) · RTL-DS (design-system). Approved for BATCH-8: P18.11. main's push CI: red on one Windows test (R25; fix in the high-effort step).
+REVIEWER-SHOT-STABLE + IO-FADE-PRECONDITION (ui-study, high effort). Approved for BATCH-8: P18.11, RTL-DS. main's push CI: red on one Windows test (R25; fix in the high-effort step).
 
 ## In review / waiting to merge
 
