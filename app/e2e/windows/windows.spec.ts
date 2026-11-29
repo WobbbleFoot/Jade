@@ -21,7 +21,12 @@ interface Case {
 }
 
 const CASES: Case[] = [
-  { label: "add", title: "Add", proof: (p) => p.getByRole("combobox", { name: "Note type" }) },
+  {
+    label: "add",
+    title: "Add",
+    // The picker is a text input plus a toggle button, both named "Note type": take the input.
+    proof: (p) => p.getByRole("combobox", { name: "Note type" }).first(),
+  },
   { label: "settings", title: "Settings", proof: (p) => p.getByRole("tablist") },
   {
     label: "note-types",
@@ -63,7 +68,7 @@ test("window stats stays a placeholder: Statistics is a main-window screen (A-Q2
 test("the Add window starts on the current deck and adds a note", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/?window=add");
-  const deck = page.getByRole("combobox", { name: "Deck" });
+  const deck = page.getByRole("combobox", { name: "Deck" }).first();
   await expect(deck).toBeVisible({ timeout: 45_000 });
   await expect(deck).toHaveValue("Default");
 

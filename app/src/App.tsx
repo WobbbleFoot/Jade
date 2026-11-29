@@ -55,12 +55,14 @@ function App() {
   }
   if (isScreenKind(kind)) {
     const Screen = SCREENS[kind];
+    // The shell sits inside Suspense on purpose: the window's heading and landmark appear with
+    // its screen, so a page-level check that waits for the heading never sees a half-loaded window.
     return (
-      <SecondaryWindow kind={kind}>
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        <SecondaryWindow kind={kind}>
           <Screen />
-        </Suspense>
-      </SecondaryWindow>
+        </SecondaryWindow>
+      </Suspense>
     );
   }
   // Statistics is a main-window screen only (A-Q24); nothing opens this window.
