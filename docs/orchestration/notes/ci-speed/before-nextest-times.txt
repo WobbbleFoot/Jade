@@ -1,0 +1,1322 @@
+28.068 athena-sync-server::data_safety_sync data_safety_client_survives_corrupt_server_replies
+23.452 athena-core::data_safety_fuzz data_safety_fuzz_import_apkg_never_panics_and_rejects_atomically
+16.296 athena-core::data_safety_fuzz data_safety_fuzz_import_apkg_with_corrupt_inner_collection
+6.894 athena-sync-server::data_safety_sync data_safety_media_sync_failure_at_every_request_converges
+6.733 athena-core scheduler::fsrs::history_parity_tests::simulator_request_mapping_matches_anki
+5.696 athena-sync-server::data_safety_sync data_safety_incremental_sync_survives_a_failure_at_every_request
+5.482 athena-sync-server::data_safety_sync data_safety_server_survives_hostile_bodies_on_every_endpoint
+5.361 athena-core scheduler::queue::counts::tests::deck_tree_budget
+4.823 athena-core::data_safety_kill data_safety_kill_during_import_is_all_or_nothing
+4.586 athena-sync-server::client media_add_delete_and_conflict
+4.261 athena-core::data_safety_kill data_safety_abort_at_each_import_step_rolls_everything_back
+3.171 athena-sync-server::data_safety_sync data_safety_full_sync_failure_leaves_both_sides_unchanged_and_retries
+2.934 athena-sync-server::client add_edit_delete_converge_across_two_clients
+2.640 athena-core stats::insights_tests::property_tree_node_equals_deck_insights_node
+2.500 athena-sync-server::client interrupted_sync_changes_neither_side_and_recovers
+2.365 athena-core::data_safety_fuzz data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports
+2.335 athena-sync-server::client schema_change_requires_a_user_choice_then_full_syncs
+2.216 athena-core::data_safety_kill data_safety_kill_during_add_note_keeps_every_acknowledged_note
+1.975 athena-core::data_safety_kill data_safety_kill_during_answer_keeps_revlog_and_cards_consistent
+1.660 athena-core::data_safety_fuzz data_safety_fuzz_inspect_package_never_panics
+1.619 athena-core stats::insights_core_tests::map_payload_stays_under_the_d16_byte_budget
+1.538 athena-sync-server::data_safety_sync data_safety_server_rejects_out_of_range_ids_mtimes_and_usns
+1.317 athena-sync-server::client full_sync_summary_shows_both_sides
+0.901 athena-sync-server::sync two_clients_converge_on_different_and_same_objects
+0.860 athena-sync-server::sync idle_sessions_roll_back_and_unlock
+0.817 athena-core::data_safety_fuzz data_safety_fuzz_template_search_and_cloze_parsers_never_panic
+0.712 athena-sync-server::client shell_flow_register_login_sync_whoami_logout_clears_the_store
+0.694 athena-testkit::parity next_states
+0.653 athena-sync-server::media dedup_across_users_does_not_leak
+0.651 athena-sync-server::client bad_token_is_an_auth_error_and_never_echoed
+0.641 athena-sync-server::data_safety_sync data_safety_abort_releases_the_lock_before_replying
+0.597 athena-sync-server::sync a_deck_deleted_on_a_removes_its_revlog_on_b_without_a_full_sync
+0.514 athena-testkit::parity queue_order
+0.482 athena-sync-server::sync a_deck_deleted_on_b_removes_its_revlog_on_a_without_a_full_sync
+0.478 athena-core::data_safety_kill data_safety_completed_import_needs_no_repair
+0.465 athena-sync-server::accounts a_botnet_guessing_one_account_trips_the_email_limit
+0.436 athena-testkit::parity answer_sequences
+0.431 athena-sync-server media::store::tests::refcounted_blobs
+0.421 athena-sync-server::sync upload_aborts_a_running_session
+0.416 athena-testkit::parity load_balancer
+0.409 athena-sync-server::media quota_is_enforced
+0.408 athena-sync-server::media upload_changes_download_round_trip
+0.396 athena-sync-server::client register_signs_in_and_whoami_never_returns_secrets
+0.393 athena-sync-server::sync sanity_mismatch_requires_a_full_sync
+0.380 athena-sync-server::sync upload_replaces_the_collection_and_download_round_trips
+0.357 athena-sync-server::sync abort_leaves_the_server_unchanged_and_releases_the_lock
+0.356 athena-sync-server::media_store fs_store_meets_the_contract
+0.351 athena-sync-server::media bad_uploads_are_rejected_and_change_nothing
+0.338 athena-sync-types::data_safety_codec data_safety_codec_valid_round_trips_and_hostile_input_never_panics
+0.333 athena-sync-server::sync out_of_order_chunks_end_the_session
+0.315 athena-sync-server::deploy_kit backup_then_restore_round_trips_wal_databases_and_media
+0.294 athena-testkit::parity filtered_custom_study
+0.293 athena-sync-server::client server_too_old_busy_and_full_sync_are_typed
+0.284 athena-sync-server::sync bad_uploads_are_rejected_and_change_nothing
+0.276 athena-sync-server::media_store s3_store_meets_the_contract_against_a_fake_s3
+0.274 athena-sync-server::sync uploads_over_quota_are_refused
+0.264 athena-sync-server::accounts unknown_routes_are_json_404
+0.257 athena-testkit::parity packages
+0.255 athena-sync-server::accounts the_real_user_still_logs_in_from_a_known_ip_while_the_email_limit_is_tripped
+0.250 athena-core template::parser::tests::shortcuts_match_plain_rescanning
+0.247 athena-testkit::parity manual_ops
+0.218 athena-sync-server::accounts auth_endpoints_are_rate_limited_per_ip
+0.208 athena-sync-server sync::abort_tests::errored_call_returns_only_after_the_file_lock_is_released
+0.203 athena-sync-server::logging logs_are_json_and_never_contain_secrets
+0.197 athena-sync-server::accounts brute_force_across_accounts_locks_the_ip
+0.181 athena-testkit::parity cardgen
+0.179 athena-sync-server::accounts an_attacker_cannot_lock_the_victim_out_from_another_ip
+0.173 athena-sync-server::client typed_reasons_for_auth_weak_password_and_network
+0.173 athena-sync-server::accounts bodies_are_size_limited_and_zstd_is_accepted
+0.155 athena-core sync_client::engine_tests::deletions_propagate_through_graves
+0.154 athena-sync-server::sync first_sync_and_auth_rules
+0.154 athena-sync-server::accounts brute_force_locks_the_account_with_backoff
+0.153 athena-sync-server::sync account_deletion_aborts_a_running_session
+0.146 athena-sync-server::deploy_kit healthcheck_flag_reports_server_state
+0.143 athena-core sync_client::engine_tests::graves_remove_the_revlog_of_cards_and_of_notes_cards
+0.135 athena-core sync_client::engine_tests::same_object_newer_mtime_wins_everywhere
+0.127 athena-testkit::parity search
+0.124 athena-core sync_client::engine_tests::different_objects_converge
+0.123 athena-core sync_client::engine_tests::a_failed_session_rolls_back_everything
+0.122 athena-sync-server db::tests::migrations_are_idempotent_on_a_file
+0.115 athena-sync-server::accounts register_validates_and_signs_in
+0.115 athena-sync-server::accounts delete_account_needs_the_password_and_removes_everything
+0.113 athena-core sync_client::engine_tests::a_revlog_row_for_a_graved_card_is_not_reinserted_as_an_orphan
+0.110 athena-core sync_client::engine_tests::first_sync_uploads_everything_and_rescan_is_empty
+0.105 athena-core sync_client::engine_tests::revlog_is_insert_or_ignore_and_chunks_page
+0.103 athena-sync-server::accounts serves_on_loopback
+0.098 athena-testkit::parity renders
+0.098 athena-sync-server::accounts trusted_proxy_gives_each_client_its_own_budget
+0.098 athena-core undo::tests::notetype_note_card_tag_and_revlog_writes_undo_byte_for_byte
+0.096 athena-sync-server::accounts registration_can_be_disabled
+0.096 athena-sync-server::accounts login_checks_the_password
+0.096 athena-core sync_client::engine_tests::notetype_field_count_change_needs_full_sync
+0.095 athena-sync-server::accounts bad_bearer_tokens_are_rejected
+0.094 athena-sync-server::accounts tokens_expire
+0.093 athena-sync-server::deploy_kit backup_keeps_only_the_newest_archives
+0.089 athena-sync-server::accounts spoofed_forwarded_for_cannot_dodge_the_ip_limit
+0.089 athena-sync-server::accounts refresh_rotates_and_logout_revokes
+0.089 athena-sync-server::accounts healthz_and_metrics_need_no_version_or_auth
+0.082 athena-sync-server::accounts export_without_a_collection_is_404_and_reset_is_off
+0.081 athena-sync-types::data_safety_codec data_safety_codec_zstd_bomb_is_bounded
+0.077 athena-sync-server::accounts protocol_routes_require_the_version_header
+0.076 athena-testkit::parity deck_counts
+0.075 athena-core template::card_tests::type_in_unknown_field_and_cloze
+0.070 athena-core undo::tests::deck_ops_undo_and_redo_byte_for_byte
+0.065 athena-core text::tests::utilities_survive_malformed_input
+0.064 athena-core template::card_tests::cloze_card_uses_its_ordinal
+0.062 athena-core template::card_tests::partial_browser_and_special_fields
+0.061 athena-sync-server sync::abort_tests::abort_is_bounded_when_the_session_thread_holds_the_lock
+0.061 athena-core template::card_tests::tts_cloze_blank_is_spoken_as_blank_text
+0.059 athena-core template::card_tests::type_in_placeholders
+0.059 athena-core template::card_tests::preview_of_unsaved_note
+0.054 athena-core undo::tests::preset_ops_undo_and_redo_byte_for_byte_including_col_scm
+0.054 athena-core template::card_tests::front_side_audio_is_stripped_and_answer_audio_indexed_from_zero
+0.053 athena-core undo::tests::config_ops_undo_and_redo_byte_for_byte
+0.053 athena-core sync_client::auth_file::tests::round_trip_clear_and_permissions
+0.051 athena-core sync_client::transport::tests::https_rejects_a_self_signed_certificate
+0.050 athena-core storage::sqlite::tests::retrievability_function_is_registered_on_open
+0.050 athena-core storage::notetype_tests::sort_field_follows_its_field_when_fields_move
+0.049 athena-sync-server limiter::tests::known_clients_expire_and_stay_bounded
+0.048 athena-core text::tests::html_to_text_line_matches_anki_browser_cells
+0.046 athena-sync-server::media_store s3_store_surfaces_auth_failures
+0.046 athena-core text::tests::extract_media_refs_finds_every_reference_kind
+0.045 athena-core undo::tests::op_changes_invariant_deck_ops
+0.045 athena-core undo::tests::a_new_op_clears_redo_and_the_stack_keeps_the_last_30
+0.045 athena-core sync_client::transport::tests::https_accepts_a_certificate_from_a_trusted_test_ca
+0.044 athena-core template::card_tests::notetype_preview_uses_unsaved_templates_and_css
+0.043 athena-core template::card_tests::notetype_preview_cloze
+0.042 athena-core undo::tests::op_changes_invariant_tag_ops
+0.039 athena-core storage::rows::tests::unicase_unique_name_clash_is_a_conflict_and_changes_nothing
+0.038 athena-core template::card_tests::tts_arguments_and_html_are_parsed
+0.037 athena-core sync_client::engine_tests::a_chunk_revlog_row_of_a_graved_card_is_ignored_but_others_land
+0.036 athena-sync-server password::tests::hashes_are_argon2id_salted_and_verify
+0.036 athena-core undo::tests::mark_changes_adds_flags_and_derived_flags_follow_tables
+0.035 athena-core tags::tests::set_tag_collapsed_updates_registered_and_virtual_parents
+0.034 athena-core undo::tests::op_changes_invariant_config_ops
+0.034 athena-core tags::tests::reparent_moves_tags_and_children
+0.034 athena-core tags::tests::rename_can_change_case_and_adopts_existing_target_case
+0.033 athena-core undo::study_queues_tests::preset_update_and_remove_flag_queues_add_does_not
+0.033 athena-core storage::notetype_tests::unchanged_update_writes_nothing
+0.032 athena-core undo::study_queues_tests::preferences_rollover_and_learn_ahead_flag_queues
+0.032 athena-core undo::study_queues_tests::custom_study_bump_flags_queues_but_answering_does_not
+0.032 athena-core text::tests::strip_html_preserving_media_filenames_matches_anki
+0.031 athena-core sync_client::transport::tests::https_rejects_the_test_ca_leaf_without_the_test_root
+0.031 athena-core storage::notetype_tests::template_mtime_and_usn_change_only_for_changed_templates
+0.030 athena-sync-server::deploy_kit env_example_only_names_variables_the_server_or_compose_reads
+0.030 athena-core undo::tests::op_changes_invariant_preset_ops
+0.030 athena-core undo::study_queues_tests::deck_limit_overrides_flag_queues
+0.030 athena-core template::render_tests::cloze_filters_render_clozes
+0.030 athena-core template::card_tests::av_tags_extracted_in_document_order
+0.030 athena-core tags::tests::remove_tags_removes_children_from_notes_and_registry
+0.030 athena-core tags::tests::marked_and_leech_are_ordinary_tags
+0.030 athena-core storage::rows::tests::table_columns_match_the_created_schema_in_order
+0.029 athena-core undo::study_queues_tests::scheduling_config_set_inside_an_op_flags_queues
+0.029 athena-core undo::study_queues_tests::scheduling_bool_flags_queues
+0.029 athena-core tags::tests::tag_tree_adds_missing_parents_and_sorts_per_level
+0.029 athena-core tags::tests::failing_op_rolls_back_registry_and_notes
+0.029 athena-core storage::notetype_tests::remove_notetype_deletes_all_its_rows
+0.028 athena-core text::tests::strip_html_removes_tags_spaces_blocks_and_decodes_entities
+0.028 athena-core template::card_tests::missing_card_is_not_found
+0.028 athena-core storage::rows::tests::composite_keys_and_text_keys_work
+0.027 athena-core undo::tests::nested_ops_join_the_outer_undo_entry
+0.027 athena-core text::tests::strip_html_borrows_when_nothing_changes
+0.026 athena-core undo::tests::skip_undo_and_clear_undo_empty_both_stacks
+0.026 athena-core undo::tests::op_changes_invariant_generic_transact
+0.026 athena-core undo::tests::failing_closure_rolls_back_and_records_nothing
+0.026 athena-core undo::study_queues_tests::non_scheduling_config_does_not_flag_queues
+0.026 athena-core undo::study_queues_tests::collapsing_a_deck_does_not_flag_queues
+0.026 athena-core template::card_tests::notetype_preview_validates_inputs
+0.026 athena-core tags::tests::renaming_a_parent_renames_children_in_notes_and_registry
+0.026 athena-core tags::tests::rename_of_an_unused_tag_and_invalid_names
+0.026 athena-core storage::sqlite::tests::unicase_collation_matches_non_ascii_case_variants
+0.025 athena-sync-types codec::tests::decompression_bomb_is_rejected
+0.025 athena-sync-server db::tests::deleting_a_user_cascades
+0.025 athena-core time::tests::zone_offsets_are_minutes_west_and_follow_dst
+0.025 athena-core tags::tests::names_are_normalized_like_anki
+0.025 athena-core storage::rows::tests::wrong_arity_is_an_internal_error
+0.024 athena-core undo::tests::transact_no_undo_writes_without_an_entry_or_changes
+0.024 athena-core template::parser_tests::renders_with_fields_matches_anki
+0.024 athena-core tags::tests::register_tags_existing_case_wins_and_output_is_canonical
+0.024 athena-core tags::tests::clear_unused_tags_keeps_parents_of_used_tags
+0.024 athena-core storage::rows::tests::put_row_inserts_then_updates_and_returns_before_images
+0.023 athena-core undo::tests::undo_and_redo_with_empty_stacks_are_invalid_input
+0.023 athena-core tags::tests::matching_is_unicode_case_insensitive
+0.022 athena-core text::tests::strip_html_preserving_entities_keeps_entities
+0.022 athena-core text::tests::field_checksum_goldens
+0.022 athena-core template::card_tests::diff_snapshots
+0.021 athena-sync-types::schema_snapshot protocol_schema_matches_committed_snapshot
+0.021 athena-core sync_client::transport::tests::endpoint_parsing
+0.020 athena-sync-server limiter::tests::lockout_prunes_expired_entries_and_stays_bounded
+0.020 athena-core template::render_tests::field_is_empty_matches_anki
+0.020 athena-core template::parser_tests::template_field_refs_reports_parse_errors
+0.019 athena-core text::tests::normalize_to_nfc_composes
+0.018 athena-core time::tests::system_clock_is_after_2025_and_offset_is_sane
+0.018 athena-core template::card_tests::tts_cloze_blank_argument_parsing
+0.017 athena-sync-types codec::tests::decompressed_exactly_at_limit_is_accepted
+0.017 athena-sync-types account::tests::account_info_wire_shape
+0.016 athena-core template::render_tests::type_in
+0.016 athena-core template::render_tests::furigana_kana_kanji
+0.016 athena-core template::render_tests::front_side
+0.015 athena-sync-types schema::tests::deterministic
+0.015 athena-sync-types::schema_snapshot every_endpoint_is_documented_in_sync_protocol
+0.015 athena-core template::render_tests::text_and_unknown_filters
+0.015 athena-core template::render_tests::optional_reversed
+0.015 athena-core template::card_tests::strip_av_tags_removes_everything
+0.015 athena-core sync_client::transport::tests::parses_length_and_chunked_bodies
+0.015 athena-core storage::sqlite::tests::in_trx_rolls_back_on_error_and_commits_on_ok
+0.014 athena-sync-types codec::tests::large_bodies_are_zstd_and_round_trip
+0.014 athena-sync-server accounts::tests::emails_are_normalized_and_validated
+0.014 athena-core text::tests::entity_table_is_sorted_and_complete
+0.014 athena-core template::render_tests::special_fields
+0.014 athena-core template::parser_tests::template_field_refs_skips_empty_key
+0.014 athena-core template::parser_tests::long_unclosed_input_parses_as_text
+0.014 athena-core template::parser_tests::cloze_field_names_follow_cloze_filters
+0.014 athena-core sync_client::transport::tests::debug_hides_the_token
+0.014 athena-core storage::sqlite::tests::unicase_collation_orders_case_insensitively
+0.013 athena-sync-types codec::tests::bad_inputs_are_invalid
+0.013 athena-core time::tests::fixed_clock_is_settable_advanceable_and_shared
+0.013 athena-core template::render_tests::tts
+0.013 athena-core template::render_tests::syntax_and_empty_key_errors
+0.013 athena-core template::render_tests::reversed
+0.013 athena-core template::render_tests::missing_field_error
+0.013 athena-core template::card_tests::sequence_matcher_matches_python_difflib
+0.013 athena-core sync_client::session::tests::graves_are_split_into_bounded_pieces
+0.012 athena-sync-types collection::tests::graves_helpers
+0.012 athena-sync-server db::tests::tokens_expire_rotate_and_revoke
+0.012 athena-core text::tests::normalize_field_removes_ascii_controls_except_newline_and_tab
+0.012 athena-core template::render_tests::basic
+0.012 athena-core template::parser_tests::template_field_refs_lists_unique_keys_in_order
+0.011 athena-sync-types schema::tests::every_ref_resolves
+0.011 athena-sync-server media::s3::tests::hmac_matches_rfc4231_case_2
+0.011 athena-sync-server app::client_ip_tests::garbage_header_falls_back_to_the_proxy
+0.011 athena-core time::tests::timestamps_serialise_as_plain_numbers
+0.011 athena-core template::render_tests::text_comments_and_legacy_delimiters
+0.011 athena-core template::render_tests::hint
+0.011 athena-core template::parser_tests::parse_trees_match_expected
+0.011 athena-core template::parser_tests::parse_errors_match_expected
+0.011 athena-core template::parser_tests::empty_key_error_keeps_its_details_code
+0.011 athena-core storage::sqlite::tests::constraint_violations_map_to_conflict_and_missing_rows_to_not_found
+0.010 athena-sync-types schema::tests::json_bodies_are_named_types
+0.010 athena-sync-types collection::tests::decision_wire_shapes
+0.010 athena-sync-server::deploy_kit minio_is_optional_and_off_by_default
+0.010 athena-sync-server::deploy_kit compose_never_publishes_the_server_and_scopes_proxy_trust
+0.010 athena-core time::tests::fixed_clock_offset_is_minutes_west
+0.010 athena-core text::tests::encode_attribute_matches_htmlescape
+0.010 athena-core text::tests::decode_entities_is_anki_strict
+0.010 athena-core tests::stub_macro_returns_not_implemented_with_step
+0.010 athena-core tests::core_version_matches_package
+0.010 athena-core template::parser_tests::errors_convert_to_template_app_errors_with_details
+0.010 athena-core template::parser_tests::error_messages_are_user_readable
+0.010 athena-core sync_client::session::tests::out_of_js_range_values_are_rejected
+0.009 athena-sync-server limiter::tests::lockout_backs_off_exponentially_and_caps
+0.009 athena-sync-server full::tests::capped_writer_stops_at_the_limit
+0.009 athena-sync-server::deploy_kit shell_scripts_parse_and_are_executable
+0.009 athena-sync-server db::tests::purge_drops_expired_tokens_and_empty_sessions
+0.009 athena-core time::tests::millis_to_secs_floors_toward_negative_infinity
+0.009 athena-core sync_client::session::tests::sanity_marker_maps_to_full_sync
+0.008 athena-sync-server::deploy_kit caddy_hides_metrics_and_proxies_to_the_server
+0.008 athena-sync-server db::tests::emails_are_unique_case_insensitively
+0.008 athena-sync-server db::tests::debug_output_redacts_hashes
+0.008 athena-sync-server app::client_ip_tests::ipv6_clients_share_a_bucket_per_64
+0.007 athena-testkit::parity diff_reports_mismatches
+0.007 athena-sync-types::schema_snapshot snapshot_records_current_protocol_version
+0.007 athena-sync-types error::tests::display_is_log_friendly
+0.007 athena-sync-types error::tests::default_statuses
+0.007 athena-sync-types endpoints::tests::only_registration_login_and_token_endpoints_skip_auth
+0.007 athena-sync-types endpoints::tests::method_and_path_pairs_are_unique
+0.007 athena-sync-types endpoints::tests::get_requests_never_have_json_bodies
+0.007 athena-sync-server metrics::tests::renders_counters
+0.007 athena-sync-server media::s3::tests::https_endpoint_is_refused_and_secret_is_redacted
+0.007 athena-sync-server media::s3::tests::amz_dates
+0.007 athena-sync-server::deploy_kit dockerfile_is_multistage_nonroot_with_healthcheck
+0.007 athena-sync-server config::tests::defaults_bind_loopback_only
+0.007 athena-sync-server config::tests::cidr_matching
+0.007 athena-sync-server app::client_ip_tests::spoofed_leftmost_entries_are_skipped
+0.006 athena-sync-types tests::version_header_accepts_only_current_version
+0.006 athena-sync-types tests::empty_is_an_empty_object
+0.006 athena-sync-types rows::tests::deck_names_keep_unit_separator
+0.006 athena-sync-types rows::tests::card_row_wire_shape_keeps_db_enum_values
+0.006 athena-sync-types media::tests::media_sanity_shapes
+0.006 athena-sync-types media::tests::manifest_wire_shape
+0.006 athena-sync-types media::tests::batch_limits_match_spec
+0.006 athena-sync-types error::tests::unknown_kind_is_rejected
+0.006 athena-sync-types error::tests::all_six_kinds_have_spec_names
+0.006 athena-sync-types endpoints::tests::every_path_is_versioned
+0.006 athena-sync-types conflict::tests::unchanged_existing_row_always_loses
+0.006 athena-sync-types codec::tests::identity_encoding_is_plain
+0.006 athena-sync-server sync::abort_tests::abort_returns_once_the_lock_is_free_and_unknown_sessions_are_a_no_op
+0.006 athena-sync-server password::tests::production_cost_matches_owasp
+0.006 athena-sync-server::media_store media_store_selection_from_env
+0.006 athena-sync-server media::s3::tests::signing_key_matches_aws_documentation_example
+0.006 athena-sync-server media::s3::tests::parses_chunked_and_sized_responses
+0.006 athena-sync-server limiter::tests::rate_limit_resets_each_minute
+0.006 athena-sync-server config::tests::proxy_trust_is_off_by_default_and_needs_cidrs
+0.006 athena-sync-server config::tests::parses_every_variable
+0.006 athena-sync-server config::tests::bad_values_name_the_variable
+0.006 athena-sync-server app::client_ip_tests::mapped_ipv6_peer_matches_ipv4_trusted_proxies
+0.006 athena-core::data_safety_kill data_safety_kill_worker
+0.005 athena-sync-types rows::tests::note_row_has_no_derived_columns
+0.005 athena-sync-types rows::tests::negative_interval_means_seconds
+0.005 athena-sync-types media::tests::sha1_format
+0.005 athena-sync-types media::tests::safe_filenames
+0.005 athena-sync-types error::tests::full_sync_required_carries_reason
+0.005 athena-sync-types error::tests::error_body_wire_shape
+0.005 athena-sync-types conflict::tests::tie_goes_to_server_on_both_sides
+0.005 athena-sync-types conflict::tests::newer_mtime_wins_when_both_changed
+0.005 athena-sync-types conflict::tests::missing_row_is_inserted
+0.005 athena-sync-types conflict::tests::both_sides_converge_for_every_ordering
+0.005 athena-sync-types collection::tests::unknown_fields_are_ignored_for_forward_compatibility
+0.005 athena-sync-types collection::tests::small_changes_empty
+0.005 athena-sync-types collection::tests::sanity_response_shapes
+0.005 athena-sync-types collection::tests::meta_uses_mod_on_the_wire
+0.005 athena-sync-types codec::tests::threshold_is_strictly_greater_than_1024
+0.005 athena-sync-types codec::tests::small_bodies_stay_plain_json
+0.005 athena-sync-types codec::tests::plain_body_over_limit_is_rejected
+0.005 athena-sync-types account::tests::token_lifetimes_match_spec
+0.005 athena-sync-types account::tests::password_policy_counts_characters
+0.005 athena-sync-types account::tests::debug_never_prints_secrets
+0.005 athena-sync-server password::tests::tokens_are_256_bit_and_unique
+0.005 athena-sync-server::media_store s3_store_meets_the_contract_against_minio
+0.005 athena-sync-server app::client_ip_tests::header_ignored_when_trust_proxy_is_off
+0.005 athena-sync-server app::client_ip_tests::header_ignored_from_untrusted_peer
+0.005 athena-sync-server app::client_ip_tests::header_honoured_from_trusted_peer
+0.004 athena-sync-types collection::tests::chunk_limits
+        PASS [   2.992s] ( 814/1322) athena-core scheduler::fsrs::params::tests::trains_21_finite_params_on_synthetic_history
+        PASS [   2.827s] ( 739/1322) athena-core scheduler::fsrs::history_parity_tests::optimizer_params_match_anki
+        PASS [   2.451s] ( 725/1322) athena-core scheduler::fsrs::history_parity_tests::workload_matches_anki
+        PASS [   1.851s] ( 356/1322) athena-app tests::bindings_are_up_to_date
+        PASS [   1.660s] ( 680/1322) athena-core scheduler::fsrs::history_parity_tests::memory_states_match_anki
+        PASS [   1.639s] (  71/1322) athena-app commands::config::fsrs_job_tests::recompute_runs_as_a_job_with_progress_and_cancel_keeps_marker
+        PASS [   1.617s] ( 421/1322) athena-core dbcheck::tests::parity::due_and_odue_repair_matches_anki_rules_on_generated_rows
+        PASS [   1.216s] ( 693/1322) athena-core scheduler::fsrs::parity_tests::next_states_match_anki
+        PASS [   1.059s] ( 306/1322) athena-core browser::table::tests::browser_first_page_budget
+        PASS [   0.891s] ( 985/1322) athena-core stats::insights_tests::property_parent_equals_the_direct_union_of_its_subtree
+        PASS [   0.884s] ( 843/1322) athena-core scheduler::queue::session::tests::answer_to_next_card_is_fast
+        PASS [   0.787s] ( 154/1322) athena-app protocols::plugin_store::tests::total_size_cap_is_enforced_across_entries
+        PASS [   0.669s] ( 133/1322) athena-app protocols::plugin_store::tests::declared_size_that_lies_is_caught_while_reading
+        PASS [   0.604s] ( 856/1322) athena-core scheduler::states::review::tests::passing_intervals_are_ordered_and_bounded
+        PASS [   0.589s] ( 654/1322) athena-core scheduler::fsrs::parity_tests::answer_sequences_match_anki
+        PASS [   0.557s] ( 648/1322) athena-core scheduler::fsrs::history_parity_tests::evaluate_honours_cutoff_like_anki
+        PASS [   0.549s] ( 596/1322) athena-core media_sync::tests::detects_add_modify_delete_and_rescan_is_a_noop
+        PASS [   0.535s] ( 653/1322) athena-core scheduler::fsrs::parity_tests::load_balancer_matches_anki
+        PASS [   0.530s] ( 727/1322) athena-core scheduler::queue::builder::tests::parity_queue_order_fixture
+        PASS [   0.451s] ( 127/1322) athena-app protocols::plugin_store::tests::oversized_and_too_many_files_are_rejected
+        PASS [   0.448s] ( 122/1322) athena-app protocols::plugin_store::tests::highly_compressible_bomb_is_rejected_by_ratio
+        PASS [   0.432s] ( 753/1322) athena-core scheduler::queue::gather::tests::every_review_order
+        PASS [   0.369s] ( 558/1322) athena-core media_sync::tests::delete_then_readd_counts_as_added
+        PASS [   0.366s] (  59/1322) athena-app profile::periodic::tests::crossing_rollover_triggers_exactly_one_event
+        PASS [   0.360s] ( 634/1322) athena-core scheduler::fsrs::history_parity_tests::reschedule_matches_anki
+        PASS [   0.360s] ( 563/1322) athena-core media_sync::tests::touching_without_changing_content_is_not_dirty
+        PASS [   0.342s] ( 414/1322) athena-core import_export::apkg::other_tests::other_blobs_survive_import_and_export_unchanged
+        PASS [   0.336s] ( 555/1322) athena-core media_sync::tests::size_change_with_same_mtime_is_detected
+        PASS [   0.332s] (  94/1322) athena-app protocols::csp::tests::frontend_source_makes_no_outbound_requests
+        PASS [   0.309s] ( 311/1322) athena-core dbcheck::tests::parity::home_odue_is_zeroed_only_for_positive_odue_on_learning_or_review_queue_cards
+        PASS [   0.291s] ( 546/1322) athena-core media_sync::tests::cancelled_scan_changes_nothing
+        PASS [   0.289s] ( 410/1322) athena-core import_export::apkg::answers_tests::a_q6_out_of_range_values_fail_with_the_object_named
+        PASS [   0.287s] (  21/1322) athena-app commands::media::tests::check_reports_missing_unused_and_field_style_url_counts_as_used
+        PASS [   0.266s] (  57/1322) athena-app profile::periodic::tests::resume_after_days_asleep_is_one_event_with_new_day
+        PASS [   0.263s] ( 545/1322) athena-core media_sync::tests::last_media_usn_persists
+        PASS [   0.244s] (  55/1322) athena-app profile::ops::tests::commands_without_open_collection_fail_not_found
+        PASS [   0.240s] (  56/1322) athena-app profile::periodic::tests::clock_going_backwards_is_not_a_rollover
+        PASS [   0.234s] (  62/1322) athena-app profile::state::tests::first_launch_creates_and_opens_default
+        PASS [   0.234s] ( 188/1322) athena-core backup::restore_tests::restored_backup_equals_the_original
+        PASS [   0.231s] ( 493/1322) athena-core import_export::foreign::tests::schema_11_usn_matches_the_schema_18_range_rule
+        PASS [   0.230s] ( 736/1322) athena-core scheduler::queue::gather::tests::every_gather_priority
+        PASS [   0.227s] ( 541/1322) athena-core media_sync::tests::ignores_subfolders_and_invalid_names
+        PASS [   0.226s] (  15/1322) athena-app commands::maintenance::tests::check_database_reports_and_unregisters
+        PASS [   0.226s] (  11/1322) athena-app commands::config::fsrs_job_tests::open_leaves_a_running_job_alone
+        PASS [   0.225s] ( 788/1322) athena-core scheduler::queue::session::tests::scripted_thirty_answer_session
+        PASS [   0.224s] (  58/1322) athena-app profile::periodic::tests::sleep_is_capped_and_targets_next_day
+        PASS [   0.222s] ( 718/1322) athena-core scheduler::queue::counts::tests::counts_equal_the_gathered_queue_for_each_deck
+        PASS [   0.220s] ( 631/1322) athena-core scheduler::fsrs::history_parity_tests::training_item_counts_match_anki
+        PASS [   0.220s] (  22/1322) athena-app commands::notes::tests::find_duplicates_groups_notes_sharing_a_field
+        PASS [   0.220s] ( 187/1322) athena-core backup::tests::restore_replaces_an_existing_collection
+        PASS [   0.217s] (  54/1322) athena-app profile::ops::tests::mutation_on_temp_collection_yields_broadcast
+        PASS [   0.217s] (  20/1322) athena-app commands::media::tests::trash_unused_then_restore_and_tag_missing
+        PASS [   0.216s] ( 403/1322) athena-core import_export::apkg::answers_tests::a_p08_02_fixed_values_are_counted
+        PASS [   0.215s] (  63/1322) athena-app profile::state::tests::second_process_cannot_open_same_profile
+        PASS [   0.212s] (  23/1322) athena-app commands::notes::tests::image_occlusion_add_get_update_round_trip
+        PASS [   0.209s] (  18/1322) athena-app commands::media::tests::add_file_returns_stored_name_and_trash_is_empty
+        PASS [   0.207s] (  40/1322) athena-app commands::stats::tests::card_map_trouble_spots_and_card_insights_read_the_open_collection
+        PASS [   0.207s] (  33/1322) athena-app commands::scheduler::tests::states_and_answer_group_on_a_real_card
+        PASS [   0.204s] ( 443/1322) athena-core import_export::export::tests::latest_round_trips
+        PASS [   0.201s] (  53/1322) athena-app profile::periodic::tests::closed_profile_idles_and_profile_switch_resets
+        PASS [   0.201s] (  19/1322) athena-app commands::notes::tests::add_get_update_check_remove_and_undo_round_trip
+        PASS [   0.200s] (  60/1322) athena-app profile::state::tests::relaunch_opens_last_used
+        PASS [   0.200s] (  17/1322) athena-app commands::media::tests::plain_file_only_in_notetype_css_is_unused_but_underscore_asset_is_kept
+        PASS [   0.199s] ( 184/1322) athena-core backup::tests::restore_round_trip
+        PASS [   0.198s] ( 444/1322) athena-core import_export::export::tests::legacy_round_trips
+        PASS [   0.198s] (  27/1322) athena-app commands::profiles::tests::switch_is_reported_only_when_the_profile_changes
+        PASS [   0.195s] (  43/1322) athena-app commands::study::tests::collection_scope_is_available_in_core
+        PASS [   0.195s] (  42/1322) athena-app commands::stats::tests::insights_read_the_open_collection
+        PASS [   0.195s] (  32/1322) athena-app commands::scheduler::tests::fsrs_job_group_registers_and_releases_job_ids
+        PASS [   0.194s] ( 457/1322) athena-core import_export::export::tests::scopes_select_notes
+        PASS [   0.194s] ( 427/1322) athena-core import_export::export::io_tests::io_note_round_trips_legacy_hide_all_guess_one
+        PASS [   0.194s] (  30/1322) athena-app commands::render::tests::card_and_preview_render_through_core
+        PASS [   0.192s] (  61/1322) athena-app profile::state::tests::switch_rename_and_remove
+        PASS [   0.191s] ( 500/1322) athena-core import_export::package::tests::security::declared_entry_size_over_the_cap_is_rejected
+        PASS [   0.185s] ( 429/1322) athena-core import_export::export::scratch_tests::scratch_deck_exports
+        PASS [   0.184s] (  31/1322) athena-app commands::scheduler::tests::manual_ops_group_suspend_unsuspend_flag_on_a_real_card
+        PASS [   0.184s] (  12/1322) athena-app commands::config::tests::config_round_trips_and_undoes
+        PASS [   0.182s] (   8/1322) athena-app commands::browser::tests::bulk_ops_change_the_collection_and_report_counts
+        PASS [   0.181s] ( 404/1322) athena-core import_export::apkg::other_tests::other_blobs_over_64_kib_are_dropped_and_reported
+        PASS [   0.180s] (  39/1322) athena-app commands::stats::tests::graphs_and_card_stats_read_the_open_collection
+        PASS [   0.178s] (  44/1322) athena-app commands::study::tests::counts_queue_and_tree_reflect_new_cards
+        PASS [   0.178s] (  36/1322) athena-app commands::search::tests::pure_commands_need_no_collection
+        PASS [   0.177s] (   7/1322) athena-app commands::config::fsrs_job_tests::open_after_an_interrupted_run_finishes_it
+        PASS [   0.175s] (  37/1322) athena-app commands::search::tests::searches_run_on_the_open_collection_and_bind_values
+        PASS [   0.172s] ( 495/1322) athena-core import_export::package::tests::security::decoded_media_counts_against_the_total_cap
+        PASS [   0.170s] ( 539/1322) athena-core media_sync::tests::scan_does_not_create_an_undo_entry
+        PASS [   0.170s] ( 448/1322) athena-core import_export::export::tests::without_scheduling_cards_are_new_and_revlog_is_dropped
+        PASS [   0.169s] (   6/1322) athena-app commands::browser::tests::table_read_path_returns_ids_and_typed_rows
+        PASS [   0.169s] ( 428/1322) athena-core import_export::export::tests::exports_for_the_anki_cross_check
+        PASS [   0.169s] (  10/1322) athena-app commands::decks::tests::deck_ops_run_through_with_col_and_undo_round_trips
+        PASS [   0.167s] (  64/1322) athena-app profile::state::tests::with_col_runs_on_blocking_thread
+        PASS [   0.167s] (  16/1322) athena-app commands::maintenance::tests::empty_cards_report_and_remove_noop
+        PASS [   0.164s] ( 419/1322) athena-core import_export::apkg::tests::update_if_newer_always_never
+        PASS [   0.164s] (  14/1322) athena-app commands::decks::tests::presets_add_update_remove
+        PASS [   0.163s] (   9/1322) athena-app commands::config::fsrs_job_tests::open_without_a_marker_runs_nothing
+        PASS [   0.163s] ( 402/1322) athena-core import_export::apkg::answers_tests::a_fix_import_2_usn_beyond_i32_reports_id_out_of_range
+        PASS [   0.161s] (  51/1322) athena-app profile::jobs::tests::progress_reaches_the_sink_and_job_unregisters
+        PASS [   0.159s] ( 178/1322) athena-core backup::tests::backups_respect_interval_and_changes
+        PASS [   0.158s] ( 417/1322) athena-core import_export::apkg::tests::package_note_types_next_to_stock_ones_are_copied_with_a_plus
+        PASS [   0.158s] ( 300/1322) athena-core dbcheck::tests::parity::home_new_card_at_one_million_is_unchanged_and_above_it_wraps
+        PASS [   0.157s] (  66/1322) athena-app profile::store::tests::corrupt_index_is_ignored
+        PASS [   0.156s] ( 401/1322) athena-core import_export::apkg::answers_tests::a_q20_empty_deck_name_parts_are_dropped_and_reported
+        PASS [   0.155s] (  25/1322) athena-app commands::notes::tests::latex_generation_is_disabled_by_default
+        PASS [   0.154s] ( 408/1322) athena-core import_export::apkg::tests::import_is_one_undoable_op
+        PASS [   0.154s] (  24/1322) athena-app commands::notes::tests::no_open_collection_is_a_not_found_error
+        PASS [   0.153s] (  34/1322) athena-app commands::scheduler::tests::today_and_script_round_trip_with_undo
+        PASS [   0.152s] (  47/1322) athena-app commands::tags::tests::tag_ops_and_undo
+        PASS [   0.152s] ( 426/1322) athena-core import_export::export::io_tests::real_anki_io_package_imports
+        PASS [   0.152s] ( 423/1322) athena-core import_export::export::io_tests::io_note_round_trips_latest_hide_all_guess_one
+        PASS [   0.152s] ( 320/1322) athena-core dbcheck::tests::wrong_typed_config_is_reset
+        PASS [   0.151s] ( 406/1322) athena-core import_export::apkg::tests::due_days_rebase_onto_our_crt
+        PASS [   0.150s] (  52/1322) athena-app profile::ops::tests::empty_changes_do_not_broadcast
+        PASS [   0.149s] (  13/1322) athena-app commands::maintenance::tests::check_database_can_be_cancelled
+        PASS [   0.147s] ( 424/1322) athena-core import_export::export::io_tests::io_note_round_trips_legacy_hide_one
+        PASS [   0.145s] ( 418/1322) athena-core import_export::apkg::tests::without_scheduling_cards_are_new
+        PASS [   0.145s] ( 303/1322) athena-core dbcheck::tests::parity::interval_follows_fix_ivl_sql
+        PASS [   0.143s] ( 422/1322) athena-core import_export::export::io_tests::io_note_round_trips_latest_hide_one
+        PASS [   0.142s] (   5/1322) athena-app commands::collection::tests::undo_redo_status_follow_the_stack
+        PASS [   0.142s] (  46/1322) athena-app profile::jobs::tests::cancelled_check_database_leaves_collection_unchanged
+        PASS [   0.141s] (  76/1322) athena-app protocols::card::tests::nothing_but_the_frame_bundle_is_served
+        PASS [   0.141s] ( 416/1322) athena-core import_export::apkg::tests::renamed_media_references_are_rewritten
+        PASS [   0.141s] (  26/1322) athena-app commands::notetypes::tests::stock_add_clone_remove_with_undo
+        PASS [   0.139s] (  29/1322) athena-app commands::scheduler::tests::filtered_group_rejects_a_normal_deck_and_an_empty_build
+        PASS [   0.136s] (   4/1322) athena-app commands::browser::tests::no_open_collection_is_not_found
+        PASS [   0.135s] (   3/1322) athena-app commands::config::fsrs_job_tests::open_finishes_a_pending_recompute_once
+        PASS [   0.134s] (  75/1322) athena-app protocols::card::tests::rejects_writes
+        PASS [   0.134s] ( 411/1322) athena-core import_export::apkg::tests::imports_latest_like_anki
+        PASS [   0.133s] ( 492/1322) athena-core import_export::package::tests::security::declared_total_size_over_the_cap_is_rejected
+        PASS [   0.133s] ( 155/1322) athena-app shell::windows::tests::detached_browse_window_is_a_least_privilege_singleton
+        PASS [   0.131s] ( 744/1322) athena-core scheduler::queue::gather::tests::random_review_order_is_fnvhash_of_id_and_mtime
+        PASS [   0.130s] (  48/1322) athena-app profile::jobs::tests::failed_job_unregisters
+        PASS [   0.129s] (  65/1322) athena-app profile::store::tests::create_list_and_last_used_order
+        PASS [   0.129s] ( 159/1322) athena-app shell::windows::tests::main_window_configs_match_the_spec
+        PASS [   0.128s] ( 313/1322) athena-core dbcheck::tests::parity::next_pos_without_new_cards_is_set_to_zero_like_anki
+        PASS [   0.127s] (  77/1322) athena-app protocols::csp::tests::app_csp_is_strict_and_has_no_remote_origins
+        PASS [   0.127s] (  41/1322) athena-app commands::sync::tests::signed_out_is_a_typed_auth_error
+        PASS [   0.127s] ( 119/1322) athena-app protocols::plugin_store::tests::zip_slip_entries_write_nothing
+        PASS [   0.127s] ( 108/1322) athena-app protocols::plugin_store::tests::enable_state_is_per_profile
+        PASS [   0.126s] ( 399/1322) athena-core image_occlusion::tests::rendering_snapshot_has_frame_data_attributes
+        PASS [   0.126s] ( 325/1322) athena-core deckconfig::fsrs_hook_tests::param_change_uses_the_new_params
+        PASS [   0.125s] (  79/1322) athena-app protocols::csp::tests::dev_csp_only_relaxes_scripts_and_connect_for_the_dev_server
+        PASS [   0.124s] ( 125/1322) athena-app shell::actions::tests::other_platforms_use_the_override
+        PASS [   0.123s] (  49/1322) athena-app profile::jobs::tests::registry_tracks_and_cancels_jobs
+        PASS [   0.123s] ( 369/1322) athena-core decks::tests::reparent_moves_decks_with_children
+        PASS [   0.123s] (  35/1322) athena-app commands::stats::tests::bad_search_is_a_typed_error
+        PASS [   0.122s] (  80/1322) athena-app protocols::csp::tests::plugin_csp_blocks_network_ipc_eval_and_nesting
+        PASS [   0.122s] (  78/1322) athena-app protocols::csp::tests::card_csp_matches_adr_0006
+        PASS [   0.122s] (  74/1322) athena-app protocols::csp::tests::app_csp_has_no_eval_and_frames_only_cards
+        PASS [   0.122s] ( 195/1322) athena-core browser::table::tests::card_cells
+        PASS [   0.121s] (  72/1322) athena-app protocols::card::tests::frame_document_carries_the_card_csp
+        PASS [   0.121s] ( 619/1322) athena-core scheduler::filtered::tests::cram_search_text_matches_anki
+        PASS [   0.121s] ( 160/1322) athena-app shell::windows::tests::main_window_has_only_the_import_export_plugin_permissions
+        PASS [   0.121s] ( 135/1322) athena-app shell::legal::tests::credits_include_fsrs_and_compat_source
+        PASS [   0.121s] ( 134/1322) athena-app shell::legal::tests::bundle_metadata_matches_legal_constants
+        PASS [   0.121s] ( 107/1322) athena-app protocols::plugin_store::tests::corrupt_state_means_nothing_runs
+        PASS [   0.120s] ( 326/1322) athena-core deckconfig::fsrs_hook_tests::recompute_reports_progress_per_card
+        PASS [   0.120s] (  28/1322) athena-app commands::scheduler::tests::answering_group_without_a_collection_fails_not_found
+        PASS [   0.120s] ( 112/1322) athena-app protocols::plugin_store::tests::not_a_zip_missing_manifest_and_missing_entry_are_rejected
+        PASS [   0.119s] ( 651/1322) athena-core scheduler::fsrs::params::tests::ignore_before_drops_older_cards
+        PASS [   0.119s] ( 528/1322) athena-core latex::tests::generation_writes_missing_images_once
+        PASS [   0.119s] ( 137/1322) athena-app shell::legal::tests::notices_are_generated_from_real_dependencies
+        PASS [   0.118s] (  85/1322) athena-app protocols::csp::tests::tauri_conf_uses_the_generated_app_csp
+        PASS [   0.118s] (  67/1322) athena-app profile::store::tests::duplicates_are_case_insensitive
+        PASS [   0.118s] ( 430/1322) athena-core import_export::export::tests::latest_layout_matches_anki
+        PASS [   0.117s] ( 650/1322) athena-core scheduler::fsrs::params::tests::cancelled_job_is_interrupted
+        PASS [   0.117s] ( 624/1322) athena-core scheduler::filtered::tests::rebuild_empty_round_trip_and_undo
+        PASS [   0.117s] (  50/1322) athena-app profile::lock::tests::second_lock_conflicts_until_first_dropped
+        PASS [   0.117s] ( 144/1322) athena-app shell::menu::tests::mac_has_the_full_bar_and_linux_drops_the_app_menu
+        PASS [   0.116s] (  73/1322) athena-app protocols::card::tests::frame_scripts_load_cross_origin
+        PASS [   0.116s] ( 396/1322) athena-core image_occlusion::tests::add_get_update_round_trip
+        PASS [   0.116s] ( 123/1322) athena-app shell::actions::tests::catalogue_parses_and_has_every_title
+        PASS [   0.115s] ( 111/1322) athena-app protocols::plugin_store::tests::installs_extracts_and_enables
+        PASS [   0.115s] ( 109/1322) athena-app protocols::plugin_store::tests::install_requires_every_permission_to_be_approved
+        PASS [   0.114s] (  69/1322) athena-app profile::store::tests::remove_deletes_data_and_index
+        PASS [   0.114s] (  38/1322) athena-app commands::sync::tests::cancelled_is_idle_other_errors_are_error
+        PASS [   0.114s] ( 302/1322) athena-core dbcheck::tests::parity::last_review_time_ignores_cramming_and_resets_on_manual_reset
+        PASS [   0.114s] ( 164/1322) athena-app sync_auth::tests::existing_file_token_migrates_then_the_file_is_deleted
+        PASS [   0.113s] ( 757/1322) athena-core scheduler::queue::session::tests::collection_scope_spans_every_top_level_deck_with_its_own_limits
+        PASS [   0.113s] ( 756/1322) athena-core scheduler::queue::session::tests::collection_scope_is_not_capped_by_the_default_preset
+        PASS [   0.113s] ( 526/1322) athena-core latex::tests::missing_toolchain_is_reported_without_rendering
+        PASS [   0.113s] ( 309/1322) athena-core dbcheck::tests::parity::next_pos_ignores_odue_and_has_no_range_filter
+        PASS [   0.113s] ( 156/1322) athena-app shell::windows::tests::labels_are_unique_and_stable
+        PASS [   0.113s] ( 152/1322) athena-app shell::open::tests::links_queue_until_the_ui_takes_them
+        PASS [   0.112s] ( 625/1322) athena-core scheduler::fsrs::history_parity_tests::search_scope_cutoff_override_is_applied
+        PASS [   0.112s] ( 405/1322) athena-core import_export::apkg::tests::importing_twice_is_idempotent
+        PASS [   0.112s] ( 141/1322) athena-app shell::menu::tests::every_action_is_in_the_menu_bar_once
+        PASS [   0.112s] ( 115/1322) athena-app protocols::plugin_store::tests::stale_approval_does_not_apply_to_a_reinstalled_plugin
+        PASS [   0.112s] ( 101/1322) athena-app protocols::plugin::tests::serves_entry_and_sdk_as_javascript
+        PASS [   0.111s] ( 704/1322) athena-core scheduler::manual::tests::set_due_date_range_learning_and_filtered
+        PASS [   0.111s] (  70/1322) athena-app profile::store::tests::rename_moves_folder_and_index
+        PASS [   0.111s] ( 499/1322) athena-core import_export::text::tests::dupe_resolution_modes
+        PASS [   0.111s] ( 167/1322) athena-app sync_auth::tests::no_entry_at_all_uses_the_file
+        PASS [   0.111s] ( 120/1322) athena-app shell::actions::tests::accelerators_use_cmd_or_ctrl_and_skip_bare_keys
+        PASS [   0.111s] ( 117/1322) athena-app protocols::plugin_store::tests::update_that_adds_a_permission_reprompts_and_does_not_run
+        PASS [   0.110s] (  84/1322) athena-app protocols::http_util::tests::decodes_percent_escapes
+        PASS [   0.110s] ( 368/1322) athena-core decks::tests::reparent_clash_appends_plus
+        PASS [   0.110s] ( 165/1322) athena-app sync_auth::tests::keychain_read_error_never_loses_the_file_token
+        PASS [   0.110s] ( 147/1322) athena-app shell::menu::tests::window_menu_lists_only_the_detached_browse_window
+        PASS [   0.109s] (  81/1322) athena-app protocols::csp::tests::sources_cover_both_webview_forms
+        PASS [   0.109s] ( 412/1322) athena-core import_export::apkg::tests::legacy_package_imports_the_same_notes
+        PASS [   0.109s] ( 129/1322) athena-app shell::capability_lock::tests::every_command_is_in_a_group_and_every_group_command_exists
+        PASS [   0.109s] ( 121/1322) athena-app shell::actions::tests::action_ids_round_trip
+        PASS [   0.108s] (  92/1322) athena-app protocols::media::tests::range_requests
+        PASS [   0.108s] ( 128/1322) athena-app shell::actions::tests::shortcuts_are_valid_and_unique_per_platform
+        PASS [   0.107s] ( 657/1322) athena-core scheduler::fsrs::reschedule::tests::reschedule_skips_suspended_and_historyless_cards
+        PASS [   0.107s] ( 420/1322) athena-core import_export::colpkg_guard_tests::restore_proceeds_with_a_backup_written_in_this_run
+        PASS [   0.107s] ( 317/1322) athena-core deckconfig::fsrs_hook_tests::cancelled_recompute_commits_nothing_and_a_rerun_finishes_it
+        PASS [   0.106s] (  89/1322) athena-app protocols::media::tests::only_get_and_head
+        PASS [   0.106s] ( 114/1322) athena-app protocols::plugin_store::tests::symlink_entries_are_rejected
+        PASS [   0.105s] ( 853/1322) athena-core search::sqlwriter_tests::single_field
+        PASS [   0.105s] ( 148/1322) athena-app shell::open::tests::drops_ignore_folders_and_other_files
+        PASS [   0.105s] ( 106/1322) athena-app protocols::plugin_store::tests::duplicate_case_insensitive_entries_are_rejected
+        PASS [   0.104s] ( 861/1322) athena-core search::sqlwriter_tests::tags
+        PASS [   0.104s] ( 652/1322) athena-core scheduler::fsrs::params::tests::not_enough_data_returns_defaults
+        PASS [   0.104s] ( 365/1322) athena-core decks::tests::rename_under_own_child_recreates_the_freed_parent
+        PASS [   0.104s] ( 124/1322) athena-app shell::actions::tests::catalogue_rejects_unknown_actions
+        PASS [   0.103s] (  68/1322) athena-app profile::store::tests::names_cannot_escape_or_be_reserved
+        PASS [   0.103s] ( 381/1322) athena-core decks::tests::update_deck_saves_settings_and_reports_changes
+        PASS [   0.103s] ( 370/1322) athena-core decks::tests::set_current_deck_writes_cur_deck
+        PASS [   0.103s] ( 153/1322) athena-app shell::windows::tests::about_has_its_own_window
+        PASS [   0.102s] ( 946/1322) athena-core storage::data_safety::check_database_repairs_survive_reopening_a_file
+        PASS [   0.102s] ( 646/1322) athena-core scheduler::fsrs::model::tests::crate_matches_scalar_port_on_random_inputs
+        PASS [   0.102s] ( 142/1322) athena-app shell::menu::tests::routes_without_a_focused_window
+        PASS [   0.101s] (  99/1322) athena-app protocols::plugin::tests::frame_document_cannot_be_injected_through_the_manifest
+        PASS [   0.101s] (  96/1322) athena-app protocols::plugin::tests::frame_carries_the_sandboxing_csp_in_both_url_forms
+        PASS [   0.101s] ( 282/1322) athena-core dbcheck::tests::filtered_card_odue_is_only_rounded_and_clamped
+        PASS [   0.101s] ( 138/1322) athena-app shell::legal::tests::source_offer_names_the_licence_and_url
+        PASS [   0.101s] ( 130/1322) athena-app shell::capability_lock::tests::every_window_has_a_command_capability_and_main_can_call_everything
+        PASS [   0.101s] ( 126/1322) athena-app shell::actions::tests::parses_shortcuts
+        PASS [   0.101s] ( 118/1322) athena-app protocols::plugin_store::tests::zip_slip_does_not_escape_even_when_extracting
+        PASS [   0.101s] ( 113/1322) athena-app protocols::plugin_store::tests::read_capped_stops_an_endless_stream
+        PASS [   0.100s] (  91/1322) athena-app protocols::media::tests::symlinks_escaping_the_folder_are_404
+        PASS [   0.100s] (  86/1322) athena-app protocols::media::tests::directories_and_missing_files_are_404
+        PASS [   0.100s] ( 857/1322) athena-core search::sqlwriter_tests::sql_injection_is_inert
+        PASS [   0.100s] ( 755/1322) athena-core scheduler::queue::session::tests::collection_session_updates_incrementally
+        PASS [   0.100s] ( 379/1322) athena-core decks::tests::unicase_clash_appends_plus
+        PASS [   0.100s] ( 140/1322) athena-app shell::media_permission::tests::macos_declares_the_microphone
+        PASS [   0.100s] ( 136/1322) athena-app shell::legal::tests::product_identity_never_uses_anki
+        PASS [   0.100s] ( 132/1322) athena-app shell::capability_lock::tests::frames_get_no_capability_and_no_ipc_source
+        PASS [   0.100s] ( 103/1322) athena-app protocols::plugin_manifest::tests::zip_bombs_and_symlinks_are_rejected
+        PASS [   0.099s] ( 732/1322) athena-core scheduler::queue::gather::tests::filtered_deck_cards_count_against_their_current_deck
+        PASS [   0.099s] (  45/1322) athena-app profile::jobs::tests::throttle_drops_bursts_but_keeps_the_final_update
+        PASS [   0.099s] ( 398/1322) athena-core image_occlusion::tests::stock_notetype_is_added_when_missing
+        PASS [   0.099s] ( 162/1322) athena-app shell::windows::tests::specs_fit_their_minimums
+        PASS [   0.099s] ( 102/1322) athena-app protocols::plugin_manifest::tests::rejects_bad_manifests
+        PASS [   0.098s] (  95/1322) athena-app protocols::plugin::tests::disk_lookup_stays_inside_the_plugin_folder
+        PASS [   0.098s] (  90/1322) athena-app protocols::media::tests::serves_a_file_in_both_url_forms
+        PASS [   0.098s] ( 839/1322) athena-core search::sqlwriter_tests::decks
+        PASS [   0.098s] ( 743/1322) athena-core scheduler::queue::gather::tests::siblings_are_skipped_per_bury_settings
+        PASS [   0.098s] ( 497/1322) athena-core import_export::text::tests::edited_metadata_wins_over_the_header
+        PASS [   0.098s] ( 168/1322) athena-app sync_auth::tests::unavailable_keychain_falls_back_to_the_file
+        PASS [   0.098s] ( 158/1322) athena-app shell::windows::tests::security_capabilities_cover_every_window
+        PASS [   0.098s] ( 145/1322) athena-app shell::menu::tests::window_menu_does_not_list_stats
+        PASS [   0.098s] ( 139/1322) athena-app shell::media_permission::tests::audio_only_from_the_main_window
+        PASS [   0.097s] ( 198/1322) athena-core browser::table::tests::row_states_rtl_and_truncation
+        PASS [   0.097s] ( 149/1322) athena-app shell::open::tests::external_links_are_allowlisted
+        PASS [   0.096s] (  93/1322) athena-app protocols::media::tests::traversal_attempts_are_404
+        PASS [   0.096s] ( 150/1322) athena-app shell::open::tests::os_registers_exactly_our_scheme
+        PASS [   0.096s] ( 143/1322) athena-app shell::menu::tests::shell_ids_round_trip
+        PASS [   0.096s] ( 110/1322) athena-app protocols::plugin_store::tests::manifest_changed_on_disk_without_approval_does_not_run
+        PASS [   0.095s] (  87/1322) athena-app protocols::media::tests::nfd_urls_find_nfc_names
+        PASS [   0.095s] ( 299/1322) athena-core dbcheck::tests::parity::home_cards_with_negative_dues_are_left_alone
+        PASS [   0.095s] ( 163/1322) athena-app sync_auth::tests::debug_never_shows_tokens
+        PASS [   0.095s] ( 104/1322) athena-app protocols::plugin_manifest::tests::zip_slip_names_are_rejected
+        PASS [   0.094s] (  82/1322) athena-app protocols::http_util::tests::mime_by_extension_then_sniffing
+        PASS [   0.094s] ( 170/1322) athena-app tests::tauri_conf_matches_brand
+        PASS [   0.094s] ( 116/1322) athena-app protocols::plugin_store::tests::uninstall_removes_files_and_state
+        PASS [   0.093s] (  98/1322) athena-app protocols::plugin::tests::traversal_and_unknown_requests_are_404
+        PASS [   0.093s] (  83/1322) athena-app protocols::http_util::tests::parses_ranges
+        PASS [   0.093s] ( 296/1322) athena-core dbcheck::tests::notetype_ord_gaps_are_closed_and_cards_follow
+        PASS [   0.092s] (   2/1322) athena-app commands::app::tests::app_legal_exposes_shell_legal
+        PASS [   0.092s] ( 161/1322) athena-app shell::windows::tests::security_no_capability_grants_fs_shell_http_remote_or_wildcard_windows
+        PASS [   0.091s] (  97/1322) athena-app protocols::plugin::tests::rejects_writes
+        PASS [   0.091s] ( 637/1322) athena-core scheduler::fsrs::memory_state::tests::recompute_memory_states_for_preset
+        PASS [   0.091s] ( 203/1322) athena-core browser::table::tests::sorting_per_column
+        PASS [   0.091s] ( 166/1322) athena-app sync_auth::tests::save_goes_to_the_keychain_not_a_file
+        PASS [   0.091s] ( 146/1322) athena-app shell::open::tests::args_keep_only_existing_packages_and_valid_links
+        PASS [   0.091s] ( 105/1322) athena-app protocols::plugin_store::tests::a_symlinked_plugin_folder_is_never_written_through
+        PASS [   0.090s] (  88/1322) athena-app protocols::media::tests::no_open_collection_is_404
+        PASS [   0.090s] ( 618/1322) athena-core scheduler::filtered::tests::defaults_and_editing_an_existing_deck
+        PASS [   0.090s] ( 157/1322) athena-app shell::windows::tests::only_open_actions_map_to_windows
+        PASS [   0.089s] ( 849/1322) athena-core search::sqlwriter_tests::relative_days
+        PASS [   0.089s] ( 496/1322) athena-core import_export::text::tests::export_matches_anki_output
+        PASS [   0.089s] ( 151/1322) athena-app shell::open::tests::package_files_become_import_links
+        PASS [   0.089s] (   1/1322) athena-app commands::app::tests::app_info_reports_brand_and_versions
+        PASS [   0.088s] ( 844/1322) athena-core search::sqlwriter_tests::orders
+        PASS [   0.088s] ( 761/1322) athena-core scheduler::queue::session::tests::learning_card_is_nudged_behind_the_next_when_main_is_empty
+        PASS [   0.088s] ( 623/1322) athena-core scheduler::filtered::tests::two_terms_limits_and_other_filtered_decks
+        PASS [   0.088s] ( 535/1322) athena-core media::check_tests::tags_notes_with_missing_media_undoably
+        PASS [   0.088s] ( 518/1322) athena-core import_export::text::tests::notetype_deck_and_guid_columns
+        PASS [   0.088s] ( 310/1322) athena-core dbcheck::tests::parity::next_pos_is_never_reported
+        PASS [   0.087s] ( 100/1322) athena-app protocols::plugin_manifest::tests::accepts_a_good_manifest
+        PASS [   0.086s] ( 514/1322) athena-core import_export::text::tests::import_is_one_undoable_op
+        PASS [   0.086s] ( 192/1322) athena-core browser::table::tests::browser_templates_are_used_for_the_question
+        PASS [   0.085s] ( 504/1322) athena-core import_export::text::tests::export_scope_deck_includes_children
+        PASS [   0.085s] ( 375/1322) athena-core decks::tests::update_deck_can_rename
+        PASS [   0.085s] ( 131/1322) athena-app shell::capability_lock::tests::secondary_windows_cannot_call_main_only_commands
+        PASS [   0.084s] ( 886/1322) athena-core search::tests::analysis_16_round_trip_property_on_combinations
+        PASS [   0.084s] ( 766/1322) athena-core scheduler::queue::session::tests::undo_mid_session_restores_card_and_counts
+        PASS [   0.084s] ( 735/1322) athena-core scheduler::queue::gather::tests::intraday_learning_only_before_next_day
+        PASS [   0.083s] ( 958/1322) athena-core storage::data_safety::in_memory_collection_is_independent_and_fuzz_off
+        PASS [   0.083s] ( 519/1322) athena-core import_export::text::tests::plain_text_import_escapes_and_logs_empty_first_field
+        PASS [   0.083s] ( 193/1322) athena-core browser::table::tests::notes_mode_aggregates
+        PASS [   0.083s] ( 177/1322) athena-core browser::bulk_tests::add_remove_clear_tags_with_undo
+        PASS [   0.082s] ( 759/1322) athena-core scheduler::queue::session::tests::flagging_does_not_rebuild
+        PASS [   0.082s] ( 688/1322) athena-core scheduler::load_balancer::tests::spike_is_flattened_and_siblings_avoided
+        PASS [   0.082s] ( 656/1322) athena-core scheduler::fsrs::reschedule::tests::reschedule_uses_deck_retention_and_max_interval
+        PASS [   0.082s] ( 532/1322) athena-core media::check_tests::renames_bad_names_and_rewrites_references
+        PASS [   0.082s] ( 312/1322) athena-core dbcheck::tests::parity::ord_is_clamped_and_real_mod_is_cast_like_fix_ordinal_and_fix_mod
+        PASS [   0.082s] ( 280/1322) athena-core dbcheck::tests::field_count_mismatches_are_fixed
+        PASS [   0.081s] ( 845/1322) athena-core search::sqlwriter_tests::preset_matches_decks_using_it
+        PASS [   0.081s] ( 372/1322) athena-core decks::tests::studied_counts_also_apply_to_every_ancestor
+        PASS [   0.081s] ( 314/1322) athena-core dbcheck::tests::tag_registry_is_rebuilt
+        PASS [   0.081s] ( 286/1322) athena-core dbcheck::tests::filtered_new_card_wrap_uses_the_stored_value_before_any_clamp
+        PASS [   0.081s] ( 276/1322) athena-core dbcheck::tests::clean_collection_reports_nothing
+        PASS [   0.080s] ( 840/1322) athena-core search::sqlwriter_tests::notes_mode_returns_each_note_once
+        PASS [   0.080s] ( 760/1322) athena-core scheduler::queue::session::tests::rebuilds_on_day_rollover_deck_change_settings_and_suspend
+        PASS [   0.080s] ( 715/1322) athena-core scheduler::queue::counts::tests::congrats_info_for_the_current_deck
+        PASS [   0.080s] ( 505/1322) athena-core import_export::text::tests::export_with_all_columns_round_trips
+        PASS [   0.080s] ( 283/1322) athena-core dbcheck::tests::filtered_new_card_with_due_at_or_above_two_million_wraps_into_the_1m_range
+        PASS [   0.079s] ( 847/1322) athena-core search::sqlwriter_tests::regex_nocombining_word_boundary_strip_clozes
+        PASS [   0.079s] ( 305/1322) athena-core dbcheck::tests::parity::last_review_time_of_a_new_card_is_left_alone
+        PASS [   0.079s] ( 301/1322) athena-core dbcheck::tests::parity::last_review_time_is_set_from_the_last_rated_revlog_entry
+        PASS [   0.078s] ( 611/1322) athena-core scheduler::answering::tests::siblings_are_buried_per_preset
+        PASS [   0.078s] ( 595/1322) athena-core scheduler::answering::tests::answer_result_reports_leeches_at_threshold_and_halfway_repeats
+        PASS [   0.078s] ( 395/1322) athena-core image_occlusion::tests::non_io_notes_are_rejected
+        PASS [   0.078s] ( 281/1322) athena-core dbcheck::tests::filtered_card_with_positive_odue_on_a_review_card_keeps_it
+        PASS [   0.077s] ( 721/1322) athena-core scheduler::queue::counts::tests::parity_child_limits_below_parent
+        PASS [   0.077s] ( 318/1322) athena-core deckconfig::fsrs_hook_tests::non_fsrs_change_does_not_recompute
+        PASS [   0.077s] ( 189/1322) athena-core browser::bulk_tests::toggle_mark_marks_all_unless_all_marked
+        PASS [   0.076s] ( 962/1322) athena-core storage::data_safety::notes_and_cards_survive_reopening_a_file
+        PASS [   0.076s] ( 530/1322) athena-core media::check_tests::reports_missing_unused_and_keeps_deck_assets
+        PASS [   0.076s] ( 491/1322) athena-core import_export::text::tests::a_q20_csv_deck_names_drop_empty_parts
+        PASS [   0.076s] ( 363/1322) athena-core decks::tests::rename_onto_existing_name_appends_plus
+        PASS [   0.076s] ( 319/1322) athena-core deckconfig::fsrs_hook_tests::param_change_recomputes_that_preset_only_and_undoes
+        PASS [   0.076s] ( 220/1322) athena-core cardgen::tests::reversed_and_optional_reversed
+        PASS [   0.076s] ( 179/1322) athena-core browser::bulk_tests::find_and_replace_fields_regex_capture_groups
+        PASS [   0.075s] ( 738/1322) athena-core scheduler::queue::gather::tests::limits_apply_and_new_cards_respect_remaining_review_limit
+        PASS [   0.075s] ( 716/1322) athena-core scheduler::queue::counts::tests::estimate_below_a_minute_and_nothing_due
+        PASS [   0.075s] ( 633/1322) athena-core scheduler::fsrs::memory_state::tests::recompute_memory_states_cancels
+        PASS [   0.075s] ( 615/1322) athena-core scheduler::filtered::tests::custom_study_builds_session_deck
+        PASS [   0.075s] ( 291/1322) athena-core dbcheck::tests::invalid_due_interval_and_original_deck_are_fixed
+        PASS [   0.075s] ( 194/1322) athena-core browser::table::tests::page_total_counts_matches_and_hostile_text_stays_a_parameter
+        PASS [   0.074s] ( 838/1322) athena-core search::sqlwriter_tests::fsrs_filtered_orders
+        PASS [   0.074s] ( 511/1322) athena-core import_export::text::tests::match_scope_notetype_and_deck
+        PASS [   0.074s] ( 324/1322) athena-core deckconfig::tests::added_preset_round_trips_and_is_a_local_change
+        PASS [   0.074s] ( 171/1322) athena-cli::bin/athena-cli tests::create_and_inspect_a_collection
+        PASS [   0.073s] ( 950/1322) athena-core storage::data_safety::deck_ops_survive_reopening_a_file
+        PASS [   0.073s] ( 866/1322) athena-core search::sqlwriter_tests::whole_collection_and_boolean_operators
+        PASS [   0.073s] ( 659/1322) athena-core scheduler::fsrs::reschedule::tests::reschedule_writes_interval_due_and_kind_5_revlog
+        PASS [   0.073s] ( 632/1322) athena-core scheduler::fsrs::memory_state::tests::memory_state_for_card_falls_back_to_sm2
+        PASS [   0.073s] ( 290/1322) athena-core dbcheck::tests::filtered_review_card_with_negative_due_is_left_alone
+        PASS [   0.073s] ( 180/1322) athena-core browser::bulk_tests::find_and_replace_literal_field_and_case
+        PASS [   0.072s] ( 655/1322) athena-core scheduler::fsrs::reschedule::tests::reschedule_is_a_no_op_without_fsrs
+        PASS [   0.071s] ( 906/1322) athena-core stats::insights_core_tests::tag_and_deck_searches_with_awkward_names_parse_and_match_literally
+        PASS [   0.071s] ( 724/1322) athena-core scheduler::queue::counts::tests::total_cards_counts_every_queue_in_the_subtree
+        PASS [   0.071s] ( 701/1322) athena-core scheduler::manual::tests::suspend_then_unsuspend_restores_queue_from_type
+        PASS [   0.071s] ( 362/1322) athena-core decks::tests::rename_case_only_and_unchanged
+        PASS [   0.071s] ( 307/1322) athena-core dbcheck::tests::parity::next_pos_is_computed_from_the_repaired_dues
+        PASS [   0.071s] ( 294/1322) athena-core dbcheck::tests::missing_deck_is_recreated
+        PASS [   0.071s] ( 234/1322) athena-core cards::lifecycle_tests::removing_empty_cards_deletes_their_revlog_too
+        PASS [   0.071s] ( 202/1322) athena-core cardgen::tests::basic_needs_a_card_when_the_front_field_is_filled
+        PASS [   0.070s] ( 952/1322) athena-core storage::data_safety::failed_op_leaves_the_file_untouched_after_reopen
+        PASS [   0.070s] ( 719/1322) athena-core scheduler::queue::counts::tests::interday_learning_counts_as_learning_and_uses_the_review_limit
+        PASS [   0.070s] ( 714/1322) athena-core scheduler::queue::counts::tests::congrats_info_for_an_explicit_deck_keeps_the_current_deck
+        PASS [   0.070s] ( 613/1322) athena-core scheduler::filtered::tests::build_moves_matching_cards_and_skips_suspended_and_buried
+        PASS [   0.070s] ( 277/1322) athena-core dbcheck::tests::duplicate_ords_keep_the_oldest_card
+        PASS [   0.069s] ( 758/1322) athena-core scheduler::queue::session::tests::presentation_order_now_main_ahead_and_intraday_only
+        PASS [   0.069s] ( 720/1322) athena-core scheduler::queue::counts::tests::intraday_learning_counts_only_within_learn_ahead
+        PASS [   0.069s] ( 664/1322) athena-core scheduler::fsrs::reschedule::tests::simulate_workload_points
+        PASS [   0.069s] ( 617/1322) athena-core scheduler::filtered::tests::due_order_mixes_learning_and_review_like_anki
+        PASS [   0.068s] ( 521/1322) athena-core latex::tests::forbidden_commands_follow_anki
+        PASS [   0.068s] ( 374/1322) athena-core decks::tests::update_deck_validates
+        PASS [   0.068s] ( 197/1322) athena-core browser::table::tests::sort_field_order_follows_anki_then_card_id
+        PASS [   0.067s] ( 763/1322) athena-core scheduler::queue::session::tests::scheduler_slot_lives_with_the_queues
+        PASS [   0.067s] ( 728/1322) athena-core scheduler::queue::gather::tests::child_deck_limits_are_a_tree
+        PASS [   0.067s] ( 702/1322) athena-core scheduler::manual::tests::unbury_deck_respects_mode_and_children
+        PASS [   0.067s] ( 700/1322) athena-core scheduler::manual::tests::set_due_date_rejects_invalid_input
+        PASS [   0.067s] ( 620/1322) athena-core scheduler::filtered::tests::preview_answers_do_not_touch_scheduling
+        PASS [   0.067s] ( 361/1322) athena-core decks::tests::rename_missing_deck_is_not_found
+        PASS [   0.067s] ( 322/1322) athena-core deckconfig::fsrs_hook_tests::toggling_fsrs_defers_then_fills_and_clears_memory_states_and_undoes
+        PASS [   0.067s] ( 278/1322) athena-core dbcheck::tests::empty_cards_are_reported_and_removed_keeping_live_cards
+        PASS [   0.066s] ( 527/1322) athena-core media::check_tests::trash_restore_and_empty
+        PASS [   0.066s] ( 308/1322) athena-core dbcheck::tests::parity::next_pos_is_lowered_to_max_new_due_plus_one
+        PASS [   0.066s] ( 304/1322) athena-core dbcheck::tests::parity::last_review_time_repair_keeps_the_other_data_keys
+        PASS [   0.066s] ( 295/1322) athena-core dbcheck::tests::parity::cloze_card_with_a_high_ord_survives_with_its_data
+        PASS [   0.066s] ( 279/1322) athena-core dbcheck::tests::filtered_buried_new_card_is_not_wrapped
+        PASS [   0.065s] ( 954/1322) athena-core storage::data_safety::file_connection_uses_wal_and_session_pragmas
+        PASS [   0.065s] ( 846/1322) athena-core search::sqlwriter_tests::properties
+        PASS [   0.065s] ( 658/1322) athena-core scheduler::fsrs::reschedule::tests::rescheduled_interval_hits_desired_retention
+        PASS [   0.065s] ( 292/1322) athena-core dbcheck::tests::missing_notetype_is_recovered
+        PASS [   0.065s] ( 284/1322) athena-core dbcheck::tests::filtered_new_card_with_negative_placeholder_due_is_left_alone
+        PASS [   0.064s] ( 717/1322) athena-core scheduler::queue::counts::tests::estimate_uses_recent_answer_times
+        PASS [   0.064s] ( 622/1322) athena-core scheduler::filtered::tests::rescheduling_answer_moves_review_card_home
+        PASS [   0.064s] ( 346/1322) athena-core decks::tests::failed_op_rolls_back_every_write
+        PASS [   0.064s] ( 288/1322) athena-core dbcheck::tests::filtered_review_card_with_due_above_100000_is_reset_to_today
+        PASS [   0.063s] ( 841/1322) athena-core search::sqlwriter_tests::notetypes_and_templates
+        PASS [   0.063s] ( 616/1322) athena-core scheduler::filtered::tests::deleting_a_filtered_deck_returns_cards_home
+        PASS [   0.063s] ( 614/1322) athena-core scheduler::filtered::tests::custom_study_reuses_an_anki_session_deck
+        PASS [   0.063s] ( 351/1322) athena-core decks::tests::get_by_name_is_unicase_and_tolerates_bad_names
+        PASS [   0.063s] ( 273/1322) athena-core dbcheck::tests::cards_without_notes_are_removed
+        PASS [   0.063s] ( 191/1322) athena-core browser::table::tests::page_is_a_slice_of_the_full_search
+        PASS [   0.062s] ( 945/1322) athena-core storage::data_safety::close_checkpoints_the_wal_into_the_main_file
+        PASS [   0.062s] ( 848/1322) athena-core search::sqlwriter_tests::retrievability_property
+        PASS [   0.062s] ( 640/1322) athena-core scheduler::fsrs::memory_state::tests::scheduling_uses_the_derived_state
+        PASS [   0.062s] ( 323/1322) athena-core deckconfig::tests::a_failed_op_rolls_back
+        PASS [   0.062s] ( 289/1322) athena-core dbcheck::tests::invalid_card_type_is_reset_to_new
+        PASS [   0.061s] ( 913/1322) athena-core stats::insights_tests::file_collection_cache_hits_and_is_invalidated_by_new_answers
+        PASS [   0.061s] ( 837/1322) athena-core search::sqlwriter_tests::id_lists_and_duplicates
+        PASS [   0.061s] ( 699/1322) athena-core scheduler::manual::tests::set_due_date_keeps_interval_unless_bang
+        PASS [   0.061s] ( 367/1322) athena-core decks::tests::reparent_skips_impossible_and_no_op_moves
+        PASS [   0.061s] ( 285/1322) athena-core dbcheck::tests::filtered_new_card_wrap_truncates_a_real_due_instead_of_rounding_it
+        PASS [   0.061s] ( 205/1322) athena-core cardgen::tests::cloze_makes_one_card_per_number
+        PASS [   0.061s] ( 181/1322) athena-core browser::bulk_tests::find_and_replace_tag_literal_and_regex
+        PASS [   0.060s] ( 689/1322) athena-core scheduler::manual::tests::bury_modes_and_bury_notes
+        PASS [   0.059s] ( 729/1322) athena-core scheduler::queue::gather::tests::default_gather_order
+        PASS [   0.059s] ( 610/1322) athena-core scheduler::answering::tests::stale_state_conflicts_but_elapsed_learning_time_is_fine
+        PASS [   0.059s] ( 578/1322) athena-core notetype::schema_tests::template_removal_and_reorder_remap_cards
+        PASS [   0.059s] ( 442/1322) athena-core import_export::foreign::tests::legacy1_package_reads_the_same_collection
+        PASS [   0.059s] ( 415/1322) athena-core import_export::colpkg_guard_tests::missing_or_unreadable_backup_is_refused_and_the_collection_is_untouched
+        PASS [   0.059s] ( 400/1322) athena-core import_export::apkg::tests::cancelled_import_changes_nothing
+        PASS [   0.059s] ( 349/1322) athena-core decks::tests::filtered_decks_cannot_have_children
+        PASS [   0.059s] ( 274/1322) athena-core dbcheck::tests::check_is_undoable
+        PASS [   0.058s] ( 696/1322) athena-core scheduler::manual::tests::set_card_flag_sets_low_bits_only
+        PASS [   0.058s] ( 603/1322) athena-core scheduler::answering::tests::review_again_lapses_into_relearning
+        PASS [   0.058s] ( 329/1322) athena-core deckconfig::tests::config_for_a_filtered_deck_is_the_default_preset
+        PASS [   0.058s] ( 321/1322) athena-core deckconfig::fsrs_hook_tests::setting_fsrs_to_same_value_does_not_recompute
+        PASS [   0.057s] ( 948/1322) athena-core storage::data_safety::config_writes_survive_reopening_a_file
+        PASS [   0.057s] ( 722/1322) athena-core scheduler::queue::counts::tests::parity_parent_limits_cap_children
+        PASS [   0.057s] ( 360/1322) athena-core decks::tests::rename_moves_children
+        PASS [   0.057s] ( 297/1322) athena-core dbcheck::tests::parity::home_new_card_with_due_beyond_i32_wraps_on_the_stored_value
+        PASS [   0.057s] ( 293/1322) athena-core dbcheck::tests::notes_without_cards_get_cards_regenerated
+        PASS [   0.057s] ( 219/1322) athena-core cardgen::tests::template_override_wins_and_bad_targets_fall_back_to_default
+        PASS [   0.056s] ( 726/1322) athena-core scheduler::queue::counts::tests::tree_shape_and_flags
+        PASS [   0.056s] ( 690/1322) athena-core scheduler::manual::tests::forget_cards_resets_to_new
+        PASS [   0.056s] ( 670/1322) athena-core scheduler::fuzz::tests::learning_step_fuzz_range
+        PASS [   0.056s] ( 644/1322) athena-core scheduler::fsrs::model::tests::model_matches_reference_equations_on_random_inputs
+        PASS [   0.056s] ( 223/1322) athena-core cards::lifecycle_tests::deck_statistics_follow_deletions_and_a_new_deck_is_empty
+        PASS [   0.055s] ( 851/1322) athena-core search::sqlwriter_tests::states_and_flags
+        PASS [   0.055s] ( 713/1322) athena-core scheduler::queue::builder::tests::queues_record_day_deck_and_learn_ahead
+        PASS [   0.055s] ( 698/1322) athena-core scheduler::manual::tests::set_due_date_fsrs_interval_from_last_review
+        PASS [   0.055s] ( 695/1322) athena-core scheduler::manual::tests::reposition_randomized_is_a_permutation
+        PASS [   0.055s] ( 621/1322) athena-core scheduler::filtered::tests::undo_of_build_restores_rows_exactly
+        PASS [   0.055s] ( 287/1322) athena-core dbcheck::tests::filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today
+        PASS [   0.055s] ( 275/1322) athena-core dbcheck::tests::deck_with_missing_preset_is_repointed
+        PASS [   0.055s] ( 272/1322) athena-core dbcheck::tests::cards_with_missing_template_are_removed
+        PASS [   0.055s] ( 210/1322) athena-core cardgen::tests::generated_cards_are_new_and_share_one_position
+        PASS [   0.055s] ( 196/1322) athena-core browser::table::tests::sort_field_page_query_uses_the_nocase_index
+        PASS [   0.054s] ( 970/1322) athena-core storage::data_safety::undo_and_redo_survive_reopening_a_file
+        PASS [   0.054s] ( 960/1322) athena-core storage::data_safety::notetypes_survive_reopening_a_file
+        PASS [   0.054s] ( 904/1322) athena-core stats::insights_tests::cache_is_per_collection_hits_and_misses_after_answer_and_undo
+        PASS [   0.054s] ( 709/1322) athena-core scheduler::manual::tests::unbury_if_day_rolled_over_uses_last_unburied
+        PASS [   0.053s] ( 980/1322) athena-core storage::note_card_tests::explicit_note_id_and_guid_are_kept
+        PASS [   0.053s] ( 740/1322) athena-core scheduler::queue::gather::tests::unknown_deck_is_not_found
+        PASS [   0.053s] ( 730/1322) athena-core scheduler::queue::gather::tests::excludes_other_decks_suspended_buried_and_not_due
+        PASS [   0.053s] ( 694/1322) athena-core scheduler::manual::tests::reposition_new_cards_orders_by_due_and_shares_sibling_positions
+        PASS [   0.053s] ( 608/1322) athena-core scheduler::custom::tests::oversized_script_is_rejected
+        PASS [   0.053s] ( 598/1322) athena-core scheduler::answering::tests::new_card_easy_graduates_to_review
+        PASS [   0.053s] ( 576/1322) athena-core notetype::schema_tests::update_is_undoable
+        PASS [   0.053s] ( 334/1322) athena-core deckconfig::tests::presets_are_stored_as_json_and_missing_keys_take_defaults
+        PASS [   0.052s] ( 842/1322) athena-core search::sqlwriter_tests::parse_errors_surface_as_search_errors
+        PASS [   0.052s] ( 692/1322) athena-core scheduler::manual::tests::manual_ops_undo_cleanly
+        PASS [   0.052s] ( 682/1322) athena-core scheduler::load_balancer::tests::load_balancer_is_opt_in
+        PASS [   0.052s] ( 602/1322) athena-core scheduler::answering::tests::review_good_writes_interval_and_due
+        PASS [   0.052s] ( 357/1322) athena-core decks::tests::remove_empties_filtered_decks_holding_cards
+        PASS [   0.052s] ( 340/1322) athena-core deckconfig::tests::update_of_a_missing_preset_is_not_found
+        PASS [   0.052s] ( 315/1322) athena-core deckconfig::fsrs_hook_tests::enabling_fsrs_overwrites_a_stale_stored_state
+        PASS [   0.052s] ( 231/1322) athena-core cards::lifecycle_tests::removing_a_template_deletes_its_cards_revlog_and_undo_restores_it
+        PASS [   0.052s] ( 209/1322) athena-core cardgen::tests::generation_is_additive
+        PASS [   0.051s] ( 891/1322) athena-core stats::insights_core_tests::hardest_tags_tie_break_alphabetically_and_limit_to_five
+        PASS [   0.051s] ( 889/1322) athena-core stats::insights_core_tests::hardest_cards_are_limited_to_ten_and_count_learning_answers
+        PASS [   0.051s] ( 754/1322) athena-core scheduler::queue::session::tests::counts_update_incrementally_and_learning_is_requeued
+        PASS [   0.051s] ( 685/1322) athena-core scheduler::load_balancer::tests::session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers
+        PASS [   0.051s] ( 393/1322) athena-core image_occlusion::tests::invalid_input_is_rejected
+        PASS [   0.051s] ( 345/1322) athena-core decks::tests::deck_tree_reports_collapsed_and_filtered_and_skips_orphans
+        PASS [   0.051s] ( 344/1322) athena-core decks::tests::default_deck_is_never_deleted_only_emptied_and_reset
+        PASS [   0.051s] ( 298/1322) athena-core dbcheck::tests::parity::home_new_card_with_real_due_is_rounded_not_replaced
+        PASS [   0.050s] ( 959/1322) athena-core storage::data_safety::newer_schema_version_is_refused
+        PASS [   0.050s] ( 922/1322) athena-core stats::insights_tests::rollover_boundary_splits_days_at_the_rollover_hour
+        PASS [   0.050s] ( 921/1322) athena-core stats::insights_tests::retention_rolls_up_by_counts_not_averages
+        PASS [   0.050s] ( 918/1322) athena-core stats::insights_tests::mixed_targets_use_the_card_weighted_mean_and_flag_mixed
+        PASS [   0.050s] ( 887/1322) athena-core stats::insights_core_tests::hardest_cards_need_five_answers_and_sort_by_wrong_rate_lapses_then_id
+        PASS [   0.050s] ( 850/1322) athena-core search::sqlwriter_tests::sql_functions
+        PASS [   0.050s] ( 207/1322) athena-core cardgen::tests::existing_ords_are_skipped_and_siblings_follow_existing_cards
+        PASS [   0.050s] ( 176/1322) athena-core browser::bulk_tests::existing_ops_cover_flag_and_delete
+        PASS [   0.049s] ( 916/1322) athena-core stats::insights_tests::mastery_is_the_mature_share_without_fsrs
+        PASS [   0.049s] ( 723/1322) athena-core scheduler::queue::counts::tests::parity_review_limit_zero_caps_new
+        PASS [   0.049s] ( 567/1322) athena-core notetype::schema_tests::removing_a_field_drops_its_data_and_references
+        PASS [   0.049s] ( 330/1322) athena-core deckconfig::tests::default_preset_cannot_be_removed
+        PASS [   0.049s] ( 175/1322) athena-core browser::bulk_tests::bad_regex_is_invalid_input
+        PASS [   0.048s] ( 951/1322) athena-core storage::data_safety::failing_migration_rolls_back_everything
+        PASS [   0.048s] ( 890/1322) athena-core stats::insights_core_tests::leech_search_combines_the_deck_with_tag_leech_and_runs
+        PASS [   0.048s] ( 852/1322) athena-core search::sqlwriter_tests::unqualified_text
+        PASS [   0.048s] ( 733/1322) athena-core scheduler::queue::gather::tests::fsrs_retrievability_orders_use_stability
+        PASS [   0.048s] ( 601/1322) athena-core scheduler::answering::tests::rescheduling_filtered_review_returns_home
+        PASS [   0.048s] ( 600/1322) athena-core scheduler::answering::tests::new_card_good_enters_intraday_learning
+        PASS [   0.048s] ( 579/1322) athena-core notetype::stock_tests::reopening_a_collection_does_not_duplicate_stock_types
+        PASS [   0.048s] ( 413/1322) athena-core import_export::colpkg_guard_tests::an_old_valid_backup_does_not_count_when_the_forced_backup_failed
+        PASS [   0.048s] ( 366/1322) athena-core decks::tests::set_deck_collapsed_targets_study_or_browser_tree
+        PASS [   0.048s] ( 341/1322) athena-core decks::tests::add_creates_missing_parents_and_stores_native_names
+        PASS [   0.048s] ( 332/1322) athena-core deckconfig::tests::preset_names_must_not_be_empty_and_numbers_must_be_finite
+        PASS [   0.048s] ( 185/1322) athena-core browser::bulk_tests::set_deck_rejects_filtered_target
+        PASS [   0.047s] ( 917/1322) athena-core stats::insights_tests::median_covers_odd_even_single_and_none
+        PASS [   0.047s] ( 895/1322) athena-core stats::insights_core_tests::leeches_are_ordered_by_lapses_then_id_and_limited_to_ten
+        PASS [   0.047s] ( 522/1322) athena-core latex::tests::rendering_links_images_and_flags_missing_files
+        PASS [   0.047s] ( 494/1322) athena-core import_export::text::tests::export_reports_progress_and_can_be_cancelled
+        PASS [   0.047s] ( 335/1322) athena-core deckconfig::tests::removing_a_preset_moves_its_decks_to_the_default_preset
+        PASS [   0.047s] ( 316/1322) athena-core deckconfig::fsrs_hook_tests::nothing_pending_is_a_noop_without_undo_entry
+        PASS [   0.047s] ( 182/1322) athena-core browser::bulk_tests::set_deck_moves_cards_and_undoes
+        PASS [   0.046s] ( 968/1322) athena-core storage::data_safety::tag_ops_survive_reopening_a_file
+        PASS [   0.046s] ( 936/1322) athena-core stats::tests::days_limit_the_period
+        PASS [   0.046s] ( 568/1322) athena-core notetype::schema_tests::reordering_fields_keeps_data_aligned_and_bumps_schema
+        PASS [   0.046s] ( 354/1322) athena-core decks::tests::remove_deletes_subtree_cards_orphaned_notes_and_writes_graves
+        PASS [   0.046s] ( 213/1322) athena-core cardgen::tests::random_insert_order_randomises_the_position
+        PASS [   0.046s] ( 190/1322) athena-core browser::table::tests::column_metadata
+        PASS [   0.045s] ( 940/1322) athena-core stats::tests::graphs_all_time_for_a_search
+        PASS [   0.045s] ( 592/1322) athena-core scheduler::answering::tests::learning_step_past_the_rollover_is_a_day_number
+        PASS [   0.045s] ( 591/1322) athena-core scheduler::answering::tests::custom_data_is_validated_and_stored
+        PASS [   0.045s] ( 549/1322) athena-core notes::ops_tests::find_duplicates_honours_search
+        PASS [   0.045s] ( 487/1322) athena-core import_export::package::tests::security::zstd_bomb_in_latest_collection_is_stopped_while_streaming
+        PASS [   0.044s] ( 972/1322) athena-core storage::inspect::tests::dump_rejects_unknown_table
+        PASS [   0.044s] ( 903/1322) athena-core stats::insights_tests::days_are_fixed_offset_across_a_dst_change
+        PASS [   0.044s] ( 454/1322) athena-core import_export::foreign::tests::schema_11_row_usn_out_of_range_is_reported
+        PASS [   0.044s] ( 431/1322) athena-core import_export::foreign::tests::analysis_20_1_latest_schema_18_matches_anki
+        PASS [   0.044s] ( 353/1322) athena-core decks::tests::remove_can_move_cards_instead
+        PASS [   0.044s] ( 271/1322) athena-core dbcheck::tests::cancelled_check_changes_nothing
+        PASS [   0.044s] ( 214/1322) athena-core cardgen::tests::real_field_named_like_a_special_field_counts
+        PASS [   0.044s] ( 212/1322) athena-core cardgen::tests::note_without_any_card_gets_card_zero
+        PASS [   0.044s] ( 204/1322) athena-core cardgen::tests::cloze_numbers_come_from_cloze_fields_only
+        PASS [   0.043s] ( 977/1322) athena-core storage::note_card_tests::cards_round_trip_every_column
+        PASS [   0.043s] ( 964/1322) athena-core storage::data_safety::reopening_a_file_repeatedly_is_idempotent
+        PASS [   0.043s] ( 933/1322) athena-core stats::tests::card_stats_unknown_card
+        PASS [   0.043s] ( 926/1322) athena-core stats::insights_tests::streak_across_a_gap_and_with_no_answers_today
+        PASS [   0.043s] ( 888/1322) athena-core stats::insights_core_tests::hardest_tags_exclude_leech_and_marked_need_twenty_and_split_note_tags
+        PASS [   0.043s] ( 734/1322) athena-core scheduler::queue::gather::tests::intraday_learning_registers_siblings
+        PASS [   0.043s] ( 683/1322) athena-core scheduler::load_balancer::tests::scheduling_states_use_the_balancer
+        PASS [   0.043s] ( 612/1322) athena-core scheduler::filtered::tests::custom_study_extends_limits
+        PASS [   0.043s] ( 597/1322) athena-core scheduler::answering::tests::preview_answers_repeat_or_return_home
+        PASS [   0.043s] ( 594/1322) athena-core scheduler::answering::tests::leech_is_tagged_and_suspended
+        PASS [   0.043s] ( 548/1322) athena-core notes::ops_tests::find_duplicates_groups_stripped_values
+        PASS [   0.043s] ( 523/1322) athena-core media::check_tests::cancellation_stops_the_check
+        PASS [   0.043s] ( 350/1322) athena-core decks::tests::get_or_create_normal_deck_reuses_or_creates
+        PASS [   0.042s] ( 991/1322) athena-core storage::notetype_tests::cloze_notetypes_keep_only_their_first_template
+        PASS [   0.042s] ( 919/1322) athena-core stats::insights_tests::new_only_deck_counts_cards_but_has_no_mastery
+        PASS [   0.042s] ( 915/1322) athena-core stats::insights_tests::manual_rescheduled_and_ease_zero_rows_are_not_counted
+        PASS [   0.042s] ( 687/1322) athena-core scheduler::load_balancer::tests::zero_percent_weekday_is_avoided
+        PASS [   0.042s] ( 564/1322) athena-core notetype::schema_tests::clone_and_remove_notetype
+        PASS [   0.042s] ( 556/1322) athena-core notes::ops_tests::update_rejects_missing_note_and_notetype_change
+        PASS [   0.042s] ( 342/1322) athena-core decks::tests::deck_tree_is_sorted_unicase_with_levels
+        PASS [   0.042s] ( 336/1322) athena-core deckconfig::tests::unchanged_update_is_a_no_op
+        PASS [   0.042s] ( 216/1322) athena-core cardgen::tests::tags_conditional_uses_note_fields_only
+        PASS [   0.042s] ( 211/1322) athena-core cardgen::tests::multi_cloze_note_gets_a_card_per_number
+        PASS [   0.041s] ( 955/1322) athena-core storage::data_safety::migrations_are_idempotent
+        PASS [   0.041s] ( 911/1322) athena-core stats::insights_tests::estimated_minutes_use_the_thirty_day_answer_averages
+        PASS [   0.041s] ( 885/1322) athena-core stats::insights_core_tests::card_insights_tally_last_result_and_average_time
+        PASS [   0.041s] ( 359/1322) athena-core decks::tests::remove_resets_current_deck_and_per_deck_config
+        PASS [   0.041s] ( 343/1322) athena-core decks::tests::empty_names_are_invalid_input
+        PASS [   0.041s] ( 333/1322) athena-core deckconfig::tests::removing_an_unused_preset_leaves_decks_and_queues_alone
+        PASS [   0.041s] ( 331/1322) athena-core deckconfig::tests::new_collection_has_the_default_preset_used_by_the_default_deck
+        PASS [   0.041s] ( 225/1322) athena-core cards::lifecycle_tests::removing_a_deck_and_subdeck_deletes_their_cards_revlog_and_undo_restores_it
+        PASS [   0.040s] ( 697/1322) athena-core scheduler::manual::tests::set_due_date_on_new_card_logs_manual_entry
+        PASS [   0.040s] ( 371/1322) athena-core error::tests::every_kind_serialises_to_its_variant_name
+        PASS [   0.039s] ( 989/1322) athena-core storage::note_card_tests::update_recomputes_derived_columns_and_keeps_flags_and_data
+        PASS [   0.039s] ( 978/1322) athena-core storage::note_card_tests::empty_tags_are_stored_as_an_empty_string
+        PASS [   0.039s] ( 971/1322) athena-core storage::inspect::tests::dump_lists_rows_and_honours_limit
+        PASS [   0.039s] ( 941/1322) athena-core storage::config::tests::anki_style_blob_values_are_read
+        PASS [   0.039s] ( 934/1322) athena-core stats::tests::empty_search_is_the_whole_collection
+        PASS [   0.039s] ( 920/1322) athena-core stats::insights_tests::results_are_reproducible_under_a_fixed_clock
+        PASS [   0.039s] ( 907/1322) athena-core stats::insights_tests::default_deck_is_shown_once_it_has_cards
+        PASS [   0.039s] ( 902/1322) athena-core stats::insights_core_tests::right_streak_counts_rights_ending_at_the_latest_answer
+        PASS [   0.039s] ( 741/1322) athena-core scheduler::queue::limits::tests::collection_tree_respects_custom_study_bumps_and_prefs
+        PASS [   0.039s] ( 605/1322) athena-core scheduler::answering::tests::undo_restores_card_revlog_and_counters
+        PASS [   0.039s] ( 593/1322) athena-core scheduler::answering::tests::leech_tag_only_keeps_the_card_studyable
+        PASS [   0.039s] ( 589/1322) athena-core scheduler::answering::tests::answer_time_is_capped
+        PASS [   0.039s] ( 561/1322) athena-core notetype::schema_tests::change_notetype_maps_fields_and_templates
+        PASS [   0.039s] ( 520/1322) athena-core latex::tests::public_generation_is_disabled_by_default
+        PASS [   0.039s] ( 407/1322) athena-core import_export::apkg::tests::media_reference_rewrite_handles_sound_and_escaped_names
+        PASS [   0.039s] ( 266/1322) athena-core config::tests::set_and_remove_raw_json_keys
+        PASS [   0.039s] ( 199/1322) athena-core cardgen::tests::broken_template_makes_no_card
+        PASS [   0.039s] ( 183/1322) athena-core browser::bulk_tests::set_deck_takes_card_out_of_filtered_deck
+        PASS [   0.038s] ( 884/1322) athena-core stats::insights_core_tests::hardest_card_search_is_cid_and_finds_exactly_that_card
+        PASS [   0.038s] ( 609/1322) athena-core scheduler::custom::tests::script_defaults_to_empty
+        PASS [   0.038s] ( 557/1322) athena-core notes::ops_tests::update_saves_generates_cards_additively_and_undoes
+        PASS [   0.037s] ( 984/1322) athena-core storage::note_card_tests::sort_field_follows_the_notetype_and_sorts_numerically
+        PASS [   0.037s] ( 932/1322) athena-core stats::tests::card_stats_new_learning_and_fsrs
+        PASS [   0.037s] ( 914/1322) athena-core stats::insights_tests::mastery_uses_shared_retrievability_when_fsrs_is_on
+        PASS [   0.037s] ( 883/1322) athena-core stats::insights_core_tests::card_insights_of_a_card_without_revlog_is_empty
+        PASS [   0.037s] ( 803/1322) athena-core scheduler::states::tests::get_scheduling_states_for_stored_cards
+        PASS [   0.037s] ( 669/1322) athena-core scheduler::fuzz::tests::max_and_min_respected_across_grid
+        PASS [   0.037s] ( 590/1322) athena-core scheduler::answering::tests::learning_due_fuzz_is_replayed_by_the_next_current_state
+        PASS [   0.037s] ( 217/1322) athena-core cardgen::tests::unsaved_note_or_missing_notetype_is_an_error
+        PASS [   0.037s] ( 215/1322) athena-core cardgen::tests::template_deck_override_is_reported
+        PASS [   0.037s] ( 201/1322) athena-core cardgen::tests::cloze_cards_use_the_template_override
+        PASS [   0.036s] ( 997/1322) athena-core storage::notetype_tests::names_are_unique_ignoring_case_with_anki_plus_suffix
+        PASS [   0.036s] ( 976/1322) athena-core storage::inspect::tests::query_is_read_only
+        PASS [   0.036s] ( 965/1322) athena-core storage::data_safety::revlog_and_graves_survive_reopening_a_file
+        PASS [   0.036s] ( 925/1322) athena-core stats::insights_tests::suspended_and_buried_cards_are_learned_but_never_due
+        PASS [   0.036s] ( 752/1322) athena-core scheduler::queue::limits::tests::review_limit_caps_new_unless_ignored
+        PASS [   0.036s] ( 553/1322) athena-core notes::ops_tests::unchanged_update_is_a_noop
+        PASS [   0.036s] ( 551/1322) athena-core notes::ops_tests::remove_notes_deletes_cards_with_graves_and_undoes
+        PASS [   0.036s] ( 338/1322) athena-core deckconfig::tests::update_saves_name_and_options_and_stamps_mtime_usn
+        PASS [   0.036s] ( 265/1322) athena-core config::tests::saving_preferences_keeps_untouched_sub_minute_values
+        PASS [   0.036s] ( 221/1322) athena-core cards::lifecycle_tests::moving_cards_out_of_a_removed_deck_keeps_their_revlog
+        PASS [   0.035s] ( 993/1322) athena-core storage::notetype_tests::ids_come_from_the_generator_with_a_table_check
+        PASS [   0.035s] ( 983/1322) athena-core storage::note_card_tests::note_round_trips_with_padded_tags_and_derived_columns
+        PASS [   0.035s] ( 931/1322) athena-core stats::tests::card_stats_for_a_review_card
+        PASS [   0.035s] ( 810/1322) athena-core scheduler::states::tests::relearning_steps_and_graduation
+        PASS [   0.035s] ( 762/1322) athena-core scheduler::states::card_state::tests::card_scheduling_inputs_resolve_deck_and_preset
+        PASS [   0.035s] ( 560/1322) athena-core notetype::schema_tests::change_notetype_rejects_notes_of_another_type
+        PASS [   0.035s] ( 550/1322) athena-core notes::ops_tests::new_note_sizes_fields_and_keeps_sticky_values
+        PASS [   0.035s] ( 524/1322) athena-core media::tests::add_reuses_identical_content_and_hashes_conflicts
+        PASS [   0.035s] ( 506/1322) athena-core import_export::text::tests::metadata_skips_special_columns_and_maps_labels
+        PASS [   0.035s] ( 327/1322) athena-core deckconfig::tests::config_for_deck_follows_the_link_and_falls_back_to_default
+        PASS [   0.034s] ( 990/1322) athena-core storage::notetype_tests::configs_are_stored_as_camel_case_json_text
+        PASS [   0.034s] ( 981/1322) athena-core storage::note_card_tests::media_filenames_are_kept_in_sort_field_and_checksum
+        PASS [   0.034s] ( 905/1322) athena-core stats::insights_tests::depth_eight_parent_equals_the_direct_union
+        PASS [   0.034s] ( 802/1322) athena-core scheduler::states::tests::answer_button_intervals_follow_study_day_rules
+        PASS [   0.034s] ( 797/1322) athena-core scheduler::states::steps::tests::first_step_average_rounds_to_days
+        PASS [   0.034s] ( 649/1322) athena-core scheduler::fsrs::model::tests::same_day_success_never_lowers_stability
+        PASS [   0.034s] ( 485/1322) athena-core import_export::package::tests::security::zip_slip_entry_names_are_rejected
+        PASS [   0.034s] ( 352/1322) athena-core decks::tests::ops_bump_collection_mtime
+        PASS [   0.034s] ( 261/1322) athena-core config::tests::new_collection_reads_seeded_values
+        PASS [   0.034s] ( 239/1322) athena-core cloze::tests::hints
+        PASS [   0.034s] ( 200/1322) athena-core cardgen::tests::card_ordinal_pseudo_field_is_not_counted
+        PASS [   0.033s] ( 966/1322) athena-core storage::data_safety::schema_has_every_table_and_index
+        PASS [   0.033s] ( 935/1322) athena-core stats::tests::fsrs_histograms_replace_ease
+        PASS [   0.033s] ( 606/1322) athena-core scheduler::custom::tests::saving_is_undoable
+        PASS [   0.033s] ( 543/1322) athena-core notes::ops_tests::duplicate_check_uses_csum_then_exact_stripped_text_within_notetype
+        PASS [   0.033s] ( 531/1322) athena-core media::tests::in_memory_collection_has_no_media_folder
+        PASS [   0.033s] ( 490/1322) athena-core import_export::text::tests::cancelled_import_rolls_back
+        PASS [   0.033s] ( 438/1322) athena-core import_export::foreign::tests::fixture_details_survive_both_readers
+        PASS [   0.033s] ( 434/1322) athena-core import_export::foreign::tests::analysis_20_1_legacy_schema_11_matches_anki
+        PASS [   0.032s] ( 988/1322) athena-core storage::notetype_tests::add_then_load_round_trips_fields_templates_and_configs
+        PASS [   0.032s] ( 987/1322) athena-core storage::note_card_tests::update_card_stamps_mtime_and_usn
+        PASS [   0.032s] ( 982/1322) athena-core storage::note_card_tests::note_write_errors
+        PASS [   0.032s] ( 947/1322) athena-core storage::data_safety::create_close_open_round_trip_preserves_data
+        PASS [   0.032s] ( 923/1322) athena-core stats::insights_tests::series_cover_the_window_with_none_for_empty_days
+        PASS [   0.032s] ( 912/1322) athena-core stats::insights_tests::learning_steps_count_as_time_but_not_as_retention
+        PASS [   0.032s] ( 823/1322) athena-core scheduler::timing::tests::is_unix_timestamp_heuristic
+        PASS [   0.032s] ( 584/1322) athena-core revlog::tests::deleting_a_note_deletes_its_cards_and_graves_both
+        PASS [   0.032s] ( 537/1322) athena-core media::tests::trash_moves_files_and_handles_conflicts
+        PASS [   0.032s] ( 355/1322) athena-core decks::tests::remove_move_target_must_be_valid
+        PASS [   0.032s] ( 339/1322) athena-core decks::tests::deck_and_child_ids_lists_the_subtree
+        PASS [   0.032s] ( 337/1322) athena-core decks::tests::add_adopts_the_existing_parents_spelling
+        PASS [   0.032s] ( 236/1322) athena-core cloze::tests::empty_cloze
+        PASS [   0.032s] ( 235/1322) athena-core cloze::tests::contains_and_strip
+        PASS [   0.032s] ( 206/1322) athena-core cardgen::tests::front_side_and_literal_text_count_as_empty
+        PASS [   0.031s] ( 992/1322) athena-core storage::notetype_tests::invalid_notetypes_are_rejected_and_nothing_is_written
+        PASS [   0.031s] ( 986/1322) athena-core storage::note_card_tests::unreadable_card_columns_are_db_errors_and_bad_data_is_tolerated
+        PASS [   0.031s] ( 928/1322) athena-core stats::insights_tests::workload_buckets_follow_future_due
+        PASS [   0.031s] ( 927/1322) athena-core stats::insights_tests::window_boundaries_week_and_month
+        PASS [   0.031s] ( 900/1322) athena-core stats::insights_core_tests::map_last_result_is_the_newest_revlog_id_not_insertion_order
+        PASS [   0.031s] ( 882/1322) athena-core stats::insights_core_tests::card_insights_match_the_map_for_the_same_card
+        PASS [   0.031s] ( 796/1322) athena-core scheduler::states::steps::tests::failed_restarts_at_first_step
+        PASS [   0.031s] ( 544/1322) athena-core notes::ops_tests::field_count_is_fixed_like_anki
+        PASS [   0.031s] ( 502/1322) athena-core import_export::text::tests::metadata_guesses_delimiter_html_and_mapping
+        PASS [   0.031s] ( 489/1322) athena-core import_export::text::tests::a_q6_numeric_ids_out_of_range_are_errors
+        PASS [   0.031s] ( 483/1322) athena-core import_export::package::tests::security::unsafe_media_map_names_are_rejected
+        PASS [   0.031s] ( 380/1322) athena-core error::tests::round_trips_through_json
+        PASS [   0.031s] ( 263/1322) athena-core config::tests::preferences_round_trip
+        PASS [   0.030s] ( 999/1322) athena-core storage::notetype_tests::ords_are_renumbered_contiguously_and_removed_rows_deleted
+        PASS [   0.030s] ( 998/1322) athena-core storage::notetype_tests::notetype_names_have_use_counts_and_sort_by_name
+        PASS [   0.030s] ( 994/1322) athena-core storage::notetype_tests::lookup_by_name_is_exact_with_edge_spaces
+        PASS [   0.030s] ( 973/1322) athena-core storage::inspect::tests::info_reports_versions_crt_and_counts
+        PASS [   0.030s] ( 909/1322) athena-core stats::insights_tests::filtered_deck_cards_count_under_their_home_deck_and_the_filtered_deck_is_absent
+        PASS [   0.030s] ( 908/1322) athena-core stats::insights_tests::empty_collection_hides_default_and_an_empty_deck_has_no_values
+        PASS [   0.030s] ( 897/1322) athena-core stats::insights_core_tests::map_last_result_ignores_uncounted_rows_even_when_newest
+        PASS [   0.030s] ( 836/1322) athena-core scheduler::timing::tests::sweep_invariants_fixed_offset
+        PASS [   0.030s] ( 822/1322) athena-core scheduler::timing::tests::dst_spring_forward_day
+        PASS [   0.030s] ( 795/1322) athena-core scheduler::states::steps::tests::golden_delay_table
+        PASS [   0.030s] ( 747/1322) athena-core scheduler::queue::limits::tests::negative_counters_from_custom_study_raise_limits
+        PASS [   0.030s] ( 604/1322) athena-core scheduler::custom::tests::non_string_value_reads_as_empty
+        PASS [   0.030s] ( 586/1322) athena-core revlog::tests::remove_cards_graves_cards_and_orphaned_notes
+        PASS [   0.030s] ( 547/1322) athena-core notes::ops_tests::fields_check_empty_and_cloze_states
+        PASS [   0.030s] ( 474/1322) athena-core import_export::package::tests::inspect_package_reports_each_version
+        PASS [   0.030s] ( 460/1322) athena-core import_export::package::tests::analysis_20_1_extracts_the_real_collection_for_every_version
+        PASS [   0.030s] ( 446/1322) athena-core import_export::foreign::tests::schema_11_one_element_ints_keeps_default_easy_interval
+        PASS [   0.030s] ( 441/1322) athena-core import_export::foreign::tests::schema_11_invalid_json_is_corrupt
+        PASS [   0.029s] ( 995/1322) athena-core storage::notetype_tests::missing_json_keys_load_as_defaults_and_wrong_types_are_db_errors
+        PASS [   0.029s] ( 967/1322) athena-core storage::data_safety::set_schema_modified_uses_the_clock_and_persists
+        PASS [   0.029s] ( 963/1322) athena-core storage::data_safety::pending_migrations_apply_in_order_on_open
+        PASS [   0.029s] ( 957/1322) athena-core storage::data_safety::missing_default_deck_is_recreated_on_open
+        PASS [   0.029s] ( 910/1322) athena-core stats::insights_tests::golden_node_json
+        PASS [   0.029s] ( 896/1322) athena-core stats::insights_core_tests::map_due_day_is_a_study_day_offset_and_new_cards_are_max
+        PASS [   0.029s] ( 894/1322) athena-core stats::insights_core_tests::map_covers_the_subtree_and_counts_filtered_cards_under_their_home_deck
+        PASS [   0.029s] ( 824/1322) athena-core scheduler::timing::tests::legacy_next_day_at_equals_now_at_rollover
+        PASS [   0.029s] ( 686/1322) athena-core scheduler::load_balancer::tests::today_weekday_is_local_study_day
+        PASS [   0.029s] ( 660/1322) athena-core scheduler::fsrs::retrievability::tests::current_retrievability_for_a_card
+        PASS [   0.029s] ( 542/1322) athena-core notes::ops_tests::add_notes_is_one_undoable_op
+        PASS [   0.029s] ( 439/1322) athena-core import_export::foreign::tests::schema_11_and_18_read_identically
+        PASS [   0.029s] ( 394/1322) athena-core image_occlusion::tests::shapes_round_trip_through_text
+        PASS [   0.029s] ( 267/1322) athena-core config::tests::set_config_marks_usn_pending_and_mtime_from_clock
+        PASS [   0.028s] ( 996/1322) athena-core storage::notetype_tests::names_are_cleaned_and_made_unique_within_the_notetype
+        PASS [   0.028s] ( 930/1322) athena-core stats::insights_tests::zero_time_rows_count_as_answers
+        PASS [   0.028s] ( 893/1322) athena-core stats::insights_core_tests::map_card_state_covers_suspended_and_both_buried_queues
+        PASS [   0.028s] ( 793/1322) athena-core scheduler::states::review::tests::leech_threshold
+        PASS [   0.028s] ( 746/1322) athena-core scheduler::queue::limits::tests::overrides_today_only_then_deck_then_preset
+        PASS [   0.028s] ( 707/1322) athena-core scheduler::preview::tests::steps_preview_custom_presets
+        PASS [   0.028s] ( 681/1322) athena-core scheduler::load_balancer::tests::picks_within_fuzz_bounds_deterministically
+        PASS [   0.028s] ( 645/1322) athena-core scheduler::fsrs::model::tests::parameter_sets
+        PASS [   0.028s] ( 607/1322) athena-core scheduler::custom::tests::script_round_trips_under_anki_key
+        PASS [   0.028s] ( 587/1322) athena-core revlog::tests::revlog_round_trips_every_column
+        PASS [   0.028s] ( 562/1322) athena-core notetype::schema_tests::renaming_a_field_updates_templates_and_keeps_untouched_text
+        PASS [   0.028s] ( 501/1322) athena-core import_export::text::tests::metadata_carries_match_scope_and_deck_name
+        PASS [   0.028s] ( 445/1322) athena-core import_export::foreign::tests::schema_11_preset_accepts_ankidroid_two_element_ints_and_legacy_names
+        PASS [   0.028s] ( 262/1322) athena-core config::tests::next_new_card_position_returns_and_increments
+        PASS [   0.028s] ( 260/1322) athena-core config::tests::invalid_preferences_are_rejected_without_writing
+        PASS [   0.028s] ( 233/1322) athena-core cloze::tests::clozes_and_mathjax_regions
+        PASS [   0.028s] ( 218/1322) athena-core cards::lifecycle_tests::remove_cards_and_remove_notes_delete_only_those_cards_revlog
+        PASS [   0.027s] ( 969/1322) athena-core storage::data_safety::unexpected_col_version_is_refused
+        PASS [   0.027s] ( 949/1322) athena-core storage::data_safety::failed_creation_leaves_an_empty_database
+        PASS [   0.027s] ( 944/1322) athena-core storage::data_safety::collation_works_after_reopen
+        PASS [   0.027s] ( 901/1322) athena-core stats::insights_core_tests::trouble_spots_of_empty_and_unknown_decks
+        PASS [   0.027s] ( 881/1322) athena-core stats::insights_core_tests::card_insights_of_a_missing_card_is_not_found
+        PASS [   0.027s] ( 818/1322) athena-core scheduler::timing::tests::days_elapsed_never_negative
+        PASS [   0.027s] ( 792/1322) athena-core scheduler::states::review::tests::low_hard_multiplier_does_not_pull_good_down
+        PASS [   0.027s] ( 677/1322) athena-core scheduler::load_balancer::tests::due_range_counting_matches_anki_quirks
+        PASS [   0.027s] ( 635/1322) athena-core scheduler::fsrs::memory_state::tests::reset_drops_earlier_history
+        PASS [   0.027s] ( 588/1322) athena-core revlog::tests::unreadable_time_and_type_fall_back_like_anki
+        PASS [   0.027s] ( 570/1322) athena-core notetype::stock_tests::new_collection_contains_the_six_stock_types
+        PASS [   0.027s] ( 540/1322) athena-core notes::ops_tests::add_note_normalises_registers_tags_and_generates_cards
+        PASS [   0.027s] ( 538/1322) athena-core media_sync::tests::in_memory_collections_have_no_media_tracking
+        PASS [   0.027s] ( 515/1322) athena-core latex::tests::extraction_matches_anki_naming_and_links
+        PASS [   0.027s] ( 447/1322) athena-core import_export::foreign::tests::schema_11_preset_with_missing_keys_uses_analysis_3_6_defaults
+        PASS [   0.027s] ( 437/1322) athena-core import_export::foreign::tests::invalid_card_queue_is_corrupt
+        PASS [   0.027s] ( 433/1322) athena-core import_export::foreign::tests::deck_config_matches_anki_wire_format
+        PASS [   0.027s] ( 386/1322) athena-core ids::tests::ids_skip_values_already_in_the_table
+        PASS [   0.027s] ( 384/1322) athena-core ids::tests::ids_and_usn_serialise_as_plain_numbers
+        PASS [   0.027s] ( 270/1322) athena-core config::tests::wrong_typed_values_fall_back_and_rollover_clamps
+        PASS [   0.027s] ( 268/1322) athena-core config::tests::setting_an_unchanged_value_is_a_no_op
+        PASS [   0.027s] ( 264/1322) athena-core config::tests::set_bool_round_trip_reports_changes_and_bumps_col_mod
+        PASS [   0.027s] ( 257/1322) athena-core config::tests::config_survives_reopen
+        PASS [   0.027s] ( 256/1322) athena-core config::tests::backup_limits_use_camel_case_json
+        PASS [   0.027s] ( 255/1322) athena-core collection::estimate_cache::tests::get_set_and_window_mismatch
+        PASS [   0.026s] ( 942/1322) athena-core storage::config::tests::text_round_trip_marks_usn_and_mtime
+        PASS [   0.026s] ( 899/1322) athena-core stats::insights_core_tests::map_of_an_empty_or_brand_new_deck_is_empty_not_an_error
+        PASS [   0.026s] ( 892/1322) athena-core stats::insights_core_tests::map_counts_every_counted_answer_and_ignores_manual_rows
+        PASS [   0.026s] ( 830/1322) athena-core scheduler::timing::tests::positive_offset_west_of_utc
+        PASS [   0.026s] ( 809/1322) athena-core scheduler::states::tests::relearning_without_steps_returns_to_review
+        PASS [   0.026s] ( 807/1322) athena-core scheduler::states::tests::no_learning_steps_graduates_immediately
+        PASS [   0.026s] ( 805/1322) athena-core scheduler::states::tests::multi_step_learning_and_interday_steps
+        PASS [   0.026s] ( 764/1322) athena-core scheduler::states::card_state::tests::context_in_filtered_deck
+        PASS [   0.026s] ( 751/1322) athena-core scheduler::queue::limits::tests::taking_a_new_card_consumes_review_limit_when_capped
+        PASS [   0.026s] ( 643/1322) athena-core scheduler::fsrs::model::tests::new_card_initial_states
+        PASS [   0.026s] ( 583/1322) athena-core revlog::tests::failed_transaction_leaves_no_revlog_or_graves
+        PASS [   0.026s] ( 572/1322) athena-core notetype::stock_tests::stock_notetype_api_returns_unsaved_copy
+        PASS [   0.026s] ( 559/1322) athena-core notetype::schema_tests::bad_ords_are_rejected
+        PASS [   0.026s] ( 525/1322) athena-core media::tests::file_path_rejects_traversal
+        PASS [   0.026s] ( 512/1322) athena-core latex::tests::clozes_are_expanded_including_hints
+        PASS [   0.026s] ( 482/1322) athena-core import_export::package::tests::security::too_many_entries_are_rejected
+        PASS [   0.026s] ( 473/1322) athena-core import_export::package::tests::latest_media_checksum_or_size_mismatch_is_corrupt
+        PASS [   0.026s] ( 387/1322) athena-core ids::tests::table_check_errors_propagate
+        PASS [   0.026s] ( 364/1322) athena-core decks::tests::studied_counts_accumulate_and_reset_on_a_new_day
+        PASS [   0.026s] ( 358/1322) athena-core decks::tests::remove_unknown_ids_is_a_no_op
+        PASS [   0.026s] ( 269/1322) athena-core config::tests::timing_today_works_on_a_new_collection
+        PASS [   0.026s] ( 254/1322) athena-core config::tests::a_failing_config_op_rolls_back_every_write
+        PASS [   0.026s] ( 253/1322) athena-core collection::estimate_cache::tests::revlog_writes_undo_and_redo_invalidate_but_other_ops_do_not
+        PASS [   0.026s] ( 247/1322) athena-core cloze::tests::mathjax_inside_clozes
+        PASS [   0.025s] ( 956/1322) athena-core storage::data_safety::new_collection_has_col_row_default_deck_preset_and_config
+        PASS [   0.025s] ( 943/1322) athena-core storage::data_safety::close_with_downgrade_is_deferred_to_export
+        PASS [   0.025s] ( 898/1322) athena-core stats::insights_core_tests::map_rejects_unknown_and_filtered_decks
+        PASS [   0.025s] ( 832/1322) athena-core scheduler::timing::tests::rollover_hour_23
+        PASS [   0.025s] ( 819/1322) athena-core scheduler::timing::tests::dst_fall_back_day
+        PASS [   0.025s] ( 708/1322) athena-core scheduler::preview::tests::steps_preview_default_preset
+        PASS [   0.025s] ( 705/1322) athena-core scheduler::preview::tests::scheduler_today_follows_the_rollover
+        PASS [   0.025s] ( 691/1322) athena-core scheduler::manual::tests::parse_due_date_strings
+        PASS [   0.025s] ( 392/1322) athena-core image_occlusion::tests::occlusion_text_golden
+        PASS [   0.025s] ( 259/1322) athena-core config::tests::missing_keys_yield_documented_defaults
+        PASS [   0.025s] ( 258/1322) athena-core config::tests::invalid_json_falls_back_to_defaults
+        PASS [   0.025s] ( 237/1322) athena-core cloze::tests::golden_markup_simple
+        PASS [   0.024s] ( 953/1322) athena-core storage::data_safety::foreign_sqlite_file_is_refused_untouched
+        PASS [   0.024s] ( 924/1322) athena-core stats::insights_tests::unknown_deck_is_not_found
+        PASS [   0.024s] ( 786/1322) athena-core scheduler::states::review::tests::early_intervals_are_ordered_and_bounded
+        PASS [   0.024s] ( 775/1322) athena-core scheduler::states::card_state::tests::rescheduling_filtered_deck_wraps_the_normal_state
+        PASS [   0.024s] ( 774/1322) athena-core scheduler::states::card_state::tests::relearning_state_intraday_and_interday
+        PASS [   0.024s] ( 765/1322) athena-core scheduler::states::card_state::tests::context_mirrors_the_preset
+        PASS [   0.024s] ( 750/1322) athena-core scheduler::queue::limits::tests::subdeck_limited_by_selected_deck_and_decrements_ancestors
+        PASS [   0.024s] ( 748/1322) athena-core scheduler::queue::limits::tests::parents_of_selected_deck_only_with_option
+        PASS [   0.024s] ( 742/1322) athena-core scheduler::queue::limits::tests::counters_from_another_day_are_ignored
+        PASS [   0.024s] ( 642/1322) athena-core scheduler::fsrs::model::tests::golden_next_states_dr_090
+        PASS [   0.024s] ( 638/1322) athena-core scheduler::fsrs::memory_state::tests::training_items
+        PASS [   0.024s] ( 636/1322) athena-core scheduler::fsrs::memory_state::tests::reset_without_relearning_is_incomplete_or_empty
+        PASS [   0.024s] ( 585/1322) athena-core revlog::tests::revlog_ids_are_answer_millis_and_unique
+        PASS [   0.024s] ( 503/1322) athena-core import_export::text::tests::non_utf8_is_import_failed
+        PASS [   0.024s] ( 440/1322) athena-core import_export::foreign::tests::schema_11_minimal_notetype_and_deck_are_accepted
+        PASS [   0.024s] ( 385/1322) athena-core ids::tests::ids_never_go_backwards_when_the_clock_does
+        PASS [   0.024s] ( 382/1322) athena-core ids::tests::ids_are_strictly_increasing_under_a_frozen_clock
+        PASS [   0.024s] ( 174/1322) athena-core backup::tests::thinning_keeps_today_then_12_daily_10_weekly_9_monthly
+        PASS [   0.023s] ( 860/1322) athena-core search::tests::analysis_16_escapes
+        PASS [   0.023s] ( 858/1322) athena-core search::tests::analysis_16_error_message_is_friendly
+        PASS [   0.023s] ( 799/1322) athena-core scheduler::states::steps::tests::hard_first_step_vs_later_step
+        PASS [   0.023s] ( 783/1322) athena-core scheduler::states::review::tests::again_without_relearn_steps_stays_review
+        PASS [   0.023s] ( 780/1322) athena-core scheduler::states::interval_kind::tests::seconds_and_revlog_conventions
+        PASS [   0.023s] ( 779/1322) athena-core scheduler::states::card_state::tests::suspended_and_buried_cards_keep_their_type_state
+        PASS [   0.023s] ( 712/1322) athena-core scheduler::queue::builder::tests::sized_chain_and_mix_modes
+        PASS [   0.023s] ( 684/1322) athena-core scheduler::load_balancer::tests::sibling_modifier_by_distance
+        PASS [   0.023s] ( 630/1322) athena-core scheduler::fsrs::memory_state::tests::manual_and_rescheduled_entries_are_skipped
+        PASS [   0.023s] ( 628/1322) athena-core scheduler::fsrs::memory_state::tests::incomplete_history_starts_from_sm2
+        PASS [   0.023s] ( 461/1322) athena-core import_export::package::tests::analysis_20_1_legacy_json_media_map_and_stored_files
+        PASS [   0.023s] ( 390/1322) athena-core image_occlusion::tests::float_to_display_matches_anki_bundle_goldens
+        PASS [   0.023s] ( 251/1322) athena-core cloze::tests::overlapping_ordinals
+        PASS [   0.023s] ( 243/1322) athena-core cloze::tests::mathjax_html_is_stripped_inside_expressions
+        PASS [   0.023s] ( 238/1322) athena-core cloze::tests::html_inside_clozes_is_escaped_in_data_cloze
+        PASS [   0.022s] ( 828/1322) athena-core scheduler::timing::tests::out_of_range_offsets
+        PASS [   0.022s] ( 782/1322) athena-core scheduler::states::review::tests::again_enters_relearning
+        PASS [   0.022s] ( 737/1322) athena-core scheduler::queue::gather::tests::salt_changes_daily
+        PASS [   0.022s] ( 641/1322) athena-core scheduler::fsrs::model::tests::golden_next_states_dr_080
+        PASS [   0.022s] ( 627/1322) athena-core scheduler::fsrs::memory_state::tests::cutoff_before_learning
+        PASS [   0.022s] ( 577/1322) athena-core ops::tests::label_keys_are_camel_case_i18n_keys
+        PASS [   0.022s] ( 516/1322) athena-core latex::tests::html_is_stripped_and_entities_decoded
+        PASS [   0.022s] ( 513/1322) athena-core latex::tests::extraction_is_case_insensitive_multiline_and_svg_aware
+        PASS [   0.022s] ( 252/1322) athena-core cloze::tests::unterminated_and_mismatched_mathjax
+        PASS [   0.021s] ( 979/1322) athena-core storage::note_card_tests::generated_guids_use_the_base91_alphabet
+        PASS [   0.021s] ( 939/1322) athena-core storage::col::tests::set_sync_client_state_only_touches_the_sync_columns
+        PASS [   0.021s] ( 820/1322) athena-core scheduler::timing::tests::dst_southern_hemisphere_sweep
+        PASS [   0.021s] ( 817/1322) athena-core scheduler::timing::tests::dst_between_creation_and_now_does_not_shift_days
+        PASS [   0.021s] ( 806/1322) athena-core scheduler::states::tests::preview_uses_deck_delays
+        PASS [   0.021s] ( 801/1322) athena-core scheduler::states::tests::full_walk_new_learning_review_relearning_review
+        PASS [   0.021s] ( 800/1322) athena-core scheduler::states::steps::tests::rounding_days
+        PASS [   0.021s] ( 798/1322) athena-core scheduler::states::steps::tests::is_empty_reflects_steps
+        PASS [   0.021s] ( 785/1322) athena-core scheduler::states::review::tests::early_review_intervals
+        PASS [   0.021s] ( 781/1322) athena-core scheduler::states::review::tests::again_flags_leeches
+        PASS [   0.021s] ( 773/1322) athena-core scheduler::states::card_state::tests::preview_filtered_deck_yields_preview_state
+        PASS [   0.021s] ( 767/1322) athena-core scheduler::states::card_state::tests::interday_learning_state
+        PASS [   0.021s] ( 673/1322) athena-core scheduler::fuzz::tests::seed_is_card_id_plus_reps
+        PASS [   0.021s] ( 666/1322) athena-core scheduler::fuzz::tests::fuzz_delta_and_bounds
+        PASS [   0.021s] ( 647/1322) athena-core scheduler::fsrs::model::tests::revlog_factor_from_difficulty
+        PASS [   0.021s] ( 639/1322) athena-core scheduler::fsrs::model::tests::clamps_hold
+        PASS [   0.021s] ( 629/1322) athena-core scheduler::fsrs::memory_state::tests::learning_steps_on_the_same_day_have_zero_delta
+        PASS [   0.021s] ( 479/1322) athena-core import_export::package::tests::missing_collection_for_detected_version_is_rejected
+        PASS [   0.021s] ( 450/1322) athena-core import_export::foreign::tests::unknown_schema_version_is_rejected
+        PASS [   0.021s] ( 397/1322) athena-core import_export::apkg::other_tests::other_blobs_for_the_anki_cross_check
+        PASS [   0.021s] ( 391/1322) athena-core image_occlusion::tests::numbers_match_anki_float_to_display
+        PASS [   0.021s] ( 388/1322) athena-core image_occlusion::tests::angle_fill_fs_written_in_anki_order_and_round_trip
+        PASS [   0.021s] ( 376/1322) athena-core error::tests::not_implemented_names_the_step
+        PASS [   0.021s] ( 348/1322) athena-core decks::tests::human_names_normalise_to_native_form
+        PASS [   0.020s] ( 859/1322) athena-core search::tests::analysis_16_error_positions_and_reasons
+        PASS [   0.020s] ( 855/1322) athena-core search::tests::analysis_16_empty_search_is_whole_collection
+        PASS [   0.020s] ( 826/1322) athena-core scheduler::timing::tests::next_day_at_before_at_and_after_rollover
+        PASS [   0.020s] ( 816/1322) athena-core scheduler::timing::tests::day_for_and_day_start
+        PASS [   0.020s] ( 804/1322) athena-core scheduler::states::tests::graduation_uses_preset_intervals_and_initial_ease
+        PASS [   0.020s] ( 777/1322) athena-core scheduler::states::card_state::tests::review_state_carries_ease_lapses_and_memory
+        PASS [   0.020s] ( 771/1322) athena-core scheduler::states::card_state::tests::min_and_max_review_intervals
+        PASS [   0.020s] ( 770/1322) athena-core scheduler::states::card_state::tests::learning_without_steps
+        PASS [   0.020s] ( 749/1322) athena-core scheduler::queue::limits::tests::preset_limits_minus_studied_today
+        PASS [   0.020s] ( 745/1322) athena-core scheduler::queue::limits::tests::filtered_decks_and_unknown_decks
+        PASS [   0.020s] ( 464/1322) athena-core import_export::package::tests::analysis_20_1_meta_v3_is_latest
+        PASS [   0.020s] ( 383/1322) athena-core ids::tests::ids_follow_the_clock_when_it_moves
+        PASS [   0.020s] ( 245/1322) athena-core cloze::tests::missing_ordinal_renders_empty
+        PASS [   0.020s] ( 232/1322) athena-core cloze::tests::clozes_for_typing
+        PASS [   0.019s] ( 975/1322) athena-core storage::migrations::tests::registered_migrations_are_contiguous_and_match_the_files_on_disk
+        PASS [   0.019s] ( 862/1322) athena-core search::tests::analysis_16_field_searches
+        PASS [   0.019s] ( 825/1322) athena-core scheduler::timing::tests::negative_offset_east_of_utc
+        PASS [   0.019s] ( 811/1322) athena-core scheduler::timing::tests::before_rollover_is_previous_day_and_rollover_instant_starts_new_day
+        PASS [   0.019s] ( 679/1322) athena-core scheduler::load_balancer::tests::easy_days_modifier_table
+        PASS [   0.019s] ( 665/1322) athena-core scheduler::fuzz::tests::fuzz_can_exceed_max_like_anki
+        PASS [   0.019s] ( 599/1322) athena-core scheduler::answering::tests::revlog_kind_per_state
+        PASS [   0.019s] ( 536/1322) athena-core media_sync::sync::tests::conflict_names_keep_the_extension
+        PASS [   0.019s] ( 484/1322) athena-core import_export::package::tests::security::zstd_bomb_in_latest_media_map_is_stopped
+        PASS [   0.019s] ( 470/1322) athena-core import_export::package::tests::extract_collection_defaults_to_the_system_temp_dir
+        PASS [   0.019s] ( 465/1322) athena-core import_export::package::tests::analysis_20_1_meta_version_wins_over_file_names
+        PASS [   0.019s] ( 463/1322) athena-core import_export::package::tests::analysis_20_1_meta_version_0_is_too_new
+        PASS [   0.019s] ( 459/1322) athena-core import_export::package::tests::analysis_20_1_legacy2_without_meta_is_detected_from_collection_anki21
+        PASS [   0.019s] ( 456/1322) athena-core import_export::package::tests::analysis_20_1_latest_protobuf_media_map_with_zstd_files
+        PASS [   0.019s] ( 436/1322) athena-core import_export::foreign::tests::notetype_config_matches_anki_wire_format
+        PASS [   0.019s] ( 435/1322) athena-core import_export::foreign::tests::deck_normal_kind_matches_anki_wire_format
+        PASS [   0.019s] ( 409/1322) athena-core import_export::apkg::tests::memory_state_is_rounded_like_anki
+        PASS [   0.019s] ( 373/1322) athena-core error::tests::io_errors_map_to_kinds
+        PASS [   0.019s] ( 248/1322) athena-core cloze::tests::nested_cloze_html
+        PASS [   0.018s] ( 877/1322) athena-core search::tests::build_search_empty_and_errors
+        PASS [   0.018s] ( 863/1322) athena-core search::tests::analysis_16_flags
+        PASS [   0.018s] ( 813/1322) athena-core scheduler::timing::tests::collection_created_before_rollover
+        PASS [   0.018s] ( 533/1322) athena-core media::tests::normalize_table
+        PASS [   0.018s] ( 481/1322) athena-core import_export::package::tests::package_without_media_map_has_no_media
+        PASS [   0.018s] ( 462/1322) athena-core import_export::package::tests::analysis_20_1_meta_v2_with_dummy_anki2_is_legacy2
+        PASS [   0.018s] ( 377/1322) athena-core error::tests::serialises_details_when_present
+        PASS [   0.018s] ( 347/1322) athena-core decks::tests::native_name_helpers
+        PASS [   0.018s] ( 246/1322) athena-core cloze::tests::nested_cloze_plain_text
+        PASS [   0.018s] ( 169/1322) athena-core backup::tests::file_names_round_trip
+        PASS [   0.017s] ( 867/1322) athena-core search::tests::analysis_16_negation_and_groups
+        PASS [   0.017s] ( 865/1322) athena-core search::tests::analysis_16_ids_and_special_searches
+        PASS [   0.017s] ( 808/1322) athena-core scheduler::states::tests::rescheduling_wraps_normal_outcomes_and_reviews_early
+        PASS [   0.017s] ( 790/1322) athena-core scheduler::states::review::tests::lapse_interval_bounds_and_ease_floor
+        PASS [   0.017s] ( 769/1322) athena-core scheduler::states::card_state::tests::intraday_learning_state
+        PASS [   0.017s] ( 711/1322) athena-core scheduler::queue::builder::tests::new_sort_orders
+        PASS [   0.017s] ( 529/1322) athena-core media::tests::long_names_are_truncated_keeping_extension
+        PASS [   0.017s] ( 477/1322) athena-core import_export::package::tests::legacy_media_map_with_non_numeric_key_is_corrupt
+        PASS [   0.017s] ( 475/1322) athena-core import_export::package::tests::legacy_media_map_with_gaps_is_sorted_by_index
+        PASS [   0.017s] ( 458/1322) athena-core import_export::package::tests::analysis_20_1_legacy2_without_dummy_anki2_is_detected
+        PASS [   0.017s] ( 389/1322) athena-core image_occlusion::tests::negative_and_fractional_shapes_golden
+        PASS [   0.017s] ( 250/1322) athena-core cloze::tests::stray_and_unclosed_markers
+        PASS [   0.017s] ( 242/1322) athena-core cloze::tests::image_occlusion_markup
+        PASS [   0.017s] ( 228/1322) athena-core cards::tests::card_queue_integers_match_anki
+        PASS [   0.016s] ( 871/1322) athena-core search::tests::analysis_16_quotes
+        PASS [   0.016s] ( 868/1322) athena-core search::tests::analysis_16_normalises_table
+        PASS [   0.016s] ( 854/1322) athena-core search::tests::analysis_16_deck_note_card
+        PASS [   0.016s] ( 815/1322) athena-core scheduler::timing::tests::creation_hour_current_hour_rollover_grid
+        PASS [   0.016s] ( 812/1322) athena-core scheduler::timing::tests::collection_created_after_rollover
+        PASS [   0.016s] ( 791/1322) athena-core scheduler::states::review::tests::late_review_next_states
+        PASS [   0.016s] ( 678/1322) athena-core scheduler::load_balancer::tests::falls_back_without_seed_or_far_out
+        PASS [   0.016s] ( 676/1322) athena-core scheduler::load_balancer::tests::easy_days_classes_parse
+        PASS [   0.016s] ( 668/1322) athena-core scheduler::fuzz::tests::invalid_values_will_not_panic
+        PASS [   0.016s] ( 581/1322) athena-core revlog::tests::interval_sign_convention
+        PASS [   0.016s] ( 569/1322) athena-core notetype::stock_tests::stock_templates_parse_without_errors
+        PASS [   0.016s] ( 472/1322) athena-core import_export::package::tests::latest_media_map_that_is_not_zstd_is_corrupt
+        PASS [   0.016s] ( 471/1322) athena-core import_export::package::tests::latest_media_entry_uses_legacy_zip_filename_when_set
+        PASS [   0.016s] ( 468/1322) athena-core import_export::package::tests::extracted_collection_is_deleted_on_drop
+        PASS [   0.016s] ( 241/1322) athena-core cloze::tests::image_cloze_parsing
+        PASS [   0.015s] ( 876/1322) athena-core search::tests::build_search_output_is_normalised
+        PASS [   0.015s] ( 874/1322) athena-core search::tests::analysis_16_round_trip_property_on_table
+        PASS [   0.015s] ( 870/1322) athena-core search::tests::analysis_16_odd_inputs_never_panic
+        PASS [   0.015s] ( 833/1322) athena-core scheduler::timing::tests::same_instant_differs_by_offset
+        PASS [   0.015s] ( 776/1322) athena-core scheduler::states::card_state::tests::review_state_elapsed_days
+        PASS [   0.015s] ( 486/1322) athena-core import_export::package::tests::undecodable_meta_is_corrupt
+        PASS [   0.015s] ( 480/1322) athena-core import_export::package::tests::security::safe_entry_names_are_accepted
+        PASS [   0.015s] ( 452/1322) athena-core import_export::package::proto::tests::media_entries_match_anki_wire_format
+        PASS [   0.015s] ( 451/1322) athena-core import_export::package::proto::tests::package_metadata_matches_anki_wire_format
+        PASS [   0.015s] ( 378/1322) athena-core error::tests::serialises_kind_message_and_omits_empty_details
+        PASS [   0.015s] ( 240/1322) athena-core cloze::tests::image_cloze_data_attributes
+        PASS [   0.015s] ( 229/1322) athena-core cards::tests::memory_state_needs_both_values
+        PASS [   0.015s] ( 226/1322) athena-core cards::tests::card_data_round_trips_every_key_in_order
+        PASS [   0.014s] ( 875/1322) athena-core search::tests::analysis_16_tags
+        PASS [   0.014s] ( 869/1322) athena-core search::tests::analysis_16_props
+        PASS [   0.014s] ( 835/1322) athena-core scheduler::timing::tests::secs_until_rollover_values
+        PASS [   0.014s] ( 821/1322) athena-core scheduler::timing::tests::legacy_timing_matches_anki
+        PASS [   0.014s] ( 778/1322) athena-core scheduler::states::interval_kind::tests::maybe_as_days_converts_at_and_after_the_rollover
+        PASS [   0.014s] ( 675/1322) athena-core scheduler::load_balancer::tests::day_weights
+        PASS [   0.014s] ( 534/1322) athena-core media_sync::sync::tests::sha1_is_lower_hex
+        PASS [   0.014s] ( 509/1322) athena-core import_export::text::tests::quoting_edge_cases
+        PASS [   0.014s] ( 469/1322) athena-core import_export::package::tests::latest_collection_that_is_not_zstd_is_corrupt
+        PASS [   0.014s] ( 466/1322) athena-core import_export::package::tests::analysis_20_1_unknown_meta_version_is_too_new
+        PASS [   0.014s] ( 455/1322) athena-core import_export::package::tests::analysis_20_1_legacy1_without_meta_is_detected_from_collection_anki2
+        PASS [   0.014s] ( 230/1322) athena-core cloze::tests::cloze_only_filter
+        PASS [   0.014s] ( 227/1322) athena-core cards::tests::card_type_integers_match_anki
+        PASS [   0.013s] ( 974/1322) athena-core storage::migrations::tests::empty_database_reports_version_zero
+        PASS [   0.013s] ( 878/1322) athena-core search::tests::build_search_quotes_and_escapes_names
+        PASS [   0.013s] ( 872/1322) athena-core search::tests::analysis_16_relative_days
+        PASS [   0.013s] ( 831/1322) athena-core scheduler::timing::tests::rollover_hour_is_clamped_to_23
+        PASS [   0.013s] ( 829/1322) athena-core scheduler::timing::tests::rollover_hour_0_matches_calendar_days
+        PASS [   0.013s] ( 827/1322) athena-core scheduler::timing::tests::out_of_range_timestamps_are_invalid_input
+        PASS [   0.013s] ( 794/1322) athena-core scheduler::states::steps::tests::current_delay_follows_remaining_steps
+        PASS [   0.013s] ( 772/1322) athena-core scheduler::states::card_state::tests::new_card_position_is_due
+        PASS [   0.013s] ( 703/1322) athena-core scheduler::preview::tests::labels_follow_answer_button_time_collapsible
+        PASS [   0.013s] ( 674/1322) athena-core scheduler::fuzz::tests::with_review_fuzz_matches_anki
+        PASS [   0.013s] ( 672/1322) athena-core scheduler::fuzz::tests::same_seed_same_result
+        PASS [   0.013s] ( 671/1322) athena-core scheduler::fuzz::tests::minimum_review_fuzz_interval_preserves_previous_only_within_range
+        PASS [   0.013s] ( 667/1322) athena-core scheduler::fuzz::tests::golden_fuzz_factors
+        PASS [   0.013s] ( 663/1322) athena-core scheduler::fsrs::retrievability::tests::sql_function_matches
+        PASS [   0.013s] ( 575/1322) athena-core progress::tests::reports_progress_and_observes_cancellation
+        PASS [   0.013s] ( 574/1322) athena-core ops::tests::skip_undo_is_not_undoable
+        PASS [   0.013s] ( 510/1322) athena-core import_export::text::tests::writer_quotes_like_anki_export
+        PASS [   0.013s] ( 498/1322) athena-core import_export::text::tests::header_directives_are_parsed
+        PASS [   0.013s] ( 467/1322) athena-core import_export::package::tests::collection_that_is_not_sqlite_is_corrupt
+        PASS [   0.012s] ( 961/1322) athena-core storage::data_safety::opening_in_a_missing_directory_is_an_error
+        PASS [   0.012s] ( 938/1322) athena-core storage::col::tests::seed_takes_offsets_from_the_clock
+        PASS [   0.012s] ( 864/1322) athena-core search::tests::analysis_16_implicit_and_explicit_and_or
+        PASS [   0.012s] ( 834/1322) athena-core scheduler::timing::tests::serialises_camel_case
+        PASS [   0.012s] ( 789/1322) athena-core scheduler::states::review::tests::interval_multiplier_and_maximum
+        PASS [   0.012s] ( 787/1322) athena-core scheduler::states::review::tests::hard_ease_floor
+        PASS [   0.012s] ( 768/1322) athena-core scheduler::states::card_state::tests::intraday_learning_replays_the_step_fuzz
+        PASS [   0.012s] ( 710/1322) athena-core scheduler::queue::builder::tests::intraday_learning_attempted_first_then_due
+        PASS [   0.012s] ( 626/1322) athena-core scheduler::fsrs::memory_state::tests::cram_filtered_reviews_are_excluded
+        PASS [   0.012s] ( 582/1322) athena-core revlog::tests::review_kind_integers_match_anki
+        PASS [   0.012s] ( 517/1322) athena-core latex::tests::tex_document_wraps_with_header_and_footer
+        PASS [   0.012s] ( 507/1322) athena-core import_export::text::tests::quotes_are_escaped_in_plain_text
+        PASS [   0.012s] ( 478/1322) athena-core import_export::package::tests::non_zip_file_is_not_a_package
+        PASS [   0.012s] ( 476/1322) athena-core import_export::package::tests::missing_file_is_not_found
+        PASS [   0.012s] ( 449/1322) athena-core import_export::other_store::tests::hex_round_trips
+        PASS [   0.012s] ( 432/1322) athena-core import_export::foreign::tests::deck_filtered_kind_matches_anki_wire_format
+        PASS [   0.012s] ( 224/1322) athena-core cards::tests::card_data_parse_is_tolerant
+        PASS [   0.012s] ( 222/1322) athena-core cards::tests::card_data_omits_unset_keys
+        PASS [   0.011s] ( 880/1322) athena-core search::tests::build_search_text_terms_are_grouped
+        PASS [   0.011s] ( 573/1322) athena-core ops::tests::op_changes_serialise_camel_case
+        PASS [   0.011s] ( 571/1322) athena-core ops::tests::changes_merge_and_emptiness
+        PASS [   0.011s] ( 565/1322) athena-core notetype::stock_tests::css_has_required_rules_and_low_specificity
+        PASS [   0.011s] ( 508/1322) athena-core import_export::text::tests::separator_accepts_names_and_literals
+        PASS [   0.011s] ( 488/1322) athena-core import_export::text::tests::delimiter_detection_follows_anki_priority
+        PASS [   0.011s] ( 328/1322) athena-core deckconfig::tests::defaults_match_analysis_3_6
+        PASS [   0.011s] ( 249/1322) athena-core cloze::tests::ordinals
+        PASS [   0.011s] ( 244/1322) athena-core cloze::tests::nesting_deeper_than_ten_is_ignored
+        PASS [   0.011s] ( 208/1322) athena-core cardgen::tests::random_position_is_deterministic_and_in_range
+        PASS [   0.011s] ( 186/1322) athena-core browser::table::tests::cells_serialise_as_kind_and_value
+        PASS [   0.010s] ( 929/1322) athena-core stats::insights_tree::unit::streaks_cover_gaps_and_an_empty_today
+        PASS [   0.010s] ( 879/1322) athena-core search::tests::build_search_terms_and_joiners
+        PASS [   0.010s] ( 873/1322) athena-core search::tests::analysis_16_states
+        PASS [   0.010s] ( 784/1322) athena-core scheduler::states::review::tests::extreme_multiplier_fuzz
+        PASS [   0.010s] ( 731/1322) athena-core scheduler::queue::gather::tests::fnvhash_matches_fnv1a_reference
+        PASS [   0.010s] ( 706/1322) athena-core scheduler::queue::builder::tests::intersperser_spreads_the_shorter_list
+        PASS [   0.010s] ( 662/1322) athena-core scheduler::fsrs::retrievability::tests::retrievability_matches_the_formula
+        PASS [   0.010s] ( 661/1322) athena-core scheduler::fsrs::retrievability::tests::elapsed_time_sources
+        PASS [   0.010s] ( 580/1322) athena-core revlog::tests::interval_sign_convention_edges
+        PASS [   0.010s] ( 566/1322) athena-core notetype::stock_tests::field_and_template_structure_matches_anki
+        PASS [   0.010s] ( 554/1322) athena-core notes::tests::tags_are_padded_and_fields_use_unit_separator
+        PASS [   0.010s] ( 552/1322) athena-core notes::tests::base91_matches_anki_to_custom_base
+        PASS [   0.010s] ( 453/1322) athena-core import_export::package::proto::tests::unknown_version_values_survive_decoding_as_raw_ints
+        PASS [   0.010s] ( 425/1322) athena-core import_export::export::tests::preset_blob_decodes_to_the_same_options
+        PASS [   0.010s] ( 173/1322) athena-core brand::tests::brand_never_mentions_anki
+        PASS [   0.009s] ( 937/1322) athena-core storage::col::tests::creation_date_is_four_am_local_of_the_creation_day
+        PASS [   0.009s] ( 172/1322) athena-core backup::tests::thinning_with_few_backups_deletes_nothing

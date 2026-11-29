@@ -47,9 +47,73 @@ A PR's wall time is set by **safety gates, about 45 min**. Every push to main al
 - Rust is build-bound: about 3m49 of building against 48 s of running.
 - Playwright is the largest single cost, and it runs four times per PR: Linux, macOS, Windows, and gates G1, then again for @a11y in G6.
 
-## Before: local (quiet machine), slowest tests
+## Before: local Rust (measured by PERF-AUDIT, quiet slot 21:42–21:48Z, 2026-11-29)
 
-_To be filled by the local measurement:_
-- nextest with JUnit (`--config-file` scratch profile `measure`);
-- `vitest --reporter=json`;
-- `playwright --reporter=json --workers=2`.
+**Setup:**
+- a clean detached worktree at main 2411bc8, with a fresh target dir;
+- no sccache, `-j8`;
+- this machine's `.cargo/config.toml` (mold, `debug=line-tables-only`, deps `debug=false`).
+
+This is an agent build, not hosted CI.
+
+**Clean `cargo build --workspace --all-targets --timings`: 188 s.** 743 units, 1177 s of CPU. Slowest units:
+
+| Unit | Time |
+|---|---|
+| athena-core lib | 56.1 s |
+| athena-core lib (test) | 46.6 s |
+| gtk | 43.3 s |
+| athena-app | 33.6 s |
+| athena_app_lib (test) | 29.5 s |
+| gio | 23.9 s |
+| zbus | 21.6 s |
+| zstd-sys build script | 20.1 s |
+| tauri-utils | 18.6 s |
+| athena-sync-server | 18.3 s |
+| libsqlite3-sys build script | 13.5 s |
+
+Report: `ci-speed/before-cargo-timing-clean.html`.
+
+**`cargo nextest run --workspace`: 89 s including its compile.**
+- Run: 47.9 s, 1322/1322 passed, 164 s of summed test time.
+- The three slowest tests set the wall time.
+- Per-test times: `ci-speed/before-nextest-times.txt`.
+
+**By binary:**
+
+| Binary | Time |
+|---|---|
+| sync-server data_safety_sync | 51.5 s |
+| core data_safety_fuzz | 44.6 s |
+| core lib | 21.2 s |
+| sync-server client | 15.9 s |
+| core data_safety_kill | 13.8 s |
+
+**Slowest tests:**
+
+| Time | Test |
+|---|---|
+| 28.1 s | sync-server `data_safety_client_survives_corrupt_server_replies` |
+| 23.5 s | core `data_safety_fuzz_import_apkg_never_panics_and_rejects_atomically` |
+| 16.3 s | core `…_with_corrupt_inner_collection` |
+| 6.9 s | `media_sync_failure_at_every_request` |
+| 6.7 s | fsrs `simulator_request_mapping_matches_anki` |
+| 5.7 s | `incremental_sync_failure_at_every_request` |
+| 5.5 s | `hostile_bodies` |
+| 5.4 s | `deck_tree_budget` |
+| 4.8 s | `kill_during_import` |
+
+**Incremental (a one-line edit in `crates/core/src/time.rs`, rebuild all targets): 28 s.**
+- The long pole is athena-app: lib 20.4 s plus `athena_app_lib` (test) 11.1 s.
+- Core itself takes 3.9 s plus 8.9 s.
+- So every core edit pays about 30 s in the app crate. The causes are the per-command IPC monomorphisation and the staticlib/cdylib outputs; both are queued: IPC-MONO-SIZE and DESKTOP-CRATE-TYPE.
+- Report: `ci-speed/before-cargo-timing-incr.html`.
+
+**Related finding (PERF-AUDIT #2):**
+- .apkg import does an unindexed `SELECT id FROM notes WHERE guid = ?` for each note.
+- A 30k-note import takes 52.2 s; with a guid map (Anki's approach) it takes 9.4 s.
+- That also speeds up the import fuzz tests. Queued as IMPORT-GUID-MAP for interop-parity.
+
+## Before: local app suites (master, quiet window)
+
+_To be filled: `vitest --reporter=json` and `playwright --reporter=json --workers=2`._
