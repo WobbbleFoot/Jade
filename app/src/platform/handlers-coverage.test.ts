@@ -1,0 +1,278 @@
+/**
+ * Handler-coverage ratchet (WIRE-DECKOPTIONS). A menu action with no handler is a silent dead
+ * button: `dispatch` returns false and nothing happens. This scan fails when
+ *
+ *   1. a non-test source dispatches an action by literal (`dispatch("x")`, `current("x")`,
+ *      `withCurrent(id, "x")`) that nothing handles, or
+ *   2. an action in the catalogue (reachable from the native menu, a shortcut or the palette) has
+ *      no handler anywhere.
+ *
+ * "Handled" means: it is in `WINDOW_ACTIONS` (the default handlers open a window), or some
+ * non-test source registers it as a key of a `useActionHandlers({...})` object or a
+ * `bus.register("x", ...)` call. The scan is static and deliberately simple.
+ *
+ * A dispatch (1) is covered only by a handler it can rely on: a window action, one the frame
+ * (`app-frame/`) or `platform/` registers, or one registered in the dispatcher's own feature.
+ * That is what makes it catch the WIRE-DECKOPTIONS bug: `openDeckOptions` was handled only by
+ * the Study screen, so the Options buttons on the deck page and the Today menu did nothing. The
+ * catalogue check (2) accepts a handler anywhere, because the Study screen's own actions are
+ * rightly screen-scoped. It does not prove a handler is mounted on every screen.
+ *
+ * Known gaps are listed in `KNOWN_GAPS` (catalogue) and `DISPATCH_GAPS` (dispatches), each naming
+ * the step that closes it. The lists may only shrink: an entry that is now handled fails the
+ * test, so delete it when its step lands. Reviewer/StudyScreen dispatches
+ * (`bus.dispatch(action, ...)` with a variable, `buryCard`) are handled by the Reviewer's own
+ * `useActionHandlers`, so they need no entry.
+ */
+import type { MenuAction } from "../ipc/bindings";
+import { MENU_ACTIONS } from "./catalogue";
+import { WINDOW_ACTIONS } from "./windows";
+
+type Sources = Readonly<Record<string, string>>;
+
+const raw = import.meta.glob<string>("../**/*.{ts,tsx}", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+/** Non-test application sources, by path. */
+const APP_SOURCES: Sources = Object.fromEntries(
+  Object.entries(raw).filter(
+    ([path]) =>
+      !/\.test\.tsx?$/.test(path) &&
+      !path.includes("/test-") &&
+      !path.includes("/testing") &&
+      !path.endsWith("/ipc/bindings.ts") &&
+      !path.includes("/ipc/mock/"),
+  ),
+);
+
+/** Actions with no handler yet, and the step that fixes each. Delete an entry when it lands. */
+const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
+  // MAINTENANCE-MOUNT: Tools > Check Database / Check Media / Empty Cards.
+  checkDatabase: "MAINTENANCE-MOUNT",
+  checkMedia: "MAINTENANCE-MOUNT",
+  emptyCards: "MAINTENANCE-MOUNT",
+  // Found by this scan, not in the master's list: the Study menu's Show Answer and the four
+  // answer items are dispatched by the native menu, but only the reviewer's keys reach the
+  // session. Proposed step: STUDY-ANSWER-MENU (ui-study).
+  showAnswer: "STUDY-ANSWER-MENU (proposed)",
+  answerAgain: "STUDY-ANSWER-MENU (proposed)",
+  answerHard: "STUDY-ANSWER-MENU (proposed)",
+  answerGood: "STUDY-ANSWER-MENU (proposed)",
+  answerEasy: "STUDY-ANSWER-MENU (proposed)",
+  // ZOOM: View > Zoom In / Out / Actual Size.
+  zoomIn: "ZOOM",
+  zoomOut: "ZOOM",
+  zoomReset: "ZOOM",
+  // AW-REST (P19.09): apple-designer folds Help and Keyboard Shortcuts into its step.
+  openHelp: "AW-REST (P19.09)",
+  showShortcuts: "AW-REST (P19.09)",
+};
+
+/** Literal dispatches whose handler exists only on another screen, and the step that fixes each. */
+const DISPATCH_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
+  // Card Info's Edit button falls back to dispatching `editNote` when no `onEdit` prop is given;
+  // only the Study screen handles it. ui-study's WIRE-STUDY-ACTIONS covers card-info (confirm).
+  editNote: "WIRE-STUDY-ACTIONS (card-info Edit; confirm)",
+};
+
+const stripComments = (source: string) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+/** The first capture group of every match of `pattern` (a global regex) in `text`. */
+const captures = (text: string, pattern: RegExp): string[] =>
+  [...text.matchAll(pattern)].flatMap((m) => (m[1] === undefined ? [] : [m[1]]));
+
+/** Action literals a source dispatches. */
+export function dispatchedLiterals(source: string): string[] {
+  const code = stripComments(source);
+  return [
+    ...new Set([
+      ...captures(code, /\b(?:dispatch|current)\(\s*"(\w+)"/g),
+      ...captures(code, /\bwithCurrent\([^,()]+,\s*"(\w+)"/g),
+    ]),
+  ];
+}
+
+/** Actions a source registers a handler for (an object key in `useActionHandlers`, or `register`). */
+export function registeredActions(source: string, actions: readonly string[]): string[] {
+  const code = stripComments(source);
+  if (!/\buseActionHandlers\(|\.register\(/.test(code)) return [];
+  // A `MenuAction[] = [...]` table in such a file is a loop registration (the Reviewer's card
+  // actions: `for (const a of CARD_ACTIONS) handlers[a] = ...`).
+  const tables = captures(code, /MenuAction\[\]\s*=\s*\[([^\]]*)\]/g).flatMap((body) =>
+    captures(body, /"(\w+)"/g),
+  );
+  return actions.filter((action) => {
+    // `name: fn`, `name() {}`, shorthand `name,` / `name }`, or a quoted key `"name": fn`.
+    const key = new RegExp(`(?:^|[\\s{,])(?:"${action}"\\s*:|${action}\\s*(?::|\\(|,|\\}))`, "m");
+    const call = new RegExp(`\\.register\\(\\s*"${action}"`);
+    return key.test(code) || call.test(code) || tables.includes(action);
+  });
+}
+
+/** The scope a source belongs to: `features/<feature>`, or its top-level directory. */
+export function scopeOf(path: string): string {
+  const parts = path.replace(/^(\.\.\/)+/, "").split("/");
+  return parts[0] === "features" ? parts.slice(0, 2).join("/") : (parts[0] ?? "");
+}
+
+/** Scopes whose handlers are always mounted in the main window (the frame, the platform). */
+const GLOBAL_SCOPES = ["app-frame", "platform"];
+
+/**
+ * What the sources in scope handle, plus the window actions (the default handlers) when
+ * `withWindows` is set.
+ */
+export function handledActions(
+  sources: Sources,
+  actions: readonly string[] = MENU_ACTIONS,
+  inScope: (scope: string) => boolean = () => true,
+  withWindows = true,
+): Set<string> {
+  const handled = new Set<string>(withWindows ? Object.keys(WINDOW_ACTIONS) : []);
+  const all = Object.entries(sources)
+    .filter(([path]) => inScope(scopeOf(path)))
+    .map(([, source]) => source);
+  for (const source of all) {
+    for (const action of registeredActions(source, actions)) handled.add(action);
+  }
+  // The Reviewer registers the flag actions by spreading `Object.keys(FLAG_ACTIONS)`.
+  if (all.some((s) => s.includes("...(Object.keys(FLAG_ACTIONS)"))) {
+    for (const source of all) {
+      for (const body of captures(stripComments(source), /\bFLAG_ACTIONS\b[^=]*=\s*\{([^}]*)\}/g)) {
+        for (const key of captures(body, /(\w+)\s*:/g)) handled.add(key);
+      }
+    }
+  }
+  return handled;
+}
+
+/**
+ * Dispatched literals with no handler a dispatcher can rely on, and catalogue actions with no
+ * handler anywhere (both sorted). A dispatch is covered by a global handler (a window action,
+ * or one the frame or platform registers) or by one in the dispatcher's own feature: a button on
+ * the deck page cannot count on a handler that only exists while the Study screen is mounted.
+ */
+export function unhandled(
+  sources: Sources,
+  catalogue: readonly string[] = MENU_ACTIONS,
+): { dispatched: string[]; catalogue: string[] } {
+  const anywhere = handledActions(sources, catalogue);
+  const global = handledActions(sources, catalogue, (scope) => GLOBAL_SCOPES.includes(scope));
+  const dispatched = new Set<string>();
+  for (const scope of new Set(Object.keys(sources).map(scopeOf))) {
+    const own = handledActions(sources, catalogue, (s) => s === scope, false);
+    for (const [path, source] of Object.entries(sources)) {
+      if (scopeOf(path) !== scope) continue;
+      for (const action of dispatchedLiterals(source)) {
+        if (!global.has(action) && !own.has(action)) dispatched.add(action);
+      }
+    }
+  }
+  return {
+    dispatched: [...dispatched].sort(),
+    catalogue: catalogue.filter((a) => !anywhere.has(a)).sort(),
+  };
+}
+
+const known = Object.keys(KNOWN_GAPS).sort();
+
+describe("handler coverage ratchet", () => {
+  it("sees the real sources (the scan is not reading nothing)", () => {
+    expect(Object.keys(APP_SOURCES).length).toBeGreaterThan(100);
+    const handled = handledActions(APP_SOURCES);
+    // One from each registration route: default window handler, screen object, frame object.
+    expect(handled.has("openDeckOptions")).toBe(true);
+    expect(handled.has("buryCard")).toBe(true);
+    expect(handled.has("flagRed")).toBe(true);
+    expect(handled.has("studyNow")).toBe(true);
+    const literals = Object.values(APP_SOURCES).flatMap(dispatchedLiterals);
+    expect(literals).toContain("openAdd");
+    expect(literals).toContain("studyNow");
+  });
+
+  it("every dispatched action literal has a handler it can rely on or a known-gap entry", () => {
+    const gaps = unhandled(APP_SOURCES).dispatched.filter((a) => !(a in DISPATCH_GAPS));
+    expect(gaps).toEqual([]);
+  });
+
+  it("known dispatch gaps are real: an entry that is now handled must be deleted", () => {
+    const still = new Set(unhandled(APP_SOURCES).dispatched);
+    expect(Object.keys(DISPATCH_GAPS).filter((a) => !still.has(a))).toEqual([]);
+  });
+
+  it("every catalogue action has a handler or a known-gap entry", () => {
+    const gaps = unhandled(APP_SOURCES).catalogue.filter((a) => !known.includes(a));
+    expect(gaps).toEqual([]);
+  });
+
+  it("known gaps are real: an entry that is now handled must be deleted", () => {
+    const stillUnhandled = new Set(unhandled(APP_SOURCES).catalogue);
+    expect(known.filter((a) => !stillUnhandled.has(a))).toEqual([]);
+  });
+
+  it("every known gap names its follow-up step", () => {
+    for (const [action, step] of [
+      ...Object.entries(KNOWN_GAPS),
+      ...Object.entries(DISPATCH_GAPS),
+    ]) {
+      expect(step, action).toMatch(/\S/);
+    }
+  });
+
+  // Non-vacuity controls: the scan must be able to fail.
+  describe("non-vacuity", () => {
+    const ghosts = ["ghostAction", "otherGhost"];
+
+    it("fails on a seeded dispatch that nothing handles", () => {
+      const seeded = {
+        "seed/Button.tsx": `onClick={() => bus.dispatch("openAdd", "program")}
+          onAuxClick={() => bus.dispatch("ghostAction", "program")}`,
+      };
+      // "openAdd" is a window action, so only the ghost is reported.
+      expect(unhandled(seeded, ghosts).dispatched).toEqual(["ghostAction"]);
+    });
+
+    it("fails on a seeded catalogue action nobody registers", () => {
+      expect(unhandled({}, ["ghostAction", "openAdd"]).catalogue).toEqual(["ghostAction"]);
+    });
+
+    it("passes once a handler is registered, by either route", () => {
+      const sources = {
+        "seed/Screen.tsx": `useActionHandlers({ ghostAction: () => run() });`,
+        "seed/Other.tsx": `bus.register("otherGhost", () => run());`,
+        "seed/Button.tsx": `bus.dispatch("ghostAction"); current("otherGhost");`,
+      };
+      expect(unhandled(sources, ghosts)).toEqual({ dispatched: [], catalogue: [] });
+    });
+
+    it("fails a dispatch whose only handler lives on another screen (the Deck Options bug)", () => {
+      const sources = {
+        "../features/deck/Overview.tsx": `onClick={() => void current("ghostAction")}`,
+        "../features/study/Reviewer.tsx": `useActionHandlers({ ghostAction: () => run() });`,
+      };
+      const result = unhandled(sources, ghosts);
+      expect(result.dispatched).toEqual(["ghostAction"]);
+      // Registered somewhere, so the catalogue check alone would have passed.
+      expect(result.catalogue).toEqual(["otherGhost"]);
+    });
+
+    it("accepts a dispatch handled by the frame, or by its own feature", () => {
+      const sources = {
+        "../features/deck/Overview.tsx": `bus.dispatch("ghostAction"); bus.dispatch("otherGhost");`,
+        "../app-frame/AppFrame.tsx": `useActionHandlers({ ghostAction: () => go() });`,
+        "../features/deck/Own.tsx": `bus.register("otherGhost", () => go());`,
+      };
+      expect(unhandled(sources, ghosts)).toEqual({ dispatched: [], catalogue: [] });
+    });
+
+    it("does not count a comment or a dispatch literal as a handler", () => {
+      const source = `// ghostAction: () => run()
+        useActionHandlers({ other: () => bus.dispatch("ghostAction") });`;
+      expect(registeredActions(source, ghosts)).toEqual([]);
+    });
+  });
+});
