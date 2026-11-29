@@ -48,7 +48,22 @@ Skills loaded: diagnosing-bugs, accessibility-compliance, webapp-testing
 - No visual baselines are affected (no rendered change).
 
 ## Risks noticed
-- Legacy mode runs axe through the page rather than a second page; it needs same-origin frames, which every gallery frame is (the seeded control covers an iframe). The default mode can also scan cross-origin frames; legacy mode cannot. No gallery entry has one today; add a cross-origin frame and this spec needs revisiting.
+- Legacy mode cannot reach opaque-origin frames (see Revision 1, which replaces my earlier claim that no gallery entry has one).
+
+## Revision 1 (review finding 1: legacy mode drops cross-origin frames)
+The finding was right and my first report was wrong ("every gallery frame is same-origin" was only true of my seeded control, which used a plain srcdoc frame).
+1. **Per-entry mode.** `gallery.a11y.spec.ts` counts `iframe` elements at scan time (after the 600 ms settle). Any entry with one is scanned exactly as before my change (default mode, all result types); entries without one use legacy mode with `resultTypes: ["violations"]`. Commit 8638c7e.
+2. **Control, sandboxed frame** (`sandbox="allow-scripts"`, no `allow-same-origin`, like CardFrame) holding an unnamed button and an image without alt, in a gallery page:
+   - default mode (before my change, and now for such entries): reported `button-name:iframe>button`, `image-alt:iframe>img`, `region:iframe>img`;
+   - legacy plus violations (my first commit): reported **nothing** (`[]`), so the review's concern was real: the first commit would have silently skipped the card frame's contents;
+   - the spec's final scan path (same builder logic, copied into a scratch spec): `hasFrame:true`, reports `button-name:iframe>button`, `image-alt:iframe>img` (region is disabled by the spec, as before).
+   Second control on a page without a frame, final path: `hasFrame:false`, reports `button-name` and `color-contrast` for a seeded unnamed button and low-contrast text, and no `region`: the tags and the disabled-rule list are still applied.
+3. **Entries containing an iframe today** (census of all 130 ids in `SECTION_IDS`, light theme, 700 ms after load, counting `iframe` in the page): `study-reviewer` (3), `study-reviewer-answer` (3), `study-reviewer-worst` (3). The other 127 have none. `insights-card` (P18.05c) is not on this base; the per-page guard covers it when it arrives, with no id list to maintain.
+4. **A bug I introduced and caught while re-running:** my first draft of the per-entry change called `.options({ resultTypes })` after `withTags`/`disableRules`; `AxeBuilder.options()` replaces the whole option object, so tags and the `region` exemption were dropped and tooltip and menu-open failed on `region` (9 failures of 390). Fixed by calling `options()` first (commit 8638c7e); the first commit already had the right order. The earlier 105-pass loop was therefore valid. Note for the future: always call `options()` before `withTags`/`disableRules`.
+5. **Re-runs, real output:**
+   - `gallery.a11y.spec.ts`, every entry, all three looks, `--workers=2`: `390 passed (19.0m)`.
+   - `--grep insights --workers=2 --repeat-each=5` under 8 busy workers: `105 passed (10.4m)`.
+   - Quick gate: the first run after the commit failed G0 on Prettier (a long line in the spec); formatted, then `G0 PASS — app (111s)` (`--only G0`), and the same-tree full quick run gave `G1 PASS — vitest 1597 (118s)`, `G8 PASS — brand clean`. The final edit after those runs was Prettier formatting and one comment, no logic.
 
 ## Screenshots (UI steps)
 None: no UI change.
