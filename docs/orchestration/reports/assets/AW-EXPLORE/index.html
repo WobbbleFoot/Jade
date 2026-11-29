@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Athena — three versions to choose from</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      main {
+        max-width: 1044px;
+        margin: 0 auto;
+        padding: 72px 32px 96px;
+      }
+      header {
+        display: grid;
+        gap: 12px;
+        max-width: 680px;
+        margin-bottom: 48px;
+      }
+      .three {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 12px;
+      }
+      .three a {
+        display: grid;
+        gap: 10px;
+        align-content: start;
+        color: var(--label);
+        transition: transform var(--dur-short) var(--ease-out);
+      }
+      .three a:active {
+        transform: scale(0.99);
+      }
+      .three .try {
+        margin-top: 12px;
+        justify-self: start;
+      }
+      .three ul {
+        display: grid;
+        gap: 6px;
+        padding-inline-start: 18px;
+        list-style: disc;
+        color: var(--label-2);
+      }
+      .how {
+        margin-top: 48px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 32px 48px;
+      }
+      .how h2 {
+        margin-bottom: 10px;
+      }
+      .how ol,
+      .how ul {
+        display: grid;
+        gap: 8px;
+        color: var(--label-2);
+      }
+      .how ol {
+        padding-inline-start: 22px;
+        list-style: decimal;
+      }
+      .theme {
+        position: fixed;
+        top: 16px;
+        inset-inline-end: 16px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .three a:active {
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <button class="pill theme" id="theme">Dark</button>
+    <main>
+      <header>
+        <h1 class="t-screen">Three versions of Athena</h1>
+        <p class="t-lead c2">
+          Same decks, same cards, three different ideas of what the app is about. Click through each one, then say
+          which parts you want.
+        </p>
+      </header>
+
+      <div class="three">
+        <a class="tile" href="a.html">
+          <h2 class="t-section">A · Calm</h2>
+          <p class="t-reading">The look we already agreed on, done cleanly. Screens work the way they do today.</p>
+          <ul class="t-ui">
+            <li>Greeting, one sentence, one button, then tiles</li>
+            <li>Every number has a label</li>
+            <li>The safe one: least change, least risk</li>
+          </ul>
+          <span class="pill primary try">Open A</span>
+        </a>
+        <a class="tile" href="b.html">
+          <h2 class="t-section">B · Focus</h2>
+          <p class="t-reading">The app is your next card. Everything else steps back.</p>
+          <ul class="t-ui">
+            <li>One big invitation: how many cards, how long, Start</li>
+            <li>While you study there is only the card</li>
+            <li>Clicking a deck starts it; Enter starts from anywhere</li>
+          </ul>
+          <span class="pill primary try">Open B</span>
+        </a>
+        <a class="tile" href="c.html">
+          <h2 class="t-section">C · Alive</h2>
+          <p class="t-reading">The app is your progress. Streak, today's ring and your last 12 weeks lead.</p>
+          <ul class="t-ui">
+            <li>Decks are tiles you can read at a glance</li>
+            <li>Answer buttons say what they do in plain words</li>
+            <li>Finishing a session is a small moment</li>
+          </ul>
+          <span class="pill primary try">Open C</span>
+        </a>
+      </div>
+
+      <div class="how">
+        <section>
+          <h2 class="t-tile">How to try one</h2>
+          <ol class="t-reading">
+            <li>Press the main button on the first screen.</li>
+            <li>Show the answer, then pick Again, Hard, Good or Easy. There are six cards.</li>
+            <li>Look at the end screen, then go back.</li>
+            <li>Open a deck. Switch to dark with the bar at the bottom.</li>
+          </ol>
+        </section>
+        <section>
+          <h2 class="t-tile">Keys</h2>
+          <ul class="t-reading">
+            <li><kbd>Space</kbd> or <kbd>Enter</kbd> shows the answer, then answers Good</li>
+            <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> answer Again, Hard, Good, Easy</li>
+            <li><kbd>Z</kbd> takes back the last answer</li>
+            <li><kbd>Esc</kbd> goes back to Today</li>
+          </ul>
+        </section>
+        <section>
+          <h2 class="t-tile">What these are</h2>
+          <ul class="t-reading">
+            <li>Sketches you can click, not the app. The cards and numbers are samples.</li>
+            <li>Nothing here is saved, and nothing in Athena changed.</li>
+            <li>You can mix: the Today of one with the Study of another.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+    <script>
+      const root = document.documentElement;
+      const btn = document.getElementById("theme");
+      const q = new URLSearchParams(location.search).get("theme");
+      const set = (t) => {
+        root.dataset.theme = t;
+        btn.textContent = t === "dark" ? "Light" : "Dark";
+      };
+      set(q || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+      btn.addEventListener("click", () => set(root.dataset.theme === "dark" ? "light" : "dark"));
+    </script>
+  </body>
+</html>

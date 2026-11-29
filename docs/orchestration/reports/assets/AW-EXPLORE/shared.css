@@ -7,17 +7,16 @@
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  /* The app's own font file. Falls back to the system font where app/node_modules is absent. */
-  src: url("../../../../../app/node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2")
-    format("woff2-variations");
+  /* A copy of the app's own font file (Inter, OFL: see OFL-Inter.txt). It sits in this folder
+     because WebKit will not load a font from another folder on a file:// page. */
+  src: url("inter-latin-opsz-normal.woff2") format("woff2");
 }
 @font-face {
   font-family: "Inter Variable";
   font-style: italic;
   font-weight: 100 900;
   font-display: swap;
-  src: url("../../../../../app/node_modules/@fontsource-variable/inter/files/inter-latin-opsz-italic.woff2")
-    format("woff2-variations");
+  src: url("inter-latin-opsz-italic.woff2") format("woff2");
 }
 
 :root {

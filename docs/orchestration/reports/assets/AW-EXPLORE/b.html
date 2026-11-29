@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B · Focus — Athena prototype</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      /* B — Focus. The app is one thing: your next card. Everything else steps back.
+         Flow changes: a deck row starts that deck at once; Enter starts from anywhere;
+         while studying there is no sidebar and no toolbar; undo offers itself after each answer.
+         Motion: none on reveal or card change (they happen hundreds of times a day). */
+
+      /* The sidebar becomes a rail of icons. */
+      .frame {
+        grid-template-columns: 56px minmax(0, 1fr);
+      }
+      .sidebar {
+        padding: 12px 10px;
+        gap: 4px;
+      }
+      .sidebar a {
+        justify-content: center;
+        height: 36px;
+        padding: 0;
+      }
+      .sidebar a span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      .sidebar a svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      /* Today: one invitation. */
+      .home {
+        min-height: 100vh;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto;
+        padding: 0 48px 96px;
+      }
+      .invite {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        padding: 72px 0 56px;
+        text-align: center;
+      }
+      .invite h1 {
+        font-size: clamp(44px, 6.4cqi, 72px);
+        line-height: 1.06;
+        letter-spacing: -0.022em;
+      }
+      .invite .pill {
+        margin-top: 20px;
+        height: 52px;
+        padding: 0 32px;
+        gap: 12px;
+      }
+      .invite .pill kbd {
+        background: color-mix(in srgb, var(--accent-fg) 22%, transparent);
+        color: var(--accent-fg);
+      }
+      .day {
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+        margin-top: 28px;
+      }
+      .meter {
+        width: 240px;
+        height: 4px;
+        border-radius: var(--r-full);
+        background: var(--fill-3);
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--green);
+        transform: scaleX(var(--p));
+        transform-origin: left;
+        transition: transform 600ms var(--ease-out);
+      }
+      [data-enter] .invite {
+        animation: fade var(--dur-medium) var(--ease-fade) both;
+      }
+      [data-enter] .quiet {
+        animation: fade var(--dur-medium) var(--ease-fade) 120ms both;
+      }
+
+      /* Decks: quiet, in plain words, one click to study. */
+      .quiet {
+        width: min(760px, 100%);
+        margin: 0 auto;
+      }
+      .quiet h2 {
+        padding: 0 12px 8px;
+      }
+      .quiet ul {
+        columns: 2;
+        column-gap: 24px;
+      }
+      .quiet li {
+        break-inside: avoid;
+      }
+      .quiet .item {
+        position: relative;
+      }
+      .quiet .row {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 9px 12px;
+        border-radius: var(--r-sm);
+        text-align: start;
+        transition: background-color var(--dur-micro) var(--ease-fade);
+      }
+      .quiet .row .name {
+        flex: 1;
+        min-width: 0;
+        padding-inline-start: calc(var(--depth) * 20px);
+      }
+      .quiet .more {
+        position: absolute;
+        inset-inline-end: 6px;
+        top: 6px;
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--r-full);
+        color: var(--label-2);
+        opacity: 0;
+        transition: opacity var(--dur-micro) var(--ease-fade);
+      }
+      .quiet .item:focus-within .more {
+        opacity: 1;
+      }
+      .quiet .item:focus-within .due {
+        visibility: hidden;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .quiet .item:hover .row {
+          background: var(--fill-3);
+          transition-duration: 0ms;
+        }
+        .quiet .item:hover .more {
+          opacity: 1;
+          transition-duration: 0ms;
+        }
+        .quiet .item:hover .due {
+          visibility: hidden;
+        }
+        .quiet .more:hover {
+          background: var(--fill-2);
+        }
+      }
+
+      /* Deck page: the same invitation for one deck; everything else one step away. */
+      .back {
+        position: absolute;
+        top: 16px;
+        inset-inline-start: 72px;
+      }
+      .more-menu {
+        position: relative;
+      }
+      .more-menu summary {
+        list-style: none;
+      }
+      .more-menu summary::-webkit-details-marker {
+        display: none;
+      }
+      .more-menu .menu {
+        position: absolute;
+        top: calc(100% + 8px);
+        inset-inline-start: 50%;
+        translate: -50% 0;
+        display: grid;
+        min-width: 200px;
+        padding: 6px;
+        border-radius: var(--r-lg);
+        background: var(--elevated);
+        box-shadow: var(--shadow-2);
+        text-align: start;
+        transform-origin: top center;
+        animation: pop 160ms var(--ease-out);
+      }
+      @keyframes pop {
+        from {
+          opacity: 0;
+          transform: scale(0.96);
+        }
+      }
+      .more-menu .menu button {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: var(--r-sm);
+        text-align: start;
+      }
+      .more-menu .menu button:hover {
+        background: var(--fill-3);
+      }
+      .about {
+        width: min(680px, 100%);
+        margin: 0 auto;
+        text-align: center;
+      }
+
+      /* Study: only the card. */
+      .study {
+        min-height: 100vh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      .line {
+        position: fixed;
+        inset: 0 0 auto 0;
+        height: 3px;
+        background: var(--fill-3);
+      }
+      .line i {
+        display: block;
+        height: 100%;
+        background: var(--label-2);
+        transform: scaleX(var(--p));
+        transform-origin: left;
+        transition: transform var(--dur-medium) var(--ease-out);
+      }
+      :root[dir="rtl"] .line i,
+      :root[dir="rtl"] .meter i {
+        transform-origin: right;
+      }
+      .study header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 56px;
+        padding: 8px 16px 0;
+        color: var(--label-3);
+        opacity: 0.6;
+        transition: opacity var(--dur-short) var(--ease-fade);
+      }
+      .study header:hover,
+      .study header:focus-within {
+        opacity: 1;
+      }
+      .study header .where {
+        flex: 1;
+      }
+      .study header .exit {
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--r-full);
+      }
+      .study header .exit:hover {
+        background: var(--fill-3);
+        color: var(--label);
+      }
+      .face {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        width: 100%;
+        padding: 24px 48px;
+        text-align: center;
+        cursor: default;
+      }
+      button.face {
+        cursor: pointer;
+      }
+      .face .q {
+        max-width: 18ch;
+        font-size: clamp(40px, 5.6vw, 64px);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      .face hr {
+        width: 48px;
+        height: 2px;
+        margin: 32px 0;
+        border: 0;
+        border-radius: 2px;
+        background: var(--fill-2);
+      }
+      .face .a {
+        font-size: 40px;
+        line-height: 48px;
+        letter-spacing: -0.01em;
+      }
+      .face .ex {
+        margin-top: 16px;
+        font-size: 21px;
+        line-height: 29px;
+        font-style: italic;
+        color: var(--label-2);
+      }
+      .study footer {
+        display: grid;
+        justify-content: center;
+        justify-items: center;
+        gap: 12px;
+        min-height: 168px;
+        padding: 0 32px 88px;
+        align-content: start;
+      }
+      .choices {
+        display: flex;
+        gap: 10px;
+      }
+      .choices .pill {
+        min-width: 148px;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .choices .pill .iv {
+        font-weight: 400;
+        opacity: 0.72;
+      }
+      .choices .pill .lead {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .keys {
+        display: flex;
+        gap: 10px;
+        opacity: 0;
+        transition: opacity var(--dur-short) var(--ease-fade);
+      }
+      .keys kbd {
+        min-width: 148px;
+        background: none;
+        color: var(--label-3);
+      }
+      .study footer:hover .keys,
+      .study footer:focus-within .keys {
+        opacity: 1;
+      }
+
+      /* End. */
+      .end {
+        min-height: 100vh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        padding: 32px 32px 112px;
+        text-align: center;
+      }
+      .end .pill.lg {
+        margin-top: 20px;
+        gap: 12px;
+      }
+      .end .pill kbd {
+        background: color-mix(in srgb, var(--accent-fg) 22%, transparent);
+        color: var(--accent-fg);
+      }
+      .end .row2 {
+        display: flex;
+        gap: 20px;
+        align-items: center;
+      }
+      [data-enter] .end {
+        animation: fade var(--dur-medium) var(--ease-fade) both;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div class="proto-bar"></div>
+    <script src="shared.js"></script>
+    <script>
+      const due = (c) => c[0] + c[1] + c[2];
+      const mins = (n, D) => Math.max(1, Math.round((n / D.total) * D.minutes));
+
+      Proto.start({
+        name: "B · Focus",
+        views: {
+          today(S, D, h) {
+            const left = h.left();
+            const head = left ? `${h.plural(left, "card", "cards")}${S.done ? " left." : " today."}` : "Done for today.";
+            const lead = left
+              ? S.done
+                ? `About ${h.plural(mins(left, D), "minute", "minutes")}. You have done ${S.done} today.`
+                : `About ${h.plural(D.minutes, "minute", "minutes")}. ${D.review} to review and ${D.fresh} new.`
+              : "Everything due is studied. See you tomorrow.";
+            const row = (d, depth) => {
+              const n = due(d.counts);
+              return `<div class="item">
+                  <button class="row" data-go="study" style="--depth:${depth}" aria-label="Study ${d.name}, ${
+                    n ? n + " due" : "nothing due"
+                  }">
+                    <span class="name t-reading">${d.name}</span>
+                    <span class="due t-ui num ${n ? "c2" : "c3"}">${n ? n + " due" : "Nothing due"}</span>
+                  </button>
+                  <button class="more" data-go="deck" aria-label="Open ${d.name}">${h.icon("right")}</button>
+                </div>`;
+            };
+            // A deck and its subdecks stay together in one column.
+            const rows = D.decks
+              .map((d) => `<li>${row(d, 0)}${(d.children || []).map((c) => row(c, 1)).join("")}</li>`)
+              .join("");
+            return `<div class="frame">${h.sidebar("today")}<main class="main home">
+              <section class="invite">
+                <h1>${head}</h1>
+                <p class="t-lead c2">${lead}</p>
+                ${
+                  left
+                    ? `<button class="pill primary lg" data-go="study" data-autofocus>Start <kbd>Enter</kbd></button>`
+                    : ""
+                }
+                <div class="day">
+                  <div class="meter" role="img" aria-label="${S.done} of ${D.total} done today"><i style="--p:${
+                    S.done / D.total
+                  }"></i></div>
+                  <p class="t-fine c3">${S.done} of ${D.total} done today · ${D.streak} days in a row</p>
+                </div>
+              </section>
+              <section class="quiet" aria-label="Decks">
+                <h2 class="t-ui c3">Decks</h2>
+                <ul>${rows}</ul>
+              </section>
+            </main></div>`;
+          },
+
+          deck(S, D, h) {
+            const k = D.deck;
+            const n = due(k.counts);
+            return `<div class="frame">${h.sidebar("decks")}<main class="main home">
+              <a href="#" class="back pill plain" data-go="today">${h.icon("left")}Today</a>
+              <section class="invite">
+                <h1>${k.name}</h1>
+                <p class="t-lead c2">${h.plural(n, "card", "cards")} due. About ${h.plural(k.minutes, "minute", "minutes")}.</p>
+                <div style="display:flex;gap:10px;align-items:center">
+                  <button class="pill primary lg" data-go="study" data-autofocus>Start <kbd>Enter</kbd></button>
+                  <details class="more-menu">
+                    <summary class="pill lg" style="margin-top:20px;height:52px">More</summary>
+                    <div class="menu t-ui">
+                      <button>Custom study…</button><button>Deck options</button><button>Browse this deck</button><button>Add cards</button>
+                    </div>
+                  </details>
+                </div>
+              </section>
+              <section class="about">
+                <p class="t-reading c2">${k.about}</p>
+                <p class="t-ui c3" style="margin-top:12px">${k.counts[0]} new · ${k.counts[1]} learning · ${
+                  k.counts[2]
+                } to review · ${k.coming.reduce((a, b) => a + b, 0)} more this week</p>
+              </section>
+            </main></div>`;
+          },
+
+          study(S, D, h) {
+            const c = h.card();
+            const p = S.i / D.cards.length;
+            const life = h.undoLife();
+            const body =
+              S.phase === "q"
+                ? `<button class="face" data-card data-act="reveal" aria-label="${c.q}. Show the answer"><span class="q">${c.q}</span></button>`
+                : `<article class="face" data-card><div class="q">${c.q}</div><hr /><div class="a">${c.a}</div><div class="ex">${c.ex}</div></article>`;
+            const foot =
+              S.phase === "q"
+                ? `<p class="t-ui c3"><kbd>Space</kbd>&nbsp; to show the answer</p>`
+                : `<div class="choices">${D.answers
+                    .map(
+                      (a, i) =>
+                        `<button class="pill lg ${i === 2 ? "primary" : ""}" data-act="answer:${i}"${
+                          i === 2 ? " data-autofocus" : ""
+                        }><span class="lead">${
+                          i === 2 ? "" : `<span class="dot ${h.kinds[i]}"></span>`
+                        }${a}</span><span class="iv t-ui num">${c.iv[i]}</span></button>`,
+                    )
+                    .join("")}</div>
+                   <div class="keys" aria-hidden="true">${[1, 2, 3, 4].map((n) => `<kbd>${n}</kbd>`).join("")}</div>`;
+            return `<main class="study">
+              <div class="line" role="progressbar" aria-label="Session progress" aria-valuemin="0" aria-valuemax="${
+                D.cards.length
+              }" aria-valuenow="${S.i}"><i style="--p:${p}"></i></div>
+              <header class="t-ui">
+                <button class="exit" data-go="today" aria-label="Stop studying">${h.icon("left", 18)}</button>
+                <span class="where">${D.session}</span>
+                ${
+                  life
+                    ? `<button class="pill undo" style="${life}" data-act="undo">${h.icon("undo")}Undo <kbd>Z</kbd></button>`
+                    : ""
+                }
+                <span class="num">${S.i + 1} of ${D.cards.length}</span>
+              </header>
+              ${body}
+              <footer>${foot}</footer>
+            </main>`;
+          },
+
+          done(S, D, h) {
+            const left = h.left();
+            const life = h.undoLife();
+            return `<main class="end">
+              <h1 class="t-display">Done here.</h1>
+              <p class="t-lead c2">${h.plural(S.given.length, "card", "cards")} in about a minute. The next one is due in 10 minutes.</p>
+              ${
+                left
+                  ? `<button class="pill primary lg" data-go="study" data-autofocus>Keep going <kbd>Enter</kbd></button>
+                     <p class="t-ui c3">${h.plural(left, "more card is", "more cards are")} due in other decks · about ${h.plural(
+                       mins(left, D),
+                       "minute",
+                       "minutes",
+                     )}</p>`
+                  : ""
+              }
+              <div class="row2">
+                <button class="pill plain" data-go="today">Back to Today</button>
+                ${life ? `<button class="pill undo" style="${life}" data-act="undo">${h.icon("undo")}Undo last answer</button>` : ""}
+              </div>
+            </main>`;
+          },
+        },
+      });
+
+      // Enter starts from Today and the deck page, wherever focus is.
+      document.addEventListener("keydown", (e) => {
+        const v = Proto.S.view;
+        if (e.key === "Enter" && (v === "today" || v === "deck" || v === "done") && !e.target.closest("button,a,summary")) {
+          document.querySelector("[data-autofocus]")?.click();
+        }
+      });
+    </script>
+  </body>
+</html>

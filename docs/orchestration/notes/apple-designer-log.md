@@ -462,11 +462,41 @@ The watcher (task `bo19iap14`) ended with exit code 0. `gh run view 46307624961`
 **21:21Z | MSG-OUT | §12 step 6: `MERGE-UNLOCK P19.02`**
 Sent to the master with the run's result per job. Also: I now do only AW-EXPLORE (P19.11), nothing under `app/`, no builds or Playwright, so it need not ask me for quiet. **P19.02 AW-TOKENS is finished: merged, `main` green, lock returned.**
 
+**21:21Z–21:38Z | BUILD | AW-EXPLORE (P19.11): the three prototypes**
+- **Skills loaded first** (all nine the plan named): `apple-design`, `impeccable`, `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `ponytail`, `verification-before-completion`, `micro-interaction`, `break-ui`. Three of them tell the model to answer with one fixed sentence when "invoked without a specific question"; I loaded them for a task, so I did not print those sentences. `impeccable`'s context launcher and hooks were not run (project rule: `DESIGN_SYSTEM.md` is the brief); I read its `reference/craft-floor.md` before the first page.
+- **Read for real values:** colour, fill, shadow and motion tokens in `tokens.css` by `grep`; `frame-light.png` (the sidebar has Today, Decks, Browse, Statistics); `fonts.css` (Inter comes from `@fontsource-variable/inter`).
+- **Files written** in `docs/orchestration/reports/assets/AW-EXPLORE/`: `shared.css` (floor: tokens light and dark, type scale, pills, tile, heatmap, ring, sidebar, prototype bar, reduced motion), `shared.js` (sample decks and six cards, screen switcher, fake session, keys, undo, `?view=&card=&phase=&theme=` for pinned states), `a.html` (Calm), `b.html` (Focus), `c.html` (Alive), `index.html`.
+- **Design decisions made while building** (all in the report): A changes no flow; B has no greeting (a line above the big sentence would be a label on a heading), a deck row starts the deck, Enter starts from anywhere, no motion on reveal or card change; C keeps a "turn" on reveal because the approved plan named it, and I recommend dropping it; the heatmap in A stretches across the tile as 12 columns of 12 px rows; C's deck grid is two columns so four decks sit 2 × 2; intervals read "10 min", "4 days".
+- **Looked at:** `a-today-light` alone first; then the three contact sheets; then `b-today-light`, `c-today-light`, `c-answer-dark` at full size; then WebKit's `sheet-b` and `b-today-light`.
+- **Fixed after looking:** row hairlines in A had curved ends (a shadow on a rounded row) → an inset line; the page opened with a focus ring on the main button → no autofocus on first load; chart bars too heavy in A and C → slimmer; C's answer text wrapped to three lines → shorter words ("I knew it · in 10 min"); B's two-column deck list split a deck from its subdecks → a deck and its subdecks stay together; "12-day streak" spaced oddly in B → "12 days in a row".
+
+**21:25Z (about) | MISTAKE, corrected | blank contact sheets**
+My first sheet page was set with `setContent`, which may not load `file://` images, so all three sheets came out as empty frames; I read all three before noticing. Fixed by writing the sheet as a file. Cost: three wasted looks.
+
+**21:30Z–21:36Z | CHECK | click-through**
+`click.cjs` (my script; now kept in `assets/AW-EXPLORE/check/`): per version and per mode (light, dark, Reduce Motion) it opens Today, reaches the first card in one click, reveals and answers by mouse, checks that undo is offered and that Z takes the answer back, runs the six cards by keyboard, checks the answers recorded (`012322`), returns to Today with 6 done, opens the deck page, leaves with Escape, and checks that no text is under 12 px on any screen.
+Output, Chromium: `chromium: 189 checks, 0 failed`. Output, WebKit (Playwright's build, installed locally): `webkit: 189 checks, 0 failed`.
+`shoot.cjs` in both engines, last run: `no console errors, no page errors, no failed requests` (31 pages each).
+
+**21:36Z | MSG-IN | master: single screenshots are fine; then "quiet please"**
+First: single `file://` screenshots are fine; its measurement window would come in about an hour. Then, at 21:36Z: "quiet please, from now (21:36Z) for about 70 minutes" (PERF-AUDIT 45 min, then its vitest and Playwright measurement, about 25 min); hold the headless screenshots until "done"; editing static pages is fine. BATCH-10 is PR #8; the lock is the master's until it merges.
+
+**21:37Z | SURPRISE + MSG-OUT | my runs overlapped its window**
+The request reached me while two picture runs were going. From the files' times: the Chromium run ended 21:36:47Z; the WebKit run went 21:36:49Z–21:37:46Z. Told the master at once (msg `619c29a6`): the first 1 min 46 s of its window had my load in it; nothing of mine has run since 21:37:46Z; nothing will until its "done". **Hold in force: no browser, no node script, no build.**
+
+**21:38Z | SURPRISE | WebKit did not load the font**
+The WebKit pictures show the system font, not Inter: WebKit does not load a font from another folder on a `file://` page, and I had pointed at `app/node_modules`. Fix made, **not yet run in any browser** (quiet window): copied `inter-latin-opsz-normal.woff2`, `inter-latin-opsz-italic.woff2` (153 KB together) and `OFL-Inter.txt` into the prototype folder; `shared.css` now loads them from there. To verify after "done": both scripts in both engines, look again, commit the contact sheets.
+
+**21:38Z | REPORT | `docs/orchestration/reports/AW-EXPLORE.md`** written, status PARTIAL: what was checked and the numbers; what is not verified (the font fix, GNOME Web itself, smoothness, screen readers, RTL, 125 %); the friction list; the three versions side by side; what each needs that the screens lack; where each collides with a rule or an owner answer (B's "4 due" against A-Q19; B's card without a tile; C's turn against the frequency rule; the ring's stroke animation against the transform-and-opacity rule; interval wording and the "<" meaning; two-line buttons); my recommendation: **B for Today and Study, C's end of session, A's deck table for the Decks page**.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| Master's "done" (quiet window from 21:36Z, about 70 min) → re-run both check scripts in both engines, look at the pictures, commit `sheet-a/b/c.png`, update the report | master, then me | 21:38Z |
+| **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
+| If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
+| After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
 | Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
-| AW-EXPLORE (P19.11): three prototypes → report → wobbblefoot's choice (friction walk done) | me | 20:39Z |
 | New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
 | WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST, STUDY-ANSWER-MENU merged before AW-REF branches; EDITNOTE-OUTSIDE-STUDY and CARDINFO-BROWSE before AW-READ Card info | master | 18:27Z–19:05Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
