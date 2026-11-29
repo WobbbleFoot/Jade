@@ -3,7 +3,8 @@
  * colours, which card statistics rows show and in what order, and the study streak on deck screens.
  * Each change applies at once and is saved through `configSetJson` (undoable, D11); a failed save
  * puts the control back to its saved value and says so in a plain sentence. The on/off switch for
- * the whole feature (P18.11) goes at the top of this section.
+ * the whole feature (P18.11) is the first row: while it is off the three controls stay visible
+ * but disabled, with a sentence saying why.
  */
 import { QueryClientContext } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -14,6 +15,7 @@ import { FormRow, FormSection } from "../../design/primitives/Field";
 import { IconButton } from "../../design/primitives/IconButton";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Toggle } from "../../design/primitives/Toggle";
+import { normaliseInsightsEnabled } from "../../app-frame/insights-enabled";
 import { type commands, type Value } from "../../ipc/bindings";
 import { queryKey } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
@@ -35,15 +37,17 @@ import { STRINGS } from "./strings";
 export type InsightsApi = Pick<typeof commands, "configGetJson" | "configSetJson">;
 
 async function load(api: InsightsApi): Promise<Result<InsightsSettings>> {
-  const [theme, rows, streak] = await Promise.all([
+  const [enabled, theme, rows, streak] = await Promise.all([
+    api.configGetJson(INSIGHTS_KEYS.enabled),
     api.configGetJson(INSIGHTS_KEYS.mapTheme),
     api.configGetJson(INSIGHTS_KEYS.cardStatRows),
     api.configGetJson(INSIGHTS_KEYS.showDeckStreak),
   ]);
-  for (const r of [theme, rows, streak]) if (r.status === "error") return r;
+  for (const r of [enabled, theme, rows, streak]) if (r.status === "error") return r;
   return {
     status: "ok",
     data: {
+      enabled: normaliseInsightsEnabled(enabled.status === "ok" ? enabled.data : null),
       mapTheme: normaliseMapTheme(theme.status === "ok" ? theme.data : null),
       cardStatRows: normaliseCardStatRows(rows.status === "ok" ? rows.data : null),
       showDeckStreak: normaliseShowDeckStreak(streak.status === "ok" ? streak.data : null),
@@ -90,6 +94,9 @@ export function useInsightsControls(api: InsightsApi) {
     state,
     reload,
     failed,
+    setEnabled: (v: boolean) => {
+      save("enabled", v, v);
+    },
     setMapTheme: (v: MapTheme) => {
       save("mapTheme", v, v);
     },
@@ -110,9 +117,11 @@ type Direction = "up" | "down";
 
 function StatRows({
   rows,
+  disabled,
   onChange,
 }: {
   rows: readonly CardStatRow[];
+  disabled: boolean;
   onChange: (rows: readonly CardStatRow[]) => void;
 }) {
   const s = STRINGS.insights;
@@ -162,6 +171,7 @@ function StatRows({
               <Checkbox
                 label={label}
                 checked={row.visible}
+                disabled={disabled}
                 onCheckedChange={(visible) => {
                   onChange(rows.map((r) => (r.id === row.id ? { ...r, visible } : r)));
                 }}
@@ -170,7 +180,7 @@ function StatRows({
               <IconButton
                 label={s.moveUp(label)}
                 size="sm"
-                disabled={i === 0}
+                disabled={disabled || i === 0}
                 data-move={`${row.id}-up`}
                 onClick={() => {
                   move(i, "up");
@@ -181,7 +191,7 @@ function StatRows({
               <IconButton
                 label={s.moveDown(label)}
                 size="sm"
-                disabled={i === rows.length - 1}
+                disabled={disabled || i === rows.length - 1}
                 data-move={`${row.id}-down`}
                 onClick={() => {
                   move(i, "down");
@@ -232,6 +242,7 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
     );
   }
   const data = c.state.data;
+  const off = !data.enabled;
   return (
     <FormSection
       header={s.section}
@@ -243,6 +254,14 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
         ) : undefined
       }
     >
+      <FormRow label={s.enabled} description={s.enabledNote}>
+        <Toggle checked={data.enabled} onCheckedChange={c.setEnabled} />
+      </FormRow>
+      {off && (
+        <p role="status" className="px-3 py-2 text-callout text-label-2">
+          {s.offReason}
+        </p>
+      )}
       <div>
         <GroupRow label={s.mapTheme}>
           {(labelId) => (
@@ -252,6 +271,7 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
                 { value: "lastAnswer", label: s.mapThemeLastAnswer },
                 { value: "ratio", label: s.mapThemeRatio },
               ]}
+              disabled={off}
               value={data.mapTheme}
               onValueChange={c.setMapTheme}
             />
@@ -259,9 +279,13 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
         </GroupRow>
         <p className="px-3 pb-2 text-callout text-label-2">{s.mapThemeNote}</p>
       </div>
-      <StatRows rows={data.cardStatRows} onChange={c.setRows} />
+      <StatRows rows={data.cardStatRows} disabled={off} onChange={c.setRows} />
       <FormRow label={s.streak}>
-        <Toggle checked={data.showDeckStreak} onCheckedChange={c.setShowDeckStreak} />
+        <Toggle
+          checked={data.showDeckStreak}
+          disabled={off}
+          onCheckedChange={c.setShowDeckStreak}
+        />
       </FormRow>
     </FormSection>
   );

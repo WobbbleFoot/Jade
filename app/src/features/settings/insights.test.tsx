@@ -21,8 +21,10 @@ import { useInsightsSettings } from "./useInsightsSettings";
 const fail = () =>
   Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "boom" } });
 
-beforeEach(() => {
+beforeEach(async () => {
   installMockIpc("?dataset=typical");
+  // The controls below the switch only work once the feature is on; the switch has its own tests.
+  await commands.configSetJson(INSIGHTS_KEYS.enabled, true);
 });
 afterEach(() => {
   clearMocks();
@@ -72,6 +74,63 @@ describe("normalisation", () => {
 });
 
 describe("InsightsSection", () => {
+  it("is off on a fresh profile: the switch is off and the three controls are disabled with a reason", async () => {
+    installMockIpc("?dataset=typical");
+    renderThemed(<InsightsSection api={commands} />);
+    const show = await screen.findByRole("switch", { name: "Show Insights" });
+    expect(show).not.toBeChecked();
+    expect(
+      screen.getByText(
+        "Adds an Insights screen to the sidebar with study statistics for each deck.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Turn on Show Insights to change these.")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Ratio" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "Average time" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Move down, Last reviewed" })).toBeDisabled();
+    expect(
+      screen.getByRole("switch", { name: "Show study streak on deck screens" }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("the switch saves through the undoable path, enables the controls and survives a reload", async () => {
+    installMockIpc("?dataset=typical");
+    const user = userEvent.setup();
+    const view = renderThemed(<InsightsSection api={commands} />);
+    await user.click(await screen.findByRole("switch", { name: "Show Insights" }));
+    expect(screen.getByRole("switch", { name: "Show Insights" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Ratio" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.queryByText("Turn on Show Insights to change these.")).not.toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await commands.configGetJson(INSIGHTS_KEYS.enabled)).toEqual({
+        status: "ok",
+        data: true,
+      });
+    });
+    const status = await commands.collectionUndoStatus();
+    expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
+    expect((await commands.collectionUndo()).status).toBe("ok");
+
+    view.unmount();
+    renderThemed(<InsightsSection api={commands} />);
+    expect(await screen.findByRole("switch", { name: "Show Insights" })).toBeChecked();
+  });
+
+  it("puts the switch back and says so when saving fails", async () => {
+    installMockIpc("?dataset=typical");
+    const user = userEvent.setup();
+    renderThemed(<InsightsSection api={{ ...commands, configSetJson: fail }} />);
+    await user.click(await screen.findByRole("switch", { name: "Show Insights" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    expect(screen.getByRole("switch", { name: "Show Insights" })).not.toBeChecked();
+  });
+
   it("renders the three controls with the defaults", async () => {
     renderThemed(<InsightsSection api={commands} />);
     const group = await screen.findByRole("radiogroup", { name: "Card map colours" });
@@ -234,6 +293,7 @@ describe("useInsightsSettings", () => {
     expect(result.current.mapTheme).toBe("lastAnswer");
     expect(result.current.cardStatRows).toHaveLength(5);
     expect(result.current.showDeckStreak).toBe(false);
+    expect(result.current.enabled).toBe(true);
   });
 
   it("updates when a control changes", async () => {

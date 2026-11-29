@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { APP_THEMES, axeViolations, openApp } from "../a11y/helpers";
+import { APP_THEMES, axeViolations, goTo, openApp } from "../a11y/helpers";
 
 /**
  * P18.05c: sidebar > Insights > a deck > a card from the map (keyboard) > next, previous > Back
@@ -22,7 +22,7 @@ const deckButton = (page: Page) =>
 for (const theme of APP_THEMES) {
   test(`Insights: deck, card, next, previous, Back twice, axe (${theme})`, async ({ page }) => {
     test.setTimeout(120_000);
-    await openApp(page, { theme });
+    await openApp(page, { theme, query: "insights=on" });
     await openInsights(page);
     expect(await axeViolations(page), "dashboard").toEqual([]);
 
@@ -85,7 +85,7 @@ for (const theme of APP_THEMES) {
 }
 
 test("Insights: 'Open in Browser' lands on Browse with the search filled", async ({ page }) => {
-  await openApp(page);
+  await openApp(page, { query: "insights=on" });
   await openInsights(page);
   await deckButton(page).click();
   await expect(page.getByRole("grid", { name: "Card map" })).toBeVisible();
@@ -95,7 +95,7 @@ test("Insights: 'Open in Browser' lands on Browse with the search filled", async
 });
 
 test("Insights: Back restores the map's filter and sort after a card", async ({ page }) => {
-  await openApp(page);
+  await openApp(page, { query: "insights=on" });
   await openInsights(page);
   await deckButton(page).click();
   const map = page.getByRole("grid", { name: "Card map" });
@@ -116,7 +116,7 @@ test("Insights: Back restores the map's filter and sort after a card", async ({ 
 test("Insights: Full card info opens the Card Info sheet; Detailed charts opens Statistics", async ({
   page,
 }) => {
-  await openApp(page);
+  await openApp(page, { query: "insights=on" });
   await openInsights(page);
   await deckButton(page).click();
   const map = page.getByRole("grid", { name: "Card map" });
@@ -134,4 +134,35 @@ test("Insights: Full card info opens the Card Info sheet; Detailed charts opens 
   await back(page).click();
   await page.getByRole("link", { name: "Detailed charts" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Statistics" })).toBeVisible();
+});
+
+test("Insights: off on a fresh profile; the Settings switch shows and hides the entry", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openApp(page);
+  const entry = page.getByRole("treeitem", { name: "Insights" });
+  await expect(entry).toHaveCount(0);
+
+  await goTo(page, "settings");
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  const show = page.getByRole("switch", { name: "Show Insights" });
+  const streak = page.getByRole("switch", { name: "Show study streak on deck screens" });
+  await expect(show).not.toBeChecked();
+  await expect(streak).toBeDisabled();
+  expect(await axeViolations(page), "settings, off").toEqual([]);
+  await show.focus();
+  await page.keyboard.press("Space");
+  await expect(show).toBeChecked();
+  await expect(streak).toBeEnabled();
+  expect(await axeViolations(page), "settings, on").toEqual([]);
+
+  // The entry appears without a restart and leads to the screen.
+  await entry.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Insights" })).toBeVisible();
+
+  await goTo(page, "settings");
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("switch", { name: "Show Insights" }).click();
+  await expect(entry).toHaveCount(0);
 });
