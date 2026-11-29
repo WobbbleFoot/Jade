@@ -174,7 +174,8 @@ mod tests {
         assert_eq!(conf["app"]["windows"][0]["minHeight"], 600);
     }
 
-    /// The committed bindings must equal a fresh export (same check as CI "bindings-drift").
+    /// The committed bindings must equal a fresh export. Gate G5 checks this test (it replaced the
+    /// separate CI "bindings-drift" job: CI speed policy, ORCHESTRATION §12).
     #[test]
     fn bindings_are_up_to_date() {
         let dir = std::env::temp_dir().join(format!("athena-bindings-{}", std::process::id()));

@@ -1,24 +1,55 @@
 #!/usr/bin/env bash
 # G1 Tests: nextest, Vitest, Playwright (merge+). Test counts may not drop vs metrics.json and no
 # new #[ignore] / .skip / .only beyond the recorded baseline (master approves increases).
+# CI-SPEED (owner, 2026-11-29): G1 records what it ran ($LOGDIR/g1-run.env) and keeps nextest's
+# JUnit report, so G2–G6 check their tests there instead of running them again. At quick level
+# with --paths it runs only the touched crates' tests and `vitest related` (as `just check-fast`).
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 COUNTS="$LOGDIR/counts.env"; : >"$COUNTS"
+RAN="$LOGDIR/g1-run.env"; echo "RUN_ID=$RUN_ID" >"$RAN"
 summary=()
 full=false; [ "$LEVEL" != quick ] && full=true
 # Merge level is path-filtered too (owner, 2026-11-28): a Rust-only merge doesn't run Vitest/Playwright and an
 # app-only merge doesn't run nextest. Checkpoint level (and an unfiltered run: empty PATHS) still runs everything.
 every=false; [ "$LEVEL" = checkpoint ] && every=true
+touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
 
 if $every || rust_changed; then
-  run_logged g1-nextest cargo nextest run --workspace --no-tests=pass --no-fail-fast || fail "cargo nextest"
+  pkgs="--workspace"; $touched && pkgs="$(touched_packages)"
+  # The parity replay writes its per-kind summary while running; G2 reads this run's copy.
+  rm -rf "$ROOT/target/parity/summary"
+  # shellcheck disable=SC2086
+  run_logged g1-nextest cargo nextest run $pkgs --no-tests=pass --no-fail-fast || fail "cargo nextest"
   rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
   echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
+  if [ "$pkgs" = "--workspace" ]; then
+    cp "${CARGO_TARGET_DIR:-$ROOT/target}/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
+      || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
+    echo "nextest=1" >>"$RAN"
+  fi
 fi
 if $every || app_changed; then
-  run_logged g1-vitest pnpm -C app exec vitest run --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
-  vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
-  echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
+  vitest_args=(run)
+  if $touched; then
+    # Touched sources only, unless a config or manifest changed (then everything).
+    rel=(); cfg=false
+    for p in $PATHS; do
+      case "$p" in
+        app/package.json | app/pnpm-lock.yaml | app/vite*.ts | app/vitest*.ts | app/tsconfig*.json | app/src/test/*) cfg=true ;;
+        app/src/*) [ -e "$p" ] && rel+=("${p#app/}") ;;
+      esac
+    done
+    if ! $cfg; then
+      # No touched sources (e.g. only e2e specs): nothing for Vitest to run here.
+      if [ ${#rel[@]} -eq 0 ]; then vitest_args=(); else vitest_args=(related "${rel[@]}" --run --passWithNoTests); fi
+    fi
+  fi
+  if [ ${#vitest_args[@]} -gt 0 ]; then
+    run_logged g1-vitest pnpm -C app exec vitest "${vitest_args[@]}" --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
+    vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
+    echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
+  fi
 fi
 if $full && { $every || app_changed; }; then
   PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
@@ -26,7 +57,7 @@ if $full && { $every || app_changed; }; then
   PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json $(pw_workers) || fail "playwright"
   e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
   echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")
-
+  echo "playwright=1" >>"$RAN"
 fi
 if $full; then
   # Non-regression of test counts (merge+; only for suites that ran this time).
