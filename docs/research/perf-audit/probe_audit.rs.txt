@@ -1,0 +1,562 @@
+//! PERF-AUDIT throwaway probes (research worktree only, never committed).
+//! Run: cargo test --release -p athena-core --lib probe_audit -- --ignored --nocapture --test-threads=1
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr, dead_code)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+
+use crate::browser::{BrowserColumn, BrowserMode};
+use crate::collection::Collection;
+use crate::ids::DeckId;
+use crate::notetype::StockNotetypeKind;
+use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::states::Rating;
+use crate::template::RenderOptions;
+use crate::time::{FixedClock, TimestampMillis};
+
+const NOW: i64 = 1_710_084_600;
+
+type Log = Arc<Mutex<Vec<(String, Duration)>>>;
+
+fn trace(col: &mut Collection) -> Log {
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let sink = log.clone();
+    col.storage
+        .probe_db_mut()
+        .trace_v2(
+            TraceEventCodes::SQLITE_TRACE_PROFILE,
+            Some(move |e: TraceEvent<'_>| {
+                if let TraceEvent::Profile(s, d) = e {
+                    sink.lock().unwrap().push((s.sql().into_owned(), d));
+                }
+            }),
+        )
+        .unwrap();
+    log
+}
+
+struct Stat {
+    name: String,
+    times: Vec<Duration>,
+    stmts: usize,
+    sql_time: Duration,
+    calls: usize,
+    by_sql: BTreeMap<String, (usize, Duration)>,
+}
+
+impl Stat {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            times: Vec::new(),
+            stmts: 0,
+            sql_time: Duration::ZERO,
+            calls: 0,
+            by_sql: BTreeMap::new(),
+        }
+    }
+    fn run<T>(&mut self, log: &Log, f: impl FnOnce() -> T) -> T {
+        log.lock().unwrap().clear();
+        let t = Instant::now();
+        let out = f();
+        let el = t.elapsed();
+        self.times.push(el);
+        let l = log.lock().unwrap();
+        if el > Duration::from_millis(50) && self.name.starts_with("study") {
+            let sql: Duration = l.iter().map(|x| x.1).sum();
+            let mut top: Vec<_> = l.iter().collect();
+            top.sort_by(|a, b| b.1.cmp(&a.1));
+            let top: Vec<String> = top
+                .iter()
+                .take(3)
+                .map(|(q, d)| format!("{d:?} {}", q.chars().take(60).collect::<String>()))
+                .collect();
+            eprintln!(
+                "PROBE SLOW {} call#{} {el:?} stmts={} sql={sql:?} top={top:?}",
+                self.name,
+                self.times.len(),
+                l.len()
+            );
+        }
+        self.stmts += l.len();
+        self.calls += 1;
+        for (sql, d) in l.iter() {
+            self.sql_time += *d;
+            let key: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            let key: String = key.chars().take(110).collect();
+            let e = self.by_sql.entry(key).or_insert((0, Duration::ZERO));
+            e.0 += 1;
+            e.1 += *d;
+        }
+        out
+    }
+    fn report(&mut self, top: usize) {
+        self.times.sort();
+        let n = self.times.len();
+        let p = |q: f64| self.times[((n as f64 - 1.0) * q).round() as usize];
+        eprintln!(
+            "PROBE {:<38} n={:<4} p50={:>9.3?} p95={:>9.3?} max={:>9.3?} stmts/call={:>6.1} sql/call={:>9.3?}",
+            self.name,
+            n,
+            p(0.5),
+            p(0.95),
+            self.times[n - 1],
+            self.stmts as f64 / self.calls as f64,
+            self.sql_time / self.calls as u32
+        );
+        let mut v: Vec<_> = self.by_sql.iter().collect();
+        v.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+        for (sql, (c, d)) in v.into_iter().take(top) {
+            eprintln!(
+                "        {:>7.1}/call {:>9.3?}/call  {}",
+                *c as f64 / self.calls as f64,
+                *d / self.calls as u32,
+                sql
+            );
+        }
+    }
+}
+
+fn probe_dir() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/probe");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// 100k Basic (and reversed) notes → 200k cards in 51 decks, 560k revlog rows.
+fn build(path: &Path, notes: i64) {
+    if path.exists() {
+        return;
+    }
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut col = Collection::open(&tmp, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let nt = col
+        .stock_notetype(StockNotetypeKind::BasicAndReversed)
+        .unwrap();
+    let ntid = col.add_notetype(nt).unwrap().output;
+    let mut decks = vec![];
+    for i in 0..10 {
+        decks.push(col.add_deck(&format!("Top{i}")).unwrap().output.0);
+        for j in 0..4 {
+            decks.push(col.add_deck(&format!("Top{i}::Sub{j}")).unwrap().output.0);
+        }
+    }
+    col.set_current_deck(DeckId(decks[0])).unwrap();
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    col.close(false).unwrap();
+
+    let db = rusqlite::Connection::open(&tmp).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    {
+        let mut note = db
+            .prepare(
+                "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, 0, '')",
+            )
+            .unwrap();
+        let mut card = db
+            .prepare(
+                "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+                 reps, lapses, left, odue, odid, flags, data) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, 0, 0, 0, '')",
+            )
+            .unwrap();
+        let mut rev = db
+            .prepare(
+                "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+                 VALUES (?1, ?2, 0, 3, ?3, ?4, 2500, 5000, 1)",
+            )
+            .unwrap();
+        let mut rid = (NOW - 400 * 86_400) * 1000;
+        for i in 1..=notes {
+            let nid = 1_600_000_000_000 + i;
+            let front = format!(
+                "Word number {} <b>bold</b> with a short example sentence {}",
+                (i * 7919) % notes,
+                i % 97
+            );
+            let back = format!(
+                "The answer for item {i}: a longer explanation with <i>italics</i>, a list \
+                 <ul><li>one</li><li>two</li></ul> and some more words to make it realistic."
+            );
+            note.execute(rusqlite::params![
+                nid,
+                format!("g{i}"),
+                ntid.0,
+                NOW - (i % 1000) * 60,
+                format!(" tag{} common ", i % 20),
+                format!("{front}\x1f{back}"),
+                front.replace("<b>", "").replace("</b>", ""),
+                (i * 2_654_435_761) % 4_294_967_296
+            ])
+            .unwrap();
+            let did = decks[(i as usize) % decks.len()];
+            for ord in 0..2i64 {
+                let cid = nid * 2 + ord;
+                let k = (i * 2 + ord) % 10;
+                let (ty, q, due, ivl, reps, left) = match k {
+                    0..=2 => (0, 0, i, 0, 0, 0),
+                    3 => (1, 1, NOW - (i % 600), 0, 1, 1002),
+                    _ => (2, 2, today + (i % 400) - 30, 1 + (i % 300), 5, 0),
+                };
+                card.execute(rusqlite::params![
+                    cid,
+                    nid,
+                    did,
+                    ord,
+                    NOW,
+                    ty,
+                    q,
+                    due,
+                    ivl,
+                    if ty == 2 { 2500 } else { 0 },
+                    reps,
+                    left
+                ])
+                .unwrap();
+                if ty == 2 {
+                    for r in 0..4 {
+                        rid += 13;
+                        rev.execute(rusqlite::params![rid, cid, ivl, ivl / 2 + r])
+                            .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+    db.execute_batch("ANALYZE").ok();
+    drop(db);
+    std::fs::rename(&tmp, path).unwrap();
+}
+
+fn big() -> PathBuf {
+    let p = probe_dir().join("big.db");
+    build(&p, 100_000);
+    p
+}
+
+fn fresh_copy(src: &Path, name: &str) -> PathBuf {
+    let dst = probe_dir().join(name);
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", dst.display()));
+    }
+    std::fs::copy(src, &dst).unwrap();
+    if std::env::var_os("ATHENA_PROBE_SYNC_COPY").is_some() {
+        std::fs::File::open(&dst).unwrap().sync_all().unwrap();
+    }
+    dst
+}
+
+fn open(path: &Path) -> Collection {
+    Collection::open(path, Arc::new(FixedClock::at_secs(NOW))).unwrap()
+}
+
+fn rss_kib() -> (u64, u64) {
+    let s = std::fs::read_to_string("/proc/self/status").unwrap();
+    let get = |k: &str| {
+        s.lines()
+            .find(|l| l.starts_with(k))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    };
+    (get("VmRSS:"), get("VmHWM:"))
+}
+
+#[test]
+#[ignore]
+fn probe_audit_study_loop() {
+    let src = big();
+    let path = fresh_copy(&src, "study.db");
+
+    let mut open_stat = Stat::new("Collection::open (200k cards)");
+    let t = Instant::now();
+    let mut col = open(&path);
+    open_stat.times.push(t.elapsed());
+    open_stat.calls = 1;
+    open_stat.report(0);
+    if std::env::var_os("ATHENA_PROBE_NOCKPT").is_some() {
+        col.storage.db().pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    }
+    let log = trace(&mut col);
+
+    let mut s = Stat::new("deck_tree_with_counts (cold)");
+    s.run(&log, || col.deck_tree_with_counts().unwrap());
+    s.report(12);
+    let mut s = Stat::new("deck_tree_with_counts (warm)");
+    let mut tree = None;
+    for _ in 0..10 {
+        tree = Some(s.run(&log, || col.deck_tree_with_counts().unwrap()));
+    }
+    s.report(12);
+    let tree_json = serde_json::to_vec(&tree.unwrap()).unwrap();
+    eprintln!("PROBE json deck_tree_with_counts bytes={}", tree_json.len());
+
+    let mut s = Stat::new("get_queued_cards(3) first (build)");
+    s.run(&log, || col.get_queued_cards(3, false).unwrap());
+    s.report(15);
+
+    let mut tt = Stat::new("timing_today");
+    for _ in 0..50 {
+        tt.run(&log, || col.timing_today().unwrap());
+    }
+    tt.report(5);
+
+    let mut q_s = Stat::new("study: get_queued_cards(3)");
+    let mut r_s = Stat::new("study: render_card");
+    let mut a_s = Stat::new("study: answer_card");
+    let mut st_s = Stat::new("study: get_scheduling_states");
+    let mut json_q = Stat::new("study: serde_json QueuedCards(3)");
+    let mut json_r = Stat::new("study: serde_json RenderedCard");
+    let mut qbytes = 0;
+    let mut rbytes = 0;
+    for _ in 0..300 {
+        let q = q_s.run(&log, || col.get_queued_cards(3, false).unwrap());
+        let Some(first) = q.cards.first().cloned() else {
+            break;
+        };
+        qbytes = json_q.run(&log, || serde_json::to_vec(&q).unwrap().len());
+        let rendered = r_s.run(&log, || {
+            col.render_card(
+                first.card.id,
+                RenderOptions {
+                    browser: false,
+                    partial: false,
+                },
+            )
+            .unwrap()
+        });
+        rbytes = json_r.run(&log, || serde_json::to_vec(&rendered).unwrap().len());
+        st_s.run(&log, || col.get_scheduling_states(first.card.id).unwrap());
+        a_s.run(&log, || {
+            col.answer_card(&CardAnswer {
+                card_id: first.card.id,
+                current_state: first.states.current.clone(),
+                new_state: first.states.good.clone(),
+                rating: Rating::Good,
+                answered_at: TimestampMillis(NOW * 1000),
+                milliseconds_taken: 4000,
+                custom_data: None,
+            })
+            .unwrap()
+        });
+    }
+    q_s.report(25);
+    r_s.report(15);
+    st_s.report(15);
+    a_s.report(40);
+    json_q.report(0);
+    json_r.report(0);
+    eprintln!("PROBE json bytes QueuedCards(3)={qbytes} RenderedCard={rbytes}");
+
+    let mut u = Stat::new("undo (last answer)");
+    for _ in 0..20 {
+        u.run(&log, || col.undo().unwrap());
+    }
+    u.report(20);
+
+    let mut g = Stat::new("get_notetype");
+    let ntid = col.get_card(crate::ids::CardId(3_200_000_000_002)).unwrap().map(|_| ());
+    let _ = ntid;
+    let nts = col.get_notetype_names().unwrap();
+    let id = nts.iter().map(|n| n.id).max().unwrap();
+    for _ in 0..50 {
+        g.run(&log, || col.get_notetype(id).unwrap());
+    }
+    g.report(10);
+
+    let mut c = Stat::new("close (FULL checkpoint)");
+    let t = Instant::now();
+    col.close(false).unwrap();
+    c.times.push(t.elapsed());
+    c.calls = 1;
+    c.report(0);
+    let _ = log;
+}
+
+#[test]
+#[ignore]
+fn probe_audit_search() {
+    let src = big();
+    let path = fresh_copy(&src, "search.db");
+    let mut col = open(&path);
+    let log = trace(&mut col);
+    let cols = [
+        BrowserColumn::SortField,
+        BrowserColumn::Question,
+        BrowserColumn::Due,
+        BrowserColumn::Deck,
+    ];
+    for q in [
+        "",
+        "deck:Top3",
+        "is:due",
+        "tag:tag7",
+        "word*",
+        "example sentence 42",
+        "back:*explanation*",
+        "prop:ivl>100",
+        "rated:7",
+        "re:item 9\\d\\d\\b",
+    ] {
+        let mut s = Stat::new(&format!("browser page0 {q:?}"));
+        let mut rows_s = Stat::new("  rows(50)");
+        let mut deep = Stat::new("  page offset 100k");
+        let mut bytes = 0;
+        for _ in 0..5 {
+            let page = s.run(&log, || {
+                col.browser_search_page(q, BrowserMode::Cards, BrowserColumn::SortField, false, 0, 50)
+                    .unwrap()
+            });
+            let rows = rows_s.run(&log, || {
+                col.browser_rows(&page.ids, BrowserMode::Cards, &cols).unwrap()
+            });
+            bytes = serde_json::to_vec(&rows).unwrap().len();
+            deep.run(&log, || {
+                col.browser_search_page(
+                    q,
+                    BrowserMode::Cards,
+                    BrowserColumn::SortField,
+                    false,
+                    100_000,
+                    50,
+                )
+                .unwrap()
+            });
+        }
+        s.report(4);
+        rows_s.report(6);
+        deep.report(0);
+        eprintln!("PROBE json bytes rows(50)={bytes}");
+    }
+    let mut s = Stat::new("browser_search (unpaged, all ids)");
+    for _ in 0..3 {
+        s.run(&log, || {
+            col.browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
+                .unwrap()
+        });
+    }
+    s.report(3);
+}
+
+#[test]
+#[ignore]
+fn probe_audit_export_30k() {
+    let dir = probe_dir();
+    let src = dir.join("n30k.db");
+    build(&src, 30_000);
+    let apkg = dir.join("n30k.apkg");
+    if !apkg.exists() {
+        let path = fresh_copy(&src, "n30k-export.db");
+        let mut col = open(&path);
+        let t = Instant::now();
+        let n = col
+            .export_apkg(
+                &apkg,
+                crate::import_export::ExportAnkiPackageOptions {
+                    scope: crate::import_export::ExportScope::WholeCollection,
+                    with_scheduling: true,
+                    with_deck_configs: true,
+                    with_media: false,
+                    legacy: false,
+                },
+                &crate::progress::JobContext::none(),
+            )
+            .unwrap();
+        eprintln!(
+            "PROBE export_apkg 30k notes: {n} notes in {:?}, {} bytes, rss {:?}",
+            t.elapsed(),
+            std::fs::metadata(&apkg).unwrap().len(),
+            rss_kib()
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn probe_audit_import_30k() {
+    let dir = probe_dir();
+    let apkg = dir.join("n30k.apkg");
+    assert!(apkg.exists(), "run probe_audit_export_30k first");
+    let target = if std::env::var_os("ATHENA_PROBE_INTO_BIG").is_some() {
+        fresh_copy(&big(), "import-target.db")
+    } else {
+        let t = dir.join("import-target.db");
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", t.display()));
+        }
+        t
+    };
+    let mut col = open(&target);
+    let before = rss_kib();
+    let log = trace(&mut col);
+    let mut s = Stat::new("import_apkg 30k notes / 60k cards");
+    let out = s.run(&log, || {
+        col.import_apkg(
+            &apkg,
+            crate::import_export::ImportAnkiPackageOptions::default(),
+            &crate::progress::JobContext::none(),
+        )
+        .unwrap()
+    });
+    s.report(25);
+    let _ = out;
+    eprintln!("PROBE import rss before {before:?} after {:?}", rss_kib());
+}
+
+#[test]
+#[ignore]
+fn probe_audit_long_jobs() {
+    let src = big();
+    let dir = probe_dir();
+    let backups = dir.join("backups");
+    let _ = std::fs::remove_dir_all(&backups);
+
+    let path = fresh_copy(&src, "jobs.db");
+    let mut col = open(&path);
+    let log = trace(&mut col);
+    eprintln!("PROBE flags={:?}", std::env::var("ATHENA_PROTO").unwrap_or_default());
+
+    let mut b = Stat::new("maybe_backup(force) 200k cards");
+    let before = rss_kib();
+    let out = b.run(&log, || col.maybe_backup(&backups, true).unwrap());
+    b.report(8);
+    let size = out
+        .as_ref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len());
+    eprintln!(
+        "PROBE backup bytes={size:?} db bytes={} rss before {before:?} after {:?}",
+        std::fs::metadata(&path).unwrap().len(),
+        rss_kib()
+    );
+
+    let ids = col.search_cards("deck:Top1", crate::search::SearchOrder::None).unwrap();
+    let ids: Vec<_> = ids.into_iter().take(10_000).collect();
+    let mut s = Stat::new("set_due_date 10k cards");
+    s.run(&log, || col.set_due_date(&ids, "5-10").unwrap());
+    s.report(8);
+    let mut u = Stat::new("undo set_due_date 10k");
+    u.run(&log, || col.undo().unwrap());
+    u.report(4);
+
+    let nids = col.search_notes("deck:Top2", crate::search::SearchOrder::None).unwrap();
+    let nids: Vec<_> = nids.into_iter().take(10_000).collect();
+    let mut t = Stat::new("add_tags_to_notes 10k notes");
+    t.run(&log, || col.add_tags_to_notes(&nids, "probe_tag").unwrap());
+    t.report(8);
+
+    let mut c = Stat::new("check_database 200k cards");
+    c.run(&log, || {
+        col.check_database(&crate::progress::JobContext::none())
+            .unwrap()
+    });
+    c.report(12);
+    col.close(false).unwrap();
+}
