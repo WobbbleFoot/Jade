@@ -104,3 +104,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - App commands are denied unless a `cmds-*` set (`app/src-tauri/permissions/command-groups.toml`) is listed in the window's capability. New command = add to `commands/mod.rs` AND a set, else `shell/capability_lock.rs` fails. `build.rs` reads the command list from the `collect_commands![]` text.
 - New window = add `capabilities/commands-<label>.json`. Card/plugin frames get nothing.
 - `CardFrame`: a second `ready` blanks the frame (`about:blank`, fresh element on the next card).
+
+## Real-webview smoke (REAL-WEBVIEW-SMOKE)
+- `tools/smoke/` + `just smoke[-dev|-dist]`: dependency-free Node harness over `/usr/bin/WebKitWebDriver` (no tauri-driver); app needs `TAURI_WEBVIEW_AUTOMATION=true`. README lists caveats (close your Athena: single-instance; port 1420 free).
+- Always redirect its output to a file when running from a tool (vite grandchildren hold pipes); children are killed by process group. Do not `pgrep -f` a pattern that appears in your own bash -c line (infinite wait).
+- Dist flavour builds into `target/smoke-dist` (about 4.5 min cold). Case (c) is red until the window screens are mounted (R27).
