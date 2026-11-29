@@ -11,8 +11,8 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | — | idle | — | WIRE-DECKOPTIONS approved (next batch) |
-| design-system | SIDEBAR-NARROW-RACE | building (ac80b33fc41f38f6d, high; resumed after restart) | — | P18.08a/b approved (BATCH-9) |
-| ui-study | STUDY-ANSWER-MENU | phase 1 plan (abde754ac12776fa3, high) | — | WIRE-STUDY-ACTIONS approved (next batch) |
+| design-system | — | idle; next: REFLOW-WAIT | — | SIDEBAR-NARROW-RACE approved (next batch) |
+| ui-study | — | idle; STUDY-ANSWER-MENU plan approved, builds after next batch | — | WIRE-STUDY-ACTIONS approved |
 | ui-authoring | — | idle; EDITNOTE-OUTSIDE-STUDY plan approved, builds after WIRE-STUDY-ACTIONS + WIRE-DECKOPTIONS merge | — | WIRE-WINDOWS merged |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
 | apple-designer (owner's session, equal lead) | P19.02 AW-TOKENS | merging itself (MERGE-LOCK held since 18:4xZ) | 2026-11-29 | P19.01 merged |
@@ -21,6 +21,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 - master: BATCH-9 local full run (vitest, entire Playwright), then G6 + 12 new baselines, `just smoke`, PR.
 
 ## In review / waiting to merge
+- SIDEBAR-NARROW-RACE (design-system) — APPROVED; next master batch.
 - WIRE-STUDY-ACTIONS (ui-study) — APPROVED; next master batch (run axe.screens, windows, insights-flow + entire suite).
 - WIRE-DECKOPTIONS (platform) — APPROVED; next master batch after AW-TOKENS unlocks.
 - P19.02 AW-TOKENS — approved; apple-designer holds MERGE-LOCK and runs §12.
