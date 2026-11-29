@@ -1,5 +1,5 @@
 # Report INSIGHTS-NAV-WAIT (R30) — Insights e2e helper times out on a cold dev-server compile
-**Agent:** design-system · **Branch:** agent/design-system/INSIGHTS-NAV-WAIT · **Head:** see `git log -1` · **Base:** main@d5f5799
+**Agent:** design-system · **Branch:** agent/design-system/INSIGHTS-NAV-WAIT · **Head:** f64cca2 (this report is in it) · **Base:** main@d5f5799
 **Status:** DONE
 
 ## Summary
