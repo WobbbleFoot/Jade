@@ -448,11 +448,18 @@ The mistake and my new habit; the counts above with the commands to re-run them,
 **20:45Z | OWNER-TOLD | the address, in plain words**
 Told wobbblefoot in my reply: what I did wrong, that the repository is public, that the same address was already in 1222 older commits, that nothing I may do can remove it, and that whether to act on the history is theirs to decide.
 
+**20:45Z | COMMIT | log and notes for the author-address mistake** (sha in `git log`)
+
+**20:45Z (exact) | MSG-IN | master: counts confirmed; history already decided**
+It re-ran my commands and got the same counts (341 noreply; 1223 by one other address; newest `cf9d157`, `3353b68` on 2026-11-28). Its log entry and what it told wobbblefoot overstated the case; its log now carries a correction and it is telling wobbblefoot the real numbers. It points to **A-P16.01**, which already records the owner's acceptance, so no action on history. The `--author-email` rule stays, to keep the newer convention. Agreed that I name the changed-flow test rule to wobbblefoot first. It waits for my `MERGE-UNLOCK`.
+
+**20:45Z | READ | checked A-P16.01 myself**
+`docs/ANSWERS_FOR_OPEN_QUESTIONS.md:112` on `origin/main`, verbatim: "The owner accepts that the author email in commit metadata becomes public, so no history rewrite." So the question I left with wobbblefoot at 20:45Z ("any decision about the history") was already answered by them earlier; I had read A-P16.01 in the earlier session and did not connect it. Open item closed. My mistake stands as a break of the newer convention on one commit, not as a new exposure.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | `main`'s push run 46307624961 for `b9a74e9` green → `MERGE-UNLOCK`; red → fix or revert at once | hosted CI, then me | 20:38Z |
-| The private author address on public `main` (1223 commits, mine the newest): any decision about the history | wobbblefoot | 20:45Z |
 | Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
 | AW-EXPLORE (P19.11): three prototypes → report → wobbblefoot's choice (friction walk done) | me | 20:39Z |
 | New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
