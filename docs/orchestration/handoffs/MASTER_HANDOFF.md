@@ -11,13 +11,13 @@ Read, in order: this file → the last 50 LOG entries → ORCHESTRATION §12 →
 ## State
 - **Progress:** 143/155. main = BATCH-8 merge 8e2589b + docs (pushed). Remaining plan steps (12): P18.08, P18.09 · P15.04 (owner's screen-reader walkthrough), P15.06 · P16.03–P16.07 · P17.01, P17.02 · P13.02b (deferred after 1.0).
 - **No agent is running.** All ten are idle. Nothing is waiting for review.
-- **main push CI (R25):** four push runs in a row were red before BATCH-8 (focus tests, then `image-occlusion-review.spec.ts:128` on Windows). BATCH-8 carries the fix. The push run after the BATCH-8 merge is 46241970084; its result is the last GATE entry in LOG.md. If the LOG has no result for it, read it first: `gh run view 46241970084`.
+- **main push CI (R25):** GREEN as of 2026-11-29T09:02Z: run 46241970084 on 358a419 passed everything (590/590 e2e on Ubuntu, Windows and macOS; gates, deny, bindings, fork-build). It is the first green push run after four red ones; keep watching after every merge and close R25 after five in a row.
 - **Preact:** local-only branch `master/PREACT` 45e6e10 = old main + Preact trial + PREACT-IO-KEYS. Still to do: merge current main, run full vitest + the entire e2e suite + G6 under Preact, then give the owner the key-window table (R26: palette fixed by type-ahead; Base UI sheets/dialogs window remains). Merge only on the owner's word; then re-lock G7 at the new numbers +10 % and remove the temporary 112 in `tools/gates/g07-performance.sh` (A-BUNDLE-TEMP).
 - **`.claude/integ`** is on branch `master/BATCH-8` (merged; free to reuse).
 - **Local-only branches** (not on GitHub): master/PREACT, agent/design-system/PREACT-FOCUS, PREACT-PROOF, agent/ui-authoring/PREACT-IO-KEYS. Push them only if the owner confirms the move to the Arch VM.
 
 ## Next actions (in order)
-1. Confirm main's push run is green (above). If red: fresh agent at **high effort** with the trace (`gh run download <run> -n playwright-failures-<OS>`).
+1. main's push run is green (above); nothing to do. After any later merge that goes red: fresh agent at **high effort** with the trace (`gh run download <run> -n playwright-failures-<OS>`).
 2. Dispatch **P18.08** (design-system: Insights e2e, axe, final baselines) on current main. Then **P18.09** (master: acceptance in the real app, section 13 of the plan; check that Insights is absent on a fresh profile until switched on, and that undo restores the stored config value).
 3. Dispatch alongside (other owners, no conflict): **WIRE-P15.01b** (ui-authoring) · palette-opener `slowExit` fix (design-system, after P18.08: stretch the exit to 3600 s, assert the palette is still mounted when the sheet is focused, release before the final count; today it "fails open") · real-webview smoke test of the reviewer incl. the packaged athena-card path (platform).
 4. Preact branch as described above.

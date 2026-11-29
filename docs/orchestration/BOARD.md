@@ -17,7 +17,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-No agent running. Master: watching main's push run after the BATCH-8 merge. Next dispatch: P18.08 (design-system), then P18.09 (master).
+No agent running. main's push CI green (2026-11-29T09:02Z, run 46241970084). This master has handed over (MASTER_HANDOFF.md). Next dispatch by the fresh master: P18.08 (design-system), then P18.09 (master).
 
 ## In review / waiting to merge
 
