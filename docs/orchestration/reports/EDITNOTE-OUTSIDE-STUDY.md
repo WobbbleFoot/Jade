@@ -36,8 +36,8 @@ Touched-area vitest (card-info, editor, study/StudyScreen, platform): 20 files, 
 e2e: `insights-flow.spec.ts` (opens Card Info) run alone once: 7 passed. The full suite was not run (CI policy).
 
 ## Gates
-- Quick gate, `--paths` card-info, editor, study, platform: see the last line of this section.
-- An earlier run on a mid-edit tree reported exit 0 before I found lint errors in my first Esc implementation (`MutableRefObject` deprecated, ref mutation, setState in effect). I fixed them, re-ran eslint and prettier on all touched files (clean), re-ran the touched tests, committed, and re-ran the quick gate in full on the committed tree.
+- Quick gate, `--paths` card-info, editor, study, platform, on the final committed tree (`6cd2ad1`): **PASS** G0 (eslint, tsc, prettier) 147s, G1 vitest 1777 passed, G8 clean. `GATES quick: PASS G0 G1 G8`.
+- It took three full runs. Run 1 (on a mid-edit tree) is not evidence. Run 2 failed G0 eslint (`no-confusing-void-expression` in `CardInfo.tsx`), run 3 failed G0 tsc (`exactOptionalPropertyTypes` on `useEditNoteSheet`'s `onSaved`; its option type is now `(() => void) | undefined`). Both fixed and the gate re-run in full each time. My first Esc implementation also tripped the React lint rules (ref mutation, setState in effect) and became the `EventTarget` request described above.
 
 ## Break-ui
 - Covered by tests: deleted/missing note (load-failed alert + Try Again), Esc closes only the topmost sheet (Card Info does not see a close), dirty Esc asks first, Card Info regains focus after save.
