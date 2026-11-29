@@ -5,6 +5,8 @@
 - **Current plan:** `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md` (approved). It amends the first plan `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` (token and motion design, step table), which still holds for everything it does not change.
 - AW-SPEC (P19.01) merged as 6e5b644; A-APPLE-WEB is in the answers file. Steps are P19.01–P19.10: name both ids ("AW-TOKENS (P19.02)").
 - AW-TOKENS (P19.02) merged by me as `b9a74e9` (PR #7, 20:38Z) through `gh pr merge --merge`, because local `main` is checked out in the master's directory.
+- **Merging on GitHub: always add `--author-email 178921203+WobbbleFoot@users.noreply.github.com`** (§12 step 4), then read `git log -1 --format='%an %ae / %cn %ce'` of the merge commit before reporting. `b9a74e9` went out with the account's private address as author (my mistake). Never write that address in a log, report or message.
+- AW-EXPLORE is **P19.11**; the new direction is on `main` as **A-APPLE-WEB-2**. P19.03 needs P19.11.
 - **Now: AW-EXPLORE** on `agent/apple-designer/AW-EXPLORE` (from `origin/main`; branch new steps from `origin/main` after `git fetch`, with `--no-track`). Friction walk of Today, deck, Study → three stand-alone prototypes (A Calm, B Focus, C Alive) in `reports/assets/AW-EXPLORE/` → `reports/AW-EXPLORE.md` → wobbblefoot chooses → spec amendment and a re-plan of P19.03–P19.10 for approval. **AW-PRIM waits for the choice.** No file under `app/` changes in AW-EXPLORE.
 - A changed flow changes tests that describe the old behaviour: D4 does not cover that. Ask wobbblefoot per flow change, before and after listed; the master reviews.
 - Effort is medium (owner, `/effort`, 18:34Z).

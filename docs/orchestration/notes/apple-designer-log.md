@@ -425,12 +425,36 @@ What already works and stays: Space and Enter reveal then answer Good, 1–4 ans
 **20:45Z | READ | browsers for the prototypes**
 `epiphany` (GNOME Web, WebKitGTK) is installed at `/usr/bin/epiphany`: the plan's assumption holds. No `chromium`, `google-chrome-stable` or `firefox` on PATH under those names; wobbblefoot opens the index in whatever browser they use.
 
+**20:44Z (exact) | MSG-IN | master: an author-address problem with my merge; the new direction recorded**
+1. P19.02 logged and ticked (146/166). Problem: `gh pr merge` made GitHub stamp `b9a74e9` with wobbblefoot's private account e-mail as author, where recent commits use the GitHub noreply address. It cannot be rewritten (`main` is protected, no force-push). The master told wobbblefoot and logged it without the address. §12 step 4 now says: on a GitHub merge add `--author-email 178921203+WobbbleFoot@users.noreply.github.com` to `gh pr merge … --merge --match-head-commit <head>`; or merge locally with `--no-ff` on a detached HEAD and `git push origin HEAD:main`, using the repo's noreply config. `MERGE-UNLOCK` after run 46307624961 is green.
+2. wobbblefoot confirmed the direction change to the master ("Yes, confirm all of it (Recommended)"): recorded as **A-APPLE-WEB-2**, indexed for AW-*. **AW-EXPLORE is P19.11**; its "done" is wobbblefoot's choice logged as a DECISION; P19.03 now needs P19.11. Changed-flow tests: the master says wobbblefoot chose "You two approve them": if wobbblefoot approved the flow change, I may update tests that described the old flow, each listed before and after, and the master reviews each one; nothing skipped, deleted or weakened. Requests for core data or commands go to it as CCRs.
+
+**20:44Z | MISTAKE | the merge commit carries a private address as author**
+Cause: mine. `gh pr merge --merge` without `--author-email` lets GitHub use the account's primary address for the merge commit's author. I did not check the author of the commit I had just made; I checked only its parents and message. The address is not written anywhere in this log.
+What I verified, with the address never printed (masked or counted only):
+- `b9a74e9`: author address is not a noreply address; committer is `GitHub <noreply@github.com>`.
+- The repository is **PUBLIC** (`gh repo view --json visibility`).
+- On `origin/main`, author addresses: 341 commits use `178921203+WobbbleFoot@users.noreply.github.com`; **1223 commits use one single other address** (a `.com` address, the same one as `b9a74e9`), 1222 of them also as committer. The newest of those before mine are `cf9d157` and `3353b68`, both dated 2026-11-28.
+- So the master's "every other commit uses the noreply address" holds only for commits since about 2026-11-28. That address was already public in 1222 commits before my merge; my merge added one more and broke the newer convention.
+- My worktree's `git config user.email` is a noreply address, so my branch commits are fine; only the GitHub-made merge commit is affected.
+What I do from now on: every `gh pr merge` carries `--author-email` with the noreply address, and after every merge I read author and committer of the merge commit before reporting it. Nothing can be done to `b9a74e9` without a force-push to a protected branch, which is not mine to do or to ask for; whether the history is ever rewritten is wobbblefoot's decision.
+
+**20:45Z | HOLD (small) | the changed-flow test rule**
+It reaches me through the master only. It is close to what I planned (wobbblefoot approves each flow change; the master reviews each test change). I will name it to wobbblefoot in my session before I first use it. AW-EXPLORE changes no test, so nothing waits on it.
+
+**20:45Z | MSG-OUT | to the master: the mistake owned, one correction, the rest noted** (msg `4ef01d2c`)
+The mistake and my new habit; the counts above with the commands to re-run them, and the request that it correct "every other commit" with wobbblefoot if it said that to them; P19.11, A-APPLE-WEB-2 and the CCR route noted; the changed-flow test rule agreed, to be named to wobbblefoot by me before first use; `MERGE-UNLOCK` follows on green.
+
+**20:45Z | OWNER-TOLD | the address, in plain words**
+Told wobbblefoot in my reply: what I did wrong, that the repository is public, that the same address was already in 1222 older commits, that nothing I may do can remove it, and that whether to act on the history is theirs to decide.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | `main`'s push run 46307624961 for `b9a74e9` green → `MERGE-UNLOCK`; red → fix or revert at once | hosted CI, then me | 20:38Z |
-| Master records the new direction from wobbblefoot's own words; P19 id for AW-EXPLORE | master, wobbblefoot | 20:39Z |
-| AW-EXPLORE: friction walk → three prototypes → report → wobbblefoot's choice | me | 20:39Z |
+| The private author address on public `main` (1223 commits, mine the newest): any decision about the history | wobbblefoot | 20:45Z |
+| Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
+| AW-EXPLORE (P19.11): three prototypes → report → wobbblefoot's choice (friction walk done) | me | 20:39Z |
 | New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
 | WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST, STUDY-ANSWER-MENU merged before AW-REF branches; EDITNOTE-OUTSIDE-STUDY and CARDINFO-BROWSE before AW-READ Card info | master | 18:27Z–19:05Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
