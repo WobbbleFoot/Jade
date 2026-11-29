@@ -560,12 +560,24 @@ Also observed, not requested: "flaky" counted as passed is where a flake like R3
 **22:35Z | DECISION | my approved plan's verification changes with the owner's CI policy**
 The first plan (approved 2026-11-29) had "the entire Playwright suite" locally before AW-PRIM and AW-MOTION report (three times for AW-MOTION). The owner's CI speed policy, given to the master and written into §12 with their words, says "Only G6 visual locally". I follow the newer owner rule and keep the intent of my plan through named specs and repeat counts (point 3 above). Told wobbblefoot in my session, as I said I would at 20:39Z, so they can say if they want my two risky steps checked the old way.
 
+**22:35Z | OWNER-TOLD | my merge checks change** — told wobbblefoot in plain words: before, every test ran on the laptop before a merge; now only the picture comparison, the size check and a quick check of touched files run here and GitHub's Linux job runs the rest; for AW-PRIM and AW-MOTION I name the tests that matter and repeat the motion ones three times instead of running everything here; they can ask for the old way on those two steps. No answer yet.
+
+**22:36Z (exact) | MSG-IN | master: all three are in PR #9 (`38b8ad8`)**
+1. No gap: at merge level any `app/` change already runs all of Vitest and all of Playwright; `vitest related` is quick level and `check-fast` only. Step 3 now says so.
+2. D8 kept in its own line, naming the optical-size finding as the reason.
+3. Step 2 now reads "…and any spec the step names, with a repeat count where the risk is timing", with my AW-PRIM and AW-MOTION cases as examples.
+Flaky: G6 now prints each flaky `@a11y` test as `FLAKY <file>: <title>`; retries are 0 today, so none can occur yet. The push restarted PR #9's run.
+
+**22:36Z | READ | checked the wording on `master/CI-SPEED`**
+`ORCHESTRATION.md:277` (step 2) carries "any spec the step names, with a repeat count where the risk is timing"; `:278` (step 3) carries "**any change under `app/` runs all of Vitest and all of Playwright**, and any Rust change runs all of nextest. Merge level never uses `vitest related` or a Playwright subset"; `:300` is the WebKit line ("A-APPLE-WEB D8, kept"). Agreed; no reply needed, none sent. The new §12 binds me once PR #9 is on `main`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | GALLERY-AXE-FAST building (design-system); keep `window.__gallery`, `data-gallery-ready`, `data-gallery-section` through AW-PRIM once its report lists them | master | 22:34Z |
-| PR #9 (CI-SPEED): the master's answer on my three §12 additions; then read the final §12 on `main` | master | 22:35Z |
+| PR #9 (CI-SPEED) merged → the new §12 is the rule for my merges | master | 22:36Z |
+| wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
 | After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
