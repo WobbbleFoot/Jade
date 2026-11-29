@@ -118,3 +118,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - mockCommands replaces all handlers: pass everything in one call (see `install(h, extra)` in `card-detail.test.tsx`).
 - In the mock app `tree.fsrsEnabled` is false, so the memory row is only visible in unit tests and the gallery.
 - Bash tool in the worktree refuses `python3 - <<EOF` chained with other commands; use Edit.
+
+## INSIGHTS-POLISH-1
+- "Detailed charts": the route param for `stats` is a `deck:"Name"` search (`features/stats/pinned-deck.ts`, import-free so the frame can read it at startup); `StatsScreen` takes `deckSearch`, the "deck" scope option shows that deck's name, and `scopeSearch`/`dueSearch` take the pinned search. The frame reads only the deck name (`decksGet`) and writes nothing. Old param `"deck"` still means the current deck.
+- Settings: the frame mounts `features/insights/InsightsRoute.tsx` (lazy chunk) which calls `useInsightsSettings()` and passes the three values to `InsightsScreen`. `insightsModel.ts` re-exports `normalizeCardStatRows` as `normaliseCardStatRows`. A saved `mapTheme` follows live until the user picks a theme on the map.
+- KpiCard sizes the headline by text length (value + unit) and the tile is an `@container`; value is `whitespace-nowrap`, sparkline wraps below.
+- Card Map tile grid: `max-h-96` (the scroller's content has an explicit height), not `h-96`.
+- `worstCaseDeckMap` LCG: low bits repeat (a 1-in-4 draw never came up); use `seed >>> 8`. Decks of 12+ cards get forced wrong/suspended/buried/unseen at indexes 4-7.
+- Scratch Playwright spec for screenshots: put a throwaway spec in `app/e2e/insights/`, write PNGs to `.claude/tmp/`, do not commit it.
+- Bash tool refuses `python3 -I - <<EOF` and heredoc appends chained with other commands; use Edit/Write.

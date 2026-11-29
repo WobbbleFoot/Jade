@@ -6,7 +6,7 @@
  *   today  → features/home/TodayScreen      (P11.01)
  *   study  → features/study/StudyScreen     (P11.04)
  *   stats  → features/stats/StatsScreen     (P11.14, main window only: A-Q24)
- *   insights → features/insights/InsightsScreen (P18.06, main window: A-Q24)
+ *   insights → features/insights/InsightsRoute (P18.06, main window: A-Q24)
  *   browse → features/browser/Browser       (P11.09, also detachable: A-Q24)
  *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
  *   notetypes → features/notetypes/NotetypesManager (P11.13)
@@ -28,6 +28,7 @@ import {
   SquareStack,
 } from "lucide-react";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { Spinner } from "../design/primitives/Spinner";
 import type { ScreenId } from "./navigation";
@@ -74,7 +75,11 @@ interface FeatureProps {
   notetypes: Record<string, never>;
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void };
-  stats: { onBrowse?: (search: string) => void; defaultScope?: "collection" | "deck" };
+  stats: {
+    onBrowse?: (search: string) => void;
+    defaultScope?: "collection" | "deck";
+    deckSearch?: string;
+  };
   insights: {
     onOpenBrowser?: (search: string) => void;
     onOpenCharts?: (deckId: number) => void;
@@ -90,7 +95,7 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/home/TodayScreen.tsx",
   "../features/study/StudyScreen.tsx",
   "../features/stats/StatsScreen.tsx",
-  "../features/insights/InsightsScreen.tsx",
+  "../features/insights/InsightsRoute.tsx",
   "../features/browser/Browser.tsx",
   "../features/deck/DeckOverview.tsx",
   "../features/notetypes/NotetypesManager.tsx",
@@ -132,8 +137,8 @@ const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
 const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Insights = feature<FeatureProps["insights"]>(
-  "../features/insights/InsightsScreen.tsx",
-  "InsightsScreen",
+  "../features/insights/InsightsRoute.tsx",
+  "InsightsRoute",
 );
 const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
 
@@ -164,11 +169,19 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Study && {
     study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
   }),
-  // Param "deck": opened from Insights, which made that deck the current one.
+  // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that
+  // deck without touching the collection; the older "deck" means the current deck.
   ...(Stats && {
-    stats: ({ param, onBrowse }: ScreenContext) => (
-      <Stats onBrowse={onBrowse} {...(param === "deck" && { defaultScope: "deck" as const })} />
-    ),
+    stats: ({ param, onBrowse }: ScreenContext) => {
+      const deck = pinnedDeck(param);
+      return (
+        <Stats
+          onBrowse={onBrowse}
+          {...(deck !== null && { deckSearch: deck })}
+          {...(param === "deck" && { defaultScope: "deck" as const })}
+        />
+      );
+    },
   }),
   ...(Insights && {
     insights: ({ onBrowse, onOpenStats, onOpenCardInfo }: ScreenContext) => (

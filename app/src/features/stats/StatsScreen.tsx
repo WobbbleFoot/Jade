@@ -48,6 +48,7 @@ import {
   type StatsScope,
   todaySummary,
 } from "./model";
+import { CURRENT_DECK, pinnedDeckName } from "./pinned-deck";
 import { STRINGS } from "./strings";
 
 export type StatsApi = Pick<typeof commands, "statsGraphs">;
@@ -58,6 +59,8 @@ export interface StatsScreenProps {
   /** Open the browser on a search. Default: dispatch `openBrowse`. */
   onBrowse?: ((search: string) => void) | undefined;
   defaultScope?: StatsScope | undefined;
+  /** A deck passed in by the route, as a `deck:"Name"` search: the "deck" scope is that deck, not the current one. */
+  deckSearch?: string | undefined;
   defaultRange?: StatsRange | undefined;
   /** "Today" for the calendar (tests, gallery). */
   now?: (() => Date) | undefined;
@@ -99,13 +102,17 @@ const daysLabel = (start: number | null, i: number, buckets: readonly HistogramB
 export function StatsScreen({
   api = defaultApi,
   onBrowse,
-  defaultScope = "collection",
+  defaultScope: defaultScopeProp,
+  deckSearch,
   defaultRange = "month",
   now = () => new Date(),
   locale,
 }: StatsScreenProps) {
   const bus = useCommandBus();
-  const [scope, setScope] = useState<StatsScope>(defaultScope);
+  const pinned = deckSearch ?? CURRENT_DECK;
+  const [scope, setScope] = useState<StatsScope>(
+    defaultScopeProp ?? (deckSearch === undefined ? "collection" : "deck"),
+  );
   const [range, setRange] = useState<StatsRange>(defaultRange);
   const [metric, setMetric] = useState<"count" | "time">("count");
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -114,7 +121,7 @@ export function StatsScreen({
   const fetchData = useCallback(
     async (s: StatsScope, r: StatsRange): Promise<Load> => {
       try {
-        const res = await api.statsGraphs(scopeSearch(s), RANGE_DAYS[r]);
+        const res = await api.statsGraphs(scopeSearch(s, pinned), RANGE_DAYS[r]);
         return res.status === "ok"
           ? { state: "ok", data: res.data }
           : { state: "error", error: res.error };
@@ -122,7 +129,7 @@ export function StatsScreen({
         return { state: "error", error: { kind: "Internal", message: String(e) } };
       }
     },
-    [api],
+    [api, pinned],
   );
 
   useEffect(() => {
@@ -226,7 +233,7 @@ export function StatsScreen({
               size="sm"
               icon={<Search />}
               onClick={() => {
-                browse(dueSearch(0, scope));
+                browse(dueSearch(0, scope, pinned));
               }}
             >
               {STRINGS.futureDue.browseToday}
@@ -235,7 +242,7 @@ export function StatsScreen({
               size="sm"
               icon={<Search />}
               onClick={() => {
-                browse(dueSearch(1, scope));
+                browse(dueSearch(1, scope, pinned));
               }}
             >
               {STRINGS.futureDue.browseTomorrow}
@@ -404,7 +411,10 @@ export function StatsScreen({
               }}
               options={[
                 { value: "collection", label: STRINGS.scope.collection },
-                { value: "deck", label: STRINGS.scope.deck },
+                {
+                  value: "deck",
+                  label: deckSearch === undefined ? STRINGS.scope.deck : pinnedDeckName(deckSearch),
+                },
               ]}
             />
             <SegmentedControl

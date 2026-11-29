@@ -103,6 +103,39 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
             />
           </Column>
         </Variant>
+        <Variant label="worst case: a value never wraps (tiles 15, 18 and 20 rem wide)">
+          {(["w-60", "w-72", "w-80"] as const).map((width) => (
+            <div key={width} className={`flex flex-col gap-3 ${width}`}>
+              <KpiCard
+                label="Time today"
+                value="6"
+                unit="min"
+                status="Median 6.1 s"
+                sparkline={<Sparkline label="Minutes, last 14 days" values={REVIEWS} />}
+              />
+              <KpiCard
+                label="Consistency"
+                value="4"
+                unit="of 7 days"
+                status="38 reviews per active day"
+                sparkline={<Sparkline label="Reviews per day" values={REVIEWS} baseline="zero" />}
+              />
+              <KpiCard
+                label="Mastery"
+                value="No data"
+                sparkline={<Sparkline label="Mastery, last 8 days" values={RETENTION} />}
+              />
+              <KpiCard
+                label="Due"
+                value="9,876,543"
+                unit="Due today"
+                status="1,234,567 overdue"
+                delta={<DeltaBadge delta={-1234.5} unit="cards" />}
+                sparkline={<Sparkline label="Due per day" values={REVIEWS} baseline="zero" />}
+              />
+            </div>
+          ))}
+        </Variant>
         <Variant label="DeltaBadge: better, worse, unchanged, lower-is-better, none">
           <DeltaBadge delta={2.14} unit="pts" />
           <DeltaBadge delta={-3.2} unit="pts" />

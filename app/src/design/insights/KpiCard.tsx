@@ -41,7 +41,19 @@ export interface KpiCardProps {
 }
 
 export const KPI_CARD =
-  "flex min-w-0 flex-col gap-3 rounded-lg border border-separator bg-grouped-row p-4 text-label";
+  "@container flex min-w-0 flex-col gap-3 rounded-lg border border-separator bg-grouped-row p-4 text-label";
+
+/**
+ * Size of the headline by how much text it holds (value plus unit): a number never wraps, so a
+ * longer one is set smaller instead. A narrow tile steps down one size more.
+ */
+function valueSize(value: ReactNode, unit: string | undefined): string {
+  const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
+  const length = text.length + (unit ? unit.length + 1 : 0);
+  if (length <= 8) return "text-numeral-xl @max-[15rem]:text-title-1";
+  if (length <= 13) return "text-title-1 @max-[15rem]:text-title-2";
+  return "text-title-2 @max-[15rem]:text-title-3";
+}
 
 export function KpiCard({
   label,
@@ -82,8 +94,11 @@ export function KpiCard({
         </div>
       ) : (
         <>
-          <div className="flex items-end justify-between gap-3">
-            <p className="min-w-0 text-numeral-xl tabular-nums" data-part="value">
+          <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+            <p
+              className={cx("max-w-full whitespace-nowrap tabular-nums", valueSize(value, unit))}
+              data-part="value"
+            >
               {value}
               {unit ? (
                 <span className="ms-1.5 text-body font-normal text-label-2">{unit}</span>
