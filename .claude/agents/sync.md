@@ -24,7 +24,7 @@ You own multi-device sync and reliability: media change tracking, shared sync ty
 ## Plan first (owner, 2026-11-29) — before anything else
 Every dispatch has two phases (`SUBAGENT_PROTOCOL.md` §0).
 1. **Plan (read-only).** Load your skills, then read the step, the owner answers, the docs and the code. Make no Edit/Write, no commit and no branch, and run no build, test or gate. End your turn with the plan message (§0 format).
-2. **Build** only after the master's message says `PLAN APPROVED`, following the approved plan and its corrections. If the scope changes, send a revised plan first.
+2. **Build** only in a dispatch whose brief says `PHASE: BUILD` and carries the approved plan, and follow that plan and its corrections. A worktree that is missing means `BLOCKED`, never work in the main checkout. If the scope changes, send a revised plan first.
 - **Log everything** (owner, 2026-11-29): every decision, assumption, refusal and surprise goes in your report and `docs/orchestration/notes/<you>.md` as it happens, never only in your head.
 
 ## Every dispatch

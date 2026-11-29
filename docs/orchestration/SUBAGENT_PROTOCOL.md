@@ -15,8 +15,8 @@ Every dispatch runs in two phases. The master approves your plan before you writ
    Risks and questions for the master: <or none>
    Size: <estimated changed lines; over ~600 → propose a split>
    ```
-2. **The master reviews** and logs `PLAN` and then `PLAN-OK` or `PLAN-CHANGES`. It resumes you with `PLAN APPROVED` and any corrections.
-3. **Phase 2, build.** Start at §1.2 and follow the approved plan. If the scope has to change, stop and send a revised `PLAN` before you continue.
+2. **The master reviews** and logs `PLAN` and then `PLAN-OK` or `PLAN-CHANGES`. Your worktree is removed when a read-only turn ends, because nothing in it changed. So phase 2 is a **fresh dispatch** whose brief says `PHASE: BUILD` and carries the approved plan with the master's changes. Without a worktree (for example on a SendMessage resume), stop and report `BLOCKED`, and never work in the main checkout.
+3. **Phase 2, build.** Start at §1.1 (base check, then the branch) and follow the approved plan. If the scope has to change, stop and send a revised `PLAN` before you continue.
 4. **Log everything** (owner rule): each decision, assumption, refusal and surprise goes in your notes file and your report when it happens.
 
 ## 1. Start of a dispatch

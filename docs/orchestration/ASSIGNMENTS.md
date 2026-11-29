@@ -150,8 +150,8 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P10.07 | Gallery and visual tests | P10.03, P10.04, P10.05, P10.06 | 4 | 17 |
 | P10.08 | App frame, navigation and command palette | P10.04, P10.05, P09.05 | 4 | 24 |
 | P14.03 | Themes | P10.07 | 5 | 0 |
-| P15.04 | Accessibility audit | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07 | 12 | 3 |
-| P15.06 | Design polish pass | P15.04 | 13 | 2 |
+| P15.04 | Accessibility audit | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07, P19.10 | 12 | 3 |
+| P15.06 | Design polish pass | P15.04, P19.10 | 13 | 2 |
 | P16.06 | Website and manual | P15.06 | 14 | 1 |
 | P18.04 | Insights design components and tokens | P10.07 | 5 | 5 |
 | P18.06 | Insights navigation | P18.05 | 15 | 2 |
@@ -217,3 +217,20 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P15.02 | Reliability and fuzzing | P08.05, P13.06 | 10 | 1 |
 | P13.02b | Postgres account store (deferred after 1.0) | P13.02 | 6 | 0 |
 | P13.05b | S3 media store | P13.05 | 8 | 0 |
+
+## `apple-designer` — 10 steps
+
+Owner's own session (A-APPLE-WEB); not dispatched by the master. Steps alias AW names (prompts/phase-19-apple-web.md).
+
+| Step | Title | Needs | Depth | Unblocks |
+|---|---|---|---|---|
+| P19.01 | AW-SPEC: design spec and skills | — | 0 | 13 |
+| P19.02 | AW-TOKENS: new type, size, width and curve tokens | P19.01 | 1 | 12 |
+| P19.03 | AW-PRIM: primitives, frame chrome and value flips | P19.02, P18.08 | 2 | 11 |
+| P19.04 | AW-REF: the three reference screens | P19.03 | 3 | 10 |
+| P19.05 | AW-GATE: owner approves the three reference screens | P19.04 | 4 | 9 |
+| P19.06 | AW-MOTION: screen change and navigation motion | P19.04 | 4 | 6 |
+| P19.07 | AW-READ: reading screens | P19.05 | 5 | 6 |
+| P19.08 | AW-WORK: tool screens | P19.05 | 5 | 6 |
+| P19.09 | AW-REST: everything else | P19.05 | 5 | 6 |
+| P19.10 | AW-CLEAN: remove the old look | P19.06, P19.07, P19.08, P19.09 | 6 | 5 |
