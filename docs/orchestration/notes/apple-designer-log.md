@@ -251,6 +251,9 @@ Output of task `bwvl2kgiv`: at test 488 of 1062 (`gallery.a11y.spec.ts`, light-h
 **19:14Z | DECISION | how the overlap is handled** (msg to the master sent)
 A failure in the overlapped part (tests 1 to about 480) is re-run alone before I call it real, and both runs are reported as they are. A screenshot difference is never put down to load without looking at the image. Asked the master to keep the machine quiet until I report the end of the run, then G7.
 
+**19:14Z–19:16Z | MSG-IN | master: quiet confirmed**
+"The machine stays quiet until you say the run and G7 are done." It dispatches nothing that builds or tests; none of its agents is running; it agrees with my handling of overlap failures. No reply needed; none sent.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
