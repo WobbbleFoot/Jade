@@ -192,3 +192,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - A failed `@visual` run with no baseline writes the PNG into `e2e/__screenshots__/` as well: delete it.
 - `tools/gates/run.sh --paths` takes a comma-separated list.
 - Dashboard deck-name buttons are not in `<bdi>` (pinned, finding 1 in the report).
+## INSIGHTS-NAV-WAIT (R30)
+- Cause: the first visit to a lazy screen loads its chunk (Insights: about 190 modules) through the dev server inside the 5 s default `expect` window. The click landed; the screen was still "Loading...". Not a lost click, not `useLazyTrigger`.
+- `openInsightsDashboard(page, { name? })` is the one click-and-wait (3 stages: click, `aria-selected`, h1 + treegrid). A failure now names its stage. No retry loop: the click is never repeated. ar-XB passes `{ name: /Insights/ }` (the pseudo-localised h1 matches it).
+- `e2e/global-setup.ts` now also walks Insights > Biology > card map > a card (frame drawn). Add a screen there only when its first visit shows up in a trace.
+- Measured on Linux (2 cores, workers=4, 30 fresh servers each): the failure does not reproduce (0/30 red before and after). Cold click-to-h1 median 2.9 s before, 2.5 s after: the warm-up removes only the server's transform time; the browser still fetches the module waterfall on a fresh context. Do not read the 0.4 s as a precise gain. Worst cold run stayed near 4.1 s, so the margin under 5 s is thin on a slow machine.
+- Mechanism check recipe (throwaway): `page.route("**/InsightsRoute.tsx*", hold 6 s)`, a capture-phase click listener that `stopImmediatePropagation()`s for the click-swallowed case.
+- Timing probe recipe: a throwaway spec clicks Insights, times click-to-h1 with a 120 s timeout, goes to Decks and back for the warm number; run it next to the real spec so the load is the same.
+- Tooling: `until grep ... ; do sleep` loops over 180 s get moved to the background; use `timeout 170 bash -c '...'` per call.

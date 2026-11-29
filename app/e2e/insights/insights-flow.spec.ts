@@ -1,17 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { APP_THEMES, axeViolations, goTo, openApp } from "../a11y/helpers";
+import { openInsightsDashboard } from "./helpers";
 
 /**
  * P18.05c: sidebar > Insights > a deck > a card from the map (keyboard) > next, previous > Back
  * twice, with focus landing on the element that opened each level. Axe on every level in light,
  * dark and light-hc. Runs against the mock backend.
  */
-async function openInsights(page: Page) {
-  await page.getByRole("treeitem", { name: "Insights" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Insights" })).toBeVisible();
-  await expect(page.getByRole("treegrid")).toBeVisible();
-}
-
 /** The screen's own Back (the frame toolbar has one too). */
 const back = (page: Page) =>
   page.getByRole("main", { name: "Insights" }).getByRole("button", { name: "Back" });
@@ -23,7 +18,7 @@ for (const theme of APP_THEMES) {
   test(`Insights: deck, card, next, previous, Back twice, axe (${theme})`, async ({ page }) => {
     test.setTimeout(120_000);
     await openApp(page, { theme, query: "insights=on" });
-    await openInsights(page);
+    await openInsightsDashboard(page);
     expect(await axeViolations(page), "dashboard").toEqual([]);
 
     // Dashboard > deck.
@@ -86,7 +81,7 @@ for (const theme of APP_THEMES) {
 
 test("Insights: 'Open in Browser' lands on Browse with the search filled", async ({ page }) => {
   await openApp(page, { query: "insights=on" });
-  await openInsights(page);
+  await openInsightsDashboard(page);
   await deckButton(page).click();
   await expect(page.getByRole("grid", { name: "Card map" })).toBeVisible();
   await page.getByRole("link", { name: "Open in Browser" }).click();
@@ -96,7 +91,7 @@ test("Insights: 'Open in Browser' lands on Browse with the search filled", async
 
 test("Insights: Back restores the map's filter and sort after a card", async ({ page }) => {
   await openApp(page, { query: "insights=on" });
-  await openInsights(page);
+  await openInsightsDashboard(page);
   await deckButton(page).click();
   const map = page.getByRole("grid", { name: "Card map" });
   await expect(map).toBeVisible();
@@ -117,7 +112,7 @@ test("Insights: Full card info opens the Card Info sheet; Detailed charts opens 
   page,
 }) => {
   await openApp(page, { query: "insights=on" });
-  await openInsights(page);
+  await openInsightsDashboard(page);
   await deckButton(page).click();
   const map = page.getByRole("grid", { name: "Card map" });
   await expect(map).toBeVisible();

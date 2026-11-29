@@ -2,7 +2,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS, waitForCardFrames } from "../gallery-helpers";
 import { openLocale } from "../i18n/helpers";
-import { type InsightsLevel, openInsightsApp, openInsightsLevel } from "../insights/helpers";
+import {
+  type InsightsLevel,
+  openInsightsApp,
+  openInsightsDashboard,
+  openInsightsLevel,
+} from "../insights/helpers";
 import { APP_THEMES } from "./helpers";
 
 /**
@@ -66,8 +71,7 @@ test.describe("insights axe, layout variants", { tag: "@a11y" }, () => {
       await openLocale(page, "ar-XB", [1280, 800], "insights=on");
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
       // The labels are pseudo-localised: find the entry by its role, not its English name.
-      await page.getByRole("treeitem", { name: /Insights/ }).click();
-      await expect(page.getByRole("treegrid")).toBeVisible();
+      await openInsightsDashboard(page, { name: /Insights/ });
       if (level !== "dashboard") {
         await page
           .getByRole("button", { name: /Open Insights for Biology/ })
