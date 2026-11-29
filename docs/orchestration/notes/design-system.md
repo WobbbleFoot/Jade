@@ -206,3 +206,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Mechanism check recipe (throwaway): `page.route("**/InsightsRoute.tsx*", hold 6 s)`, a capture-phase click listener that `stopImmediatePropagation()`s for the click-swallowed case.
 - Timing probe recipe: a throwaway spec clicks Insights, times click-to-h1 with a 120 s timeout, goes to Decks and back for the warm number; run it next to the real spec so the load is the same.
 - Tooling: `until grep ... ; do sleep` loops over 180 s get moved to the background; use `timeout 170 bash -c '...'` per call.
+## GALLERY-AXE-FAST
+- Walker: worker-scoped fixture owns its page (`browser.newContext`), so the test's `page` and `trace` do not apply; a failure discards the worker and the fixture with it.
+- Settle wait must be state-based and deeper than 2 frames: effect -> rAF -> setState -> transition start is 4+ frames (toast). Use 3 quiet frames (MutationObserver + finite running animations).
+- `frame` shows `main "Today"` before its h1: wait for the heading too.
+- e2e (tsconfig.node, no jsx) must not import app modules that reach .tsx, not even type-only. Restate small types.
+- ESLint wants dot notation for `process.env.X`.
+- Heredocs and `git -C ..` are refused; compound `&&` chains with playwright get refused sometimes. Use Write plus a scratchpad python script.
+- No SendMessage tool in this sub-agent: cannot ask the master for a quiet slot; hand back with the proofs pending.
+- Scratch old-spec copy for the equivalence diff: `git show 5fce5f4:app/e2e/gallery.a11y.spec.ts > app/e2e/zz-old-axe.spec.ts` (never commit).
+- Proofs ran in the quiet slot: wall 602 s -> 151 s at 2 workers, median 2.7 s -> 0.52 s; 0 diffs in 399; planted violation (badge) gives the same 3 failures old and new; isolation via workerIndex in the JSON reporter (--reporter=json, grep workerIndex). The Step 0 command is the plain playwright run at --workers=2; an.py/fails.py scratch scripts parse the JSON.
