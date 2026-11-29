@@ -11,7 +11,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | — | idle | — | REAL-WEBVIEW-SMOKE approved (waits for WIRE-WINDOWS batch) |
-| design-system | P18.08a | building (a53321f9ef458a3e0, medium; plan by a8eebb4612beca9a7 approved with changes) | 15:19Z | RTL-DS merged (BATCH-8) |
+| design-system | P18.08b | building (a44df0d0b13b6e63a, medium) | 15:19Z | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
 | ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
@@ -22,6 +22,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 - platform REAL-WEBVIEW-SMOKE (real-app smoke test; its Add-window case is red until WIRE-WINDOWS).
 
 ## In review / waiting to merge
+- P18.08a (design-system) — APPROVED; non-vacuity fix at integration; 8 new baselines.
 - REAL-WEBVIEW-SMOKE (platform) — APPROVED; batch with WIRE-WINDOWS; fix case (c) fixed sleep at integration.
 
 ## Queued next (in order)
