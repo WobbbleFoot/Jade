@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { AppError } from "../../ipc/bindings";
 import {
   CommandError,
@@ -28,11 +28,13 @@ export type Seed =
 
 /**
  * An `IpcQueryProvider` whose cache is pre-seeded: data is there, loading never settles, and an
- * error arrives right after mount. Anything not seeded (another Period) uses the mock backend.
+ * error arrives once the screen has mounted. Anything not seeded (another Period) uses the mock
+ * backend.
  */
 export function SeededQueries({ seeds, children }: { seeds: Seed[]; children: ReactNode }) {
-  const [client] = useState(() => {
+  const [{ client, fail }] = useState(() => {
     const c = createQueryClient();
+    const failures: (() => void)[] = [];
     for (const seed of seeds) {
       const key = queryKey(seed.name, seed.args);
       if (seed.kind === "data") c.setQueryData(key, seed.data);
@@ -41,19 +43,27 @@ export function SeededQueries({ seeds, children }: { seeds: Seed[]; children: Re
           .query({
             queryKey: key,
             queryFn: () =>
-              seed.kind === "loading"
-                ? new Promise<never>(() => undefined)
-                : new Promise<never>((_, reject) => {
-                    setTimeout(() => {
-                      reject(new CommandError(seed.error));
-                    }, 0);
-                  }),
+              new Promise<never>((_, reject) => {
+                if (seed.kind === "error")
+                  failures.push(() => {
+                    reject(new CommandError(seed.error));
+                  });
+              }),
           })
           .catch(() => undefined);
       }
     }
-    return c;
+    return {
+      client: c,
+      fail: () => {
+        for (const f of failures) f();
+      },
+    };
   });
+  // A failed query is retried when a screen mounts on it (and the mock backend would answer
+  // "not found"). Failing it from an effect, after the children subscribed, avoids that race: a
+  // timer could fire before a heavy page had mounted, and the variant showed the wrong state.
+  useEffect(fail, [fail]);
   return <IpcQueryProvider client={client}>{children}</IpcQueryProvider>;
 }
 

@@ -12,21 +12,6 @@ async function openInsights(page: Page) {
   await expect(page.getByRole("treegrid")).toBeVisible();
 }
 
-/**
- * The opaque-origin card frame loads its module scripts with CORS, which the dev server does not
- * send (the app's custom protocol does); same workaround as image-occlusion-review.spec.ts.
- */
-async function allowFrameScripts(page: Page) {
-  await page.route("**/*", async (route) => {
-    if (route.request().headers().origin !== "null") return route.continue();
-    const response = await route.fetch();
-    return route.fulfill({
-      response,
-      headers: { ...response.headers(), "access-control-allow-origin": "*" },
-    });
-  });
-}
-
 /** The screen's own Back (the frame toolbar has one too). */
 const back = (page: Page) =>
   page.getByRole("main", { name: "Insights" }).getByRole("button", { name: "Back" });
@@ -37,7 +22,6 @@ const deckButton = (page: Page) =>
 for (const theme of APP_THEMES) {
   test(`Insights: deck, card, next, previous, Back twice, axe (${theme})`, async ({ page }) => {
     test.setTimeout(120_000);
-    await allowFrameScripts(page);
     await openApp(page, { theme });
     await openInsights(page);
     expect(await axeViolations(page), "dashboard").toEqual([]);

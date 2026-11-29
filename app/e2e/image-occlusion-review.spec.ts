@@ -26,31 +26,33 @@ const FRAME_CSP = [
 ].join("; ");
 
 async function openReviewer(page: Page, query = "?io=1", slowPaletteExit = false) {
-  // The opaque-origin frame loads module scripts with CORS (the security spec does the same).
-  await page.route("**/*", async (route) => {
-    const request = route.request();
-    const isFrame = request.url().endsWith("/src/card-frame/frame.html");
-    if (!isFrame && request.headers().origin !== "null") return route.continue();
+  // Only the production frame CSP is injected; the frame's scripts load through the dev server's
+  // own CORS answer for the opaque origin (vite.config `server.cors`, guarded by frame-cors.spec).
+  // A document answered by `route.fulfill` is no longer "from loopback" to Chromium, which would
+  // refuse its requests to the dev server (Local Network Access): allow them for this page.
+  await page.context().grantPermissions(["local-network-access"]);
+  await page.route("**/src/card-frame/frame.html", async (route) => {
     const response = await route.fetch();
     return route.fulfill({
       response,
-      headers: {
-        ...response.headers(),
-        "access-control-allow-origin": "*",
-        ...(isFrame ? { "content-security-policy": FRAME_CSP } : {}),
-      },
+      headers: { ...response.headers(), "content-security-policy": FRAME_CSP },
     });
   });
   await page.goto(`/${query}`);
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
-  // A starved machine stretches the palette's fade-out; stretch it here so the reviewer is ready
-  // while the palette is still closing (IO-MAC-SPACE).
+  // The case under test needs the reviewer ready while the palette is still closing (IO-MAC-SPACE).
+  // A fixed budget (4 s) lost that race whenever the card took longer than the budget to draw, so
+  // the exit lasts an hour instead: it outlasts every timeout in this test, however late the card
+  // draws. The shorthand form is the one that takes effect here (see palette-opener.spec.ts).
   if (slowPaletteExit)
     await page.addStyleTag({
-      content: "[data-command-palette] { transition-duration: 4s !important; }",
+      content: "[data-command-palette] { transition: opacity 3600s linear !important; }",
     });
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
+  // Proof that the stretch applies in this setup, on every run (not just assumed).
+  if (slowPaletteExit)
+    await expect(page.locator("[data-command-palette]")).toHaveCSS("transition-duration", "3600s");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Show Answer" })).toBeVisible();
 }

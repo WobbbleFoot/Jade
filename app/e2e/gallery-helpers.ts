@@ -49,6 +49,25 @@ export const AXE_EXCLUDE = ["[data-base-ui-focus-guard]"] as const;
 /** The fixed moment every gallery screenshot is taken at (a Wednesday morning). */
 export const GALLERY_NOW = new Date("2026-11-25T09:30:00");
 
+/**
+ * Waits until every card frame (sandboxed iframe) on the page has drawn its card at its final size.
+ * The frame's `data-ready` is that signal: it turns true only when the frame acknowledged the
+ * latest render (HTML, scripts, fonts and images in, size measured), and the reviewer uses the
+ * same signal to swap its placeholder for the card. Without this a screenshot races the frame.
+ */
+export async function waitForCardFrames(page: Page) {
+  await expect(page.locator('iframe[data-ready="false"]')).toHaveCount(0);
+  // The reviewer scrolls a tall card to its answer (smooth scroll, which `animations: "disabled"`
+  // does not stop): wait until no card area moves.
+  await page.waitForFunction(async () => {
+    const read = () =>
+      Array.from(document.querySelectorAll('[aria-label="Card area"]'), (e) => e.scrollTop).join();
+    const before = read();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return before === read();
+  });
+}
+
 export async function openSection(
   page: Page,
   section: string,
