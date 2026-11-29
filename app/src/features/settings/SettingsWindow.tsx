@@ -71,7 +71,7 @@ export function SettingsWindow({
 
   const body = (tab: SettingsTab) => {
     // Appearance is device-local: it works even when the collection can't be read.
-    if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} />;
+    if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} api={api} />;
     // Plugins load through their own commands (P14.01b), not the collection config.
     if (tab === "plugins") return <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />;
     if (state.state === "error") {

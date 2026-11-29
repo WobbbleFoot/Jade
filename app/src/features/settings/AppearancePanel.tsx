@@ -16,6 +16,8 @@ import {
   type TextSize,
   useAppearance,
 } from "../../design/theme";
+import { commands } from "../../ipc/bindings";
+import { type InsightsApi, InsightsSection } from "./InsightsSection";
 import { GroupRow, PanelBody } from "./panels";
 import { STRINGS } from "./strings";
 import { type ContrastWarning, type ThemeAdapter, useThemeAdapter } from "./themes";
@@ -155,7 +157,13 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
   );
 }
 
-export function AppearancePanel({ adapter }: { adapter?: ThemeAdapter | undefined }) {
+export function AppearancePanel({
+  adapter,
+  api = commands,
+}: {
+  adapter?: ThemeAdapter | undefined;
+  api?: InsightsApi | undefined;
+}) {
   const s = STRINGS.appearance;
   const { preferences, setPreferences, resetPreferences } = useAppearance();
   const fallback = useThemeAdapter();
@@ -223,6 +231,7 @@ export function AppearancePanel({ adapter }: { adapter?: ThemeAdapter | undefine
           }}
         />
       </FormSection>
+      <InsightsSection api={api} />
       <CustomThemes adapter={adapter ?? fallback} />
       <div className="flex justify-end">
         <Button variant="secondary" onClick={resetPreferences}>
