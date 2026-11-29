@@ -134,6 +134,12 @@ wobbblefoot, verbatim, in answer to my question of 18:28Z ("may I push and merge
 **18:31Z | DECISION | AW-TOKENS merge, as it will run**
 When the master says BATCH-9 has merged: send `MERGE-LOCK P19.02`; wait for `OK`; `git merge --no-edit main` on `agent/apple-designer/AW-TOKENS`; on a quiet machine the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (expect exactly `type-light.png`, `type-dark.png`, `type-light-hc.png` as new; any other difference stops the merge) and G7 on the new baseline; push the branch; open the PR; wait for green on Linux, Windows and macOS; merge `--no-ff` and push; watch `main`'s push run; send `MERGED P19.02 <sha>` with the numbers, then `MERGE-UNLOCK`. If any check fails I stop, keep the lock only as long as I am fixing, and report the failure as it is.
 
+**18:31Z | COMMIT | `72729e7`**
+`docs(orchestration): apple-designer log — merge grant confirmed by the owner; section 12 edits verified (AW-TOKENS, P19.02)`. Files: this log and `notes/apple-designer.md` (the hold line replaced by the confirmed grant and the §12 steps).
+
+**18:32Z (about) | MSG-OUT | to the master: hold lifted, head moved, logging rule** (msg `1e6362e2`)
+Four points: wobbblefoot's confirmation verbatim with my reading of its scope; its edits a, b, c verified and WIRE-STUDY-ACTIONS agreed; the owner's logging rule verbatim and this file; the branch head moved `f4f3665` → `6c6fa8d` → `72729e7` with only `docs/orchestration/notes/` changed, more such commits to come, and the question whether that needs a new review or whether the log should live on its own branch. Closed with the AW-TOKENS merge sequence I will run on its word. Delivered to its inbox; not yet read when this entry was written. This entry is committed with the next event.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
