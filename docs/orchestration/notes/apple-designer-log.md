@@ -169,10 +169,21 @@ wobbblefoot, verbatim, after my status report: "talk to me like im 5".
 **18:33Z | ASSUME | what that changes**
 I read it as a standing wish for how I write to wobbblefoot, not only for one answer: short sentences, everyday words, no step ids or tool names unless they ask, one thing to do at a time. It changes nothing in what I log, report to the master or build; those stay exact. I repeated the status in those words and did no other work.
 
+**18:34Z (exact) | OWNER | effort set, go ahead**
+wobbblefoot ran `/effort`; its output: "Set effort level to medium (saved as your default for new sessions)". Then, verbatim: "Effort is set to medium. Proceed".
+
+**18:34Z | READ | PR #6 checked before proceeding**
+`gh pr view 6`: state OPEN, `mergedAt` null; `check (macos-latest)` now COMPLETED / SUCCESS, so every job is green. The master has not merged it yet and has not sent "BATCH-9 merged".
+
+**18:34Z | DECISION | what "Proceed" covers now**
+The approved order stands: AW-TOKENS merges only after BATCH-9 is on `main` and the master gives me the lock. So I do not start the merge procedure or AW-PRIM code yet. I tell the master I am ready and wait for its word.
+
+**18:34Z | MSG-OUT | to the master: ready for the lock**
+Told it: owner set my effort to medium and said "Proceed"; I see PR #6 all green and still open; I send `MERGE-LOCK P19.02` as soon as it says "BATCH-9 merged"; my branch head will be named then.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Effort for this session (medium for coding steps) | wobbblefoot | 18:19Z |
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
 | PR #6 (BATCH-9) merged → I merge AW-TOKENS (P19.02) by §12, then AW-PRIM (P19.03) | master | — |
 | WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |
