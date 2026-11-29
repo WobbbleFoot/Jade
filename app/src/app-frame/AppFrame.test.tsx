@@ -184,6 +184,16 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
       expect(toggle).toHaveAttribute("aria-pressed", "false");
     });
 
+    it("tells the page whether the frame has seen the narrow window (a test contract)", () => {
+      const { container } = renderFrame();
+      const frame = container.querySelector("[data-app-frame]");
+      expect(frame).toHaveAttribute("data-narrow", "true");
+      setNarrow(false);
+      expect(frame).toHaveAttribute("data-narrow", "false");
+      setNarrow(true);
+      expect(frame).toHaveAttribute("data-narrow", "true");
+    });
+
     it("closes the peeking sidebar after a choice", async () => {
       const user = userEvent.setup();
       renderFrame();

@@ -35,6 +35,8 @@ export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> =
   openBrowseWindow: "browse",
   openNoteTypes: "noteTypes",
   openSettings: "settings",
+  // The window shows the current deck and takes no parameter; callers make the deck current first.
+  openDeckOptions: "deckOptions",
   about: "about",
 };
 

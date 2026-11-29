@@ -21,10 +21,24 @@ export async function openInsightsApp(
   await openApp(page, { theme, query: q });
 }
 
-/** Sidebar > Insights, waiting for the Dashboard tree. */
-export async function openInsightsDashboard(page: Page) {
-  await page.getByRole("treeitem", { name: "Insights" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Insights" })).toBeVisible();
+/**
+ * Sidebar > Insights, waiting for the Dashboard tree, in three separate steps so a failure names
+ * its stage (R30):
+ *  1. click the entry;
+ *  2. `aria-selected`: the route committed. The click landed, so a later failure is not a lost click;
+ *  3. the h1 and the tree, at the default timeout. The first visit loads the Insights chunk from the
+ *     dev server (about 190 modules, `global-setup.ts` warms it); no retry loop, nothing is re-clicked.
+ *
+ * `name` matches the sidebar entry and the heading: pass a pattern for a pseudo-locale (ar-XB).
+ */
+export async function openInsightsDashboard(
+  page: Page,
+  { name = "Insights" }: { name?: string | RegExp } = {},
+) {
+  const item = page.getByRole("treeitem", { name });
+  await item.click();
+  await expect(item).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("treegrid")).toBeVisible();
 }
 

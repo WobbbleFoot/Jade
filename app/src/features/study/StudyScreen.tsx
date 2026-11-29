@@ -3,7 +3,10 @@
  * The app frame mounts this for the `study` route (request to master: add the route).
  * P14.02b: the custom scheduling script (if set) runs in a sandbox owned by this screen.
  */
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { toast } from "../../design/primitives/toast-store";
+import type { CardId } from "../../ipc/bindings";
+import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
@@ -12,6 +15,9 @@ import { Reviewer } from "./Reviewer";
 import { peekStudyScope, resetStudyScope } from "./scope";
 import { type StudyApi, StudySession } from "./session";
 import { STUDY_STRINGS } from "./strings";
+
+// Card Info loads on first use, so the study route's chunk does not carry it.
+const LazyCardInfoSheet = lazy(() => import("../card-info/CardInfoSheet"));
 
 export interface StudyScreenProps {
   deckName: string;
@@ -47,6 +53,15 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
       void session.refreshCurrent();
     },
   });
+  // The reviewer registers openCardInfo and openDeckOptions on the bus, which shadows the app
+  // frame's and the platform's; so this screen supplies both. Never re-dispatch openDeckOptions
+  // from here: this handler is the top of its stack and would call itself.
+  const [infoCard, setInfoCard] = useState<CardId | null>(null);
+  const openDeckOptions = () => {
+    openWindow("deckOptions").catch(() => {
+      toast.show({ title: STUDY_STRINGS.actions.windowFailed, kind: "error" });
+    });
+  };
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (
@@ -55,6 +70,8 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         session={session}
         deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
+        onCardInfo={setInfoCard}
+        onDeckOptions={openDeckOptions}
         {...(onExit ? { onExit } : {})}
         twoButton={ui.twoButtonMode}
         showTimer={ui.showTimer}
@@ -64,6 +81,17 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         timeLimitMins={prefs?.timeLimitMins ?? 0}
       />
       {sheet}
+      {infoCard === null ? null : (
+        <Suspense fallback={null}>
+          <LazyCardInfoSheet
+            open
+            cardId={infoCard}
+            onOpenChange={(next) => {
+              if (!next) setInfoCard(null);
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
