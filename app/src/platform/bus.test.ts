@@ -1,6 +1,12 @@
 import { mockCommands } from "../ipc/bindings";
 import { buildMockHandlers } from "../ipc/mock/install";
-import { createCommandBus, installKeyboardShortcuts, isEditableTarget } from "./bus";
+import {
+  type ActionHandler,
+  createCommandBus,
+  DECLINED,
+  installKeyboardShortcuts,
+  isEditableTarget,
+} from "./bus";
 import { installCommandBus } from "./index";
 import { currentWindowKind } from "./windows";
 
@@ -49,6 +55,34 @@ describe("command bus", () => {
     bus.dispatch("sync");
     await Promise.resolve();
     expect(onError).toHaveBeenCalledWith("sync", expect.any(Error));
+  });
+
+  // STUDY-ANSWER-MENU: a handler may decline an action by source (the reviewer serves menu and
+  // palette only; its keys stay on its own guarded path), and then the keyboard layer must not
+  // swallow the key.
+  it("lets a handler decline: dispatch is false and the key keeps its default", () => {
+    const bus = createCommandBus();
+    const declined = vi.fn<ActionHandler>(() => DECLINED);
+    bus.register("answerGood", declined);
+    const off = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: true });
+    const event = press({ key: "3", code: "Digit3" });
+    off();
+    expect(declined).toHaveBeenCalledWith({ action: "answerGood", source: "keyboard" });
+    expect(event.defaultPrevented).toBe(false);
+    expect(bus.dispatch("answerGood", "keyboard")).toBe(false);
+  });
+
+  it("treats a normal handler and one returning false as handled (unchanged behaviour)", () => {
+    const bus = createCommandBus();
+    bus.register("answerGood", () => undefined);
+    expect(bus.dispatch("answerGood", "menu")).toBe(true);
+    const falsy = createCommandBus();
+    falsy.register("answerGood", (() => false) as never);
+    expect(falsy.dispatch("answerGood", "menu")).toBe(true);
+    const off = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: true });
+    const event = press({ key: "3", code: "Digit3" });
+    off();
+    expect(event.defaultPrevented).toBe(true);
   });
 });
 

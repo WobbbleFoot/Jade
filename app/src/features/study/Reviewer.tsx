@@ -47,7 +47,8 @@ import {
   useLeechNotice,
   useTimeLimit,
 } from "./ReviewerModes";
-import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
+import { type ActionHandler, DECLINED } from "../../platform";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
@@ -363,6 +364,11 @@ function CardStage({
 
 // ───────────────────────────────── Reviewer ─────────────────────────────────
 
+/** A sheet or dialog is over the reviewer. The command palette (its own dialog) does not count. */
+const modalOpen = (): boolean =>
+  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
+  null;
+
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
   session: StudySession,
@@ -470,8 +476,41 @@ export function Reviewer({
     api: actionsApi,
     frame: frameRef,
     onEditNote,
-    onCardInfo,
+    // Opened with the keyboard, nothing is focused, so the sheet would have nowhere to give focus
+    // back to: park it on the card area first (WCAG 2.4.3).
+    onCardInfo:
+      onCardInfo &&
+      ((id) => {
+        const active = document.activeElement;
+        if (!active || active === document.body) scroller.current?.focus({ preventScroll: true });
+        onCardInfo(id);
+      }),
     onDeckOptions,
+  });
+  // The Study menu's Show Answer and Again–Easy items, and the same entries in the command
+  // palette. Menu and palette only: Space and 1–4 stay on this component's own key path (above),
+  // which has the repeat, dialog and time-limit guards, so the keyboard layer must not take them
+  // (DECLINED = unhandled = no preventDefault). Like the keys, a wrong-phase item does nothing,
+  // and while a sheet or the time-limit sheet is open the menu is paused too.
+  const serve =
+    (act: () => void): ActionHandler =>
+    ({ source }) => {
+      if (source !== "menu" && source !== "palette") return DECLINED;
+      if (limit.open || modalOpen()) return;
+      act();
+    };
+  const grade = (rating: Rating) =>
+    serve(() => {
+      session.answer(twoButton ? twoButtonRating(rating) : rating);
+    });
+  useActionHandlers({
+    showAnswer: serve(() => {
+      session.reveal();
+    }),
+    answerAgain: grade("again"),
+    answerHard: grade("hard"),
+    answerGood: grade("good"),
+    answerEasy: grade("easy"),
   });
   const runKey = useRef(runActionKey);
   useEffect(() => {

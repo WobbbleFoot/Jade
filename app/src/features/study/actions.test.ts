@@ -67,6 +67,13 @@ describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
     expect(frameActionForKey(key("Backspace", { meta: true }), "mac")).toBeNull();
   });
 
+  it("never maps Space or 1-4 to an answer action: the reviewer's own path owns them (STUDY-ANSWER-MENU)", () => {
+    for (const k of [" ", "1", "2", "3", "4"]) {
+      expect(frameActionForKey(key(k), "linux")).toBeNull();
+      expect(frameActionForKey(key(k), "mac")).toBeNull();
+    }
+  });
+
   it("drops every modified chord from the frame", () => {
     expect(frameActionForKey(key("1", { ctrl: true }), "linux")).toBeNull();
     expect(frameActionForKey(key("7", { meta: true }), "mac")).toBeNull();

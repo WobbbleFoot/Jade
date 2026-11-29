@@ -91,8 +91,21 @@ export function reviewerActionForKey(
   return null;
 }
 
-/** Actions card JavaScript may never trigger by forging a `key` message (A-P11.04). */
-const FRAME_FORBIDDEN: readonly MenuAction[] = ["undo", "redo", "deleteNote"];
+/**
+ * Actions card JavaScript may never trigger by forging a `key` message (A-P11.04). Show Answer and
+ * the four answers are here too: Space and 1-4 reach the session only through the reviewer's own
+ * key path (which rate-limits frame grades), never through a bus action.
+ */
+const FRAME_FORBIDDEN: readonly MenuAction[] = [
+  "undo",
+  "redo",
+  "deleteNote",
+  "showAnswer",
+  "answerAgain",
+  "answerHard",
+  "answerGood",
+  "answerEasy",
+];
 
 /**
  * The menu action for a key that arrived from the card frame. Card JS can forge these (ADR-0006),

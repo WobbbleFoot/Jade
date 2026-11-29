@@ -56,7 +56,9 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
   // The reviewer registers openCardInfo and openDeckOptions on the bus, which shadows the app
   // frame's and the platform's; so this screen supplies both. Never re-dispatch openDeckOptions
   // from here: this handler is the top of its stack and would call itself.
-  const [infoCard, setInfoCard] = useState<CardId | null>(null);
+  // Kept after it closes (`open: false`) so the sheet can play its exit and Base UI puts focus back
+  // where it was; the next open replaces the card.
+  const [info, setInfo] = useState<{ cardId: CardId; open: boolean } | null>(null);
   const openDeckOptions = () => {
     openWindow("deckOptions").catch(() => {
       toast.show({ title: STUDY_STRINGS.actions.windowFailed, kind: "error" });
@@ -70,7 +72,9 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         session={session}
         deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
-        onCardInfo={setInfoCard}
+        onCardInfo={(cardId) => {
+          setInfo({ cardId, open: true });
+        }}
         onDeckOptions={openDeckOptions}
         {...(onExit ? { onExit } : {})}
         twoButton={ui.twoButtonMode}
@@ -81,13 +85,13 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         timeLimitMins={prefs?.timeLimitMins ?? 0}
       />
       {sheet}
-      {infoCard === null ? null : (
+      {info === null ? null : (
         <Suspense fallback={null}>
           <LazyCardInfoSheet
-            open
-            cardId={infoCard}
+            open={info.open}
+            cardId={info.cardId}
             onOpenChange={(next) => {
-              if (!next) setInfoCard(null);
+              if (!next) setInfo({ cardId: info.cardId, open: false });
             }}
           />
         </Suspense>
