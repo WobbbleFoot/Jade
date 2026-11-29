@@ -571,11 +571,20 @@ Flaky: G6 now prints each flaky `@a11y` test as `FLAKY <file>: <title>`; retries
 **22:36Z | READ | checked the wording on `master/CI-SPEED`**
 `ORCHESTRATION.md:277` (step 2) carries "any spec the step names, with a repeat count where the risk is timing"; `:278` (step 3) carries "**any change under `app/` runs all of Vitest and all of Playwright**, and any Rust change runs all of nextest. Merge level never uses `vitest related` or a Playwright subset"; `:300` is the WebKit line ("A-APPLE-WEB D8, kept"). Agreed; no reply needed, none sent. The new §12 binds me once PR #9 is on `main`.
 
+**22:36Z–23:13Z | (nothing)** — no message, no work of mine; waiting for wobbblefoot's choice.
+
+**23:13Z (exact) | MSG-IN | master: "quiet please", about 60 min from 23:13Z**
+For GALLERY-AXE-FAST's proof runs (timed before and after, the 399-result equivalence diff, my planted violation in three themes, 1/2/4 workers, isolation). Status it reports: the build is done; all five of my changes are implemented; no portal allowlist entry and no fresh-page section was needed; two first-run differences were timing gaps, fixed with state waits and no fixed times (`frame` waits for its h1; the settle wait is fonts ready plus 3 frames with no DOM mutation and no finite animation); the 3 cold-boot tests exist. New contracts in my folder: `window.__gallery` (dev only), `[data-gallery-ready]`, `[data-gallery-section="<id>"]`. Its report is on its branch: `docs/orchestration/reports/GALLERY-AXE-FAST.md` (not read by me yet). "done" follows after the runs.
+
+**23:13Z | MSG-OUT + HOLD | quiet confirmed** (msg `da35114e`)
+Nothing of mine was running when the request came (unlike 21:36Z). Hold until "done": no browser, no node script, no build; file edits and docs commits only.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| Quiet window from 23:13Z, about 60 min: nothing heavy until the master's "done" | master | 23:13Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
-| GALLERY-AXE-FAST building (design-system); keep `window.__gallery`, `data-gallery-ready`, `data-gallery-section` through AW-PRIM once its report lists them | master | 22:34Z |
+| GALLERY-AXE-FAST proof runs, then its merge; in AW-PRIM keep `window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`; read its report before I write the gallery walker | master | 23:13Z |
 | PR #9 (CI-SPEED) merged → the new §12 is the rule for my merges | master | 22:36Z |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
