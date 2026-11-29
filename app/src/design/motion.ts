@@ -57,8 +57,12 @@ export const spring: Readonly<Record<SpringName, Transition>> = {
   gentle: { type: "spring", ...SPRINGS.gentle },
 };
 
-/** `ease.out` as a cubic-bezier tuple (CSS: `--motion-ease-out`). */
-export const ease = { out: [0.2, 0.8, 0.2, 1] } as const;
+/** The easings as cubic-bezier tuples (CSS: `--motion-ease-out`, `--motion-ease-fade`). */
+export const ease = {
+  out: [0.2, 0.8, 0.2, 1],
+  /** Fades and colour changes. */
+  fade: [0.4, 0, 0.6, 1],
+} as const;
 
 /** Fallback durations in milliseconds (CSS: `--motion-dur-*`). */
 export const durationMs = {

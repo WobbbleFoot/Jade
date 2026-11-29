@@ -85,6 +85,53 @@
   --type-numeral-xl-weight: 600;
   --type-numeral-xl-tracking: -0.5px;
 
+  /* The apple.com type scale (§2.2, A-APPLE-WEB). These live beside the tokens above until the
+     last screen has moved (AW-CLEAN deletes the old ones); use only these in new code.
+     Tracking here is for Inter (Windows, Linux); macOS overrides it below. `display` and
+     `screen-title` shrink with their container: full size from a 1060 px column, smallest at
+     600 px. */
+  --type-display-size: calc(clamp(34px, 3.04cqi + 15.74px, 48px) * var(--text-scale));
+  --type-display-leading: 1.083;
+  --type-display-weight: 600;
+  --type-display-tracking: -0.01em;
+  --type-screen-title-size: calc(clamp(28px, 2.61cqi + 12.35px, 40px) * var(--text-scale));
+  --type-screen-title-leading: 1.1;
+  --type-screen-title-weight: 600;
+  --type-screen-title-tracking: -0.01em;
+  --type-section-title-size: calc(28px * var(--text-scale));
+  --type-section-title-leading: calc(32px * var(--text-scale));
+  --type-section-title-weight: 600;
+  --type-section-title-tracking: -0.005em;
+  --type-tile-title-size: calc(21px * var(--text-scale));
+  --type-tile-title-leading: calc(25px * var(--text-scale));
+  --type-tile-title-weight: 600;
+  --type-tile-title-tracking: -0.014em;
+  --type-lead-size: calc(21px * var(--text-scale));
+  --type-lead-leading: calc(29px * var(--text-scale));
+  --type-lead-weight: 400;
+  --type-lead-tracking: -0.014em;
+  --type-reading-size: calc(17px * var(--text-scale));
+  --type-reading-leading: calc(25px * var(--text-scale));
+  --type-reading-weight: 400;
+  --type-reading-tracking: -0.011em;
+  --type-ui-size: calc(14px * var(--text-scale));
+  --type-ui-leading: calc(20px * var(--text-scale));
+  --type-ui-weight: 400;
+  --type-ui-tracking: -0.006em;
+  --type-fine-size: calc(12px * var(--text-scale));
+  --type-fine-leading: calc(16px * var(--text-scale));
+  --type-fine-weight: 400;
+  --type-fine-tracking: 0em;
+
+  /* Control and row heights, and layout widths (§2.3). Heights scale with text. */
+  --control-sm: calc(28px * var(--text-scale));
+  --control-md: calc(32px * var(--text-scale));
+  --control-lg: calc(44px * var(--text-scale));
+  --row-chrome: calc(32px * var(--text-scale));
+  --row-list: calc(44px * var(--text-scale));
+  --width-page: 980px;
+  --width-measure: 680px;
+
   /* Spacing (§2.3): 4-pt grid. Tailwind's `p-1` = 4 px, `p-0.5` = 2 px … `p-16` = 64 px.
      Use only 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16. */
   --space-unit: 4px;
@@ -111,6 +158,8 @@
 
   /* Motion fallbacks for CSS-only transitions (§2.5). Springs live in motion.ts. */
   --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Fades and colour changes (§2.5). */
+  --motion-ease-fade: cubic-bezier(0.4, 0, 0.6, 1);
   --motion-dur-micro: 120ms;
   --motion-dur-short: 200ms;
   --motion-dur-medium: 300ms;
@@ -281,6 +330,18 @@
 .platform-mac {
   --type-body-base: 13px;
   --type-body-leading-base: 18px;
+}
+
+/* The system font applies its own size-specific tracking (§2.2): the new scale adds none. */
+.platform-mac {
+  --type-display-tracking: 0em;
+  --type-screen-title-tracking: 0em;
+  --type-section-title-tracking: 0em;
+  --type-tile-title-tracking: 0em;
+  --type-lead-tracking: 0em;
+  --type-reading-tracking: 0em;
+  --type-ui-tracking: 0em;
+  --type-fine-tracking: 0em;
 }
 
 /* Bundled faces on Windows/Linux for a consistent identity (§2.2). */
