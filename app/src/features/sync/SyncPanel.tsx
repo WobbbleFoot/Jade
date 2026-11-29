@@ -113,7 +113,7 @@ export function SyncPanel({
             <div
               role="alert"
               data-error-kind={state.error}
-              className="rounded-md border-l-4 border-danger-fill bg-fill-1 p-3"
+              className="rounded-md border-s-4 border-danger-fill bg-fill-1 p-3"
             >
               <p className="text-headline text-label">{err.title}</p>
               <p className="text-callout text-label">{err.body}</p>

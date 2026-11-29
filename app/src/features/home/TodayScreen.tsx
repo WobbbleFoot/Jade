@@ -307,28 +307,35 @@ export function TodayScreen({
               </>
             ) : (
               <p className="text-title-3 text-label-2">
-                <strong className="font-semibold text-count-review tabular-nums">
-                  {summary.reviewCount}
-                </strong>{" "}
-                {STRINGS.summary.toReview}
+                {/* Each "count label" pair is its own bidi island, so a right-to-left sentence keeps number and label together. */}
+                <bdi>
+                  <strong className="font-semibold text-count-review tabular-nums">
+                    {summary.reviewCount}
+                  </strong>{" "}
+                  {STRINGS.summary.toReview}
+                </bdi>
                 {summary.learnCount > 0 && (
                   <>
                     {" · "}
-                    <strong className="font-semibold text-count-learn tabular-nums">
-                      {summary.learnCount}
-                    </strong>{" "}
-                    {STRINGS.summary.learning}
+                    <bdi>
+                      <strong className="font-semibold text-count-learn tabular-nums">
+                        {summary.learnCount}
+                      </strong>{" "}
+                      {STRINGS.summary.learning}
+                    </bdi>
                   </>
                 )}
                 {" · "}
-                <strong className="font-semibold text-count-new tabular-nums">
-                  {summary.newCount}
-                </strong>{" "}
-                {STRINGS.summary.new}
+                <bdi>
+                  <strong className="font-semibold text-count-new tabular-nums">
+                    {summary.newCount}
+                  </strong>{" "}
+                  {STRINGS.summary.new}
+                </bdi>
                 {estimate !== null && (
                   <>
                     {" · "}
-                    {estimate}
+                    <bdi>{estimate}</bdi>
                   </>
                 )}
               </p>

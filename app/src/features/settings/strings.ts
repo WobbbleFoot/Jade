@@ -5,7 +5,12 @@
 
 import { currentLocale } from "../../i18n";
 import { t } from "../../i18n/ns/settings";
-import { availableLocales, PSEUDO_LOCALE, SOURCE_LOCALE } from "../../i18n/locales";
+import {
+  availableLocales,
+  BIDI_PSEUDO_LOCALE,
+  PSEUDO_LOCALE,
+  SOURCE_LOCALE,
+} from "../../i18n/locales";
 
 /** Language list labels: English and the pseudo-language from the catalogue, others in their own language. */
 function languageNames(): Record<string, string> {
@@ -16,7 +21,9 @@ function languageNames(): Record<string, string> {
         ? t("settings.general.languages.en")
         : code === PSEUDO_LOCALE
           ? t("settings.general.languages.en-XA")
-          : (new Intl.DisplayNames(code, { type: "language" }).of(code) ?? code);
+          : code === BIDI_PSEUDO_LOCALE
+            ? t("settings.general.languages.ar-XB")
+            : (new Intl.DisplayNames(code, { type: "language" }).of(code) ?? code);
   }
   return names;
 }

@@ -83,6 +83,20 @@ describe("i18n keys from core", () => {
     expect(problemMessage("dbcheck.invalidDue", 3)).toBe("Fixed 3 cards with an invalid due date.");
     expect(problemMessage("dbcheck.invalidDue", 1)).toBe("Fixed 1 card with an invalid due date.");
     expect(problemMessage("dbcheck.someFutureKey", 2)).not.toContain("dbcheck");
+    // The key Check Database reports when it repairs a last-review date (DBCHECK-PARITY-2).
+    expect(problemMessage("dbcheck.lastReviewTimeFixed", 2)).toBe(
+      "Corrected the last-reviewed date of 2 cards from their review history.",
+    );
+    expect(problemMessage("dbcheck.lastReviewTimeFixed", 1)).toBe(
+      "Corrected the last-reviewed date of 1 card from its review history.",
+    );
+    expect(problemMessage("dbcheck.lastReviewTimeFixed", 2)).not.toBe(
+      problemMessage("dbcheck.someFutureKey", 2),
+    );
+    // Never emitted any more: it must not have a sentence of its own.
+    expect(problemMessage("dbcheck.nextPositionFixed", 2)).toBe(
+      problemMessage("dbcheck.someFutureKey", 2),
+    );
     expect(phaseMessage("dbcheck.progress.cards")).toBe("Checking cards…");
     expect(phaseMessage("nope")).not.toContain("nope");
   });

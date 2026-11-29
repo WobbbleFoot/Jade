@@ -8,12 +8,12 @@
  * `t()`, so existing keys stay stable.
  */
 import { format, type Params } from "./format";
-import { resolveLocale, storedLocale } from "./locales";
-import { pseudoMessage } from "./pseudo";
+import { BIDI_PSEUDO_LOCALE, directionOf, resolveLocale, storedLocale } from "./locales";
+import { bidiMessage, pseudoMessage } from "./pseudo";
 
 let locale = "en";
 let overrides: Readonly<Record<string, string>> = {};
-/** The `en-XA` pseudo-locale: English messages transformed at lookup (dev builds and tests only). */
+/** A pseudo-locale (`en-XA`, `ar-XB`): English messages transformed at lookup (dev builds and tests only). */
 let pseudo = false;
 const pseudoCache = new Map<string, string>();
 const registry: Record<string, string> = {};
@@ -25,6 +25,7 @@ export function setLocale(
   pseudoLocale = false,
 ): void {
   locale = code;
+  pseudoCache.clear();
   overrides = messages;
   // The literal flag test lets a production build drop the pseudo-locale code entirely.
   pseudo = pseudoLocale && (import.meta.env.DEV || import.meta.env.MODE === "test");
@@ -46,10 +47,20 @@ export function translate(key: string, params: Params = {}): string {
   if (message === undefined) return key;
   if (pseudo && (import.meta.env.DEV || import.meta.env.MODE === "test")) {
     const english = message;
-    message = pseudoCache.get(english) ?? pseudoMessage(english);
+    message =
+      pseudoCache.get(english) ??
+      (locale === BIDI_PSEUDO_LOCALE ? bidiMessage : pseudoMessage)(english);
     pseudoCache.set(english, message);
   }
-  return format(message, params, locale);
+  // A pseudo-locale formats numbers and dates like English: readable digits, no region data.
+  return format(message, params, pseudo ? "en" : locale);
+}
+
+/** Sets `lang` and `dir` on the document from the locale code: the one place direction is decided. */
+export function applyDocumentLocale(code: string): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = code;
+  document.documentElement.dir = directionOf(code);
 }
 
 // The stored locale applies on first import, before any feature `STRINGS` module evaluates (they
@@ -57,5 +68,5 @@ export function translate(key: string, params: Params = {}): string {
 {
   const initial = resolveLocale(storedLocale());
   setLocale(initial.code, initial.messages, initial.pseudo);
-  if (typeof document !== "undefined") document.documentElement.lang = initial.code;
+  applyDocumentLocale(initial.code);
 }

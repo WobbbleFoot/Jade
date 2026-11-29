@@ -102,3 +102,12 @@ function transformArgument(body: string): string {
 export function pseudoMessage(message: string): string {
   return `[${transform(message)}]`;
 }
+
+/**
+ * The `ar-XB` bidi pseudo-locale: the English message inside a right-to-left embedding (RLE ...
+ * PDF) and brackets, so the surrounding UI mirrors and a clipped or unmirrored label shows. The
+ * text is not accented (letters stay readable); ICU syntax is untouched, the marks sit outside it.
+ */
+export function bidiMessage(message: string): string {
+  return `\u202B[${message}]\u202C`;
+}

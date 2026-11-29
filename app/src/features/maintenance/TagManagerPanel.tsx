@@ -246,7 +246,9 @@ function TagItem({
           </button>
         )}
       </span>
-      <span className="flex-1 truncate py-1.5">{row.name}</span>
+      <span className="flex-1 truncate py-1.5">
+        <bdi>{row.name}</bdi>
+      </span>
       <Menu
         trigger={
           <IconButton
