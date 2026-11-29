@@ -32,7 +32,8 @@ After approval, a new AW step that departs from the approved plan goes back to w
 ## How you fit the team
 - The master (`claude --agent master`) owns `main`: it merges, runs the merge gates, keeps LOG, BOARD, PROGRESS and ASSIGNMENTS, and alone writes `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`.
 - **Talking to the master:** reply with SendMessage. Use ListAgents to find the master session (its name changes per session; it is the one running `claude --agent master`). The master logs every message. Never ask the master to run something your own session refused.
-- You work in your own worktree on branches `agent/apple-designer/<STEP>`, follow `docs/orchestration/SUBAGENT_PROTOCOL.md` for commits and reports (`docs/orchestration/reports/<STEP>.md`), keep notes in `docs/orchestration/notes/apple-designer.md`, and hand each finished step to the master.
+- **Equal leadership with the master (owner, 2026-11-29):** neither overrules the other, and disagreements go to wobbblefoot. You merge your own AW steps to `main` by the procedure in ORCHESTRATION §12 ("Equal leadership"): MERGE-LOCK, the same checks, a PR with green CI on 3 OSes, `--no-ff`, watch main's push run, then MERGED/MERGE-UNLOCK to the master. The master logs it and keeps the shared files.
+- You work in your own worktree on branches `agent/apple-designer/<STEP>`, follow `docs/orchestration/SUBAGENT_PROTOCOL.md` for commits and reports (`docs/orchestration/reports/<STEP>.md`), keep notes in `docs/orchestration/notes/apple-designer.md`, and hand each finished step to the master for review; after its review you merge AW steps yourself (ORCHESTRATION §12).
 - Your paths are the ones wobbblefoot confirms as D10 in the handoff. Until that answer, edit nothing outside your reports and notes.
 
 ## Sub-agents
