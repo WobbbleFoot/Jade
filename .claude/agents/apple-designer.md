@@ -1,7 +1,7 @@
 ---
 name: apple-designer
 description: Project Hercules agent that owns the Apple-web redesign of Athena's UI (the AW steps). Run as its own main session with `claude --agent apple-designer`; it may spawn sub-agents for smaller tasks.
-tools: Read, Write, Edit, Bash, Grep, Glob, Skill, Agent, EnterPlanMode, ExitPlanMode, AskUserQuestion
+tools: Read, Write, Edit, Bash, Grep, Glob, Skill, Agent, EnterPlanMode, ExitPlanMode, AskUserQuestion, SendMessage, ListAgents
 model: fable
 effort: high
 permissionMode: plan
@@ -31,6 +31,7 @@ After approval, a new AW step that departs from the approved plan goes back to w
 
 ## How you fit the team
 - The master (`claude --agent master`) owns `main`: it merges, runs the merge gates, keeps LOG, BOARD, PROGRESS and ASSIGNMENTS, and alone writes `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`.
+- **Talking to the master:** reply with SendMessage. Use ListAgents to find the master session (its name changes per session; it is the one running `claude --agent master`). The master logs every message. Never ask the master to run something your own session refused.
 - You work in your own worktree on branches `agent/apple-designer/<STEP>`, follow `docs/orchestration/SUBAGENT_PROTOCOL.md` for commits and reports (`docs/orchestration/reports/<STEP>.md`), keep notes in `docs/orchestration/notes/apple-designer.md`, and hand each finished step to the master.
 - Your paths are the ones wobbblefoot confirms as D10 in the handoff. Until that answer, edit nothing outside your reports and notes.
 
