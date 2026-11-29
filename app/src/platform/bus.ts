@@ -18,12 +18,21 @@ export interface ActionContext {
   readonly source: ActionSource;
 }
 
-export type ActionHandler = (context: ActionContext) => void | Promise<void>;
+/**
+ * What a handler returns to say "not mine for this source": `dispatch` then reports the action as
+ * unhandled, so the keyboard layer leaves the key alone (no `preventDefault`). Used where a screen
+ * serves the menu and palette but keeps its keys on its own guarded path.
+ */
+export const DECLINED = Symbol("declined");
+
+// A handler that does its work and returns nothing must stay assignable, so `void` is kept.
+// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- void return of a callback type
+export type ActionHandler = (context: ActionContext) => void | Promise<void> | typeof DECLINED;
 
 export interface CommandBus {
   /** Registers a handler; returns its unregister function. */
   register(action: MenuAction, handler: ActionHandler): () => void;
-  /** Runs the active handler. Returns false when nothing handled the action. */
+  /** Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it. */
   dispatch(action: MenuAction, source?: ActionSource): boolean;
   /** Whether a handler is registered (menus/palette can grey out the rest). */
   handles(action: MenuAction): boolean;
@@ -97,6 +106,7 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       if (!handler) return false;
       try {
         const result = handler(context);
+        if (result === DECLINED) return false;
         if (result instanceof Promise) {
           result.catch((error: unknown) => {
             onError(action, error);

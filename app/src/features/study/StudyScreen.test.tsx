@@ -198,4 +198,102 @@ describe("StudyScreen actions", () => {
     expect(t.answers.map((a) => a.rating)).toEqual(["again"]);
     t.off();
   });
+
+  // STUDY-ANSWER-MENU: the real keyboard layer is installed here (installCommandBus). Keys inside
+  // the sheet belong to the sheet, and the answer handlers must not turn Space into a reveal.
+  it("Space on a button inside the Card Info sheet is not defaultPrevented (test 11)", async () => {
+    const t = setup();
+    await settled();
+    await t.user.keyboard("i");
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    const inner = await within(dialog).findAllByRole("button");
+    const target = inner[0];
+    if (!target) throw new Error("no button in the sheet");
+    const event = new KeyboardEvent("keydown", {
+      key: " ",
+      code: "Space",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(t.answers).toEqual([]);
+    // The sheet hides the screen behind it from the accessibility tree.
+    expect(screen.getByRole("button", { name: /Show Answer/, hidden: true })).toBeInTheDocument();
+    t.off();
+  });
+
+  // CARDINFO-FOCUS-RETURN: closing the study Card Info sheet gives focus back (WCAG 2.4.3).
+  describe("Card Info focus return", () => {
+    const closed = () =>
+      waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+
+    it("goes back to the ••• button after opening from the menu and pressing Esc (test 15)", async () => {
+      const t = setup();
+      await settled();
+      const more = screen.getByRole("button", { name: "More actions" });
+      await t.user.click(more);
+      const menu = await screen.findByRole("menu", { name: "More actions" });
+      await t.user.click(within(menu).getByRole("menuitem", { name: /Card Info/ }));
+      await screen.findByRole("dialog", { name: "Card Info" });
+      await t.user.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => {
+        expect(more).toHaveFocus();
+      });
+      t.off();
+    });
+
+    it("goes back to the card area after opening with I and pressing Esc (test 16)", async () => {
+      const t = setup();
+      await settled();
+      await t.user.keyboard("i");
+      await screen.findByRole("dialog", { name: "Card Info" });
+      await t.user.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => {
+        expect(screen.getByRole("region", { name: "Card area" })).toHaveFocus();
+      });
+      t.off();
+    });
+
+    it("fetches the next card's info when reopened for the next card (test 17)", async () => {
+      const t = setup();
+      await settled();
+      await t.user.keyboard("i");
+      await screen.findByRole("dialog", { name: "Card Info" });
+      await waitFor(() => {
+        expect(t.statsCalls).toEqual([1]);
+      });
+      await t.user.keyboard("{Escape}");
+      await closed();
+      await t.user.keyboard(" ");
+      await t.user.keyboard("3");
+      await settled();
+      await t.user.keyboard("i");
+      await screen.findByRole("dialog", { name: "Card Info" });
+      await waitFor(() => {
+        expect(t.statsCalls.at(-1)).toBe(2);
+      });
+      t.off();
+    });
+
+    it("leaves no dialog behind, however often it is opened and closed (test 18)", async () => {
+      const t = setup();
+      await settled();
+      for (let i = 0; i < 3; i += 1) {
+        await t.user.keyboard("i");
+        await screen.findByRole("dialog", { name: "Card Info" });
+        await t.user.keyboard("{Escape}");
+        await closed();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+      }
+      t.off();
+    });
+  });
 });

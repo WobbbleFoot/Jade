@@ -54,14 +54,6 @@ const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
   checkDatabase: "MAINTENANCE-MOUNT",
   checkMedia: "MAINTENANCE-MOUNT",
   emptyCards: "MAINTENANCE-MOUNT",
-  // Found by this scan, not in the master's list: the Study menu's Show Answer and the four
-  // answer items are dispatched by the native menu, but only the reviewer's keys reach the
-  // session. Proposed step: STUDY-ANSWER-MENU (ui-study).
-  showAnswer: "STUDY-ANSWER-MENU (proposed)",
-  answerAgain: "STUDY-ANSWER-MENU (proposed)",
-  answerHard: "STUDY-ANSWER-MENU (proposed)",
-  answerGood: "STUDY-ANSWER-MENU (proposed)",
-  answerEasy: "STUDY-ANSWER-MENU (proposed)",
   // ZOOM: View > Zoom In / Out / Actual Size.
   zoomIn: "ZOOM",
   zoomOut: "ZOOM",
