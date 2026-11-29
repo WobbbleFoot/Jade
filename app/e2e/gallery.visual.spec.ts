@@ -65,3 +65,37 @@ test.describe("the screenshot gate itself", { tag: "@visual" }, () => {
     await expect(page).toHaveScreenshot("segmented-light.png", { fullPage: true, timeout: 3000 });
   });
 });
+
+// P18.08a: Insights looks the gate did not cover. Baselines are new; the master creates them.
+test.describe("insights extras", { tag: "@visual" }, () => {
+  // The Ratio colour theme in all three looks (the full-page `insights-map` entry also holds it,
+  // but small among five variants): just that variant, so a tint change shows up.
+  for (const theme of THEMES) {
+    test(`insights-map-ratio (${theme})`, async ({ page }) => {
+      await openSection(page, "insights-map", { theme });
+      const variant = page.getByRole("group", { name: /^Ratio theme/ });
+      await expect(variant.getByRole("grid", { name: "Card map" })).toBeVisible();
+      await expect(variant).toHaveScreenshot(`insights-map-ratio-${theme}.png`);
+    });
+  }
+
+  // Reduce Motion on the three Insights entries: no travelling, fades only.
+  for (const section of ["insights-dashboard", "insights-map", "insights-deck"]) {
+    test(`${section} (reduced motion)`, async ({ page }) => {
+      await openSection(page, section, { reduceMotion: true });
+      await expect(page.locator("html")).toHaveClass(/reduce-motion/);
+      await expect(page).toHaveScreenshot(`${section}-reduced-motion.png`, { fullPage: true });
+    });
+  }
+
+  // A narrow window: the Dashboard has dropped its optional columns.
+  for (const theme of ["light", "dark"]) {
+    test(`insights-dashboard narrow (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 700, height: 900 });
+      await openSection(page, "insights-dashboard", { theme });
+      await expect(page).toHaveScreenshot(`insights-dashboard-narrow-${theme}.png`, {
+        fullPage: true,
+      });
+    });
+  }
+});

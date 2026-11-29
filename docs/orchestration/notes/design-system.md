@@ -176,3 +176,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - User text (deck/tag names, palette titles, suggestion labels) goes in `<bdi>`. Pinned by `design/rtl-isolation.test.tsx` (jsdom cannot lay out text, so it checks the isolation, and `e2e/i18n` checks the layout).
 - `settled(page)` in `e2e/i18n/helpers.ts` replaces fixed pauses: fonts ready, no finite animation running, text and width unchanged across two reads.
 - `layoutProblems` (a11y/reflow) and `layout` (i18n) are different checks (overlaps and any clipped text vs bracketed catalogue messages); not merged.
+
+## P18.08a
+- Insights e2e: seeded typical data already has last-wrong < ever-wrong (Biology 2 vs 4), so no stats.ts card needed; the test asserts the inequality first.
+- Record IPC calls in the mock app: pre-define `window.__TAURI_INTERNALS__` with an accessor for `invoke` in an init script; mockIPC assigns onto it.
+- Settings > Appearance tab holds the Insights section. `@visual` tests need PW_VISUAL=1; use `--update-snapshots=none` to avoid writing baselines.
+- `document.getAnimations()` keyframe property names are a timing-free way to assert "nothing moves" under Reduce Motion; keep a control with the class removed.
+- Heredocs with `&&` chains are refused in worktrees: use Edit/Write.
