@@ -2,6 +2,7 @@
 
 Sent when TEST-CMD-NOTES2 merges (merge-priority rule). Base: `main` at that merge. Every dispatch is to a **fresh** agent, using the ORCHESTRATION §3 template. Every brief carries this common preamble:
 
+> PLAN FIRST (owner, 2026-11-29): your first turn is read-only and ends with the PLAN message (SUBAGENT_PROTOCOL §0); build only after the master's "PLAN APPROVED". Log everything in your notes and report as it happens.
 > Your first tool calls are Skill(...) for each listed skill, before any other tool. The master greps your transcript for them; a report that claims skills it didn't load is rejected unreviewed.
 > Run the quick gate only (`tools/gates/run.sh --level quick --paths <changed>`); the master runs merge level.
 > Commit early and often. Every commit ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`.

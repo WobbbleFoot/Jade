@@ -47,6 +47,7 @@ Master-owned (no sub-agent edits): root `Cargo.toml`, root and app `package.json
 
 1. **Ready:** all `Needs` are MERGED on `main`, and the owner is idle.
 2. **Dispatch** (master): spawn the owning sub-agent with the dispatch template (§3). Log `DISPATCH`.
+2a. **Plan first** (owner, 2026-11-29): the agent's first turn is read-only and ends with a `PLAN` message (SUBAGENT_PROTOCOL §0). The master checks it against the step, the RULE sections, the owner answers, the lanes and the size limit. It logs `PLAN` and then `PLAN-OK` or `PLAN-CHANGES` (numbered points), and resumes the same agent with SendMessage `PLAN APPROVED`. Code starts only after that.
 3. **Work** (sub-agent, in its worktree branched from current `main`): follows `SUBAGENT_PROTOCOL.md`, commits on `agent/<agent>/<step>`, writes `docs/orchestration/reports/<step>.md`, returns a report.
 4. **Review** (master): read the report, `git diff main...agent/<agent>/<step>`, run `tools/gates/run.sh --level merge` in a temporary integration worktree, apply the review checklist (§7). Log `REPORT`, `GATE`, `REVIEW`.
 5. **Merge** (master): `git merge --no-ff` into `main` (rebasing first if `main` moved), regenerate bindings, re-run quick gates on `main`, update `PROGRESS.md`, `BOARD.md`, `metrics.json`. Log `MERGE`.
@@ -66,6 +67,7 @@ OWNER ANSWERS: <A-ids from docs/ANSWERS_FOR_OPEN_QUESTIONS.md for this step, or 
 SKILLS: <skills from docs/orchestration/SKILLS.md for this agent + step kind, beyond its Always set>
 CONTEXT FROM MASTER: <decisions, review feedback from earlier steps, gotchas, contract notes>
 PARALLEL WORK RIGHT NOW: <other agents' active steps that touch neighbouring areas>
+PHASE: plan first — end your first turn with the PLAN message (SUBAGENT_PROTOCOL §0); build only after "PLAN APPROVED".
 DELIVER: commits on the branch, docs/orchestration/reports/P03.05.md, final message in the report format.
 ```
 
@@ -152,7 +154,9 @@ One line per event, newest at the bottom, UTC timestamps:
 2026-11-19T14:53Z | MERGE     | master         | P03.05 | main@c0ffee1 unblocked: P03.06
 ```
 
-Event types: `DISPATCH, REPORT, PARTIAL, BLOCKED, GATE, REVIEW, CHANGES_REQUESTED, REJECT, RETRY, MERGE, CONFLICT, REVERT, FREEZE, UNFREEZE, CCR, DECISION, RISK, CHECKPOINT, ESCALATE, NOTE, HANDOFF`.
+Event types: `DISPATCH, PLAN, PLAN-OK, PLAN-CHANGES, MESSAGE, REPORT, PARTIAL, BLOCKED, GATE, REVIEW, CHANGES_REQUESTED, REJECT, RETRY, MERGE, CONFLICT, REVERT, FREEZE, UNFREEZE, CCR, DECISION, RISK, CHECKPOINT, ESCALATE, NOTE, HANDOFF`.
+
+**Log everything: the most important rule (owner, 2026-11-29, verbatim: "And dont forget to log everything, in fact make that a very important rule for the future").** Log every event in the same turn it happens, timestamped from `date -u`, never estimated. That covers each dispatch, plan, report, message sent to or received from an agent (`MESSAGE`), owner word (`DECISION`, quoted), refused command, gate run, review, merge, mistake and change of plan. An unlogged event is treated as if it never happened.
 
 **LOG.md is the source of truth for master recovery.** `BOARD.md` is a derived view: regenerate it from the log on every master resume and after every event. If BOARD.md and LOG.md disagree, the log wins.
 
@@ -246,3 +250,11 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 **Anki reference source and refused commands (human, 2026-11-28 real clock; A-ANKI-REF):** Anki 26.09.4's `rslib/src/` and `proto/anki/` are committed read-only under `tools/parity/anki-ref/` (byte-identical to tag commit `c06370f`; README there). Agents read Anki's behaviour from that folder and never fetch it; only the master updates it (`tools/parity/update-anki-ref.sh`), and a newer Anki version needs the owner's go-ahead. Sub-agents use no network from a worktree: what a step needs is in the repo or in the dispatch. When a command is refused, an agent follows the refusal's own instruction if it gives one (for example "split into plain, separate commands"); otherwise it stops and reports. Disguising a command so a check cannot see what it does is forbidden. The master never runs a refused command on an agent's behalf or changes permission settings: it asks the owner. (Wording refined the same day: the first version, "reported, never reshaped", made an agent stop on a guard that had told it how to proceed.) Every dispatch whose step touches a RULE section names the `anki-ref` paths to read.
 
 **Fix work runs at high effort (human, 2026-11-29 real clock):** owner, verbatim: "next time the subagent has to fix someething set their effort to high before doing so and after fixing it switch it back to medium". Rule: any dispatch whose job is to fix something — a bug step, a CI or gate failure, an owner-reported defect, or a CHANGES_REQUESTED round — is sent with `effort: high` on the Agent call. Every other step stays at the agents' default, medium (frontmatter unchanged), so the effort "switches back" by itself on the next ordinary dispatch. A resumed agent (SendMessage) keeps the effort it was started with and cannot be raised, so a fix round goes to a **fresh** agent at high effort, given the branch, the report and the numbered findings; resume is kept only for finishing a PARTIAL step (not a fix). Log the effort on every DISPATCH line.
+
+**Plan first (human, 2026-11-29):** owner, verbatim: "From now on make it so that you and all agents you control first enter plan mode".
+- The master presents one plan per session and waits for wobbblefoot's approval before it dispatches or merges. It uses plan mode only while no agent is running, because plan mode in the master session also stops the running background agents.
+- Every sub-agent dispatch is two-phase: a read-only plan, then the master's approval, then the build (§2 step 2a, SUBAGENT_PROTOCOL §0). The master approves the plans.
+- Agents already running on 2026-11-29 finished without it.
+- `apple-designer` is the owner's own session and has the owner approve its plans.
+
+**Log everything (human, 2026-11-29):** see §8. It is the most important rule for the master and every agent.

@@ -172,3 +172,13 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 ## Answers recorded 2026-11-29 (master session project-hercules-03)
 
 **A-BRANCH-PROTECT — Protect `main` on GitHub: block force-pushes and deletion.** Owner's answer to the master, verbatim: "github protection no force push and delete". **Done (master, 2026-11-29T14:57Z):** repository ruleset `protect-main` (id 28339296, active) on `refs/heads/main` with exactly two rules, `deletion` and `non_fast_forward`. No other rule (no required reviews or checks), so the master's `--no-ff` merges and pushes to `main` work as before.
+
+## Answers recorded by the side session at the owner's direct instruction (2026-11-29)
+
+Recorded from the owner's answers in a live dialog in the side session. The master transcribes only answers given to it directly, so the new master should have the owner re-confirm these. Behaviour does not depend on that.
+
+**A-INSIGHTS-COLUMNS — Insights Dashboard columns that never drop.** Keep the interim drop order: Time total, then Active days, then Average time per card, then mastery. Retention, due and time today always stay. Mastery may drop on narrow windows.
+
+**A-INSIGHTS-WRONG-ONLY — Card Map "Wrong only" chip.** It keeps cards whose last answer was wrong (the red tiles), not cards ever answered wrong.
+
+**A-INSIGHTS-RTL-CHARTS — Charts in right-to-left languages.** Time-axis charts (review history, forecast, heatmap) keep time running left to right in RTL locales. Cards, legends and labels mirror with the rest of the screen.

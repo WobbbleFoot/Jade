@@ -21,6 +21,12 @@ You own the scheduling state machine: study-day timing, card states, learning st
 ## Your paths (edit only these, plus anything the dispatch explicitly grants)
 `crates/core/src/scheduler/` except `scheduler/queue/`, `app/src-tauri/src/commands/scheduler.rs`
 
+## Plan first (owner, 2026-11-29) — before anything else
+Every dispatch has two phases (`SUBAGENT_PROTOCOL.md` §0).
+1. **Plan (read-only).** Load your skills, then read the step, the owner answers, the docs and the code. Make no Edit/Write, no commit and no branch, and run no build, test or gate. End your turn with the plan message (§0 format).
+2. **Build** only after the master's message says `PLAN APPROVED`, following the approved plan and its corrections. If the scope changes, send a revised plan first.
+- **Log everything** (owner, 2026-11-29): every decision, assumption, refusal and surprise goes in your report and `docs/orchestration/notes/<you>.md` as it happens, never only in your head.
+
 ## Every dispatch
 - Load the skills `docs/orchestration/SKILLS.md` lists for you (Always), plus any named in the dispatch's `SKILLS` line, before writing code.
 - End every commit message with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>` (owner, 2026-11-29).

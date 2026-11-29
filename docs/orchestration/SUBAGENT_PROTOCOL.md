@@ -2,6 +2,23 @@
 
 Every sub-agent follows this protocol on every dispatch. It complements `CLAUDE.md` (project rules) and your own agent file in `.claude/agents/`.
 
+## 0. Plan first (owner, 2026-11-29)
+Every dispatch runs in two phases. The master approves your plan before you write anything.
+1. **Phase 1, plan (read-only).** Load your skills first. Read what §1.3 lists, and check the base as in §1.1. Don't create the branch, edit or write files, commit, or run builds, tests or gates. Then end your turn with this message:
+   ```
+   PLAN <STEP>
+   Files: <paths you will create or change, each with one line of why>
+   Tests first: <the tests you will write, and what each proves red→green>
+   Approach: <3–10 lines>
+   Owner answers applied: <A-ids, and how each shapes the plan>
+   Contracts/CCRs, cross-path needs, new dependencies: <or none>
+   Risks and questions for the master: <or none>
+   Size: <estimated changed lines; over ~600 → propose a split>
+   ```
+2. **The master reviews** and logs `PLAN` and then `PLAN-OK` or `PLAN-CHANGES`. It resumes you with `PLAN APPROVED` and any corrections.
+3. **Phase 2, build.** Start at §1.2 and follow the approved plan. If the scope has to change, stop and send a revised `PLAN` before you continue.
+4. **Log everything** (owner rule): each decision, assumption, refusal and surprise goes in your notes file and your report when it happens.
+
 ## 1. Start of a dispatch
 1. You're in an **isolated git worktree** branched from `main`. Confirm with `git status` and `git log -1 --oneline`, and check that the base matches the `BASE` line of the dispatch.
 2. Create your branch: `git switch -c agent/<your-name>/<STEP>`.

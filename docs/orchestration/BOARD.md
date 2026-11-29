@@ -10,10 +10,10 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged |
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
-| platform | REAL-WEBVIEW-SMOKE | running (a7306bcde2836b5cb, medium) | 15:00Z | | PER-COMMAND-CAPS, FRAME-NO-REVEAL merged |
+| platform | REAL-WEBVIEW-SMOKE | running (a7306bcde2836b5cb, medium; resumed 15:18Z after the plan-mode leak) | 15:00Z | PARTIAL: (a) pass, (c) red on base (R27) |
 | design-system | — | idle; ready: P18.08 | — | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
-| ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | | P18.11 merged (BATCH-8) |
+| ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
 | apple-designer (owner's own session) | AW plan | outside the master's dispatch; plan mode | 2026-11-29 | — (APPLE_WEB_HANDOFF.md, untracked) |
 
