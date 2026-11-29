@@ -29,23 +29,19 @@ interface Run {
   commands: Set<string>;
 }
 
-function openWindow(
-  kind: WindowKind,
-  prepare?: (handlers: MockCommandHandlers) => Partial<MockCommandHandlers> | void,
-): Run {
+function openWindow(kind: WindowKind, prepare?: (handlers: MockCommandHandlers) => void): Run {
   window.history.replaceState(null, "", `/?window=${windowLabel(kind)}`);
   const { handlers } = buildMockHandlers();
-  const extra = prepare?.(handlers);
-  const merged = { ...handlers, ...extra };
+  prepare?.(handlers);
   const run: Run = { commands: new Set() };
   const recorded: Record<string, unknown> = {};
-  for (const [name, handler] of Object.entries(merged) as [string, (a: unknown) => unknown][]) {
+  for (const [name, handler] of Object.entries(handlers) as [string, (a: unknown) => unknown][]) {
     recorded[name] = (args: unknown) => {
       run.commands.add(name);
       return handler(args);
     };
   }
-  mockCommands(recorded as Partial<MockCommandHandlers>);
+  mockCommands(recorded);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderThemed(
     <IpcQueryProvider client={client}>
@@ -56,7 +52,9 @@ function openWindow(
 }
 
 /** What proves the real screen (not the placeholder) is on show in each window. */
-const SCREENS: Readonly<Record<Exclude<WindowKind, "main" | "about" | "stats">, () => Promise<unknown>>> = {
+const SCREENS: Readonly<
+  Record<Exclude<WindowKind, "main" | "about" | "stats">, () => Promise<unknown>>
+> = {
   add: () => screen.findByText("Note type", undefined, TIMEOUT),
   browse: () => screen.findByRole("tree", { name: "Browser sidebar" }, TIMEOUT),
   noteTypes: () => screen.findByRole("heading", { level: 2, name: "Basic" }, TIMEOUT),
@@ -66,7 +64,10 @@ const SCREENS: Readonly<Record<Exclude<WindowKind, "main" | "about" | "stats">, 
 };
 
 describe("secondary windows mount their screen (R27)", () => {
-  for (const [kind, proof] of Object.entries(SCREENS) as [keyof typeof SCREENS, () => Promise<unknown>][]) {
+  for (const [kind, proof] of Object.entries(SCREENS) as [
+    keyof typeof SCREENS,
+    () => Promise<unknown>,
+  ][]) {
     it(`${kind}: ?window=${windowLabel(kind)} shows the screen, not the placeholder`, async () => {
       openWindow(kind);
       await proof();
@@ -88,7 +89,6 @@ describe("secondary windows mount their screen (R27)", () => {
     // The mock's decks_set_current stores the deck; config_get_json("curDeck") reports it.
     openWindow("add", (h) => {
       void (h.decksSetCurrent as (a: { id: number }) => unknown)({ id: 1005 });
-      return {};
     });
     const deck = await screen.findByRole("combobox", { name: /deck/i }, TIMEOUT);
     expect(deck).toHaveValue("Biology");
