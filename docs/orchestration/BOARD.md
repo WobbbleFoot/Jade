@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-29T14:58Z (real clock; fresh master session `project-hercules-03`). Progress 144/165. Last LOG event: HANDOFF 2026-11-29T14:44Z (previous master). main `48ec324`, push CI green on `358a419` (run 46241970084)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-29T14:58Z (real clock; fresh master session `project-hercules-03`). Progress 145/165. Last LOG event: HANDOFF 2026-11-29T14:44Z (previous master). main `48ec324`, push CI green on `358a419` (run 46241970084)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -10,18 +10,18 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged |
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
-| platform | — | idle | — | REAL-WEBVIEW-SMOKE approved (waits for WIRE-WINDOWS batch) |
+| platform | WIRE-DECKOPTIONS | building (aa452ced7a8729c5f, high) | 18:4xZ | REAL-WEBVIEW-SMOKE merged (BATCH-9) |
 | design-system | SIDEBAR-NARROW-RACE | building (ac80b33fc41f38f6d, high; resumed after restart) | — | P18.08a/b approved (BATCH-9) |
-| ui-study | WIRE-STUDY-ACTIONS | phase 1 plan (a92ba11961f8df469, high) | 18:2xZ | REVIEWER-SHOT-STABLE merged |
-| ui-authoring | — | idle | — | WIRE-WINDOWS approved (BATCH-9) |
+| ui-study | WIRE-STUDY-ACTIONS | building (a66199159b964d79f, high) | 18:4xZ | REVIEWER-SHOT-STABLE merged |
+| ui-authoring | — | idle | — | WIRE-WINDOWS merged (BATCH-9) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
-| apple-designer (owner's session resume-apple-web-redesign) | P19.02 AW-TOKENS | DONE, approved → BATCH-10 | 2026-11-29 | P19.01 AW-SPEC merged; two-way messaging works |
+| apple-designer (owner's session, equal lead) | P19.02 AW-TOKENS | merging itself (MERGE-LOCK held since 18:4xZ) | 2026-11-29 | P19.01 merged |
 
 ## In progress
 - master: BATCH-9 local full run (vitest, entire Playwright), then G6 + 12 new baselines, `just smoke`, PR.
 
 ## In review / waiting to merge
-- BATCH-9 (integ master/BATCH-9): WIRE-WINDOWS, REAL-WEBVIEW-SMOKE, P18.08a, P18.08b, master fixes (G7 re-baseline A-BUNDLE-REBASE, smoke landmark wait, IPC non-vacuity, Dashboard <bdi>).
+- P19.02 AW-TOKENS — approved; apple-designer holds MERGE-LOCK and runs §12.
 
 ## Queued next (in order)
 2. After BATCH-9 merges: tell apple-designer (P19.03 AW-PRIM unblocked); ask owner to retry Add cards in just dev.
