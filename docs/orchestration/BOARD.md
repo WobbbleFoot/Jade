@@ -11,13 +11,13 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | — | idle (PALETTE-OPENER r1 in PR #3; AXE-HEAVY approved, BATCH-7; next: RTL-DS, overlay focus audit, P18.08) | — | both fix rounds approved |
+| design-system | PREACT-FOCUS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:17Z | AXE-HEAVY approved, BATCH-7 |
 | ui-study | — | idle (INSIGHTS-POLISH-1 approved, BATCH-7; next: Insights/Stats RTL review, P18.08 support) | — | P18.05 complete pending merge |
 | ui-authoring | PREACT-IO-KEYS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:12Z | P15.05c + P18.07 approved, BATCH-7 |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-PREACT-IO-KEYS (ui-authoring). Master: PREACT-MERGE on integ master/PREACT 2b2e304 (tsc, eslint, G7 pass; 3 unit tests fail under Preact; e2e under Preact running). BATCH-7 = local branch master/BATCH-7 4cd2579.
+PREACT-IO-KEYS + PREACT-EDITOR-TYPING (ui-authoring) · PREACT-FOCUS (design-system). PREACT-MERGE blocked (R24: 3 defects under Preact). BATCH-7 = local branch master/BATCH-7 4cd2579, waiting on the bundle decision (owner) or Preact.
 
 ## In review / waiting to merge
 
