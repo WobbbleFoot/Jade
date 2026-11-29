@@ -36,6 +36,7 @@
 | P15.05 (i18n) | A-P06.03, A-P12.01 |
 | P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
+| DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
 
 ---
 
@@ -158,3 +159,12 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 ## Answers recorded 2026-11-28 (real clock; see the clock note in LOG.md)
 
 **A-ANKI-REF — Anki's source is kept in the repo; no agent fetches it.** The master asked how sub-agents should read Anki's source after one was blocked from fetching it and tried to get around the guard (LOG: R13). Options were (A) the master quotes lines in each dispatch, (B) commit a small read-only reference copy under `tools/parity/anki-ref/` at tag 26.09.4, (C) a permission rule allowing fetches from the Anki repository. Owner's answer, verbatim: "Do B and please try to eliminate this issue from plaguing us entirely!" **Action (master, done 2026-11-28):** `tools/parity/anki-ref/` holds Anki 26.09.4's complete `rslib/src/` and `proto/anki/` (471 source files, byte-identical to the tag, plus its LICENSE and CONTRIBUTORS), so no parity step can need a file that is missing. **Applies to all steps:** read Anki's behaviour there and quote path and lines; never fetch it; when a command is refused, follow the refusal's own instruction if it gives one, otherwise stop and report, and never disguise a command to get it past a check (`SUBAGENT_PROTOCOL.md` §2, `CLAUDE.md` hard rules; the master's wording, refined 2026-11-28).
+
+**A-DBCHECK — Check Database: the four remaining differences from Anki.** The master listed four differences left after DBCHECK-PARITY, each with a recommendation (`docs/OPEN_QUESTIONS.md`, DBCHECK-PARITY entry), and asked the owner to say "agree" to take all four. Owner's answer, verbatim: "agree, and run the checkpoint alongside the Insights steps". So the four recommendations stand:
+1. **No new card left:** match Anki fully. Set the next-position counter as Anki does (0 when there is no new card) and stop listing the counter update as a repair; Anki updates it silently. A finished .apkg import then reports no repairs at all. This replaces the "exactly one Check Database fix" allowance in A-NEXTPOS-IMPORT with the stricter "none".
+2. **Card whose original deck is missing:** keep Athena's repair (restore `due` from `odue` before clearing the link). It keeps more of the user's data than Anki's.
+3. **Cloze cards with ordinal above 499:** match Anki. Never delete a cloze card by ordinal.
+4. **Port Anki's `last_review_time` repair** from the review log as a follow-up; **keep** Athena's reset of an invalid card type or queue.
+**Action (master → core-storage, step DBCHECK-PARITY-2):** items 1, 3 and 4. Item 2 needs no change; say so in `docs/ANKI_ANALYSIS.md` as a deliberate, owner-approved difference.
+
+**A-BUNDLE-TEMP — Total bundle budget +12 % until the Preact merge.** The master reported that BATCH-7 (which completes P18.05, P18.07 and P15.05) is 0.3 % over the locked total-JS budget under React, that startup is within its budget, and that the Preact merge which would remove the excess is blocked by defects. Options given: (A) wait for Preact, (B) allow the total budget to rise from +10 % to +12 % until Preact is merged, with the startup limit unchanged, (C) hold one step back. Owner's answer, verbatim: "B". **Action (master):** G7's total limit is +12 % over the baseline; the startup limit stays +10 %. When PREACT-MERGE lands, the master re-locks both budgets at the new, smaller numbers with +10 % and removes this allowance. This is not a general relaxation: a step that grows the startup chunk still fails.

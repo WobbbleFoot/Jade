@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
+import { defaultAllowedOrigins, defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -104,5 +104,10 @@ export default defineConfig(() => ({
     host: host ?? false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
+    // The card frame is a sandboxed iframe (ADR-0006), so its origin is opaque and its module
+    // scripts are requested with `Origin: null`. Vite answers only localhost origins by default,
+    // which left the frame without scripts and every card stuck on its placeholder in `just dev`.
+    // Dev server only: packaged builds serve the frame from the athena-card protocol.
+    cors: { origin: [defaultAllowedOrigins, "null"] },
   },
 }));

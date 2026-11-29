@@ -87,7 +87,10 @@ function PaletteBody({
   onClose,
   storage,
   findOpener,
+  onRan,
 }: {
+  /** An item was chosen: the palette no longer restores focus when it closes. */
+  onRan: () => void;
   /** The element that had focus before the palette opened (null if none or gone). */
   findOpener: () => HTMLElement | null;
   getItems: () => readonly PaletteItem[];
@@ -111,6 +114,7 @@ function PaletteBody({
     const entry = flat[index];
     if (!entry) return;
     pushRecent(storage, entry.item.id);
+    onRan();
     onClose();
     // An action that opens a sheet or dialog must see the opener as the focused element, or its
     // own focus restore lands on the unmounting palette input and focus falls to <body> (P15.04a).
@@ -269,6 +273,13 @@ export function CommandPalette({
     recentsStorage === undefined ? defaultRecentsStorage() : recentsStorage,
   );
   const opener = useOpenerMemory();
+  // An item was run: `run` already put focus back on the opener and the item may have opened a
+  // modal that now owns focus, so the fading palette must not move it again (it would land on an
+  // inert element behind the modal and fall to <body>).
+  const ranRef = useRef(false);
+  useEffect(() => {
+    if (open) ranRef.current = false;
+  }, [open]);
   return (
     <BaseDialog.Root
       open={open}
@@ -282,11 +293,14 @@ export function CommandPalette({
           <BaseDialog.Popup
             className={PALETTE_POPUP}
             data-command-palette=""
-            finalFocus={opener.finalFocus}
+            finalFocus={() => (ranRef.current ? false : opener.finalFocus())}
           >
             {opener.memory}
             <PaletteBody
               findOpener={opener.find}
+              onRan={() => {
+                ranRef.current = true;
+              }}
               getItems={getItems}
               storage={storage}
               onClose={() => {

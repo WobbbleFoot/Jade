@@ -1,26 +1,25 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 138/155. Last event: BATCH-5 merged (2026-11-28T23:11Z)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-28T20:06Z (real clock; fresh master resume — see the clock RISK in LOG). Progress 139/155. Last event: BATCH-6 merged (2026-11-29T02:07Z)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | — | idle (DBCHECK-PARITY approved, BATCH-6) | — | WINDOWS-MEDIA-PATH approved, in PR #1 |
+| core-storage | — | idle (DBCHECK-PARITY-2 approved, BATCH-7) | — | DBCHECK-PARITY-2 approved |
 | templates | — | idle (no ready step) | — | TEST-CMD-NOTES2 merged ✔ |
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged ✔ |
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | — | idle (PALETTE-OPENER approved, BATCH-6) | — | FLAKE-WELCOME approved, in PR #1; A11Y-FOLLOWUPS approved (BATCH-5) |
-| ui-study | — | idle (P18.05b2 approved; P18.05c next, once BATCH-6's G0 passes) | — | IO-FRAME-CHECK approved, in PR #1 |
-| ui-authoring | — | idle (I18N-SPLIT in PR #2; P15.05b approved, BATCH-6) | — | P15.05a-2 approved (BATCH-5) |
+| design-system | PREACT-FOCUS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:17Z | AXE-HEAVY approved, BATCH-7 |
+| ui-study | — | idle (INSIGHTS-POLISH-1 approved, BATCH-7; next: Insights/Stats RTL review, P18.08 support) | — | P18.05 complete pending merge |
+| ui-authoring | PREACT-IO-KEYS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:12Z | P15.05c + P18.07 approved, BATCH-7 |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-No agent running. Master: BATCH-6 local gates; PR #2 CI.
+PREACT-IO-KEYS + PREACT-EDITOR-TYPING (ui-authoring) · PREACT-FOCUS (design-system). PREACT-MERGE blocked (R24: 3 defects under Preact). BATCH-7 = local branch master/BATCH-7 4cd2579, waiting on the bundle decision (owner) or Preact.
 
 ## In review / waiting to merge
-- **BATCH-6 (approved; integ branch master/BATCH-6 494799b; local G0,G5,G7 running):** PALETTE-OPENER (+FOCUS-COLD-START), P18.06, DBCHECK-PARITY, P15.05b, P18.05b1 + P18.05b2.
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
@@ -39,6 +38,7 @@ None.
 - Real-keychain sign-in check; SETTINGS-PERSIST leftovers (sync on close, Developer tools, Language).
 
 ## Merged (last 10)
+BATCH-6 = PR #3 (PALETTE-OPENER + FOCUS-COLD-START + r1, P18.06 ✔ ticked, DBCHECK-PARITY, P15.05b, P18.05b1, P18.05b2, palette ranking fix, CI export check) ·
 BATCH-5 = PR #2 (SCHEMA11-USN, P15.01b, PER-COMMAND-CAPS, A11Y-FOLLOWUPS, P15.05a-2, P15.05a-3, I18N-SPLIT, P18.05a, IO-MAC-SPACE, NEXTPOS-PARITY, Anki reference source) ·
 BATCH-4 = PR #1 (FRAME-NO-REVEAL, IO-FRAME-CHECK, IO-ROUNDTRIP, SYNC-HARDEN, P18.03 ✔ ticked, P15.05a-1, P15.04a, DATA-KILL-IMPORT, WINDOWS-MEDIA-PATH, WINDOWS-SYNC-FILES, FLAKE-WELCOME) ·
 BATCH-3 (SMALL-FIXES, FSRS-RESUME-ON-OPEN, SM2-BAND, PALETTE-BROWSE) · UI-STACK (PLAIN-LANG, P12.03b r1, SETTINGS-PERSIST) · RUST-STACK (SYNC-KEYCHAIN+FUZZ, RESTORE-GUARD, FSRS-RECOMPUTE-JOB, P18.02) · P15.03 · SIZE-2 + FRAME-H1 · TEST-CMD-NOTES2 · UI batch

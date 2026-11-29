@@ -44,6 +44,25 @@ function Shared({ outer, inner }: { outer: LazyModule<Impl>; inner: LazyModule<I
   return tree;
 }
 
+describe("a trigger that is focused just as its code arrives", () => {
+  it("keeps focus when focus moves onto it between the swap being decided and the rebuild", async () => {
+    const menu = controlled();
+    const tooltip = controlled();
+    render(<Shared outer={menu.module} inner={tooltip.module} />);
+    void menu.module.load();
+    void tooltip.module.load();
+    // Runs right after the trigger's own load listener (registered earlier), in the same task:
+    // a user (or Playwright) focusing the button at that moment, before React has rebuilt it.
+    const unsubscribe = menu.module.subscribe(() => {
+      screen.getByRole("button", { name: "Menu" }).focus();
+    });
+    await menu.arrive();
+    await tooltip.arrive();
+    unsubscribe();
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus();
+  });
+});
+
 describe("two lazy triggers on one element", () => {
   it("keeps focus on the button when both popup chunks arrive", async () => {
     const menu = controlled();
