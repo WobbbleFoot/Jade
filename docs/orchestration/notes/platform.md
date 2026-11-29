@@ -109,3 +109,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `tools/smoke/` + `just smoke[-dev|-dist]`: dependency-free Node harness over `/usr/bin/WebKitWebDriver` (no tauri-driver); app needs `TAURI_WEBVIEW_AUTOMATION=true`. README lists caveats (close your Athena: single-instance; port 1420 free).
 - Always redirect its output to a file when running from a tool (vite grandchildren hold pipes); children are killed by process group. Do not `pgrep -f` a pattern that appears in your own bash -c line (infinite wait).
 - Dist flavour builds into `target/smoke-dist` (about 4.5 min cold). Case (c) is red until the window screens are mounted (R27).
+
+## WIRE-DECKOPTIONS
+- `WINDOW_ACTIONS` (platform/windows.ts) is the place for any action that only opens a window: `registerDefaultHandlers` registers all of them. `openDeckOptions` is one now (bare "O" works from any main-window screen, decision D).
+- `platform/handlers-coverage.test.ts` is a static ratchet: a literal `dispatch("x")`/`current("x")`/`withCurrent(id,"x")` needs a handler in `WINDOW_ACTIONS`, `app-frame/`, `platform/` or the dispatcher's own `features/<x>/`; a catalogue action needs a handler anywhere. Allowlists `KNOWN_GAPS` / `DISPATCH_GAPS` carry the follow-up step id and fail when stale (delete the entry when its step lands). New action with no handler: it fails CI, add the handler or a gap entry.
+- It reads sources with `import.meta.glob(..., { query: "?raw" })`; a new loop-style registration (handlers added from a table, like the Reviewer's) needs a `MenuAction[] = [...]` array in the same file or the scanner will not see it.
+- Found, not fixed (not my paths): native Study menu Show Answer/Again/Hard/Good/Easy have no bus handler (keys reach the session directly); Card Info's Edit fallback dispatches `editNote`, handled only by the Reviewer.
+- Slip: I once ran a python heredoc via Bash to edit a file (protocol says Edit/Write only). Use Edit.
