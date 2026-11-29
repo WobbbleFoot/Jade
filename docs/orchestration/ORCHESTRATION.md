@@ -264,8 +264,9 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 - **apple-designer** owns the AW design, its branches, its path grant (A-APPLE-WEB), and **merging its own AW steps (phase 19) to `main`**.
 - **The master** owns everything else: all other merges, the ten sub-agents, LOG/BOARD/PROGRESS/ASSIGNMENTS/RISKS/metrics, `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, and the gates themselves.
 - **The AW merge procedure (same checks as every batch):**
+  0. The master has reviewed the step and logged `REVIEW … APPROVE`.
   1. apple-designer sends `MERGE-LOCK <step>` and waits for the master's `OK`. The master grants it only when no batch of its own is between PR and merge.
-  2. It runs these checks on a quiet machine: the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (every changed image viewed; the AW baseline rule) and G7.
+  2. Under the lock, it runs `git merge --no-edit main` into its branch (no rebase, no force-push), so the local run and the PR both test the merge result. Then it runs these checks on that result, on a quiet machine: the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (every changed image viewed; the AW baseline rule) and G7.
   3. It opens a PR from its branch. All hosted CI jobs must be green on Linux, Windows and macOS.
   4. It merges with `--no-ff` into main and pushes; never force-push (A-BRANCH-PROTECT).
   5. It watches main's push run.
