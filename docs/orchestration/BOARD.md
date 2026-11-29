@@ -11,11 +11,11 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | — | idle | — | REAL-WEBVIEW-SMOKE approved (waits for WIRE-WINDOWS batch) |
-| design-system | — | idle | — | 15:19Z | RTL-DS merged (BATCH-8) |
-| ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
+| design-system | SIDEBAR-NARROW-RACE | building (ac80b33fc41f38f6d, high; resumed after restart) | — | P18.08a/b approved (BATCH-9) |
+| ui-study | WIRE-STUDY-ACTIONS | phase 1 plan (a92ba11961f8df469, high) | 18:2xZ | REVIEWER-SHOT-STABLE merged |
 | ui-authoring | — | idle | — | WIRE-WINDOWS approved (BATCH-9) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
-| apple-designer (owner's session apple-web-ui-redesign) | P19.02 AW-TOKENS next | owner-run; A-APPLE-WEB recorded | 2026-11-29 | P19.01 AW-SPEC merged 6e5b644 |
+| apple-designer (owner's session resume-apple-web-redesign) | P19.02 AW-TOKENS | DONE, approved → BATCH-10 | 2026-11-29 | P19.01 AW-SPEC merged; two-way messaging works |
 
 ## In progress
 - master: BATCH-9 local full run (vitest, entire Playwright), then G6 + 12 new baselines, `just smoke`, PR.
