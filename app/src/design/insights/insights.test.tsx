@@ -178,6 +178,24 @@ describe("KpiCard", () => {
     expect(screen.getByText("5", { exact: false })).toHaveTextContent("5of 7 days");
   });
 
+  it("keeps a value and its unit on one line and sets longer numbers smaller", () => {
+    const valuePart = (name: string) =>
+      screen.getByRole("group", { name }).querySelector<HTMLElement>('[data-part="value"]');
+    renderThemed(
+      <>
+        <KpiCard label="Short" value="6" unit="min" />
+        <KpiCard label="Medium" value="4" unit="of 7 days" />
+        <KpiCard label="Long" value="9,876,543" unit="Due today" />
+      </>,
+    );
+    for (const name of ["Short", "Medium", "Long"]) {
+      expect(valuePart(name)).toHaveClass("whitespace-nowrap");
+    }
+    expect(valuePart("Short")).toHaveClass("text-numeral-xl");
+    expect(valuePart("Medium")).toHaveClass("text-title-1");
+    expect(valuePart("Long")).toHaveClass("text-title-2");
+  });
+
   it("heading level follows the prop", () => {
     renderThemed(<KpiCard label="Workload" value="3" headingLevel={2} />);
     expect(screen.getByRole("heading", { level: 2, name: "Workload" })).toBeInTheDocument();
