@@ -3,6 +3,7 @@
  * (GraphsData); these only pick ranges, build short axis labels and searches.
  */
 import type { GraphsData, TodayStats } from "../../ipc/bindings";
+import { CURRENT_DECK } from "./pinned-deck";
 import { STRINGS } from "./strings";
 
 export type StatsRange = "month" | "year" | "all";
@@ -12,8 +13,8 @@ export type StatsScope = "collection" | "deck";
 export const RANGE_DAYS: Readonly<Record<StatsRange, number>> = { month: 30, year: 365, all: 0 };
 
 /** The search for a scope (the current deck, like the reference app's default). */
-export function scopeSearch(scope: StatsScope): string {
-  return scope === "deck" ? "deck:current" : "";
+export function scopeSearch(scope: StatsScope, deckSearch = CURRENT_DECK): string {
+  return scope === "deck" ? deckSearch : "";
 }
 
 /**
@@ -71,9 +72,9 @@ export function binDays(
 }
 
 /** Browser search for cards due on a future day (click-through from Future Due). */
-export function dueSearch(day: number, scope: StatsScope): string {
+export function dueSearch(day: number, scope: StatsScope, deckSearch = CURRENT_DECK): string {
   const due = day <= 0 ? "prop:due<=0" : `prop:due=${String(day)}`;
-  return scope === "deck" ? `deck:current ${due}` : due;
+  return scope === "deck" ? `${deckSearch} ${due}` : due;
 }
 
 /** No reviews and no cards: the screen shows its empty state. */

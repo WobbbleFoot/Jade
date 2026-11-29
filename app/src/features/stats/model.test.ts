@@ -50,6 +50,8 @@ describe("stats model", () => {
   it("builds click-through searches", () => {
     expect(dueSearch(0, "collection")).toBe("prop:due<=0");
     expect(dueSearch(5, "deck")).toBe("deck:current prop:due=5");
+    expect(dueSearch(5, "deck", 'deck:"A"')).toBe('deck:"A" prop:due=5');
+    expect(scopeSearch("deck", 'deck:"A"')).toBe('deck:"A"');
   });
 
   it("summarises today's counters", () => {

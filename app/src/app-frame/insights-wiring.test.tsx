@@ -1,13 +1,16 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { renderThemed } from "../design/testing";
-import { mockCommands } from "../ipc/bindings";
+import { commands, mockCommands } from "../ipc/bindings";
+import { buildMockHandlers } from "../ipc/mock/install";
 import { type CommandBus, createCommandBus } from "../platform";
 import { AppFrame } from "./AppFrame";
 import { initialNavigation } from "./navigation";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
+
+const DECK = buildMockHandlers("typical").store.decks[0] ?? { id: 0, name: "" };
 
 afterEach(() => {
   clearMocks();
@@ -15,7 +18,6 @@ afterEach(() => {
 
 /** The Insights mount hands its three links to the frame (P18.05c). */
 describe("Insights links in the app frame", () => {
-  const current: number[] = [];
   const registry: ScreenRegistry = {
     insights: ({ onBrowse, onOpenStats, onOpenCardInfo }: ScreenContext) => (
       <div>
@@ -31,7 +33,7 @@ describe("Insights links in the app frame", () => {
         <button
           type="button"
           onClick={() => {
-            onOpenStats(77);
+            onOpenStats(DECK.id);
           }}
         >
           charts
@@ -55,12 +57,6 @@ describe("Insights links in the app frame", () => {
 
   function renderFrame() {
     const bus: CommandBus = createCommandBus();
-    mockCommands({
-      decksSetCurrent: ({ id }) => {
-        current.push(id);
-        return {} as never;
-      },
-    });
     return renderThemed(
       <CommandBusContext value={bus}>
         <AppFrame
@@ -82,13 +78,39 @@ describe("Insights links in the app frame", () => {
     expect(await screen.findByRole("heading", { name: 'browse deck:"Spanish"' })).toBeVisible();
   });
 
-  it("Detailed charts makes the deck current and opens Statistics on it", async () => {
-    renderFrame();
+  it("Detailed charts opens Statistics on that deck and runs no collection operation", async () => {
+    const { handlers } = buildMockHandlers("typical");
+    const called: string[] = [];
+    const recorded: Record<string, unknown> = {};
+    for (const [name, handler] of Object.entries(handlers) as [string, (a: unknown) => unknown][]) {
+      recorded[name] = (args: unknown) => {
+        called.push(name);
+        return handler(args);
+      };
+    }
+    mockCommands(recorded as typeof handlers);
+    const before = await commands.collectionUndoStatus();
+    const bus: CommandBus = createCommandBus();
+    renderThemed(
+      <CommandBusContext value={bus}>
+        <AppFrame
+          platform="linux"
+          tauri={false}
+          storage={null}
+          screens={registry}
+          overlays={overlays}
+          initialRoute={initialNavigation({ screen: "insights" }).stack[0]}
+        />
+      </CommandBusContext>,
+      { platform: "linux" },
+    );
+    called.length = 0;
     await userEvent.setup().click(await screen.findByRole("button", { name: "charts" }));
-    expect(await screen.findByRole("heading", { name: "stats deck" })).toBeVisible();
-    await waitFor(() => {
-      expect(current).toContain(77);
-    });
+    const expected = `deck:"${DECK.name.replace(/[\\"]/g, "\\$&")}"`;
+    expect(await screen.findByRole("heading", { name: `stats ${expected}` })).toBeVisible();
+    const mutating = called.filter((name) => /Set|Undo|Redo|Add|Remove|Rename|Update/.test(name));
+    expect(mutating).toEqual([]);
+    expect(await commands.collectionUndoStatus()).toEqual(before);
   });
 
   it("Full card info opens the Card Info sheet on that card", async () => {

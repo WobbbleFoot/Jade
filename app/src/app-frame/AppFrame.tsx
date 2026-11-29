@@ -57,6 +57,7 @@ import {
   Screen,
   type ScreenRegistry,
 } from "./screens";
+import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { INSIGHTS_ENABLED } from "./insights-enabled";
 import { markStartup } from "./startup-marks";
@@ -520,13 +521,12 @@ export function AppFrame({
           }}
           onStudy={study}
           onOpenStats={(deckId) => {
-            // Statistics' "this deck" scope is the current deck: make it that, then go.
-            void commands
-              .decksSetCurrent(deckId)
-              .catch(() => undefined)
-              .then(() => {
-                go("stats", "deck");
-              });
+            // The deck is handed to Statistics in the route, as its search. Only its name is read;
+            // nothing is written, so no undo entry and "Study" still starts where it did. An
+            // unreadable name opens the whole collection rather than the wrong deck.
+            void deckName(deckId).then((name) => {
+              go("stats", name === "" ? undefined : deckSearch(name));
+            });
           }}
           onOpenCardInfo={(cardId) => {
             setCardInfoId(cardId);
