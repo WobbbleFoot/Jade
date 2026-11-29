@@ -12,12 +12,12 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
 | design-system | PREACT-FOCUS r1 (key-before-ready races; first-key window) | in progress | 2026-11-29T02:47Z | AXE-HEAVY in BATCH-7 |
-| ui-study | — | idle (INSIGHTS-POLISH-1 approved, BATCH-7; next: Insights/Stats RTL review, P18.08 support) | — | P18.05 complete pending merge |
+| ui-study | DECK-EMPTY-ADD (owner report, R27) | in progress | 2026-11-29T03:06Z | P18.05 complete in PR #4 |
 | ui-authoring | — | idle (PREACT-IO-KEYS approved, on master/PREACT; next: P18.11, WIRE-P15.01b) | — | P15.05c + P18.07 in BATCH-7 |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-PREACT-FOCUS r1 (design-system). Master: BATCH-7 local gates (integ master/BATCH-7), then G6, PR #4. main's push CI is RED (R25): 3 runs failed on focus e2e tests.
+DECK-EMPTY-ADD (ui-study) · PREACT-FOCUS r1 (design-system). PR #4 = BATCH-7 in hosted CI; local G6 owed before merge. main's push CI is RED (R25).
 
 ## In review / waiting to merge
 
