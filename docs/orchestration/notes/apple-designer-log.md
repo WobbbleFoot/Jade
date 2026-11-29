@@ -393,6 +393,38 @@ To the master: wobbblefoot's sentence verbatim; the four answers verbatim; what 
 **20:39Z | MISTAKE, corrected | the open-items table**
 Earlier edits had left the table with a second header row in the middle and two finished items (PR #6, the PR #7 line). Rewritten below.
 
+**20:39Z | COMMIT | on `agent/apple-designer/AW-EXPLORE`** — the entries above (held back during PR #7) and the notes summary; sha in `git log`.
+
+**20:40Z–20:45Z | READ | AW-EXPLORE, friction walk of the three real screens**
+Looked at five baselines (`today-light`, `deck-overview-light`, `study-reviewer-light`, `study-reviewer-answer-light`, `study-reviewer-done-light`) and searched the actions, labels and keys in `features/home/TodayScreen.tsx`, `features/home/DeckList.tsx`, `features/deck/DeckOverview.tsx`, `features/study/Reviewer.tsx`. I did not read those files line by line and did not run the app; the list below is from pictures and handler names, so each item is a finding to confirm in the prototype review, not a measured fact.
+
+Today
+1. The first action is hard to find: "Study All" is a small button at the right end of a summary row, and a shadowed "New Deck" button sits higher and nearer the title.
+2. What matters most is the smallest: "0 cards studied today" is the tiniest text on the screen; the deck counts are three unlabelled numbers.
+3. The content column is narrow (about 608 px in a 1280 px window); the 12-week map is a 190 px stamp.
+4. A click on a deck opens its page; studying that deck is a second click there. A direct Study action exists only as an icon on hover and in the ••• menu (`DeckList.tsx:181`, `:69`).
+5. Greeting, summary, map and deck list are four separate blocks with no order of importance.
+
+Deck page
+6. Four buttons in a row with nearly equal weight (Study Now, Custom Study…, Options, Browse deck).
+7. Three stacked cards for a description, three numbers and a small chart; the numbers are the loudest thing on the page (44 px, three colours) and their labels the quietest.
+8. The estimate ("about 1 min") is footnote-sized although it answers the question a person has before starting.
+
+Study
+9. The card sits at the top of a mostly empty area and the action bar is at the very bottom: the eye travels the whole height on every card.
+10. Answer buttons: the interval sits above the label in the smallest size; the key hint below in the same size; the recommended answer is marked only by a green outline.
+11. No sense of progress through the session beyond three small counts in the corner.
+12. Nothing confirms an answer, and undo is reachable by shortcut and menu only (the bus has it; nothing on screen offers it).
+13. The deck name shows the raw separator ("Spanish::Vocabulary").
+
+End of session
+14. "All caught up", one sentence and a small button in an empty screen. It does not say what was done, or when the next card is due, although the deck page's own done view has that information (`DeckOverview.tsx:505–511`).
+
+What already works and stays: Space and Enter reveal then answer Good, 1–4 answer; undo toasts for delete and move; deck menu with Study, Add cards, Options, Rename, Export, Delete; the heatmap and "Coming up" data exist.
+
+**20:45Z | READ | browsers for the prototypes**
+`epiphany` (GNOME Web, WebKitGTK) is installed at `/usr/bin/epiphany`: the plan's assumption holds. No `chromium`, `google-chrome-stable` or `firefox` on PATH under those names; wobbblefoot opens the index in whatever browser they use.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
