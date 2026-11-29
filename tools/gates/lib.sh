@@ -22,7 +22,8 @@ g1_ran() {
 # success; on failure prints what is missing or failed and returns 1. An empty match fails too.
 junit_passed() {
   local list="$LOGDIR/junit-list-${GATE_ID:-gate}.txt"
-  if ! cargo nextest list --workspace -E "$1" --message-format oneline >"$list" 2>"$list.err"; then
+  # --color never: CI sets CARGO_TERM_COLOR=always, and coloured names never match the report.
+  if ! cargo nextest list --workspace -E "$1" --message-format oneline --color never >"$list" 2>"$list.err"; then
     cat "$list.err"
     return 1
   fi

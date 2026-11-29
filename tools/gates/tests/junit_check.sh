@@ -36,4 +36,6 @@ expect "a listed test was skipped" 1 $'athena-core::data_safety_kill data_safety
 expect "a listed test is not in the report" 1 $'athena-core storage::data_safety::never_ran\n'
 expect "the filter matched nothing" 1 ''
 expect "same name, other binary, does not count" 1 $'athena-app storage::data_safety::ok_one\n'
+# CI sets CARGO_TERM_COLOR=always: a coloured listing must still match (PR #9's first run failed on this).
+expect "a coloured listing still matches" 0 $'\e[35;1mathena-core\e[0m \e[34;1mstorage::data_safety::ok_one\e[0m\n'
 echo "junit_check self-test: PASS"

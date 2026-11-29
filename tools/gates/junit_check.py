@@ -11,8 +11,12 @@ missing from the report, failed, errored or was skipped. Gates G2-G5 use it inst
 tests G1 has just run (owner CI speed policy, ORCHESTRATION §12).
 """
 
+import re
 import sys
 import xml.etree.ElementTree as ET
+
+# ANSI colour codes, in case a listing was produced with colour on (CARGO_TERM_COLOR=always in CI).
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def main() -> int:
@@ -31,7 +35,7 @@ def main() -> int:
     wanted = []
     with open(listing, encoding="utf-8") as fh:
         for line in fh:
-            line = line.strip()
+            line = ANSI.sub("", line).strip()
             if not line:
                 continue
             binary, _, name = line.partition(" ")
