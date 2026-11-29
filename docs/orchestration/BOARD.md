@@ -10,7 +10,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | scheduler | — | idle (no ready step) | — | WIRE-CMD-SCHED merged |
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
-| platform | WIRE-DECKOPTIONS | building (aa452ced7a8729c5f, high) | 18:4xZ | REAL-WEBVIEW-SMOKE merged (BATCH-9) |
+| platform | — | idle | — | WIRE-DECKOPTIONS approved (next batch) |
 | design-system | SIDEBAR-NARROW-RACE | building (ac80b33fc41f38f6d, high; resumed after restart) | — | P18.08a/b approved (BATCH-9) |
 | ui-study | WIRE-STUDY-ACTIONS | building (a66199159b964d79f, high) | 18:4xZ | REVIEWER-SHOT-STABLE merged |
 | ui-authoring | — | idle | — | WIRE-WINDOWS merged (BATCH-9) |
@@ -21,6 +21,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 - master: BATCH-9 local full run (vitest, entire Playwright), then G6 + 12 new baselines, `just smoke`, PR.
 
 ## In review / waiting to merge
+- WIRE-DECKOPTIONS (platform) — APPROVED; next master batch after AW-TOKENS unlocks.
 - P19.02 AW-TOKENS — approved; apple-designer holds MERGE-LOCK and runs §12.
 
 ## Queued next (in order)
