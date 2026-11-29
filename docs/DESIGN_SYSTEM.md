@@ -1,13 +1,17 @@
 # Design System & UX Specification
 
 > The bar: **someone who uses Apple's own apps all day should feel at home within ten seconds and never hit a rough edge.** "Apple-like" means Apple's *principles* — clarity, deference to content, depth through layering and motion, restraint, and relentless attention to detail — applied natively on each platform. It does **not** mean faking macOS chrome on Windows/Linux, nor bundling Apple's SF fonts or SF Symbols (their licenses forbid that outside Apple platforms).
+>
+> **Since A-APPLE-WEB (owner, 2026-11-29)** the visual language follows apple.com: its type scale, flat tiles, pill buttons, spacing and motion curves. The app still behaves natively on each platform (menus, window chrome, shortcuts, scrolling). Athena takes a language, not assets: no Apple font, icon, logo, image or copy, and no page of apple.com is reproduced. Where one of Apple's values fails a contrast test, the nearest passing value is used.
+>
+> While the AW steps run, old and new tokens coexist in code (§2.2, §2.3). This document describes the target; `docs/orchestration/ASSIGNMENTS.md` says which screens have moved.
 
 ---
 
 ## 1. Principles
 
 1. **Content first.** The card is the hero. Chrome recedes; controls appear when needed and get out of the way while studying.
-2. **One obvious next action** on every screen ("Study Now", "Show Answer", "Add"). Everything else is secondary or behind a menu.
+2. **One obvious next action** on every screen ("Study Now", "Show Answer", "Add"). It is the screen's one filled primary pill (§3). Everything else is a quiet pill, a plain link or behind a menu.
 3. **Instant.** Every interaction gives feedback within 100 ms; answering a card feels *physical* — never waits.
 4. **Keyboard-complete, pointer-friendly.** Every action has a shortcut, and is discoverable through menus, tooltips and ⌘K.
 5. **Forgiving.** Every destructive action is undoable (⌘Z), or confirmed with a clear explanation when it can't be undone (full sync, deleting a deck with cards).
@@ -43,6 +47,7 @@
     | Errors | what happened and what to do next, never codes | technical details (copyable) |
 
     Anki's own nouns that users meet everywhere (card, note, deck, note type, tag) stay as they are, for compatibility and familiarity. Every screen review checks rule 10 (§9 checklist and `/design-review`).
+11. **Large type, few flat surfaces, one filled action** (owner, 2026-11-29, A-APPLE-WEB). Content is set at 17 px on every screen and nothing is smaller than 12 px. Surfaces are flat tiles on the page colour: no resting shadow, no outline around a box, no tile inside a tile. Each screen, sheet and dialog has one filled primary pill. Screen changes move as one short, shared transition and never block input.
 
 ---
 
@@ -54,12 +59,12 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg-window` | `#F5F5F7` | `#1C1C1E` | Window background behind content |
-| `--bg-content` | `#FFFFFF` | `#232325` | Main content surfaces |
+| `--bg-window` | `#F5F5F7` | `#000000` | The page: behind every screen |
+| `--bg-content` | `#FFFFFF` | `#1D1D1F` | Tiles and the study card |
 | `--bg-elevated` | `#FFFFFF` | `#2C2C2E` | Popovers, sheets, menus |
-| `--bg-grouped` | `#F2F2F7` | `#1C1C1E` | Settings-style grouped background |
-| `--bg-grouped-row` | `#FFFFFF` | `#2C2C2E` | Rows inside grouped sections |
-| `--bg-sidebar` | `rgba(246,246,248,0.80)` | `rgba(30,30,32,0.70)` | Sidebar (translucent where vibrancy exists) |
+| `--bg-grouped` | `#F5F5F7` | `#000000` | Settings-style grouped background (the page colour) |
+| `--bg-grouped-row` | `#FFFFFF` | `#1D1D1F` | Rows inside grouped sections (the tile colour) |
+| `--bg-sidebar` | `rgba(245,245,247,0.80)` | `rgba(0,0,0,0.70)` | Sidebar (translucent where vibrancy exists; opaque, it is the page colour) |
 | `--fill-1` / `--fill-2` / `--fill-3` | `rgba(120,120,128,0.20/0.16/0.12)` | `rgba(120,120,128,0.36/0.32/0.24)` | Control fills, hover, pressed |
 | `--label` | `rgba(0,0,0,0.88)` | `rgba(255,255,255,0.92)` | Primary text |
 | `--label-2` | `rgba(60,60,67,0.64)` | `rgba(235,235,245,0.64)` | Secondary text |
@@ -77,31 +82,50 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 
 Also provide `prefers-contrast: more` variants (stronger separators, labels at 100 % opacity) and an **accent colour picker** in Settings (Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite).
 
+Rules (A-APPLE-WEB):
+
+- **`tokens.css` holds the tested values.** Where this table and the file differ (label alphas and accent fills were raised for WCAG AA in P10.01), the file is right.
+- **Page and tile.** The page is `--bg-window`; a tile is `--bg-content`. In dark the page is darker than the tile, in light the tile is lighter than the page. The built-in Graphite and Paper themes keep that order in their own hues. Token names never change, so user themes keep working; when a user theme makes page and tile nearly the same colour, tiles gain a hairline.
+- **The accent marks actions only:** the one filled primary pill, links, the focus ring and selection. It is not used on sidebar icons, headings or decoration.
+- **Data colours** (new, learning, to review; again, hard, good, easy; flags; chart series) appear as small dots, thin bars, chart marks and numerals up to `ui` size. Deck-list counts stay plain coloured numbers (A-Q19). Numerals at `lead` size and above take the label colour, with a data-colour dot beside their label.
+- **Text colours** are `--label`, `--label-2`, `--label-3` and the `*-text` variants. They are darker than apple.com's greys because they must pass the contrast tests.
+
 ### 2.2 Typography
 
 Font stack: `-apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Segoe UI Variable", system-ui, sans-serif` (SF on macOS; **bundled Inter Variable** on Windows/Linux for a consistent identity). Monospace: `ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace` (bundle JetBrains Mono, OFL). Enable `font-feature-settings: "cv11", "ss01"` for Inter and `font-optical-sizing: auto`.
 
-| Style | Size / line height (px @100%) | Weight | Tracking |
+| Token (utility `text-<token>`) | Size / line height (px @100%) | Weight | Use |
 |---|---|---|---|
-| `largeTitle` | 26 / 32 | 700 | +0.2 px |
-| `title1` | 22 / 28 | 700 | +0.1 |
-| `title2` | 17 / 22 | 700 | 0 |
-| `title3` | 15 / 20 | 600 | 0 |
-| `headline` | 13 / 16 | 600 | 0 |
-| `body` | 13 / 18 (macOS) · 14 / 20 (Win/Linux) | 400 | 0 |
-| `callout` | 12 / 16 | 400 | 0 |
-| `subheadline` | 11 / 14 | 400 | 0 |
-| `footnote` | 10 / 13 | 400 | +0.1 |
-| `numeral-xl` | 44 / 48, `tabular-nums` | 600 | −0.5 | Deck overview counts |
+| `display` | 48 / 52 (fluid, never under 34) | 600 | Large numerals (tabular); headline of onboarding and done states |
+| `screen-title` | 40 / 44 (fluid, never under 28) | 600 | The one title of a screen that opens with a title |
+| `section-title` | 28 / 32 | 600 | Section headings; the title of a dialog, sheet or window |
+| `tile-title` | 21 / 25 | 600 | The title of a tile |
+| `lead` | 21 / 29 | 400 | The sentence under a screen title |
+| `reading` | 17 / 25 | 400 | Content on every screen: body text, list and table rows, field text, large button labels |
+| `ui` | 14 / 20 | 400 | Chrome and labels: toolbar, sidebar, menus, tooltips, column headers, control labels, legends, secondary text |
+| `fine` | 12 / 16 | 400 | Hints, key hints, chart ticks, overlines |
+
+- **One kind of screen** (owner, 2026-11-29). Content is `reading` on every screen, on every platform. The earlier 13 px macOS / 14 px elsewhere body split is gone. The Browse table's opt-in compact density is the one place content is set in `ui` (§5.5).
+- **The floor is 12 px.** `fine` is the smallest text in the app at text scale 1. Anything a user must read to operate a screen (a control's label, a column header, a count, a button) is at least `ui`.
+- **Weights** are 400 and 600. Emphasis inside a size is `font-semibold` on the same token.
+- **Tracking per font.** On macOS the stack resolves to the system font, which applies its own size-specific tracking: the tokens add 0. On Windows and Linux the font is Inter with its optical-size axis on, so large sizes already use the tighter display cut: 0 at `fine`, −0.006em at `ui`, −0.011em at `reading`, −0.014em at `lead` and `tile-title`, 0 at `section-title` and above. These are tuned by eye on the gallery's Type page; `tokens.css` holds the final values in the `.platform-*` rules.
+- **Fluid titles.** `screen-title` and `display` shrink with their container through `clamp()` and container units, with unitless line heights (1.1 and 1.083).
+- **Text behaviour.** Headings use `text-wrap: balance`, paragraphs `text-wrap: pretty`, every count, timer and table number `tabular-nums`. Prose columns are 45–75 characters wide, with a line height of at least 1.4.
+- **The root font size is 14 px** on every platform and is not a type token: `rem`-based widths depend on it.
+- **Old tokens.** `large-title`, `title-1/2/3`, `headline`, `body`, `callout`, `subheadline`, `footnote` and `numeral-xl` exist in code until the last screen has moved (step AW-CLEAN), then they are deleted. A new token never reuses an old name. Do not use an old token in new code. Mapping: `large-title` → `screen-title` (or `section-title` on a tool screen or window) · `title-1` → `section-title` · `title-2` → `tile-title` · `title-3`, `headline` → `reading` semibold (`ui` semibold in chrome) · `body` → `reading` (`ui` in chrome and control labels) · `callout` → `ui` · `subheadline` → `ui` for a label or header, `fine` for a hint or overline · `footnote` → `ui` if it is needed to operate, else `fine` · `numeral-xl` → `display`.
 
 Text size preference (Small / Default / Large / Extra Large) scales a root factor (0.92 / 1 / 1.12 / 1.25). Card content has its own zoom (⌘+ / ⌘−) remembered per note type.
 
 ### 2.3 Spacing, radius, elevation
 
 - Spacing scale (4-pt grid): `0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64`.
-- Radius: `--r-xs 4` (badges), `--r-sm 6` (buttons, inputs), `--r-md 10` (cards, rows), `--r-lg 14` (popovers, sheets), `--r-xl 20` (study card surface). Concentric rule: inner radius = outer radius − padding.
-- Elevation: `--shadow-1` `0 1px 2px rgba(0,0,0,.06), 0 0 0 .5px rgba(0,0,0,.04)`; `--shadow-2` (popovers) `0 8px 24px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06)`; `--shadow-3` (sheets) `0 24px 64px rgba(0,0,0,.20), 0 0 0 .5px rgba(0,0,0,.08)`. Dark mode: lighter surface + stronger hairline instead of heavier shadow.
-- Hairlines are 0.5 px on 2× displays (`@media (min-resolution: 2dppx)`), 1 px otherwise.
+- Radius: `--r-xs 4` (badges, heatmap cells, `<kbd>`), `--r-sm 8` (inputs, small controls, thumbnails, row highlights), `--r-md 10` (menu items, toasts), `--r-lg 14` (popovers, menus, sheets, dialogs), `--r-xl 28` (tiles and the study card), `--r-full` (every button and segmented control). Concentric rule: inner radius = outer radius − padding.
+- Control and row heights (they scale with the text size): controls `--control-sm 28`, `--control-md 32`, `--control-lg 44`; rows `--row-chrome 32` (sidebar, menus) and `--row-list 44` (content lists, form rows); tables `--table-row-regular 44`, `--table-row-compact 32`.
+- **Resting surfaces are flat.** Tiles, buttons, cards and inputs carry no shadow. `--shadow-1` (`shadow-raised`) is retired: it stays in code until its last use is gone (AW-CLEAN) and is not used in new code.
+- **Floating surfaces keep their shadows:** `--shadow-2` (popovers, menus, toasts, a row while it is dragged) `0 8px 24px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06)`; `--shadow-3` (sheets, dialogs) `0 24px 64px rgba(0,0,0,.20), 0 0 0 .5px rgba(0,0,0,.08)`. Dark mode: lighter surface + stronger hairline instead of heavier shadow.
+- Hairlines are 0.5 px on 2× displays (`@media (min-resolution: 2dppx)`), 1 px otherwise. **They mark structure, not boxes:** between rows inside a tile (inset to the text edge), under the toolbar once content scrolls beneath it, under table headers and between split-view panes. Outlines around cards and panels are not used.
+- **Accessibility outranks flatness.** Text inputs keep their `--control-border` outline (WCAG 1.4.11). A control whose state shows through a moving thumb (segmented control, switch) keeps the edge it needs. Under increased contrast a tile gains a hairline.
+- **Layout.** Tile grids are at most 980 px wide (`--width-page`, `max-w-page`) and prose at most 680 px (`--width-measure`, `max-w-measure`). Tiles sit 12 px apart; sections sit 48–64 px apart; a tile's padding is 24 px, or 32 px for a hero tile. Layout is fluid (`clamp()`, container queries) with no jump at a breakpoint; the narrow-window sidebar rule (§4) stays. At the largest text size nothing clips or overlaps, in English and in the longest shipped locale: button groups wrap, and a pill never truncates its own label.
 
 ### 2.4 Materials
 
@@ -110,7 +134,9 @@ Text size preference (Small / Default / Large / Extra Large) scales a root facto
 | Window/sidebar vibrancy | macOS: `window-vibrancy` crate with the *Sidebar* material, title bar `Overlay` style so the sidebar runs under the traffic lights. Windows 11: Mica. Linux: opaque `--bg-sidebar` without alpha (no compositor blur). |
 | In-app bars (toolbar, answer bar) | `background: color-mix(in srgb, var(--bg-content) 72%, transparent); backdrop-filter: saturate(180%) blur(20px);` |
 | Popovers/menus | `--bg-elevated` at 92 % with blur where supported. |
-| Reduced transparency | `prefers-reduced-transparency` or the Settings toggle → all materials become opaque. Also auto-fallback on Linux if `backdrop-filter` is slow (detected once by a frame-time probe). |
+| Reduced transparency | `prefers-reduced-transparency` or the Settings toggle → all materials become opaque. Also auto-fallback on Linux if `backdrop-filter` is slow (detected once by the frame-time probe of §2.5). |
+
+Blur is used on the toolbar, the answer bar and popovers only. Tiles and the page are opaque.
 
 ### 2.5 Motion (`app/src/design/motion.ts`)
 
@@ -119,24 +145,76 @@ Springs are implemented in CSS (spring curves generated from these tokens, appli
 | Token | Spec | Use |
 |---|---|---|
 | `spring.snappy` | stiffness 520, damping 42, mass 1 | Buttons, toggles, small elements |
-| `spring.smooth` | stiffness 320, damping 32 | Panels, list reorder, answer reveal |
-| `spring.gentle` | stiffness 180, damping 26 | Sheets, page transitions |
+| `spring.smooth` | stiffness 320, damping 32 | Panels, list reorder, answer reveal, screen changes |
+| `spring.gentle` | stiffness 180, damping 26 | Sheets |
 | `ease.out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | CSS-only transitions |
+| `ease.fade` | `cubic-bezier(0.4, 0, 0.6, 1)` | Fades and colour changes, with `dur.medium` or shorter |
 | `dur.micro / short / medium / long` | 120 / 200 / 300 / 450 ms | Fallback durations |
 
 Rules: animate **transform and opacity only**; every animation is interruptible; nothing blocks input; press feedback = scale 0.97 + `--fill-2` within one frame; with *Reduce Motion* every movement becomes a 150 ms crossfade.
 
+**Budget by frequency.** Answering a card happens hundreds of times a day: it keeps the motion of §5.3 and its 50 ms budget, and gains nothing. A screen change happens dozens of times: one short transition. Onboarding and the done state are rare and may be expressive. Hover highlights appear at once and leave in 120 ms.
+
+**Screen change** (main window; CSS and platform APIs only).
+- It uses `document.startViewTransition`, called on the DOM directly and feature-detected. Without the API the screen swaps instantly.
+- Only `<main>` takes part (it carries the `view-transition-name`; the root is excluded), so the sidebar and toolbar stay live. `::view-transition { pointer-events: none }`: the new screen takes clicks from its first frame, and keys reach it throughout. A second navigation skips the running transition.
+- The outgoing screen fades out in `dur.micro` on `ease.fade`. The incoming one fades in. One thing moves at a time: going forward to a screen that opens with a title, up to six blocks (title, lead, pill, then tiles) rise 12 px, 40 ms apart, once per navigation; on Back, and on tool screens, the whole screen settles 12 px on `spring.smooth` (from above on Back). The change ends within 500 ms.
+- **Hold, then swap.** A screen's code is preloaded on hover and focus of whatever leads to it. On navigation the outgoing screen stays until the incoming one has its code and first data, for at most 150 ms; after that the transition goes to a skeleton shaped like the screen. The spinner page appears only when a screen fails to load.
+- **Shared element.** A deck row's name becomes the Deck overview title (the row is named at the moment of navigation, since names must be unique).
+- **Scroll.** A forward navigation starts at the top; Back and Forward restore the position the screen had. The toolbar gains its hairline and material once content scrolls beneath it. Tiles below the fold fade and rise 8 px as they first enter view (`animation-timeline`, behind `@supports`).
+- Data that arrives after first paint changes values in place; space is reserved, so nothing jumps. A data refresh never replays the entrance.
+- **Reduce Motion:** the 150 ms crossfade only. No shared element, rise, stagger or scroll reveal.
+- Card-to-card motion inside Study is the in-screen spring of §5.3, not a view transition. Secondary windows have no screen change.
+
+**Frame-time probe and the degrade ladder.** One probe (`design/frame-probe.ts`) records frame times during each screen change and card change; the motion lab shows the worst and median of the last one and dev builds print them. Budget on the reference machine (ThinkPad T480, Intel UHD 620, WebKitGTK on Wayland): worst ≤ 34 ms, median ≤ 17 ms. When screen changes keep missing it the app steps down one level and remembers it on the device: full → without the shared element → fade only → instant swap. The same probe decides the Linux blur fallback of §2.4.
+
 ### 2.6 Iconography
 
-Lucide icons at 1.5 px stroke, sizes 14 / 16 / 20 / 24, aligned to text baseline; icon + label in toolbars on first run, icon-only afterwards with tooltips (user preference). Custom glyphs (deck, cloze, occlusion) drawn to match Lucide's grid. App icon: original design (a rounded-square "memory card" with a subtle depth fold), produced as a 1024 px master + all platform sizes.
+Lucide icons at 1.5 px stroke, aligned to text baseline: 16 px beside `ui` text, 20 px beside `reading` text, 24 px and larger only in empty states and onboarding; icon + label in toolbars on first run, icon-only afterwards with tooltips (user preference). Custom glyphs (deck, cloze, occlusion) drawn to match Lucide's grid. App icon: original design (a rounded-square "memory card" with a subtle depth fold), produced as a 1024 px master + all platform sizes.
 
 ---
 
 ## 3. Components (build in `app/src/design/primitives/`, each with a gallery page)
 
-Button (primary, secondary, plain, destructive; sizes S/M/L; loading state) · IconButton · SegmentedControl · Toggle (switch) · Checkbox · Radio · Slider (with tick marks + value bubble) · Stepper (number with −/+) · TextField (with clear button, inline validation) · SearchField (token chips, autocomplete, recent searches) · Select/Popup button · Combobox (searchable deck/note type pickers) · Menu & ContextMenu (with shortcuts right-aligned) · Popover · Tooltip (500 ms delay, instant once one is open) · Sheet (slides from the window top on macOS-style, center modal elsewhere) · Dialog/Alert (title, explanation, destructive button on the right with ⌘⌫) · Toast (bottom-center, undo action, auto-dismiss 4 s, pausable on hover) · Sidebar list (disclosure, drag & drop, badges, inline rename) · Table (virtualised, resizable/reorderable columns, sticky header, multi-select with ⇧/⌘) · Tabs · Disclosure group · Grouped Form (Settings-style rows: label left, control right, footnote) · Progress (bar, ring, indeterminate) · Badge/Count pill · Empty state (icon, title, one sentence, primary action) · Skeleton loaders (only if > 150 ms) · Keyboard hint (`<kbd>` chips) · Charts (axis, bars, line, heatmap, tooltip).
+Tile · Button (primary, secondary, plain, destructive; sizes S/M/L; loading state) · IconButton · SegmentedControl · Toggle (switch) · Checkbox · Radio · Slider (with tick marks + value bubble) · Stepper (number with −/+) · TextField (with clear button, inline validation) · SearchField (token chips, autocomplete, recent searches) · Select/Popup button · Combobox (searchable deck/note type pickers) · Menu & ContextMenu (with shortcuts right-aligned) · Popover · Tooltip (500 ms delay, instant once one is open) · Sheet (slides from the window top on macOS-style, center modal elsewhere) · Dialog/Alert (title, explanation, destructive button on the right with ⌘⌫) · Toast (bottom-center, undo action, auto-dismiss 4 s, pausable on hover) · Sidebar list (disclosure, drag & drop, badges, inline rename) · Table (virtualised, resizable/reorderable columns, sticky header, multi-select with ⇧/⌘) · Tabs · Disclosure group · Grouped Form (Settings-style rows: label left, control right, footnote) · Progress (bar, ring, indeterminate) · Badge/Count pill · Empty state (icon, title, one sentence, primary action) · Skeleton loaders (only if > 150 ms) · Keyboard hint (`<kbd>` chips) · Charts (axis, bars, line, heatmap, tooltip).
 
-Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Base UI; documented props.
+Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Base UI; documented props. Primitives use the new type tokens only and no resting shadow.
+
+**Tile.** The only container for content. `--bg-content`, radius `--r-xl`, padding 24 or 32 px, no border and no shadow at rest. A tile holds content, never another tile; inside it, grouping comes from spacing and inset hairlines. It carries `data-tile` (the gallery walker checks nesting and shadows by it). The Insights card map's small squares keep their own name and tokens (`--insights-tile-*`): they are map cells, not this primitive.
+
+**Button.** Every variant is a pill (`--r-full`) with no resting shadow.
+
+| Variant | Look |
+|---|---|
+| `primary` | `--accent` fill, `--accent-fg` label. One per screen, sheet or dialog. |
+| `secondary` | `--fill-3` fill, `--label` text. |
+| `plain` | `--accent-text`, no fill. As a navigation link it takes a trailing chevron that flips in RTL. |
+| `destructive` | `--danger-fill`, `--danger-fg`. In dialogs. |
+
+| Size | Height | Label | Horizontal padding | Where |
+|---|---|---|---|---|
+| `sm` | 28 px | `ui` | 12 px | Inside rows and dense toolbars |
+| `md` | 32 px | `ui` | 16 px | Toolbars, dialogs, secondary actions |
+| `lg` | 44 px | `reading` | 24 px | The screen's primary action; answer buttons |
+
+Hover and pressed are colour shifts through `color-mix`; press keeps the `press` utility (scale 0.97). Disabled, loading and focus-ring behaviour are as before; the ring follows the pill. A pill never truncates its label: groups wrap.
+
+**The rest.**
+- **List row** (content lists such as the deck list). 44 px, `reading` name, numeric columns in `ui` under a header row so a number never appears unlabelled. Hover is a `--fill-3` highlight with radius `--r-sm`, instant in and 120 ms out.
+- **Count** (`CountPill`). `ui`, tabular, plain coloured number (A-Q19), zero dimmed.
+- **Toolbar.** 48 px with the bar material. Its hairline and material appear once content scrolls beneath it (§2.5). Title in `ui` semibold; its buttons are `md`.
+- **Sidebar.** As app chrome: rows 32 px, `ui` labels, icons in `--label-2`, the selected row a `--fill-3` row with radius `--r-sm`, group headers `fine` semibold in `--label-2`. As a content list (the deck list): rows 44 px with `reading` names.
+- **Segmented control.** A `--fill-3` pill track with a pill thumb; labels `ui`.
+- **Table.** Regular rows 44 px in `reading`; compact rows 32 px in `ui`; header `ui` semibold in `--label-2`. Virtualisation reads the row tokens.
+- **Inputs.** `reading` text, radius `--r-sm`, `--control-border` kept, at least 36 px tall. A label above a field is `ui` in `--label-2`.
+- **Grouped form** (Settings-style rows). Rows at least 44 px, label `reading`, footnote `fine`, groups as tiles on the page colour.
+- **Menus, popovers, tooltips, command palette.** Items `ui`, shortcut hints `fine`.
+- **Dialog and sheet.** `section-title`, a `reading` explanation, pills; the destructive pill on the right.
+- **Empty state.** `section-title`, one `reading` sentence in `--label-2`, one primary pill, centred in the free space.
+- **Skeleton.** Mirrors the screen's tiles (same radius, same positions), so content arriving does not shift the layout. Shown only after 150 ms.
+- **Charts.** Tick labels `fine`, legends and captions `ui`, tile titles `tile-title`. Series colours and their contrast tests are unchanged.
+- **`<kbd>` hints.** `fine`.
+- **Links.** `--accent-text`; inside prose they are underlined, so colour is never the only cue.
 
 ---
 
@@ -158,36 +236,90 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 - Navigation is a stack with ← / → (⌘[ / ⌘]) like a native app.
 - Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Settings**, **Card Info**. Each restores size/position.
 - ⌘K command palette searches actions, decks, note types, settings and recent notes.
+- **One visual language on every screen** (§2.2): `reading` content, 44 px rows, tiles on the page colour. How a screen *opens* follows its job:
+
+  | | Opens with a title | Tool screens |
+  |---|---|---|
+  | Which | Today, Deck overview, Stats, Insights, Onboarding, Card info, the done state, every empty and error state | Browse, Add/Edit and the field editor, Image occlusion, Note types, Deck options, Settings, Import/Export, Maintenance, Profiles |
+  | Opening | `screen-title`, one `lead` sentence, one primary pill (`lg`), then tiles. Secondary actions are plain links beside the pill or live in the toolbar | Toolbar, then content. No large title above a table or an editor; a window or sheet title is `section-title` |
+
+  Study opens with the card (§5.3).
+- Sidebar and toolbar follow §3. The sidebar folds away below 700 px of window width.
+- Screen changes, scroll position and focus follow §2.5: Back restores the scroll position, focus lands where the user expects after every navigation, and a key pressed straight after navigating acts on the new screen.
 
 ---
 
 ## 5. Screens
 
 ### 5.1 Today (home)
-- Large title with a gentle greeting by time of day.
-- **Summary card**: "**48** to review · **20** new · about **14 min**" (time estimated from the user's average answer time per card type). Primary button **Study All** (↩).
-- **Daily progress ring** (reviews done vs. due today) — quiet, no streak guilt. Optional mini 12-week heatmap.
-- **Deck list**: rows with name, three count pills (new/learn/review, zero values dimmed), disclosure for subdecks; hover reveals ▶ Study and ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return.
-- Empty state (new user): illustration-free card: "Start by importing a deck or creating your first one" + buttons Import… / New Deck / Try a Sample Deck.
+
+```
+Good morning                                         screen-title
+9 to review · 5 new · about 3 min                    lead; numbers in the label colour, the rest secondary
+( Study All )                                        the one primary pill, 44 px
+
+┌──────────────────────────────────────────────────────────────┐
+│ ◔ 0 of 14 done today      ▢▢▢▢▢▢▢▢▢▢▢▢  last 12 weeks        │  tile: ring + heatmap across the tile
+└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ Decks                           New    Learning   To review  │  tile-title + ui column headers
+│ ⌄ Biology                         1        0          3      │  44 px rows, reading names
+│     Cells                         1        0          3      │
+│   Default                         0        0          0      │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- `screen-title` with a gentle greeting by time of day. The `lead` sentence carries the summary ("**48** to review · **20** new · about **14 min**"; time estimated from the user's average answer time per card type; A-P05.05). The one primary pill is **Study All** (↩).
+- **Daily progress ring** (reviews done vs. due today), quiet, no streak guilt, in one tile with the 12-week heatmap, which spans the tile.
+- **Deck list** in one tile: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return.
+- **New Deck** is a plain button in the toolbar (⌘⇧N).
+- Empty state (new user): the Empty state of §3: "Start by importing a deck or creating your first one", primary pill Import…, then New Deck and Try a Sample Deck as secondary pills.
+- States in the gallery: empty, loading, error, done, worst case.
 
 ### 5.2 Deck overview
-- Title + description (markdown). **Big tabular numerals** for New / Learning / To Review with labels.
-- Primary **Study Now** (↩). Secondary: Custom Study…, Options, Browse deck.
-- "Coming up" sparkline: next 7 days of due cards.
-- When nothing is due: calm completion state with when the next card is due and a link to Custom Study.
+
+```
+‹ Decks                                              plain link
+Japanese                                             screen-title (the deck name)
+The N4 list from the textbook, plus anything…        reading, in the 680 px prose column
+( Study Now )   Custom study ›   Options ›   Browse deck ›
+
+┌──────────────────────────────────────────────────────────────┐
+│     2               0               4                        │  display, label colour
+│   ● New           ● Learning      ● To review                │  ui + data-colour dot
+│   About 1 min                                                │  ui, secondary
+└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ Coming up                                                    │  tile
+└──────────────────────────────────────────────────────────────┘
+```
+
+- The deck name is the `screen-title`; the description (markdown) is `reading` text on the page, not in a box.
+- The one primary pill is **Study Now** (↩). Custom study, Options and Browse deck are plain links beside it. A filtered deck shows Rebuild, Empty and Edit there.
+- **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot; the time estimate under them.
+- "Coming up" tile: the next 7 days of due cards.
+- When nothing is due: a calm completion state with when the next card is due (live countdown while learning cards are pending) and Custom study as a link.
+- States in the gallery: done, done with learning cards pending, done by limits, empty, loading, error, worst case.
 
 ### 5.3 Study (the reviewer) — the most important screen
 - **Focus layout:** sidebar auto-collapses, toolbar fades to a slim bar showing deck name, the three counts (current card's count underlined) and an ••• menu. Optional full-screen (⌃⌘F). Moving the pointer to the top edge reveals controls.
-- **Card surface:** centered, max reading width 720 px (configurable), generous padding, `--r-xl`, `--bg-content`, `--shadow-1`. Card HTML renders in the sandboxed iframe; the surface animates its height smoothly as content changes.
-- **Question state:** one wide **Show Answer** button (Space / ↩) in the answer bar, with a subtle `<kbd>` hint.
+- **Card surface:** a tile, centered in the free space, reading width 560 / 720 / 960 px (Settings › Study), generous padding, `--r-xl`, `--bg-content`, flat. Card HTML renders in the sandboxed iframe and keeps its note type's own styling (parity); the surface animates its height smoothly as content changes.
+- **Bar:** deck path in `ui`; the three counts keep their colours (`ui`, tabular; the current card's count underlined).
+- **Question state:** one wide filled **Show Answer** pill, 44 px (Space / ↩), in the answer bar, with a subtle `<kbd>` hint.
 - **Reveal:** the answer section fades and rises 8 px (`spring.smooth`); the page scrolls to `#answer` if needed; audio autoplays per settings.
-- **Answer bar:** four equal buttons — **Again · Hard · Good · Easy** — each with the next-interval label above (`<1m`, `6m`, `1d`, `4d`) and a colored dot; the default button (**Good**) is visually emphasised. Keys 1–4; Space/↩ = Good. Optional "two-button mode" (Again / Good).
+- **Answer bar:** four equal 44 px pills, **Again · Hard · Good · Easy**. The next interval (`<1m`, `6m`, `1d`, `4d`) sits above each pill in `ui`, secondary and tabular; the key hint below in `fine`. **Good** is the screen's filled primary; the other three are `--fill-3` pills with their data-colour dot. Keys 1–4; Space/↩ = Good. Optional "two-button mode" (Again / Good) follows the same rule.
+
+  ```
+            <1m          <6m          <10m          4d
+        ( ● Again )  ( ● Hard )   (   Good   )  ( ● Easy )
+             1            2            3            4
+  ```
 - **Transition to next card:** current card exits up with opacity (180 ms), next enters from 12 px below (`spring.smooth`). Again uses the same motion (no punishing effects).
 - **Undo:** toast "Undid **Good**" with Redo; ⌘Z / Z.
 - **Quick actions** (menu + shortcuts): Edit (E, opens inline editor sheet without leaving the session), Flag (⌘1–7), Mark (*), Bury card (−) / note (=), Suspend card (@) / note (!), Card Info (I), Replay audio (R / F5), Record own voice (V), Options (O), Delete note (⌘⌫).
 - **Type-in answer:** native-styled text field inside the card; on reveal shows a character diff (correct green, wrong red strikethrough, missing grey).
 - **Timer** (if enabled) shows quietly in the toolbar; session time-limit reached → gentle sheet with "Keep going / Stop for now".
-- **Congrats screen:** animated check (stroke draw), "Done for today", stats of the session (cards, time, % correct), when the next card is due (live countdown if learning cards are pending), and actions: Custom Study, Back to Decks.
+- **Congrats screen:** animated check (stroke draw), a `display` headline ("Done for today"), the session's numbers (cards, time, % correct) as `display` numerals with `ui` labels, when the next card is due in `reading` (live countdown if learning cards are pending), one primary pill (Back to Decks) and Custom study as a link.
 - **Performance:** next card's HTML and states are prefetched; answer → next card < 50 ms.
 
 ### 5.4 Add & Edit note
@@ -201,6 +333,7 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 - **Preview** toggle (⌘P): side panel rendering each card the note will generate, with card switcher. Shows "This note will create 2 cards".
 - **Add** (⌘↩) → toast "Added" with Undo/Edit; sticky fields keep values; focus returns to first non-sticky field.
 - Edit mode (from Browser/Reviewer): same editor, autosaves after 600 ms idle and on blur; shows "Saved".
+- Look: a tool screen (§4). Field labels `ui`; field text `reading`; field editors keep their outline. The format bar is a flat pill-shaped strip. **Add** is the one primary pill. Image occlusion: tool labels and hints reach the 12 px floor; the canvas is untouched.
 
 ### 5.5 Browse
 - Three panes: **sidebar** (Saved searches, Today [added, edited, studied, again], Flags, Card state, Decks, Note types, Tags), **table**, **inspector** (Editor | Preview tabs).
@@ -208,6 +341,7 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 - Cards/Notes mode toggle (⌘⌥T). Column chooser via header context menu; sort by clicking headers; row density compact/regular.
 - Bulk actions in toolbar & context menu: Change Deck (⌘D), Change Note Type, Add/Remove Tags (⌘⇧A / ⌘⌥⇧A), Flag, Suspend (⌘J), Bury, Forget, Set Due Date (⌘⇧D), Reposition, Find & Replace (⌘⌥F), Find Duplicates, Toggle Mark (⌘⇧K — ⌘K stays reserved for the command palette), Card Info, Export, Delete (⌘⌫).
 - 200k rows scroll at 60 fps; first page < 150 ms.
+- Look: a tool screen (§4). Regular density is the default: 44 px rows in `reading`. Compact is the user's choice: 32 px rows in `ui` (owner, 2026-11-29). Sidebar rows follow the chrome sidebar; its group headers are `fine` semibold. The footer count and the modifier hint are `fine`. Zebra striping stays if it still reads calm; a hover highlight may replace it.
 
 ### 5.6 Deck options (presets)
 - Sheet/window in **grouped Settings style**. Top: preset picker with "Used by 3 decks", Save (⌘S) with unsaved-changes guard, ••• (Add, Clone, Rename, Delete, Save to all subdecks).
@@ -215,21 +349,29 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 - Every option has a one-line footnote and an ⓘ popover with a fuller explanation.
 - **Live previews:** learning steps → "Again <1m · Hard 6m · Good 10m → graduates in 1d"; FSRS desired retention slider → estimated daily workload chart and expected retention; Optimize button shows progress, then old→new log-loss/RMSE comparison.
 - Validation inline (e.g. steps must be positive; "1d" learning step > graduating interval warning).
+- Look: the grouped form of §3. Groups are tiles on the page colour; rows at least 44 px; labels `reading`; footnotes `fine`; live previews `ui`. Save is the one primary pill.
 
 ### 5.7 Note types
 - Master list + detail. Detail tabs: **Fields** (drag to reorder, rename, options), **Cards** (template editor: Front / Back / Styling tabs in CodeMirror with field-name autocomplete, live preview using a real or sample note, light/dark preview toggle, error banner), **Options** (sort field, LaTeX).
 - Changing schema-breaking things warns: "This will require a full sync."
+- Look: a tool screen (§4). Master list rows 44 px in `reading`; tabs `ui`; CodeMirror keeps its mono size.
 
 ### 5.8 Stats
 - Scope picker (deck / collection) and SegmentedControl (1 Month · 1 Year · All).
-- Card grid of charts: Today, Future Due, Calendar, Reviews, Card Counts, Intervals, Difficulty/Ease, Stability & Retrievability (FSRS), Hourly Breakdown, Answer Buttons, Added, True Retention table.
+- Opens with a `screen-title`, the scope and period controls beside it. Insights (dashboard, deck, card and map views) follows the same rules; its KPI numerals are `display` in the label colour and the card map keeps its own cell tokens.
+- Charts sit in tiles on the 980 px grid, 12 px apart; the calendar heatmap spans its tile; the retention table is `ui` under a labelled header.
+- Tile grid of charts: Today, Future Due, Calendar, Reviews, Card Counts, Intervals, Difficulty/Ease, Stability & Retrievability (FSRS), Hourly Breakdown, Answer Buttons, Added, True Retention table.
 - Charts: clean axes, no chart junk, hover crosshair + tooltip, accessible data table fallback, light/dark aware.
 
 ### 5.9 Settings (⌘,)
 Tabbed window: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
 
+Look: the grouped form of §3, as Deck options (§5.6).
+
 ### 5.10 Onboarding (first launch)
 Three short slides (what spaced repetition is, how answering works, what the numbers mean) → choose **Import a deck** / **Try the sample deck** / **Start empty**. New collections enable FSRS with default parameters (presets imported from Anki keep their own settings). Never show onboarding again unless chosen from Help.
+
+Look: each slide has a `display` headline, one `lead` sentence and one primary pill; the three starting choices are tiles. The gallery renders the slides themselves, so they are in the visual baselines.
 
 ### 5.11 Other surfaces
 - **Import:** drag a `.apkg/.colpkg/.csv` onto any window → import sheet (options + preview of counts) → results list (new, updated, skipped, duplicates) with "Browse imported".
@@ -237,6 +379,7 @@ Three short slides (what spaced repetition is, how answering works, what the num
 - **Card Info:** timeline chart of intervals + table of reviews + FSRS D/S/R.
 - **Image Occlusion editor:** canvas with tools Select / Rect / Ellipse / Polygon / Text, zoom & pan (pinch, ⌘+/−, space-drag), grouping, mode toggle, undo stack.
 - **Command palette (⌘K):** fuzzy search, grouped results, recent actions first, shortcut hints.
+- **Look of these surfaces.** Import and export: result lists in `reading`, every count labelled. Card Info: plain-language facts as `reading` rows with `ui` labels; the timeline and review table in tiles. Custom study and filtered decks: a sheet with a `section-title`, `reading` choices and one primary pill. Sync and plugin prompts, the About window and the profiles sheet follow the dialog rules of §3. Maintenance and profiles follow the grouped form.
 
 ---
 
@@ -248,7 +391,7 @@ Three short slides (what spaced repetition is, how answering works, what the num
 | Menus | Full native menu bar (App, File, Edit, View, Go, Study, Window, Help) | In-window menu via the ••• button + Alt shortcuts | Native menu bar (Tauri) |
 | Modifier | ⌘ | Ctrl | Ctrl |
 | Font | System (SF) | Inter (bundled) | Inter (bundled) |
-| Body size | 13 px | 14 px | 14 px |
+| Text sizes | content 17 px, chrome 14 px | the same | the same |
 | Vibrancy | Yes | Mica | Opaque |
 | Dark mode | Follow system | Follow system | Follow system (GTK setting / portal) |
 
@@ -262,9 +405,11 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 - Full keyboard operation; visible focus ring (3 px `--focus-ring`, 2 px offset, follows radius); logical tab order; focus trapped in sheets/dialogs and restored on close.
 - Screen readers: all controls labelled; reviewer announces "Question", "Answer", counts, and button intervals; live region for toasts.
 - Respect `prefers-reduced-motion`, `prefers-reduced-transparency`, `prefers-contrast`; in-app toggles mirror them.
-- Hit targets ≥ 28×28 px on desktop (44×44 on touch).
-- Never rely on colour alone (answer buttons have labels; flags have names).
+- Hit targets ≥ 28×28 px on desktop (44×44 on touch). Content rows, form rows and the primary pill are 44 px.
+- Never rely on colour alone (answer buttons have labels; flags have names; links in prose are underlined). Every count has a label, every icon-only button a tooltip and an accessible name.
+- No text under 12 px at text scale 1.
 - Text scales to 125 % without clipping or overlap.
+- Flat surfaces never cost a boundary a user needs: inputs keep their outline, and tiles gain a hairline under increased contrast (§2.3).
 
 ---
 
@@ -289,3 +434,8 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 - [ ] Axe accessibility scan passes; screen reader walkthrough done.
 - [ ] Performance budget met (see `ARCHITECTURE.md` §7).
 - [ ] Looks native on macOS, Windows and Linux (screenshots in the PR).
+- [ ] No text under 12 px; content is `reading`; only new type tokens are used.
+- [ ] One filled primary pill on the screen, sheet or dialog.
+- [ ] No resting shadow on tiles, buttons, cards or inputs; no tile inside a tile; no outline drawn around a box.
+- [ ] A screen that opens with a title has its title, lead sentence and primary pill before the first tile (§4).
+- [ ] Screen changes use the shared transition, and Back restores the scroll position (§2.5).
