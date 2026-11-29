@@ -26,11 +26,13 @@ for (const theme of THEMES) {
         // result directly; `resultTypes: ["violations"]` stops it serialising the passes, which
         // this test never reads. Same violations as the default mode, including inside iframes
         // (checked with a seeded control, see the report).
-        let builder = new AxeBuilder({ page })
-          .setLegacyMode(true)
-          .options({ resultTypes: ["violations"] })
-          .withTags([...AXE_TAGS])
-          .disableRules([...AXE_DISABLED_RULES]);
+        // Legacy mode cannot reach into cross-origin frames (the sandboxed card frame has an
+        // opaque origin), so an entry with any iframe at scan time keeps the default mode.
+        const hasFrame = (await page.locator("iframe").count()) > 0;
+        let builder = new AxeBuilder({ page });
+        // `options()` replaces the whole option object: call it before withTags/disableRules.
+        if (!hasFrame) builder = builder.setLegacyMode(true).options({ resultTypes: ["violations"] });
+        builder = builder.withTags([...AXE_TAGS]).disableRules([...AXE_DISABLED_RULES]);
         for (const selector of AXE_EXCLUDE) builder = builder.exclude(selector);
         const results = await builder.analyze();
         const summary = results.violations.map(
