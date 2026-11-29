@@ -1,10 +1,16 @@
 # Notes — apple-designer
 
 ## Where things stand
-- Plan approved by wobbblefoot 2026-11-29: `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` (full token and motion design, step table).
+- **The goal changed (owner, 2026-11-29 about 20:20Z):** not "look like apple.com" but "invent a UI/UX so beautiful so elegant so seemless so usable so ergonomic that the user is completely entralled". Answers: Apple is the floor plus a designed delight layer ("1 + 3"); I may rethink flows, each change shown before it is built, scheduling and Anki parity untouched; three versions first; merge the tokens when green.
+- **Current plan:** `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md` (approved). It amends the first plan `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` (token and motion design, step table), which still holds for everything it does not change.
 - AW-SPEC (P19.01) merged as 6e5b644; A-APPLE-WEB is in the answers file. Steps are P19.01–P19.10: name both ids ("AW-TOKENS (P19.02)").
-- AW-TOKENS (P19.02) reported (`reports/AW-TOKENS.md`). Next: AW-PRIM (P19.03), only after the master says P18.08a/b and WIRE-WINDOWS have merged. Effort is medium since AW-TOKENS (owner).
-- Playwright `-g` through `pnpm exec`: no spaces in the pattern (use `'\stype(\s|$)'`). A full visual + gallery axe run is 805 tests, 45 min at load 20+.
+- AW-TOKENS (P19.02) merged by me as `b9a74e9` (PR #7, 20:38Z) through `gh pr merge --merge`, because local `main` is checked out in the master's directory.
+- **Now: AW-EXPLORE** on `agent/apple-designer/AW-EXPLORE` (from `origin/main`; branch new steps from `origin/main` after `git fetch`, with `--no-track`). Friction walk of Today, deck, Study → three stand-alone prototypes (A Calm, B Focus, C Alive) in `reports/assets/AW-EXPLORE/` → `reports/AW-EXPLORE.md` → wobbblefoot chooses → spec amendment and a re-plan of P19.03–P19.10 for approval. **AW-PRIM waits for the choice.** No file under `app/` changes in AW-EXPLORE.
+- A changed flow changes tests that describe the old behaviour: D4 does not cover that. Ask wobbblefoot per flow change, before and after listed; the master reviews.
+- Effort is medium (owner, `/effort`, 18:34Z).
+- While a PR of mine is open, log entries stay uncommitted (a push restarts CI) and are committed first on the next branch.
+- CI-speed policy is coming from the master (`master/CI-SPEED`): read the new §12 on `main` when it lands and tell wobbblefoot my merge checks change.
+- Playwright `-g` through `pnpm exec`: no spaces in the pattern (use `'\stype(\s|$)'`). The entire suite with `PW_VISUAL=1` is 1062 tests, 46 min with 2 workers.
 - Edit files with Edit/Write only: a `sed -i` slip in AW-TOKENS produced a half-applied change.
 - Worktree: `.claude/worktrees/apple-designer`. One branch per step, `agent/apple-designer/<STEP>`, each from current `main`.
 

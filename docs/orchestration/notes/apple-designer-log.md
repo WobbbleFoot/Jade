@@ -277,14 +277,129 @@ Every commit pushed to the PR branch restarts hosted CI. So from the push until 
 
 **19:29Z | PUSH + PR | §12 step 3** — commands and results in the next entry.
 
+**19:29Z | COMMIT + PUSH | `7af9376`**
+Log commit `7af9376`, then `git push -u origin agent/apple-designer/AW-TOKENS`: new remote branch, no force. This is my first push in the project, under wobbblefoot's grant of 18:31Z and §12 step 3.
+
+**19:30Z (about) | PR | #7 opened**
+`gh pr create --base main --head agent/apple-designer/AW-TOKENS`, title "AW-TOKENS (P19.02): apple-web type, size, width and fade tokens beside the old ones". Body: what the step adds, the master's approval at `f4f3665`, the three local results, the three new baselines, the report path, A-APPLE-WEB. No tool attribution line. URL: https://github.com/WobbbleFoot/project-hercules/pull/7
+
+**19:30Z (about) | MSG-OUT | to the master: local results and PR #7** (msg `e66290cc`)
+All numbers above, head `7af9376`, the diff it should check since `29535f3`, that I push nothing more to the branch until the merge, and what I do when CI is green or red.
+
+*(Entries from here to the merge are written but not committed; see the 19:29Z decision.)*
+
+**19:30Z (about) | WATCH | hosted CI on PR #7** started in the background (`gh pr checks 7 --watch`).
+
+**after 19:30Z | MSG-IN | master: PR #7 checked, go ahead**
+It compared `origin/main...7af9376`: exactly the reviewed AW-TOKENS app change (the same 8 app files with the same line counts, plus the 3 `type-*` images) and my notes and report; nothing else. My local results are in its LOG. On green: merge `--no-ff`, push, watch `main`, `MERGED P19.02 <sha>`, `MERGE-UNLOCK`. It agrees with keeping the log uncommitted until AW-PRIM. Note: it pushed docs-only commits to `main` while the PR ran; my merge picks them up; they touch none of my files. No reply sent.
+
+**after 19:30Z | MSG-IN | master: BATCH-10 local checks started**
+While my PR runs remotely it runs BATCH-10's local checks (entire Playwright suite with screenshots, G7): WIRE-DECKOPTIONS, WIRE-STUDY-ACTIONS, SIDEBAR-NARROW-RACE. Machine busy about 50 minutes. It opens no PR and merges nothing until my `MERGE-UNLOCK`, and pauses if I need a quiet machine. I need nothing heavy locally (only the merge and push), so no objection and no reply. Its batch will have to take in my merge afterwards; that is its side.
+
+**19:31Z (exact) | OWNER | "status report"**
+wobbblefoot, verbatim: "status report". `gh pr checks 7` (run 46301128886): cargo deny pass (19s); check ubuntu, windows, macos, safety gates and bindings drift pending; fork-build skipping (as on PR #6). Nothing red.
+
+**20:15Z (exact) | GATE | hosted CI on PR #7: RED on Windows**
+The watch (task `b3q8f6hgj`) ended with exit code 1. `gh pr checks 7`, run 46301128886, head `7af9376`:
+- pass: `check (ubuntu-latest)` 26m57s · `check (macos-latest)` 33m39s · `safety gates (merge level)` 45m28s · `bindings drift` 4m21s · `cargo deny` 19s. `fork-build` skipping.
+- **fail: `check (windows-latest)` 33m25s**, job 141466081308. In it: nextest 1315 passed, vitest 139 files / 1740 tests passed, Playwright "1 failed, 644 passed (19.9m)".
+The failure, from `gh run view … --log-failed`:
+```
+1) [chromium] › e2e\a11y\axe.insights.spec.ts:35:7 › insights axe light-hc › card @a11y
+   Error: expect(locator).toBeVisible() failed
+   Locator: getByRole('heading', { name: 'Insights', level: 1 })   Timeout: 5000ms   Error: element(s) not found
+   at insights\helpers.ts:27  (openInsightsDashboard, after page.getByRole("treeitem", { name: "Insights" }).click())
+   ← openInsightsLevel helpers.ts:38 ← axe.insights.spec.ts:38
+```
+
+**20:15Z | READ | what is known**
+- Spec and helper came with BATCH-9 (P18.08, design-system, the master's lane); they are not in my diff. AW-TOKENS touches no Insights file, and no component uses the new tokens.
+- The same test passed in my local full run (1062 passed), on ubuntu and macOS in this run, and on Windows in `main`'s own BATCH-9 run (the master's word).
+- Likely a timing race in the new helper on a slow Windows runner. **Not proven:** I have not opened the trace.
+
+**20:15Z | HOLD | no merge, no re-run yet**
+§12 needs every hosted job green. I told the master before doing anything, as I said I would at 19:30Z.
+
+**20:15Z | MSG-OUT | to the master: the red job and a proposal**
+Full failure text; what I know and do not know; proposal (a) I re-run the failed Windows job once (`gh run rerun 46301128886 --failed`), it logs a suspected flake with a risk id, I merge only on green, the first red stays in both logs and my report; (b) red again means real: I stop and release the lock so its batch is not held. The helper needs its owner's look (a state-based wait after the click); I do not touch that spec in this step. Waiting for its answer.
+
+**20:16Z | MSG-IN | master: (a) agreed**
+Re-run the failed Windows job once; it logs a suspected flake as new risk **R30**; the first red stays in both logs and my report. Green → merge as planned. Red again → (b): stop, release the lock, it treats it as real. Its reading: its lane, P18.08's helper. `openInsightsDashboard` clicks the "Insights" treeitem and waits only 5 s for the lazily loaded Insights screen; sidebar items are lazy triggers that rebuild their DOM node after start-up, so an early click can be lost (the R16 family). It is sending design-system a plan-only fix, INSIGHTS-NAV-WAIT (state-based wait plus a check that the click landed, no fixed sleeps).
+
+**20:16Z (exact) | GATE | re-run started**
+`gh run rerun 46301128886 --failed` (no output, exit 0). One re-run, of the failed job only, agreed with the master. Watching with `gh run watch 46301128886 --exit-status` in the background. No reply sent; next message to the master is the result.
+
+**20:16Z–20:17Z | OWNER | two messages**
+wobbblefoot, verbatim: "tell me when github tests are done", then "status report". At 20:17Z `gh pr checks 7`: `check (windows-latest)` pending (re-run job 141479762509); ubuntu, macOS, safety gates, bindings drift, cargo deny pass; fork-build skipping. I said I would tell them the moment the re-run ends, green or red.
+
+**after 20:17Z | MSG-IN | master: R30 diagnosed from the Windows trace**
+- Its finding: the click landed (Insights treeitem selected; `<main>` read "Insights" with the Suspense "Loading…"). The Vite dev server then took about 4.6 s compiling the cold Insights module graph (about 190 modules) and the 5 s wait ran out. `global-setup` never warms Insights. Infrastructure: not my diff, not the app, not a lost click. (Its reading of the trace; I have not opened the trace myself.)
+- Fix INSIGHTS-NAV-WAIT building in design-system: an Insights warm-up in `app/e2e/global-setup.ts`; an `aria-selected` stage marker in the Insights helper; the four copies of the open sequence deduplicated. In `app/e2e` (also my lane), test-only, no app code. No objection from me; none sent.
+- **Note for AW-READ (Insights):** in dev the Insights chunk pulls in `study/Reviewer`, `card-frame/CardFrame` and `editor/recording` through `CardDetail`, which makes it heavy. Look at it when restyling; it also matters for AW-MOTION's hold-then-swap (a cold Insights load is far beyond the 150 ms hold in dev).
+- If the Windows re-run is green, merge as planned.
+
+**about 20:20Z | OWNER | the goal changes**
+wobbblefoot ran `/plan` (it printed the resume plan), then wrote, verbatim: "Like bro I know its about apple but what I truly meant is that you have to invent a UI/UX so beautiful so elegant so seemless so usable so ergonomic that the user is completely entralled by using Athena. You get me?"
+The session went back into plan mode with that message. In plan mode I read and asked only; the Windows re-run kept running on GitHub by itself.
+
+**about 20:20Z | DECISION | this is a plan change, so I asked before re-planning**
+The approved plan restyles to an agreed look and keeps how every screen works. The sentence asks for more: invention, usability, ergonomics. Three things were unclear and each sends the work a different way: how much of the Apple look stays, whether I may change how screens work, and how wobbblefoot wants to choose. Plus what to do with PR #7. I asked all four in one dialog, in plain words.
+
+**about 20:25Z | OWNER | four answers (the option chosen, verbatim)**
+| Question as asked | Answer |
+|---|---|
+| "How much of the Apple-website look should Athena keep?" Options: "Apple is the floor (Recommended)" · "Athena's own look" · "Keep Apple, add delight" | "1 + 3" (typed by wobbblefoot: the first and the third option together) |
+| "May I change how screens work, not only how they look?" Options: "Yes, rethink the flows (Recommended)" · "Only the three main screens" · "Looks only" | "Yes, rethink the flows (Recommended)" |
+| "How do you want to choose the design?" Options: "Show me 3 versions first (Recommended)" · "One version, then adjust" · "You decide everything" | "Show me 3 versions first (Recommended)" |
+| "The new letter sizes are tested and waiting on one last Windows test. … What should happen to them?" Options: "Merge when green (Recommended)" · "Hold it" · "Throw it away" | "Merge when green (Recommended)" |
+
+Option texts that carry conditions: "rethink the flows" said "Each change to how something works is shown to you before it is built. Scheduling and Anki compatibility are never touched." "3 versions" said three different versions of the Today and Study screens to click through, pick one or mix parts, "Costs about a day".
+
+**about 20:30Z | DECISION | the changed plan** (file `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md`, overwritten; the first plan `tender-toasting-tide-…md` stays as the base it amends)
+- Unchanged: every Hard rule; A-APPLE-WEB as the floor; Anki parity; the §12 procedure; AW-SPEC and AW-TOKENS.
+- New first step **AW-EXPLORE**: three stand-alone HTML/CSS prototypes under `docs/orchestration/reports/assets/AW-EXPLORE/`, each with Today, a deck page, Study (question, answer, four answers, end of session), light and dark, same sample data. Directions: **A Calm** (the agreed look done purely, the baseline), **B Focus** (the app is your next card; chrome steps back), **C Alive** (the app is your progress; warm, more expressive). Built outside the app on purpose: no code on `main`, no bundle cost, no gate for throwaway work, nothing to delete. They start from the app's font and token values and use CSS-only motion so they can really be built.
+- Before building them: a read-only walk through the three real screens to list what is slow or confusing; that list outranks my flow ideas.
+- Flow ideas to show: one click to the first card; intervals readable at a glance; a visible undo; a deck's secondary actions one step away; a session end that says when the next card is due.
+- Delight layer designed in the prototypes; what is used hundreds of times a day moves least; sound out of scope.
+- Then a new owner gate (the choice), then the spec amendment and a re-plan of P19.03–P19.10 for approval. AW-PRIM waits for the choice.
+- Risks named: scope of "rethink the flows" (guard: reference screens decided at the choice, other screens a short approved list each); tests that describe an old flow (D4 does not cover them; approval per flow change, listed before and after, master reviews); prototype lighter than the app (real judgement stays at the AW-REF gate); about a day added.
+- Assumption in it that I have not checked: that GNOME Web is installed on the laptop for the WebKitGTK look. To check at the start of AW-EXPLORE.
+
+**about 20:37Z | OWNER | changed plan approved** through the plan dialog.
+
+**during plan mode | MSG-IN | master (now named `ci-speed-pipeline-optimization`, same session ref `2c7829`): CI speed policy**
+It says wobbblefoot decided a CI speed policy that changes how both of us merge, landing later in a PR `master/CI-SPEED`; nothing changes for PR #7. Once it lands: (1) PRs run one Linux job (G0, then `run.sh --level merge` on changed paths, the only place tests run, including full Playwright when app files change); macOS and Windows run `cargo nextest` only, on push to `main` and manual dispatch. (2) Locally only the G6 visual check ("Only G6 visual locally"); §12 step 2 becomes "G6 visual locally (plus any spec the step names)", step 3 "the Linux PR job is green", step 5 `main`'s push run including the native nextest jobs; it will show me the text. (3) a new `just check-fast` per commit. (4) E2E-NO-TIMEOUTS (design-system) replaces the 8 `waitForTimeout` calls in `app/e2e`, plan-first, plan sent to me before it builds. (5) It measures the current pipeline first and needs a quiet machine for about 40 minutes after INSIGHTS-NAV-WAIT; it will send "quiet please".
+My handling: an owner decision relayed by a peer that changes my merge checks. It lowers what I run; it grants me nothing new. I follow the §12 text once it is on `main`, and I tell wobbblefoot in my session that my checks change, because they confirmed the old procedure to me.
+
+**20:38Z | GATE | PR #7 all green**
+`gh pr checks 7` after the re-run: `check (windows-latest)` **pass 21m51s** (job 141479762509); ubuntu 26m57s, macOS 33m39s, safety gates 45m28s, bindings drift 4m21s, cargo deny 19s, all pass; fork-build skipping. The watcher task `b191xntom` ended with exit code 0. The first Windows attempt stays on record as a failure (R30 on the master's side). `gh pr view 7`: `mergeStateStatus` CLEAN, `mergeable` MERGEABLE, head `7af9376…` (the first read said UNKNOWN while GitHub recomputed; the second was clean).
+
+**20:38Z (exact: 20:38:12Z) | MERGE | §12 step 4: AW-TOKENS (P19.02) merged to `main`**
+Command: `gh pr merge 7 --merge --match-head-commit 7af93763bdd806c860f7bc80bb95a53dfc240b37 --subject "Merge AW-TOKENS (PR #7): apple-web type, size, width and fade tokens beside the old ones (P19.02)" --body "Co-Authored-By: Claude <noreply@anthropic.com>"`.
+Result: merge commit `b9a74e912f9d7bd857aeeff3de0158b8a8333c64`, parents `7073dd2` (`main`) and `7af9376` (my head). A real two-parent merge; no squash, no rebase, no force. This is my first merge to `main`, under wobbblefoot's grant of 18:31Z and their "Merge when green" of today.
+**Mechanics differ from the §12 wording** ("merges with `--no-ff` into main and pushes"): local `main` is checked out in the master's working directory, which I do not touch, so the merge commit was made on GitHub. Same result. Told the master and offered to change the §12 text or the method.
+`git fetch origin main`: `7073dd2..b9a74e9`.
+
+**20:38Z | WATCH | §12 step 5** `main`'s push run for `b9a74e9`: run 46307624961, queued; watched in the background (task `bo19iap14`).
+
+**20:38Z | BRANCH | `agent/apple-designer/AW-EXPLORE`** created from `origin/main` (`b9a74e9`) with `git switch --no-track -c`, carrying this file's uncommitted entries. No upstream set, so a bare push cannot aim at `main`.
+
+**20:38Z | MSG-OUT | `MERGED P19.02 b9a74e9`** (msg `5dd0be7d`)
+To the master: the re-run result and every job's time, the merge time, sha and parents, how I merged and why, the local gate numbers again, the run I am watching, "pull before your next push", and that I keep the lock until `main`'s run is green unless it wants it back now.
+
+**20:39Z | MSG-OUT | the plan change and the CI-speed note** (msg `5e8f821d`)
+To the master: wobbblefoot's sentence verbatim; the four answers verbatim; what the changed plan means for it (AW-EXPLORE touches nothing under `app/`; AW-PRIM waits; flow changes needing the core come as requests; flow-changing tests need a per-change owner approval and its review); the request that it hear the new direction from wobbblefoot itself and record it as an amendment to A-APPLE-WEB, and give AW-EXPLORE a P19 id; until then I treat it as wobbblefoot's word to me only, good for prototypes in my reports folder and nothing else. CI-speed note acknowledged as above.
+
+**20:39Z | MISTAKE, corrected | the open-items table**
+Earlier edits had left the table with a second header row in the middle and two finished items (PR #6, the PR #7 line). Rewritten below.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| PR for AW-TOKENS → CI green on 3 systems → `--no-ff` merge, push → watch `main` → MERGED / MERGE-UNLOCK | hosted CI, then me | 19:29Z |
-| STUDY-ANSWER-MENU merged before AW-REF; EDITNOTE-OUTSIDE-STUDY before AW-READ Card info | master | 18:59Z |
+| `main`'s push run 46307624961 for `b9a74e9` green → `MERGE-UNLOCK`; red → fix or revert at once | hosted CI, then me | 20:38Z |
+| Master records the new direction from wobbblefoot's own words; P19 id for AW-EXPLORE | master, wobbblefoot | 20:39Z |
+| AW-EXPLORE: friction walk → three prototypes → report → wobbblefoot's choice | me | 20:39Z |
+| New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
+| WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST, STUDY-ANSWER-MENU merged before AW-REF branches; EDITNOTE-OUTSIDE-STUDY and CARDINFO-BROWSE before AW-READ Card info | master | 18:27Z–19:05Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
-| Item | Waiting on | Since |
-|---|---|---|
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
-| PR #6 (BATCH-9) merged → I merge AW-TOKENS (P19.02) by §12, then AW-PRIM (P19.03) | master | — |
-| WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |
