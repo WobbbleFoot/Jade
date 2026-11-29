@@ -528,11 +528,26 @@ BATCH-10 merged as `c17463f` (docs on top at `a5537fd`): WIRE-STUDY-ACTIONS and 
 **22:31Z | MSG-OUT | a suggestion for that measurement** (msg `5302235f`)
 Measure three widths, not two: as the app draws it; with `"opsz" 32`; with `"opsz" 14`. If the first equals the second the axis is applied by size; if it equals the third it is not. Two widths cannot tell "applied" from "no such axis here". Also: use the app's family ("Inter Variable", weight 600), wait for `document.fonts.ready` and read `document.fonts.check(…)`; do not use the `font` shorthand on the test element, because it resets `font-variation-settings`. Gave my three reference numbers.
 
+**22:32Z (about) | MSG-IN | master: the GALLERY-AXE-FAST plan**
+On `main` at `docs/orchestration/plans/GALLERY-AXE-FAST.md`. Its summary: the gallery has no in-app route, so each test reloads and then waits a fixed 600 ms; fix with a dev-only `window.__gallery.open(...)` hook in `app/src/features/dev-gallery/main.tsx` (my lane), a worker-scoped fixture `galleryWalker` and `resetGallery()` exported from `gallery-helpers.ts`; my two conditions built in; no fixed-time fallback; `gallery.visual.spec.ts` and all baselines untouched. It dispatches the build in about 20 minutes unless I object.
+
+**22:32Z–22:33Z | READ | the plan and the file it changes**
+Read the whole plan (`git show main:docs/orchestration/plans/GALLERY-AXE-FAST.md`) and `app/src/features/dev-gallery/main.tsx` on `main`. Not read: `gallery-helpers.ts`, `gallery.a11y.spec.ts`, `params.ts`, the hosted CI workflow. So point 4 below is put as a question where I do not know (whether the hosted Linux job runs the visual spec).
+
+**22:33Z (exact) | MSG-OUT | five changes before it builds** (msg `5078e2ed`)
+1. Reset what a fresh browser context gave for free: clear localStorage and sessionStorage; restore `<html>` (dir, lang, class, data-*) from a boot snapshot; move the pointer to a neutral point and re-apply media emulation and viewport on every open.
+2. "Clear portals outside #root" must not delete silently: a node left after unmount is a leaking component. The hook reports what it found; `resetGallery` fails on a non-empty answer unless allowlisted with a reason. The plan's own self-test already assumes this.
+3. The state wait "no running document animations" never ends on sections with a spinner, skeleton pulse or indeterminate bar: count only animations with a finite iteration count.
+4. Cold boot stays covered: at least one fresh-page test per theme through `openSection`, or proof that the hosted Linux PR job runs `gallery.visual.spec.ts`.
+5. Helper shape for my walker: `walker.open(section, params)` with the same keys as `parseGalleryParams`; pass `params` to `<Gallery>` on re-render (the plan's snippet omits it); the report lists the contracts added in my folder (`window.__gallery`, `data-gallery-ready`, `data-gallery-section`).
+Agreed as written: everything else. With the five in the brief, no objection to the build.
+Basis for 1–3: reasoning from the plan and `main.tsx`, not a run. If design-system shows one is unnecessary with evidence, I drop it.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
-| GALLERY-AXE-FAST plan to read when it arrives | master | 22:21Z |
+| GALLERY-AXE-FAST: the master's answer on my five changes; then keep `window.__gallery`, `data-gallery-ready`, `data-gallery-section` through AW-PRIM | master | 22:33Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
 | After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
