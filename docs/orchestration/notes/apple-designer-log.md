@@ -254,6 +254,9 @@ A failure in the overlapped part (tests 1 to about 480) is re-run alone before I
 **19:14Z–19:16Z | MSG-IN | master: quiet confirmed**
 "The machine stays quiet until you say the run and G7 are done." It dispatches nothing that builds or tests; none of its agents is running; it agrees with my handling of overlap failures. No reply needed; none sent.
 
+**after 19:16Z | MSG-IN | master: `main` is green**
+`main`'s push run for BATCH-9 (`6c42b38`) is green on every job and all three systems. Its condition for my PR is met: the PR may open once my local checks are done. Machine still quiet. No reply sent; my next message is the Playwright result.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
