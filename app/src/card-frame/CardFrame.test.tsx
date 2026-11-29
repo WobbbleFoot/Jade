@@ -65,6 +65,69 @@ describe("CardFrame", () => {
     );
   });
 
+  describe("drawn (REVIEWER-SHOT-STABLE): data-ready means the card is on screen at its size", () => {
+    const seqOf = (sent: { mock: { calls: unknown[][] } }): number => {
+      const renders = sent.mock.calls
+        .map((c) => c[0] as { type: string; payload?: { seq: number } })
+        .filter((m) => m.type === "render");
+      return renders.at(-1)?.payload?.seq ?? -1;
+    };
+
+    it("is false after the frame boots and while it is still drawing, true on drawn", () => {
+      const onHeight = vi.fn();
+      const onDrawn = vi.fn();
+      const { iframe, sent, fromFrame } = mount({ onHeight, onDrawn });
+      expect(iframe).toHaveAttribute("data-ready", "false");
+      fromFrame({ v: 1, type: "ready" });
+      expect(iframe).toHaveAttribute("data-ready", "false");
+      // A size report before the card is drawn does not make it ready (the old race).
+      fromFrame({ v: 1, type: "resize", height: 50, answerTop: null });
+      expect(iframe).toHaveAttribute("data-ready", "false");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 240, answerTop: 80 });
+      expect(iframe).toHaveAttribute("data-ready", "true");
+      expect(iframe.style.height).toBe("240px");
+      expect(onHeight).toHaveBeenLastCalledWith(240, 80);
+      expect(onDrawn).toHaveBeenCalledExactlyOnceWith(card);
+    });
+
+    it("ignores a drawn for an older render and goes back to false when the inputs change", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      const first = seqOf(sent);
+      fromFrame({ v: 1, type: "drawn", seq: first, height: 100, answerTop: null });
+      expect(iframe).toHaveAttribute("data-ready", "true");
+      rerender(<CardFrame card={card} side="answer" theme="light" platform="mac" />);
+      expect(iframe).toHaveAttribute("data-ready", "false");
+      fromFrame({ v: 1, type: "drawn", seq: first, height: 100, answerTop: null });
+      expect(iframe).toHaveAttribute("data-ready", "false");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 160, answerTop: 40 });
+      expect(iframe).toHaveAttribute("data-ready", "true");
+    });
+
+    it("hides the previous card's pixels until the new card is drawn, but not on a side change", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      expect(iframe.style.opacity).toBe("0");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 100, answerTop: null });
+      expect(iframe.style.opacity).toBe("");
+      rerender(<CardFrame card={card} side="answer" theme="light" platform="mac" />);
+      expect(iframe.style.opacity).toBe("");
+      const other = { ...card, questionHtml: "<div>Other</div>" };
+      rerender(<CardFrame card={other} side="question" theme="light" platform="mac" />);
+      expect(iframe.style.opacity).toBe("0");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 90, answerTop: null });
+      expect(iframe.style.opacity).toBe("");
+    });
+
+    it("a card with the same content in a new object stays visible", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 100, answerTop: null });
+      rerender(<CardFrame card={{ ...card }} side="question" theme="light" platform="mac" />);
+      expect(iframe.style.opacity).toBe("");
+    });
+  });
+
   it("reports height and resizes itself", () => {
     const onHeight = vi.fn();
     const { iframe, fromFrame } = mount({ onHeight });
@@ -211,6 +274,7 @@ describe("CardFrame", () => {
       const onLinkOpen = vi.fn();
       const { iframe, fromFrame, container } = mount({ onKey, onAudio, onLinkOpen });
       const first = readyWithPort(iframe);
+      fromFrame({ v: 1, type: "drawn", seq: 1, height: 20, answerTop: null });
       expect(iframe).toHaveAttribute("data-ready", "true");
       const forged = readyWithPort(iframe);
       // The forged port is never adopted and the first one is closed: no key can arrive.

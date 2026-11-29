@@ -60,6 +60,7 @@ export function buildRenderPayload(
     fontScale: number;
     autoplay: boolean;
     mediaBase: string;
+    seq: number;
   },
 ): RenderPayload {
   return {
@@ -70,6 +71,17 @@ export function buildRenderPayload(
     avTags: toFrameAvTags(side === "question" ? card.questionAvTags : card.answerAvTags),
     ...opts,
   };
+}
+
+/** The same card to the eye: a refetch that returns a new object must not blank the frame. */
+export function sameRenderedCard(a: RenderedCard, b: RenderedCard): boolean {
+  return (
+    a === b ||
+    (a.questionHtml === b.questionHtml &&
+      a.answerHtml === b.answerHtml &&
+      a.css === b.css &&
+      a.ord === b.ord)
+  );
 }
 
 export interface CardFrameHandle {
@@ -91,6 +103,11 @@ export interface CardFrameProps {
   title?: string;
   className?: string;
   onHeight?: (height: number, answerTop: number | null) => void;
+  /**
+   * The frame has drawn `card` (HTML, scripts, fonts and images are in and it is at its final
+   * size). Until then the frame shows nothing of a previous card: hosts keep their placeholder.
+   */
+  onDrawn?: (card: RenderedCard) => void;
   onTypeAnswer?: (value: string, submit: boolean) => void;
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
@@ -116,6 +133,7 @@ export function CardFrame({
   title = FRAME_STRINGS.frameTitle,
   className,
   onHeight,
+  onDrawn,
   onTypeAnswer,
   onLinkOpen,
   onAudio,
@@ -127,7 +145,16 @@ export function CardFrame({
   const [frameUrl] = useState(() => cardFrameUrl());
   const engine = tts === undefined ? defaultTts() : tts;
   const iframe = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
+  // `booted`: the frame document is loaded and can take a `render`. Not the same as drawn.
+  const [booted, setBooted] = useState(false);
+  // The last render the frame acknowledged as drawn, and the card it showed.
+  const [drawn, setDrawn] = useState<{ seq: number; card: RenderedCard } | null>(null);
+  // Every change of what the frame must show is one numbered render; `drawn` echoes the number.
+  const inputs = [card, side, theme, platform, fontScale, autoplay, mediaBase] as const;
+  const [rendering, setRendering] = useState({ seq: 1, inputs });
+  if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
+    setRendering({ seq: rendering.seq + 1, inputs });
+  const seqRef = useRef(rendering.seq);
   const keyPort = useRef<MessagePort | null>(null);
   // F4 hardening: the frame sends `ready` exactly once per load. A second one means card JS
   // reloaded or navigated the frame, so it is treated as compromised: blanked, ignored, and the
@@ -140,6 +167,7 @@ export function CardFrame({
   useEffect(() => {
     cardRef.current = card;
     taintedRef.current = tainted;
+    seqRef.current = rendering.seq;
   });
   useEffect(() => {
     // A new element (first mount, compromise or recovery) starts with no ready and no port.
@@ -147,9 +175,9 @@ export function CardFrame({
     keyPort.current = null;
   }, [tainted, taint?.n]);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
+  const handlers = useRef({ onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
   useEffect(() => {
-    handlers.current = { onHeight, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
+    handlers.current = { onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
   });
 
   const send = (msg: HostToFrame) => {
@@ -189,7 +217,8 @@ export function CardFrame({
               keyPort.current.close();
             }
             keyPort.current = null;
-            setReady(false);
+            setBooted(false);
+            setDrawn(null);
             setTaint((t) => ({ card: cardRef.current, n: (t?.n ?? 0) + 1 }));
             break;
           }
@@ -202,7 +231,15 @@ export function CardFrame({
               if (m?.type === "key") handlers.current.onKey?.(m);
             };
           }
-          setReady(true);
+          setBooted(true);
+          break;
+        case "drawn":
+          // An ack for a render the host has since replaced says nothing about what is on screen.
+          if (msg.seq !== seqRef.current) break;
+          setHeight(msg.height);
+          h.onHeight?.(msg.height, msg.answerTop);
+          setDrawn({ seq: msg.seq, card: cardRef.current });
+          h.onDrawn?.(cardRef.current);
           break;
         case "resize":
           setHeight(msg.height);
@@ -243,18 +280,26 @@ export function CardFrame({
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!booted) return;
     // A new card or side silences the previous one's speech.
     handlers.current.engine?.stop();
-    const payload = buildRenderPayload(card, side, {
-      theme,
-      platform,
-      fontScale,
-      autoplay,
-      mediaBase,
+    const [c, s, t, p, f, a, m] = rendering.inputs;
+    const payload = buildRenderPayload(c, s, {
+      theme: t,
+      platform: p,
+      fontScale: f,
+      autoplay: a,
+      mediaBase: m,
+      seq: rendering.seq,
     });
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
-  }, [ready, card, side, theme, platform, fontScale, autoplay, mediaBase]);
+  }, [booted, rendering]);
+
+  // The one "this card is drawn" signal (`data-ready`): the frame acknowledged the render for
+  // exactly what is being asked of it now. While it is false the previous side stays on screen
+  // (no flash on a reveal), but never the pixels of a previous card.
+  const isDrawn = booted && drawn?.seq === rendering.seq;
+  const showing = !tainted && drawn !== null && sameRenderedCard(drawn.card, card);
 
   return (
     <iframe
@@ -264,9 +309,9 @@ export function CardFrame({
       src={tainted ? "about:blank" : frameUrl}
       sandbox={CARD_SANDBOX}
       title={title}
-      data-ready={ready}
+      data-ready={isDrawn}
       className={["block w-full border-0 bg-transparent", className].filter(Boolean).join(" ")}
-      style={{ height }}
+      style={showing ? { height } : { height, opacity: 0 }}
     />
   );
 }

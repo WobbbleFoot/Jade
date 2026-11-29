@@ -32,6 +32,8 @@ export interface RenderPayload {
   autoplay: boolean;
   /** URL prefix for media files (`athena-media://localhost/` once P09.04 lands). */
   mediaBase: string;
+  /** Host counter for this render; the frame echoes it in `drawn` so stale acks are ignored. */
+  seq: number;
 }
 
 export type HostToFrame =
@@ -45,6 +47,12 @@ export type FrameToHost =
   | { v: 1; type: "ready" }
   /** `answerTop`: offset of `#answer` in CSS pixels on the answer side, else null. */
   | { v: 1; type: "resize"; height: number; answerTop: number | null }
+  /**
+   * The render with this `seq` is complete: HTML in place, scripts run, MathJax typeset, fonts and
+   * images settled (or given up on), size measured. Carries that size, so the host swaps its
+   * placeholder for the card in one step. Later size changes arrive as `resize`.
+   */
+  | { v: 1; type: "drawn"; seq: number; height: number; answerTop: number | null }
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
@@ -95,6 +103,7 @@ type Obj = Partial<
     | "avTags"
     | "autoplay"
     | "mediaBase"
+    | "seq"
     | "v"
     | "type"
     | "payload"
@@ -170,7 +179,8 @@ function isRenderPayload(x: unknown): x is RenderPayload {
     Array.isArray(x.avTags) &&
     x.avTags.every(isAvTag) &&
     typeof x.autoplay === "boolean" &&
-    isStr(x.mediaBase, 2048)
+    isStr(x.mediaBase, 2048) &&
+    isIndex(x.seq)
   );
 }
 
@@ -204,6 +214,13 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         data.height >= 0 &&
         (data.answerTop === null || isNum(data.answerTop))
         ? { v: 1, type: "resize", height: data.height, answerTop: data.answerTop }
+        : null;
+    case "drawn":
+      return isIndex(data.seq) &&
+        isNum(data.height) &&
+        data.height >= 0 &&
+        (data.answerTop === null || isNum(data.answerTop))
+        ? { v: 1, type: "drawn", seq: data.seq, height: data.height, answerTop: data.answerTop }
         : null;
     case "typeAnswer":
       return isStr(data.value, 10_000) && typeof data.submit === "boolean"

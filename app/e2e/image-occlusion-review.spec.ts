@@ -26,19 +26,16 @@ const FRAME_CSP = [
 ].join("; ");
 
 async function openReviewer(page: Page, query = "?io=1", slowPaletteExit = false) {
-  // The opaque-origin frame loads module scripts with CORS (the security spec does the same).
-  await page.route("**/*", async (route) => {
-    const request = route.request();
-    const isFrame = request.url().endsWith("/src/card-frame/frame.html");
-    if (!isFrame && request.headers().origin !== "null") return route.continue();
+  // Only the production frame CSP is injected; the frame's scripts load through the dev server's
+  // own CORS answer for the opaque origin (vite.config `server.cors`, guarded by frame-cors.spec).
+  // A document answered by `route.fulfill` is no longer "from loopback" to Chromium, which would
+  // refuse its requests to the dev server (Local Network Access): allow them for this page.
+  await page.context().grantPermissions(["local-network-access"]);
+  await page.route("**/src/card-frame/frame.html", async (route) => {
     const response = await route.fetch();
     return route.fulfill({
       response,
-      headers: {
-        ...response.headers(),
-        "access-control-allow-origin": "*",
-        ...(isFrame ? { "content-security-policy": FRAME_CSP } : {}),
-      },
+      headers: { ...response.headers(), "content-security-policy": FRAME_CSP },
     });
   });
   await page.goto(`/${query}`);

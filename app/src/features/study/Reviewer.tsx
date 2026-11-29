@@ -19,7 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CardPlatform } from "../../card-frame/protocol";
-import { CardFrame, type CardFrameHandle } from "../../card-frame/CardFrame";
+import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
@@ -281,16 +281,26 @@ function CardStage({
   onAnswerTop: (top: number) => void;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
+  // The card each slot's frame last reported drawn (fonts, images and size included).
+  const [drawn, setDrawn] = useState<
+    [RenderedCard | null, RenderedCard | null, RenderedCard | null]
+  >([null, null, null]);
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
+  // The placeholder stays until the frame says the active card is really drawn; a frame at zero
+  // height or still showing the previous card is never visible.
+  const activeCard = snap.slots[snap.active]?.rendered;
+  const activeDrawn = drawn[snap.active];
+  const showing =
+    activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
 
   return (
     <div className="rounded-xl bg-content p-6 shadow-raised">
       <div
         className="relative transition-[height] spring-smooth"
-        style={height > 0 ? { height } : undefined}
+        style={showing ? { height } : undefined}
       >
-        {height === 0 && (
+        {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
           </div>
@@ -324,6 +334,14 @@ function CardStage({
                 title={STUDY_STRINGS.card}
                 tts={tts}
                 {...(role === "active" ? { onKey, ref: frameRef } : {})}
+                onDrawn={(c) => {
+                  setDrawn((prev) => {
+                    if (prev[slot] === c) return prev;
+                    const copy: typeof prev = [...prev];
+                    copy[slot] = c;
+                    return copy;
+                  });
+                }}
                 onHeight={(h, answerTop) => {
                   setHeights((prev) => {
                     if (prev[slot] === h) return prev;
@@ -480,14 +498,23 @@ export function Reviewer({
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [snap.shownSeq]);
+  // The frame reports `#answer`'s offset in the same message as the card's new height; scrolling
+  // in that handler ran before the stage had grown, so the browser clamped the scroll to the old,
+  // shorter content (idle: no scroll, under load: scrolled). Remember the offset and scroll in an
+  // effect, after the commit that gave the stage its height.
+  const [answerAt, setAnswerAt] = useState<{ seq: number; top: number } | null>(null);
   const onAnswerTop = (top: number) => {
+    setAnswerAt({ seq: snap.shownSeq, top });
+  };
+  useEffect(() => {
     const el = scroller.current;
-    if (!el || scrolledFor.current === snap.shownSeq || top <= el.clientHeight * 0.6) return;
+    if (!el || answerAt?.seq !== snap.shownSeq) return;
+    if (scrolledFor.current === snap.shownSeq || answerAt.top <= el.clientHeight * 0.6) return;
     scrolledFor.current = snap.shownSeq;
     if (typeof el.scrollTo === "function")
-      el.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
-    else el.scrollTop = top;
-  };
+      el.scrollTo({ top: answerAt.top, behavior: reduced ? "auto" : "smooth" });
+    else el.scrollTop = answerAt.top;
+  }, [answerAt, snap.shownSeq, reduced]);
 
   useEffect(() => {
     const onVisibility = () => {
