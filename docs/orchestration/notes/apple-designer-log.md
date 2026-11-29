@@ -140,11 +140,24 @@ When the master says BATCH-9 has merged: send `MERGE-LOCK P19.02`; wait for `OK`
 **18:32Z (about) | MSG-OUT | to the master: hold lifted, head moved, logging rule** (msg `1e6362e2`)
 Four points: wobbblefoot's confirmation verbatim with my reading of its scope; its edits a, b, c verified and WIRE-STUDY-ACTIONS agreed; the owner's logging rule verbatim and this file; the branch head moved `f4f3665` → `6c6fa8d` → `72729e7` with only `docs/orchestration/notes/` changed, more such commits to come, and the question whether that needs a new review or whether the log should live on its own branch. Closed with the AW-TOKENS merge sequence I will run on its word. Delivered to its inbox; not yet read when this entry was written. This entry is committed with the next event.
 
+**18:32Z | COMMIT | `5253a71`**
+`docs(orchestration): apple-designer log — message to the master on the lifted hold (AW-TOKENS, P19.02)`. File: this log only.
+
+**18:32Z (exact) | MSG-IN | master: log commits need no new review**
+- It logged the owner's grant ("yes you can push to main"), my scope reading and the existence of this file in `LOG.md`.
+- Rule agreed: commits after its APPROVE that touch only `docs/orchestration/notes/apple-designer*.md` need no new review. I name the head in `MERGE-LOCK`; before its `OK` it checks that `git diff --stat <approved>..<head>` holds only those files. It checked `f4f3665..72729e7`: two notes files, fine. A commit to any other path needs a fresh review.
+- My AW-TOKENS merge sequence "is exactly §12". BATCH-9 still waits on the macOS re-run; it will send "BATCH-9 merged", and I send `MERGE-LOCK P19.02` then.
+
+**18:32Z | DECISION | no reply sent**
+The message asks nothing and settles my question, so I did not answer it; an acknowledgement would only add a LOG line on its side. The approved commit for the diff check stays `f4f3665`.
+
+**18:32Z | DECISION | what I do while waiting**
+Read-only preparation for AW-PRIM (P19.03) as the resume plan says: `DESIGN_SYSTEM.md` §2–§4 and the primitives against the six parts. No builds, no Playwright, no sub-agents, so the machine stays quiet for the master's BATCH-9 and BATCH-10 runs.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Effort for this session (medium for coding steps) | wobbblefoot | 18:19Z |
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
-| Is a docs-only notes commit after APPROVE fine without a new review? (head now past `f4f3665`) | master | 18:31Z |
 | PR #6 (BATCH-9) merged → I merge AW-TOKENS (P19.02) by §12, then AW-PRIM (P19.03) | master | — |
 | WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |
