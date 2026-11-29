@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-29T14:58Z (real clock; fresh master session `project-hercules-03`). Progress 143/155. Last LOG event: HANDOFF 2026-11-29T14:44Z (previous master). main `48ec324`, push CI green on `358a419` (run 46241970084)._
+_Maintained by the master after every event. Regenerated from LOG.md on 2026-11-29T14:58Z (real clock; fresh master session `project-hercules-03`). Progress 144/165. Last LOG event: HANDOFF 2026-11-29T14:44Z (previous master). main `48ec324`, push CI green on `358a419` (run 46241970084)._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -11,11 +11,11 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | REAL-WEBVIEW-SMOKE | running (a7306bcde2836b5cb, medium; resumed 15:18Z after the plan-mode leak) | 15:00Z | PARTIAL: (a) pass, (c) red on base (R27) |
-| design-system | P18.08 | phase 1 plan (a8eebb4612beca9a7, medium) | 15:19Z | RTL-DS merged (BATCH-8) |
+| design-system | P18.08a | building (a53321f9ef458a3e0, medium; plan by a8eebb4612beca9a7 approved with changes) | 15:19Z | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
 | ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
-| apple-designer (owner's own session) | AW plan | outside the master's dispatch; plan mode | 2026-11-29 | — (APPLE_WEB_HANDOFF.md, untracked) |
+| apple-designer (owner's session apple-web-ui-redesign) | P19.02 AW-TOKENS next | owner-run; A-APPLE-WEB recorded | 2026-11-29 | P19.01 AW-SPEC merged 6e5b644 |
 
 ## In progress
 - ui-authoring WIRE-WINDOWS (R27: secondary windows showed the placeholder).
@@ -25,7 +25,7 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 None.
 
 ## Queued next (in order)
-2. P18.08 (design-system): Insights e2e, axe, visual baselines — coordinate with the AW redesign (both touch baselines and `app/e2e/`).
+2. P18.08b (design-system: zoom, ar-XB, axe) after P18.08a; then tell apple-designer (P19.03 AW-PRIM needs P18.08 + WIRE-WINDOWS).
 3. P18.09 (master) after P18.08.
 4. WIRE-P15.01b (ui-authoring, after WIRE-WINDOWS).
 5. Preact branch table for the owner (MASTER_HANDOFF §5); CP-05 part 2 (§6); follow-up queue (§7); disk prune (§9).
