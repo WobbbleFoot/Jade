@@ -242,6 +242,15 @@ Yes: only the merge commit just made, local, never pushed (the branch has no rem
 **19:05Z | DECISION | no objection, no reply**
 Both follow the rule already agreed (behaviour fix, no new UI, merged before the AW step for that folder), and the message asks for an answer only if I disagree. For AW-READ Card info to remember: `CardInfoSheet` now also hosts `EditNoteSheet`, one modal at a time; Edit and Browse are hidden where no handler exists, so the restyle must not assume those buttons are always present.
 
+**19:14Z (exact) | MSG-IN | master: the machine was not quiet**
+Its correction, its mistake: the design-system agent on SIDEBAR-NARROW-RACE ran about 24 minutes of throttled Playwright overlapping my run (its brief predated my lock); load about 16–18 until a few minutes before. It asks me to re-run alone any timing failure or screenshot difference before treating it as real. That agent has finished; nothing heavy of the master's is running; its briefs during my lock now say "no Playwright".
+
+**19:14Z | READ | run checked**
+Output of task `bwvl2kgiv`: at test 488 of 1062 (`gallery.a11y.spec.ts`, light-hc). A search for failure, flaky or numbered-error lines found 0. `gallery.visual.spec.ts` has not started, so the screenshots run after the overlap ended.
+
+**19:14Z | DECISION | how the overlap is handled** (msg to the master sent)
+A failure in the overlapped part (tests 1 to about 480) is re-run alone before I call it real, and both runs are reported as they are. A screenshot difference is never put down to load without looking at the image. Asked the master to keep the machine quiet until I report the end of the run, then G7.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
