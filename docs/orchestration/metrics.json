@@ -56,9 +56,9 @@
     "value": 2
   },
   "tests": {
-    "e2e": 642,
+    "e2e": 645,
     "rust": 1322,
-    "vitest": 1714
+    "vitest": 1766
   },
   "updated": "2026-11-29T08:18Z"
 }
