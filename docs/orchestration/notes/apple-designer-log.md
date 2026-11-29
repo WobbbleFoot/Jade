@@ -211,7 +211,24 @@ G0 is eslint, tsc and prettier for the app; G1 is full vitest (1740, up from 172
 **18:42Z (exact) | GATE | entire Playwright suite with screenshots started**
 `PW_VISUAL=1 PW_PORT=1467 pnpm -C app exec playwright test --workers=2 --reporter=line`, in the background (task `bwvl2kgiv`). Expected: every test passes, and the only new images are `type-light.png`, `type-dark.png`, `type-light-hc.png`, which are already committed, so no image should be written or differ. No `--update-snapshots`. Still to run after it: G7.
 
+**18:42Z–18:59Z | OWNER | "what are we waiting on exactly?"**
+wobbblefoot, verbatim: "what are we waiting on exactly?". I read the run's output: test 8 of 1062 at that moment. Told them: the entire Playwright run, then G7, hosted CI on three systems, then the merge; one to two hours if all stays green; I stop and say what broke if anything goes red.
+
+**18:59Z (exact) | MSG-IN | master: WIRE-DECKOPTIONS approved; two more gaps in my folders**
+- WIRE-DECKOPTIONS goes into its next batch after my unlock. It adds `app/src/platform/handlers-coverage.test.ts`, a ratchet that fails when a button or menu item dispatches an action nothing handles. Allowlist entries tagged "AW-REST (P19.09)": `openHelp`, `showShortcuts`. When AW-REST builds the shortcuts overlay those two entries must be deleted, or the ratchet fails as stale.
+- (1) STUDY-ANSWER-MENU: native Study menu items Show Answer, Again, Hard, Good, Easy have no bus handler; only the Reviewer's keys work. ui-study now, or fold into AW-REF?
+- (2) EDITNOTE-OUTSIDE-STUDY: Card Info's Edit button in the main window (for example from Insights) dispatches `editNote`, which only the Reviewer handles; outside study it does nothing. Same question.
+
+**18:59Z | DECISION | both go to the master's agents now** (msg `dd5caf86`)
+Rule applied, the one wobbblefoot approved in the resume plan: a behaviour fix with no new UI goes to its agent now and merges before the AW step that restyles that folder; only new UI folds into AW. So: (1) ui-study now, before AW-REF branches, the key guard covering the menu items too, may ride with WIRE-STUDY-ACTIONS if that stays small (master's call); (2) now, agent is the master's call, must merge before AW-READ's Card info step. Both: no styling, existing classes, tests named in the report. I did not ask wobbblefoot again: it is the same rule on two more cases, not a new one.
+Also told the master: `handlers-coverage.test.ts` is in `app/src/platform/`, outside my path grant, so at AW-REST I ask it for the two-line allowlist edit or a grant. And the merge status so far.
+
 ## Open items (kept current)
+| Item | Waiting on | Since |
+|---|---|---|
+| Entire Playwright run (task `bwvl2kgiv`, 1062 tests) → G7 → PR → CI on 3 systems → merge → MERGED / MERGE-UNLOCK | the machine, then me | 18:42Z |
+| STUDY-ANSWER-MENU merged before AW-REF; EDITNOTE-OUTSIDE-STUDY before AW-READ Card info | master | 18:59Z |
+| AW-REST: `openHelp`, `showShortcuts` leave the allowlist in `app/src/platform/handlers-coverage.test.ts` (not my path) | me to ask the master | AW-REST |
 | Item | Waiting on | Since |
 |---|---|---|
 | D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
