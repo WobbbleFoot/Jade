@@ -27,7 +27,11 @@ release *args:
 dev:
     pnpm -C app tauri dev
 
-# Full lint + typecheck + test (must pass before every commit).
+# Per-commit check: fmt, clippy and the tests for what you touched only (owner CI speed policy).
+check-fast:
+    tools/check-fast.sh
+
+# Full lint + typecheck + test, Playwright included (CI runs the suites at merge; per commit use check-fast).
 check: check-rust check-app
 
 check-rust:
