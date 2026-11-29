@@ -318,7 +318,7 @@ function DashboardTree({
                     }}
                     className={OPEN_BUTTON}
                   >
-                    {node.name}
+                    <bdi>{node.name}</bdi>
                   </button>
                 </div>
                 {COLUMNS.map((c) => (

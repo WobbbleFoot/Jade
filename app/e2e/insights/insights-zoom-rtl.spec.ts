@@ -155,16 +155,17 @@ test.describe("insights in ar-XB", { tag: "@a11y" }, () => {
     expect(Math.min(...cells), "first figure is left of the name").toBeLessThan(opener);
   });
 
-  // Finding 1 (see the report): deck names on the Dashboard are bare text in a button, not wrapped
-  // in <bdi>, so a name with "::" or punctuation next to Arabic text can reorder. The Deck title is
-  // isolated already. This pins today's behaviour so the test goes red when the fix lands; then
-  // flip `dashboard` to true.
-  test("deck names on the Dashboard and Deck screen are not yet inside <bdi> (finding 1)", async ({
+  // Finding 1 (P18.08b report): deck names on the Dashboard buttons were bare text, so a name with
+  // "::" or punctuation next to Arabic text could reorder. Fixed at integration (BATCH-9): the name
+  // is wrapped in <bdi>, like the Deck title and the sidebar.
+  test("deck names on the Dashboard and Deck screen are inside <bdi> (finding 1, fixed at integration)", async ({
     page,
   }) => {
     await openRtlLevel(page, "dashboard");
     const isolated = (el: Element) =>
-      el.closest("bdi") !== null || getComputedStyle(el).unicodeBidi.includes("isolate");
+      el.closest("bdi") !== null ||
+      el.querySelector("bdi") !== null ||
+      getComputedStyle(el).unicodeBidi.includes("isolate");
     const opener = page.getByRole("button", { name: /Open Insights for Biology/ }).first();
     const dashboard = await opener.evaluate(isolated);
     await opener.click();
@@ -176,7 +177,7 @@ test.describe("insights in ar-XB", { tag: "@a11y" }, () => {
     await expect(title).toHaveCount(1);
     const deck = await title.evaluate(isolated);
     // The Deck title is already isolated (the measured control that the check can say true).
-    expect({ dashboard, deck }).toEqual({ dashboard: false, deck: true });
+    expect({ dashboard, deck }).toEqual({ dashboard: true, deck: true });
   });
 
   // Control for the test above: the check can pass, on the sidebar, whose names are in <bdi>.
