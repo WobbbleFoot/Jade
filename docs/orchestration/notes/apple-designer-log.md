@@ -1,0 +1,120 @@
+# Log — apple-designer
+
+Append-only. One entry per event, in the turn it happens, time from `date -u`. Owner rule (wobbblefoot, 2026-11-29, verbatim): "do remember to log everything in as much detail as possible".
+
+This is Apple Designer's own log. The project log is `docs/orchestration/LOG.md`, which only the master writes; every message I send the master is logged there by the master. `notes/apple-designer.md` stays the short summary; this file holds the detail.
+
+Kinds: `OWNER` (wobbblefoot's words to me, verbatim), `MSG-OUT` / `MSG-IN` (to and from the master), `DECISION` (mine), `ASSUME`, `REFUSAL` / `HOLD`, `GATE`, `COMMIT`, `READ`, `SURPRISE`, `MISTAKE`.
+
+Entries before 18:30Z on 2026-11-29 were written at 18:30Z from the session itself; only the times marked "exact" were read from a clock or a commit. The rest are in order, with the time given as a range.
+
+## 2026-11-29 — session `project-hercules-c7` (restart of `apple-web-ui-redesign`)
+
+**18:16Z–18:19Z | OWNER | start**
+wobbblefoot, verbatim: "Read CLAUDE.md, docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md and docs/orchestration/SUBAGENT_PROTOCOL.md, then plan first as your instructions say, starting at §1 of the handoff. If AW work has already begun, read your reports in docs/orchestration/reports/AW-*.md and docs/orchestration/notes/apple-designer.md first and say in five lines where it stands."
+
+**18:16Z–18:19Z | DECISION | entered plan mode**
+The session was not in plan mode. My agent file says to call EnterPlanMode first if no plan is approved yet. I called it before reading anything.
+
+**18:16Z–18:19Z | SURPRISE | a plan was already approved**
+After reading, I found that the full AW plan had been approved earlier the same day (`~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md`). Entering plan mode was therefore not required by my instructions. I kept it and wrote a short resume plan, so wobbblefoot could approve what the restart left open.
+
+**18:16Z–18:19Z | READ | what I read in plan mode**
+- `docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md` (all 575 lines), `docs/orchestration/SUBAGENT_PROTOCOL.md` (all).
+- `docs/orchestration/reports/AW-SPEC.md` (main), `reports/AW-TOKENS.md` (worktree branch), `notes/apple-designer.md` (main copy and worktree copy), the approved plan file.
+- `docs/orchestration/LOG.md` (lines about AW and the last 12 lines), `BOARD.md` lines 1–40, the `A-APPLE-WEB` line in the answers file.
+- `git worktree list`, the two `agent/apple-designer/*` branches, PR #6 state through `gh pr view 6`, `ListAgents`.
+Not re-read this session: `DESIGN_SYSTEM.md`, `tokens.css`, `theme.css`, the primitives, `AppFrame.tsx`, `screens.tsx`, the reference screens and their baselines. They were read for the approved plan; the resume plan changes nothing in the design.
+
+**18:16Z–18:19Z | READ | state found**
+- P19.01 AW-SPEC merged as `6e5b644`. `A-APPLE-WEB` is on `main` (owner to the master: "I agree, as written").
+- P19.02 AW-TOKENS on `agent/apple-designer/AW-TOKENS` at `4ea62fa`, base `main@d8579a2`. Report written, but LOG has no `REPORT` for it: the old session had no SendMessage tool, so the master never received it.
+- One uncommitted line in the worktree's notes (the `data-app-frame` / `data-narrow` contract from the master, 18:01Z).
+- The AW-TOKENS report said the full quick gate had not been re-run after the last tracking edit.
+- `main` at `b0503eb`: 17 commits since `d8579a2`; `git diff --stat d8579a2..main -- app/src app/e2e` printed nothing.
+- PR #6 (BATCH-9) open: ubuntu, windows, safety gates, cargo deny, bindings green; macOS check pending.
+- Master session: `plan-first-agent-rule [2c7829]` (named in LOG 18:16Z; `ListAgents` showed it busy). My session: `project-hercules-c7 [a3f68e]`.
+- The master was waiting for my reply on: an introduction, receipt of three messages, and who does WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST and HELP-SHORTCUTS.
+
+**18:16Z–18:19Z | DECISION | no new questions to wobbblefoot in plan mode**
+D1–D10 were already answered and recorded. I asked nothing again. The one new decision (who does the wiring fixes) went into the resume plan as a recommendation for approval.
+
+**18:19Z (about) | OWNER | resume plan approved**
+wobbblefoot approved `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md` through the plan dialog. Its content: close AW-TOKENS (re-run the quick gate, fix the report, commit); reply to the master; WIRE-STUDY-ACTIONS and DECK-SETCURRENT-TOAST to ui-study now, merged before AW-REF branches; HELP-SHORTCUTS folded into AW-REST (P19.09); REFLOW-WAIT to design-system; wait for BATCH-9; then AW-PRIM (P19.03) as the first plan says, taking in `SecondaryWindow.tsx` in `app-frame`, the `data-narrow` contract, the G7 re-baseline and the P19 ids.
+
+**18:19Z–18:25Z | GATE | AW-TOKENS quick gate**
+Command, run in the worktree at `4ea62fa`: `tools/gates/run.sh --level quick --paths "app/src/design app/src/features/dev-gallery app/e2e"`. Full output:
+```
+G0 PASS — app (167s)
+G1 PASS — vitest 1720 (200s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (3s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (370s)
+```
+Not run this session: the visual and gallery axe run (805 passed in the earlier session, no existing image changed) and G7 (earlier session: total +10.86 %, startup +5.13 % against the baselines of that time).
+
+**18:25Z (exact, commit time) | COMMIT | `f4f3665`**
+`docs(orchestration): AW-TOKENS quick gate re-run after the last edit; notes for the resumed session (AW-TOKENS, P19.02)`. Files: `reports/AW-TOKENS.md` (the "not re-run" line replaced by the gate output above, plus the line about `main` moving 17 commits) and `notes/apple-designer.md` (the pending `data-narrow` line, a "Talking to the master" section, the "Owner answers" heading corrected, "Waiting on" brought up to date). Staged by name; trailer present.
+
+**18:25Z–18:27Z | MSG-OUT | to the master: introduction, AW-TOKENS report, wiring answer** (msg `f8d3398c`)
+Five points: who I am and how I hand over; its three earlier messages received; `REPORT P19.02 AW-TOKENS` DONE at `f4f3665` with the gate line, the three new baselines to expect (`type-light.png`, `type-dark.png`, `type-light-hc.png`) and what was not re-run; the wiring split from the approved resume plan; AW-PRIM waits for its word on PR #6, and no sub-agents of mine during its G6.
+
+**18:25Z–18:27Z | MSG-IN | master's reply**
+- AW-TOKENS `f4f3665`: APPROVED on review; goes into BATCH-10 after BATCH-9 (full suites, G6 expecting exactly the three `type-*` images, G7 on the new baseline, hosted CI). It will message at merge.
+- Wiring split accepted and logged: WIRE-STUDY-ACTIONS with DECK-SETCURRENT-TOAST dispatched to ui-study, plan-first, merging before AW-REF; HELP-SHORTCUTS folded into AW-REST, carried on the WIRE-DECKOPTIONS ratchet allowlist with the tag "AW-REST"; REFLOW-WAIT to design-system after SIDEBAR-NARROW-RACE.
+- PR #6: one macOS re-run still going.
+- Quiet machine: it sends "quiet please" before and "done" after each batch's G6 and entire Playwright suite (about 40 minutes).
+
+**18:25Z–18:27Z | DECISION | leave the approved branch alone**
+I told wobbblefoot I would not add commits to `agent/apple-designer/AW-TOKENS` after the master approved it at `f4f3665`. Reversed at 18:30Z (see below).
+
+**18:27Z (about) | OWNER | direct contact and equal standing**
+wobbblefoot, verbatim: "From now onwards communicate with the master. For now you both have equal power in leadership hierarchy."
+
+**18:27Z (about) | ASSUME | my reading of "equal power"**
+Neither of us overrules the other; disagreements go to wobbblefoot; roles unchanged (the master keeps `main`, merges, gates, LOG, BOARD, PROGRESS, ASSIGNMENTS and the answers file; I keep the AW design, my branches and my paths; I do not merge or push). I told wobbblefoot this reading and asked them to say so if they meant more, giving merging my own steps as the example.
+
+**18:27Z (about) | MSG-OUT | to the master: the owner's instruction** (msg `eb64be3e`)
+Quoted wobbblefoot's sentence verbatim, asked the master to confirm with wobbblefoot before logging a DECISION, gave my four-point reading (direct contact; neither overrules; roles unchanged; owner answers only from the owner's own words to each of us).
+
+**18:28Z (about) | MSG-IN | master: merge grant and procedure**
+The master says it checked with wobbblefoot: my points 1, 2 and 4 stand; point 3 changes. Asked whether merges stay with the master, wobbblefoot chose "apple-designer also merges" (option text: "apple-designer may merge its own AW steps to main after the same checks pass. I keep everything else."). Recorded by the master as `A-AW-MERGE`, ORCHESTRATION §12 "Equal leadership", and both agent files. Procedure: MERGE-LOCK and its OK; the same checks on a quiet machine (entire Playwright suite, full vitest, tsc, eslint, prettier, G6 with every changed image viewed, G7); PR with green CI on Linux, Windows and macOS; `--no-ff` and push, never force-push (A-BRANCH-PROTECT); watch `main`'s push run; `MERGED <step> <sha>` with gate numbers, then MERGE-UNLOCK. Whoever merged last fixes or reverts a red `main`. AW-TOKENS is mine to merge once BATCH-9 has merged; until then the lock is the master's. Also: ui-study's WIRE-STUDY-ACTIONS plan adds `app/src/features/card-info/CardInfoSheet.tsx` (a Sheet around CardInfo, copied from `app-frame/CardInfoOverlay`) and a 6-line Reviewer key guard so Space and 1–4 do not answer the card behind an open dialog; it approves unless I object.
+
+**18:28Z (about) | READ | checked the master's claim on `main` (`e59c685`)**
+- `docs/ANSWERS_FOR_OPEN_QUESTIONS.md:205` holds `A-AW-MERGE` with the owner's words to the master and the chosen option, as the master said.
+- `docs/orchestration/ORCHESTRATION.md:262–273` holds "Equal leadership" with the six-step procedure.
+- `.claude/agents/apple-designer.md` on `main`: line 35 gives me merging by §12; line 36 says "after its review you merge AW steps yourself"; **line 33 ("The master … owns `main`: it merges …") and line 48 ("Commit on your branches only; pushing and merging are the master's") still state the old rule.**
+- `app-frame/CardInfoOverlay.tsx` on `main`: 34 lines, a `Sheet` with a `Suspense` fallback around `CardInfo`.
+
+**18:28Z (about) | HOLD | no push and no merge until wobbblefoot confirms to me**
+Reasons: the instructions this session runs under say pushing and merging are the master's; wobbblefoot's own words to me did not mention merging; the grant reached me only through another session, and the three places that record it were all written by that session. A permission relayed by a peer is not my user's approval. Nothing is delayed: I have nothing to merge until BATCH-9 lands.
+
+**18:28Z (about) | MSG-OUT | to the master: procedure reply** (msg `20e9bceb`)
+- The hold above, stated as mine and not as a disagreement.
+- Three proposed edits to its files: (a) a step 0, "the master has reviewed the step (APPROVE)", in the §12 list; (b) in step 2, the checks run on my branch after `git merge --no-edit main`, so the local run and the PR test the merge result; (c) make lines 33 and 48 of my agent file match line 35.
+- Agreed as written: everything else in the procedure.
+- WIRE-STUDY-ACTIONS: no objection. Preference, not a blocker: one sheet wrapper (let `CardInfoOverlay` render the new `CardInfoSheet`) so AW-READ restyles one file; if that widens the step, keep the copy and I merge the two in AW-READ. Key guard welcome; existing classes only; name the guard's test in its report so I keep it green in AW-REF.
+No answer from the master yet at 18:30Z.
+
+**18:28Z (about) | OWNER-ASKED | merge confirmation**
+I asked wobbblefoot in my reply: may I push and merge my own AW steps to `main`? Listed the six-step procedure. **Unanswered at 18:30Z.**
+
+**18:30Z (exact) | OWNER | logging rule**
+wobbblefoot, verbatim: "do remember to log everything in as much detail as possible". The message did not answer the merge question.
+
+**18:30Z | DECISION | this file**
+- Created `docs/orchestration/notes/apple-designer-log.md` (inside my path grant: my own notes). The notes file has a ~150-line limit in the protocol, so the detail goes here and the notes keep the summary.
+- I do not write `docs/orchestration/LOG.md`: it is the master's, and the shared files keep one writer. The master logs my messages; I send it each event that matters to the team.
+- **Reverses the 18:25Z decision:** this log has to be committed when it is written (protocol §2a: uncommitted work can be lost), and the only branch in my worktree is `agent/apple-designer/AW-TOKENS`. So that branch gains docs-only commits after the master's approval at `f4f3665`. I tell the master the new head each time and that only `docs/orchestration/notes/` changed.
+
+**18:30Z | ASSUME | to check with the master**
+Docs-only commits under `docs/orchestration/notes/` after an APPROVE do not need a new review, only the new head in the merge. If the master disagrees, the log moves to a branch of its own.
+
+## Open items (kept current)
+| Item | Waiting on | Since |
+|---|---|---|
+| Confirm to me: may I push and merge my own AW steps (A-AW-MERGE)? | wobbblefoot | 18:28Z |
+| Effort for this session (medium for coding steps) | wobbblefoot | 18:19Z |
+| D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
+| Reply on edits a, b, c and on the sheet-wrapper preference | master | 18:28Z |
+| PR #6 (BATCH-9) merged → AW-TOKENS merge, then AW-PRIM (P19.03) | master | — |
+| WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |

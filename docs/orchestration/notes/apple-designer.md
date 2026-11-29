@@ -29,6 +29,16 @@ D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px 
 - Sub-agents never update baselines; I do, on a quiet machine, and re-run three times.
 - One Bash command per call, `git` on its own, files staged by name.
 
+## Logging (owner, 2026-11-29: "log everything in as much detail as possible")
+- Every event goes into `notes/apple-designer-log.md` in the turn it happens, with `date -u`, and is committed at once. Owner words verbatim. This file stays the summary.
+- `LOG.md` is the master's; send it each event that matters to the team.
+
+## Equal leadership (owner, 2026-11-29)
+- wobbblefoot to me: "From now onwards communicate with the master. For now you both have equal power in leadership hierarchy." Neither overrules the other; disagreements go to wobbblefoot.
+- The master recorded a merge grant for my AW steps (`A-AW-MERGE`, ORCHESTRATION §12). **I hold: no push, no merge until wobbblefoot confirms it to me directly.**
+- Quiet machine: the master sends "quiet please" / "done" around its G6 and Playwright runs.
+- HELP-SHORTCUTS is on the WIRE-DECKOPTIONS ratchet allowlist tagged "AW-REST": remove it there when AW-REST builds the overlay.
+
 ## Talking to the master
 - The master is the session running `claude --agent master`; find it with ListAgents (its name changes), reply with SendMessage.
 - Resume plan approved by wobbblefoot 2026-11-29: `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md`. In it: WIRE-STUDY-ACTIONS and DECK-SETCURRENT-TOAST go to ui-study now (must merge before AW-REF branches); HELP-SHORTCUTS folds into AW-REST (P19.09); REFLOW-WAIT goes to design-system.
