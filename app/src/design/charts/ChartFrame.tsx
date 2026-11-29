@@ -238,6 +238,8 @@ export function ChartFrame({
           width={width}
           height={height}
           viewBox={`0 0 ${String(width)} ${String(height)}`}
+          // Time runs left to right in every locale (RTL-DS): `dir` is not mapped on <svg>, CSS is.
+          style={{ direction: "ltr" }}
           className="block overflow-visible"
         >
           {renderPlot(width, active)}
@@ -260,7 +262,7 @@ export function ChartFrame({
                     <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
                   )}
                   <span className="text-label-2">{r.label}</span>
-                  <span className="ml-auto pl-2 tabular-nums">{r.value}</span>
+                  <span className="ms-auto ps-2 tabular-nums">{r.value}</span>
                 </span>
                 {r.hint && <span className="text-label-3">{r.hint}</span>}
               </span>
@@ -287,7 +289,7 @@ export function ChartFrame({
                   scope="col"
                   className={cx(
                     "py-1 font-semibold text-label-2",
-                    i === 0 ? "text-left" : "text-right",
+                    i === 0 ? "text-start" : "text-end",
                   )}
                 >
                   {c}
@@ -300,11 +302,11 @@ export function ChartFrame({
               <tr key={r.key} className="border-t border-separator">
                 {r.cells.map((cell, i) =>
                   i === 0 ? (
-                    <th key={i} scope="row" className="py-1 text-left font-normal">
+                    <th key={i} scope="row" className="py-1 text-start font-normal">
                       {cell}
                     </th>
                   ) : (
-                    <td key={i} className="py-1 text-right">
+                    <td key={i} className="py-1 text-end">
                       {cell}
                     </td>
                   ),

@@ -31,7 +31,7 @@ export interface RetentionTableProps {
 }
 
 const GROUPS = ["young", "mature", "total"] as const;
-const CELL = "px-2 py-1 text-right tabular-nums";
+const CELL = "px-2 py-1 text-end tabular-nums";
 
 export function RetentionTable({
   title,
@@ -68,7 +68,7 @@ export function RetentionTable({
               ))}
             </tr>
             <tr>
-              <th scope="col" className="py-1 pr-2 text-left font-semibold">
+              <th scope="col" className="py-1 pe-2 text-start font-semibold">
                 {labels.period}
               </th>
               {GROUPS.map((g) => [
@@ -87,7 +87,7 @@ export function RetentionTable({
           <tbody>
             {rows.map((r) => (
               <tr key={r.period} className="border-t border-separator">
-                <th scope="row" className="py-1 pr-2 text-left font-normal">
+                <th scope="row" className="py-1 pe-2 text-start font-normal">
                   {labels.periods[r.period]}
                 </th>
                 {GROUPS.map((g) => [

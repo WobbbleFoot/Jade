@@ -457,7 +457,7 @@ export function AppFrame({
           run("toggleSidebar");
         }}
       >
-        <PanelLeft />
+        <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
       <IconButton
         label={STRINGS.toolbar.back}

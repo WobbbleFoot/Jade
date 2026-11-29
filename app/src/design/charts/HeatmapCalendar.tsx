@@ -140,11 +140,11 @@ export function HeatmapCalendar({
       />
       {scaleLabels && (
         <div aria-hidden className="flex items-center gap-1 self-end text-footnote text-label-2">
-          <span className="pr-1">{scaleLabels[0]}</span>
+          <span className="pe-1">{scaleLabels[0]}</span>
           {HEAT_BG.map((bg) => (
             <span key={bg} className={cx("size-2.5 rounded-xs", bg)} />
           ))}
-          <span className="pl-1">{scaleLabels[1]}</span>
+          <span className="ps-1">{scaleLabels[1]}</span>
         </div>
       )}
     </div>

@@ -314,7 +314,9 @@ export function SearchField({
               {(item: ListItem) => (
                 <Autocomplete.Item key={item.id} value={item} className={cx(MENU_ITEM, "h-7 px-2")}>
                   {item.icon}
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{item.label}</bdi>
+                  </span>
                   {item.detail !== undefined && (
                     <span className={OPTION_DETAIL}>{item.detail}</span>
                   )}
