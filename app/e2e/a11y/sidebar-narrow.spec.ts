@@ -19,27 +19,16 @@ test(
     await expect(today).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
+    // The peek and the wide sidebar look the same, so `today` cannot tell them apart. The frame
+    // says what it has seen (`data-narrow`): wait for it to see the wide window before narrowing
+    // again, because narrowing before that is no change at all, and the peek rightly stays open.
+    const frame = page.locator("[data-app-frame]");
+    await expect(frame).toHaveAttribute("data-narrow", "true");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(frame).toHaveAttribute("data-narrow", "false");
     await expect(today).toBeVisible();
-    // The peek and the wide sidebar look the same, so wait until the page has seen the wide
-    // window (the media query changed and its change event was delivered, a frame later); narrowing
-    // again before that is no change at all, and the peek rightly stays open.
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const query = window.matchMedia("(max-width: 699px)");
-          const done = () => {
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                resolve();
-              });
-            });
-          };
-          if (query.matches) query.addEventListener("change", done, { once: true });
-          else done();
-        }),
-    );
     await page.setViewportSize({ width: 640, height: 400 });
+    await expect(frame).toHaveAttribute("data-narrow", "true");
     await expect(today).toBeHidden();
   },
 );

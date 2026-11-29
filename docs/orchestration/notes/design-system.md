@@ -192,3 +192,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - A failed `@visual` run with no baseline writes the PNG into `e2e/__screenshots__/` as well: delete it.
 - `tools/gates/run.sh --paths` takes a comma-separated list.
 - Dashboard deck-name buttons are not in `<bdi>` (pinned, finding 1 in the report).
+## SIDEBAR-NARROW-RACE (R22)
+- `[data-app-frame]` carries `data-narrow="true|false"`, the media state the frame has COMMITTED. It is a test contract: specs that resize the viewport wait on it (web-first) instead of a matchMedia/rAF probe, because "viewport resized" is not "the app has seen it". Keep it through the AW steps.
+- A peek (narrow sidebar opened by toggle) looks the same as the wide sidebar, so `today` visibility cannot tell them apart; narrowing again before the app saw the wide window is no change and the peek rightly stays open.
+- Linux Chromium never reproduced it (old test and a no-wait back-to-back both 30/30 at 4x, 10x, 20x CDP CPU throttle). Do not claim a measured before/after; macOS CI is the evidence.
+- CDP throttling at 20x makes the whole page slow: 4 workers on a loaded host gave 30 s timeouts on every variant. Use 3 workers and `--timeout=120000`, and never wrap playwright in `timeout N` (it kills the vite webServer, the rest fail ERR_CONNECTION_REFUSED). 90 tests at 20x take about 24 min.
+- Waiting in the shell: `pgrep -f <pattern>` matches your own polling command; poll a log file for the result line instead. Run long Playwright jobs in the background with output to the scratchpad.
