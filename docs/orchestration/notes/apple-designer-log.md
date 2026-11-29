@@ -579,12 +579,15 @@ For GALLERY-AXE-FAST's proof runs (timed before and after, the 399-result equiva
 **23:13Z | MSG-OUT + HOLD | quiet confirmed** (msg `da35114e`)
 Nothing of mine was running when the request came (unlike 21:36Z). Hold until "done": no browser, no node script, no build; file edits and docs commits only.
 
+**23:38Z (exact) | MSG-IN | master: "done"; GALLERY-AXE-FAST proved out**
+The quiet window is over. Its numbers (the master's report of the run; I have not read `reports/GALLERY-AXE-FAST.md` on that branch): 602 s → 151 s wall at 2 workers; median 2.7 s → 0.52 s per test, iframe sections included; the 399 results identical to the per-page run; the planted violation (an unlabelled button in `badge`) fails exactly `badge` in light, dark and light-hc with the same summary text as the old spec; after the failure the next sections ran on a fresh worker; 1, 2 and 4 workers pass; no section stays on a fresh page; no portal allowlist entry; the hook is behind `import.meta.env.DEV`. It goes into BATCH-11 after CI-SPEED merges.
+My hold of 23:13Z is lifted. Nothing of mine ran during the window. No reply needed; none sent.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet window from 23:13Z, about 60 min: nothing heavy until the master's "done" | master | 23:13Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
-| GALLERY-AXE-FAST proof runs, then its merge; in AW-PRIM keep `window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`; read its report before I write the gallery walker | master | 23:13Z |
+| GALLERY-AXE-FAST in BATCH-11 (after CI-SPEED); in AW-PRIM keep `window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`; read its report before I write the gallery walker | master | 23:38Z |
 | PR #9 (CI-SPEED) merged → the new §12 is the rule for my merges | master | 22:36Z |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
