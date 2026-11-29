@@ -11,13 +11,13 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | PREACT-FOCUS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:17Z | AXE-HEAVY approved, BATCH-7 |
+| design-system | PREACT-FOCUS r1 (key-before-ready races; first-key window) | in progress | 2026-11-29T02:47Z | AXE-HEAVY in BATCH-7 |
 | ui-study | — | idle (INSIGHTS-POLISH-1 approved, BATCH-7; next: Insights/Stats RTL review, P18.08 support) | — | P18.05 complete pending merge |
-| ui-authoring | PREACT-IO-KEYS (blocks PREACT-MERGE) | in progress | 2026-11-29T02:12Z | P15.05c + P18.07 approved, BATCH-7 |
+| ui-authoring | — | idle (PREACT-IO-KEYS approved, on master/PREACT; next: P18.11, WIRE-P15.01b) | — | P15.05c + P18.07 in BATCH-7 |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-PREACT-IO-KEYS + PREACT-EDITOR-TYPING (ui-authoring) · PREACT-FOCUS (design-system). PREACT-MERGE blocked (R24: 3 defects under Preact). BATCH-7 = local branch master/BATCH-7 4cd2579, waiting on the bundle decision (owner) or Preact.
+PREACT-FOCUS r1 (design-system). Master: BATCH-7 local gates (integ master/BATCH-7), then G6, PR #4. main's push CI is RED (R25): 3 runs failed on focus e2e tests.
 
 ## In review / waiting to merge
 
