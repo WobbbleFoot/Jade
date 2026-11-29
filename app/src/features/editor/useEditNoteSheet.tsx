@@ -24,5 +24,5 @@ export function useEditNoteSheet(options: { onSaved?: () => void; api?: EditNote
         />
       </Suspense>
     );
-  return { open: setNoteId, sheet };
+  return { open: setNoteId, sheet, noteId };
 }

@@ -73,9 +73,8 @@ const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
 
 /** Literal dispatches whose handler exists only on another screen, and the step that fixes each. */
 const DISPATCH_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
-  // Card Info's Edit button falls back to dispatching `editNote` when no `onEdit` prop is given;
-  // only the Study screen handles it. ui-study's WIRE-STUDY-ACTIONS covers card-info (confirm).
-  editNote: "WIRE-STUDY-ACTIONS (card-info Edit; confirm)",
+  // Empty: Card Info's Edit no longer dispatches `editNote` (EDITNOTE-OUTSIDE-STUDY). Browse's
+  // `openBrowse` fallback is handled by the frame; its own gap is CARDINFO-BROWSE.
 };
 
 const stripComments = (source: string) =>

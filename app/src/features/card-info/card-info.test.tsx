@@ -100,11 +100,23 @@ describe("Card Info", () => {
     expect(screen.getByRole("columnheader", { name: "Ease" })).toBeInTheDocument();
   });
 
-  it("quick actions dispatch Browse and Edit, or call the given handlers", async () => {
-    const { dispatched, user } = setup();
+  // EDITNOTE-OUTSIDE-STUDY (owner-approved change of the former "dispatch Browse and Edit" test):
+  // Edit used to dispatch `editNote`, which only the Reviewer handles, so outside studying it did
+  // nothing. Edit now calls the host's `onEdit`; Browse still falls back to `openBrowse`.
+  it("Browse dispatches openBrowse; Edit calls onEdit with the note id", async () => {
+    const onEdit = vi.fn();
+    const { dispatched, user } = setup({ onEdit });
     await user.click(await screen.findByRole("button", { name: "Browse" }));
     await user.click(screen.getByRole("button", { name: "Edit Note" }));
-    expect(dispatched).toEqual(["openBrowse", "editNote"]);
+    expect(dispatched).toEqual(["openBrowse"]);
+    expect(onEdit).toHaveBeenCalledWith(REVIEW_CARD - 1);
+  });
+
+  it("with no onEdit there is no Edit button and no editNote dispatch", async () => {
+    const { dispatched, user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    expect(screen.queryByRole("button", { name: "Edit Note" })).not.toBeInTheDocument();
+    expect(dispatched).not.toContain("editNote");
   });
 
   it("passes the card and note ids to handlers", async () => {
