@@ -189,6 +189,28 @@ Told it: owner set my effort to medium and said "Proceed"; I see PR #6 all green
 **18:35Z | MSG-OUT | `MERGE-LOCK P19.02`**
 Sent with head `29535f3`, approved commit `f4f3665`, the note that more notes-only commits and the merge-of-main commit will follow and that I name the exact head again at the PR. I start nothing until its OK.
 
+**18:35Z | MSG-IN | master: lock granted**
+"OK — MERGE-LOCK P19.02 is yours." It checked `f4f3665..29535f3`: only my two notes files. It runs no merges and no heavy local suites until my `MERGE-UNLOCK`. `main`'s push run 46296037574 (`6c42b38`) still going; it tells me if it goes red. At the PR I send the exact head; it checks that the diff since `29535f3` is notes plus the merge of `main` only.
+
+**18:35Z | MERGE | §12 step 2: `git merge --no-edit main`**
+Local `main` at `a38b23a` (contains BATCH-9 `e644d82`). Merged cleanly ("ort"), 45 files, +1981 −29: BATCH-9's code (`App.tsx`, `SecondaryWindow.tsx`, `DeckOptionsWindow.tsx`, Insights e2e, `windows.spec.ts`, 10 new `insights-*` baselines, `g07-performance.sh`, smoke tools) and the master's docs. No conflict.
+
+**18:35Z | MISTAKE, corrected | merge commit had no trailer**
+`--no-edit` wrote the default message without the project's `Co-Authored-By` line. The master's merge commits carry it. The commit was local and unpushed, so I reworded it with `git commit --amend -m "Merge main (BATCH-9) into AW-TOKENS (P19.02)" -m "Co-Authored-By: …"`. Result: `93842bc`. No pushed history was rewritten.
+
+**18:36Z–18:42Z | GATE | quick gate on the merge result (`93842bc`)**
+`tools/gates/run.sh --level quick --paths "app/src/design app/src/features/dev-gallery app/e2e"`:
+```
+G0 PASS — app (181s)
+G1 PASS — vitest 1740 (189s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (5s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (375s)
+```
+G0 is eslint, tsc and prettier for the app; G1 is full vitest (1740, up from 1720 with BATCH-9's tests).
+
+**18:42Z (exact) | GATE | entire Playwright suite with screenshots started**
+`PW_VISUAL=1 PW_PORT=1467 pnpm -C app exec playwright test --workers=2 --reporter=line`, in the background (task `bwvl2kgiv`). Expected: every test passes, and the only new images are `type-light.png`, `type-dark.png`, `type-light-hc.png`, which are already committed, so no image should be written or differ. No `--update-snapshots`. Still to run after it: G7.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
