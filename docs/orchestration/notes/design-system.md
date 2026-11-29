@@ -164,3 +164,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Insights nav: ScreenId `insights` after stats; `INSIGHTS_ENABLED` constant in app-frame/insights-enabled.ts is the one line P18.11 changes; AppFrame prop `insightsEnabled` overrides it (tests). Off: no sidebar/palette entry, `go("insights")` ignored, an insights route shows Today.
 - InsightsScreen owns its h1 (in SCREENS_WITH_OWN_H1). Stats has no Go-menu entry/shortcut, so Insights has none either.
 - A fresh worktree has no node_modules: `pnpm install --offline --frozen-lockfile` in app/ takes about 1 s. Heredocs are refused by the tool in worktrees: use Write for scripts.
+## PREACT-FOCUS
+- Preact runs passive effects (`useEffect`) after the next frame (rAF, 100 ms fallback timer); React runs them before it handles the next discrete event. Base UI starts listening for Escape and moves focus into a popup in passive effects, so "the sheet is visible" is NOT "the sheet is usable" under Preact: an Escape sent right after `toBeVisible()` can be lost. Synchronise on focus inside the popup (same effect flush), not on visibility.
+- Deterministic loop: `palette-opener.spec.ts` case "(late frames)" wraps `requestAnimationFrame` with +1000 ms in an init script, so Preact falls back to its 100 ms timer. React is unaffected by the stub.
+- Running React locally: delete lines 78-84 (the `react*` aliases) of `vite.config.ts`, run, then `git checkout app/vite.config.ts`. Never commit that.
+- App code had no ordering dependence on this path: the palette's `ranRef` reset (passive effect) cannot race a run, because the run needs focus in the input and Base UI moves it in the same effect flush.
