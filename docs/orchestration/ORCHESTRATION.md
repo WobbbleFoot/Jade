@@ -268,7 +268,7 @@ Ten concurrent agents use many times the tokens of one. The master never invents
   1. apple-designer sends `MERGE-LOCK <step>` and waits for the master's `OK`. The master grants it only when no batch of its own is between PR and merge.
   2. Under the lock, it runs `git merge --no-edit main` into its branch (no rebase, no force-push), so the local run and the PR both test the merge result. Then it runs these checks on that result, on a quiet machine: the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (every changed image viewed; the AW baseline rule) and G7.
   3. It opens a PR from its branch. All hosted CI jobs must be green on Linux, Windows and macOS.
-  4. It merges with `--no-ff` into main and pushes; never force-push (A-BRANCH-PROTECT).
+  4. It merges with `--no-ff` into main and pushes, or merges the PR on GitHub with `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com`. The `--author-email` is required: without it GitHub stamps the merge commit with the account's private address (it happened on P19.02, b9a74e9). Never force-push (A-BRANCH-PROTECT).
   5. It watches main's push run.
   6. It sends the master `MERGED <step> <sha>` with the gate results, then `MERGE-UNLOCK`.
   The master logs GATE and MERGE, ticks PROGRESS and updates BOARD, metrics and RISKS, so the shared files keep one writer. A red main is fixed or reverted at once by whichever of the two merged last.

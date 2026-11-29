@@ -2,10 +2,13 @@
 
 ## Where things stand
 - Plan approved by wobbblefoot 2026-11-29: `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` (full token and motion design, step table).
-- AW-SPEC reported (`reports/AW-SPEC.md`). Next: AW-TOKENS. **wobbblefoot wants a pause before the first code step to set effort to medium.**
+- AW-SPEC (P19.01) merged as 6e5b644; A-APPLE-WEB is in the answers file. Steps are P19.01–P19.10: name both ids ("AW-TOKENS (P19.02)").
+- AW-TOKENS (P19.02) reported (`reports/AW-TOKENS.md`). Next: AW-PRIM (P19.03), only after the master says P18.08a/b and WIRE-WINDOWS have merged. Effort is medium since AW-TOKENS (owner).
+- Playwright `-g` through `pnpm exec`: no spaces in the pattern (use `'\stype(\s|$)'`). A full visual + gallery axe run is 805 tests, 45 min at load 20+.
+- Edit files with Edit/Write only: a `sed -i` slip in AW-TOKENS produced a half-applied change.
 - Worktree: `.claude/worktrees/apple-designer`. One branch per step, `agent/apple-designer/<STEP>`, each from current `main`.
 
-## Owner answers (not yet in the answers file; the master transcribes A-APPLE-WEB)
+## Owner answers (on `main` as A-APPLE-WEB)
 D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px / 32 px; no big title on tool screens · D3 black page · D4 pinned tests may move, each listed with before/after · D5 my sub-agents: Opus, high · D6 gate after three screens · D7 walkthrough waits · D8 WebKit CI for nav and motion specs (master edits CI) · D9 install `make-interfaces-feel-better` only after I read all of it (wobbblefoot runs the install) · D10 handoff paths + `app/src/i18n/locales/` + `app/src/i18n/ns/` · baselines: I regenerate, master verifies.
 
 ## Facts worth keeping
@@ -16,6 +19,7 @@ D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px 
 - Tests that pin old values: `tokens.test.ts` (radius/type scale, macOS body split, dark sidebar `#1e1e20`), `design/insights/insights.test.tsx:194–196`, `features/home/home.test.tsx:53`, the two primitive snapshot files.
 - `preloadScreen` is called from `app/src/main.tsx` (not my path): keep its call shape.
 - `data-tile` is free; Insights uses `data-tile-index`.
+- Master, 2026-11-29 (SIDEBAR-NARROW-RACE): the frame root in `AppFrame.tsx` carries `data-app-frame` and `data-narrow="true|false"`; `e2e/a11y/sidebar-narrow.spec.ts` waits on it. Keep both through AW-PRIM and AW-MOTION; if the frame root is renamed or moved, carry them over.
 - G7 counts CSS; total headroom was about 24.7 KB on 2026-11-29.
 - The 125 % reflow spec sets the root font size; token-sized text only scales with `data-text-size`.
 
@@ -25,6 +29,25 @@ D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px 
 - Sub-agents never update baselines; I do, on a quiet machine, and re-run three times.
 - One Bash command per call, `git` on its own, files staged by name.
 
+## Logging (owner, 2026-11-29: "log everything in as much detail as possible")
+- Every event goes into `notes/apple-designer-log.md` in the turn it happens, with `date -u`, and is committed at once. Owner words verbatim. This file stays the summary.
+- `LOG.md` is the master's; send it each event that matters to the team.
+
+## Talking to wobbblefoot (owner, 2026-11-29: "talk to me like im 5")
+- Short sentences, everyday words, no step ids or tool names unless asked, one ask at a time. Logs, reports and messages to the master stay exact.
+
+## Equal leadership (owner, 2026-11-29)
+- wobbblefoot to me: "From now onwards communicate with the master. For now you both have equal power in leadership hierarchy." Neither overrules the other; disagreements go to wobbblefoot.
+- Merge grant (`A-AW-MERGE`, ORCHESTRATION §12), confirmed to me by wobbblefoot at 18:31Z: "yes you can push to main". Scope: my own AW steps only, only by §12: 0 master APPROVE → 1 `MERGE-LOCK <step>`, wait for OK → 2 `git merge --no-edit main`, then entire Playwright, vitest, tsc, eslint, prettier, G6, G7 on a quiet machine → 3 PR, green on 3 OSes → 4 `--no-ff` merge and push, never force → 5 watch main's run → 6 `MERGED <step> <sha>` with numbers, then `MERGE-UNLOCK`. The master writes LOG/PROGRESS/BOARD. Whoever merged last fixes or reverts a red main.
+- Quiet machine: the master sends "quiet please" / "done" around its G6 and Playwright runs.
+- HELP-SHORTCUTS is on the WIRE-DECKOPTIONS ratchet allowlist tagged "AW-REST": remove it there when AW-REST builds the overlay.
+
+## Talking to the master
+- The master is the session running `claude --agent master`; find it with ListAgents (its name changes), reply with SendMessage.
+- Resume plan approved by wobbblefoot 2026-11-29: `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md`. In it: WIRE-STUDY-ACTIONS and DECK-SETCURRENT-TOAST go to ui-study now (must merge before AW-REF branches); HELP-SHORTCUTS folds into AW-REST (P19.09); REFLOW-WAIT goes to design-system.
+- After BATCH-9: `SecondaryWindow.tsx` is in `app-frame` (AW-PRIM part 3); G7 is re-baselined, so re-measure headroom before part 1.
+- For AW-READ (Insights): P18.08 findings (Ratio light-hc tints; gallery locale/direction param).
+
 ## Waiting on
-- wobbblefoot: effort change before AW-TOKENS; D9 install.
-- master: A-APPLE-WEB transcription; AW rows; word when P18.08 and WIRE-WINDOWS have merged (both before AW-PRIM).
+- wobbblefoot: D9 install.
+- master: AW-TOKENS gates and merge; word when BATCH-9 (PR #6: P18.08a/b, WIRE-WINDOWS) has merged, before AW-PRIM.

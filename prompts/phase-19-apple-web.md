@@ -43,3 +43,7 @@ _Added 2026-11-29 by the master after the owner confirmed A-APPLE-WEB to it dire
 ### P19.10 — AW-CLEAN: remove the old look
 **Do:** delete the old type tokens, `--shadow-1` and `shadow-raised`; add a retired-utility test and a walker over every section.
 **Done when:** the final baselines are in. P15.04's screen-reader walkthrough and P15.06 follow this step (D7).
+
+### P19.11 — AW-EXPLORE: three prototypes and the owner's choice
+**Do:** three stand-alone HTML/CSS prototypes (A Calm, B Focus, C Alive): Today, a deck page, and Study with its end of session, each in light and dark. They go under `docs/orchestration/reports/assets/AW-EXPLORE/`, with `reports/AW-EXPLORE.md` describing them. Nothing under `app/` changes (A-APPLE-WEB-2).
+**Done when:** wobbblefoot has chosen a direction, or a mix of parts, and the master has logged the choice as a DECISION. Then `DESIGN_SYSTEM.md` is amended and P19.03–P19.10 are re-planned for the owner's approval.

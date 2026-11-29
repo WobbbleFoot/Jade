@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import {
   crossfade,
   durationMs,
+  ease,
   presence,
   presenceStyle,
   SPRING_MS,
@@ -38,6 +39,13 @@ describe("spring tokens (§2.5)", () => {
       expect(props.get(`--motion-dur-${name}`), name).toBe(`${String(ms)}ms`);
     }
     expect(crossfade).toEqual({ duration: 0.15, ease: "linear" });
+  });
+
+  it("ease.fade is the fade curve, the same in CSS and as data (A-APPLE-WEB)", () => {
+    const props = computeCustomProperties(rules, { classes: [] });
+    expect(ease.fade).toEqual([0.4, 0, 0.6, 1]);
+    expect(props.get("--motion-ease-fade")).toBe(`cubic-bezier(${ease.fade.join(", ")})`);
+    expect(themeCss).toContain("--ease-fade: var(--motion-ease-fade);");
   });
 });
 

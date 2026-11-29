@@ -218,7 +218,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P13.02b | Postgres account store (deferred after 1.0) | P13.02 | 6 | 0 |
 | P13.05b | S3 media store | P13.05 | 8 | 0 |
 
-## `apple-designer` — 10 steps
+## `apple-designer` — 11 steps
 
 Owner's own session (A-APPLE-WEB); not dispatched by the master. Steps alias AW names (prompts/phase-19-apple-web.md).
 
@@ -226,7 +226,7 @@ Owner's own session (A-APPLE-WEB); not dispatched by the master. Steps alias AW 
 |---|---|---|---|---|
 | P19.01 | AW-SPEC: design spec and skills | — | 0 | 13 |
 | P19.02 | AW-TOKENS: new type, size, width and curve tokens | P19.01 | 1 | 12 |
-| P19.03 | AW-PRIM: primitives, frame chrome and value flips | P19.02, P18.08 | 2 | 11 |
+| P19.03 | AW-PRIM: primitives, frame chrome and value flips | P19.02, P18.08, P19.11 | 2 | 11 |
 | P19.04 | AW-REF: the three reference screens | P19.03 | 3 | 10 |
 | P19.05 | AW-GATE: owner approves the three reference screens | P19.04 | 4 | 9 |
 | P19.06 | AW-MOTION: screen change and navigation motion | P19.04 | 4 | 6 |
@@ -234,3 +234,4 @@ Owner's own session (A-APPLE-WEB); not dispatched by the master. Steps alias AW 
 | P19.08 | AW-WORK: tool screens | P19.05 | 5 | 6 |
 | P19.09 | AW-REST: everything else | P19.05 | 5 | 6 |
 | P19.10 | AW-CLEAN: remove the old look | P19.06, P19.07, P19.08, P19.09 | 6 | 5 |
+| P19.11 | AW-EXPLORE: three prototypes and the owner's choice | P19.02 | 2 | 12 |

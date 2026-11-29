@@ -12,6 +12,7 @@ import { INSIGHTS_CARD_SECTIONS } from "./sections-insights-card";
 import { INSIGHTS_MAP_SECTIONS } from "./sections-insights-map";
 import { OVERLAY_SECTIONS } from "./sections-overlays";
 import { STRUCTURE_SECTIONS } from "./sections-structure";
+import { TYPE_SECTIONS } from "./sections-type";
 import { MAINTENANCE_SECTIONS } from "../maintenance/gallery";
 import { OCCLUSION_SECTIONS } from "../editor/occlusion/gallery";
 
@@ -29,6 +30,7 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...INSIGHTS_CARD_SECTIONS,
   ...FRAME_SECTIONS,
   ...MOTION_SECTIONS,
+  ...TYPE_SECTIONS,
   ...MAINTENANCE_SECTIONS,
   ...OCCLUSION_SECTIONS,
   ...FEATURE_SECTIONS,

@@ -331,6 +331,113 @@ describe("tokens.css structure", () => {
   });
 });
 
+/**
+ * The apple.com language (A-APPLE-WEB, DESIGN_SYSTEM §2.2–2.3): new tokens that live beside the
+ * old ones until AW-CLEAN. Sizes are px at text scale 1; tracking is per font (Inter by default,
+ * 0 on macOS where the system font tracks itself).
+ */
+describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
+  const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+  const scaled = (px: string) => `calc(${px} * var(--text-scale))`;
+  const TYPE: Record<
+    string,
+    { size: string; leading: string; weight: string; inter: string; minPx: number }
+  > = {
+    display: {
+      size: scaled("clamp(34px, 3.04cqi + 15.74px, 48px)"),
+      leading: "1.083",
+      weight: "600",
+      inter: "-0.01em",
+      minPx: 34,
+    },
+    "screen-title": {
+      size: scaled("clamp(28px, 2.61cqi + 12.35px, 40px)"),
+      leading: "1.1",
+      weight: "600",
+      inter: "-0.01em",
+      minPx: 28,
+    },
+    "section-title": {
+      size: scaled("28px"),
+      leading: scaled("32px"),
+      weight: "600",
+      inter: "-0.005em",
+      minPx: 28,
+    },
+    "tile-title": {
+      size: scaled("21px"),
+      leading: scaled("25px"),
+      weight: "600",
+      inter: "-0.014em",
+      minPx: 21,
+    },
+    lead: {
+      size: scaled("21px"),
+      leading: scaled("29px"),
+      weight: "400",
+      inter: "-0.014em",
+      minPx: 21,
+    },
+    reading: {
+      size: scaled("17px"),
+      leading: scaled("25px"),
+      weight: "400",
+      inter: "-0.011em",
+      minPx: 17,
+    },
+    ui: {
+      size: scaled("14px"),
+      leading: scaled("20px"),
+      weight: "400",
+      inter: "-0.006em",
+      minPx: 14,
+    },
+    fine: {
+      size: scaled("12px"),
+      leading: scaled("16px"),
+      weight: "400",
+      inter: "0em",
+      minPx: 12,
+    },
+  };
+  const props = computeCustomProperties(rules, { classes: [] });
+  const mac = computeCustomProperties(rules, { classes: ["platform-mac"] });
+
+  it.each(Object.entries(TYPE))("type token %s matches the spec", (name, spec) => {
+    expect(props.get(`--type-${name}-size`)).toBe(spec.size);
+    expect(props.get(`--type-${name}-leading`)).toBe(spec.leading);
+    expect(props.get(`--type-${name}-weight`)).toBe(spec.weight);
+    expect(props.get(`--type-${name}-tracking`)).toBe(spec.inter);
+    expect(mac.get(`--type-${name}-tracking`), "macOS: the system font tracks itself").toBe("0em");
+  });
+
+  it.each(Object.entries(TYPE))("type token %s is never under 12 px at text scale 1", (name, s) => {
+    // The first length of the size is its smallest value (a clamp()'s minimum comes first).
+    const first = /(\d+(?:\.\d+)?)px/.exec(props.get(`--type-${name}-size`) ?? "");
+    expect(Number(first?.[1])).toBe(s.minPx);
+    expect(s.minPx).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each(Object.keys(TYPE))("type token %s has a text-* utility in theme.css", (name) => {
+    expect(themeCss).toContain(`--text-${name}: var(--type-${name}-size);`);
+    expect(themeCss).toContain(`--text-${name}--line-height: var(--type-${name}-leading);`);
+    expect(themeCss).toContain(`--text-${name}--font-weight: var(--type-${name}-weight);`);
+    expect(themeCss).toContain(`--text-${name}--letter-spacing: var(--type-${name}-tracking);`);
+  });
+
+  it("control, row and layout sizes match the spec", () => {
+    expect(props.get("--control-sm")).toBe(scaled("28px"));
+    expect(props.get("--control-md")).toBe(scaled("32px"));
+    expect(props.get("--control-lg")).toBe(scaled("44px"));
+    expect(props.get("--row-chrome")).toBe(scaled("32px"));
+    expect(props.get("--row-list")).toBe(scaled("44px"));
+    expect(props.get("--width-page")).toBe("980px");
+    expect(props.get("--width-measure")).toBe("680px");
+    expect(themeCss).toContain("--container-page: var(--width-page);");
+    expect(themeCss).toContain("--container-measure: var(--width-measure);");
+  });
+});
+
 describe("tokens.css built-in themes (P14.03)", () => {
   it.each(BUILT_IN_THEME_IDS.filter((id) => id !== "default"))(
     "%s overrides only themeable tokens, for both schemes",
