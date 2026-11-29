@@ -13,7 +13,8 @@
 - The Type page was looked at in light and dark.
 - Quick gates (`tools/gates/run.sh --level quick --paths "app/src/design app/src/features/dev-gallery app/e2e"`): `G0 PASS — app` · `G1 PASS — vitest 1720` · `G8 PASS` → `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL —`. This ran before the last tracking change (next line but one).
 - G7 (`--level merge --only G7 --paths app`): `G7 PASS — bundle total 2111786B (baseline 1904972) bundle startup 499920B (baseline 475509) benches SKIP(load 19.87 > 16; rerun at checkpoint)`. That is total +10.86 % of the +12 % limit and startup +5.13 % of +10 %: about 3.8 KB more than `main` in each, from the new token declarations and the Type page's classes.
-- **Not re-run after the final tracking edit:** the full quick gate. What changed after it: three tracking values in `tokens.css` and the three matching expectations in `tokens.test.ts`. After it I re-ran `vitest run src/design/tokens.test.ts src/design/motion.test.ts` → 177 passed, and Prettier on the changed files. The screenshot run and G7 both ran after the edit.
+- **Re-run after the final tracking edit** (resumed session, same day, head `4ea62fa`, same command): `G0 PASS — app (167s)` · `G1 PASS — vitest 1720 (200s)` · `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (3s)` → `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (370s)`. The screenshot run and G7 above also ran after that edit; neither was repeated in the resumed session.
+- `main` moved 17 commits since the base (`d8579a2` → `b0503eb`) with no change under `app/src` or `app/e2e`.
 
 ## Tests added
 | Test / suite | What it proves | Doc § |
