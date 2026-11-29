@@ -181,6 +181,14 @@ The approved order stands: AW-TOKENS merges only after BATCH-9 is on `main` and 
 **18:34Z | MSG-OUT | to the master: ready for the lock**
 Told it: owner set my effort to medium and said "Proceed"; I see PR #6 all green and still open; I send `MERGE-LOCK P19.02` as soon as it says "BATCH-9 merged"; my branch head will be named then.
 
+**18:34Z | COMMIT | `29535f3`** — log entry "effort medium, ready for the merge lock"; message to the master sent (msg `550a43cf`).
+
+**18:35Z (exact) | MSG-IN | master: BATCH-9 merged**
+"BATCH-9 merged, e644d82 (docs on top: main 6c42b38, pushed)." It asks for `MERGE-LOCK P19.02` with my head and will OK after checking the diff since `f4f3665`. Condition: `main`'s push run for `e644d82` starts now; it watches it and tells me before I open my PR if it goes red. My local checks may start on its OK. It runs no heavy local suites meanwhile. It is dispatching two small vitest-only fix builds (WIRE-DECKOPTIONS, platform; WIRE-STUDY-ACTIONS, ui-study) that add some CPU load; it pauses them if they disturb my G6.
+
+**18:35Z | MSG-OUT | `MERGE-LOCK P19.02`**
+Sent with head `29535f3`, approved commit `f4f3665`, the note that more notes-only commits and the merge-of-main commit will follow and that I name the exact head again at the PR. I start nothing until its OK.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
