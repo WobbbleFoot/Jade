@@ -117,6 +117,43 @@ export async function layout(page: Page) {
   });
 }
 
+/**
+ * Waits for a real condition instead of a fixed pause: fonts loaded, no finite animation still
+ * running (entrance fades, springs) and the page's text and width unchanged between two reads taken
+ * a couple of frames apart. Infinite animations (spinners) do not count as unsettled.
+ */
+export async function settled(page: Page) {
+  let previous = "";
+  await expect
+    .poll(
+      async () => {
+        const state = await page.evaluate(async () => {
+          await document.fonts.ready;
+          await new Promise<void>((done) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                done();
+              });
+            });
+          });
+          const running = document
+            .getAnimations()
+            .filter(
+              (a) =>
+                a.playState === "running" &&
+                Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity),
+            ).length;
+          return `${String(running)}|${String(document.body.innerText.length)}|${String(document.documentElement.scrollWidth)}`;
+        });
+        const same = state === previous && state.startsWith("0|");
+        previous = state;
+        return same;
+      },
+      { message: "the screen never settled" },
+    )
+    .toBe(true);
+}
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**

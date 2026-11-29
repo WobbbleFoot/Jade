@@ -266,7 +266,9 @@ function PaletteBody({
                     className={PALETTE_OPTION}
                   >
                     <span className="min-w-0 flex-1 truncate">
-                      <Highlighted text={item.title} indices={indices} />
+                      <bdi>
+                        <Highlighted text={item.title} indices={indices} />
+                      </bdi>
                     </span>
                     {item.shortcut && (
                       <Kbd shortcut={item.shortcut} variant="subtle" className="text-footnote" />

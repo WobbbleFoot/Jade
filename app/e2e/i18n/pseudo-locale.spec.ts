@@ -1,6 +1,15 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from "@playwright/test";
-import { SCREENS, SIZE_KEYS, SIZES, WINDOWS, goToScreen, layout, openLocale } from "./helpers";
+import {
+  SCREENS,
+  SIZE_KEYS,
+  SIZES,
+  WINDOWS,
+  goToScreen,
+  layout,
+  openLocale,
+  settled,
+} from "./helpers";
 
 /**
  * P15.05b: the screenshot pass, as assertions. Every main screen and every secondary window is
@@ -25,7 +34,7 @@ async function check(page: Page, name: string, minMessages = 3) {
       message: "pseudo text",
     })
     .toBe(true);
-  await page.waitForTimeout(500);
+  await settled(page);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/xa-${name}.png` });
   const result = await layout(page);
   expect(result.messages, "the pseudo-locale is active").toBeGreaterThanOrEqual(minMessages);

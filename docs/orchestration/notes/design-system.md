@@ -170,3 +170,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Running React locally: delete lines 78-84 (the `react*` aliases) of `vite.config.ts`, run, then `git checkout app/vite.config.ts`. Never commit that.
 - App code had no ordering dependence on this path: the palette's `ranRef` reset (passive effect) cannot race a run, because the run needs focus in the input and Base UI moves it in the same effect flush.
 - Palette type-ahead (PREACT-FOCUS r1): `app-frame/type-ahead.ts` is armed by the shortcut action and drained by `PaletteBody` (layout effect + input onFocus). Never disarm in an effect cleanup (StrictMode). For other overlays, tests wait for focus inside before keys (`toHaveValue` after typing, focus-inside before Escape).
+
+## RTL-DS
+- Charts in RTL: the plot `<svg>` in `ChartFrame` carries `direction: ltr` (CSS; the `dir` attribute is not applied on svg) (axes, bars, heatmap cells, SVG `text-anchor`, and the tooltip anchor in plot pixels stay physical); legend, title, summary, data table, tooltip rows and the heatmap scale (Less/More) mirror. Same for the donut (a circle has no time axis; its centre label is unchanged). Reading order of the table: `text-start`/`text-end`.
+- User text (deck/tag names, palette titles, suggestion labels) goes in `<bdi>`. Pinned by `design/rtl-isolation.test.tsx` (jsdom cannot lay out text, so it checks the isolation, and `e2e/i18n` checks the layout).
+- `settled(page)` in `e2e/i18n/helpers.ts` replaces fixed pauses: fonts ready, no finite animation running, text and width unchanged across two reads.
+- `layoutProblems` (a11y/reflow) and `layout` (i18n) are different checks (overlaps and any clipped text vs bracketed catalogue messages); not merged.
