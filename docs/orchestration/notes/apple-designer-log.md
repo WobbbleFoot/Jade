@@ -231,6 +231,17 @@ Also told the master: `handlers-coverage.test.ts` is in `app/src/platform/`, out
 **18:59Z | MSG-OUT | answer** (msg `52a6108d`)
 Yes: only the merge commit just made, local, never pushed (the branch has no remote yet), message only; same tree, same two parents; `93842bc`. Agreed on (1), (2) and the grant.
 
+**18:59Z | COMMIT | log entry for the master's AW-REST grant** (sha in `git log`)
+
+**19:05Z (exact) | MSG-IN | master: EDITNOTE-OUTSIDE-STUDY approved (FYI for `features/card-info`)**
+- Plan: `docs/orchestration/plans/EDITNOTE-OUTSIDE-STUDY.md` (ui-authoring). Card Info's Edit opens the existing `EditNoteSheet` over the frame; `CardInfoSheet` hosts it and shows one modal at a time.
+- `CardInfo.tsx` drops the dead `editNote` fallback and hides Edit where there is no handler. wobbblefoot approved changing the one existing test for that (`A-EDITNOTE-TEST`, per the master).
+- No styling, no new classes, no new strings. Builds after WIRE-STUDY-ACTIONS and WIRE-DECKOPTIONS are on `main`; merges before my AW-READ Card info step; tests named in its report.
+- Card Info's Browse button has the same dead-fallback flaw: separate step CARDINFO-BROWSE, to ui-authoring by my rule unless I say otherwise.
+
+**19:05Z | DECISION | no objection, no reply**
+Both follow the rule already agreed (behaviour fix, no new UI, merged before the AW step for that folder), and the message asks for an answer only if I disagree. For AW-READ Card info to remember: `CardInfoSheet` now also hosts `EditNoteSheet`, one modal at a time; Edit and Browse are hidden where no handler exists, so the restyle must not assume those buttons are always present.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
