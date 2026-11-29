@@ -1,5 +1,5 @@
 /**
- * Every label the app frame shows (P10.08). Text lives in `i18n/locales/en.json` (P15.05a);
+ * Every label the app frame shows (P10.08). Text lives in `i18n/locales/en/<feature>.json` (P15.05a);
  * keep the keys stable. Action titles come from the platform catalogue
  * (`platform/actions.json`), not from here.
  */
@@ -15,6 +15,7 @@ export const STRINGS = {
     decks: t("frame.screens.decks"),
     browse: t("frame.screens.browse"),
     stats: t("frame.screens.stats"),
+    insights: t("frame.screens.insights"),
     study: t("frame.screens.study"),
     deck: t("frame.screens.deck"),
     notetypes: t("frame.screens.notetypes"),
@@ -31,6 +32,7 @@ export const STRINGS = {
     decks: t("frame.placeholders.decks"),
     browse: t("frame.placeholders.browse"),
     stats: t("frame.placeholders.stats"),
+    insights: t("frame.placeholders.insights"),
     study: t("frame.placeholders.study"),
     deck: t("frame.placeholders.deck"),
     notetypes: t("frame.placeholders.notetypes"),

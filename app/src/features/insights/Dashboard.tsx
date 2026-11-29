@@ -18,7 +18,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -28,6 +27,7 @@ import { Tooltip } from "../../design/primitives/Tooltip";
 import { useVirtualRows } from "../../design/primitives/virtual";
 import type { InsightsNode, InsightsPeriod, InsightsTree } from "../../ipc/bindings";
 import { COLUMNS } from "./columns";
+import { LoadError } from "./LoadError";
 import { isEmptyTree, visibleRows } from "./model";
 import { STRINGS } from "./strings";
 import type { TreeLoad } from "./useInsightsTree";
@@ -71,18 +71,7 @@ export function Dashboard(props: DashboardProps) {
       </div>
     );
   }
-  if (load.state === "error") {
-    return (
-      <div role="alert">
-        <EmptyState
-          size="inline"
-          title={STRINGS.errorTitle}
-          description={STRINGS.errorBody}
-          action={<Button onClick={props.onRetry}>{STRINGS.retry}</Button>}
-        />
-      </div>
-    );
-  }
+  if (load.state === "error") return <LoadError error={load.error} onRetry={props.onRetry} />;
   if (isEmptyTree(load.tree)) {
     return <EmptyState size="inline" title={STRINGS.empty} />;
   }

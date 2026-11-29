@@ -8,15 +8,26 @@
  * `t()`, so existing keys stay stable.
  */
 import { format, type Params } from "./format";
+import { resolveLocale, storedLocale } from "./locales";
+import { pseudoMessage } from "./pseudo";
 
 let locale = "en";
 let overrides: Readonly<Record<string, string>> = {};
+/** The `en-XA` pseudo-locale: English messages transformed at lookup (dev builds and tests only). */
+let pseudo = false;
+const pseudoCache = new Map<string, string>();
 const registry: Record<string, string> = {};
 
 /** Switches the active locale. `messages` is a partial catalogue; missing keys fall back to English. */
-export function setLocale(code: string, messages: Readonly<Record<string, string>> = {}): void {
+export function setLocale(
+  code: string,
+  messages: Readonly<Record<string, string>> = {},
+  pseudoLocale = false,
+): void {
   locale = code;
   overrides = messages;
+  // The literal flag test lets a production build drop the pseudo-locale code entirely.
+  pseudo = pseudoLocale && (import.meta.env.DEV || import.meta.env.MODE === "test");
 }
 
 export const currentLocale = (): string => locale;
@@ -31,6 +42,20 @@ export function registerMessages(messages: Readonly<Record<string, string>>): vo
  * whose module was never imported) shows as the key itself, so it is visible and never throws.
  */
 export function translate(key: string, params: Params = {}): string {
-  const message = overrides[key] ?? registry[key];
-  return message === undefined ? key : format(message, params, locale);
+  let message = overrides[key] ?? registry[key];
+  if (message === undefined) return key;
+  if (pseudo && (import.meta.env.DEV || import.meta.env.MODE === "test")) {
+    const english = message;
+    message = pseudoCache.get(english) ?? pseudoMessage(english);
+    pseudoCache.set(english, message);
+  }
+  return format(message, params, locale);
+}
+
+// The stored locale applies on first import, before any feature `STRINGS` module evaluates (they
+// all import `t` from here), so nothing renders in English first. See `locales.ts`.
+{
+  const initial = resolveLocale(storedLocale());
+  setLocale(initial.code, initial.messages, initial.pseudo);
+  if (typeof document !== "undefined") document.documentElement.lang = initial.code;
 }

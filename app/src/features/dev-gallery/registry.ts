@@ -7,6 +7,8 @@ import { FRAME_SECTIONS } from "./sections-frame";
 import { INPUT_SECTIONS } from "./sections-inputs";
 import { INSIGHTS_SECTIONS } from "./sections-insights";
 import { INSIGHTS_DASHBOARD_SECTIONS } from "./sections-insights-dashboard";
+import { INSIGHTS_DECK_SECTIONS } from "./sections-insights-deck";
+import { INSIGHTS_MAP_SECTIONS } from "./sections-insights-map";
 import { OVERLAY_SECTIONS } from "./sections-overlays";
 import { STRUCTURE_SECTIONS } from "./sections-structure";
 import { MAINTENANCE_SECTIONS } from "../maintenance/gallery";
@@ -21,6 +23,8 @@ export const GALLERY_SECTIONS: readonly GallerySection[] = [
   ...CHART_SECTIONS,
   ...INSIGHTS_SECTIONS,
   ...INSIGHTS_DASHBOARD_SECTIONS,
+  ...INSIGHTS_DECK_SECTIONS,
+  ...INSIGHTS_MAP_SECTIONS,
   ...FRAME_SECTIONS,
   ...MOTION_SECTIONS,
   ...MAINTENANCE_SECTIONS,

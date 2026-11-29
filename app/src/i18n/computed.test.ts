@@ -205,7 +205,7 @@ describe("selects at every branch", () => {
   it("deck next-day line: today, tomorrow, later", () => {
     expect(DECK.done.nextDay("today", "04:00")).toBe("New cards arrive today at 04:00.");
     expect(DECK.done.nextDay("tomorrow", "04:00")).toBe("New cards arrive tomorrow at 04:00.");
-    expect(DECK.done.nextDay("later", "04:00")).toBe("New cards arrive after at 04:00.");
+    expect(DECK.done.nextDay("later", "04:00")).toBe("New cards arrive later, at 04:00.");
   });
   it("study flag toast", () => {
     expect(STUDY_STRINGS.actions.flagged("Red")).toBe("Flagged red");

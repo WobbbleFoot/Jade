@@ -1,4 +1,4 @@
-/** Strings for the FSRS options (P11.12). Text lives in `i18n/locales/en.json` (P15.05a). */
+/** Strings for the FSRS options (P11.12). Text lives in `i18n/locales/en/<feature>.json` (P15.05a). */
 import { t } from "../../i18n/ns/fsrs";
 
 const PROGRESS_KEYS: ReadonlySet<string> = new Set([

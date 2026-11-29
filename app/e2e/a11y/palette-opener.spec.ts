@@ -1,0 +1,71 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from "@playwright/test";
+import { modKey } from "../keys";
+import { openApp } from "./helpers";
+
+/**
+ * PALETTE-OPENER (R16): the toolbar's tooltip code loads lazily and, once in, rebuilds each button
+ * (lazy-popup swap). When that lands while the palette is open, the element that had focus before
+ * the palette is replaced. A sheet opened from the palette must still hand focus back to the
+ * real (rebuilt) button when it closes, not to <body>.
+ */
+const CASES = [
+  { rebuiltWhile: "palette", slowExit: false },
+  { rebuiltWhile: "sheet", slowExit: false },
+  // A slow machine: the sheet is open and focused long before the palette has finished closing.
+  { rebuiltWhile: "palette", slowExit: true },
+] as const;
+for (const { rebuiltWhile, slowExit } of CASES) {
+  test(`a sheet opened from the palette returns focus to the opener, rebuilt while the ${rebuiltWhile} is open${slowExit ? " (palette exit stretched)" : ""}`, async ({
+    page,
+  }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Hold the tooltip chunk back until the palette (or the sheet) is open: the slow-machine order.
+    await page.route(/TooltipPopup/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await openApp(page);
+    if (slowExit)
+      await page.addStyleTag({
+        content: "[data-command-palette] { transition: opacity 4s linear !important; }",
+      });
+    await page.getByRole("button", { name: "Add" }).focus();
+    await page.evaluate(() => {
+      (window as unknown as { __opener: Element | null }).__opener = document.activeElement;
+    });
+    await page.keyboard.press(`${await modKey(page)}+K`);
+    await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
+    if (rebuiltWhile === "palette") await rebuild(page, release);
+    await page.keyboard.type("Sync");
+    await expect(page.getByRole("option").first()).toBeVisible();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
+    await expect(dialog).toBeVisible();
+    if (slowExit) {
+      // The palette goes away only now. It must not take focus back from the sheet on its way out.
+      await expect(page.locator("[data-command-palette]")).toHaveCount(0, { timeout: 15_000 });
+      expect(
+        await dialog.evaluate((el) => el.contains(document.activeElement)),
+        "focus is still inside the sheet after the palette unmounted",
+      ).toBe(true);
+    }
+    if (rebuiltWhile === "sheet") await rebuild(page, release);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Add" })).toBeFocused();
+  });
+}
+
+/** Lets the held tooltip code in and waits until the remembered opener has been replaced. */
+async function rebuild(page: Page, release: () => void) {
+  release();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __opener: Element }).__opener.isConnected),
+    )
+    .toBe(false); // the swap has happened: the remembered element is gone
+}

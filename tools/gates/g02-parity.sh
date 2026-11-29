@@ -44,6 +44,9 @@ if python3 -I -c 'from anki.collection import Collection' >/dev/null 2>&1; then
     fail "scratch export check did not report OK for both formats (see target/gates/g2-export-check.log)"
   fi
   export_note="export check OK (latest+legacy, scratch deck)"
+elif [ -n "${GATES_REQUIRE_EXPORT_CHECK:-}" ]; then
+  # CI sets this: a missing package must not quietly drop the "real Anki opens our exports" check.
+  fail "export check required but python 'anki' is not importable (pip install -r tools/parity/requirements.txt)"
 else
   echo "  G2 export check SKIPPED: python 'anki' package is not importable (pip install -r tools/parity/requirements.txt)"
 fi

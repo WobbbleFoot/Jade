@@ -67,6 +67,25 @@ describe("closing-tag completion", () => {
  * per read, so the budget always runs out after a step or two, which is the loaded-machine case
  * made deterministic: every case must still complete.
  */
+describe("closing-tag completion on a large template", () => {
+  const filler = "<p>lorem ipsum</p>\n".repeat(4000);
+  it("does not double a closing tag that follows far below the cursor", () => {
+    const doc = `<div><b${filler}</b></div>`;
+    expect(typed(htmlSupport(), doc, 7, ">").slice(0, 12)).toBe("<div><b>|<p>");
+  });
+});
+
+describe("closing-tag completion when the parse is too slow", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("skips the completion instead of blocking or doubling the tag", () => {
+    let clock = 0;
+    // Every clock read costs 1 s, so no parse can finish inside the cap.
+    vi.spyOn(Date, "now").mockImplementation(() => (clock += 1000));
+    const doc = `<div><b${"<p>lorem ipsum</p>\n".repeat(4000)}</b></div>`;
+    expect(typed(htmlSupport(), doc, 7, ">").slice(0, 12)).toBe("<div><b>|<p>");
+  });
+});
+
 describe("closing-tag completion on a starved parser", () => {
   let clock = 0;
   beforeEach(() => {

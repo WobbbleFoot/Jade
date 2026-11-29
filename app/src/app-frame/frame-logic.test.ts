@@ -136,6 +136,20 @@ describe("rankPalette (grouped results, recent actions first)", () => {
     expect(sections.map((s) => s.items[0]?.item.id)).toEqual(["go:today", "action:home"]);
     expect(sections[0]?.items[0]?.indices).toEqual([]);
   });
+
+  it("a loose title match does not hide the item's own exact keyword match", () => {
+    // A translated (here: pseudo-locale) title matches the typed English word only loosely.
+    // Statistics must still come first: it shares the keyword with Insights and is listed first.
+    const screens = [
+      { ...item("go:stats", "[Śţááţĩĩśţĩĩćś]", "navigation"), keywords: ["statistics", "charts"] },
+      {
+        ...item("go:insights", "[Ĩĩñśĩĩĝĥţś]", "navigation"),
+        keywords: ["statistics", "progress"],
+      },
+    ];
+    const sections = rankPalette(screens, "Statistics", []);
+    expect(sections[0]?.items.map((r) => r.item.id)).toEqual(["go:stats", "go:insights"]);
+  });
 });
 
 describe("palette recents", () => {

@@ -1,59 +1,56 @@
-import { useEffect, useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { type AppError, type InsightsPeriod, type InsightsTree } from "../../ipc/bindings";
 import {
-  type AppError,
-  type commands,
-  type InsightsPeriod,
-  type InsightsTree,
-} from "../../ipc/bindings";
+  CommandError,
+  useStatsDeckMap,
+  useStatsInsightsDeck,
+  useStatsInsightsTree,
+  useStatsTroubleSpots,
+} from "../../ipc/queries";
 
-export type InsightsApi = Pick<typeof commands, "statsInsightsTree">;
+/** A read as the screens show it: loading, a failure core reported, or the data. */
+export type Load<T> =
+  { state: "loading" } | { state: "error"; error: AppError } | { state: "ok"; data: T };
 
 export type TreeLoad =
   { state: "loading" } | { state: "error"; error: AppError } | { state: "ok"; tree: InsightsTree };
 
-type Settled = { key: string } & Exclude<TreeLoad, { state: "loading" }>;
+function toLoad<T>(query: UseQueryResult<T>): { load: Load<T>; reload: () => void } {
+  const reload = () => {
+    void query.refetch();
+  };
+  // A retry after a failure shows the loading state again (the query keeps its error until then).
+  if (query.isPending || (query.isError && query.isFetching)) {
+    return { load: { state: "loading" }, reload };
+  }
+  if (query.isError) {
+    const error: AppError =
+      query.error instanceof CommandError
+        ? query.error.appError
+        : { kind: "Internal", message: query.error.message };
+    return { load: { state: "error", error }, reload };
+  }
+  return { load: { state: "ok", data: query.data }, reload };
+}
 
 /**
- * Loads the Dashboard tree for `period`. A change of period or `reload()` shows the loading
- * state again; a result for an older request is ignored.
- * shortcut: no refresh on OpChanges or window focus yet (needs an Insights read-query key in
- * `ipc/queries.ts`, which this feature does not own); WIRE follow-up.
+ * The Dashboard tree for `period`, through the shared read hook (`stats` prefix: refreshed when
+ * cards change; a different period is a different query, so it shows loading again).
  */
-export function useInsightsTree(
-  api: InsightsApi,
-  period: InsightsPeriod,
-): { load: TreeLoad; reload: () => void } {
-  const [attempt, setAttempt] = useState(0);
-  const [settled, setSettled] = useState<Settled | null>(null);
-  const key = `${period}:${String(attempt)}`;
-
-  useEffect(() => {
-    let live = true;
-    api
-      .statsInsightsTree(period)
-      .then((result) => {
-        if (!live) return;
-        setSettled(
-          result.status === "ok"
-            ? { key, state: "ok", tree: result.data }
-            : { key, state: "error", error: result.error },
-        );
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        const message = error instanceof Error ? error.message : String(error);
-        setSettled({ key, state: "error", error: { kind: "Internal", message } });
-      });
-    return () => {
-      live = false;
-    };
-  }, [api, period, key]);
-
-  const load: TreeLoad = settled?.key === key ? settled : { state: "loading" };
+export function useInsightsTree(period: InsightsPeriod): { load: TreeLoad; reload: () => void } {
+  const { load, reload } = toLoad(useStatsInsightsTree(period));
   return {
-    load,
-    reload: () => {
-      setAttempt((n) => n + 1);
-    },
+    load: load.state === "ok" ? { state: "ok", tree: load.data } : load,
+    reload,
   };
 }
+
+export const useDeckInsightsLoad = (
+  deckId: number,
+  period: InsightsPeriod,
+  includeStreak: boolean,
+) => toLoad(useStatsInsightsDeck(deckId, period, includeStreak));
+
+export const useTroubleSpotsLoad = (deckId: number) => toLoad(useStatsTroubleSpots(deckId));
+
+export const useDeckMapLoad = (deckId: number) => toLoad(useStatsDeckMap(deckId));

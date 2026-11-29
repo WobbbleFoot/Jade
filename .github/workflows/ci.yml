@@ -135,9 +135,14 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm -C app install --frozen-lockfile
       - run: pnpm -C app exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+      # G2's export check has real Anki import Athena's .apkg exports. It needs the pinned `anki`
+      # package where `python3 -I` can see it (system site-packages, not --user).
+      - name: Anki for the export check (pinned)
+        run: sudo python3 -m pip install --break-system-packages -r tools/parity/requirements.txt
       - run: tools/gates/run.sh --level merge
         env:
           GATES_SKIP_VISUAL: "1"
+          GATES_REQUIRE_EXPORT_CHECK: "1"
 
   deny:
     name: cargo deny
