@@ -11,16 +11,16 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | AXE-HEAVY r1 (changes requested) | in progress | 2026-11-29T00:02Z | PALETTE-OPENER + P18.06 in PR #3 |
+| design-system | — | idle (PALETTE-OPENER r1 in PR #3; AXE-HEAVY approved, BATCH-7; next: RTL-DS, overlay focus audit, P18.08) | — | both fix rounds approved |
 | ui-study | — | idle (INSIGHTS-POLISH-1 approved, BATCH-7; next: Insights/Stats RTL review, P18.08 support) | — | P18.05 complete pending merge |
 | ui-authoring | — | idle (P15.05c + P18.07 approved, BATCH-7; next: P18.11 after INSIGHTS-POLISH-1, WIRE-P15.01b) | — | P15.05c approved |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-AXE-HEAVY r1 (design-system). BATCH-7 (integ master/BATCH-7 4cd2579, tsc + eslint clean): P18.07, DBCHECK-PARITY-2, P18.05c, INSIGHTS-POLISH-1, P15.05c — waits for PR #3 and PREACT-MERGE.
+No agent running. PR #3 (master/BATCH-6 3eb4c31, with the R21 fix) in hosted CI. BATCH-7 (integ master/BATCH-7 4cd2579): P18.07, DBCHECK-PARITY-2, P18.05c, INSIGHTS-POLISH-1, P15.05c; AXE-HEAVY to add.
 
 ## In review / waiting to merge
-- **PR #3 = BATCH-6** (master/BATCH-6 3da6a49 = batch + palette ranking fix; first run failed on the pseudo-locale stats tests, fixed; hosted CI re-running).
+- **PR #3 = BATCH-6** (master/BATCH-6 3eb4c31 = batch + palette ranking fix + PALETTE-OPENER r1; hosted CI running).
 
 ## Queued next (in order)
 1. Review NEXTPOS-PARITY; BATCH-5 integration (5 approved + NEXTPOS-PARITY, IO-MAC-SPACE, P15.05a-3 as approved).
