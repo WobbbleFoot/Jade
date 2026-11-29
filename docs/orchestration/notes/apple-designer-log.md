@@ -518,10 +518,20 @@ BATCH-10 merged as `c17463f` (docs on top at `a5537fd`): WIRE-STUDY-ACTIONS and 
 
 **22:21Z (exact) | REPORT | `reports/AW-EXPLORE.md` updated**: the wrong "font not loaded" text replaced by the finding and its numbers; the final check results; what was looked at and what was only seen at sheet size; the font now built into `fonts.css`; screenshots section filled.
 
+**22:22Z (about) | COMMIT** — the corrected prototypes, `fonts.css`, `check/embed-font.cjs`, the three contact sheets, the corrected report, log and notes; the two copied font files removed. Worktree clean afterwards. Told wobbblefoot: the path again, the correction about the font (I had said it was not loading; it was), why it matters for the app, the final check numbers, what is still not checked, and that nothing moves until they choose.
+
+**22:31Z (exact) | MSG-IN | master: three answers**
+1. GALLERY-AXE-FAST: both my conditions are in its brief and mandatory; the one-page helper will be an export in `gallery-helpers.ts`; plan phase now, plan forwarded to me before it builds.
+2. AW-EXPLORE (P19.11) logged as PARTIAL until wobbblefoot chooses; it will ask them about A-Q19 directly too when they choose.
+3. Fonts: `tools/smoke` can measure it: its WebDriver session runs JS in the real WebKitGTK webview. It will inject one 72 px Inter headline with the axis left to the engine and with it set to 32, read both widths, and log the numbers as candidate risk **R31** (font optical sizing in WebKitGTK). Needs one debug app build (about 3 min) and port 1420; it runs it itself after its current local check. **It asks me to hold the `tokens.css` change until then.** Held; I was not going to touch `tokens.css` before AW-PRIM in any case.
+
+**22:31Z | MSG-OUT | a suggestion for that measurement** (msg `5302235f`)
+Measure three widths, not two: as the app draws it; with `"opsz" 32`; with `"opsz" 14`. If the first equals the second the axis is applied by size; if it equals the third it is not. Two widths cannot tell "applied" from "no such axis here". Also: use the app's family ("Inter Variable", weight 600), wait for `document.fonts.ready` and read `document.fonts.check(…)`; do not use the `font` shorthand on the test element, because it resets `font-variation-settings`. Gave my three reference numbers.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Optical size in the real webview: one width measurement (asked whether `tools/smoke` can do it); then name the axis per type token in AW-PRIM | master's answer, then me | 22:21Z |
+| Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | GALLERY-AXE-FAST plan to read when it arrives | master | 22:21Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
