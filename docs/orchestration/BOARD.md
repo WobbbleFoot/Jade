@@ -11,22 +11,21 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle (no ready step) | — | P15.01b, P18.03 merged |
 | interop-parity | — | idle (no ready step) | — | NEXTPOS-PARITY merged (BATCH-5) |
 | platform | — | idle | — | REAL-WEBVIEW-SMOKE approved (waits for WIRE-WINDOWS batch) |
-| design-system | P18.08b | building (a44df0d0b13b6e63a, medium) | 15:19Z | RTL-DS merged (BATCH-8) |
+| design-system | — | idle | — | 15:19Z | RTL-DS merged (BATCH-8) |
 | ui-study | — | idle | — | REVIEWER-SHOT-STABLE merged (BATCH-8) |
-| ui-authoring | WIRE-WINDOWS | running (a401c143eec75f1a2, high; fix for R27) | 15:00Z | P18.11 merged (BATCH-8) |
+| ui-authoring | — | idle | — | WIRE-WINDOWS approved (BATCH-9) |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES merged (BATCH-4) |
 | apple-designer (owner's session apple-web-ui-redesign) | P19.02 AW-TOKENS next | owner-run; A-APPLE-WEB recorded | 2026-11-29 | P19.01 AW-SPEC merged 6e5b644 |
 
 ## In progress
-- ui-authoring WIRE-WINDOWS (R27: secondary windows showed the placeholder).
-- platform REAL-WEBVIEW-SMOKE (real-app smoke test; its Add-window case is red until WIRE-WINDOWS).
+- master: BATCH-9 local full run (vitest, entire Playwright), then G6 + 12 new baselines, `just smoke`, PR.
 
 ## In review / waiting to merge
-- P18.08a (design-system) — APPROVED; non-vacuity fix at integration; 8 new baselines.
-- REAL-WEBVIEW-SMOKE (platform) — APPROVED; batch with WIRE-WINDOWS; fix case (c) fixed sleep at integration.
+- BATCH-9 (integ master/BATCH-9): WIRE-WINDOWS, REAL-WEBVIEW-SMOKE, P18.08a, P18.08b, master fixes (G7 re-baseline A-BUNDLE-REBASE, smoke landmark wait, IPC non-vacuity, Dashboard <bdi>).
 
 ## Queued next (in order)
-2. P18.08b (design-system: zoom, ar-XB, axe) after P18.08a; then tell apple-designer (P19.03 AW-PRIM needs P18.08 + WIRE-WINDOWS).
+2. After BATCH-9 merges: tell apple-designer (P19.03 AW-PRIM unblocked); ask owner to retry Add cards in just dev.
+- WIRE-DECKOPTIONS (deck Options button does nothing; platform windows.ts + ui-study; fix, high) · CCR-WINDOW-PARAMS (platform) · SMOKE-CI (master) · IMPORT-REFRESH check.
 3. P18.09 (master) after P18.08.
 4. WIRE-P15.01b (ui-authoring, after WIRE-WINDOWS).
 5. Preact branch table for the owner (MASTER_HANDOFF §5); CP-05 part 2 (§6); follow-up queue (§7); disk prune (§9).
