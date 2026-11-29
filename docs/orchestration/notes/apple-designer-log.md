@@ -257,10 +257,30 @@ A failure in the overlapped part (tests 1 to about 480) is re-run alone before I
 **after 19:16Z | MSG-IN | master: `main` is green**
 `main`'s push run for BATCH-9 (`6c42b38`) is green on every job and all three systems. Its condition for my PR is met: the PR may open once my local checks are done. Machine still quiet. No reply sent; my next message is the Playwright result.
 
+**about 19:20Z | OWNER | "tell me when the big test is done"**
+wobbblefoot, verbatim: "tell me when the big test is done". At that moment the run was at test 825 of 1062, in `gallery.visual.spec.ts`. I said I would tell them as soon as it ended.
+
+**19:28Z | GATE | entire Playwright suite with screenshots: PASS**
+Task `bwvl2kgiv` ended with exit code 0. Last line: `1062 passed (46.0m)`. A search of the whole output for "flaky", "failed", "skipped", "did not run", "interrupted" found nothing. `git status --short` after the run: empty, so no image was written or changed. That is G6 for this step: the three `type-*` images compare equal to the committed ones, and every other image, including BATCH-9's ten new `insights-*` ones, is unchanged. No re-run was needed for the overlapped part: nothing failed in it.
+Not done: I did not open the images again this session; none changed, and the three `type-*` images were looked at when they were made (earlier session).
+
+**19:29Z | GATE | G7 on the merge result: PASS**
+`tools/gates/run.sh --level merge --only G7 --paths app`:
+```
+G7 PASS — bundle total 2267613B (baseline 2263753) bundle startup 502802B (baseline 475509) (10s)
+GATES merge: PASS G7 · SKIP — · FAIL — (10s)
+```
+Total +3860 B (+0.17 %) over the new baseline; startup +27293 B (+5.74 %). The script builds the app itself (`vite build` into its log folder, `g07-performance.sh:8`), so the 10 s is a real build. The benches line did not print in this run.
+
+**19:29Z | DECISION | the log while the PR is open**
+Every commit pushed to the PR branch restarts hosted CI. So from the push until the merge, log entries are written into this file but not committed; they are committed first thing on the next branch (AW-PRIM), which carries the working-tree change over. This is a short, deliberate exception to "commit at once"; the risk is losing about an hour of entries if the worktree is lost.
+
+**19:29Z | PUSH + PR | §12 step 3** — commands and results in the next entry.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Entire Playwright run (task `bwvl2kgiv`, 1062 tests) → G7 → PR → CI on 3 systems → merge → MERGED / MERGE-UNLOCK | the machine, then me | 18:42Z |
+| PR for AW-TOKENS → CI green on 3 systems → `--no-ff` merge, push → watch `main` → MERGED / MERGE-UNLOCK | hosted CI, then me | 19:29Z |
 | STUDY-ANSWER-MENU merged before AW-REF; EDITNOTE-OUTSIDE-STUDY before AW-READ Card info | master | 18:59Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
 | Item | Waiting on | Since |
