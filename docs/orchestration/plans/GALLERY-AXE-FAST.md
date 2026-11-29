@@ -44,3 +44,13 @@ Run it on a quiet machine: ask the master for a slot.
 ## Owner rules
 - CI-SPEED: no test is weakened or deleted.
 - A-APPLE-WEB and A-APPLE-WEB-2: no visual baseline changes.
+
+## apple-designer's five changes (accepted by the master, 2026-11-29; mandatory)
+1. **Reset what a fresh browser context used to reset.** Add these to `resetGallery`, between unmount and mount:
+   - clear `localStorage` and `sessionStorage`;
+   - restore `<html>` to its boot state (`dir`, `lang`, `class` and every `data-*` attribute) from a snapshot taken once at boot;
+   - move the pointer to a neutral point, and re-apply media emulation and the viewport on **every** open, not only when they differ.
+2. **No silent portal deletion.** After `root.render(null)`, the hook **returns** whatever it found outside `#root`: a count, plus a short selector per node. `resetGallery` **fails** on a non-empty answer unless the node is on a short allowlist with a reason. A leftover node means a component leaks on unmount; deleting it would hide that. (The planned self-test "a planted leftover node makes resetGallery throw" depends on this.)
+3. **The state wait must end on spinners.** "No running animation" means no running animation with a **finite** iteration count: filter on `effect.getComputedTiming().iterations !== Infinity`. Otherwise the wait never ends on `*-loading` sections (spinners, skeleton pulse, indeterminate progress). Say so in the helper's comment.
+4. **Cold boot stays covered.** Keep at least **one fresh-page test per theme** in `gallery.a11y.spec.ts`, through `openSection`: 3 tests. The hosted PR job does not run `gallery.visual.spec.ts` (`GATES_SKIP_VISUAL=1`), so without these nothing on every PR would boot a section cold (`parseGalleryParams`, the top-level popup preload).
+5. **Helper shape for the AW walker.** `walker.open(section, params)` takes the same keys as `parseGalleryParams`: theme, text size, reduced motion, and locale or direction if the gallery has them. The re-render passes `params` to `<Gallery params={params} />`, as `main.tsx` does today. The report lists the contracts this adds in the gallery (`window.__gallery`, `data-gallery-ready`, `data-gallery-section`), so apple-designer carries them through AW-PRIM, as it does `data-narrow`.
