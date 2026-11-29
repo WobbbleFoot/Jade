@@ -92,6 +92,7 @@ export const STUDY_STRINGS = {
     failed: t("study.actions.failed"),
     nothingToUndo: t("study.actions.nothingToUndo"),
     notYet: (what: string) => t("study.actions.notYet", { what }),
+    windowFailed: t("study.actions.windowFailed"),
     noVoice: (lang: string) => t("study.actions.noVoice", { lang }),
   },
   ops: {
