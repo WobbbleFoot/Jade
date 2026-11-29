@@ -26,6 +26,7 @@ Every dispatch runs in two phases. The master approves your plan before you writ
 4. If any `Needs` step's code is missing from your base, **stop** and report `BLOCKED`.
 
 ## 2. While working
+- **Checks (CI speed policy, owner 2026-11-29):** before each commit, run `just check-fast` (fmt, clippy and the touched crates' tests, `vitest related`, lint on touched files). Before reporting, run the quick gate (`tools/gates/run.sh --level quick --paths <changed>`, touched-only G1). Don't run the entire Playwright suite: hosted CI runs it once at merge. If your step could affect an e2e spec, name it in the report and run that spec alone, once.
 - **Owner answers win.** If your step's plan text conflicts with `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, follow the answer and say so in your report. Actions an answer gives your step are part of its "Done when". Never edit the answers file. A question with no answer there is still open: follow its interim decision and flag it.
 - **Stay inside your owned paths** (listed in ORCHESTRATION §1 and in the dispatch). Need to touch something else? Don't. Put it under "Requests" in your report, unless the dispatch explicitly grants the path.
 - **Never edit master-owned files:** manifests and lockfiles, CI, `CLAUDE.md`, contracts, `lib.rs` module list, shared types (`ops, error, ids, time, brand`), `bindings.ts`, `PROGRESS.md`, `BOARD.md`, `LOG.md`.
