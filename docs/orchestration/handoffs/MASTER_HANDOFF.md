@@ -52,6 +52,7 @@ R12 lost Space after palette (fix in PR #2, watching) · R13 guard evasion (miti
 - **Agents:**
   - Run all 10 sub-agents concurrently, fresh agents only.
   - Effort: **medium** for all ten sub-agents (owner, 2026-12-01).
+  - **Fix work at high effort (owner, 2026-11-29):** bug steps, gate/CI failures, owner-reported defects and CHANGES_REQUESTED rounds are dispatched to a fresh agent with `effort: high`; ordinary steps stay medium. A resumed agent cannot change effort.
 - **Load:** this is an 8-core T480 with 15 GB of RAM. Wave 2 hit load 35–50 and out-of-memory, which made G6 fail at the dev-server warm-up. Don't dispatch while a G6 merge gate runs, and merge before you build (owner merge-priority rule).
 - **Skills, verified:**
   - Every dispatch starts with "Your first tool calls are Skill(...)", with 2–3 skills.
