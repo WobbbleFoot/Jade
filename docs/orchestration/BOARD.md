@@ -11,13 +11,13 @@ _Maintained by the master after every event. Regenerated from LOG.md on 2026-11-
 | queues-search | — | idle | — | P15.01b approved (BATCH-5); P18.03 approved, in PR #1 |
 | interop-parity | — | idle (no ready step) | — | SCHEMA11-USN approved (BATCH-5); DATA-KILL-IMPORT in PR #1 |
 | platform | — | idle (no ready step; reviews any FRAME-NO-REVEAL change from IO-MAC-SPACE) | — | PER-COMMAND-CAPS approved (BATCH-5); FRAME-NO-REVEAL in PR #1 |
-| design-system | PREACT-FOCUS r1 (key-before-ready races; first-key window) | in progress | 2026-11-29T02:47Z | AXE-HEAVY in BATCH-7 |
-| ui-study | DECK-EMPTY-ADD (owner report, R27) | in progress | 2026-11-29T03:06Z | P18.05 complete in PR #4 |
+| design-system | — | idle (PREACT-FOCUS r1 approved, in PR #4; next: RTL-DS, overlay focus audit, P18.08) | — | type-ahead + spec race fixes |
+| ui-study | REVIEWER-SHOT-STABLE (R28; effort high) | in progress | 2026-11-29T04:23Z | DECK-EMPTY-ADD in PR #4 |
 | ui-authoring | — | idle (PREACT-IO-KEYS approved, on master/PREACT; next: P18.11, WIRE-P15.01b) | — | P15.05c + P18.07 in BATCH-7 |
 | sync | — | idle (no ready step) | — | WINDOWS-SYNC-FILES approved, in PR #1 |
 
 ## In progress
-DECK-EMPTY-ADD (ui-study) · PREACT-FOCUS r1 (design-system). PR #4 = BATCH-7 in hosted CI; local G6 owed before merge. main's push CI is RED (R25).
+REVIEWER-SHOT-STABLE (ui-study, high effort). PR #4 = master/BATCH-7 90a2001 in hosted CI (all local checks done on a quiet machine).
 
 ## In review / waiting to merge
 
