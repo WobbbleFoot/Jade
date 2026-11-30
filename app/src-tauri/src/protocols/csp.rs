@@ -1,8 +1,19 @@
 //! Origins of our custom schemes and the CSPs built from them (P09.04, ADR-0006).
 //!
-//! WebView2 (Windows) and Android expose a custom scheme `x` as `http://x.localhost/…`; WebKit
+//! WebView2 (Windows) and Android expose a custom scheme `x` as an `http://` host; WebKit
 //! (macOS, Linux, iOS) uses `x://localhost/…`. Every URL and CSP source list comes from here so
 //! both forms are always covered.
+//!
+//! Why the `http://` host is `x.frame.localhost` and not `x.localhost` (SEC-S01a): Tauri counts a
+//! URL as local to the app, and gives it the hosting window's command authority, when its scheme
+//! or (on Windows and Android) its host minus `.localhost` is a protocol the app registered. With
+//! `x.frame.localhost` the host minus `.localhost` is `x.frame`, which is not registered, so Tauri
+//! treats every document on our protocols as remote and its access control refuses every command
+//! (no capability has a `remote` entry). wry still routes the request to our handler, because it
+//! only tests the prefix `http://x.`. Both halves are pinned by tests in `shell/frame_ipc.rs`. On
+//! macOS and Linux Tauri counts any URL of a registered scheme as local, so there the only
+//! barrier is that the engine keeps Tauri's script (and with it the invoke key) out of
+//! sub-frames; the navigation guard (`shell/navigation.rs`) covers top-level documents.
 
 /// Media files of the open profile.
 pub const MEDIA_SCHEME: &str = "athena-media";
@@ -11,23 +22,77 @@ pub const CARD_SCHEME: &str = "athena-card";
 /// Installed plugins' files and their generated sandbox frame (P14.01).
 pub const PLUGIN_SCHEME: &str = "athena-plugin";
 
-/// Whether this build's webview uses the `http://<scheme>.localhost` form.
+/// Every custom protocol the app registers (`protocols::register`). A test fails when a
+/// registered scheme is missing here, so no protocol can be added without getting a frame host.
+pub const PROTOCOL_SCHEMES: [&str; 3] = [MEDIA_SCHEME, CARD_SCHEME, PLUGIN_SCHEME];
+
+/// The host label that keeps the Windows/Android origins of our protocols out of Tauri's
+/// "local" set (see the module comment). Shared by every protocol, media included.
+pub const FRAME_HOST_LABEL: &str = "frame";
+
+/// How the running webview addresses a custom scheme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UrlForm {
+    /// `x://localhost/…` (WebKit: macOS, Linux, iOS).
+    Scheme,
+    /// `http://x.<host>/…` (WebView2 on Windows, Android).
+    HttpLocalhost,
+}
+
+impl UrlForm {
+    /// The form of the running binary.
+    pub const fn current() -> Self {
+        if uses_http_localhost_form() {
+            UrlForm::HttpLocalhost
+        } else {
+            UrlForm::Scheme
+        }
+    }
+}
+
+/// Whether this build's webview uses the `http://` host form.
 pub const fn uses_http_localhost_form() -> bool {
     cfg!(any(target_os = "windows", target_os = "android"))
 }
 
+/// The host of `scheme`'s origin in `form`.
+pub fn origin_host(form: UrlForm, scheme: &str) -> String {
+    match form {
+        UrlForm::Scheme => "localhost".to_owned(),
+        UrlForm::HttpLocalhost => format!("{scheme}.localhost"),
+    }
+}
+
+/// The base URL (with trailing slash) `form` uses for `scheme`.
+pub fn base_url_for(form: UrlForm, scheme: &str) -> String {
+    let host = origin_host(form, scheme);
+    match form {
+        UrlForm::Scheme => format!("{scheme}://{host}/"),
+        UrlForm::HttpLocalhost => format!("http://{host}/"),
+    }
+}
+
 /// The base URL (with trailing slash) the running webview uses for `scheme`.
 pub fn base_url(scheme: &str) -> String {
-    if uses_http_localhost_form() {
-        format!("http://{scheme}.localhost/")
-    } else {
-        format!("{scheme}://localhost/")
+    base_url_for(UrlForm::current(), scheme)
+}
+
+/// The host a protocol handler sees in `form`. wry rewrites `http://x.<rest>` to `x://<rest>`
+/// before calling the handler (wry `custom_protocol_workaround::revert_uri_work_around`), so the
+/// Windows frame host arrives as `frame.localhost` and the old host as plain `localhost`.
+pub const fn handler_host(form: UrlForm) -> &'static str {
+    match form {
+        UrlForm::Scheme => "localhost",
+        UrlForm::HttpLocalhost => "localhost",
     }
 }
 
 /// CSP source expressions matching `scheme` in both URL forms.
 pub fn sources(scheme: &str) -> String {
-    format!("{scheme}: http://{scheme}.localhost")
+    format!(
+        "{scheme}: {}",
+        base_url_for(UrlForm::HttpLocalhost, scheme).trim_end_matches('/')
+    )
 }
 
 /// CSP of `frame.html` (ARCHITECTURE ADR-0006; values from prompts P09.04).
@@ -52,9 +117,10 @@ pub fn card_frame_csp() -> String {
     .join("; ")
 }
 
-/// CSP of a plugin's `__frame.html` (P14.01, docs/PLUGINS.md). No network, no IPC, no eval, no
-/// nested frames; scripts only from the plugin scheme; plus a `sandbox` directive so the
-/// document is sandboxed even if it were navigated to directly.
+/// CSP of a plugin's `__frame.html` (P14.01, docs/PLUGINS.md). No network, no `ipc:` source, no
+/// eval, no nested frames; scripts only from the plugin scheme; plus a `sandbox` directive so the
+/// document is sandboxed even if it were navigated to directly. A CSP stops exfiltration; it is
+/// not what keeps the frame from Tauri's commands (see the module comment).
 pub fn plugin_frame_csp() -> String {
     let plugin = sources(PLUGIN_SCHEME);
     [
@@ -243,10 +309,54 @@ mod tests {
     fn sources_cover_both_webview_forms() {
         assert_eq!(
             sources("athena-media"),
-            "athena-media: http://athena-media.localhost"
+            "athena-media: http://athena-media.frame.localhost"
         );
         let base = base_url(MEDIA_SCHEME);
-        assert!(base == "athena-media://localhost/" || base == "http://athena-media.localhost/");
+        assert!(base == "athena-media://localhost/" || base == "http://athena-media.frame.localhost/");
+    }
+
+    /// SEC-S01a: only the frame host is ever allowed as a source; the plain `<scheme>.localhost`
+    /// host (local to Tauri on Windows) appears in no policy.
+    #[test]
+    fn no_policy_names_the_plain_localhost_host() {
+        for csp in [
+            app_csp(),
+            dev_app_csp(),
+            card_frame_csp(),
+            plugin_frame_csp(),
+        ] {
+            for scheme in PROTOCOL_SCHEMES {
+                assert!(
+                    !csp.contains(&format!("http://{scheme}.localhost")),
+                    "{csp}"
+                );
+            }
+        }
+        assert!(app_csp().contains("http://athena-plugin.frame.localhost"));
+    }
+
+    /// The host of each URL form, and the host a handler sees after wry's rewrite.
+    #[test]
+    fn hosts_per_url_form() {
+        for scheme in PROTOCOL_SCHEMES {
+            assert_eq!(
+                base_url_for(UrlForm::Scheme, scheme),
+                format!("{scheme}://localhost/")
+            );
+            assert_eq!(
+                base_url_for(UrlForm::HttpLocalhost, scheme),
+                format!("http://{scheme}.{FRAME_HOST_LABEL}.localhost/")
+            );
+        }
+        assert_eq!(handler_host(UrlForm::Scheme), "localhost");
+        assert_eq!(
+            handler_host(UrlForm::HttpLocalhost),
+            format!("{FRAME_HOST_LABEL}.localhost")
+        );
+        assert_eq!(
+            UrlForm::current() == UrlForm::HttpLocalhost,
+            uses_http_localhost_form()
+        );
     }
 
     #[test]
@@ -256,7 +366,7 @@ mod tests {
         assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
         assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
         let script = directive(&csp, "script-src");
-        assert!(script.contains("athena-card:") && script.contains("http://athena-card.localhost"));
+        assert!(script.contains("athena-card:") && script.contains("http://athena-card.frame.localhost"));
         assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
         assert!(!csp.contains("'self'"));
         // P15.03: opaque origin even when loaded as a top-level document; no plugins.
@@ -273,7 +383,7 @@ mod tests {
         assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
         let script = directive(&csp, "script-src");
         assert!(
-            script.contains("athena-plugin:") && script.contains("http://athena-plugin.localhost")
+            script.contains("athena-plugin:") && script.contains("http://athena-plugin.frame.localhost")
         );
         assert!(!script.contains("unsafe") && !script.contains("'self'"));
         for forbidden in [
@@ -295,7 +405,7 @@ mod tests {
         assert!(!csp.contains("unsafe-eval"));
         assert_eq!(
             directive(&csp, "frame-src"),
-            "frame-src athena-card: http://athena-card.localhost athena-plugin: http://athena-plugin.localhost"
+            "frame-src athena-card: http://athena-card.frame.localhost athena-plugin: http://athena-plugin.frame.localhost"
         );
         assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
     }

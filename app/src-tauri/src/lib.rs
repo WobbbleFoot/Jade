@@ -42,10 +42,17 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to export bindings to {}: {err}", path.display()))
 }
 
+/// The app's compiled context (config, capabilities, command ACL). One expansion, shared by
+/// `run()` and the tests that drive Tauri's access control through the mock runtime.
+fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
-    let mut app = protocols::register(tauri::Builder::default());
+    // The navigation guard comes first so it covers every webview (SEC-S01a).
+    let mut app = protocols::register(tauri::Builder::default().plugin(shell::navigation::guard()));
 
     #[cfg(desktop)]
     {
@@ -124,7 +131,7 @@ pub fn run() {
                 );
             }
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .map(|app| {
             app.run(|handle, event| {
                 // macOS hands opened files and URLs to the running app (P09.06).

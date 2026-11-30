@@ -1,15 +1,20 @@
 //! `athena-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
 //! docs/PLUGINS.md). Plugins run in `<iframe sandbox="allow-scripts">` (opaque origin, no
 //! `allow-same-origin`) loaded from `/<id>/__frame.html`, a document the host generates; its CSP
-//! has `connect-src 'none'`, no IPC source and a `sandbox` directive, so even a hostile bundle
-//! can neither reach Tauri IPC nor the network. Pure `serve`, unit-tested without a runtime.
+//! has `connect-src 'none'`, no IPC source and a `sandbox` directive, which keep a hostile bundle
+//! off the network (not off IPC: see below). Tauri IPC is refused by other means (SEC-S01a): on
+//! Windows the frame is served from a host Tauri counts as remote (`csp.rs`), so its access
+//! control refuses every command (expected to hold until SEC-S01b's Windows proof); on macOS and
+//! Linux there is one barrier, the engine's top-frame-only injection of Tauri's script. Documents
+//! are answered only on the frame host (`http_util::gate_documents`). Pure `serve`, unit-tested
+//! without a runtime.
 
 use std::path::{Path, PathBuf};
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::plugin_frame_csp;
-use super::http_util::{mime_for, percent_decode, status};
+use super::csp::{UrlForm, plugin_frame_csp};
+use super::http_util::{gate_documents, mime_for, percent_decode, status};
 use super::plugin_manifest::{Manifest, parse_manifest, safe_rel_path, valid_id};
 
 /// The host-generated SDK every plugin frame loads (`window.athena`).
@@ -57,6 +62,23 @@ pub struct PluginFiles {
 }
 
 pub fn serve(
+    req: &Request<Vec<u8>>,
+    open: impl FnOnce(&str) -> Option<PluginFiles>,
+) -> Response<Vec<u8>> {
+    serve_on(UrlForm::current(), req, open)
+}
+
+/// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
+/// everywhere. Documents are answered only on the frame host (`http_util::gate_documents`).
+pub fn serve_on(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    open: impl FnOnce(&str) -> Option<PluginFiles>,
+) -> Response<Vec<u8>> {
+    gate_documents(form, req, serve_any_host(req, open))
+}
+
+fn serve_any_host(
     req: &Request<Vec<u8>>,
     open: impl FnOnce(&str) -> Option<PluginFiles>,
 ) -> Response<Vec<u8>> {
@@ -230,6 +252,41 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`)
+    /// gets documents (the generated frame, `.html`, `.svg`, ...); the old `localhost` host
+    /// answers sub-resources only. WebKit has one host.
+    #[test]
+    fn documents_are_served_on_the_frame_host_only() {
+        let serve_at = |form, uri: &str| {
+            let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            serve_on(form, &req, |id| {
+                (id == "demo.plugin").then(|| PluginFiles {
+                    manifest: manifest("demo.plugin"),
+                    read: Box::new(|rel| Some(format!("<p>{rel}</p>").into_bytes())),
+                })
+            })
+        };
+        let win = UrlForm::HttpLocalhost;
+        for doc in ["__frame.html", "page.html", "page.htm", "logo.svg", "d.pdf"] {
+            let on = |host: &str| serve_at(win, &format!("athena-plugin://{host}/demo.plugin/{doc}"));
+            assert_eq!(on("frame.localhost").status(), StatusCode::OK, "{doc}");
+            assert_eq!(on("localhost").status(), StatusCode::NOT_FOUND, "{doc} on the old host");
+            let one_host = serve_at(
+                UrlForm::Scheme,
+                &format!("athena-plugin://localhost/demo.plugin/{doc}"),
+            );
+            assert_eq!(one_host.status(), StatusCode::OK, "{doc} on WebKit");
+        }
+        for sub in ["main.js", "style.css", "data.json", "pic.png", "f.woff2"] {
+            for host in ["frame.localhost", "localhost"] {
+                let res = serve_at(win, &format!("athena-plugin://{host}/demo.plugin/{sub}"));
+                assert_eq!(res.status(), StatusCode::OK, "{sub} on {host}");
+            }
+        }
+        let sdk = serve_at(win, "athena-plugin://localhost/__sdk.js");
+        assert_eq!(sdk.status(), StatusCode::OK);
     }
 
     #[test]

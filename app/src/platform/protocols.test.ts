@@ -13,7 +13,7 @@ const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/12
 describe("pluginFrameUrl (P14.01)", () => {
   it("uses the scheme form per webview and encodes the id", () => {
     const env = (userAgent: string) => ({ tauri: true, production: true, userAgent });
-    expect(pluginFrameUrl("a.b", env(win))).toBe("http://athena-plugin.localhost/a.b/__frame.html");
+    expect(pluginFrameUrl("a.b", env(win))).toBe("http://athena-plugin.frame.localhost/a.b/__frame.html");
     expect(pluginFrameUrl("a.b", env(mac))).toBe("athena-plugin://localhost/a.b/__frame.html");
     expect(pluginFrameUrl("a/../x", env(mac))).not.toContain("/../");
   });
@@ -25,10 +25,10 @@ describe("protocol URLs", () => {
       "athena-card://localhost/frame.html",
     );
     expect(cardFrameUrl({ tauri: true, production: true, userAgent: win })).toBe(
-      "http://athena-card.localhost/frame.html",
+      "http://athena-card.frame.localhost/frame.html",
     );
     expect(mediaBase({ tauri: true, production: true, userAgent: win })).toBe(
-      "http://athena-media.localhost/",
+      "http://athena-media.frame.localhost/",
     );
     expect(mediaBase({ tauri: true, production: false, userAgent: mac })).toBe(
       "athena-media://localhost/",

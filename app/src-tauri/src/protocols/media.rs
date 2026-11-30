@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::MEDIA_RESPONSE_CSP;
-use super::http_util::{RangeSpec, mime_for, parse_range, percent_decode, status};
+use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
+use super::http_util::{RangeSpec, gate_documents, mime_for, parse_range, percent_decode, status};
 
 /// Turns the URL path into a media filename, or `None` if it could address anything other than
 /// one file directly inside the media folder.
@@ -43,6 +43,23 @@ pub fn contained_file(path: &Path) -> Option<PathBuf> {
 /// Serves `req`. `locate` maps a validated filename to its path in the open profile's media
 /// folder (`None` when no collection is open or core rejects the name).
 pub fn serve(
+    req: &Request<Vec<u8>>,
+    locate: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Response<Vec<u8>> {
+    serve_on(UrlForm::current(), req, locate)
+}
+
+/// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
+/// everywhere. Documents are answered only on the frame host (`http_util::gate_documents`).
+pub fn serve_on(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    locate: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Response<Vec<u8>> {
+    gate_documents(form, req, serve_any_host(req, locate))
+}
+
+fn serve_any_host(
     req: &Request<Vec<u8>>,
     locate: impl FnOnce(&str) -> Option<PathBuf>,
 ) -> Response<Vec<u8>> {
@@ -177,6 +194,75 @@ mod tests {
             assert_eq!(res.headers()["accept-ranges"], "bytes");
             assert_eq!(res.headers()["cache-control"], "no-cache");
             assert_eq!(res.headers()["content-security-policy"], MEDIA_RESPONSE_CSP);
+        }
+    }
+
+    /// SEC-S01a (researcher's condition): a media file served as a document cannot run script, on
+    /// every platform: the response CSP has no script source at all and sandboxes the document
+    /// without `allow-scripts` or `allow-same-origin`.
+    #[test]
+    fn a_media_document_cannot_run_script() {
+        let f = fixture("media-doc");
+        for name in ["x.html", "x.htm", "x.svg", "x.xml", "x.js", "x.pdf", "noext"] {
+            std::fs::write(f.media.join(name), b"<script>1</script>").unwrap();
+            for (form, base) in [
+                (UrlForm::Scheme, "athena-media://localhost"),
+                (UrlForm::HttpLocalhost, "athena-media://frame.localhost"),
+            ] {
+                let req = Request::builder()
+                    .uri(format!("{base}/{name}"))
+                    .body(Vec::new())
+                    .unwrap();
+                let media = f.media.clone();
+                let res = serve_on(form, &req, move |n| Some(media.join(n)));
+                assert_eq!(res.status(), StatusCode::OK, "{name}");
+                let csp = res.headers()["content-security-policy"].to_str().unwrap();
+                assert_eq!(csp, MEDIA_RESPONSE_CSP);
+                let directives: Vec<&str> = csp.split(';').map(str::trim).collect();
+                assert!(directives.contains(&"default-src 'none'"), "{csp}");
+                assert!(directives.contains(&"sandbox"), "bare sandbox: {csp}");
+                assert!(
+                    !csp.contains("script-src")
+                        && !csp.contains("allow-scripts")
+                        && !csp.contains("allow-same-origin")
+                        && !csp.contains("unsafe-"),
+                    "{csp}"
+                );
+                assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+            }
+        }
+    }
+
+    /// SEC-S01a: documents (HTML, SVG, XML, PDF) only on the Windows frame host; sub-resources
+    /// (images, audio, video, fonts) as before on both hosts.
+    #[test]
+    fn documents_are_served_on_the_frame_host_only() {
+        let f = fixture("media-hosts");
+        for name in ["d.html", "d.svg", "d.pdf"] {
+            std::fs::write(f.media.join(name), b"x").unwrap();
+        }
+        let serve_at = |uri: String| {
+            let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            let media = f.media.clone();
+            serve_on(UrlForm::HttpLocalhost, &req, move |n| Some(media.join(n)))
+        };
+        for doc in ["d.html", "d.svg", "d.pdf"] {
+            assert_eq!(
+                serve_at(format!("athena-media://frame.localhost/{doc}")).status(),
+                StatusCode::OK,
+                "{doc}"
+            );
+            assert_eq!(
+                serve_at(format!("athena-media://localhost/{doc}")).status(),
+                StatusCode::NOT_FOUND,
+                "{doc} on the old host"
+            );
+        }
+        for host in ["frame.localhost", "localhost"] {
+            for sub in ["a%20b.mp3", "%C3%A9.png"] {
+                let res = serve_at(format!("athena-media://{host}/{sub}"));
+                assert_eq!(res.status(), StatusCode::OK, "{sub} on {host}");
+            }
         }
     }
 

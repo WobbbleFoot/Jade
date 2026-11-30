@@ -1,6 +1,8 @@
 //! Small HTTP helpers shared by the protocols: percent-decoding, ranges, MIME types.
 
-use tauri::http::{Response, StatusCode, header};
+use tauri::http::{Request, Response, StatusCode, header};
+
+use super::csp::{UrlForm, handler_host};
 
 /// Percent-decodes a URL path segment. `None` for malformed escapes or invalid UTF-8.
 pub fn percent_decode(input: &str) -> Option<String> {
@@ -155,6 +157,55 @@ fn sniff(head: &[u8]) -> &'static str {
     "application/octet-stream"
 }
 
+/// Whether a webview would render a response of this `Content-Type` as a page and may run script
+/// in it (HTML, XHTML, XML, SVG) or hand it to a viewer (PDF).
+pub fn is_document_type(content_type: &str) -> bool {
+    let essence = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        essence.as_str(),
+        "text/html"
+            | "application/xhtml+xml"
+            | "text/xml"
+            | "application/xml"
+            | "image/svg+xml"
+            | "application/pdf"
+    ) || essence.ends_with("+xml")
+}
+
+/// Whether the host a handler sees (see [`handler_host`]) may be served documents in `form`.
+/// WebKit has one host, so there is nothing to tell apart; on Windows and Android only the frame
+/// host qualifies, because Tauri counts a top-level document on the old `x.localhost` host as
+/// local to the app.
+pub fn host_serves_documents(form: UrlForm, host: Option<&str>) -> bool {
+    match form {
+        UrlForm::Scheme => true,
+        UrlForm::HttpLocalhost => host == Some(handler_host(form)),
+    }
+}
+
+/// Final check on a handler's answer: a document type goes out only on a host that may serve
+/// documents; anything else answers 404 on the other host. Sub-resources are untouched.
+pub fn gate_documents(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    res: Response<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    let is_document = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(is_document_type);
+    if is_document && !host_serves_documents(form, req.uri().host()) {
+        return status(StatusCode::NOT_FOUND);
+    }
+    res
+}
+
 /// An empty response with `status` (and the headers every protocol response carries).
 pub fn status(status: StatusCode) -> Response<Vec<u8>> {
     let mut res = Response::new(Vec::new());
@@ -210,6 +261,44 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=9-1"), 100), Full);
         assert_eq!(parse_range(Some("items=0-1"), 100), Full);
         assert_eq!(parse_range(Some("bytes=0-"), 0), Unsatisfiable);
+    }
+
+    /// SEC-S01a: what counts as a document, and which host may serve one.
+    #[test]
+    fn document_types_and_hosts() {
+        for doc in [
+            "text/html",
+            "text/html; charset=utf-8",
+            "TEXT/HTML",
+            "application/xhtml+xml",
+            "text/xml",
+            "application/xml",
+            "image/svg+xml",
+            "application/pdf",
+            "application/rss+xml",
+        ] {
+            assert!(is_document_type(doc), "{doc}");
+        }
+        for sub in [
+            "text/javascript; charset=utf-8",
+            "text/css",
+            "application/json",
+            "image/png",
+            "audio/mpeg",
+            "video/mp4",
+            "font/woff2",
+            "text/plain",
+            "application/octet-stream",
+            "",
+        ] {
+            assert!(!is_document_type(sub), "{sub}");
+        }
+        // Windows/Android: only the frame host (as the handler sees it) serves documents.
+        assert!(host_serves_documents(UrlForm::HttpLocalhost, Some("frame.localhost")));
+        for host in [Some("localhost"), Some("evil.example"), Some("frame.localhost.evil"), None] {
+            assert!(!host_serves_documents(UrlForm::HttpLocalhost, host), "{host:?}");
+        }
+        assert!(host_serves_documents(UrlForm::Scheme, Some("localhost")));
     }
 
     #[test]

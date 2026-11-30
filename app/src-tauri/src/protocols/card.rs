@@ -6,8 +6,8 @@
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::card_frame_csp;
-use super::http_util::status;
+use super::csp::{UrlForm, card_frame_csp};
+use super::http_util::{gate_documents, status};
 use super::media::filename_from_path;
 
 /// The frame document's path inside the built frontend (vite.config.ts `cardFrame` input).
@@ -33,6 +33,23 @@ pub fn asset_path(url_path: &str) -> Option<String> {
 
 /// Serves `req` from `lookup` (the app's embedded assets).
 pub fn serve(
+    req: &Request<Vec<u8>>,
+    lookup: impl FnOnce(&str) -> Option<Asset>,
+) -> Response<Vec<u8>> {
+    serve_on(UrlForm::current(), req, lookup)
+}
+
+/// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
+/// everywhere. Documents are answered only on the frame host (`http_util::gate_documents`).
+pub fn serve_on(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    lookup: impl FnOnce(&str) -> Option<Asset>,
+) -> Response<Vec<u8>> {
+    gate_documents(form, req, serve_any_host(req, lookup))
+}
+
+fn serve_any_host(
     req: &Request<Vec<u8>>,
     lookup: impl FnOnce(&str) -> Option<Asset>,
 ) -> Response<Vec<u8>> {
@@ -138,6 +155,33 @@ mod tests {
             let res = get(&format!("athena-card://localhost{path}"));
             assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
         }
+    }
+
+    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`)
+    /// gets the document; the old `localhost` host answers sub-resources only. WebKit has one host.
+    #[test]
+    fn the_frame_document_is_served_on_the_frame_host_only() {
+        let serve_at = |form, uri: &str| {
+            let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            serve_on(form, &req, lookup)
+        };
+        let win = UrlForm::HttpLocalhost;
+        assert_eq!(
+            serve_at(win, "athena-card://frame.localhost/frame.html").status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            serve_at(win, "athena-card://localhost/frame.html").status(),
+            StatusCode::NOT_FOUND
+        );
+        for host in ["frame.localhost", "localhost"] {
+            let res = serve_at(win, &format!("athena-card://{host}/assets/cardFrame-abc.js"));
+            assert_eq!(res.status(), StatusCode::OK, "{host}: sub-resources as before");
+        }
+        assert_eq!(
+            serve_at(UrlForm::Scheme, "athena-card://localhost/frame.html").status(),
+            StatusCode::OK
+        );
     }
 
     #[test]

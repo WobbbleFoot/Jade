@@ -13,9 +13,9 @@ const WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/120";
 describe("card frame and media URLs", () => {
   it("uses the scheme form on WebKit and the http://<scheme>.localhost form on WebView2", () => {
     expect(cardFrameUrl(env(MAC))).toBe("athena-card://localhost/frame.html");
-    expect(cardFrameUrl(env(WIN))).toBe("http://athena-card.localhost/frame.html");
+    expect(cardFrameUrl(env(WIN))).toBe("http://athena-card.frame.localhost/frame.html");
     expect(mediaBase(env(MAC))).toBe("athena-media://localhost/");
-    expect(mediaBase(env(WIN))).toBe("http://athena-media.localhost/");
+    expect(mediaBase(env(WIN))).toBe("http://athena-media.frame.localhost/");
   });
 
   it("falls back to the dev server paths outside production Tauri", () => {
@@ -27,7 +27,7 @@ describe("card frame and media URLs", () => {
   });
 
   it("encodes media filenames as one segment in both URL forms", () => {
-    for (const base of ["athena-media://localhost/", "http://athena-media.localhost/"]) {
+    for (const base of ["athena-media://localhost/", "http://athena-media.frame.localhost/"]) {
       expect(mediaUrl("a b#1.mp3", base)).toBe(`${base}a%20b%231.mp3`);
       expect(mediaUrl("50%.png", base)).toBe(`${base}50%25.png`);
       expect(mediaUrl("x?y.ogg", base)).toBe(`${base}x%3Fy.ogg`);
