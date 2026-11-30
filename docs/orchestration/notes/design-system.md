@@ -216,3 +216,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - No SendMessage tool in this sub-agent: cannot ask the master for a quiet slot; hand back with the proofs pending.
 - Scratch old-spec copy for the equivalence diff: `git show 5fce5f4:app/e2e/gallery.a11y.spec.ts > app/e2e/zz-old-axe.spec.ts` (never commit).
 - Proofs ran in the quiet slot: wall 602 s -> 151 s at 2 workers, median 2.7 s -> 0.52 s; 0 diffs in 399; planted violation (badge) gives the same 3 failures old and new; isolation via workerIndex in the JSON reporter (--reporter=json, grep workerIndex). The Step 0 command is the plain playwright run at --workers=2; an.py/fails.py scratch scripts parse the JSON.
+## E2E-NO-TIMEOUTS
+- `waitUntilSettled` is exported from `e2e/gallery-helpers.ts`; use it after any state wait, never a timeout. Self-test: `e2e/wait-until-settled.spec.ts` (red against a `return` stub: tests 1 and 3).
+- Contract: every routed screen has a visible h1 inside its main landmark (`goTo` asserts it). A toolbar or visually hidden h1 is fine; AW must keep it.
+- `data-narrow` on `[data-app-frame]` and html computed font-size 20px at 125 % are what reflow waits on.
+- Browse has no aria-busy; keyboard flow waits on the status line "shown" + the grid + settle.
+- Palette Escape test uses an init-script `__rafPending` counter plus a probe rAF.
+- PARTIAL at first handoff: throttled x10 runs, visual proof (3+1 against baselines, never --update-snapshots) and before/after timing need a quiet machine.
