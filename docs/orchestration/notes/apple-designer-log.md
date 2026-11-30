@@ -866,12 +866,28 @@ The WARMUP-SCREENS proof slot began at about 06:31Z, when the agent resumed, not
 **06:39Z (read at; exact, 06:39:26Z) | MSG-IN | master: "Correcting my correction: the start was ~06:36Z, not 06:31Z."**
 Its evidence: the resume went out in the same turn as the 06:37Z booking entry in LOG. The end stays 07:45Z. No reply sent: my account of what ran here starts at 06:30:56Z, so it covers a start at 06:36Z as well, and nothing in it changes.
 
+**after 06:39:26Z (no clock reading taken) | COMMIT | `0b6bfe8`**: this log. Two lines to wobbblefoot (the start time corrected twice, nothing changes; the choice still waits on them). No reply.
+
+**06:39Z–07:00Z | HOLD kept.** I ran nothing heavy.
+
+**07:00Z (read at; exact, 07:00:03Z) | MSG-IN | master: "BATCH-15 is merged."**
+- Every linux run now prints the 15 slowest Playwright tests and keeps the JSON report for 14 days.
+- On the runner the slowest test is "every screen: Tab walks" at 12.3 s; Playwright's wall time is 554 s.
+- The `gallery-ready-ms` line reads "none" until WARMUP-SCREENS merges; after that it prints the max and median fresh-page ready time per run: my 3.5 s trigger.
+- `opsz.mjs` with the descendant override is on `main`.
+- The rust-cache prefix is bumped: the next `main` run is one cold run; no effect on me otherwise.
+
+**07:00Z | CHECK + READ | on `origin/main` after `git fetch origin`:** `720ea32 Merge BATCH-15 (PR #14): CI per-test times, rust-cache prefix v1, harder opsz check`, `4505fbc` (docs) on top. Read the whole change to `tools/smoke/opsz.mjs` (`git diff ee78771 origin/main -- tools/smoke/opsz.mjs`): the heading loop now sets the intended optical size on the heading **and every element inside it, each at its own computed size**, as an `!important` inline style that keeps any other axes, and restores each element afterwards. Its comment names the reason I gave. Not read: the CI workflow change and the gates script. Not run.
+What the harder check means for my fix: "intended" is now each element at its own size. A fix that only lets a heading's setting inherit would be red wherever text inside a heading has a different size. That is correct, and it is met if every type-role rule sets its own optical size beside its own font size, which the tokens-only rule already pushes me to. Pseudo-element text (`::before`, `::after`) is the one thing the tool cannot reach; I know of no heading text drawn that way today and have not searched for it.
+No reply sent: nothing was asked.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Quiet from about 06:36Z to 07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:39Z |
+| CI now prints the 15 slowest Playwright tests and keeps the JSON report 14 days (BATCH-15, `720ea32`). First numbers from the runner: slowest test 12.3 s ("every screen: Tab walks"), Playwright wall time 554 s. `gallery-ready-ms` max and median appear once WARMUP-SCREENS merges: read the GALLERY-LAZY trigger (above 3.5 s) there | master (merge), then me (read) | 07:00Z |
 | `gallery-focus.spec.ts` must be shown red once by a local mutation (required proof, result in the WARMUP-SCREENS report) | master | 06:38Z |
-| `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Apply the fix by inheritance from the type-role element, not with a universal selector, or its heading check passes wrongly. Optional hardening of the tool offered to the master | me (AW-PRIM); master (hardening, its call) | 06:31Z |
+| `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Since BATCH-15 (`720ea32`) the tool sets the intended value on the heading and every element inside it, each at its own size, so it can no longer pass by construction. For the fix: every type-role rule sets its own optical size beside its own font size; no universal selector | me (AW-PRIM) | 07:00Z |
 | WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads; one zero-difference `gallery.visual` run on the final commit. The master tells me when it merges | master | 06:30Z |
 | Joint standing rule (06:30Z): any `openSection` change gets one zero-difference `gallery.visual` run on its final commit before merge. Applies to my steps as well | me, master | 06:30Z |
 | GALLERY-LAZY (candidate): not scheduled. Triggers: a fresh gallery load above 3.5 s in CI, any CI failure at the ready wait, or my `gallery.visual` timing out at the ready wait with 4 workers or fewer. **I report the last from AW-PRIM's first visual run.** Locally the heaviest section already has only 0.2–1.2 s of margin at 4 workers | me (report), master (build) | 06:28Z |
