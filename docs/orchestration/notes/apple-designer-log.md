@@ -757,10 +757,17 @@ G7 room, computed from the master's numbers: ceiling 475,509 × 1.10 = 523,060 B
 **after 05:29:07Z (no clock reading taken) | MSG-OUT | merge seen; AW-PRIM does not branch yet** (msg `529b563d`)
 Said: condition 4 is met; AW-PRIM still waits on wobbblefoot's choice and on their approval of the re-plan; my two cheap checks; the 20,043 B; the status-line mismatch in the WARMUP-SCREENS plan file (top says "PLAN-CHANGES", last section says "→ PLAN-OK"), no action needed; still quiet for the app-suite re-measure and for Phase A after it.
 
+**after that message (no clock reading taken) | COMMIT | `516de1a`**: this log and the notes file (E2E-NO-TIMEOUTS marked as on `main`; the 20,043 B; the WARMUP-SCREENS rule).
+
+**05:29Z (read at; exact, 05:29:43Z) | MSG-IN | master: "The quiet window needs an extension", new estimate until about 06:45Z**
+Sized from run times: PERF-AUDIT measures two Cargo profile variants now, about 9 min (DEPS-OPT-NAMED: the master's deps opt-level 2 doubled clean builds, 188 → 429 s, because it also reached proc macros); then its vitest and Playwright re-measure, about 25 min; then WARMUP-SCREENS Phase A, about 30 min by the agent's estimate, with a check-in at its end. It tells me at each handover and sends "done" at the end. "If you need the machine before then, say so and I'll pause between items."
+
+**after 05:29:43Z (no clock reading taken) | MSG-OUT + HOLD | extension confirmed** (msg `7be64fc7`): quiet until about 06:45Z or the master's "done", whichever comes later. No browser, no node script, no build; docs commits and `git fetch` only. I do not need the machine before then.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet: the master's app-suite re-measure from about 05:29Z (about 25 min), then WARMUP-SCREENS Phase A (about 30 min): nothing heavy until the master's "done" | master | 05:29Z |
+| Quiet until about 06:45Z or the master's "done", whichever is later (Cargo profile variants, vitest and Playwright re-measure, WARMUP-SCREENS Phase A): nothing heavy | master | 05:29Z |
 | **AW-PRIM (P19.03) may branch from `main` at `72d9d8f` or later as far as the team is concerned. It still waits on two things from wobbblefoot: the choice, then approval of the re-plan.** G7 startup room: 20,043 B (re-measure on the branch before part 1) | wobbblefoot | 05:29Z |
 | WARMUP-SCREENS: approved with my six points (plan items 8–13). Rule fixed before measuring: longest fresh-context time to gallery ready on the CI-like proxy, under 2.5 s → accept as a 6× artefact; else move the tests, with a focus-order proof per moved keyboard test. Next: Phase A verdicts; the palette `GIVE_UP_MS` probe result. The new spec will pin module names in my paths: a rename in AW-MOTION or AW-REST updates that list in the same step, listed in the report | master, then me | 05:18Z |
 | WARMUP-SCREENS (R33's fix: warm the lazy chunks in global-setup): its plan comes to me before the master approves; aim is on `main` before AW-PRIM's PR. Until it lands, the joint rule: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → tell the master first, then one re-run; anything else, or a second failure, is real | master, then me | 05:13Z |
