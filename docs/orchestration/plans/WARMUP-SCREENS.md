@@ -61,3 +61,14 @@ Fixes R33 (fixed 5 s readiness waits against cold lazy screens). The plan came f
 5. **R33's text** is corrected by the master after Phase A.
 6. **lazy-modules.ts** stays small. Regex scanning is acceptable if the spec pins the known members and the empty-list case. If it grows past ~60 lines, prefer a short explicit list plus a drift test.
 7. **Base:** the build branches after BATCH-13 (PR #12) merges; BLOCKED otherwise.
+
+## apple-designer's view (2026-11-30, adopted) → PLAN-OK
+8. **The 6× arms are dropped.** They return only if Phase A shows a server compile at 6× (agreed).
+9. **Suite-wide after-count.** One separate full-suite Playwright pass (not timed) runs with `DEBUG=vite:transform`. It reports every module transformed after global-setup. The target is zero; any module that remains must be named and explained (for example, a test-only page).
+10. **The H2 decision is fixed before Phase A runs.**
+    - The measure: the longest time to `[data-gallery-ready]` in a fresh context on the CI-like proxy, not at 6×.
+    - Under 2.5 s → (ii): accept, and R33 says "a 6× artefact, not reachable in CI".
+    - 2.5 s or more → (i), moving the first-touch gallery tests to `galleryWalker`. In that case each moved keyboard test needs a focus-equivalence proof: the Tab sequence in the reused page equals the fresh-page sequence, with `resetGallery` resetting focus and the Tab starting point. galleryWalker is proven equivalent for axe results only.
+11. **Import-all failures fail global-setup and name the module.** No catch-and-continue: a module that throws under mock IPC is a finding to report.
+12. **The spec pins module names in apple-designer's paths.** A rename in AW-MOTION or AW-REST updates the list in that step.
+13. **Palette probe:** the result goes to apple-designer either way. Its view: 2 s is right for the real app, so if the probe confirms the cause, the constant stays and the 6× failure is an artefact of the held chunk.
