@@ -1494,9 +1494,13 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **MSG-OUT (msg `60d6f7be`):** done; the two commits; the start-up flash finding as a not-yet-measured request to come (THEME-BOOT), with the question whether the native window is already hidden until ready.
 - Not done yet for the tint: `SecondaryWindow`; the screen roots of Stats, Browse, Note types and Settings; banding on the panel (the owner's eyes); its frame cost while scrolling (smoothness row 9, real window).
 
+**after 18:40:17Z | MSG-IN | the master on THEME-BOOT**
+It checked: the windows are not created hidden (`tauri.conf.json` sets no `visible: false` and no background colour; `shell/windows.rs` calls `show()` only when it re-focuses an existing window). So my reading stands. It asks for the measurement (colour and duration of the blank frame, test browser and real window). Its first thought for the fix, a platform step after AW-PRIM is on `main`: the native window's background colour set from the saved appearance at creation, and a small blocking boot script that sets the theme attribute before first paint, reviewed by me; it must read `jade.appearance.v2`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| THEME-BOOT: measure the blank first frame (colour, duration; Chromium and the real webview) and send the numbers; the fix is a platform step after AW-PRIM merges, its boot script reviewed by me. Not while the master's picture check runs | me, then master | after 18:40Z |
 | The owner looks at the glow (`part-c-glow.png`): strength in Jade and in Deep Jade, the plum and violet | wobbblefoot | 18:40Z |
 | Part c continues: the tint in `SecondaryWindow` and the remaining screen roots; Tile, Button, IconButton, SegmentedControl, ProgressRing; merge `main` in first (not done yet) | me | 18:40Z |
 | (closed 18:40Z: committed `93713f9a`, `4ac38f3e`; screenshots taken) the uncommitted tint layer and rule test | — | 18:34Z |
