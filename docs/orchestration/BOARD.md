@@ -13,7 +13,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | queues-search | STREAK-JOIN | **PLAN-OK** (7 answers, plans/STREAK-JOIN.md); build (high) after the LaTeX compile; will ask for a ~10 min measuring slot | 2026-11-30T19:32Z | CCR-STUDY-SUMMARY-b merged (BATCH-20b) |
 | scheduler | — | idle. Next: QUEUE-MISSING-CARD with queues-search (plan-first) | 2026-11-30T19:05Z | LEARN-FETCH-LIMIT merged (BATCH-22) |
 | interop-parity | — | idle. Next: APKG-ALWAYS-NOTETYPE, APKG-UPDATE-DETAILS, EXPORT-CARDS-TEXT (plan-first each) | 2026-11-30T19:05Z | APKG-MTIME-PARITY merged (BATCH-22) |
-| platform | a security fix step (SEC-S01; private log) | plan approved after the security researcher's read; build next, kept local. Then the JADE-RENAME freeze (PLAN-OK), JOBID-CROSS-WINDOW, BRAND-JADE-b2 | 2026-11-30T19:43Z | BRAND-JADE-b1 merged |
+| platform | SEC-S01a (security fix; private log) | building (a34cfc27103097c40, high; branch agent/platform/SEC-S01a from main 9058bc99, LOCAL ONLY, never pushed until the owner answers the private ledger's question). Then SEC-S01b, SEC-S02 (plan-first), the JADE-RENAME freeze (PLAN-OK), JOBID-CROSS-WINDOW, BRAND-JADE-b2 | 2026-11-30T19:48Z | BRAND-JADE-b1 merged |
 | sync | — | idle; next SYNC-ON-CLOSE (with platform, after b2) | — | SYNC-JOBID merged |
 | apple-designer (session smooth-animation-checks-plan, c651d9; equal lead; **top priority**) | P19.03 AW-PRIM part c → d, e | head 1fb140dd (local); four helpers building in worktrees apple-designer-p1…p4 (Vitest only); owes THEME-BOOT measurements | 2026-11-30T19:13Z | P19.11 merged |
 | security researcher (session whole-repo-security-audit, eb7269; equal lead; reports to the master) | phase 4 of its audit | reading; base 6689e522, refreshes on BATCH-22; slots A, B, C on request | 2026-11-30T18:48Z | — |
@@ -21,11 +21,11 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | Project Hercules chat agent (86bf28) | — | relays owner questions | — | — |
 
 ## Security (private until fixed)
-- One open finding from the security researcher (S-01, RISKS R35). It puts holds on some dispatches and merges: read `.claude/tmp/SECURITY/LOG-private.md` and `PREAPPROVED-private.md` on this machine before dispatching platform, card-frame, plugin or packaging work, and before any `workflow_dispatch` of ci.yml. Its fix step is planned and approved; the build stays local until the owner has answered the question in the private ledger.
+- Two open findings from the security researcher (S-01 and S-02, RISKS R35 and R36). The first puts holds on some dispatches and merges: read `.claude/tmp/SECURITY/LOG-private.md` and `PREAPPROVED-private.md` on this machine before dispatching platform, card-frame, plugin or packaging work, and before any `workflow_dispatch` of ci.yml. Its fix step is planned and approved; the build stays local until the owner has answered the question in the private ledger.
 - Researcher's slots: C (about 30 min) right after the PERF proof; A and B when it asks.
 
 ## In progress
-- **CI:** main's run 46494160620 on BATCH-22 + the CI retry PASS at 19:40Z (all gates; native macOS and Windows). ci.yml cancels a run in progress on a new push to main: after a push that changes the pipeline, wait for its run before pushing again.
+- **CI:** main's run 46498866768 (full unfiltered, ci.yml changed) in progress since 19:46Z: no push to main until it ends. The run before it, 46494160620 on BATCH-22, passed every gate at 19:40Z.
 - **Fix builds restarted** after the previous master's restart killed them at 19:05:14Z: the three rows above.
 - **Quiet slot to come:** PERF-CHECKPOINT proof, about 25 min, when its agent stops with "PARTIAL: QUIET SLOT NEEDED (proof)". Ask apple-designer (and its four helpers) and the security researcher (its helper agents) first.
 
