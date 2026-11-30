@@ -59,6 +59,11 @@ fn deck_counts() {
 }
 
 #[test]
+fn learning_session() {
+    queues::learning_session();
+}
+
+#[test]
 fn renders() {
     content::renders();
 }
