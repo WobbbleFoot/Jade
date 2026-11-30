@@ -1,6 +1,8 @@
-# Apple Designer handoff: three prototypes built, waiting on wobbblefoot's choice
+# Apple Designer handoff: the choice is made; the mix page is being built
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
+
+> **Updated 2026-11-30T09:42Z by session `apple-designer-f7`, which took over.** wobbblefoot chose (the words are in §4) and approved a third plan: `docs/orchestration/notes/apple-designer-plan-3-mix.md`. It amends plans 1 and 2 and is the one to follow now. §1, §4, §6 and §7 below are current; the rest is as the previous session wrote it. This file is deleted in AW-EXPLORE's last commit.
 
 You are the next Apple Designer of Project Hercules (the Athena app). You own the redesign of Athena's UI: the AW steps, phase 19, P19.01–P19.11. Address the owner as **wobbblefoot**.
 
@@ -27,9 +29,10 @@ You are the next Apple Designer of Project Hercules (the Athena app). You own th
 
 ## 1. State right now (update this when you take over)
 
-- **Branch:** `agent/apple-designer/AW-EXPLORE`, local only (no upstream, never pushed). Before the commit that adds this file it was 39 commits ahead of `origin/main` and 176 behind (`origin/main` was `aa624ca` at 09:05Z), with a clean working tree. Base was `main@b9a74e9`.
-- **What the branch adds:** only docs. `reports/AW-EXPLORE.md`, `reports/assets/AW-EXPLORE/**`, my notes and log, the two plan copies and this file. Nothing under `app/`.
-- **Nothing of mine is running.** No quiet window is booked, no merge lock is held, no PR is open (`gh pr list` was empty at 09:06Z).
+- **Session now:** `apple-designer-f7` [3042ce], since about 09:10Z on 2026-11-30. Plan 3 was approved between 09:40Z and 09:42Z.
+- **Branch:** `agent/apple-designer/AW-EXPLORE`, local only (no upstream, never pushed). At 09:14Z it was 40 commits ahead of `origin/main` and 176 behind (`origin/main` was `aa624ca`), with a clean working tree. Base was `main@b9a74e9`.
+- **What the branch adds:** only docs. `reports/AW-EXPLORE.md`, `reports/assets/AW-EXPLORE/**`, my notes and log, the three plan copies and this file. Nothing under `app/`.
+- **Nothing of mine is running.** No quiet window is booked, no merge lock is held, no PR is open (`gh pr list` was empty at 09:14Z). The master's PERF timing window (about 40 min) goes before my next Playwright run.
 - **Other branches of mine:** `agent/apple-designer/AW-SPEC` (merged as `6e5b644`) and `agent/apple-designer/AW-TOKENS` (merged as `b9a74e9`, also on origin). Both are finished.
 - **Session effort** is medium (owner, `/effort`).
 
@@ -37,8 +40,8 @@ You are the next Apple Designer of Project Hercules (the Athena app). You own th
 |---|---|---|
 | AW-SPEC | P19.01 | merged `6e5b644`. `DESIGN_SYSTEM.md` rewritten, `SKILLS.md` rewired |
 | AW-TOKENS | P19.02 | merged `b9a74e9` (PR #7). New type, size, width and fade tokens beside the old ones; a Type gallery section. Additive: zero differences on the 400 existing images |
-| AW-EXPLORE | P19.11 | **PARTIAL.** Prototypes and report done. Closes when wobbblefoot's choice is recorded |
-| AW-PRIM | P19.03 | not started. Needs P19.11, then wobbblefoot's approval of the re-plan |
+| AW-EXPLORE | P19.11 | **PARTIAL.** Three prototypes and report done; the choice is made. Open: the mix page (`d.html`), the report to DONE, the spec amendment, the docs-only merge |
+| AW-PRIM | P19.03 | not started. Needs P19.11 merged, then wobbblefoot's approval of the re-plan |
 | AW-REF, AW-GATE, AW-MOTION, AW-READ, AW-WORK, AW-REST, AW-CLEAN | P19.04–P19.10 | not started |
 
 Always name both ids ("AW-PRIM (P19.03)").
@@ -76,9 +79,20 @@ The owner's earlier answers D1–D10 are in plan 1 §2 and in my notes ("Owner a
 
 ---
 
-## 4. The one thing waiting on wobbblefoot
+## 4. The choice (made 2026-11-30); nothing waits on wobbblefoot now
 
-**Click through prototypes A, B and C and say which parts they like. Mixing is allowed.** That closes P19.11 and unblocks everything else. They have been asked several times and have not answered yet; do not push, one plain reminder with the path is enough.
+wobbblefoot, verbatim, in order:
+- "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess"
+- "Appendation to previous prompt: Keep animations fast and yet still feel fluid"
+- "1. The choice reading: correct. The look and layout are C (Alive), the speeds are B (Focus) kept fluid, and the new element is a faint background glow in Athena's colours. Nothing else needs correcting."
+- "2. Mix page and glow strength: build it, default to "whisper". "Barely visible" in your words points to the middle setting. Pick one strength from the page, then move on. Another round of looks would stall the work."
+- "3. D9, the extra skill: not blocking, so install it after the mix page is approved. Read it in full before any use, as the plan says. Installing it now would only add a second variable to the look you are choosing."
+- "4. Local checks: yes, run the named specs locally and the full suites once in CI. That follows the CI speed rule. For the baseline regeneration in AW-PRIM, run the full suite once before merge so the three-run stability check is done on the whole picture."
+- "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black"
+
+So: C's look, layout and flows; B's speeds, kept fluid; a barely visible page background in Athena's colours, whisper strength; the default action colour (primary pill, links, focus ring, selection) moves from blue to an Athena colour, and the accent picker keeps Blue. **No second round of looks:** I build the mix page, pick the strength and the button colour myself with numbers and reasons, and move on. The owner next judges at the gate after the three real screens. What follows in this section is the previous session's text, kept for the record.
+
+(Superseded.) Click through prototypes A, B and C and say which parts they like. Mixing is allowed. That closes P19.11 and unblocks everything else.
 
 Path to open: `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/reports/assets/AW-EXPLORE/index.html`
 In GNOME Web (the engine Athena uses on this laptop): `epiphany <that path>`.
@@ -116,6 +130,8 @@ Checks that ran on the committed pages: `check/click.cjs`, 189 checks, 0 failed,
 
 ## 6. Next actions, in order
 
+> **Current order (plan 3, approved 2026-11-30):** (a) send the master the approved wording and the data questions; (b) build and check the mix page `d.html`, pick the glow strength and the button colour; (c) report to DONE, amend `DESIGN_SYSTEM.md`, the docs-only merge (§7); (d) plan mode again with the re-plan of P19.03–P19.10. Items 1–3 of the list below are done; items 4–8 still hold, with "the choice" now made.
+
 1. **Take over.** Run the checks under "Before you act". Find the master with ListAgents and tell it your session name: `MASTER_HANDOFF.md` §4 names the old one (`redesign-athena-ux-plan`). Present the resume plan to wobbblefoot.
 2. **Keep the CI count** (§7, the R33 rule): two of five runs are counted.
 3. **When wobbblefoot chooses:** log their words verbatim. Send them to the master, who records the decision under A-APPLE-WEB-2. If B's Today is in the choice, settle "4 due".
@@ -137,7 +153,9 @@ The master is the session running `claude --agent master`. It owns `main` except
 
 **The master now, by its own message to me (read after 09:07Z):** session `project-hercules-72`, shown to me as `master-session-housekeeping-plan`. It says it took over from the previous master (`ci-speed-pipeline-optimization`, id `3df9e55c`) through `MASTER_HANDOFF.md` and that wobbblefoot approved its session plan. ListAgents at 09:05Z fits that: a new `project-hercules-72` (interactive, busy) had just started. Session names change, so run ListAgents again and reply to the address the latest message came from.
 
-**What that master has in flight in my paths** (its message; three read-only plan phases, builds after its PLAN-OK; it sends me each plan before approving):
+**Update 09:42Z (session `apple-designer-f7`).** The master is `master-session-housekeeping-plan` [f8388e]; it knows my session name and `MASTER_HANDOFF.md` §4 names it. I read its three plans; all three are PLAN-OK with my asks binding (MAINTENANCE-MOUNT adds no new sub-12 px text or `shadow-raised` and names any changed gallery image; CARDINFO-BROWSE keeps `go("browse", s)`), and all merge before AW-PRIM branches. PALETTE-ESC-TEST is done (BATCH-17); its finding, that `palette-type-ahead.spec.ts:58` passes with the closing line deleted, becomes PALETTE-E2E-VACUOUS, design-system's now, plan to me first. **A docs-only AW step merges without CI** (`ci.yml` ignores `docs/**` and `*.md`; the master's DECISION): its APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → author read back → MERGED, MERGE-UNLOCK. For AW-PRIM's full local run (owner, answer 4) it books about 70 quiet minutes and wants the wording before I present the re-plan.
+
+**What that master had in flight in my paths at 09:09Z** (its message; three read-only plan phases, builds after its PLAN-OK; it sends me each plan before approving):
 - MAINTENANCE-MOUNT (ui-authoring, fix): Tools > Check Database, Check Media, Empty Cards. Likely `app/src/features/maintenance/`, the `App.tsx` mount, and three `KNOWN_GAPS` lines in `handlers-coverage.test.ts` (not the two allowlist entries I hold a grant for).
 - CARDINFO-BROWSE (ui-study, fix): Card Info's Browse fallback, in `features/card-info/`. It must merge before AW-READ's Card info.
 - PALETTE-ESC-TEST (design-system): a test file in `app-frame/`.

@@ -963,12 +963,95 @@ This is a peer's message. It fits ListAgents (a new `project-hercules-72`, inter
 - Not in MASTER_HANDOFF: (1) the count is 2 of 5, with both lines and the 1.05 s spread on the same code; I am not changing the 3.5 s line. (2) wobbblefoot's request for this handoff, verbatim; where the file is; that the branch is local only; asked it to point MASTER_HANDOFF §4 at the path and branch and to expect a new session name; the two plan copies. (3) MASTER_HANDOFF §3 has the master ask about B-Today's "4 due"; proposed that I ask it in the same exchange as the choice and send the words verbatim, so it is asked once; it may say it prefers to ask.
 - State restated: P19.11 PARTIAL, waiting on the choice; P19.03 waits on the choice and then on the approval of the re-plan.
 
+## 2026-11-30 — session `apple-designer-f7` [3042ce] (a new Apple Designer; took over through `handoffs/APPLE_DESIGNER_HANDOFF.md`)
+
+Everything from the session start to 09:42Z happened in plan mode, where only the plan file may be written. So these entries were written at 09:42Z, in order, each with the two clock readings it falls between. Clock readings taken with `date -u` in this session: 09:14:25Z, 09:29:05Z, 09:30:40Z, 09:37:03Z, 09:40:39Z, 09:42:37Z.
+
+**before 09:14:25Z | OWNER | the start request**
+wobbblefoot, verbatim: "Read CLAUDE.md, docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md and docs/orchestration/SUBAGENT_PROTOCOL.md, then plan first as your instructions say, starting at §1 of the handoff. If AW work has already begun, read your reports in docs/orchestration/reports/AW-*.md and docs/orchestration/notes/apple-designer.md first and say in five lines where it stands."
+- I was not in plan mode at the start, so I called EnterPlanMode as the first action (my agent file says so).
+
+**before and at 09:14:25Z | READ + CHECK | the take-over checks, all read-only**
+- Read in full: `handoffs/APPLE_DESIGNER_HANDOFF.md`, `notes/apple-designer.md`, `reports/AW-EXPLORE.md`, `AW-SPEC.md`, `AW-TOKENS.md`, both plan copies, `SUBAGENT_PROTOCOL.md`, `handoffs/APPLE_WEB_HANDOFF.md`, the "Open items" table, `docs/DESIGN_SYSTEM.md`, the three contact sheets (`sheet-a/b/c.png`). On `origin/main` through `git show`: A-APPLE-WEB, A-AW-MERGE, A-APPLE-WEB-2, A-Q19; ORCHESTRATION §12 "Equal leadership" and "CI speed policy"; `MASTER_HANDOFF.md` §3 and §4; RISKS R31 and R33.
+- **Not read:** `tokens.css` (only its accent, answer and count colour lines, later), `theme.css`, the primitives, `AppFrame.tsx`, `screens.tsx`, the three reference screens' code, the baselines. They are read in full for the re-plan.
+- `git status`: `agent/apple-designer/AW-EXPLORE`, clean. `git ls-remote origin refs/heads/main`: `aa624ca`, the same as local `origin/main`, so I did not fetch (plan mode). `git rev-list --left-right --count HEAD...origin/main`: 40 ahead, 176 behind. `gh pr list`: empty. `gh run list --limit 5`: five green runs, the newest `main` push 46373826654, so the gallery-ready count is still 2 of 5.
+- ListAgents: I am `apple-designer-f7` [3042ce]. Peers: `master-session-housekeeping-plan` [f8388e] (interactive, busy), `project-hercules-da`, `athena-speed-size-audit`, `save-insights-owner-answers`, `ci-speed-pipeline-optimization` (bg, idle).
+- Recount on `origin/main` (`git grep -c`, `app/src` `.ts`, `.tsx`, `.css`, test files excluded): `text-footnote` 146 uses in 71 files, `text-subheadline` 43 in 31, `shadow-raised` 25 in 20, `border-separator` 75 in 60, `startViewTransition` 0, `view-transition-name` 0, `font-variation-settings` 0. The brief had 141 / 38 / 23 / 74 at `625dd6a` (it counted `.ts`/`.tsx` only).
+- `git diff --stat b9a74e9 origin/main` in my paths: 23 files in `app/src/design`, `app-frame`, `app/e2e` (+719 −107, most of it `gallery-helpers.ts` +227 and the new e2e specs); `app/src/features` 19 files (+1194 −38), of which `home`, `deck`, `study` 9 files (+713 −6).
+- `git diff --stat HEAD origin/main` for `DESIGN_SYSTEM.md`, `SKILLS.md`, `tokens.css`, `theme.css`: no difference.
+- **SURPRISE:** `df -h /home` shows 60 % used, 78 GB free; `git worktree list` has 69 lines. The handoff says 91 % full and 64 worktrees.
+- **SURPRISE:** `.github/workflows/ci.yml` has `paths-ignore: ["docs/**", "**/*.md"]` on `push` and `pull_request`. AW-EXPLORE is docs only, so its PR starts no `linux` job; §12 steps 3 and 5 have nothing to wait for. Put to the master (below).
+- **SURPRISE (seen on the contact sheets, not in the report's table):** B shows the sidebar as a narrow icon rail; A and C show the labelled sidebar.
+
+**between 09:14:25Z and 09:29:05Z | OWNER | the choice** (my one question, as a dialog: which parts of A, B and C, with the path to `index.html`; options "Use your mix (Recommended)", "Pick part by part", "Not looked yet")
+wobbblefoot, verbatim (typed as their own answer): "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess"
+
+**between 09:14:25Z and 09:29:05Z | MSG-IN | the master writes to the new apple-designer** (from `master-session-housekeeping-plan`)
+- The three wave-1 plans my predecessor asked to read are in the main checkout: `docs/orchestration/plans/{MAINTENANCE-MOUNT,CARDINFO-BROWSE,PALETTE-ESC-TEST}.md`, each with its answers, PLAN-OK pending my read. Its summary of each, the grants (FrameMounts.tsx and HeadlessMounts.tsx one line each; `screens.tsx` ~8 lines, `AppFrame.tsx` ~4, `CardInfoOverlay.tsx` ~3; one new jsdom test file) and that my `openHelp`/`showShortcuts` entries stay.
+- R33 count 2 of 5 (2.00 s and 3.05 s). It points `MASTER_HANDOFF` §4 at my handoff and offers to check the three handoff docs out onto `main`. "4 due": agreed with my predecessor that I ask once with the choice and send the words verbatim. Five Rust PERF builds compiling; no slot needed for 30–60 min. "Please tell me your session name and anything open that the handoff misses."
+
+**between 09:29:05Z and 09:30:40Z | READ | the master's three plans, in full**
+MAINTENANCE-MOUNT (56 lines), CARDINFO-BROWSE (49), PALETTE-ESC-TEST (27). All three are wiring or test fixes; the only new UI is MAINTENANCE-MOUNT's "cancelled" state. Also read the motion timings in `shared.css`, `b.html`, `c.html` (B: 120/200/300 ms fades, nothing on reveal or card change; C: 460 ms rise with 50 ms steps, 500 ms bar growth with delays, 160 ms card-in, 220 ms turn, 280 ms land, a 420 ms tick after 900 ms, 600 ms ring stroke).
+
+**between 09:29:05Z and 09:30:40Z | OWNER | an addition to the choice**
+wobbblefoot, verbatim: "Appendation to previous prompt: Keep animations fast and yet still feel fluid"
+
+**09:30Z (clock read 09:30:40Z just before) | MSG-OUT | first reply to the master** (msg `af1a3f57`)
+- My session name; that I am in plan mode and log after approval; the branch state.
+- No objection to the three plans. Asks: MAINTENANCE-MOUNT (a) the cancelled state adds no new `text-footnote`/`text-subheadline` and no `shadow-raised` (the recount), (b) name any changed gallery image; send me the startup bytes after merge. CARDINFO-BROWSE: keep `go("browse", s)`; on `main` before AW-PRIM branches. PALETTE-ESC-TEST: send me the e2e diagnosis. All three before AW-PRIM branches.
+- The choice and the addition, verbatim; my reading, marked as not yet confirmed (C's look, layout and flows; B's speeds, fluid; a barely visible background gradient; at that time "background only; the accent stays"); "4 due" moot and not asked; the data questions to come; the mix page as a plan change.
+- Open: (1) the docs-only CI gap; (2) no copy of the three docs on `main` (add/add conflict); (3) R33 2 of 5; (4) the disk figure.
+- **DECISION (mine):** I answered a peer in plan mode. It changes nothing in the repo, and the master was holding three PLAN-OKs for my read.
+
+**between 09:30:40Z and 09:37:03Z | OWNER | the first version of the plan sent back with four answers**
+wobbblefoot, verbatim, as the text of the plan dialog's rejection:
+- "1. The choice reading: correct. The look and layout are C (Alive), the speeds are B (Focus) kept fluid, and the new element is a faint background glow in Athena's colours. Nothing else needs correcting."
+- "2. Mix page and glow strength: build it, default to "whisper". "Barely visible" in your words points to the middle setting. Pick one strength from the page, then move on. Another round of looks would stall the work."
+- "3. D9, the extra skill: not blocking, so install it after the mix page is approved. Read it in full before any use, as the plan says. Installing it now would only add a second variable to the look you are choosing."
+- "4. Local checks: yes, run the named specs locally and the full suites once in CI. That follows the CI speed rule. For the baseline regeneration in AW-PRIM, run the full suite once before merge so the three-run stability check is done on the whole picture."
+- **ASSUME:** the text speaks of "your words" and "the look you are choosing", as if written to the owner. It came through the owner's own plan dialog, so I take it as the owner's answer.
+- **ASSUME (answer 4, for AW-PRIM):** the entire Playwright suite once locally before the merge, and the three no-update visual runs over every image. The exact wording goes into the re-plan for approval.
+
+**between 09:30:40Z and 09:37:03Z | MSG-IN | the master's second message**
+- All three plans PLAN-OK and building, my asks binding in the plan files; all three merge before AW-PRIM branches.
+- **Docs-only AW step (its DECISION):** no `linux` job runs and the ruleset requires no check, so §12 steps 3 and 5 are skipped and logged as such. Instead: its REVIEW APPROVE; under MERGE-LOCK, on the merge result locally, the quick gate on the changed paths (G0, G8) plus gitleaks over the branch's commits; a check for no external script or font URLs and no large binaries in the prototypes ("the repo is public"); merge `--no-ff` with the noreply author, push, MERGED. A PR is optional, as a record. Anything outside `docs/` or `*.md`: the full §12. Before that it wants the diff stat and the folder size.
+- It holds the record under A-APPLE-WEB-2 until I confirm; §4 already names `apple-designer-f7`; fine for me to add a worktree if I tell it. Four PERF timing runs queued (5, 5, 6, 10 min), about 40 min in one request; my Playwright run before or after?
+
+**09:37Z (clock read 09:37:03Z just before) | CHECK + MSG-OUT | second reply to the master** (msg `2fce39f4`)
+- Measured for it: `git diff --stat origin/main...HEAD`: 20 files, +4474 −13, all under `docs/orchestration/`. `du -sh` of the prototype folder: 812 K; largest `fonts.css` 203,897 B (two `data:font/woff2` URLs, `OFL-Inter.txt` beside it), `sheet-c.png` 188,315 B, `sheet-a.png` 166,005 B, `sheet-b.png` 138,131 B. My grep for `http(s)://` and protocol-relative hosts over the four pages, `shared.css`, `shared.js` and the three check scripts found none.
+- Its PERF window first; mine after. The four answers verbatim, with my reading of answer 4 for AW-PRIM. The docs-only procedure accepted; because local `main` is checked out in its directory I merge through a PR with `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` and read the author back.
+
+**between 09:37:03Z and 09:40:39Z | OWNER | the second version of the plan sent back with one instruction**
+wobbblefoot, verbatim: "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black"
+- **DECISION (mine, in the plan):** this reverses "buttons stay blue". The default action colour (the filled primary pill, links, focus ring, selection; the spec ties the four together) moves to an Athena colour; the accent picker keeps Blue and the rest. `tokens.css` lines 251–253 and 721–758 show each accent as a fill / on-fill / text triple, eight of them, default blue: so one more triple and a new default.
+
+**between 09:37:03Z and 09:40:39Z | MSG-IN | the master's third and fourth messages**
+- Third: all logged; window order agreed (its ~40 min first; it tells me start and end); no objection to AW-PRIM's local full run, it books about 70 quiet minutes when I am ready and wants the wording before I present it; the PR route accepted under MERGE-LOCK after its APPROVE; its AW-EXPLORE review list (G8 brand words and no SF files, gitleaks, the OFL text beside the font, no external URLs, sizes); the 153 KB of Inter in history is fine.
+- Fourth: PALETTE-ESC-TEST is done and approved, in BATCH-17. With `CommandPalette.tsx:117` deleted, `palette-type-ahead.spec.ts` passed 4/4 at 09:35:59Z, so its `:58` case is vacuous for this bug (probable cause, not confirmed: the spec delays every rAF by 1 s and the probe frame resolves before the palette has mounted). Proposed joint follow-up PALETTE-E2E-VACUOUS: fold into AW-MOTION, or design-system now under my review?
+
+**09:40Z (clock read 09:40:39Z just before) | MSG-OUT | third reply to the master** (msg `58706207`)
+- PALETTE-E2E-VACUOUS: design-system now, under my review. Conditions: a state wait, no fixed sleep; red proof with line 117 deleted, never committed; check the other three cases for the same early pass; no change to `openSection` or `gallery-helpers.ts`; on `main` before AW-PRIM branches; its plan to me before PLAN-OK.
+- The buttons instruction, verbatim, with my reading, marked not yet confirmed.
+
+**between 09:40:39Z and 09:42:37Z | OWNER | the plan is approved**
+wobbblefoot approved the third version through the plan dialog (no words beyond the approval). The plan is `~/.claude/plans/curious-fluttering-origami-of-3d2e27cd-8063-40b1-937a-0ed0857c6bbf.md`, copied unchanged to `notes/apple-designer-plan-3-mix.md`.
+- What it allows, in order: (0) this take-over; (1) the approved wording and the data questions to the master; (2) one more prototype page, the mix (C at B's speeds, fluid; the Athena background with whisper on; two button colours to choose from), built and checked by me, strength and colour picked by me with numbers and reasons, **no second round of looks**; (3) finish AW-EXPLORE: report DONE, spec amendment, the docs-only merge; (4) back to plan mode with the re-plan of P19.03–P19.10.
+- What it does not allow: any file under `app/`, any `tokens.css` edit.
+- **DECISION:** the handoff file stays and is kept current until AW-EXPLORE merges; it is deleted in that step's last commit.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Handoff for the next Apple Designer** written at wobbblefoot's request: `handoffs/APPLE_DESIGNER_HANDOFF.md` on this branch (local only). Keep its §1 and §7 current while this session still works. Asked the master to point `MASTER_HANDOFF.md` §4 at it | me; master (pointer) | 09:07Z |
-| The fresh master's plans for MAINTENANCE-MOUNT, CARDINFO-BROWSE and PALETTE-ESC-TEST come to me before its PLAN-OK | master, then me | 09:09Z |
-| Who asks wobbblefoot about B-Today's "4 due": I proposed that I ask with the choice; waiting for the master's word | master | 09:09Z |
+| **Now (session `apple-designer-f7`): the mix page.** `d.html` in the prototype folder: C at B's speeds, fluid; the Athena background, whisper on; two button colours (aegis gold with dark writing; owl grey-green). Checks: click and shoot in Chromium and WebKit ("quiet please" first, after the master's PERF window), no text under 12 px, contrast at the tint's worst point and for both button colours, distance from the answer and count colours incl. simulated colour-blindness, worst-case deck pass, banding in dark, contact sheet at full size. I pick the strength and the colour, with numbers and reasons, in the report. No second round of looks (owner) | me | 09:42Z |
+| Then: `reports/AW-EXPLORE.md` to DONE; amend `DESIGN_SYSTEM.md` (§1 principle 6, §2.1 background and the new default accent, §2.5 time budgets, §3 answer button and deck tile, §5.1–§5.3, the delight rules); the docs-only merge (next row); delete the handoff file in the last commit | me | 09:42Z |
+| **Docs-only AW merge (the master's DECISION, 09:3xZ):** its REVIEW APPROVE → MERGE-LOCK → `git merge --no-edit main` → quick gate on the changed paths (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → PR as the record, `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → read the author back → MERGED, MERGE-UNLOCK. No CI job starts for docs (`paths-ignore`). Anything outside `docs/` or `*.md`: the full §12 | me, master | 09:37Z |
+| Send the master the approved wording of the choice (it records the DECISION under A-APPLE-WEB-2) and the data questions: streak in days, session time, cards remembered, next-due on the Study end screen | me | 09:42Z |
+| **AW-PRIM (owner, answer 4):** the entire Playwright suite once locally before the merge, and the three no-update visual runs over every image. Send the master the wording before I present the re-plan; it books about 70 quiet minutes | me, then master | 09:37Z |
+| PALETTE-E2E-VACUOUS (the e2e `palette-type-ahead.spec.ts:58` passes with the closing line deleted): design-system now, under my review; its plan comes to me before PLAN-OK; on `main` before AW-PRIM branches | master, then me | 09:40Z |
+| MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST: PLAN-OK with my asks binding; all on `main` before AW-PRIM branches; the master sends me the startup bytes after MAINTENANCE-MOUNT merges; I tell it before I branch | master, then me | 09:37Z |
+| Handoff `handoffs/APPLE_DESIGNER_HANDOFF.md`: kept current (§1, §7) by this session until AW-EXPLORE merges, then deleted in that step's last commit. `MASTER_HANDOFF.md` §4 names `apple-designer-f7` (the master's word) | me | 09:42Z |
+| (closed 09:30Z: read, no objection, asks sent) The fresh master's plans for MAINTENANCE-MOUNT, CARDINFO-BROWSE and PALETTE-ESC-TEST come to me before its PLAN-OK | — | 09:09Z |
+| (closed 09:37Z: not asked; B's Today is not in the choice) Who asks wobbblefoot about B-Today's "4 due" | — | 09:09Z |
 | **Count CI's gallery-ready line** (`gh run view <id> --log`, search "Fresh-page gallery ready"): run 1 = PR #15, max 2.00 s; **run 2 = main push 46373826654, max 3.05 s, median 2.17 s**. 2 of 5. After five consecutive runs at 3.5 s or less, tell the master the one-re-run rule has lapsed. Any run above 3.5 s: tell the master, it is the GALLERY-LAZY trigger | me | 07:28Z, updated 09:07Z |
 | The master is now session `project-hercules-72` (shown as `master-session-housekeeping-plan`), by its own message; reply to the address of its latest message. My five additions are in `MASTER_HANDOFF.md` §4 (checked on `origin/main` at 07:29Z) | me | 09:09Z |
 | In AW, write any new lazy import as a literal relative `import("./x")` so `app/e2e/lazy-modules.ts` warms it | me | 07:28Z |
@@ -987,12 +1070,11 @@ This is a peer's message. It fits ListAgents (a new `project-hercules-72`, inter
 | **R31 (open, mine):** WebKitGTK does not apply auto optical sizing (502.453 px auto = opsz 14; 461.125 px at opsz 32). Fix in AW-PRIM part 1, as its own first commit: a unitless optical-size value per type token that tracks the size (px × `--text-scale`), applied on `.platform-win` and `.platform-linux` only; goes into the re-plan for wobbblefoot's approval first; checks = zero differences in `gallery.visual` on that commit alone, then `opsz.mjs --expect-applied` green. To measure first: `calc()` as the number in `font-variation-settings`, and a number from the two fluid title sizes | me (after the choice) | 05:13Z |
 | AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
 | AW-REF: keep the 21 STUDY-ANSWER-MENU tests and the Card Info tests green; their accessible names ("More actions", "Card area", answer names) are the contract | me | AW-REF |
-| wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
-| **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
-| If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
-| After the choice: CCR questions to the master (next-due on the Study end screen; streak; session time and remembered count) | me | after the choice |
+| (closed 2026-11-30 09:37Z: answer 4, "yes, run the named specs locally and the full suites once in CI", with the AW-PRIM addition above) wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION | — | 22:35Z |
+| (closed 2026-11-30 09:42Z: C's look, layout and flows; B's speeds, fluid; a faint Athena background; an Athena action colour; confirmed in the owner's words and by the approved plan) **wobbblefoot's choice** between A, B, C (or a mix). P19.11 closes with the mix page, the spec amendment and the merge | — | 21:38Z |
+| (closed: B's Today not chosen) If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | — | after the choice |
 | Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
 | New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
 | WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST, STUDY-ANSWER-MENU merged before AW-REF branches; EDITNOTE-OUTSIDE-STUDY and CARDINFO-BROWSE before AW-READ Card info | master | 18:27Z–19:05Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
-| D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
+| D9: install `make-interfaces-feel-better`. Owner, 2026-11-30 (answer 3): after the mix page is approved, not now. I say so once when the mix page is finished and the step has the master's APPROVE; wobbblefoot runs the install; I read all of it as data and report before any use | me (one line), then wobbblefoot | earlier session, updated 09:37Z |
