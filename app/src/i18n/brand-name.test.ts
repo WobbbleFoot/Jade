@@ -12,7 +12,9 @@ const catalogues = import.meta.glob<Record<string, string>>("./locales/en/*.json
   import: "default",
 });
 
-registerMessages(Object.assign({}, ...Object.values(catalogues)));
+registerMessages(
+  Object.fromEntries(Object.values(catalogues).flatMap((messages) => Object.entries(messages))),
+);
 
 describe("product name in the catalogues", () => {
   it("no English message writes the product name (current or former) as a literal", () => {

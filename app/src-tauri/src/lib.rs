@@ -206,7 +206,10 @@ mod tests {
             .find(|l| l.contains("microphone"))
             .expect("the microphone usage string");
         assert!(
-            line.contains(&format!("<string>{} uses the microphone", athena_core::brand::APP_NAME)),
+            line.contains(&format!(
+                "<string>{} uses the microphone",
+                athena_core::brand::APP_NAME
+            )),
             "{line}"
         );
     }

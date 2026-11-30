@@ -373,8 +373,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     pluginsUninstall: ({ id }) => fail("NotFound", `plugin ${id} not found`),
     appLegal: () => ({
       licenseSpdx: "AGPL-3.0-or-later",
-      sourceOffer:
-        `${APP_NAME} is free software under the GNU Affero General Public License v3.0 or later.`,
+      sourceOffer: `${APP_NAME} is free software under the GNU Affero General Public License v3.0 or later.`,
       sourceUrl: "https://example.invalid/source",
       copyright: `Copyright © 2026 The ${APP_NAME} contributors`,
       compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",

@@ -257,8 +257,8 @@ async fn require_version(request: Request, next: Next) -> Response {
             ErrorKind::Invalid,
             format!("Please update {}", athena_core::brand::APP_NAME),
         )
-            .with_status(StatusCode::UPGRADE_REQUIRED)
-            .into_response();
+        .with_status(StatusCode::UPGRADE_REQUIRED)
+        .into_response();
     }
     next.run(request).await
 }
