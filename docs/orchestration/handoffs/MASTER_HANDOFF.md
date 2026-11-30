@@ -20,14 +20,17 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ## 1. State right now (update this line when you take over)
 
-**Written at 2026-11-30T06:42Z (commit time).**
-- main `720ea32` (BATCH-15 merged at 06:59Z) + docs. Progress 146/166 PROGRESS steps.
+**Written at 2026-11-30T06:42Z, last updated 2026-11-30T07:27Z (date -u).**
+- main `7c56dc4` (BATCH-16 merged) + docs. Progress 146/166 PROGRESS steps. metrics: rust 1358, vitest 1801, e2e 664.
 - Open: P19.03–P19.11 (AW, apple-designer), P18.09 (master), P15.04/06, P16.03–07, P17.01–02, P13.02b (deferred).
 
 **In flight when written:**
+- **No sub-agent is running.**
+- BATCH-13 to BATCH-16 are merged (PRs #12–#15).
+- The five PERF plans are **PLAN-OK**, and their builds are **not dispatched**. That is your first action (§2.3).
+- apple-designer and PERF-AUDIT are idle. apple-designer is waiting on the owner's A/B/C choice.
 
-| What | Who / id | State |
-|---|---|---|
+---|---|---|
 | WARMUP-SCREENS (R33) | design-system `a0585f95298c30285` | **DONE and APPROVED** (LOG REPORT/REVIEW ~07:10Z). Integrated as BATCH-16 → **PR #15** in CI. On green: merge, watch main's push run (and CI's new gallery-ready line), tell apple-designer. |
 | main push run after BATCH-15 | CI | `720ea32`: must save the new `v1-rust` cache (the first run on the new prefix is cold). |
 | PERF wave 1, five plans | see §2 | All **PLAN-OK**. Build phases **not dispatched**. |
@@ -36,7 +39,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ## 2. Next actions, in order
 
-1. **WARMUP-SCREENS → BATCH-16 (PR #15).** If PR #15 isn't merged yet: merge it on green, update metrics.json tests.e2e (654 + the new specs, from CI's G1 line), and tell apple-designer. The text below is kept for reference. If its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
+1. **WARMUP-SCREENS: DONE, merged in BATCH-16** (`7c56dc4`); apple-designer was told. CI now prints fresh gallery ready times (first run: 46 loads, median 1.32 s, max 2.00 s). Kept for reference: if its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
    - Review it against `plans/WARMUP-SCREENS.md` items 1–13 and the later asks in LOG:
      - apple-designer's a, b, c;
      - the mutation that must turn `gallery-focus.spec.ts` red;
@@ -45,7 +48,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
    - The local **G6 visual** run (PW_VISUAL=1, zero differences, no update) is a joint standing rule for any `openSection` change. The agent's full-suite PW_VISUAL=1 pass can count only if it ran on the final commit.
    - Tell apple-designer when it merges.
    - If the agent stopped at PARTIAL in the old session and can't be resumed from yours, dispatch a fresh build agent with the plan and the branch, and log it.
-2. **BATCH-15 is merged** (PR #14 green in 23.7 min, cold). Watch **main's push run** for it: it must save the new `v1-rust` cache. The run after that is the first warm one on the named-list profile. Compare its G0/G1 with PR #14's G0 239 s and G1 934 s, both cold.
+2. **BATCH-15 and BATCH-16 are merged.** Watch **main's push runs** for them: it must save the new `v1-rust` cache. The run after that is the first warm one on the named-list profile. Compare its G0/G1 with PR #14's G0 239 s and G1 934 s, both cold.
 3. **Dispatch the five PERF builds** as fresh agents carrying their approved plans (`PHASE: BUILD`), effort as noted. Every one of them stops at PARTIAL with "QUIET SLOT NEEDED" before timing runs. Book slots one at a time with apple-designer and PERF-AUDIT, sized from the agent's own estimate.
 
    | Step | Agent | Plan | Effort | Notes |
