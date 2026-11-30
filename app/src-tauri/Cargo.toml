@@ -48,6 +48,9 @@ serde.workspace = true
 serde_json.workspace = true
 # .athenaplugin packages are zips (P14.01b); already in the workspace for .apkg import/export
 zip.workspace = true
+# The old and new per-OS app data folders for the app-id migration (BRAND-JADE-b1, A-NAME-JADE).
+# Already in the tree through tauri (same 7.0.0), so nothing new is built; MIT OR Apache-2.0.
+dirs = "7"
 
 # OS keychain for the sync session (SYNC-KEYCHAIN). Exact pin; MIT OR Apache-2.0. Each OS gets its
 # native store; Linux uses the Secret Service over D-Bus (pure-Rust crypto, no OpenSSL). Where
