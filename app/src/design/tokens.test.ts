@@ -571,12 +571,17 @@ describe("tokens.css page tint (§2.1)", () => {
       ),
     );
 
-  it.each(["theme-light", "theme-dark"])("%s: text on the tinted page keeps its contrast", (s) => {
+  /** The built-in themes that show a tint: the default look and Deep Jade. */
+  const TINTED = ["default", "deep-jade"].flatMap((theme) =>
+    ["theme-light", "theme-dark"].map((s) => [theme, s] as const),
+  );
+
+  it.each(TINTED)("%s %s: text on the tinted page keeps its contrast", (theme, s) => {
     const failures: Failure[] = [];
-    const strength = opacity([s]);
+    const strength = opacity([s], theme);
     expect(strength).toBeGreaterThan(0);
     for (const accent of ACCENT_COLORS) {
-      const { color } = themeFor([s], accent);
+      const { color } = themeFor([s], accent, theme);
       for (const tint of TINTS) {
         const bg = composite({ ...color(tint), a: strength }, color("--bg-window"));
         for (const fg of [...LABELS, ...COLORED_TEXT]) {
@@ -601,14 +606,17 @@ describe("tokens.css page tint (§2.1)", () => {
     expect(opacity(["theme-dark"])).toBe(0.1);
   });
 
-  it("in light the tint colours are as bright as the page, so nothing on it gets darker", () => {
-    const { color } = themeFor(["theme-light"], "glaukos");
-    const page = relativeLuminance(color("--bg-window"));
-    for (const tint of TINTS) {
-      // 0.003 of luminance is under 0.02 of contrast ratio; the contrast test above is the guard.
-      expect(Math.abs(relativeLuminance(color(tint)) - page), tint).toBeLessThan(0.003);
-    }
-  });
+  it.each(["default", "deep-jade"])(
+    "%s light: no tint colour is darker than the page, so nothing on it loses contrast",
+    (theme) => {
+      const { color } = themeFor(["theme-light"], "glaukos", theme);
+      const page = relativeLuminance(color("--bg-window"));
+      for (const tint of TINTS) {
+        // 0.003 of luminance is under 0.02 of contrast ratio; the contrast test above is the guard.
+        expect(relativeLuminance(color(tint)), tint).toBeGreaterThan(page - 0.003);
+      }
+    },
+  );
 
   it("is off under increased contrast and in the themes that set no tint", () => {
     expect(opacity(["theme-light", "contrast-more"])).toBe(0);

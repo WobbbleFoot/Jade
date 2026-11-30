@@ -21,8 +21,11 @@ import { composite, contrastRatio, parseColor, type Rgba } from "../color";
 export const THEME_FORMAT = "athena-theme";
 export const THEME_VERSION = 1;
 
-/** Built-in themes, in Settings order. "default" is the stock token set. */
-export const BUILT_IN_THEME_IDS = ["default", "graphite", "paper"] as const;
+/**
+ * Built-in themes, in Settings order. "default" is the stock token set, shown under the app's
+ * own name; "deep-jade" is the same language on nephrite-dark, green surfaces (§2.1).
+ */
+export const BUILT_IN_THEME_IDS = ["default", "deep-jade", "graphite", "paper"] as const;
 export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];
 
 /** The page tint's three colours (§2.1). A theme has a tint only where it sets all of them. */

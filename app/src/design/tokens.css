@@ -719,6 +719,73 @@
   --control-knob: #f0e9dc;
 }
 
+/* Deep Jade: the default look's language on jade surfaces (§2.1). The surfaces take nephrite, the
+   dark, low-chroma green stone: a near-black green page with dark green tiles, or a pale jade
+   page with ivory tiles and deep green ink. The action colour is a deepened imperial green pulled
+   toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). Gold
+   stays the warm note of the tint. */
+[data-theme="deep-jade"].theme-light {
+  --bg-window: #edf3ee;
+  --bg-content: #fbfcf8;
+  --bg-elevated: #ffffff;
+  --bg-grouped: #edf3ee;
+  --bg-grouped-row: #fbfcf8;
+  --bg-sidebar-translucent: rgba(237, 243, 238, 0.82);
+  --bg-sidebar-opaque: #edf3ee;
+  --tint-glaukos: #e0f8ec;
+  --tint-olive: #ecf7d8;
+  --tint-gold: #fcf2d8;
+
+  --fill-1: rgba(60, 100, 82, 0.17);
+  --fill-2: rgba(60, 100, 82, 0.14);
+  --fill-3: rgba(60, 100, 82, 0.11);
+
+  --label: rgba(8, 28, 20, 0.92);
+  --label-2: rgba(24, 56, 42, 0.86);
+  --label-3: rgba(24, 56, 42, 0.8);
+  --label-disabled: rgba(24, 56, 42, 0.36);
+  --separator: rgba(20, 70, 50, 0.16);
+  --separator-opaque: #cfdcd3;
+  --control-border: rgba(20, 60, 44, 0.62);
+
+  --system-glaukos: #0b6b52;
+  --system-glaukos-text: #085a45;
+  --system-glaukos-fill: #0b6b52;
+  --system-glaukos-on-fill: #ffffff;
+}
+
+[data-theme="deep-jade"].theme-dark {
+  --bg-window: #030605;
+  --bg-content: #0c1612;
+  --bg-elevated: #13211b;
+  --bg-grouped: #030605;
+  --bg-grouped-row: #0c1612;
+  --bg-sidebar-translucent: rgba(3, 6, 5, 0.72);
+  --bg-sidebar-opaque: #030605;
+  --tint-glaukos: #1f8f6f;
+  --tint-olive: #4d7a3a;
+  --tint-gold: #c9a545;
+  --tint-opacity: 0.14;
+
+  --fill-1: rgba(110, 150, 132, 0.34);
+  --fill-2: rgba(110, 150, 132, 0.28);
+  --fill-3: rgba(110, 150, 132, 0.2);
+
+  --label: rgba(238, 248, 242, 0.92);
+  --label-2: rgba(206, 228, 216, 0.76);
+  --label-3: rgba(206, 228, 216, 0.7);
+  --label-disabled: rgba(206, 228, 216, 0.3);
+  --separator: rgba(70, 104, 88, 0.55);
+  --separator-opaque: #24352d;
+  --control-border: rgba(206, 228, 216, 0.44);
+  --control-knob: #e6efe9;
+
+  --system-glaukos: #36b3a6;
+  --system-glaukos-text: #5fd0c0;
+  --system-glaukos-fill: #36b3a6;
+  --system-glaukos-on-fill: #02160f;
+}
+
 /* ─────────────────────────── Increased contrast ────────────────────────── */
 /* Labels at full strength, stronger separators and hairlines, solid focus ring, AAA text. */
 
