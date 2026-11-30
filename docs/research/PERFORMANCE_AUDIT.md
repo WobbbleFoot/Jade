@@ -257,7 +257,7 @@ These ran on a clean detached worktree at `2411bc8` with a fresh target dir, no 
 | Run | Wall | Note |
 |---|---|---|
 | `cargo build --workspace --all-targets` (clean) | **188 s** | 743 units, 1177 s CPU |
-| `cargo nextest run --workspace` | 89 s (47.9 s of tests) | 1322/1322 passed; 164 s of test time summed |
+| `cargo nextest run --workspace` | 89 s (47.9 s of tests) | 1322/1322 passed; 254.5 s of test time summed (corrected 2026-11-30: 164 s was a parse error that dropped tests 1–999) |
 | incremental: one line added to `crates/core/src/time.rs`, rebuild all targets | **28 s** | `athena-app` lib 20.4 s + its tests 11.1 s; core only 3.9 s + 8.9 s |
 
 - **Slowest units (clean):** athena-core 56.1 s, athena-core tests 46.6 s, gtk 43.3 s, athena-app 33.6 s, athena-app tests 29.5 s, gio 23.9 s, zbus 21.6 s, zstd-sys build script 20.1 s.
