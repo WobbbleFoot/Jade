@@ -1,0 +1,50 @@
+# Priority queue (master, 2026-11-30, owner: "Priority reset, make priority of jobs queued up in order with your best decision of efficiency")
+
+## Rules this order follows
+1. **apple-designer's path first.** The redesign (AW-PRIM, then AW-WORK) is top priority; anything it waits on goes ahead of everything else.
+2. **One heavy local job at a time:** a picture check, a timing slot or a full build. GitHub CI and read-only plans run alongside freely.
+3. **Fixes before features. Small, unblocking jobs before big ones.**
+4. **At most one active step per agent lane.** When an agent finishes, its next lane item starts at once.
+
+## Tier 0: finish wave 3 (now → ~3 h)
+| # | Job | Owner | Why here |
+|---|---|---|---|
+| 1 | BATCH-20a G6 → PR #23 CI → merge | master | Running. It puts WIRE-P15.01b on main before AW-WORK and unblocks LEARN-FETCH-LIMIT. |
+| 2 | CCR-STUDY-SUMMARY-b build (bench in a ~10 min slot) | queues-search | Feeds AW P19.04a/04c (redesign critical path). |
+| 3 | BRAND-JADE-b1 round 1 (macOS socket test) → BATCH-21 re-run → merge | platform | Tiny fix, CI-only after. Unblocks b2. |
+| 4 | PERF-CHECKPOINT round 1 (backup pause) → ~20 min slot | core-storage | Big user win (answers 343 → 6 ms). Needs a slot, so after #2's bench. |
+| 5 | BATCH-20b (CCR-b + PERF) → merge | master | |
+| 6 | BRAND-JADE-b2 (wiring + id flip + review fixes) → BATCH-22, 3-OS | platform | Last wave-3 step. Data-safety critical, so after b1 is on main. |
+
+## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)
+| # | Job | Owner | Why here |
+|---|---|---|---|
+| 7 | I18N-LANGS-a plan (picker, plurals, RTL, script font fallbacks) | design-system | apple-designer needs the fallback fonts named for AW-PRIM; doing it early avoids a second restyle pass. |
+| 8 | LEARN-FETCH-LIMIT | scheduler | RULE parity, small; right after #1. |
+| 9 | SYNC-ON-CLOSE | platform + sync | Setting promises it; after b2 (platform lane). |
+| 10 | LATEX-GEN | templates (core) + ui-authoring | Visible gap; the templates lane is idle, so start the plan now. |
+| 11 | CUSTOM-SCRIPT-UI | ui-authoring | Small; ui-authoring's first wave-4 item, because Browser items wait for AW-WORK. |
+| 12 | BROWSE-EDIT, then SAVED-SEARCH-EDIT, then BROWSE-PREVIEW-NOTES | ui-authoring | Agreed with apple-designer around AW-WORK (same files). |
+| 13 | I18N-LANGS-b (9 translations) | ui-authoring / design-system | After a; strings settle after AW-WORK, which avoids translating twice. |
+
+## Tier 2: small follow-ups (fill idle lanes, in this order)
+JOBID-EXPORT (ui-authoring) · DBCHECK-CANCEL-MID, then MEDIACHECK-CANCEL-ATOMIC (core-storage, after PERF) · BENCH-CID (queues-search, after CCR-b) · ZOOM, then MENU-UNHANDLED-FEEDBACK (platform, after SYNC-ON-CLOSE) · DECK-BROWSE-SEARCH · EXPORT-CARDS-TEXT (interop-parity, idle lane, so early) · TAG-COLLAPSE · EDITOR-COLOR-ALIGN · DEVTOOLS-SETTING · MIGRATE-BYTE-COMPARE · clean-ups (FEATURE-GAPS §D) · NOTICES-CHECK (master).
+
+## Tier 3: after AW-WORK restyles the Study screen
+REVIEW-ACTIONS (ui-study): Previous Card Info, audio pause/seek, Set Due/Forget, Create Copy.
+
+## Machine-long jobs (scheduled windows)
+- **CP-06** (R15, overdue; hours of quiet): first night window with no AW run, agreed with apple-designer. Then P18.09.
+- **CI-SPEED check:** the nightly heavy cron after 2026-12-01T03:17Z.
+
+## Lane view (what each agent does next)
+- **platform:** b1 fix → b2 → SYNC-ON-CLOSE → ZOOM → MENU-UNHANDLED-FEEDBACK → DEVTOOLS-SETTING
+- **core-storage:** PERF fix → DBCHECK-CANCEL-MID → MEDIACHECK-CANCEL-ATOMIC → MIGRATE-BYTE-COMPARE (with platform)
+- **queues-search:** CCR-b → BENCH-CID → DECK-BROWSE-SEARCH
+- **scheduler:** LEARN-FETCH-LIMIT
+- **templates:** LATEX-GEN (core)
+- **interop-parity:** EXPORT-CARDS-TEXT
+- **design-system:** I18N-LANGS-a
+- **ui-authoring:** JOBID-EXPORT → CUSTOM-SCRIPT-UI → BROWSE-EDIT → SAVED-SEARCH-EDIT → BROWSE-PREVIEW-NOTES → TAG-COLLAPSE → EDITOR-COLOR-ALIGN
+- **sync:** SYNC-ON-CLOSE (with platform)
+- **ui-study:** REVIEW-ACTIONS (after AW-WORK)
