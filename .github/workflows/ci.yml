@@ -65,6 +65,9 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          # v1 (DEPS-OPT-NAMED): the dev profile's opt-levels changed but Cargo.lock did not, so the key
+          # stayed the same and an exact hit is never re-saved. Bump it when [profile.dev] changes.
+          prefix-key: v1-rust
           key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
@@ -116,6 +119,21 @@ jobs:
         run: |
           args=(); [ "$FULL" = true ] || args=(--paths "$CHANGED")
           tools/gates/run.sh --level merge --only G1,G2,G3,G4,G5,G6,G7,G8 "${args[@]}"
+      # CI-PW-TIMES (R33): per-test times in every run, so the margin to the 5 s readiness waits is
+      # measured, not guessed. G1 writes the JSON report; openSection annotates fresh gallery loads.
+      - name: Playwright slowest tests and gallery ready times
+        if: always()
+        run: |
+          f=target/gates/playwright.json
+          if [ -f "$f" ]; then python3 -I tools/ci/pw-slowest.py "$f" 15; else echo "no Playwright report in this run"; fi
+      - name: Upload Playwright report (per-test times)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-Linux
+          if-no-files-found: ignore
+          retention-days: 14
+          path: target/gates/playwright.json
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
         if: failure()
@@ -143,6 +161,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           key: native-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
@@ -167,6 +186,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           key: heavy
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2

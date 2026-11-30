@@ -11,8 +11,9 @@
 //             (auto) font-optical-sizing auto, no variation settings; (opsz N) the size clamped
 //             to Inter's 14..32 range; (opsz 14) the text optical size. auto = opsz N means the
 //             engine applies optical sizing itself; auto = opsz 14 means it does not.
-//   headings  every visible h1/h2 on the first screen, as drawn, then with its own size's
-//             optical size set on the element (restored afterwards). Equal = drawn as intended.
+//   headings  every visible h1/h2 on the first screen, as drawn, then with the heading and each
+//             element inside it set to its own size's optical size (!important inline, other axes
+//             kept, restored afterwards). Equal = drawn as intended.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,17 +68,27 @@ const MEASURE = `const [sizes, done] = arguments;
     probe.push({ px, opszValue: clamp(px), auto, opsz, opsz14: text });
   }
   const width = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width; };
+  // The intended optical size goes on the heading AND every element inside it, each at its own
+  // size, as an !important inline style (it beats any stylesheet rule, including a universal
+  // selector), keeping any other axes. Otherwise a fix applied to descendants would be measured
+  // against itself and pass by construction (apple-designer, 2026-11-30).
+  const withOpsz = (v, n) => [...(v === "normal" ? [] : v.split(",").map((s) => s.trim()).filter((s) => !/^["']opsz["']/.test(s))), '"opsz" ' + n].join(", ");
   const headings = [];
   for (const el of document.querySelectorAll("h1, h2")) {
     if (!el.getClientRects().length) continue;
     const cs = getComputedStyle(el);
     const px = parseFloat(cs.fontSize);
     const drawn = width(el);
-    const before = el.style.fontVariationSettings;
-    el.style.fontVariationSettings = '"opsz" ' + clamp(px);
+    const targets = [el, ...el.querySelectorAll("*")];
+    const saved = targets.map((t) => [t, t.style.getPropertyValue("font-variation-settings"), t.style.getPropertyPriority("font-variation-settings")]);
+    const wanted = targets.map((t) => { const s = getComputedStyle(t); return withOpsz(s.fontVariationSettings, clamp(parseFloat(s.fontSize))); });
+    targets.forEach((t, i) => t.style.setProperty("font-variation-settings", wanted[i], "important"));
     await frame();
     const intended = width(el);
-    el.style.fontVariationSettings = before;
+    for (const [t, value, priority] of saved) {
+      if (value) t.style.setProperty("font-variation-settings", value, priority);
+      else t.style.removeProperty("font-variation-settings");
+    }
     headings.push({ tag: el.tagName.toLowerCase(), text: el.textContent.trim().slice(0, 40), px,
       family: cs.fontFamily, variation: cs.fontVariationSettings, drawn, intended });
   }
