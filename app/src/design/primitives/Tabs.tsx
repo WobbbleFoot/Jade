@@ -66,7 +66,7 @@ export const TAB_LIST =
 
 /** 32 px tall; the selected tab is primary text, the rest secondary. */
 export const TAB =
-  "relative inline-flex min-h-8 cursor-default select-none items-center gap-1.5 px-1 text-body text-label-2 transition-colors hover:text-label data-active:text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 focus-visible:rounded-xs";
+  "relative inline-flex min-h-(--control-md) cursor-default select-none items-center gap-1.5 px-1 text-ui text-label-2 transition-colors hover:text-label data-active:text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 focus-visible:rounded-sm";
 
 /** The underline (2 px, accent). Vertical tabs show it on the inline-end edge. */
 export const TAB_INDICATOR =

@@ -36,17 +36,17 @@ export interface DisclosureGroupProps {
   className?: string | undefined;
 }
 
-export const DISCLOSURE_HEADER = "flex min-h-8 items-center gap-2";
+export const DISCLOSURE_HEADER = "flex min-h-(--control-md) items-center gap-2";
 
 export const DISCLOSURE_TRIGGER =
-  "group/disclosure flex min-h-8 flex-1 cursor-default select-none items-center gap-1.5 rounded-sm text-start text-headline text-label data-disabled:text-label-disabled";
+  "group/disclosure flex min-h-(--control-md) flex-1 cursor-default select-none items-center gap-1.5 rounded-sm text-start text-ui font-semibold text-label data-disabled:text-label-disabled";
 
 /** Points to the inline end when closed (flipped in RTL), down when open. */
 export const DISCLOSURE_CHEVRON =
   "size-4 shrink-0 text-label-2 transition-[rotate] spring-snappy rtl:rotate-180 group-data-panel-open/disclosure:rotate-90 motion-reduce:transition-none";
 
 export const DISCLOSURE_PANEL =
-  "pb-2 ps-5.5 text-body text-label transition-opacity spring-smooth data-starting-style:opacity-0 data-ending-style:opacity-0";
+  "pb-2 ps-5.5 text-reading text-label transition-opacity spring-smooth data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 export const DISCLOSURE_GROUP = "flex flex-col divide-y divide-separator";
 

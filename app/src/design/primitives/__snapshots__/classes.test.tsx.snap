@@ -134,7 +134,7 @@ exports[`class output > IconButton variants and sizes 1`] = `
 exports[`class output > controls (Toggle, Checkbox, Radio, SegmentedControl) 1`] = `
 {
   "checkbox": [
-    "label: inline-flex cursor-default items-center gap-2 text-body text-label",
+    "label: inline-flex cursor-default items-center gap-2 text-ui text-label",
     "span: relative inline-flex size-4 shrink-0 cursor-default items-center justify-center rounded-xs bg-content text-accent-fg ring-1 ring-control-border ring-inset before:absolute before:-inset-1.5 before:content-[''] data-checked:bg-accent data-checked:ring-0 data-indeterminate:bg-accent data-indeterminate:ring-0 data-disabled:opacity-50",
     "span: flex scale-50 opacity-0 transition-[opacity,scale] spring-snappy data-checked:scale-100 data-checked:opacity-100 data-indeterminate:scale-100 data-indeterminate:opacity-100 motion-reduce:scale-100",
     "svg: size-3",
@@ -147,10 +147,10 @@ exports[`class output > controls (Toggle, Checkbox, Radio, SegmentedControl) 1`]
   "radio": [
     "div: flex flex-col gap-2",
     "div: flex gap-2 flex-col",
-    "label: inline-flex cursor-default items-center gap-2 text-body text-label",
+    "label: inline-flex cursor-default items-center gap-2 text-ui text-label",
     "span: relative inline-flex size-4 shrink-0 cursor-default items-center justify-center rounded-full bg-content ring-1 ring-control-border ring-inset before:absolute before:-inset-1.5 before:content-[''] data-checked:bg-accent data-checked:ring-0 data-disabled:opacity-50",
     "span: size-1.5 scale-0 rounded-full bg-accent-fg opacity-0 transition-[opacity,scale] spring-snappy data-checked:scale-100 data-checked:opacity-100 motion-reduce:scale-100",
-    "label: inline-flex cursor-default items-center gap-2 text-body text-label-disabled",
+    "label: inline-flex cursor-default items-center gap-2 text-ui text-label-disabled",
     "span: relative inline-flex size-4 shrink-0 cursor-default items-center justify-center rounded-full bg-content ring-1 ring-control-border ring-inset before:absolute before:-inset-1.5 before:content-[''] data-checked:bg-accent data-checked:ring-0 data-disabled:opacity-50",
     "span: size-1.5 scale-0 rounded-full bg-accent-fg opacity-0 transition-[opacity,scale] spring-snappy data-checked:scale-100 data-checked:opacity-100 motion-reduce:scale-100",
   ],
@@ -163,13 +163,13 @@ exports[`class output > controls (Toggle, Checkbox, Radio, SegmentedControl) 1`]
   "toggle": [
     "span: group relative inline-flex shrink-0 cursor-default items-center rounded-full bg-fill-1 p-0.5 ring-1 ring-control-border ring-inset data-checked:ring-0 data-disabled:opacity-50 h-7 w-12",
     "span: absolute inset-0 rounded-full bg-accent opacity-0 transition-opacity spring-snappy group-data-checked:opacity-100",
-    "span: relative rounded-full bg-control-knob shadow-raised transition-transform spring-snappy motion-reduce:transition-none size-6 data-checked:translate-x-5 rtl:data-checked:-translate-x-5",
+    "span: relative rounded-full bg-control-knob ring-1 ring-separator contrast-more:ring-control-border transition-transform spring-snappy motion-reduce:transition-none size-6 data-checked:translate-x-5 rtl:data-checked:-translate-x-5",
   ],
   "toggleSmLabelled": [
-    "label: inline-flex cursor-default items-center gap-2 text-body text-label",
+    "label: inline-flex cursor-default items-center gap-2 text-ui text-label",
     "span: group relative inline-flex shrink-0 cursor-default items-center rounded-full bg-fill-1 p-0.5 ring-1 ring-control-border ring-inset data-checked:ring-0 data-disabled:opacity-50 h-5 w-8 before:absolute before:-inset-1 before:content-['']",
     "span: absolute inset-0 rounded-full bg-accent opacity-0 transition-opacity spring-snappy group-data-checked:opacity-100",
-    "span: relative rounded-full bg-control-knob shadow-raised transition-transform spring-snappy motion-reduce:transition-none size-4 data-checked:translate-x-3 rtl:data-checked:-translate-x-3",
+    "span: relative rounded-full bg-control-knob ring-1 ring-separator contrast-more:ring-control-border transition-transform spring-snappy motion-reduce:transition-none size-4 data-checked:translate-x-3 rtl:data-checked:-translate-x-3",
   ],
 }
 `;
