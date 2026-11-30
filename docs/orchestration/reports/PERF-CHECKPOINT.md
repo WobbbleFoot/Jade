@@ -1,5 +1,53 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
+## R2 (round 2, in progress): measuring the backup's lock time on the round-1 behaviour
+
+STATUS (2026-11-30, after the measuring slot): **a single flush of the whole WAL is the cost, not the interrupt. Fix (a) cannot help, so the build stops with PLAN REVISED (master answer 2).** Branch `agent/core-storage/PERF-CHECKPOINT-r2`, step 1 @ a78b42a4 (instrumentation and five tests, `pause_for_backup` is a stub with round 1's behaviour); the bench's unaided arm was changed after run 4 (see below). Owner answers applied: A-NAME-JADE (no user-visible text touched), A-ANKI-REF (Anki's `checkpoint` is a single `pragma wal_checkpoint(truncate)`, `tools/parity/anki-ref/rslib/src/storage/sqlite.rs:559-575`, no pause or retry, so there is no parity risk). Skills loaded: m07-concurrency, m10-performance.
+
+### Trace table (quiet slot, release, ext4 `TMPDIR=/home/wobbblefoot/.cache/athena-perf-checkpoint`, `ATHENA_HEAVY_CASES=full ATHENA_BENCH_UNAIDED=1`, run through `cargo test`, 200k cards, one run each, none repeated)
+Every run started with 1-minute load below 1.0 (the wait loop: below 1.0; run 1 was started again after a missing TMPDIR directory made it fail in 0 s, no number came from that). Frames are `mxFrame/nBackfill/nBackfillAttempted` read from `<db>-shm`. "ord" = which arm ran first (A = the backup under test, U = the unaided arm).
+
+| Run | ord | load1 / PSI io some avg10 at start | frames after the fill's COMMIT | lock ms | plan ms | pause ms | interrupts | pass (ms, ok, complete) | frames after the pause | TRUNCATE ms (attempts) | copy ms | unaided T0 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | A,U | 0.90 / 0.11 | 14129/0/46 | 441 | 0.1 | 24.9 | 5 | 133, err, no | 14129/0/46 | 401.4 (1) | 15.0 | 6 (*) |
+| 2 | U,A | 0.99 / 0.56 | 14129/0/46 | 692 | 0.1 | 86.6 | 17 | 160, err, no | 14129/0/46 | 590.4 (1) | 15.1 | 6 (*) |
+| 3 | A,U | 0.92 / 0.12 | 14129/0/46 | 688 | 0.1 | 120.6 | 24 | 208, err, no | 14129/0/46 | 552.5 (1) | 14.9 | 7 (*) |
+| 4 | U,A | 0.96 / 0.17 | 14129/0/46 | 408 | 0.1 | 23.0 | 5 | 79, err, no | 14129/0/46 | 370.8 (1) | 14.9 | 6 (*) |
+| 5 | A,U | 0.93 / 0.00 | 14129/14129/14129 | 23 | 0.1 | 0.0 | 0 | 126, ok, complete | 14129/14129/14129 | 6.9 (1) | 16.0 | 426 |
+| 6 | U,A | 0.93 / 2.91 | 14129/0/46 | 685 | 0.1 | 33.6 | 7 | 164, err, no | 14129/0/46 | 634.6 (1) | 16.7 | 1187 |
+
+(*) Runs 1-4 used the first version of the unaided arm: the fill still had the 10 000-page backstop autocheckpoint, so the fill's own COMMIT flushed the WAL (frames 14129/14129/14129 after the fill) and the TRUNCATE alone had nothing left. Those four T0 values are not a flush; they only show that without the thread the fill's COMMIT does the flush. After run 4 I set `PRAGMA wal_autocheckpoint = 0` in that arm (bench only), rebuilt, and ran 5 and 6, where T0 is one whole flush of the same 14129 frames (55.5 MiB). `deadline_hit` was false in all six; no `checkpointBusy` in any run. Raw output of every run was kept in the scratchpad while the runs lasted; the load and PSI values before and after each run are on each run's trace line.
+
+### The section-2 table, answered from the numbers
+| Observation (plan table) | Measured | Verdict |
+|---|---|---|
+| `frames_left` after the fill's COMMIT is near 0 in fast runs and large in slow runs | 0 left in the one fast run (5); 14129 left in all five slow runs (1-4, 6) | **Yes. T1 confirmed:** the backstop autocheckpoint in the fill's COMMIT is skipped when the thread's pass holds the checkpoint lock at that moment. `nBackfillAttempted = 46` with `nBackfill = 0` after the fill shows a pass in flight; the pass only covers the 46 frames committed when it started. |
+| interrupts >= 1, pass Err, attempted > backfill at TRUNCATE start, TRUNCATE about 750+ ms | interrupts 5-24, pass Err, 46 > 0, but TRUNCATE 371-635 ms | **Redo theory not confirmed.** What the interrupt throws away is at most those 46 of 14129 frames (0.3%). T4 is rejected as the cause. |
+| pause_wait large, no interrupt, TRUNCATE tiny | pause 23-121 ms, TRUNCATE not tiny | No. |
+| pass_was_running false and TRUNCATE 750+ with no interrupt | run 5 had no pass running and TRUNCATE 6.9 ms | No. |
+| deadline_hit true | false in all | No. |
+| T0 (unaided flush) about the same as the aided lock | T0 426 and 1187 ms; aided slow locks 408-692 ms | **Yes: the lock in the slow runs is one disk flush of the 55.5 MiB WAL.** T0 is as noisy as the disk (426 vs 1187 on the same machine, minutes apart). |
+| PSI high in slow runs, low in fast | PSI some avg10 0.00-2.91 in all, load 0.9-1.0 in all; the one fast run had the lowest PSI (0.00), the slowest T0 (1187) had 1.37 at start | No clear relation at this load. Disk noise is in T0, not in a separate cause. |
+
+### Why fix (a) cannot help
+The pause (23-121 ms) is the time until the interrupted pass returns: the pass is in its work before the copy loop (the wal-index counters say 46 frames attempted), and the interrupt is only looked at inside the page-copy loop (`sqlite3.c` line 69262), so the pause waits for that work either way. The pass that runs has 46 frames to do. If the backup waited for it to finish by itself (fix (a)), the wait would be about the same 23-121 ms, and then the TRUNCATE would still flush the 14083 frames the fill's COMMIT did not. The lock stays at one flush (400-600 ms here). That the pass takes 79-208 ms for 46 frames is most likely the WAL fsync that opens every checkpoint (`sqlite3.c` about line 69218) over tens of MiB of not yet synced WAL: this is an inference, not measured.
+
+### Corrected round-1 claim
+The R1 report says an interrupted checkpoint "keeps the progress made". It does not. `walCheckpoint` (`libsqlite3-sys-0.40.0/sqlite3/sqlite3.c`, SQLite 3.54.1) copies pages in db-page order and checks `isInterrupted` at line 69262; the db truncate, the db fsync and `nBackfill = mxSafeFrame` are all under `if( rc==SQLITE_OK )` (lines 69283-69296), so an interrupted pass leaves `nBackfill` unchanged and the next checkpoint copies those pages again. Here this cost nothing measurable, because the pass was interrupted before it had done more than 46 frames. Data safety is unchanged either way (the WAL stays authoritative). The doc sections `wal.html` ("Checkpointing") and `PRAGMA synchronous` that the plan cites are from memory, not read in this run.
+
+### Why the round-1 "TRUNCATE flushes the backlog itself" was incomplete
+It is true, but the backlog exists only because the thread's pass was running when the fill's COMMIT tried its backstop autocheckpoint (T1). In the 5 slow runs the 14083 frames the pass did not cover were never flushed by anyone before the backup. The thread would flush them at its next poll (size trigger, within 0.5 s, about 400 ms of work off the lock), but a backup that starts inside that window pays for it under the lock.
+
+### Revised plan (what I propose instead of fix (a); nothing of it is built)
+Root cause: the size trigger (WAL file over 4 MiB) fires in the middle of one huge transaction, when almost nothing is committed (46 frames). That pass is pointless (it can only cover committed frames) and it holds the checkpoint lock, so the fill's own COMMIT backstop skips its autocheckpoint and the whole WAL is left for the backup's TRUNCATE.
+- **P1 (recommended, core only, `storage/checkpointer.rs`):** the size trigger also asks how many committed frames are waiting (`mxFrame - nBackfill`, read from the `-shm` header with `std::fs`, no SQLite lock) and does not fire below a floor (about 1000 frames, 4 MiB). The big transaction's COMMIT then runs its backstop autocheckpoint itself, as the unaided arm does (run 5 shows the result: lock 23 ms, TRUNCATE 6.9 ms). Cost: that flush (about 0.4-1.2 s on this disk) lands in the big write's own commit, as it did before PERF-CHECKPOINT (an import commit of 250-340 ms then). Fail-open: any read error or short file falls back to today's rule. New tests: a big uncommitted transaction starts no pass; a real committed backlog still does; a new `Trigger` method keeps `decide` and its round-1 tests byte-identical. Risk: the `-shm` read is Linux/macOS-verified only; on Windows SQLite byte-range-locks part of that file, so I would read only bytes 0-119 and fall back on error, but I cannot test it here. Limit: if a pass legitimately runs at the moment of a huge COMMIT (a backlog above the floor already), the backstop is skipped again and the same flush lands under the backup lock; only follow-up (b) removes that.
+- **P2 (if you do not want the `-shm` read):** the size trigger needs the WAL signature unchanged for about 250 ms (portable, heuristic: a transaction that stalls longer than that still gets a pointless pass).
+- **P3 (no change):** keep round 1 and say the floor is one flush; then BACKUP-FLUSH-OUTSIDE-LOCK is the fix. The bench's own 1000 ms bar then fails whenever the disk flush is slow (T0 was 1187 ms in run 6), so it would stay a flaky ignored bench.
+- Fix (a) is not recommended: it adds a wait for a pass that has nothing to do, and the lock does not change.
+Needs from you: pick P1, P2 or P3. P1 and P2 need no contract change and no file outside `storage/` and `backup/perf_bench.rs`.
+
+## R1 (round 1)
+
 STATUS: **R1 proof run: 7 of 8, not 8 of 8.** The pause removed `checkpointBusy` (0 of 8 runs; it was 5 of 8 before), but one run failed the bench's own 1000 ms lock budget (1049 ms), and the lock time is bimodal (22-24 ms in 3 runs, 750-1049 ms in 5). The re-probe is not "unchanged": 1 answer over 10 ms, max 17.65 ms (see "R1 proof" below). Round 0 result for answers stands in the 500-answer runs of round 0 (max 5-6 ms), but the one re-probe at load ~2.4 did not reproduce it.
 
 ## Review round 1 (master, PERF-CHECKPOINT-R1.md): the backup pauses the checkpointer

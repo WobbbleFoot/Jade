@@ -237,6 +237,12 @@ fn unaided_arm(cards: u64) -> u128 {
         .build()
         .unwrap();
     col.storage.stop_checkpointer_for_bench();
+    // No commit-time autocheckpoint either (the 10 000-page backstop would flush the fill inside
+    // its own COMMIT and leave the TRUNCATE nothing to do): the TRUNCATE below is one whole flush.
+    col.storage
+        .db()
+        .execute_batch("PRAGMA wal_autocheckpoint = 0")
+        .unwrap();
     fill(&col, cards);
     let frames_after_fill = col.storage.trace_wal_frames();
     let wal_after_fill = wal_mib(&dir.file("col.anki2"));
