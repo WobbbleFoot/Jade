@@ -254,3 +254,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.on("console")` + `console.log("SCRATCH-...")` inside page.evaluate is the quick way to see what a key event passes through; the scratch spec was deleted.
 - Contention (nice 19, taskset 0,1, workers=4, x20, 10:43-10:46Z): 39/40; the one failure is `type-ahead.ts` GIVE_UP_MS (2000 ms): the palette mounted 2.67 s after the shortcut (trace: Mod+K, release 200 ms later, marker only after 2.5 s), the buffer had expired, the buffered Escape was lost. Read trace timings with `unzip` into a fresh dir and python over `test.trace` (`before` rows, `startTime`) - the actions are in test.trace, not 0-trace.trace.
 - Long (>2 min) runs get moved to the background by the tool; start them with run_in_background and read the file after the notification.
+
+## PALETTE-GIVEUP
+- Build (2026-11-30): GIVE_UP_MS 2000 -> 5000 plus comment (backstop for the palette code loading, ~1.9x worst mount 2.67 s; keys dropped, not given back). 3 new fake-timer tests (4.9 s claim, 5 s unclaimed, re-arm), existing test 2500 -> 5000 with title "stops recording when nothing claims the buffer" (master-approved). Red at 2000: 2 failed (4.9 s claim, re-arm); the 5 s test and the changed test pin the upper bound and pass at both. The :58 contention re-run is at BATCH-18 merge.
