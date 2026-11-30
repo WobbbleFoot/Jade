@@ -58,7 +58,7 @@ export interface AppearancePreferences {
 export const DEFAULT_APPEARANCE: Readonly<AppearancePreferences> = {
   theme: "default",
   colorScheme: "system",
-  accent: "blue",
+  accent: "glaukos",
   textSize: "default",
   reduceMotion: "system",
   reduceTransparency: "system",

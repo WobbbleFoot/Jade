@@ -10,29 +10,40 @@ export interface AppearanceStorage {
   save(preferences: AppearancePreferences): void;
 }
 
-export const APPEARANCE_STORAGE_KEY = "athena.appearance.v1";
+export const APPEARANCE_STORAGE_KEY = "jade.appearance.v2";
+/** The previous key: read once to move its preferences, never written or removed. */
+export const LEGACY_APPEARANCE_STORAGE_KEY = "athena.appearance.v1";
 
 /** A localStorage-backed store; falls back to defaults on missing, corrupt or blocked storage. */
 export function createLocalAppearanceStorage(
   key: string = APPEARANCE_STORAGE_KEY,
   storage: Storage | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
 ): AppearanceStorage {
+  function write(preferences: AppearancePreferences) {
+    try {
+      storage?.setItem(key, JSON.stringify(preferences));
+    } catch {
+      // Storage full or blocked: the preference still applies for this session.
+    }
+  }
   return {
     load() {
       try {
         const raw = storage?.getItem(key);
-        return raw ? sanitizeAppearance(JSON.parse(raw)) : { ...DEFAULT_APPEARANCE };
+        if (raw) return sanitizeAppearance(JSON.parse(raw));
+        const legacy = storage?.getItem(LEGACY_APPEARANCE_STORAGE_KEY);
+        if (!legacy) return { ...DEFAULT_APPEARANCE };
+        const moved = sanitizeAppearance(JSON.parse(legacy));
+        // Blue was the old default and was saved with every change, so it cannot be told from a
+        // choice: it moves to the new default once (owner, A-APPLE-WEB-3).
+        if (moved.accent === "blue") moved.accent = "glaukos";
+        write(moved);
+        return moved;
       } catch {
         return { ...DEFAULT_APPEARANCE };
       }
     },
-    save(preferences) {
-      try {
-        storage?.setItem(key, JSON.stringify(preferences));
-      } catch {
-        // Storage full or blocked: the preference still applies for this session.
-      }
-    },
+    save: write,
   };
 }
 
