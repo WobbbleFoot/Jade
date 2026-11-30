@@ -176,9 +176,7 @@ describe("StudyScreen actions", () => {
     await settled();
     await t.user.keyboard("i");
     const dialog = await screen.findByRole("dialog", { name: "Card Info" });
-    const inner = await within(dialog).findAllByRole("button");
-    const target = inner[0];
-    if (!target) throw new Error("no button in the sheet");
+    const target = await within(dialog).findByRole("button", { name: "Technical details" });
     act(() => {
       target.focus();
     });
@@ -389,6 +387,58 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
     await t.user.keyboard("e");
     expect(await screen.findByRole("dialog", { name: "Edit Note" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Card Info" })).not.toBeInTheDocument();
+    t.off();
+  });
+});
+
+// CARDINFO-BROWSE: Card Info's Browse (opened with I) hands the frame a `cid:<id>` search for the
+// card being studied. Without a host handler there is no Browse button.
+describe("StudyScreen Card Info Browse", { timeout: 30_000 }, () => {
+  const REAL_CARD = 1_790_000_001_001;
+
+  function setup(onBrowse?: (search: string) => void) {
+    const { handlers } = buildMockHandlers("typical");
+    mockCommands({ ...handlers, statsCard: () => handlers.statsCard({ cardId: REAL_CARD }) });
+    const bus = createCommandBus();
+    const off = installCommandBus(bus, { platform: "linux", tauri: false });
+    const f = fakeApi(3);
+    renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <StudyScreen deckName="Spanish" api={f.api} {...(onBrowse ? { onBrowse } : {})} />
+      </CommandBusContext.Provider>,
+    );
+    return { off, user: userEvent.setup() };
+  }
+  const settled = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+
+  beforeAll(async () => {
+    await import("../card-info/CardInfoSheet");
+  });
+  afterEach(() => {
+    clearMocks();
+  });
+
+  it("I, then Browse, calls onBrowse with the studied card's cid: search", async () => {
+    const onBrowse = vi.fn();
+    const t = setup(onBrowse);
+    await settled();
+    await t.user.keyboard("i");
+    await t.user.click(await screen.findByRole("button", { name: "Browse" }));
+    // Card Info browses the card the backend described (statsCard is faked to REAL_CARD here).
+    expect(onBrowse).toHaveBeenCalledTimes(1);
+    expect(onBrowse).toHaveBeenCalledWith(`cid:${REAL_CARD}`);
+    t.off();
+  });
+
+  it("without onBrowse, Card Info has no Browse button", async () => {
+    const t = setup();
+    await settled();
+    await t.user.keyboard("i");
+    expect(await screen.findByRole("button", { name: "Edit Note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
     t.off();
   });
 });

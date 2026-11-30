@@ -181,3 +181,55 @@ describe("CardInfoSheet Edit", { timeout: 30_000 }, () => {
     expect(dispatched).not.toContain("editNote");
   });
 });
+
+// CARDINFO-BROWSE: Browse hands the host a `cid:<id>` search, from the sheet and from the frame's
+// overlay alike. Without a host handler there is no Browse button (nothing could open it).
+describe("CardInfoSheet Browse", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    installMockIpc("?dataset=typical");
+  });
+
+  function renderSheet(node: React.ReactNode) {
+    const bus = createCommandBus();
+    const dispatched: string[] = [];
+    bus.subscribe((c) => dispatched.push(c.action));
+    renderThemed(<CommandBusContext.Provider value={bus}>{node}</CommandBusContext.Provider>);
+    return { dispatched, user: userEvent.setup() };
+  }
+
+  it("Browse calls onBrowse with the card's cid: search, and dispatches nothing", async () => {
+    const onBrowse = vi.fn();
+    const { dispatched, user } = renderSheet(
+      <CardInfoSheet
+        open
+        onOpenChange={() => undefined}
+        cardId={REVIEW_CARD}
+        onBrowse={onBrowse}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    expect(onBrowse).toHaveBeenCalledTimes(1);
+    expect(onBrowse).toHaveBeenCalledWith(`cid:${REVIEW_CARD}`);
+    expect(dispatched).toEqual([]);
+  });
+
+  it("without onBrowse the sheet has Edit but no Browse", async () => {
+    renderSheet(<CardInfoSheet open onOpenChange={() => undefined} cardId={REVIEW_CARD} />);
+    expect(await screen.findByRole("button", { name: "Edit Note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+  });
+
+  it("the frame's CardInfoOverlay passes onBrowse through", async () => {
+    const onBrowse = vi.fn();
+    const { user } = renderSheet(
+      <CardInfoOverlay
+        open
+        onOpenChange={() => undefined}
+        cardId={REVIEW_CARD}
+        onBrowse={onBrowse}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    expect(onBrowse).toHaveBeenCalledWith(`cid:${REVIEW_CARD}`);
+  });
+});

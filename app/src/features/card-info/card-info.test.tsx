@@ -100,23 +100,57 @@ describe("Card Info", () => {
     expect(screen.getByRole("columnheader", { name: "Ease" })).toBeInTheDocument();
   });
 
-  // EDITNOTE-OUTSIDE-STUDY (owner-approved change of the former "dispatch Browse and Edit" test):
-  // Edit used to dispatch `editNote`, which only the Reviewer handles, so outside studying it did
-  // nothing. Edit now calls the host's `onEdit`; Browse still falls back to `openBrowse`.
-  it("Browse dispatches openBrowse; Edit calls onEdit with the note id", async () => {
+  // EDITNOTE-OUTSIDE-STUDY (owner-approved change of the former "dispatch Browse and Edit" test),
+  // CARDINFO-BROWSE (A-CARDINFO-BROWSE-TEST): Edit calls the host's `onEdit`, Browse the host's
+  // `onBrowse`. Neither dispatches on the bus: the bus has no payload for a search.
+  it("Browse calls onBrowse with the card id; Edit calls onEdit with the note id", async () => {
+    const onBrowse = vi.fn();
     const onEdit = vi.fn();
-    const { dispatched, user } = setup({ onEdit });
+    const { dispatched, user } = setup({ onBrowse, onEdit });
     await user.click(await screen.findByRole("button", { name: "Browse" }));
     await user.click(screen.getByRole("button", { name: "Edit Note" }));
-    expect(dispatched).toEqual(["openBrowse"]);
+    expect(onBrowse).toHaveBeenCalledWith(REVIEW_CARD);
     expect(onEdit).toHaveBeenCalledWith(REVIEW_CARD - 1);
+    expect(dispatched).toEqual([]);
   });
 
   it("with no onEdit there is no Edit button and no editNote dispatch", async () => {
-    const { dispatched, user } = setup();
+    const { dispatched, user } = setup({ onBrowse: vi.fn() });
     await user.click(await screen.findByRole("button", { name: "Browse" }));
     expect(screen.queryByRole("button", { name: "Edit Note" })).not.toBeInTheDocument();
     expect(dispatched).not.toContain("editNote");
+  });
+
+  // CARDINFO-BROWSE: Browse shows only where the host can open a search.
+  it("with no onBrowse there is no Browse button and nothing is dispatched", async () => {
+    const { dispatched } = setup({ onEdit: vi.fn() });
+    expect(await screen.findByRole("button", { name: "Edit Note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+    expect(dispatched).toEqual([]);
+  });
+
+  it("with neither handler there is no Actions group", async () => {
+    setup();
+    await screen.findByRole("heading", { level: 1, name: "Card Info" });
+    expect(screen.queryByRole("group", { name: "Card actions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+  });
+
+  it("the no-card state has no Browse", () => {
+    setup({ cardId: null, onBrowse: vi.fn(), onEdit: vi.fn() });
+    expect(screen.getByText("No card selected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+  });
+
+  it("the loading and error states have no Browse", async () => {
+    const onBrowse = vi.fn();
+    const failing: CardInfoApi = {
+      statsCard: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+    };
+    setup({ api: failing, onBrowse });
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
   });
 
   it("passes the card and note ids to handlers", async () => {
