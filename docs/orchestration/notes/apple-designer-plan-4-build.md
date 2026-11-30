@@ -1,5 +1,54 @@
 # Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
 
+> **Work plan for AW-PRIM part b (2026-11-30, for approval).** It changes nothing in the approved plan below; it says how I split part b into tasks and what goes to helpers.
+>
+> ## Part b in plain words
+>
+> Part b is where the look starts to change: rounder corners, the black dark page, grey-green buttons, the faint glow, the Deep Jade colours, the new speeds. No screen layout changes yet.
+>
+> - **I do the colours and shapes myself.** That is the design, and every value has to pass the reading tests.
+> - **Two helpers get two small, boxed jobs** that are logic, not design. They work in their own copies, I read every line before it goes in.
+> - **Pictures are not re-made in part b.** Almost every picture changes here, and they are re-made once, at the end of the whole step (part f), as the plan says. In part b I prove things with tests and look at the screens myself.
+> - Part a is done and proven (`a58f0951`).
+>
+> ## Tasks, in order
+>
+> | # | Task | Who | Files | Test written first | Ends with |
+> |---|---|---|---|---|---|
+> | b0 | Read in full what part b edits | me | `tokens.test.ts`, `motion.ts`, `motion.test.ts`, `themes.ts`, `themes.test.tsx`, `ThemeProvider.tsx`, `resolve.ts`, `color.ts`, `oklab.ts`, `ColorPicker.tsx`, `AppearancePanel.tsx`, `check/colors.cjs` | — | A finding that changes the plan comes back to you first |
+> | b1 | Shape and size flips: `--r-sm` 8, `--r-xl` 28, new `--r-tall` 22 (`rounded-tall`), table rows 44 / 32, macOS body split removed | me | `tokens.css`, `theme.css`, `tokens.test.ts` | The two D4 tests moved to the new values (listed before/after); `--r-tall` and its utility | `tokens.test.ts` green |
+> | b2 | Jade surfaces: dark page `#000000`, tile `#1d1d1f`, grouped, sidebar, first paint; Graphite and Paper retuned (tile lighter than page) | me | `tokens.css`, `tokens.test.ts` | The dark-sidebar D4 test moved; a new test "tile is lighter than the page in every built-in theme, both schemes" | Every existing contrast test green in all themes |
+> | b3 | Glaukos action colour: the triple in light, dark and both increased-contrast looks; `:root` default; `[data-accent="glaukos"]` | me | `tokens.css`, `tokens.test.ts`, `theme/preferences.ts` (the id only) | The accent tests run over nine accents; Glaukos is the default | Contrast tests green; a failing value moved to the nearest passing one and recorded |
+> | b4 | Page tint tokens (`--tint-*`, `--tint-opacity`, `--tint-image`, utility `bg-page-tint`); off under increased contrast and in Graphite and Paper | me | `tokens.css`, `theme.css`, `tokens.test.ts` | New: label, label-2, label-3, the count colours and the link colour pass 4.5:1 on the page mixed with each tint colour at its strength | Green in Jade light and dark. (The layer itself is drawn in part c) |
+> | b5 | Deep Jade: theme id `deep-jade`, its light and dark token blocks, `THEMEABLE_TOKENS` + Glaukos triple + tint tokens | me | `tokens.css`, `theme/themes.ts`, `tokens.test.ts`, `themes.test.tsx` | The built-in theme test and every contrast test run over `deep-jade` (they do once it is in the list); a pre-change user theme file still loads (the master's ask) | Green; the starting values from plan change 1 moved where a test demanded, each move recorded |
+> | b6 | Motion tokens: card 100 ms, land 160, enter 240, moment 400, stagger 30 ms, rise 8 px (no answer-rise: the reveal only fades) | me | `tokens.css`, `motion.ts`, `motion.test.ts` | CSS and `motion.ts` stay in sync (the existing sync test, extended) | Green |
+> | b7 | Spec corrections in `DESIGN_SYSTEM.md`: Jade as the name, the two themes, focus-ring and tracking lines, "fades, does not move", end-screen wording, the "proposed" marks removed | me | `docs/DESIGN_SYSTEM.md` | — | No line contradicts the answers file |
+> | **h1** | **Helper 1: the "stays apart" test.** Turn my prototype script's method (distance between two colours, also for red-green colour-blind eyes) into a real test: the action colour must sit at least as far from the four answer colours and three count colours as a threshold I set from Glaukos's own score | sub-agent (Opus, high) | new `design/accent-distance.ts` + `.test.ts`; reads tokens through the existing `token-cascade.ts` and `oklab.ts`; nothing else | Red first against a known-bad colour (the gold from AW-EXPLORE must fail), green for today's values | I read the diff; I then point it at Glaukos (b3) and Deep Jade (b5) |
+> | **h2** | **Helper 2: the saved-Blue move.** Storage key v1 → v2: a saved Blue becomes Glaukos once; other colours stay; a Blue picked afterwards stays. Plus the Glaukos entry in the Settings colour picker and its name string | sub-agent (Opus, high) | `theme/storage.ts`, `theme/preferences.ts` (default + list), `ColorPicker.tsx`, `features/settings/strings.ts`, `i18n/locales/en/settings.json`, their tests | Five tests red first: blue moves once; purple stays; a later Blue stays; corrupt v1 falls back to defaults; no v1 means defaults | I read the diff; it merges into my branch after b3 exists |
+>
+> **Order and what runs together:** b0 → b1 → b2 → b3, with **h1 starting at once** (it needs nothing of mine) and **h2 starting after b3's commit** (it needs the Glaukos name to exist). Then b4 → b5 (uses h1's test) → b6 → b7. At most two helpers at a time, none while the master runs a timed or picture check. I ask the master before adding the two work copies.
+>
+> **Each helper's brief carries:** the one task; its own work copy and branch `agent/apple-designer/AW-PRIM-h1` / `-h2` from my branch head; the exact files it may touch; `DESIGN_SYSTEM.md` §2.1; three skills as its first tool calls (`tdd`, `ponytail`, `verification-before-completion`); the test that ends it; Opus at high effort; never touch a picture; every Hard rule; no literal product name; the commit trailer; plan first, then build after my OK.
+>
+> **Why only two helper jobs:** the rest of part b is one file (`tokens.css`) edited value by value against the same tests. Two people in that file would collide, and the values are design decisions. Bigger helper work comes in parts d and e (inputs, tables, overlays), one primitive each.
+>
+> ## How I check part b (no picture re-make)
+>
+> - After each task: its tests, then `just check-fast`, then a commit. One task, one commit.
+> - **Start-up size after b3, b4 and b5** (`vite build` + the budget script): 16,894 B of room now. If Deep Jade does not fit, I stop and tell you; it would then load only when chosen.
+> - **By eye, at the end of part b:** a scratch script takes Today, deck, Study, the Type page and Settings in Jade light, Jade dark, Deep Jade light, Deep Jade dark (16–20 pictures, not saved as baselines). I look at every one and show you one sheet. Screens will look half-new: new colours and corners in old layouts. That is expected until parts c–f.
+> - `gallery.visual` is **expected to fail** on most pictures from b1 on. I do not run it or update it until part f. The master knows.
+> - Part b's report section lists every moved test before/after and every value that the tests pushed away from its starting value.
+>
+> ## Risks for part b
+>
+> 1. **The half-new look sits on my branch for a while.** Nothing reaches `main` before part f.
+> 2. **A colour that cannot pass.** If Deep Jade's green cannot stay apart from "Good" even toward teal, I bring you two options with pictures and do not ship a failing one.
+> 3. **The colour-blind maths in my prototype script was written from memory.** Helper 1 must take the matrices from a named published source in its plan and say which; if it cannot without the network, the test uses normal-vision distance only and says so, and the colour-blind figures stay a prototype measurement.
+> 4. **`main` moves under me** (11 commits since I branched; the paged Browse batch is next). I merge `main` in after part b, before part c.
+
+---
+
 > **Plan change 1 (2026-11-30, for approval): two named themes, "Jade" and "Deep Jade".** Everything below this box is the plan you approved at 10:58Z and stands, with the small corrections listed at the end of the box. Only this box is new.
 >
 > ## Plan change 1 in plain words
