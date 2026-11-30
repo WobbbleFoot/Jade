@@ -1493,3 +1493,5 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-30T00:38Z | NOTE      | master         | quiet  | quiet window from 00:39Z (~40 min, load 1.8): apple-designer + PERF-AUDIT asked; agent resumed with "quiet slot: go" (visual proof first; never --update-snapshots).
 2026-11-30T00:38Z | MESSAGE   | apple-designer | quiet  | quiet confirmed from 00:39Z until "done"; noted the h1-in-main contract (today, decks, browse, stats, notetypes, settings).
 2026-11-30T00:38Z | MESSAGE   | PERF-AUDIT     | quiet  | quiet from 00:39Z, idle (load 1.3) until "done".
+2026-11-30T00:58Z | GATE      | master         | PR #11 | BATCH-12 linux (gates) PASS in 16.1 min (Rust-only paths): G1 rust 1358 (413 s incl. build), G2 81 s, G3 49 data_safety tests from G1's run. main after BATCH-11 (4756f5e): green.
+2026-11-30T00:58Z | MERGE     | master         | BATCH-12 | merged 51c7d8d (--no-ff origin/master/BATCH-12): CI-SPEED-CORE + CI-SPEED-SYNC. metrics tests.rust → 1358. Remaining CI-SPEED agent step: E2E-NO-TIMEOUTS (proofs running in the quiet window). Then the CI-SPEED finish: re-measure Step 0, before/after report, checkpoint run.
