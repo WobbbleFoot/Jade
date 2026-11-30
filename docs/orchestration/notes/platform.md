@@ -128,3 +128,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Kept internal: athena:// scheme, athena-card/media/plugin protocols, .athenaplugin, window.athena, X-Athena-Sync-Version, localStorage keys, keychain service, icon file name, binary athena-app, APP_ID.
 - Gallery: only about-{light,dark,light-hc} showed the name. Playwright `--grep` does not match the "@visual" tag text with a space: use `--grep "about"` and check with `--list`.
 - Tools: heredocs and `git -C ..` are refused by the worktree guard; cargo fmt is part of check-fast (run `cargo fmt --all` before it).
+## BRAND-JADE-b1 (app-id data migration engine)
+- `profile/migrate.rs` (+ `migrate/tests.rs`): pure, NOT wired. `migrate(Os::current(), &BaseDirs::from_system()?, APP_ID, &clock, &Hooks)`; b2 calls it before `Builder::build`, puts the keychain re-key in `Hooks::before_commit`, shows a native dialog from `Err.details {oldPath, step}`, and removes the `#[allow(dead_code)]` on `pub mod migrate` in `profile/mod.rs`.
+- Rules: never delete/modify old data (only our own `<new>.migrating` folders); stage+verify ALL roots, then hook, then marker+rename; new present (even empty or a dangling link) = leave both alone; only Data is essential, other roots report `Failed`.
+- Traps: `Collection::open` writes, so the integrity check runs on a scratch copy beside the db (`.verify-*`); plain files are size-compared only (SQLite + WAL are byte-compared); the test helper `TempDir` is `profile::store::tests::TempDir`; clippy `cloned_ref_to_slice_refs` wants `std::slice::from_ref`.
+- Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
+- macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
+- Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
