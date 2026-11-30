@@ -305,18 +305,20 @@ Decks                                                + New Deck    section-title
 │ ● 1 new  ● 3 to review      │ │ ● 2 new  ● 4 to review      │
 │ Cells             ( Study ) │ │ Kanji · Vocab N5  ( Study ) │
 └─────────────────────────────┘ └─────────────────────────────┘
-1 deck has nothing due today.   All 4 decks ›                       ui, secondary · link to Decks
+1 deck has nothing due today.   All 4 decks ›                       (proposed) ui, secondary · link to Decks
 ```
 
 - **Hero tile.** Today's ring (done of due today, `--success`, the number inside it), a `screen-title` greeting by time of day, and one `lead` sentence in plain words: "**14** cards are waiting. About **3 minutes**." (time estimated from the user's average answer time per card type; A-P05.05; an hour or more reads "1 h 47 min"). After a session: "8 cards to go. About 2 minutes."; with nothing left: "Everything due is studied." and no pill. The one primary pill is **Study All** (↩).
 - **The long view** sits in the same tile: the streak in days as a `display` numeral with its label, above the 12-week map. The streak is collection-wide and comes from the core (CCR-STUDY-SUMMARY); it is a fact, never a warning (§1, principle 6). With no streak the line is absent and the map stands alone. The tile becomes one column when it is narrow.
-- **Deck tiles** (§3): one for each top-level deck **that has cards due**, in the user's own order, **at most eight**. Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
-- **One line under the tiles** says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**. Today is for starting; the whole tree is managed on the Decks page (§5.1a).
+- **Deck tiles** (§3): one for each top-level deck, in the user's own order. Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
+- **Proposed; pending the owner's approval in the AW re-plan. Do not build it before that approval:** Today shows a tile only for a top-level deck **that has cards due**, and **at most eight**; one line under the tiles says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**; the whole tree is managed on the Decks page (§5.1a). The reason is in `reports/AW-EXPLORE.md`: with 200 decks, a tile for each is a wall, and tiles cannot hold a deep tree. The last line of the sketch above belongs to this proposal.
 - **New Deck** is a plain link beside the "Decks" heading (⌘⇧N).
 - Empty state (new user): the Empty state of §3: "Add your first deck", one sentence, primary pill Import…, New Deck as a secondary pill and Try a sample deck as a link.
 - States in the gallery: empty, loading, error, done, worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
 
 ### 5.1a Decks
+
+**Proposed; pending the owner's approval in the AW re-plan** (it follows from the proposal in §5.1: the deck list and its management move here from Today). Until that approval the deck list, with everything this paragraph says about it, stays where a user manages decks today.
 
 The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return. The list is virtualised when it is long.
 

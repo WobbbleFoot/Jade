@@ -1155,6 +1155,24 @@ Plan 3 says the role handoff is deleted in this step's last commit. I keep it, c
 - I wrote there that I had not re-run my URL search on the new files. Run right after: the same `grep` for `http(s)://` and protocol-relative hosts over the five pages, `shared.css`, `shared.js` and the four check scripts: **no match**.
 - **State at the end of this turn:** waiting for the master's REVIEW. Nothing of mine runs; no lock held; no PR; the branch is still local only.
 
+**10:24Z | COMMIT | `6d551ad`** the entry above.
+
+**between 10:23:31Z and 10:25:02Z | MSG-IN | the master's review of AW-EXPLORE at `8cf8442`: CHANGES_REQUESTED, round 1**
+- Checked and fine: docs only; no font files (Inter only as data URLs in `fonts.css`, the OFL text beside it), no SF assets; no external URL in any html, css, js or cjs file; 1.2 M.
+- My four points: (1) "Athena opens Anki's .apkg files." is fine, factual compatibility text; (2) mark the Today rule as proposed (F1); (3) "Keep going" and the streak match A-APPLE-WEB-3; (4) keeping the handoff file is fine.
+- **F1.** `DESIGN_SYSTEM.md` §5.1: "only decks that have cards due, at most eight", with the tree moving to Decks (§5.1a), is a flow change the owner has not approved; the spec binds every agent and A-APPLE-WEB-2 says flow changes are shown first. Mark that rule, and §5.1a where it depends on it, "(proposed; pending the owner's approval in the AW re-plan)". The Study pill on every tile is approved and stays.
+- **F2.** `d.html`'s worst-case data used the name of a real published deck, three times, and that name carries a real person's online handle. The repo is public: swap in invented names of the same length and shape, the stress case exactly as hard.
+- After both: re-run `click.cjs` (Chromium is enough if only text changed) and send the new head; it logs APPROVE and I go to MERGE-LOCK. A correction followed: `click.cjs` opens a browser, so I send "ready to run" first and it fits the run between two timing slots.
+- **MISTAKE (mine):** I put a real deck's name, with its authors' handles, into a file for a public repository. `break-ui` asks for realistic values; realistic does not mean real names. Invented names of the same shape test the same thing.
+
+**between 10:25:02Z and 10:25:42Z | WRITE + CHECK | F1 and F2 addressed (not yet committed; the commit follows the browser run)**
+- F1: §5.1's tile rule now says "one for each top-level deck, in the user's own order", with the Study pill as approved; the cap is its own item that opens "Proposed; pending the owner's approval in the AW re-plan. Do not build it before that approval:"; the sketch's last line is labelled "(proposed)"; §5.1a opens with the same mark and says the deck list stays where it is managed today until then.
+- F2: the long name is "MedLab Overhaul for Part 1 & 2 (v12, tagged) — Tarni/Brellowick/Quelmar <merged>" in all three places in `d.html` and in the report's table: invented, the same length, the unbreakable part still 24 characters. Also replaced, though not listed by the master: a real textbook series title inside the Japanese deck name, by a plain phrase of the same length. `grep` for the old names over the report, the prototype folder, the notes, this log, the plan copy, the handoff and the spec: no match.
+- The old names stay in this branch's history (`874511a`, `f594087`); the branch was never pushed; §12 says no rebase; I told the master and left it.
+- The report says its pixel figures for breaks 1 and 2 were measured with the old name and were not re-measured.
+- Without a browser: the page's script parses (Node); `colors.cjs`: "every required value is over its line".
+- **10:25Z | MSG-OUT |** "ready to run" for one `click.cjs chromium` run, with the two edits described (msg `3630c5b4`). Waiting for "go".
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

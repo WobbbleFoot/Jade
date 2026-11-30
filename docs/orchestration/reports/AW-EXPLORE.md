@@ -38,7 +38,7 @@ The reference is measured, not chosen: "×" means the distance to the nearest of
 **What broke**
 | # | Severity | Field | Worst-case value | What happened | Fix (in `d.html`) |
 |---|---|---|---|---|---|
-| 1 | Broken | deck name, subdecks | "AnKing Overhaul for Step 1 & 2 (v12, tagged) — Zanki/Lolnotacop/Pathoma <merged>" with 14 subdecks | The name and the subdeck line ran out of the tile, across its neighbour and off the page (284..1498 in a tile of 260..744; the page scrolled sideways to 1,580 px of 1,280) | The tile's one column may shrink (`grid-template-columns: minmax(0, 1fr)`); name clamps at two lines; subdeck line ends in an ellipsis; both keep a tooltip |
+| 1 | Broken | deck name, subdecks | "MedLab Overhaul for Part 1 & 2 (v12, tagged) — Tarni/Brellowick/Quelmar <merged>" with 14 subdecks | The name and the subdeck line ran out of the tile, across its neighbour and off the page (284..1498 in a tile of 260..744; the page scrolled sideways to 1,580 px of 1,280) | The tile's one column may shrink (`grid-template-columns: minmax(0, 1fr)`); name clamps at two lines; subdeck line ends in an ellipsis; both keep a tooltip |
 | 2 | Broken | deck page title | the same name, window 700 px | The title made the page 777 px wide in a 700 px window | Same rule on the title's column, plus `max-width: 100%`; a word too long for a line breaks inside itself |
 | 3 | Broken | session length | 120 cards; unknown total | C's six fixed segments cannot show it | The continuous bar |
 | 4 | Ugly | "Coming up" | 340 due in one day | C sets the bar height at 10 px per card: 3,400 px | Bars scale to the largest day; a zero day keeps a 4 px stub |
@@ -47,6 +47,8 @@ The reference is measured, not chosen: "×" means the distance to the nearest of
 | 7 | Fragile | every string from data | `<merged>`, `&` | The sketch wrote data straight into HTML | Escaped in one place; the app never injects such text as HTML anyway |
 
 Seen and measured: 1 (in the pictures, and by the check with the fix removed) and 2 (by the check). Reasoned from C's code and fixed before D first ran: 3 to 7.
+
+The pixel figures in rows 1 and 2 were measured with the first version of the worst-case data. After the master's review (finding F2) its long deck name, which was a real published deck's name with its authors' handles, was replaced by an invented one of the same length and shape (the unbreakable part is still 24 characters), and one real textbook title by a plain phrase. The checks were run again on the new data (see Revision 1); the figures were not re-measured.
 
 **Decisions made**
 - Deck names wrap to two lines, then clamp; the whole name is in a tooltip. A single word too long for the line (German "Rechtsschutzversicherungsgesellschaften") breaks before its last letter: ugly, and left as it is. Shrinking the type or hyphenating a name in an unknown language would be worse.
