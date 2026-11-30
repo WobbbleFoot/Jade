@@ -10,6 +10,7 @@
 //! - `rows.rs` — the generic row-image write helpers (`put_row` / `delete_row`): the single choke
 //!   point every write goes through; inside an op they record `(table, before, after)` for undo
 //!   (P01.10), and undo/redo replays those images through the same helpers.
+//! - `checkpointer.rs` — the background PASSIVE WAL checkpointer thread (PERF-CHECKPOINT).
 //! - `col.rs` — the `col` row and seeding of a new collection.
 //! - `config.rs` — `config` table rows (JSON text; Anki blobs readable) (P01.03).
 //! - `deck.rs` — `decks` rows (native `\x1f` names, JSON `common`/`kind`) (P01.04).
@@ -22,6 +23,7 @@
 //! Owner: core-storage (P01.02+). Contract: master.
 
 mod card;
+mod checkpointer;
 mod col;
 mod config;
 mod deck;
@@ -60,6 +62,9 @@ pub const APP_SCHEMA_VERSION: u32 = 2;
 /// All data writes go through the row helpers in `rows.rs` (undo recording, P01.10).
 #[derive(Debug)]
 pub struct SqliteStorage {
+    /// Background PASSIVE checkpointer (file-backed only, PERF-CHECKPOINT). Declared first so it
+    /// is stopped and joined before `db` closes, whatever the drop path.
+    checkpointer: Option<checkpointer::Checkpointer>,
     db: rusqlite::Connection,
     /// Row changes of the running op, `Some` only inside `Collection::transact` (P01.10).
     recorder: std::cell::RefCell<Option<Vec<RowChange>>>,
@@ -79,6 +84,8 @@ pub enum GraveKind {
 
 // Durability tests (gate G3 runs every `data_safety` test). Keep this at the end of the file:
 // the public-API snapshot stops reading a file at its first test attribute.
+#[cfg(test)]
+mod checkpoint_data_safety;
 #[cfg(test)]
 mod data_safety;
 #[cfg(test)]

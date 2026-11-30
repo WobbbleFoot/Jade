@@ -11,6 +11,9 @@ use rusqlite::{Connection, ErrorCode};
 use unicase::UniCase;
 
 use super::SqliteStorage;
+use super::checkpointer::{
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+};
 use crate::error::{AppError, Result};
 
 /// Name of the case-insensitive collation Anki registers (ANALYSIS §3.1).
@@ -35,8 +38,15 @@ pub(crate) fn unicase_compare(a: &str, b: &str) -> Ordering {
 impl SqliteStorage {
     /// Opens (creating if missing) the database file and prepares the connection.
     /// Does not touch the schema; see `upgrade_or_create`.
+    ///
+    /// A file-backed collection also starts its background PASSIVE checkpointer (PERF-CHECKPOINT);
+    /// it is stopped and joined by `close` and by dropping the storage.
     pub(crate) fn open_file(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path)?)
+        let mut storage = Self::prepare(Connection::open(path)?)?;
+        // An absolute path, so the thread keeps finding the file whatever the cwd does.
+        let file = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        storage.checkpointer = Checkpointer::spawn(file, Policy::default());
+        Ok(storage)
     }
 
     /// A fresh in-memory database, prepared like a file connection (tests).
@@ -58,7 +68,13 @@ impl SqliteStorage {
         db.pragma_update(None, "foreign_keys", true)?;
         db.pragma_update(None, "temp_store", "MEMORY")?;
         db.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
+        // A commit never checkpoints in normal use: the background checkpointer flushes the WAL
+        // long before this backstop, and a big write that outruns it is still bounded. Keep the
+        // file from staying huge once a checkpoint has caught up (PERF-CHECKPOINT).
+        db.pragma_update(None, "wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)?;
+        db.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)?;
         Ok(Self {
+            checkpointer: None,
             db,
             recorder: std::cell::RefCell::new(None),
         })
@@ -162,7 +178,13 @@ impl SqliteStorage {
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
-    pub(crate) fn close(self) -> Result<()> {
+    ///
+    /// The checkpointer thread is stopped and joined first, so nothing else touches the file
+    /// while the final checkpoint runs (and, on Windows, no handle outlives the close).
+    pub(crate) fn close(mut self) -> Result<()> {
+        if let Some(mut checkpointer) = self.checkpointer.take() {
+            checkpointer.stop();
+        }
         let busy: i64 = self
             .db
             .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
