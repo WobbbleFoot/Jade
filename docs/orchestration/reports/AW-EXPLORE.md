@@ -188,7 +188,7 @@ Second session (2026-11-30). Owner answers applied: A-APPLE-WEB-3 (the choice: i
 - **Review of this step, then the docs-only merge** the master decided on 2026-11-30 (no CI job starts for `docs/**`): APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with the noreply author → MERGED, MERGE-UNLOCK.
 - Dependencies: none. CCRs: CCR-STUDY-SUMMARY (collection streak, session time, cards remembered), to be written with the re-plan; the next-card time needs none (`studyCongratsInfo`).
 - Cross-path edits: none.
-- Files added in the second session: `assets/AW-EXPLORE/d.html` (43,470 B), `check/colors.cjs`, `sheet-d.png` (339,172 B); changed: `shared.js` (two hooks), `index.html`, `check/click.cjs`, `check/shoot.cjs`; `docs/DESIGN_SYSTEM.md`; notes, log, plan 3. The role handoff file is deleted in this step's last commit.
+- Files added in the second session: `assets/AW-EXPLORE/d.html` (43,470 B), `check/colors.cjs`, `sheet-d.png` (339,172 B); changed: `shared.js` (two hooks), `index.html`, `check/click.cjs`, `check/shoot.cjs`; `docs/DESIGN_SYSTEM.md`; notes, log, plan 3. **A departure from plan 3:** the role handoff `handoffs/APPLE_DESIGNER_HANDOFF.md` is kept and current, not deleted. The re-plan starts in a fresh session, and that file holds the standing rules, the contracts and what the re-plan must contain. It goes when the re-plan is approved.
 - When this branch is reviewed: it adds only `docs/orchestration/reports/AW-EXPLORE.md`, `docs/orchestration/reports/assets/AW-EXPLORE/**` and my notes and log.
 
 ## Risks noticed

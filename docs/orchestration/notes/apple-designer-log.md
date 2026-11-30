@@ -1140,10 +1140,18 @@ All from this worktree; nothing under `app/` touched.
 - Report: a new first section "The choice and the mix" (the owner's words, the picks with numbers, what D changes in C, the worst-case pass in three parts, the checks, what is not verified, what goes to the build plan); the first session's text kept below it.
 - Quick gate, `tools/gates/run.sh --level quick --paths "docs/DESIGN_SYSTEM.md docs/orchestration"`: `G0 SKIP`, `G1 SKIP`, `G8 PASS — brand clean · Rust licences ok`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —` (I read it through `tail -15`; four lines came out. It runs again, unpiped, on the final commit.)
 
+**10:22Z | COMMIT | `f594087`** "docs(design): the owner's choice in the spec; the mix page checked in two engines; picks made; AW-EXPLORE report DONE (AW-EXPLORE, P19.11)". 9 files.
+
+**after `f594087` | GATE | quick gate, unpiped, on that commit**
+`tools/gates/run.sh --level quick --paths "docs/DESIGN_SYSTEM.md docs/orchestration"`: `G0 SKIP (no Rust or app paths changed)`, `G1 SKIP (no Rust or app paths changed)`, `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change)`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —`.
+
+**after `f594087` | DECISION | the handoff file stays (a departure from plan 3, said to the owner)**
+Plan 3 says the role handoff is deleted in this step's last commit. I keep it, current: the re-plan starts in a fresh session and the file holds the standing instructions, the joint rules, the contracts and what the re-plan must contain, which the notes do not all repeat. It is deleted when the re-plan is approved. The report says so and I tell wobbblefoot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Now: the master's review of AW-EXPLORE, then the docs-only merge (next row).** Done at 10:22Z: the mix page `d.html` built and checked (362 checks in each engine, 0 failed), the picks made (whisper; the grey-green), `DESIGN_SYSTEM.md` amended, the report DONE. The handoff file is deleted in the step's last commit | master (review), then me | 10:22Z |
+| **Now: the master's review of AW-EXPLORE, then the docs-only merge (next row).** Done at 10:22Z: the mix page `d.html` built and checked (362 checks in each engine, 0 failed), the picks made (whisper; the grey-green), `DESIGN_SYSTEM.md` amended, the report DONE. The handoff file is kept, current, until the re-plan is approved (a departure from plan 3, told to the owner) | master (review), then me | 10:22Z |
 | **Then: plan mode, the re-plan of P19.03–P19.10** (contents: the handoff's §8, plus: the Glaukos accent as a ninth accent triple and the new default; the page-tint tokens and layer; `--r-tall`; the motion budgets; the new flow point "Today shows only decks with cards due, at most eight" for the owner's approval; AW-PRIM's full local run as the owner worded it; CCR-STUDY-SUMMARY; `sheetOpen`). It needs `tokens.css`, `theme.css`, the primitives, `AppFrame.tsx`, `screens.tsx` and the three reference screens read in full first: start it in a fresh session | me | 10:22Z |
 | Not verified, for the owner's eyes at the gate: whether the dark tint shows rings on the T480's panel; how the motion feels; GNOME Web itself | wobbblefoot (at the gate) | 10:22Z |
 | **Docs-only AW merge (the master's DECISION, 09:3xZ):** its REVIEW APPROVE → MERGE-LOCK → `git merge --no-edit main` → quick gate on the changed paths (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → PR as the record, `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → read the author back → MERGED, MERGE-UNLOCK. No CI job starts for docs (`paths-ignore`). Anything outside `docs/` or `*.md`: the full §12 | me, master | 09:37Z |
