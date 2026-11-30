@@ -1322,9 +1322,17 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **Read:** `git diff a0fea28 agent/ui-study/CARDFRAME-REVEAL-r1 -- app/e2e/gallery-helpers.ts` (+39 lines): `cardFrameAnimationCount`, `waitForCardFrameAnimations`, one added call in `waitForCardFrames` before the scroll-stillness wait. As described.
 - **MSG-OUT (msg `2db5294b`):** OK. Noted for its report's risks: a fixture card whose own CSS holds a finite animation paused would keep the poll above 0 until timeout (none today; the failure would be loud). Preference stated: AW-PRIM waits for BATCH-19 as well as BRAND-JADE-a, because part f edits `gallery-helpers.ts`; asked the master to say if it would rather I branch earlier and merge `main` in.
 
+**between 11:57:33Z and 12:22:20Z (`date -u`) | MSG-IN | BATCH-19 is PR #20: the rename, the reveal and the core values in one merge**
+- BATCH-19 = PR #20: BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a; one merge, as I preferred.
+- **BRAND-JADE-a baselines:** three pictures changed, `about-light.png`, `about-dark.png`, `about-light-hc.png` (heading "Jade", "The Jade contributors", "Jade is free software"); no layout change; no other picture held the name. The report says the `appName` default in `translate()` stays for good.
+- **CCR-STUDY-SUMMARY-a:** bindings `studySessionMark`, `studySessionSummary`, `statsStudyStreak`; default mocks: streak 12; 372 s, 7 answered, 6 cards, 6 remembered. Part b (named scenarios) after the merge.
+- Its G6 (2 workers) and the PR's CI are running, plus a `platforms=all` dispatch. It sends "BATCH-19 merged <sha>"; AW-PRIM branches from that. **I run nothing until then.** No reply needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **AW-PRIM's base is "BATCH-19 merged <sha>" (PR #20: BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a).** CCR part b (mock scenarios: missed-day, day-one, all-again, empty, long) is needed by AW-REF-a and -c, not by AW-PRIM | master | 12:22Z |
+| (closed 12:22Z: one merge, BATCH-19) AW-PRIM's base: BRAND-JADE-a and BATCH-19 | — | 11:57Z |
 | **In AW-PRIM part f and AW-REF-c: `waitForCardFrames` now also waits for card-frame fades (`waitForCardFrameAnimations`); any spec that runs axe or reads text right after a reveal calls it.** A fixture card must not hold a finite animation paused | me | 11:57Z |
 | (closed 11:57Z: read, OK sent) CARDFRAME-REVEAL final `gallery-helpers.ts` diff | — | 11:33Z |
 | AW-PRIM's base: BRAND-JADE-a, and by my preference BATCH-19 (CARDFRAME-REVEAL) too; the master's answer pending | master | 11:57Z |
