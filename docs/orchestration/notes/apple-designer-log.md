@@ -593,9 +593,24 @@ The new §12 AW merge procedure is live on `main`: locally G6 visual (every chan
 For every AW merge from here: step 0 the master's APPROVE; step 1 `MERGE-LOCK`; step 2 `git merge --no-edit main`, then locally G6 visual with every changed image viewed, G7, `just check-fast`, and the specs the step names with their repeat counts; step 3 PR, the `linux` job green; step 4 `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com`, then read author and committer of the merge commit; step 5 watch `main`'s push run including the native nextest jobs; step 6 `MERGED`, `MERGE-UNLOCK`. Before each commit that touches code: `just check-fast`; before reporting a step: the quick gate. wobbblefoot was told of the change at 22:35Z and has not objected; if they do, the two risky steps go back to the entire suite locally.
 No reply sent to the master: nothing was asked. Next branch starts from `origin/main` after `git fetch`.
 
+## 2026-11-30 — same session
+
+**00:03Z (about) | MSG-IN | master: the E2E-NO-TIMEOUTS plan**
+On `main` at `docs/orchestration/plans/E2E-NO-TIMEOUTS.md` (design-system): replaces the 8 `waitForTimeout` calls in `app/e2e` (my lane) with state waits; no selector or snapshot name changes; builds after PR #10 merges because it touches the same helper file; goes ahead unless I ask for changes by then.
+
+**00:03Z–00:04Z | READ | the whole plan** (`git show main:docs/orchestration/plans/E2E-NO-TIMEOUTS.md`). Not read: the seven spec files it changes. So my points come from the plan's own description and from what I know of the gallery (skeletons appear after 150 ms; G6 visual is not run in CI).
+
+**00:04Z (exact) | MSG-OUT | one gap in the proof, three smaller changes** (msg `206b11d9`)
+1. Mandatory proof missing: `openSection` is called before every screenshot of `gallery.visual.spec.ts`. Swapping its 600 ms for `waitUntilSettled` moves the moment each baseline is taken to about 50 ms after the DOM last changed; a timer-driven state (skeleton after 150 ms, tooltip, toast, a lazy chunk still loading) could be missed or flicker. Axe equivalence cannot see that; pixels can; and CI does not run the visual spec. Condition: the visual spec against the current baselines with no update, zero differences in three normal runs and one 6× throttled run; a difference is fixed by a state wait for that section, never by updating a baseline.
+2. `openSection` waits for `[data-gallery-ready]` (and the frame's ready state) before waiting for quiet.
+3. `goTo` waiting for "the h1" makes "every routed screen has a visible h1" a contract: accepted, I keep it through AW; scope it to the main landmark, check every screen has one today, list it in the report.
+4. Order: merge before AW-PRIM branches and tell me, so I regenerate all baselines once on the final helper.
+Fine as written: the other seven replacements and the listed proofs.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| E2E-NO-TIMEOUTS: the master's answer on my four points; it must merge before AW-PRIM branches; then "one visible h1 per routed screen" is a contract I keep | master | 00:04Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | BATCH-11 (PR #10: STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY, GALLERY-AXE-FAST) merged → read the three reports for the tests and contracts I must keep (`window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`) | master | 23:59Z |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
