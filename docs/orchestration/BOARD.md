@@ -5,23 +5,27 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | PERF-CHECKPOINT round 2, fix P1: the proof | building part 1 (a8b5a620786e25bd7, high; branch agent/core-storage/PERF-CHECKPOINT-r2p from -r2@98c22b42). Will stop with "PARTIAL: QUIET SLOT NEEDED (proof) ~25 min"; resume with "quiet slot: go" after both peers idle. Last round | 2026-11-30T19:20Z | PERF-BACKUP merged |
+| core-storage | PERF-CHECKPOINT round 2, fix P1: the proof | **stopped by the master at 19:26Z to free memory** (a8b5a620786e25bd7; it had merged main: branch agent/core-storage/PERF-CHECKPOINT-r2p @ cbe6f830, clean). Re-dispatch a fresh agent (high) from that tip with briefs/2026-11-30-PERF-CHECKPOINT-r2-proof.md once the LaTeX and CARD-WRAP runs have ended; then the quiet slot (ask both peers). Last round | 2026-11-30T19:26Z | PERF-BACKUP merged |
 | templates | LATEX-GEN-a R1-a (containment), finishing | building (a8214e7eb6cac4b99, high; branch agent/templates/LATEX-GEN-a-r1a2 from -r1a@f023d92c + the saved patch). The old worktree agent-a823aa80fb707996a holds the uncommitted original: keep it | 2026-11-30T19:20Z | TEST-CMD-NOTES2 merged |
 | ui-study | CARD-WRAP round 1, evidence and report | building (a84a2c13beab485a9, high; branch agent/ui-study/CARD-WRAP-r1b from -r1@550c098e). Playwright, three card-frame specs | 2026-11-30T19:20Z | CARDFRAME-REVEAL merged |
-| ui-authoring | I18N-LANGS a1 confirming plan | planning, read-only (a3fb4f4be55d3250c). Next: CUSTOM-SCRIPT-UI-a build (approved plan) once CARD-WRAP's Playwright run is off the machine; then a1's build | 2026-11-30T19:24Z | JOBID-EXPORT merged (BATCH-22) |
-| design-system | I18N-LANGS a4 confirming plan (RTL time-axis charts) | planning, read-only (a9df547e4370614a0). Its build's diff goes to apple-designer before merge | 2026-11-30T19:24Z | PALETTE-* merged |
-| queues-search | STREAK-JOIN plan | planning, read-only (a37d8e979f2ac2234, high); takes the six CCR-STUDY-SUMMARY-b nits | 2026-11-30T19:24Z | CCR-STUDY-SUMMARY-b merged (BATCH-20b) |
+| ui-authoring | CUSTOM-SCRIPT-UI part a | building (abf8dedab68c01e17, medium; branch agent/ui-authoring/CUSTOM-SCRIPT-UI-a from main). Next in this lane: I18N-LANGS a1 build (PLAN-OK, 7 answers; apple-designer: go ahead) | 2026-11-30T19:37Z | JOBID-EXPORT merged (BATCH-22) |
+| design-system | I18N-LANGS a4 (RTL time-axis charts) | **PLAN-OK** (7 answers, plans/I18N-LANGS-a4.md); build when the machine has room; apple-designer may object to the keyboard direction first; its diff goes to apple-designer before merge | 2026-11-30T19:32Z | PALETTE-* merged |
+| queues-search | STREAK-JOIN | **PLAN-OK** (7 answers, plans/STREAK-JOIN.md); build (high) after the LaTeX compile; will ask for a ~10 min measuring slot | 2026-11-30T19:32Z | CCR-STUDY-SUMMARY-b merged (BATCH-20b) |
 | scheduler | — | idle. Next: QUEUE-MISSING-CARD with queues-search (plan-first) | 2026-11-30T19:05Z | LEARN-FETCH-LIMIT merged (BATCH-22) |
 | interop-parity | — | idle. Next: APKG-ALWAYS-NOTETYPE, APKG-UPDATE-DETAILS, EXPORT-CARDS-TEXT (plan-first each) | 2026-11-30T19:05Z | APKG-MTIME-PARITY merged (BATCH-22) |
-| platform | JADE-RENAME part a | **PLAN-OK**; builds at the freeze (after the three fix builds are merged or parked); then part b, JOBID-CROSS-WINDOW, BRAND-JADE-b2 | 2026-11-30T17:22Z | BRAND-JADE-b1 merged |
+| platform | a security fix step (SEC-S01; private log) | plan approved after the security researcher's read; build next, kept local. Then the JADE-RENAME freeze (PLAN-OK), JOBID-CROSS-WINDOW, BRAND-JADE-b2 | 2026-11-30T19:43Z | BRAND-JADE-b1 merged |
 | sync | — | idle; next SYNC-ON-CLOSE (with platform, after b2) | — | SYNC-JOBID merged |
 | apple-designer (session smooth-animation-checks-plan, c651d9; equal lead; **top priority**) | P19.03 AW-PRIM part c → d, e | head 1fb140dd (local); four helpers building in worktrees apple-designer-p1…p4 (Vitest only); owes THEME-BOOT measurements | 2026-11-30T19:13Z | P19.11 merged |
 | security researcher (session whole-repo-security-audit, eb7269; equal lead; reports to the master) | phase 4 of its audit | reading; base 6689e522, refreshes on BATCH-22; slots A, B, C on request | 2026-11-30T18:48Z | — |
 | fix-latex-sandbox-bypass (previous master, cb1d0b, background) | — | **stuck on a permission prompt** (its `rm -rf` clean-up command of 19:05:58Z); writes nothing; the owner should deny the prompt or close it | 2026-11-30T19:05Z | handed off |
 | Project Hercules chat agent (86bf28) | — | relays owner questions | — | — |
 
+## Security (private until fixed)
+- One open finding from the security researcher (S-01, RISKS R35). It puts holds on some dispatches and merges: read `.claude/tmp/SECURITY/LOG-private.md` and `PREAPPROVED-private.md` on this machine before dispatching platform, card-frame, plugin or packaging work, and before any `workflow_dispatch` of ci.yml. Its fix step is planned and approved; the build stays local until the owner has answered the question in the private ledger.
+- Researcher's slots: C (about 30 min) right after the PERF proof; A and B when it asks.
+
 ## In progress
-- **CI:** main's push run on BATCH-22 + the CI retry fix (full unfiltered run, with native macOS and Windows): pushed at 2026-11-30T19:20Z; result to be logged.
+- **CI:** main's run 46494160620 on BATCH-22 + the CI retry PASS at 19:40Z (all gates; native macOS and Windows). ci.yml cancels a run in progress on a new push to main: after a push that changes the pipeline, wait for its run before pushing again.
 - **Fix builds restarted** after the previous master's restart killed them at 19:05:14Z: the three rows above.
 - **Quiet slot to come:** PERF-CHECKPOINT proof, about 25 min, when its agent stops with "PARTIAL: QUIET SLOT NEEDED (proof)". Ask apple-designer (and its four helpers) and the security researcher (its helper agents) first.
 
@@ -41,7 +45,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 - P15.04 (owner screen-reader pass, after AW), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0. Preact held (A-PREACT-HOLD).
 
 ## Waiting on wobbblefoot (on return)
-- `PREAPPROVED.md`: two decisions so far (the takeover and push of BATCH-22; this session's plan) and one thing held (clean-up deletions).
+- `PREAPPROVED.md`: four decisions so far (the takeover and push of BATCH-22; this session's plan; a security decision; one changed test under A-STREAK-ORPHANS) and the held items, one of them a security question in the private ledger that should be read first.
 - The previous master's background session: deny its pending prompt or close it.
 - M1, the manual TeX check, before LATEX-GEN-UI (`plans/LATEX-GEN-a-R1.md` section 8), and M2, M3.
 - The interim decisions in OPEN_QUESTIONS ("Decisions the master took on 2026-11-30").

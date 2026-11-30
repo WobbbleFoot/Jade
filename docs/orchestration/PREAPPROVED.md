@@ -27,5 +27,17 @@ So the window is from 2026-11-30T18:47Z for about 5 to 8 hours, until wobbblefoo
 - **Why:** the handoff written at your request says to log the plan and proceed. The plan restarts interrupted work and continues the order of `plans/QUEUE.md`.
 - **Undo:** tell the master to stop. Each merge is one `git revert -m 1`. Agents' work stays on their branches.
 
+### 3. A security decision (2026-11-30T19:32Z; private until fixed)
+- **What, who asked, options, why, undo:** written in `.claude/tmp/SECURITY/PREAPPROVED-private.md` on this machine. In short: the security researcher reported a finding at 19:27Z and asked for holds on some dispatches and merges; the master applied them at once and started a fix plan. Holding costs nothing and is undone by lifting it. The text stays out of this public repository until the fix has landed.
+
+### 4. One existing test changes under A-STREAK-ORPHANS (2026-11-30T19:32Z)
+- **What:** in step STREAK-JOIN the test `orphan_revlog_rows_count_but_deleted_deck_cards_take_their_days` becomes `orphan_rows_never_count`: its assertion that orphan review rows count toward the streak flips from 2 to 0.
+- **Who asked:** the queues-search plan for STREAK-JOIN.
+- **Options:** (A) wait for you; (B) approve it under your answer A-STREAK-ORPHANS ("does not count review rows whose cards no longer exist"), listed before and after in the report. Chosen: B.
+- **Why:** the test pins exactly the behaviour your answer overruled. No other assertion changes. The previous master handled the four right-to-left chart tests the same way under A-RTL-CHARTS.
+- **Undo:** revert the step.
+
 ## Held for you (not decided, not done)
 - **Clean-up deletions after BATCH-22:** `target/` in the worktrees of the three merged agents (`agent-a9f29cd07e4cc7d8b`, `agent-ac4b820f61d5c2596`, `agent-a1b8c5069116e09ec`) and `Cache/tmp/BATCH-22-g6*` on the stick. Your `rm -rf` rule asks for confirmation, and disk is not short (/home 71 %, stick 66 %).
+- **One security question for you** in `.claude/tmp/SECURITY/PREAPPROVED-private.md`. It decides when the security fix may be pushed, so please read it first.
+- **The previous master's background session** (`fix-latex-sandbox-bypass`): deny its pending prompt or close it (entry 1).
