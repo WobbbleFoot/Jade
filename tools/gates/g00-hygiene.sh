@@ -10,30 +10,38 @@ if rust_changed; then
   did+=(rust)
 fi
 if app_changed; then
-  # Quick level lints only the touched files (owner, 2026-11-30); merge and checkpoint, and so CI,
-  # lint everything. Not `eslint --cache`: typed rules read other files' types, which the cache
-  # doesn't track (typescript-eslint FAQ). A lint config or manifest change lints everything.
+  # Quick level lints and format-checks only the touched files (owner, 2026-11-30); merge and
+  # checkpoint, and so CI, check everything. Not `eslint --cache`: typed rules read other files'
+  # types, which the cache doesn't track (typescript-eslint FAQ). Prettier is per file, so
+  # touched-only is exact for it. A lint/format config or manifest change checks everything.
   if [ "$LEVEL" = quick ] && [ -n "$PATHS" ] &&
-    ! paths_match '^app/(package\.json|pnpm-lock\.yaml|eslint\.config\.|eslint-rules/|tsconfig)'; then
-    lint=()
+    ! paths_match '^app/(package\.json|pnpm-lock\.yaml|eslint\.config\.|eslint-rules/|tsconfig|\.prettier)'; then
+    lint=(); fmt=()
     for p in $PATHS; do
       p="${p%/}"
       [ -e "$p" ] || continue # deleted
       case "$p" in
-        app) lint=(.); break ;;
+        app) lint=(.); fmt=(.); break ;;
         app/src-tauri | app/src-tauri/*) ;;
-        app/*) if [ -d "$p" ] || [[ "$p" =~ \.(ts|tsx|js|mjs)$ ]]; then lint+=("${p#app/}"); fi ;;
+        app/*)
+          if [ -d "$p" ] || [[ "$p" =~ \.(ts|tsx|js|mjs)$ ]]; then lint+=("${p#app/}"); fi
+          fmt+=("${p#app/}") ;;
       esac
     done
     if [ ${#lint[@]} -gt 0 ]; then
       # --no-warn-ignored: a touched file ESLint ignores (src/ipc/bindings.ts) is not a warning.
       run_logged g0-eslint pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${lint[@]}" || fail "eslint"
     fi
+    run_logged g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
+    if [ ${#fmt[@]} -gt 0 ]; then
+      # --ignore-unknown skips file types Prettier can't parse; .prettierignore'd files pass silently.
+      run_logged g0-prettier pnpm -C app exec prettier --check --ignore-unknown "${fmt[@]}" || fail "prettier --check"
+    fi
   else
     run_logged g0-eslint pnpm -C app lint || fail "eslint"
+    run_logged g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
+    run_logged g0-prettier pnpm -C app format:check || fail "prettier --check"
   fi
-  run_logged g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
-  run_logged g0-prettier pnpm -C app format:check || fail "prettier --check"
   did+=(app)
 fi
 if paths_match '^tools/gates/'; then
