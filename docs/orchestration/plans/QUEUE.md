@@ -24,6 +24,8 @@
 
 - **Follow-ups from today's reviews** (each plan-first): QUEUE-MISSING-CARD (queues-search with scheduler; RULE: a queued card missing from storage is an error in Anki, `queue/mod.rs:109-120`, plus its mtime check; ours skips it) · QUEUE-STATES-ONE-READ (queues-search; each fetched card is read twice) · APKG-UPDATE-DETAILS (interop-parity; NFC on update and the duplicate preview, Anki `notes.rs:62-67, 461-482`) · APKG-ALWAYS-NOTETYPE also takes the APKG-MTIME-PARITY test nits (LOG REVIEW entry) · the study mocks' fetch limit with the intraday flag (whoever next edits `mock/base.ts` study handlers) · WEBVIEW-MINIMUMS (master: state and configure minimum webview versions). · LATEX-SANDBOX (templates with platform; an OS-level sandbox for the TeX run; after LATEX-GEN-a round 1). · LATEX-GEN-a-R1-b (templates; store binding, batches, issue codes, CCR-LATEX-1; after R1-a) · LATEX-WINDOWS (templates with the master: a vetted Job Object dependency, then the Windows recipe; until then generation refuses on Windows).
 
+- **Added 2026-11-30 by master project-hercules-a7:** CUSTOM-SCRIPT-LIVE (ui-study; a saved or cleared custom scheduling script reaches a study session that is already open: reload on the config change event; found in the CUSTOM-SCRIPT-UI-a review) · CUSTOM-SCRIPT-UI-a round 1 (ui-authoring, high; plans/CUSTOM-SCRIPT-UI-a-R1.md) · GATE-JUNIT-PATH (master, tools/gates: the quick gate looks for nextest's JUnit file in the per-agent target dir) · security fix steps and their follow-ups are tracked in the private log (`.claude/tmp/SECURITY/`) until they have landed.
+
 ## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)
 | # | Job | Owner | Why here |
 |---|---|---|---|
