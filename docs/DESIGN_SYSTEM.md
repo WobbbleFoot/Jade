@@ -4,7 +4,9 @@
 >
 > **Since A-APPLE-WEB (owner, 2026-11-29)** the visual language follows apple.com: its type scale, flat tiles, pill buttons, spacing and motion curves. The app still behaves natively on each platform (menus, window chrome, shortcuts, scrolling). Athena takes a language, not assets: no Apple font, icon, logo, image or copy, and no page of apple.com is reproduced. Where one of Apple's values fails a contrast test, the nearest passing value is used.
 >
-> **Since A-APPLE-WEB-2 and A-APPLE-WEB-3 (owner, 2026-11-29 and 2026-11-30)** Apple's look is the floor, not the goal. The owner chose from four clickable prototypes (`docs/orchestration/reports/assets/AW-EXPLORE/`, version D is the choice): **the look, layout and flows of "Alive" at the speed of "Focus", kept fluid; a barely visible page background in Athena's colours; and an action colour that sits well with those colours and with black.** Where this document and a prototype differ, this document is right: the prototypes are sketches.
+> **Since A-APPLE-WEB-2 and A-APPLE-WEB-3 (owner, 2026-11-29 and 2026-11-30)** Apple's look is the floor, not the goal. The owner chose from four clickable prototypes (`docs/orchestration/reports/assets/AW-EXPLORE/`, version D is the choice): **the look, layout and flows of "Alive" at the speed of "Focus", kept fluid; a barely visible page background in three chosen colours; and an action colour that sits well with those colours and with black.** Where this document and a prototype differ, this document is right: the prototypes are sketches.
+>
+> **Since A-NAME-JADE (owner, 2026-11-30)** the app is called **Jade**. Nothing a user reads holds the name as a literal: strings take the i18n app-name variable. The approved look is the built-in theme **Jade**; a second built-in theme, **Deep Jade**, sets the same language on jade-green surfaces (§2.1).
 >
 > While the AW steps run, old and new tokens coexist in code (§2.2, §2.3). This document describes the target; `docs/orchestration/ASSIGNMENTS.md` says which screens have moved.
 
@@ -20,7 +22,7 @@
 6. **Calm and warm.** Progress is shown honestly and warmly, never as pressure (owner, 2026-11-30: the feel of "Alive"). No nagging, no loss messages, no rewards to chase, no sound. A streak is a fact on the screen: a missed day starts "Day 1" and says nothing more.
 7. **Explain, don't expose.** Scheduler concepts (FSRS, desired retention, learning steps) get plain-language explanations and live previews of their effect.
 8. **Platform-respectful.** Native menus, window controls, font rendering, scrolling physics and shortcuts on each OS.
-9. **Everything Anki does, nothing in the way** (owner, 2026-11-29). Athena has all of Anki's core functions (studying, scheduling, decks, note types, templates, cloze, media, search, browsing, filtered decks, custom study, statistics, import/export, sync) and its decks stay fully compatible with Anki (`.apkg` in and out). Completeness never shows up as clutter: the everyday path is short and obvious, and power features live one level down (menus, "More options", ⌘K), never on the main surface.
+9. **Everything Anki does, nothing in the way** (owner, 2026-11-29). Jade has all of Anki's core functions (studying, scheduling, decks, note types, templates, cloze, media, search, browsing, filtered decks, custom study, statistics, import/export, sync) and its decks stay fully compatible with Anki (`.apkg` in and out). Completeness never shows up as clutter: the everyday path is short and obvious, and power features live one level down (menus, "More options", ⌘K), never on the main surface.
 10. **Plain language for everyone** (owner, 2026-11-29). Anything too technical for a layperson is abstracted: say what it means for the user, not how it works. Technical detail is available but never required, behind a "Details" disclosure, a tooltip or an Advanced section. Examples:
 
     | Internal term | What the user sees first | Detail on demand |
@@ -78,12 +80,12 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 | `--label-2` | `rgba(60,60,67,0.64)` | `rgba(235,235,245,0.64)` | Secondary text |
 | `--label-3` | `rgba(60,60,67,0.36)` | `rgba(235,235,245,0.36)` | Tertiary/placeholder |
 | `--separator` | `rgba(60,60,67,0.14)` | `rgba(84,84,88,0.55)` | Hairlines |
-| `--accent` | `#2A797D` | `#6BB6BA` | The action colour. The default is **Glaukos**, the grey-green of Athena's owl (user-overridable) |
+| `--accent` | `#2A797D` | `#6BB6BA` | The action colour. The default is **Glaukos**, a grey-green close to jade stone (user-overridable) |
 | `--accent-fg` | `#FFFFFF` | `#071F20` | Text on accent |
 | `--accent-text` | `#1D676A` | `#89CFD3` | Links, plain buttons, the focus ring |
 | `--tint-glaukos` / `--tint-olive` / `--tint-gold` | `#DCFCF4` / `#F0FAD4` / `#FFF5D6` | `#6FA39B` / `#8C9A4E` / `#D2AC47` | The page tint: three colours of one still layer behind every screen |
 | `--tint-opacity` | `0.5` | `0.10` | The strength of that layer ("whisper") |
-| `--focus-ring` | `color-mix(in srgb, var(--accent) 50%, transparent)` | same | 3 px focus ring |
+| `--focus-ring` | `color-mix(in srgb, var(--accent-text) 85%, transparent)`; 100 % under increased contrast | same | 3 px focus ring |
 | `--danger` | `#FF3B30` | `#FF453A` | Destructive |
 | `--warning` | `#FF9500` | `#FF9F0A` | Warnings |
 | `--success` | `#34C759` | `#30D158` | Success |
@@ -91,19 +93,30 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 | `--count-new` / `--count-learn` / `--count-review` | `#007AFF` / `#FF9500` / `#34C759` | dark variants | Deck counts (learning uses orange instead of Anki's red: calmer, still distinct) |
 | `--flag-1..7` | red, orange, green, blue, pink, teal, purple | dark variants | Flags |
 
-Also provide `prefers-contrast: more` variants (stronger separators, labels at 100 % opacity) and an **accent colour picker** in Settings (Glaukos, Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite). Glaukos is the default; a user who chose another accent keeps it.
+Also provide `prefers-contrast: more` variants (stronger separators, labels at 100 % opacity) and an **accent colour picker** in Settings (Glaukos, Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite). Glaukos is the default and is named "Grey-green" in the picker. A saved Blue from before the change moves to Glaukos once (Blue was the old default and was saved with every other setting, so it cannot be told from a choice; owner, 2026-11-30); Blue stays in the picker, and every other saved accent is kept.
+
+**Built-in themes** (owner, 2026-11-30). A theme re-declares the scheme tokens for light and dark; the light/dark choice is separate, so a theme reads "Jade Light", "Deep Jade Dark". Settings › Appearance lists them.
+
+| Theme (id) | Light | Dark | Action colour | Tint |
+|---|---|---|---|---|
+| **Jade** (`default`), the approved look | page `#F5F5F7`, white tiles | black page, `#1D1D1F` tiles | Glaukos `#2A797D` / `#6BB6BA` | whisper |
+| **Deep Jade** (`deep-jade`) | pale jade page `#EDF3EE`, ivory tiles `#FBFCF8`, deep green ink | near-black green page `#030605`, dark green tiles `#0C1612` | deep jade `#0B6B52` in light; jade-teal `#36B3A6` in dark | its own, in its greens and gold |
+| Graphite, Paper | cool slate; warm paper | the same hues, darker | Glaukos | none |
+
+Deep Jade takes its surfaces from nephrite, the dark, low-chroma green jade, and its one bright note from imperial jadeite, deepened and, in dark, pulled toward teal: a pure jade green there sits too close to the green of Good (the distance test below). Gold, the metal jade is set in, stays the warm note of its tint; the app's red already plays the part of cinnabar beside it. Every contrast, distance and tint test runs over every built-in theme.
 
 Rules (A-APPLE-WEB):
 
 - **`tokens.css` holds the tested values.** Where this table and the file differ (label alphas and accent fills were raised for WCAG AA in P10.01), the file is right.
-- **Page and tile.** The page is `--bg-window`; a tile is `--bg-content`. In dark the page is darker than the tile, in light the tile is lighter than the page. The built-in Graphite and Paper themes keep that order in their own hues. Token names never change, so user themes keep working; when a user theme makes page and tile nearly the same colour, tiles gain a hairline.
+- **Page and tile.** The page is `--bg-window`; a tile is `--bg-content`. In dark the page is darker than the tile, in light the tile is lighter than the page. Every built-in theme keeps that order in its own hues (tested), and its grouped surfaces and opaque sidebar are its page and tile colours. Token names never change, so user themes keep working; when a user theme makes page and tile nearly the same colour, tiles gain a hairline.
 - **The accent marks actions only:** the one filled primary pill, links, the focus ring and selection. It is not used on sidebar icons, headings or decoration.
-- **Why Glaukos and not gold** (owner, 2026-11-30: "a colour that eases viewing pleasure with athena's own colour and black"; measured in `reports/AW-EXPLORE.md`). The action colour must stay apart from the answer and count colours, also for colour-blind eyes. A gold pill sits next to the orange of Hard and, for red-green colour-blind eyes, on top of the green; a bronze link sits on the red count. Glaukos stays apart from all of them for those eyes. Gold lives in the page tint.
-- **The page tint** (owner, 2026-11-30: "very light Gradient Diffusion in the bg (Should be barely visible) … lore accurate colour for Athena"). The colours come from her sources: *glaukos*, Homer's word for her eyes and her owl; the olive, her tree; the gold of the aegis and of Phidias's statue.
+- **Why Glaukos and not gold** (owner, 2026-11-30: "a colour that eases viewing pleasure with athena's own colour and black"; measured in `reports/AW-EXPLORE.md`). The action colour must stay apart from the answer and count colours. A gold pill sits next to the orange of Hard; a bronze link sits on the red count. Gold lives in the page tint.
+  - **The test** (`design/accent-distance.test.ts`): for every built-in theme, light and dark, the fill is compared with the four answer colours and the link colour with the three count colours and the red text. The score is the distance to the nearest of them divided by the smallest distance between any two of them (OKLab); it must be at least 0.75, a line set between the rejected gold's best score (0.58) and Glaukos's worst (0.95). Normal vision only: the colour-blind figures in `reports/AW-EXPLORE.md` (gold lands on the green for protanopia) come from a simulation whose numbers were never checked against their source, so they are a prototype measurement, not a test.
+- **The page tint** (owner, 2026-11-30: "very light Gradient Diffusion in the bg (Should be barely visible) … lore accurate colour for Athena"). The three colours were chosen when the app carried the goddess's name: *glaukos*, Homer's grey-green; the olive; gold. The owner kept them when the app became Jade (2026-11-30: "Keep them as they are"): the grey-green sits close to jade stone, and gold is what jade is set in.
   - One still layer behind every screen, outside the screen change (§2.5), so it never moves or flashes. Three radial gradients on it: glaukos from the top start corner, gold from the top end corner, olive from the bottom. The layer's opacity is `--tint-opacity`.
   - **At heart the page stays `--bg-window`**: `#F5F5F7` in light, black in dark. In light the three tint colours are as bright as the page itself, so the tint changes the hue and never darkens what text stands on. On black they are the colours themselves, very thin.
   - Plain gradients only: no blur filter, no animation, no image. Tiles and bars stay opaque on top of it; the sidebar shows it through.
-  - Off under increased contrast and in the high-contrast theme. The built-in Graphite and Paper themes and user themes carry no tint unless they set the three tint tokens.
+  - Off under increased contrast. Graphite and Paper carry none. A user theme carries one only in a scheme where it sets all three tint colours; a theme file cannot set the strength, and a file written before the tint existed still loads and shows none.
   - Text that stands on the page is tested for contrast at the tint's worst point, not on the plain page colour.
 - **Data colours** (new, learning, to review; again, hard, good, easy; flags; chart series) appear as small dots, thin bars, chart marks and numerals up to `ui` size. Deck-list counts stay plain coloured numbers (A-Q19). Numerals at `lead` size and above take the label colour, with a data-colour dot beside their label.
 - **Text colours** are `--label`, `--label-2`, `--label-3` and the `*-text` variants. They are darker than apple.com's greys because they must pass the contrast tests.
@@ -126,7 +139,8 @@ Font stack: `-apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Sego
 - **One kind of screen** (owner, 2026-11-29). Content is `reading` on every screen, on every platform. The earlier 13 px macOS / 14 px elsewhere body split is gone. The Browse table's opt-in compact density is the one place content is set in `ui` (§5.5).
 - **The floor is 12 px.** `fine` is the smallest text in the app at text scale 1. Anything a user must read to operate a screen (a control's label, a column header, a count, a button) is at least `ui`.
 - **Weights** are 400 and 600. Emphasis inside a size is `font-semibold` on the same token.
-- **Tracking per font.** On macOS the stack resolves to the system font, which applies its own size-specific tracking: the tokens add 0. On Windows and Linux the font is Inter with its optical-size axis on, so large sizes already use the tighter display cut: 0 at `fine`, −0.006em at `ui`, −0.011em at `reading`, −0.014em at `lead` and `tile-title`, 0 at `section-title` and above. These are tuned by eye on the gallery's Type page; `tokens.css` holds the final values in the `.platform-*` rules.
+- **Tracking per font.** On macOS the stack resolves to the system font, which applies its own size-specific tracking: the tokens add 0. On Windows and Linux the font is Inter with its optical-size axis on, so large sizes use the tighter display cut: 0 at `fine`, −0.006em at `ui`, −0.011em at `reading`, −0.014em at `lead` and `tile-title`, −0.005em at `section-title`, −0.01em at `screen-title` and `display`. These were tuned by eye on the gallery's Type page; `tokens.css` holds the values.
+- **Optical size** (RISKS R31). Chromium picks Inter's optical size from the type size by itself; WebKitGTK does not and would draw every size with the 14 px text cut. So on Windows and Linux every type token names its own optical size (`--type-<token>-opsz`: its px size at the current text scale; the two fluid titles read it from their own size), and the `text-<token>` utility applies it beside its font size. Never a universal rule and never on `<html>`. A fallback font with no such axis ignores it. Known limit: text with no type utility, at a text size other than Default, keeps the 14 px cut in WebKitGTK.
 - **Fluid titles.** `screen-title` and `display` shrink with their container through `clamp()` and container units, with unitless line heights (1.1 and 1.083).
 - **Text behaviour.** Headings use `text-wrap: balance`, paragraphs `text-wrap: pretty`, every count, timer and table number `tabular-nums`. Prose columns are 45–75 characters wide, with a line height of at least 1.4.
 - **The root font size is 14 px** on every platform and is not a type token: `rem`-based widths depend on it.
@@ -168,6 +182,8 @@ Springs are implemented in CSS (spring curves generated from these tokens, appli
 | `ease.out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | CSS-only transitions |
 | `ease.fade` | `cubic-bezier(0.4, 0, 0.6, 1)` | Fades and colour changes, with `dur.medium` or shorter |
 | `dur.micro / short / medium / long` | 120 / 200 / 300 / 450 ms | Fallback durations |
+| `dur.card / land / enter / moment` | 100 / 160 / 240 / 400 ms | The budget by frequency, below: a card's content; a small landing; one step of entering a screen; a rare moment |
+| `stagger`, `rise` | 30 ms, 8 px | Entering a screen: at most three steps, 30 ms apart, each rising 8 px |
 
 Rules: animate **transform and opacity only**; every animation is interruptible; nothing blocks input; press feedback = scale 0.97 + `--fill-2` within one frame; with *Reduce Motion* every movement becomes a 150 ms crossfade.
 
@@ -175,7 +191,7 @@ Rules: animate **transform and opacity only**; every animation is interruptible;
 
 | How often | What | Budget |
 |---|---|---|
-| Hundreds of times a day | Showing the answer, the next card, pressing an answer | A fade of at most 120 ms. The answer may rise 4 px; the card does not move. The answer counts at the key press and the motion follows; the 50 ms budget of §5.3 is untouched |
+| Hundreds of times a day | Showing the answer, the next card, pressing an answer | A fade of at most 120 ms and no movement: the answer fades in, the card does not move. The answer counts at the key press and the motion follows; the 50 ms budget of §5.3 is untouched |
 | Dozens of times a day | A screen change | Done within 300 ms |
 | Rare | The end of a session, onboarding | One authored motion, at most 400 ms, with no start delay over 100 ms |
 
@@ -227,7 +243,7 @@ Hover and pressed are colour shifts through `color-mix`; press keeps the `press`
 
 **Answer button** (Study only; a deliberate step past the pill). Two lines, radius `--r-tall`, four of equal width in one row (at most 220 px each).
 - Line 1, `reading` semibold: the data-colour dot, the answer's name (Again, Hard, Good, Easy: these names never change) and its key hint at the end.
-- Line 2, `ui`: when the card comes back, in the core's own words ("in under 10 min", "in 4 days"). A plain-word gloss ("I forgot", "Barely", "I knew it", "Too easy") sits beside it while the row is wide enough, and yields first when it is not. The interval never truncates.
+- Line 2, `ui`: when the card comes back, in words ("in under 10 min", "in 4 days"). The seconds come from the core; the wording is a formatter beside the short one (`<10m`) in `features/study/format.ts`, with the same units and the same meaning of "under" (inside the learn-ahead limit). A plain-word gloss ("I forgot", "Barely", "I knew it", "Too easy") sits beside it while the row is wide enough, and yields first when it is not. The interval never truncates.
 - **Good** is the filled one (`--accent`, `--accent-fg`, no dot). The other three are `--fill-3`.
 - A key hint on any filled button takes the button's own text colour with a thin ring of it; it never sits on a lightened chip, which fails contrast.
 
@@ -305,20 +321,20 @@ Decks                                                + New Deck    section-title
 │ ● 1 new  ● 3 to review      │ │ ● 2 new  ● 4 to review      │
 │ Cells             ( Study ) │ │ Kanji · Vocab N5  ( Study ) │
 └─────────────────────────────┘ └─────────────────────────────┘
-1 deck has nothing due today.   All 4 decks ›                       (proposed) ui, secondary · link to Decks
+1 deck has nothing due today.   All 4 decks ›                       ui, secondary · link to Decks
 ```
 
 - **Hero tile.** Today's ring (done of due today, `--success`, the number inside it), a `screen-title` greeting by time of day, and one `lead` sentence in plain words: "**14** cards are waiting. About **3 minutes**." (time estimated from the user's average answer time per card type; A-P05.05; an hour or more reads "1 h 47 min"). After a session: "8 cards to go. About 2 minutes."; with nothing left: "Everything due is studied." and no pill. The one primary pill is **Study All** (↩).
 - **The long view** sits in the same tile: the streak in days as a `display` numeral with its label, above the 12-week map. The streak is collection-wide and comes from the core (CCR-STUDY-SUMMARY); it is a fact, never a warning (§1, principle 6). With no streak the line is absent and the map stands alone. The tile becomes one column when it is narrow.
-- **Deck tiles** (§3): one for each top-level deck, in the user's own order. Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
-- **Proposed; pending the owner's approval in the AW re-plan. Do not build it before that approval:** Today shows a tile only for a top-level deck **that has cards due**, and **at most eight**; one line under the tiles says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**; the whole tree is managed on the Decks page (§5.1a). The reason is in `reports/AW-EXPLORE.md`: with 200 decks, a tile for each is a wall, and tiles cannot hold a deep tree. The last line of the sketch above belongs to this proposal.
+- **Deck tiles** (§3): one for each top-level deck **that has cards due**, in the user's own order, **at most eight** (owner, 2026-11-30: "Due decks, max eight"). Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
+- One line under the tiles says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**; the whole tree is managed on the Decks page (§5.1a). The reason is in `reports/AW-EXPLORE.md`: with 200 decks, a tile for each is a wall, and tiles cannot hold a deep tree.
 - **New Deck** is a plain link beside the "Decks" heading (⌘⇧N).
 - Empty state (new user): the Empty state of §3: "Add your first deck", one sentence, primary pill Import…, New Deck as a secondary pill and Try a sample deck as a link.
 - States in the gallery: empty, loading, error, done, worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
 
 ### 5.1a Decks
 
-**Proposed; pending the owner's approval in the AW re-plan** (it follows from the proposal in §5.1: the deck list and its management move here from Today). Until that approval the deck list, with everything this paragraph says about it, stays where a user manages decks today.
+Approved by the owner on 2026-11-30 with the Today rule of §5.1: the deck list and its management move here from Today. (Before, `decks` was an empty placeholder screen and Today's list was the only place to manage decks.)
 
 The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return. The list is virtualised when it is long.
 
@@ -349,10 +365,10 @@ The N4 list from the textbook, plus anything…        reading, in the 680 px pr
 
 ### 5.3 Study (the reviewer) — the most important screen
 - **Focus layout:** sidebar auto-collapses, toolbar fades to a slim bar showing deck name, the three counts (current card's count underlined) and an ••• menu. Optional full-screen (⌃⌘F). Moving the pointer to the top edge reveals controls.
-- **Card surface:** a tile **anchored at its top edge** (near the middle of a tall window, at the top of a short one), so showing the answer never moves the question and the tile grows downward; reading width 560 / 720 / 960 px (Settings › Study), generous padding, `--r-xl`, `--bg-content`, flat. Card HTML renders in the sandboxed iframe and keeps its note type's own styling (parity); the surface animates its height smoothly as content changes.
+- **Card surface:** a tile **anchored at its top edge** (near the middle of a tall window, at the top of a short one), so showing the answer never moves the question and the tile grows downward; reading width 560 / 720 / 960 px (Settings › Study), generous padding, `--r-xl`, `--bg-content`, flat. Card HTML renders in the sandboxed iframe and keeps its note type's own styling (parity). The tile takes its new height at once and the new content fades in: height is not animated (motion is transform and opacity only, §2.5).
 - **Bar** (`ui`), from start to end: a round button that leaves the session; the last two parts of the deck path joined by "›" (never the raw `::`; the whole path in a tooltip); in the middle the **session bar** (§3); then the **undo chip** while it lives, the three counts in their colours (semibold, tabular, the current card's count underlined, each with a tooltip and the group with one accessible label), and the ••• **More actions** menu. The counts follow the "show remaining counts" setting.
 - **Question state:** one wide filled **Show Answer** pill, 44 px (Space / ↩), in the answer bar, with a subtle `<kbd>` hint.
-- **Reveal:** the answer section fades in within 120 ms and rises 4 px; the question stays where it is; the page scrolls to `#answer` if needed; audio autoplays per settings.
+- **Reveal:** the answer section fades in within 120 ms and does not move (the card frame fades everything from `#answer` down, the same under Reduce Motion; a card with no `#answer` has no reveal motion); the question stays where it is; the page scrolls to `#answer` if needed; audio autoplays per settings.
 - **Answer bar:** four **answer buttons** (§3), **Again · Hard · Good · Easy**, always at the same place at the bottom. **Good** is the screen's filled primary. Keys 1–4; Space/↩ = Good. Optional "two-button mode" (Again / Good) follows the same rule.
 
   ```
@@ -364,7 +380,7 @@ The N4 list from the textbook, plus anything…        reading, in the 680 px pr
 - **Quick actions** (menu + shortcuts): Edit (E, opens inline editor sheet without leaving the session), Flag (⌘1–7), Mark (*), Bury card (−) / note (=), Suspend card (@) / note (!), Card Info (I), Replay audio (R / F5), Record own voice (V), Options (O), Delete note (⌘⌫).
 - **Type-in answer:** native-styled text field inside the card; on reveal shows a character diff (correct green, wrong red strikethrough, missing grey).
 - **Timer** (if enabled) shows quietly in the toolbar; session time-limit reached → gentle sheet with "Keep going / Stop for now".
-- **End of a session** (rare, so it is a moment; §1 rule 12.4). Centred on the page: today's ring running from its old value to the new one (transform only, at most 400 ms), a `display` headline in plain words ("6 cards done."), one `lead` sentence with the streak ("That makes a 13-day streak."; the number ticks once; after a missed day it reads "Day 1 of a new streak."), three facts as small tiles (`--r-tall`; a `section-title` numeral over a `ui` label): time spent, cards remembered of cards answered, and the time until the next card (live countdown if learning cards are pending). Then the one primary pill: **Keep going · 8 cards left** when cards are still due today in other decks (owner-approved flow change, 2026-11-30: it studies the set Study All would give at that moment, inside today's limits, and never passes a daily limit), with Back to Today as a link beside it; when nothing is left, Back to Today is the primary pill and Custom study a link. Data: the next-card time comes from `studyCongratsInfo`; the streak, the time and the remembered count come from the core (CCR-STUDY-SUMMARY). Until a value exists, its part is absent; React computes none of them.
+- **End of a session** (rare, so it is a moment; §1 rule 12.4). Centred on the page: today's ring running from its old value to the new one (transform only, at most 400 ms), a `display` headline in plain words that counts cards, each once ("6 cards done."), one `lead` sentence with the streak ("That makes a 13-day streak."; the number ticks once; on the first day of a streak it reads "Day 1 of a new streak."; with no streak value the sentence is absent), three facts as small tiles (`--r-tall`; a `section-title` numeral over a `ui` label): time studying (the sum of answer times, the number Statistics shows), answers remembered of answers given ("6 of 7 answers remembered": a card answered twice is two answers), and the time until the next card (live countdown if learning cards are pending). Then the one primary pill: **Keep going · 8 cards left** when cards are still due today in other decks (owner-approved flow change, 2026-11-30: it studies the set Study All would give at that moment, inside today's limits, and never passes a daily limit), with Back to Today as a link beside it; when nothing is left, Back to Today is the primary pill and Custom study a link. Data: the next-card time comes from `studyCongratsInfo`; the streak (`statsStudyStreak`), and the cards, answers, remembered answers and time of this sitting (`studySessionSummary` since the mark `studySessionMark` gave when Study opened; "Keep going" keeps the mark) come from the core. They are asked for without holding up the first card. Where a value is missing, its part is absent; React computes none of them.
 - **Performance:** next card's HTML and states are prefetched; answer → next card < 50 ms.
 
 ### 5.4 Add & Edit note
