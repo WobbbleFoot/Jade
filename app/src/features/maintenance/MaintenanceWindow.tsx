@@ -28,8 +28,8 @@ export function MaintenanceWindow({
   api?: MaintenanceApi;
   initialTool?: MaintenanceTool;
   /**
-   * Run Check Database as soon as the window opens on that tab, as the menu action does (Anki's
-   * own check starts at once). Opened by hand, or on another tab, it waits for Start.
+   * Run Check Database as soon as the window opens on that tab, as the menu action does (the
+   * reference check starts at once). Opened by hand, or on another tab, it waits for Start.
    */
   autoStart?: boolean;
 }) {
