@@ -18,11 +18,11 @@ exports[`class contract > snapshots the exported input/form class constants (vis
     "stacked": "text-ui text-label-2 select-none cursor-default data-disabled:text-label-disabled",
   },
   "FIELD_LAYOUT": {
-    "row": "flex min-h-(--row-list) flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2",
+    "row": "flex min-h-(--row-list) flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2",
     "stacked": "flex flex-col gap-1",
   },
   "FORM": "flex flex-col gap-6",
-  "FORM_SECTION_BODY": "rounded-xl bg-content contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator flex flex-col divide-y divide-separator px-6",
+  "FORM_SECTION_BODY": "rounded-xl bg-content contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator flex flex-col divide-y divide-separator px-3",
   "FORM_SECTION_FOOTER": "px-6 pt-2 text-fine text-label-2",
   "FORM_SECTION_HEADER": "px-6 pb-2 text-ui font-semibold text-label-2 select-none",
   "INPUT_ADORNMENT": "flex shrink-0 items-center text-label-2",

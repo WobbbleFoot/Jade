@@ -235,7 +235,7 @@
 /* ───────────────────────────── Optical size (§2.2, R31) ───────────────────────────── */
 /* Each type utility also names its token's optical size (tokens.css), beside its own font size,
    and the value inherits from there. Tailwind merges a same-named @utility into the theme's own,
-   so variants (`max-[15rem]:text-title-1`) carry it too. On macOS the tokens do not exist and the
+   so variants (`@max-[15rem]:text-section-title`) carry it too. On macOS the tokens do not exist and the
    value is `normal`. Never a universal rule and never on <html>: text with no type utility keeps
    the engine's own choice. */
 @utility text-large-title {

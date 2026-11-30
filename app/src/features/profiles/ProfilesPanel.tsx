@@ -5,6 +5,7 @@ import { Button } from "../../design/primitives/Button";
 import { Alert, DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { TILE } from "../../design/primitives/Tile";
 import { TextField } from "../../design/primitives/TextField";
 import type { ProfileInfo } from "../../ipc/bindings";
 import { type ProfilesApi, useAsync } from "./api";
@@ -96,7 +97,8 @@ export function ProfilesPanel({
       ) : (
         <ul
           aria-label={s.list}
-          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+          data-tile=""
+          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
         >
           {profiles.data.list.map((p) => (
             <ProfileRow

@@ -9,6 +9,7 @@ import { ColorPicker } from "../../design/primitives/ColorPicker";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
+import { TILE } from "../../design/primitives/Tile";
 import {
   type ColorSchemePreference,
   type SystemToggle,
@@ -111,7 +112,8 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
       ) : (
         <ul
           aria-label={s.sectionCustom}
-          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+          data-tile=""
+          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
         >
           {themes.map((t) => (
             <li key={t.id} className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">

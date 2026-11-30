@@ -53,8 +53,9 @@ export interface FormFieldProps {
 
 export const FIELD_LAYOUT: Readonly<Record<FormFieldLayout, string>> = {
   stacked: "flex flex-col gap-1",
-  // No inline padding: the group tile owns it, so the hairlines between rows end at the text edge.
-  row: "flex min-h-(--row-list) flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2",
+  // 12 px here + 12 px on the group tile = 24 px, the header's inset. Rows that screens build by
+  // hand carry the same `px-3`, so they line up without edits.
+  row: "flex min-h-(--row-list) flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2",
 };
 /** Above a field the label is chrome (`ui`, secondary); in a row it is content (`reading`). */
 export const FIELD_LABEL: Readonly<Record<FormFieldLayout, string>> = {
@@ -199,8 +200,11 @@ export interface FormSectionProps {
 }
 
 export const FORM_SECTION_HEADER = "px-6 pb-2 text-ui font-semibold text-label-2 select-none";
-/** The group is a tile (§3). It owns the inline padding; header and footer line up with it. */
-export const FORM_SECTION_BODY = cx(TILE, "flex flex-col divide-y divide-separator px-6");
+/**
+ * The group is a tile (§3). Half the inset is the tile's, half the row's: text sits 24 px in,
+ * level with the header and footer, and the hairlines between rows stop 12 px from the edges.
+ */
+export const FORM_SECTION_BODY = cx(TILE, "flex flex-col divide-y divide-separator px-3");
 export const FORM_SECTION_FOOTER = "px-6 pt-2 text-fine text-label-2";
 
 export function FormSection({ header, footer, children, className, ...aria }: FormSectionProps) {
