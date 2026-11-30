@@ -3,25 +3,25 @@
 exports[`class output > Button destructive (sizes, disabled, loading) 1`] = `
 {
   "disabled": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "lg": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg shadow-raised min-h-10 px-4 py-1.5 rounded-md text-headline [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
     "span: inline-flex items-center gap-1.5",
   ],
   "loading": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
   "md": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "sm": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg shadow-raised min-h-7 px-2 py-0.5 rounded-sm text-subheadline [&_svg]:size-3.5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-danger-fill text-danger-fg min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
 }
@@ -30,25 +30,25 @@ exports[`class output > Button destructive (sizes, disabled, loading) 1`] = `
 exports[`class output > Button plain (sizes, disabled, loading) 1`] = `
 {
   "disabled": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-label-disabled min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-label-disabled min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "lg": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-10 px-4 py-1.5 rounded-md text-headline [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
     "span: inline-flex items-center gap-1.5",
   ],
   "loading": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
   "md": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "sm": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-7 px-2 py-0.5 rounded-sm text-subheadline [&_svg]:size-3.5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-transparent text-accent-text min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
 }
@@ -57,25 +57,25 @@ exports[`class output > Button plain (sizes, disabled, loading) 1`] = `
 exports[`class output > Button primary (sizes, disabled, loading) 1`] = `
 {
   "disabled": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "lg": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg shadow-raised min-h-10 px-4 py-1.5 rounded-md text-headline [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
     "span: inline-flex items-center gap-1.5",
   ],
   "loading": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
   "md": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "sm": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg shadow-raised min-h-7 px-2 py-0.5 rounded-sm text-subheadline [&_svg]:size-3.5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-accent text-accent-fg min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
 }
@@ -84,25 +84,25 @@ exports[`class output > Button primary (sizes, disabled, loading) 1`] = `
 exports[`class output > Button secondary (sizes, disabled, loading) 1`] = `
 {
   "disabled": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label-disabled min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "lg": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-elevated text-label shadow-raised min-h-10 px-4 py-1.5 rounded-md text-headline [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
     "span: inline-flex items-center gap-1.5",
   ],
   "loading": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-elevated text-label shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5 opacity-0",
     "span: absolute inset-0 flex items-center justify-center",
     "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
   ],
   "md": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-elevated text-label shadow-raised min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
   "sm": [
-    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-elevated text-label shadow-raised min-h-7 px-2 py-0.5 rounded-sm text-subheadline [&_svg]:size-3.5",
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
     "span: inline-flex items-center gap-1.5",
   ],
 }
@@ -111,22 +111,22 @@ exports[`class output > Button secondary (sizes, disabled, loading) 1`] = `
 exports[`class output > IconButton variants and sizes 1`] = `
 [
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-7 [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-(--control-sm) [&_svg]:size-4",
   ],
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-8 [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-(--control-md) [&_svg]:size-4",
   ],
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-10 [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label size-(--control-lg) [&_svg]:size-5",
   ],
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-elevated text-label shadow-raised aria-pressed:bg-fill-1 size-7 [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-fill-3 text-label aria-pressed:bg-fill-1 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border size-(--control-sm) [&_svg]:size-4",
   ],
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-elevated text-label shadow-raised aria-pressed:bg-fill-1 size-8 [&_svg]:size-4",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-fill-3 text-label aria-pressed:bg-fill-1 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border size-(--control-md) [&_svg]:size-4",
   ],
   [
-    "button: press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0 bg-elevated text-label shadow-raised aria-pressed:bg-fill-1 size-10 [&_svg]:size-5",
+    "button: press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0 bg-fill-3 text-label aria-pressed:bg-fill-1 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border size-(--control-lg) [&_svg]:size-5",
   ],
 ]
 `;
@@ -155,10 +155,10 @@ exports[`class output > controls (Toggle, Checkbox, Radio, SegmentedControl) 1`]
     "span: size-1.5 scale-0 rounded-full bg-accent-fg opacity-0 transition-[opacity,scale] spring-snappy data-checked:scale-100 data-checked:opacity-100 motion-reduce:scale-100",
   ],
   "segmented": [
-    "div: relative auto-cols-fr grid-flow-col gap-0.5 rounded-sm bg-fill-3 p-0.5 inline-grid w-max max-w-full",
-    "span: press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-xs text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 min-h-6 px-2 text-subheadline",
-    "span: absolute inset-0 -z-10 rounded-xs bg-elevated shadow-raised dark:bg-fill-1 animate-fade-in",
-    "span: press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-xs text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 min-h-6 px-2 text-subheadline",
+    "div: relative auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-fill-3 p-0.5 min-h-(--control-sm) inline-grid w-max max-w-full",
+    "span: press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-full text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 px-3 text-ui",
+    "span: absolute inset-0 -z-10 rounded-full bg-elevated ring-1 ring-separator contrast-more:ring-control-border dark:bg-fill-1 animate-fade-in",
+    "span: press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-full text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0 px-3 text-ui",
   ],
   "toggle": [
     "span: group relative inline-flex shrink-0 cursor-default items-center rounded-full bg-fill-1 p-0.5 ring-1 ring-control-border ring-inset data-checked:ring-0 data-disabled:opacity-50 h-7 w-12",

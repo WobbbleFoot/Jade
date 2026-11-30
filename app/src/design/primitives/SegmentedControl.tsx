@@ -47,21 +47,31 @@ export interface SegmentedControlProps<V extends string = string> {
   className?: string | undefined;
 }
 
+/** A pill track; the segments stretch to its height, so the track carries the size. */
 export const SEGMENTED_TRACK =
-  "relative auto-cols-fr grid-flow-col gap-0.5 rounded-sm bg-fill-3 p-0.5";
+  "relative auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-fill-3 p-0.5";
 
-/** Inner radius = outer (r-sm 6) − padding (2) = r-xs 4 (concentric rule, §2.3). */
-export const SEGMENT =
-  "press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-xs text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0";
-
-export const SEGMENT_SIZES: Readonly<Record<SegmentedSize, string>> = {
-  sm: "min-h-6 px-2 text-subheadline",
-  md: "min-h-7 px-3 text-body",
+/** The whole control's height (28 / 32 px × text size), track padding included. */
+export const SEGMENTED_SIZES: Readonly<Record<SegmentedSize, string>> = {
+  sm: "min-h-(--control-sm)",
+  md: "min-h-(--control-md)",
 };
 
-/** Light: a raised white pill. Dark: a lighter fill (Apple's dark segmented style). */
+/** A pill inside a pill is concentric at any padding (§2.3). */
+export const SEGMENT =
+  "press relative inline-flex cursor-default select-none items-center justify-center gap-1 rounded-full text-label data-disabled:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0";
+
+export const SEGMENT_SIZES: Readonly<Record<SegmentedSize, string>> = {
+  sm: "px-3 text-ui",
+  md: "px-4 text-ui",
+};
+
+/**
+ * The thumb: flat, with the edge a moving thumb needs (§2.3): a hairline always, the control
+ * border under increased contrast. Light: a white pill. Dark: a lighter fill.
+ */
 export const SEGMENT_INDICATOR =
-  "absolute inset-0 -z-10 rounded-xs bg-elevated shadow-raised dark:bg-fill-1";
+  "absolute inset-0 -z-10 rounded-full bg-elevated ring-1 ring-separator contrast-more:ring-control-border dark:bg-fill-1";
 
 export function SegmentedControl<V extends string = string>({
   options,
@@ -99,6 +109,7 @@ export function SegmentedControl<V extends string = string>({
       name={name}
       className={cx(
         SEGMENTED_TRACK,
+        SEGMENTED_SIZES[size],
         fullWidth ? "grid w-full" : "inline-grid w-max max-w-full",
         className,
       )}

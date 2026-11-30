@@ -239,7 +239,7 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 | `md` | 32 px | `ui` | 16 px | Toolbars, dialogs, secondary actions |
 | `lg` | 44 px | `reading` | 24 px | The screen's primary action; answer buttons |
 
-Hover and pressed are colour shifts through `color-mix`; press keeps the `press` utility (scale 0.97). Disabled, loading and focus-ring behaviour are as before; the ring follows the pill. A pill never truncates its label: groups wrap.
+Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash over the pill (opacity only) and scales it to 0.97 on press. The quiet `secondary` fill gains a `--control-border` edge under increased contrast. An icon button is a circle of the same three heights. Disabled, loading and focus-ring behaviour are as before; the ring follows the pill. A pill never truncates its label: groups wrap.
 
 **Answer button** (Study only; a deliberate step past the pill). Two lines, radius `--r-tall`, four of equal width in one row (at most 220 px each).
 - Line 1, `reading` semibold: the data-colour dot, the answer's name (Again, Hard, Good, Easy: these names never change) and its key hint at the end.
