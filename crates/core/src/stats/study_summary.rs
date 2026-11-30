@@ -1,0 +1,122 @@
+//! Study streak and session summary (CCR-STUDY-SUMMARY). Read-only, `revlog` only.
+//!
+//! - Streak: consecutive study days with a counted answer (`ANSWERS`), ending today or, when
+//!   today has none yet, yesterday. Whole collection; orphan revlog rows count.
+//! - Session: `session_mark` is "now" from the injected clock; `session_summary(since)` counts
+//!   answers with `since < id <= now` at query time. Rows synced in mid-session after the mark
+//!   count as well (documented, not guarded).
+
+use serde::{Deserialize, Serialize};
+
+use super::graphs::{ANSWERS, DAY_SECS, to_u32};
+use crate::collection::Collection;
+use crate::error::{AppError, Result};
+
+/// Largest integer a JS `number` holds exactly (A-Q6).
+const MAX_SAFE: i64 = (1 << 53) - 1;
+
+/// Consecutive study days; 0 means "hide the line".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct StudyStreak {
+    pub days: u32,
+}
+
+/// Where a study session starts: `now` in ms from the collection's clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMark {
+    pub since_ms: i64,
+}
+
+/// What one session achieved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    /// Sum of `revlog.time`, whole seconds ("studying", not wall-clock).
+    pub time_secs: u32,
+    /// Answer rows.
+    pub answered: u32,
+    /// Distinct cards answered.
+    pub cards: u32,
+    /// Answers with ease > 1.
+    pub remembered: u32,
+}
+
+/// First millisecond of study day `day` (0 = today) for a given `next_day_at` (secs). The
+/// inverse of the floor rule in `revlog_day_sql`; the one place the streak walk does day math.
+pub(crate) fn day_start_ms(next_day_at: i64, day: i64) -> i64 {
+    (next_day_at + (day - 1) * DAY_SECS) * 1000
+}
+
+/// Relative study day of a positive revlog id (ms): the floor rule of `revlog_day_sql`.
+pub(crate) fn day_of_id(next_day_at: i64, id_ms: i64) -> i64 {
+    (id_ms / 1000 - next_day_at).div_euclid(DAY_SECS) + 1
+}
+
+impl Collection {
+    /// The current study streak (read-only).
+    pub fn study_streak(&self) -> Result<StudyStreak> {
+        let next_day_at = self.timing_today()?.next_day_at.0;
+        let mut stmt = self.storage.db().prepare_cached(&format!(
+            "SELECT MAX(r.id) FROM revlog r WHERE {ANSWERS} AND r.id > 0 AND r.id < ?1"
+        ))?;
+        // Rows at or after tomorrow's start (future-dated) are never seen.
+        let mut below = day_start_ms(next_day_at, 1);
+        let mut expect: Option<i64> = None;
+        let mut days = 0u32;
+        while let Some(id) = stmt.query_row([below], |r| r.get::<_, Option<i64>>(0))? {
+            let day = day_of_id(next_day_at, id);
+            // The newest answer must be today or yesterday; then each next day must follow.
+            match expect {
+                None if day < -1 => break,
+                Some(want) if day != want => break,
+                _ => {}
+            }
+            days = days.saturating_add(1);
+            expect = Some(day - 1);
+            below = day_start_ms(next_day_at, day);
+        }
+        Ok(StudyStreak { days })
+    }
+
+    /// The start of a session: now from the injected clock.
+    pub fn session_mark(&self) -> Result<SessionMark> {
+        Ok(SessionMark {
+            since_ms: self.now_millis().0,
+        })
+    }
+
+    /// Answers with `since_ms < id <= now` (read-only).
+    pub fn session_summary(&self, since_ms: i64) -> Result<SessionSummary> {
+        if !(-MAX_SAFE..=MAX_SAFE).contains(&since_ms) {
+            return Err(AppError::invalid_input(format!(
+                "session mark {since_ms} is outside the supported range ±{MAX_SAFE}"
+            )));
+        }
+        let now_ms = self.now_millis().0;
+        let mut stmt = self.storage.db().prepare_cached(&format!(
+            "SELECT COUNT(*), COUNT(DISTINCT r.cid), CAST(TOTAL(r.time) AS INTEGER), \
+             CAST(TOTAL(r.ease > 1) AS INTEGER) \
+             FROM revlog r WHERE {ANSWERS} AND r.id > ?1 AND r.id <= ?2"
+        ))?;
+        let (answered, cards, time_ms, remembered) =
+            stmt.query_row(rusqlite::params![since_ms, now_ms], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?;
+        Ok(SessionSummary {
+            time_secs: to_u32(time_ms / 1000),
+            answered: to_u32(answered),
+            cards: to_u32(cards),
+            remembered: to_u32(remembered),
+        })
+    }
+}
