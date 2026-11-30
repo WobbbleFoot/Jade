@@ -164,7 +164,9 @@ window.Proto = (() => {
         .join("") +
       `<span class="sep"></span><button data-act="theme">${
         document.documentElement.dataset.theme === "dark" ? "Light" : "Dark"
-      }</button>`;
+      }</button>` +
+      // A version may add its own switches to the bar (the mix page does).
+      (dir.bar ? dir.bar() : "");
   }
 
   function go(view) {
@@ -222,6 +224,7 @@ window.Proto = (() => {
     else if (act === "answer") answer(Number(arg));
     else if (act === "undo") undo();
     else if (act === "theme") theme();
+    else dir.act?.(act, arg, bar);
   }
   /* The prototype bar jumps straight to a state, for looking around and for screenshots. */
   function jump(view) {

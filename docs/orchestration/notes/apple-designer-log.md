@@ -1074,6 +1074,33 @@ wobbblefoot approved the third version through the plan dialog (no words beyond 
 - Data noted. The Today streak is collection-wide, in the core's days, a fact and never a loss. "Keep going" = the cards still due today in the other decks, inside today's limits, the set "Study All" gives at that moment; it never passes a daily limit; so no core change expected.
 - Findings 1 and 2 above, for its notes.
 
+**09:52Z | COMMIT | `f7e585b`** the log entries above.
+
+**between 09:50:36Z and 10:02:19Z | MSG-IN | the master: A-APPLE-WEB-3, BATCH-17, startup bytes**
+- PALETTE-E2E-VACUOUS is dispatched with my (a), (b) and the "vacuous looks like" line.
+- **A-APPLE-WEB-3 is in ANSWERS**: wobbblefoot confirmed the summary to the master directly ("Confirm as written"); their three statements verbatim; indexed with A-APPLE-WEB and -2 for every AW and later UI step. It includes "Keep going = inside today's limits, no core change" and the collection-wide streak shown as a fact only. CCR-STUDY-SUMMARY waits for my re-plan.
+- BATCH-17 (PR #16) = MAINTENANCE-MOUNT + PALETTE-ESC-TEST, CI running. **Startup after MAINTENANCE-MOUNT: 503,154 B (+137 B); 19,906 B of room under 523,060 B.** Its gallery sections are expected unchanged; the master's G6 visual run comes after its PERF window, at 2 workers.
+- CARDINFO-BROWSE: a Study key-guard test fails under load now that Edit Note is the first button in the sheet; the agent checks whether a key reaches the Reviewer while the lazy edit sheet opens, before anyone touches the test.
+
+**between 09:50:36Z and 10:02:19Z | WRITE + CHECK | `check/colors.cjs`, and what the first numbers decided**
+- The script reads the colour values out of `shared.css` and `d.html` (so the page and the check cannot drift), computes WCAG contrast, OKLab distance (×100) and a simulation of the three kinds of colour-blindness (Machado 2009 matrices, written from memory; indication only), and asserts its own maths first. Command: `node docs/orchestration/reports/assets/AW-EXPLORE/check/colors.cjs docs/orchestration/reports/assets/AW-EXPLORE`. No browser.
+- **First run, 13 values under the line.** With a darkening tint (my first values: grey-green `#6fa39b`, olive `#8c9a4e`, gold `#d2ac47` at 7 % in light) the coloured count text fell from 4.70–4.77 on the plain page to about 4.0 at the script's upper bound, and my hand calculation for one tint alone gave 4.41. **SURPRISE: those text colours pass on today's page by a hair, so any tint that darkens the light page fails them.**
+- **DECISION (light):** the three tint colours are pale and as bright as the page: `#dcfcf4`, `#f0fad4`, `#fff5d6`; whisper is the layer at 0.5, soft at 1. The page's hue changes, its luminance does not (0.9131–0.9148 against 0.9143). Second run: worst 4.69, every required value over its line. The furthest colour the whisper tint reaches is `#f3f8e6`, 2.7 away from the page (about 2 is the smallest step a careful eye sees side by side).
+- **Dark:** the colours themselves at 0.10 (whisper) and 0.18 (soft). Whisper: the lowest text contrast is 6.20 (the blue count); the brightest point is `#151107`.
+- The script now samples the real gradient over a grid of the window (81 × 51 points), in place of an upper bound that never occurs, and asserts that the page still has the geometry it copies.
+- **Gold as the action colour fails my rule 2.** First values (fill `#ddb84c` light, `#d8b45c` dark; link `#7a5b00`, `#e2c272`): in light the pill is 8.9 from the orange of "Hard" where the four answer colours are at least 17.1 from each other; for protanopia the pill is 1.3 from the green (the four: 7.1) and the link 2.8 from the red count text (5.2); for deuteranopia 3.9 from orange. In dark: 4.0 and 3.7 from green (7.3, 7.1).
+- **The grey-green passes for the common kinds.** A scan of hues 165–235 at fixed lightness and chroma (scratch script, not committed) showed the result hardly depends on the hue; its weak point everywhere is tritanopia (rare), where blue and green are close for every colour. Chosen at hue 200, between green and blue: light fill `#2a797d` with white writing (5.09), link `#1d676a` (6.03 on the page, 6.56 on a tile); dark fill `#6bb6ba` with `#071f20` writing (7.36), link `#89cfd3` (11.93 and 9.56).
+- **DECISION:** the page's default button colour is the grey-green ("owl" on the switch). Gold stays on the switch for comparison, and in the background.
+- Also found: C's key hint on the filled pill (white on a lightened blue) was under 4.5:1. On the mix page a key hint on a filled pill uses the pill's own writing colour with a thin ring.
+
+**between 09:50:36Z and 10:02:19Z | WRITE | the mix page and its checks (not yet run in a browser)**
+- `d.html` (new, from `c.html`): the eleven changes listed above; a data switch (Demo, Worst case, Empty, 200 decks, One card) that loads the page with other data through the same door as the demo data; every string from data escaped; numbers with separators.
+- `shared.js`: two hooks, `dir.bar()` and `dir.act()`, so a version can add switches to the prototype bar. A, B and C do not use them.
+- `check/click.cjs`: D joins the three; D-only checks (defaults, the two switches, "More actions", "Card area", labelled counts, the question's position before and after reveal, the end ring's label); a worst-data pass at 1280 and 700 px (nothing wider than the window, no text under 12 px, no error).
+- `check/shoot.cjs`: D joins; two more sheets, `sheet-d-choices` (both button colours and the glow off and soft, light and dark) and `sheet-d-worst`.
+
+**10:01Z (before the 10:02:19Z reading) | MSG-OUT | asked the master for a quiet moment** (msg `01f88bfe`): the two runs, their size, that none is timed; the two colour results for its notes; that I want the CARDINFO-BROWSE finding.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

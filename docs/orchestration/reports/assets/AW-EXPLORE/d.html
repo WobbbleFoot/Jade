@@ -1,0 +1,1164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>D · The mix — Athena prototype</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      /* D — the mix wobbblefoot chose (2026-11-30): the look, layout and flows of C · Alive at the
+         speeds of B · Focus, kept fluid; a barely visible page background in Athena's colours; and
+         an action colour that sits well with those colours and with black.
+         Changed from C where C could not hold real use: the six-segment track (a real session has
+         no fixed length), the missing counts and "More actions", the second button line, the
+         question moving on reveal, the stroke-animated ring. Throwaway page; not app code. */
+
+      /* --- Athena's colours ------------------------------------------------------------------
+         glaukos: Homer's word for her eyes and for her owl, a gleaming grey-green.
+         olive:   her tree, the gift that won her Athens.
+         gold:    the tassels of the aegis; the gold of Phidias's gold-and-ivory statue. */
+      /* On the light page the three are pale: each is as bright as the page itself, so the tint
+         changes the hue and never darkens what text stands on (the coloured counts pass 4.5:1 by
+         a hair on the plain page). On black they are the colours themselves, very thin. */
+      :root {
+        --aura-glaukos: #dcfcf4;
+        --aura-olive: #f0fad4;
+        --aura-gold: #fff5d6;
+      }
+      :root[data-theme="dark"] {
+        --aura-glaukos: #6fa39b;
+        --aura-olive: #8c9a4e;
+        --aura-gold: #d2ac47;
+      }
+      /* The strength is the opacity of one fixed layer. */
+      :root[data-aura="off"] {
+        --aura-k: 0;
+      }
+      :root[data-aura="whisper"] {
+        --aura-k: 0.5;
+      }
+      :root[data-aura="soft"] {
+        --aura-k: 1;
+      }
+      :root[data-theme="dark"][data-aura="whisper"] {
+        --aura-k: 0.1;
+      }
+      :root[data-theme="dark"][data-aura="soft"] {
+        --aura-k: 0.18;
+      }
+      /* The page stays #f5f5f7 or black at heart; the tint is a still layer behind everything.
+         Plain gradients, no blur filter, never animated; tiles stay opaque on top of it. */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        opacity: var(--aura-k);
+        background:
+          radial-gradient(
+            90% 75% at 0% 0%,
+            var(--aura-glaukos),
+            color-mix(in srgb, var(--aura-glaukos) 62%, transparent) 25%,
+            color-mix(in srgb, var(--aura-glaukos) 30%, transparent) 45%,
+            color-mix(in srgb, var(--aura-glaukos) 9%, transparent) 62%,
+            transparent 76%
+          ),
+          radial-gradient(
+            70% 60% at 100% 0%,
+            var(--aura-gold),
+            color-mix(in srgb, var(--aura-gold) 62%, transparent) 25%,
+            color-mix(in srgb, var(--aura-gold) 30%, transparent) 45%,
+            color-mix(in srgb, var(--aura-gold) 9%, transparent) 62%,
+            transparent 76%
+          ),
+          radial-gradient(
+            100% 70% at 55% 100%,
+            var(--aura-olive),
+            color-mix(in srgb, var(--aura-olive) 62%, transparent) 25%,
+            color-mix(in srgb, var(--aura-olive) 30%, transparent) 45%,
+            color-mix(in srgb, var(--aura-olive) 9%, transparent) 62%,
+            transparent 76%
+          );
+      }
+      @media (prefers-contrast: more) {
+        body::before {
+          display: none;
+        }
+      }
+
+      /* --- The action colour: two candidates, each a fill, the writing on it, and a link colour.
+         "blue" (no rule here) is what the app has today, kept for comparison. */
+      :root[data-accent="gold"] {
+        --accent: #ddb84c;
+        --accent-fg: #221b05;
+        --accent-text: #7a5b00;
+      }
+      :root[data-accent="gold"][data-theme="dark"] {
+        --accent: #d8b45c;
+        --accent-fg: #1c1705;
+        --accent-text: #e2c272;
+      }
+      :root[data-accent="owl"] {
+        --accent: #2a797d;
+        --accent-fg: #ffffff;
+        --accent-text: #1d676a;
+      }
+      :root[data-accent="owl"][data-theme="dark"] {
+        --accent: #6bb6ba;
+        --accent-fg: #071f20;
+        --accent-text: #89cfd3;
+      }
+
+      /* --- Layout (C's) ------------------------------------------------------------------- */
+      .page {
+        max-width: 1044px;
+        margin: 0 auto;
+        padding: 32px 32px 136px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      /* Entering a screen: one short rise, at most three steps, all of it done by 300 ms. */
+      [data-enter] .rise {
+        animation: rise-d 240ms var(--ease-out) both;
+        animation-delay: calc(min(var(--n, 0), 2) * 30ms);
+      }
+      @keyframes rise-d {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 40px;
+        align-items: center;
+        padding: 36px 40px;
+      }
+      .hero .now {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 28px;
+        align-items: center;
+      }
+      .hero .say {
+        display: grid;
+        gap: 8px;
+        justify-items: start;
+      }
+      .hero .say .pill {
+        margin-top: 12px;
+      }
+      .long {
+        display: grid;
+        gap: 14px;
+      }
+      .long .streak {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+      }
+      .long .heat {
+        grid-template-rows: repeat(7, 16px);
+        grid-auto-columns: 16px;
+        justify-content: start;
+      }
+      @container (max-width: 760px) {
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* The ring: two half rings turned by transform, so nothing but transform and opacity moves. */
+      .ring2 {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: var(--s);
+        height: var(--s);
+      }
+      .ring2 .trk,
+      .ring2 .half i {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: var(--w) solid var(--fill-3);
+      }
+      .ring2 .half {
+        position: absolute;
+        inset: 0;
+      }
+      .ring2 .half i {
+        border-color: var(--green);
+      }
+      .ring2 .h1 {
+        clip-path: inset(0 0 0 calc(50% - 0.5px));
+      }
+      .ring2 .h1 i {
+        clip-path: inset(0 50% 0 0);
+        transform: rotate(var(--a1, 0deg));
+      }
+      .ring2 .h2 {
+        clip-path: inset(0 calc(50% - 0.5px) 0 0);
+      }
+      .ring2 .h2 i {
+        clip-path: inset(0 0 0 50%);
+        transform: rotate(var(--a2, 0deg));
+      }
+      .ring2 .cap {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .ring2 .cap::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: calc(50% - var(--w) / 2);
+        width: var(--w);
+        height: var(--w);
+        border-radius: 50%;
+        background: var(--green);
+      }
+      .ring2 .c1 {
+        transform: rotate(var(--a, 0deg));
+      }
+      .ring2[data-zero] .cap {
+        opacity: 0;
+      }
+      .ring2 .mid {
+        position: relative;
+        display: grid;
+        justify-items: center;
+      }
+
+      /* Deck tiles: only decks with cards due, at most eight. */
+      .decks-head {
+        margin: 36px 0 4px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+        gap: 12px;
+      }
+      .deck {
+        position: relative;
+        display: grid;
+        gap: 14px;
+        align-content: start;
+        min-width: 0;
+        transition: transform 160ms var(--ease-out);
+      }
+      /* The lift's shadow fades in on its own layer, so only opacity and transform move. */
+      .deck::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: var(--shadow-2);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 160ms var(--ease-fade);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .deck:hover {
+          transform: translateY(-2px);
+        }
+        .deck:hover::after {
+          opacity: 1;
+        }
+      }
+      .deck .open {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        text-align: start;
+        font: inherit;
+        letter-spacing: inherit;
+      }
+      .deck .open .name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+      .deck .open svg {
+        margin-top: 4px;
+        color: var(--label-3);
+      }
+      .mix {
+        display: flex;
+        gap: 3px;
+        height: 6px;
+      }
+      .mix i {
+        flex: var(--w) 1 0;
+        min-width: 6px;
+        border-radius: var(--r-full);
+      }
+      .mix .new {
+        background: var(--blue);
+      }
+      .mix .learn {
+        background: var(--orange);
+      }
+      .mix .review {
+        background: var(--green);
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend b {
+        font-weight: 600;
+        color: var(--label);
+      }
+      .deck .foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 32px;
+      }
+      .deck .kids {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .deck .foot .pill {
+        flex: none;
+      }
+      .rest {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        align-items: baseline;
+      }
+      .empty {
+        min-height: 56vh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        text-align: center;
+      }
+      .empty .acts {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      /* Deck page. */
+      .dhero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 40px;
+        align-items: end;
+        padding: 36px 40px;
+      }
+      .dhero .say {
+        display: grid;
+        gap: 10px;
+        justify-items: start;
+        min-width: 0;
+      }
+      .dhero h1 {
+        overflow-wrap: anywhere;
+      }
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 20px;
+        margin-top: 12px;
+      }
+      .trio {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 36px;
+      }
+      .trio div {
+        display: grid;
+        gap: 2px;
+      }
+      .trio .lbl {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      @container (max-width: 860px) {
+        .dhero {
+          grid-template-columns: minmax(0, 1fr);
+          align-items: start;
+        }
+      }
+      .bars {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 12px;
+        height: 168px;
+        margin-top: 20px;
+      }
+      .bars li {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        justify-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .bars .col {
+        width: 100%;
+        max-width: 44px;
+        display: flex;
+        align-items: flex-end;
+      }
+      .bars i {
+        width: 100%;
+        height: max(4px, calc(var(--v) * 100%));
+        border-radius: var(--r-sm);
+        background: var(--heat-2);
+        transform-origin: bottom;
+      }
+      .bars li:first-child i {
+        background: var(--green);
+      }
+      [data-enter] .bars i {
+        animation: grow 240ms var(--ease-out) both;
+        animation-delay: calc(var(--i) * 15ms);
+      }
+      @keyframes grow {
+        from {
+          transform: scaleY(0.6);
+          opacity: 0;
+        }
+      }
+
+      /* Study. */
+      .study {
+        height: 100vh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      .top {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 16px;
+        height: 64px;
+        padding: 0 20px;
+      }
+      .top .where {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        color: var(--label-2);
+      }
+      .top .path {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .top .round {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--r-full);
+        background: var(--fill-3);
+        color: var(--label);
+      }
+      .top .side {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+      }
+      /* One continuous bar: a session has no fixed length. Its leading end keeps the colour of the
+         last answer, which is the confirmation each answer gets. */
+      .prog {
+        position: relative;
+        width: clamp(120px, 22vw, 280px);
+        height: 6px;
+        border-radius: var(--r-full);
+        background: var(--fill-3);
+        overflow: hidden;
+      }
+      .prog .fill {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--label-3);
+        transition: transform 200ms var(--ease-out);
+      }
+      .prog .tip {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        width: 20px;
+        border-radius: inherit;
+        transform-origin: right center;
+      }
+      .prog .tip[data-k="again"] {
+        background: var(--red);
+      }
+      .prog .tip[data-k="hard"] {
+        background: var(--orange);
+      }
+      .prog .tip[data-k="good"] {
+        background: var(--green);
+      }
+      .prog .tip[data-k="easy"] {
+        background: var(--blue);
+      }
+      .prog .tip[data-land] {
+        animation: land 160ms var(--ease-out);
+      }
+      @keyframes land {
+        from {
+          transform: scaleX(2.2);
+          opacity: 0.3;
+        }
+      }
+      .counts {
+        display: flex;
+        gap: 10px;
+        font-weight: 600;
+      }
+      .counts .new {
+        color: var(--blue-text);
+      }
+      .counts .learn {
+        color: var(--orange-text);
+      }
+      .counts .review {
+        color: var(--green-text);
+      }
+      .counts [data-cur] {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 2px;
+      }
+      /* The card is anchored at its top edge: showing the answer never moves the question. */
+      .stage {
+        display: grid;
+        justify-items: center;
+        align-content: start;
+        padding: clamp(16px, 9vh, 96px) 32px 16px;
+        overflow-y: auto;
+      }
+      .card {
+        width: min(760px, 100%);
+        padding: 56px 48px;
+        text-align: center;
+        font-size: 44px;
+        line-height: 52px;
+        letter-spacing: -0.012em;
+        --opsz: 32;
+        overflow-wrap: anywhere;
+      }
+      .card.prose {
+        text-align: start;
+        font-size: 21px;
+        line-height: 29px;
+        letter-spacing: -0.014em;
+        --opsz: 21;
+      }
+      /* The tile stays; only what is on it changes. No movement on the action repeated all day. */
+      .card[data-fresh] .q {
+        animation: soft-in 100ms var(--ease-fade) both;
+      }
+      @keyframes soft-in {
+        from {
+          opacity: 0.3;
+        }
+      }
+      .card hr {
+        height: 1px;
+        margin: 28px 0;
+        border: 0;
+        background: var(--separator);
+      }
+      .answer {
+        animation: answer-in 120ms var(--ease-out) both;
+      }
+      @keyframes answer-in {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+      }
+      .card:not(.prose) .answer .a {
+        font-size: 34px;
+        line-height: 42px;
+      }
+      .answer .ex {
+        margin-top: 14px;
+        font-size: 21px;
+        line-height: 29px;
+        font-style: italic;
+        color: var(--label-2);
+        --opsz: 21;
+      }
+      .study footer {
+        display: grid;
+        justify-content: center;
+        padding: 12px 32px 104px;
+        min-height: 188px;
+        align-content: start;
+        container-type: inline-size;
+      }
+      .show {
+        width: min(480px, 80vw);
+        height: 52px;
+        gap: 12px;
+      }
+      /* A key hint on the filled pill: the same writing colour as the label, so it reads as well. */
+      .pill.primary kbd,
+      .say-btn.primary kbd {
+        background: none;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-fg) 45%, transparent);
+        color: var(--accent-fg);
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 220px));
+        gap: 10px;
+      }
+      .say-btn {
+        position: relative;
+        display: grid;
+        gap: 2px;
+        align-content: start;
+        min-width: 0;
+        padding: 12px 16px 14px;
+        border-radius: 22px;
+        background: var(--fill-3);
+        text-align: start;
+        transition:
+          transform var(--dur-micro) var(--ease-out),
+          background-color var(--dur-micro) var(--ease-fade);
+      }
+      .say-btn:active {
+        transform: scale(0.97);
+      }
+      .say-btn .l1 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      .say-btn kbd {
+        margin-inline-start: auto;
+      }
+      /* Line two: when the card comes back. The plain-word gloss sits beside it while there is room. */
+      .say-btn .l2 {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 8px;
+      }
+      .say-btn .gloss {
+        color: var(--label-2);
+      }
+      @container (max-width: 860px) {
+        .say-btn .gloss {
+          display: none;
+        }
+      }
+      .say-btn.primary {
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+      .say-btn.primary .gloss {
+        color: var(--accent-fg);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .say-btn:hover {
+          background: var(--fill-2);
+        }
+        .say-btn.primary:hover {
+          background: color-mix(in srgb, var(--accent) 88%, var(--label));
+        }
+      }
+
+      /* End: the ring runs to its new value, the streak ticks once. */
+      .end {
+        min-height: 100vh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        padding: 32px 32px 136px;
+        text-align: center;
+      }
+      .end .ring2 {
+        margin-bottom: 16px;
+      }
+      .tick {
+        display: inline-grid;
+        height: 29px;
+        overflow: hidden;
+        vertical-align: bottom;
+        font-weight: 600;
+        color: var(--label);
+      }
+      .tick span {
+        grid-area: 1 / 1;
+        animation: tick-out 240ms var(--ease-out) 100ms both;
+      }
+      .tick span + span {
+        animation-name: tick-in;
+      }
+      @keyframes tick-out {
+        to {
+          transform: translateY(-100%);
+          opacity: 0;
+        }
+      }
+      @keyframes tick-in {
+        from {
+          transform: translateY(100%);
+          opacity: 0;
+        }
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(172px, max-content));
+        justify-content: center;
+        gap: 12px;
+        margin: 24px 0 12px;
+      }
+      .facts .tile {
+        display: grid;
+        gap: 2px;
+        padding: 20px;
+        border-radius: 22px;
+      }
+      .end .acts {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 12px 20px;
+        margin-top: 12px;
+      }
+
+      /* The prototype bar carries three more switches here, so it may take two rows. */
+      .proto-bar {
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: min(1180px, calc(100vw - 24px));
+        border-radius: 22px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .answer,
+        .card[data-fresh] .q,
+        .prog .tip[data-land],
+        [data-enter] .rise,
+        [data-enter] .bars i {
+          animation: fade 150ms var(--ease-fade) !important;
+        }
+        .tick span {
+          animation: none !important;
+        }
+        .tick span:first-child {
+          display: none;
+        }
+        .deck:hover {
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div class="proto-bar"></div>
+    <script src="shared.js"></script>
+    <script>
+      const KIND = ["new", "learn", "review"];
+      const LABEL = ["new", "learning", "to review"];
+      const DAYS = ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const WORDS = ["I forgot", "Barely", "I knew it", "Too easy"];
+      const MAX_TILES = 8;
+      const due = (c) => c[0] + c[1] + c[2];
+      const nf = (n) => n.toLocaleString("en-US");
+      // Every string that comes from data goes through this: a deck may be called "<b>" or "A & B".
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+      const span = (m) => (m < 60 ? `${m} ${m === 1 ? "minute" : "minutes"}` : `${Math.floor(m / 60)} h ${m % 60} min`);
+
+      // --- Data: the demo set, and the worst realistic cases behind a switch ---------------------
+      const D = Proto.D;
+      const q = new URLSearchParams(location.search);
+      const root = document.documentElement;
+      root.dataset.aura = q.get("aura") || "whisper";
+      root.dataset.accent = q.get("accent") || "owl";
+      root.dataset.data = q.get("data") || "demo";
+      // The core's wording for a learning step keeps its meaning ("<10m" is "under 10 min").
+      D.cards.slice(0, 3).forEach((c) => (c.iv = ["under 1 min", "under 6 min", "under 10 min", "4 days"]));
+      D.spent = 1;
+      const kids = (n) =>
+        ["Anatomy", "Biochemistry", "Cardiovascular", "Dermatology", "Endocrine", "Gastrointestinal", "Hematology", "Immunology", "Microbiology", "Neurology", "Pathology", "Pharmacology", "Renal", "Respiratory"]
+          .slice(0, n)
+          .map((name) => ({ name, counts: [1, 0, 2] }));
+      const SETS = {
+        worst: {
+          streak: 365,
+          minutes: 187,
+          spent: 125,
+          decks: [
+            { name: "AnKing Overhaul for Step 1 & 2 (v12, tagged) — Zanki/Lolnotacop/Pathoma <merged>", counts: [20, 12, 1284], children: kids(14) },
+            { name: "日本語能力試験N2語彙・文法総まとめ（新完全マスター）", counts: [20, 3, 310] },
+            { name: "العربية — مفردات المستوى الأول", counts: [0, 1, 0] },
+            { name: "Ω", counts: [1, 0, 0] },
+            { name: "Rechtsschutzversicherungsgesellschaften", counts: [0, 0, 9999], children: kids(2) },
+            { name: "🦊 Fox facts", counts: [5, 2, 40] },
+            { name: "Default", counts: [0, 0, 0] },
+            { name: "Chemistry", counts: [3, 0, 18] },
+            { name: "Geography — capitals", counts: [0, 0, 7] },
+            { name: "Music theory", counts: [2, 1, 0] },
+            { name: "Go openings", counts: [1, 0, 1] },
+          ],
+          deck: {
+            name: "AnKing Overhaul for Step 1 & 2 (v12, tagged) — Zanki/Lolnotacop/Pathoma <merged>",
+            about:
+              "Everything for the first two board exams in one place. Cards carry tags per resource and per chapter, so a custom study session can follow the lecture of the week. Do not suspend cards by hand: use the tag browser. New cards are capped at twenty a day until the dedicated period starts, then sixty. If the daily count looks wrong, check the limits of the parent deck first.",
+            counts: [1284, 12, 9999],
+            minutes: 187,
+            coming: [120, 0, 340, 15, 9, 1, 60],
+          },
+          session: "AnKing Overhaul for Step 1 & 2 (v12, tagged) — Zanki/Lolnotacop/Pathoma <merged> › Pathology › Cardiovascular › Vasculitides",
+          cards: [
+            {
+              q: "A 68-year-old woman has a new headache on one side, pain in the jaw while chewing and a raised sedimentation rate. Which complication must be prevented at once, and with what?",
+              a: "Permanent loss of sight from giant cell arteritis. High-dose glucocorticoids, started before the biopsy result is back.",
+              ex: "Do not wait for the temporal artery biopsy.",
+              iv: ["under 10 min", "1.2 months", "2.4 months", "3.9 months"],
+            },
+            ...D.cards.slice(1),
+          ],
+        },
+        empty: { total: 0, review: 0, fresh: 0, minutes: 0, streak: 0, decks: [] },
+        many: {
+          streak: 41,
+          decks: Array.from({ length: 200 }, (_, i) => ({
+            name: `Lecture ${String(i + 1).padStart(3, "0")} · ${["Anatomy", "Physiology", "Pathology", "Pharmacology"][i % 4]}`,
+            counts: i % 5 === 4 ? [0, 0, 0] : [i % 3, i % 7 === 0 ? 1 : 0, 2 + (i % 11)],
+          })),
+        },
+        one: {
+          streak: 0,
+          minutes: 1,
+          decks: [{ name: "Spanish", counts: [1, 0, 0] }],
+          cards: D.cards.slice(0, 1),
+          session: "Spanish",
+        },
+      };
+      Object.assign(D, SETS[root.dataset.data] || {});
+      if (root.dataset.data !== "demo" && root.dataset.data !== "empty") {
+        D.total = D.decks.reduce((n, d) => n + due(d.counts), 0);
+        D.minutes = SETS[root.dataset.data].minutes || Math.max(1, Math.round(D.total / 5));
+      }
+
+      // --- Pieces ---------------------------------------------------------------------------------
+      const ANG = (p) => ({ a1: Math.min(p, 0.5) * 360, a2: Math.max(p - 0.5, 0) * 360, a: p * 360 });
+      const ring = (done, total, size, width, mid, from) => {
+        const p = total ? Math.min(1, done / total) : 0;
+        const g = ANG(p);
+        return `<div class="ring2" style="--s:${size}px;--w:${width}px;--a1:${g.a1}deg;--a2:${g.a2}deg;--a:${g.a}deg" role="img" aria-label="${nf(
+          done,
+        )} of ${nf(total)} done" data-p="${p}"${p ? "" : " data-zero"}${from === undefined ? "" : ` data-from="${from}"`}>
+          <i class="trk"></i><span class="half h1"><i></i></span><span class="half h2"><i></i></span><b class="cap"></b><b class="cap c1"></b>
+          <div class="mid">${mid}</div></div>`;
+      };
+      let prevI = 0;
+
+      Proto.start({
+        name: "D · The mix",
+        bar() {
+          const seg = (key, opts) =>
+            opts.map(([v, l]) => `<button data-act="${key}:${v}" aria-current="${root.dataset[key] === v}">${l}</button>`).join("");
+          return (
+            `<span class="sep"></span><strong>Glow</strong>${seg("aura", [["off", "Off"], ["whisper", "Whisper"], ["soft", "Soft"]])}` +
+            `<span class="sep"></span><strong>Buttons</strong>${seg("accent", [["gold", "Gold"], ["owl", "Owl"], ["blue", "Blue"]])}` +
+            `<span class="sep"></span><strong>Data</strong>${seg("data", [["demo", "Demo"], ["worst", "Worst case"], ["empty", "Empty"], ["many", "200 decks"], ["one", "One card"]])}`
+          );
+        },
+        act(act, arg, rebar) {
+          if (act === "aura" || act === "accent") {
+            root.dataset[act] = arg;
+            rebar();
+          } else if (act === "data") {
+            // Other data comes in through the same door as the demo data: the page loads with it.
+            const p = new URLSearchParams({ data: arg, theme: root.dataset.theme, aura: root.dataset.aura, accent: root.dataset.accent });
+            location.search = p.toString();
+          }
+        },
+        // After a render: run the two things that move by transform from their old place to the new.
+        after(app) {
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          const fill = app.querySelector(".prog .fill[data-from]");
+          if (fill) {
+            const to = fill.style.transform;
+            fill.style.transition = "none";
+            fill.style.transform = fill.dataset.from;
+            fill.getBoundingClientRect();
+            fill.style.transition = "";
+            fill.style.transform = to;
+          }
+          const d = app.querySelector(".ring2[data-from]");
+          if (!d) return;
+          const p0 = Number(d.dataset.from);
+          const p1 = Number(d.dataset.p);
+          if (p0 === p1) return;
+          const A = ANG(p0);
+          const B = ANG(p1);
+          const set = (g) => ["a1", "a2", "a"].forEach((k) => d.style.setProperty("--" + k, g[k] + "deg"));
+          const h1 = d.querySelector(".h1 i");
+          const h2 = d.querySelector(".h2 i");
+          const cap = d.querySelector(".c1");
+          const s1 = Math.abs(B.a1 - A.a1);
+          const s2 = Math.abs(B.a2 - A.a2);
+          const TOTAL = 400;
+          // One half moving: it may ease. Both: constant speed, so the hand-over at the bottom has no kink.
+          const ease = s1 && s2 ? "linear" : "cubic-bezier(0.16, 1, 0.3, 1)";
+          const t1 = (TOTAL * s1) / (s1 + s2);
+          [h1, h2, cap].forEach((e) => (e.style.transition = "none"));
+          set(A);
+          d.toggleAttribute("data-zero", p0 === 0);
+          d.getBoundingClientRect();
+          h1.style.transition = `transform ${t1}ms ${ease}`;
+          h2.style.transition = `transform ${TOTAL - t1}ms ${ease} ${t1}ms`;
+          cap.style.transition = `transform ${TOTAL}ms ${ease}`;
+          requestAnimationFrame(() => {
+            set(B);
+            d.removeAttribute("data-zero");
+          });
+        },
+        views: {
+          today(S, D, h) {
+            if (!D.decks.length) {
+              return `<div class="frame">${h.sidebar("today")}<main class="main"><div class="page"><section class="empty rise" style="--n:0">
+                <h1 class="t-section">Add your first deck</h1>
+                <p class="t-reading c2" style="max-width:44ch">Import a deck you already have, or make a new one. Athena opens Anki's .apkg files.</p>
+                <div class="acts"><button class="pill primary lg" data-autofocus>Import…</button><button class="pill lg">New Deck</button><button class="pill plain">Try a sample deck</button></div>
+              </section></div></main></div>`;
+            }
+            const left = h.left();
+            const withDue = D.decks.filter((d) => due(d.counts));
+            const idle = D.decks.length - withDue.length;
+            const more = Math.max(0, withDue.length - MAX_TILES);
+            const tiles = withDue
+              .slice(0, MAX_TILES)
+              .map((d, n) => {
+                const name = esc(d.name);
+                const mix = d.counts.map((c, i) => (c ? `<i class="${KIND[i]}" style="--w:${c}"></i>` : "")).join("");
+                const legend = d.counts
+                  .map((c, i) => (c ? `<span><span class="dot ${KIND[i]}"></span><b class="num">${nf(c)}</b> ${LABEL[i]}</span>` : ""))
+                  .join("");
+                const sub = (d.children || []).map((k) => esc(k.name)).join(" · ");
+                return `<li class="tile deck rise" style="--n:${n + 2}">
+                  <h3 class="t-tile"><button class="open" data-go="deck" aria-label="Open ${name}"><span class="name" dir="auto" title="${name}">${name}</span>${h.icon(
+                    "right",
+                  )}</button></h3>
+                  <div class="mix" aria-hidden="true">${mix}</div>
+                  <p class="legend t-ui c2">${legend}</p>
+                  <div class="foot">
+                    <span class="kids t-ui c3" title="${sub}">${sub}</span>
+                    <button class="pill" data-go="study" aria-label="Study ${name}">Study</button>
+                  </div>
+                </li>`;
+              })
+              .join("");
+            const rest =
+              (more ? `${nf(more)} more ${more === 1 ? "deck has" : "decks have"} cards due. ` : "") +
+              (idle ? `${nf(idle)} ${idle === 1 ? "deck has" : "decks have"} nothing due today.` : "");
+            const say = left
+              ? S.done
+                ? `${h.plural(left, "card", "cards").replace(String(left), nf(left))} to go. About ${span(Math.max(1, Math.round((left / D.total) * D.minutes)))}.`
+                : `${nf(left)} ${left === 1 ? "card is" : "cards are"} waiting. About ${span(D.minutes)}.`
+              : "Everything due is studied.";
+            const streak = D.streak + (S.done ? 1 : 0);
+            return `<div class="frame">${h.sidebar("today")}<main class="main"><div class="page">
+              <section class="tile hero rise" style="--n:0" aria-label="Today">
+                <div class="now">
+                  ${ring(S.done, D.total, 132, 12, `<span class="t-section num">${nf(S.done)}</span><span class="t-fine c2 num">of ${nf(D.total)}</span>`)}
+                  <div class="say">
+                    <h1 class="t-screen">${h.greeting()}</h1>
+                    <p class="t-lead c2">${say}</p>
+                    ${left ? `<button class="pill primary lg" data-go="study" data-autofocus>Study All</button>` : ""}
+                  </div>
+                </div>
+                <div class="long">
+                  ${streak ? `<p class="streak"><span class="t-display num">${nf(streak)}</span><span class="t-ui c2">day streak</span></p>` : ""}
+                  ${h.heat(S.done ? 2 : 0)}
+                  <p class="t-fine c2">Last 12 weeks</p>
+                </div>
+              </section>
+              <div class="decks-head rise" style="--n:1"><h2 class="t-section">Decks</h2>
+                <button class="pill plain">${h.icon("plus")}New Deck</button></div>
+              <ul class="grid">${tiles}</ul>
+              <p class="rest t-ui c2 rise" style="--n:2"><span>${rest}</span><a href="#" data-go="deck">All ${nf(D.decks.length)} decks ›</a></p>
+            </div></main></div>`;
+          },
+
+          deck(S, D, h) {
+            const k = D.deck;
+            const top = Math.max(1, ...k.coming);
+            return `<div class="frame">${h.sidebar("decks")}<main class="main"><div class="page">
+              <a href="#" class="t-ui rise" data-go="today" style="--n:0;display:inline-flex;align-items:center;gap:2px;align-self:flex-start">${h.icon(
+                "left",
+              )}Today</a>
+              <section class="tile dhero rise" style="--n:0" aria-label="${esc(k.name)}">
+                <div class="say">
+                  <h1 class="t-screen" dir="auto">${esc(k.name)}</h1>
+                  <p class="t-reading c2" style="max-width:52ch">${esc(k.about)}</p>
+                  <div class="links">
+                    <button class="pill primary lg" data-go="study" data-autofocus>Study Now · ${span(k.minutes).replace("minutes", "min").replace("minute", "min")}</button>
+                    <button class="pill plain">Custom study${h.icon("right", 14)}</button>
+                    <button class="pill plain">Options${h.icon("right", 14)}</button>
+                    <button class="pill plain">Browse${h.icon("right", 14)}</button>
+                  </div>
+                </div>
+                <div class="trio">${k.counts
+                  .map(
+                    (n, i) =>
+                      `<div><span class="t-display num">${nf(n)}</span><span class="lbl t-ui c2"><span class="dot ${KIND[i]}"></span>${LABEL[i]}</span></div>`,
+                  )
+                  .join("")}</div>
+              </section>
+              <section class="tile rise" style="--n:1" aria-label="Coming up">
+                <h2 class="t-tile">Coming up</h2>
+                <ol class="bars">${k.coming
+                  .map(
+                    (v, i) =>
+                      `<li><span class="t-fine c2 num">${nf(v)}</span><span class="col"><i style="--v:${v / top};--i:${i}"></i></span><span class="t-fine ${
+                        i ? "c2" : "semi"
+                      }">${DAYS[i]}</span></li>`,
+                  )
+                  .join("")}</ol>
+              </section>
+            </div></main></div>`;
+          },
+
+          study(S, D, h) {
+            const c = h.card();
+            const life = h.undoLife();
+            const n = D.cards.length;
+            const moved = S.i > prevI && S.phase === "q";
+            const pos = (i) => `translateX(${-100 * (1 - i / n)}%)`;
+            const last = S.given[S.given.length - 1];
+            prevI = S.i;
+            // Sample counts: the first half of the session is new cards, the rest reviews; Again sends one to learning.
+            const half = Math.ceil(n / 2);
+            const counts = [Math.max(0, half - S.i), S.given.filter((g) => g === 0).length, n - Math.max(S.i, half)];
+            const cur = S.i < half ? 0 : 2;
+            const path = D.session.split(" › ").slice(-2).map(esc).join(" › ");
+            const prose = c.q.length > 40 ? " prose" : "";
+            const foot =
+              S.phase === "q"
+                ? `<button class="pill primary lg show" data-act="reveal" data-autofocus>Show Answer <kbd>Space</kbd></button>`
+                : `<div class="choices">${D.answers
+                    .map(
+                      (a, i) => `<button class="say-btn ${i === 2 ? "primary" : ""}" data-act="answer:${i}">
+                        <span class="l1 t-reading">${i === 2 ? "" : `<span class="dot ${h.kinds[i]}"></span>`}${a}<kbd>${i + 1}</kbd></span>
+                        <span class="l2 t-ui"><span class="num">in ${esc(c.iv[i])}</span><span class="gloss">${WORDS[i]}</span></span>
+                      </button>`,
+                    )
+                    .join("")}</div>`;
+            return `<main class="study">
+              <header class="top t-ui">
+                <div class="where"><button class="round" data-go="today" aria-label="Stop studying">${h.icon(
+                  "left",
+                  18,
+                )}</button><span class="path" title="${esc(D.session)}">${path}</span></div>
+                <div class="prog" role="progressbar" aria-label="${nf(S.i)} of ${nf(n)} cards answered" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${
+                  S.i
+                }"><i class="fill" style="transform:${pos(S.i)}"${moved ? ` data-from="${pos(S.i - 1)}"` : ""}>${
+                  last === undefined ? "" : `<b class="tip" data-k="${h.kinds[last]}"${moved ? " data-land" : ""}></b>`
+                }</i></div>
+                <div class="side">${
+                  life ? `<button class="pill undo" style="${life}" data-act="undo">${h.icon("undo")}Undo <kbd>Z</kbd></button>` : ""
+                }<span class="counts num" role="group" aria-label="${counts.map((v, i) => `${v} ${LABEL[i]}`).join(", ")}">${counts
+                  .map((v, i) => `<span class="${KIND[i]}"${i === cur ? " data-cur" : ""} title="${LABEL[i]}">${v}</span>`)
+                  .join("")}</span><button class="round" aria-label="More actions">${h.icon("more", 18)}</button></div>
+              </header>
+              <div class="stage">
+                <article class="tile card${prose}" data-card aria-label="Card area">
+                  <div class="q">${esc(c.q)}</div>
+                  ${
+                    S.phase === "a"
+                      ? `<div class="answer"><hr /><div class="a">${esc(c.a)}</div><div class="ex">${esc(c.ex)}</div></div>`
+                      : ""
+                  }
+                </article>
+              </div>
+              <footer>${foot}</footer>
+            </main>`;
+          },
+
+          done(S, D, h) {
+            const left = h.left();
+            const right = S.given.filter((n) => n > 0).length;
+            const from = Math.max(0, S.done - S.given.length) / D.total;
+            const streak =
+              D.streak > 0
+                ? `That makes a <span class="tick num"><span>${nf(D.streak)}</span><span>${nf(D.streak + 1)}</span></span>-day streak.`
+                : "Day 1 of a new streak.";
+            return `<main class="end">
+              ${ring(
+                S.done,
+                D.total,
+                176,
+                14,
+                `<span class="t-display num">${nf(S.done)}</span><span class="t-ui c2 num">of ${nf(D.total)} today</span>`,
+                from,
+              )}
+              <h1 class="t-display rise" style="--n:0">${h.plural(S.given.length, "card", "cards")} done.</h1>
+              <p class="t-lead c2 rise" style="--n:1">${streak}</p>
+              <div class="facts rise" style="--n:2">
+                <div class="tile"><span class="t-section num">${span(D.spent).replace("minutes", "min").replace("minute", "min")}</span><span class="t-ui c2">spent</span></div>
+                <div class="tile"><span class="t-section num">${right} of ${S.given.length}</span><span class="t-ui c2">remembered</span></div>
+                <div class="tile"><span class="t-section num">10 min</span><span class="t-ui c2">until the next card</span></div>
+              </div>
+              <div class="acts rise" style="--n:2">
+                ${
+                  left
+                    ? `<button class="pill primary lg" data-go="study" data-autofocus>Keep going · ${nf(left)} ${left === 1 ? "card" : "cards"} left</button>`
+                    : ""
+                }
+                <button class="pill ${left ? "plain" : "primary lg"}" data-go="today"${left ? "" : " data-autofocus"}>Back to Today</button>
+              </div>
+            </main>`;
+          },
+        },
+      });
+    </script>
+  </body>
+</html>
