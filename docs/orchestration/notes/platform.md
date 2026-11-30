@@ -135,3 +135,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+
+## SEC-S01a (frame hosts, navigation guard; confidential until the master says otherwise)
+- Windows/Android origins of ALL our protocols are `http://<scheme>.frame.localhost/` (`csp::origin_host`, `FRAME_HOST_LABEL`); Tauri's `is_local_url` wants host minus `.localhost` to be a registered protocol, wry routes by prefix `http://<scheme>.`. A new protocol must be added to `csp::PROTOCOL_SCHEMES` (a test fails otherwise).
+- wry rewrites `http://x.<rest>` to `x://<rest>` before the handler: on Windows handlers see host `frame.localhost` (new) or `localhost` (old host). Test URIs for handlers must use that form, and `serve_on(UrlForm::..)` takes the platform as an argument.
+- Tauri `tauri::test` (dev-dep feature `test`) + `crate::app_context()` (real ACL) drives `Webview::on_message`: "Command X not found" means the ACL let it through (no invoke handler in the test app). Model of Tauri's `is_local_url` lives in `shell/frame_ipc.rs` and is checked against the real one on every OS CI runs.
+- Navigation guard = plugin `shell::navigation::guard()` (covers the config-made main window). WebKit calls the hook for sub-frames too, with no frame info, so the two embedded frame documents pass there (unprobed on a real webview, see the report).
+- Heredoc appends and `cd ..` compounds are refused by the worktree guard; `sed -i` on literal strings is fine.
