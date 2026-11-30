@@ -11,7 +11,7 @@ const MAC = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15";
 const WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/120";
 
 describe("card frame and media URLs", () => {
-  it("uses the scheme form on WebKit and the http://<scheme>.localhost form on WebView2", () => {
+  it("uses the scheme form on WebKit and the http://<scheme>.frame.localhost form on WebView2", () => {
     expect(cardFrameUrl(env(MAC))).toBe("athena-card://localhost/frame.html");
     expect(cardFrameUrl(env(WIN))).toBe("http://athena-card.frame.localhost/frame.html");
     expect(mediaBase(env(MAC))).toBe("athena-media://localhost/");

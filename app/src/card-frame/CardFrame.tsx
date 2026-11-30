@@ -29,7 +29,7 @@ export function defaultTts(): TtsEngine {
 
 /**
  * Where the frame document and media live (P09.04, ADR-0006): the CSP-protected `athena-card`
- * protocol and `athena-media` in Tauri builds (scheme or `http://<scheme>.localhost/` form per
+ * protocol and `athena-media` in Tauri builds (scheme or `http://<scheme>.frame.localhost/` form per
  * webview), the Vite paths in the dev server and tests.
  */
 export { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";

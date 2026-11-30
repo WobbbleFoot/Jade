@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
-use super::http_util::{RangeSpec, gate_documents, mime_for, parse_range, percent_decode, status};
+use super::http_util::{
+    RangeSpec, mime_for, parse_range, percent_decode, refuse_other_hosts, status,
+};
 
 /// Turns the URL path into a media filename, or `None` if it could address anything other than
 /// one file directly inside the media folder.
@@ -50,13 +52,16 @@ pub fn serve(
 }
 
 /// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
-/// everywhere. Documents are answered only on the frame host (`http_util::gate_documents`).
+/// everywhere. Only the frame host is answered (`http_util::refuse_other_hosts`).
 pub fn serve_on(
     form: UrlForm,
     req: &Request<Vec<u8>>,
     locate: impl FnOnce(&str) -> Option<PathBuf>,
 ) -> Response<Vec<u8>> {
-    gate_documents(form, req, serve_any_host(req, locate))
+    if let Some(refusal) = refuse_other_hosts(form, req) {
+        return refusal;
+    }
+    serve_any_host(req, locate)
 }
 
 fn serve_any_host(
@@ -176,16 +181,33 @@ mod tests {
         }
         let req = b.body(Vec::new()).unwrap();
         let media = f.media.clone();
-        serve(&req, move |name| Some(media.join(name)))
+        serve_on(UrlForm::Scheme, &req, move |name| Some(media.join(name)))
     }
 
-    const BASES: [&str; 2] = ["athena-media://localhost", "athena-media://frame.localhost"];
+    /// Each URL form with the base URI its handler sees (WebView2's frame host arrives as
+    /// `frame.localhost`). Before r1 both bases were tried under one form; the old host is now
+    /// refused on Windows (`only_the_frame_host_is_served`), so each base is tried under the
+    /// form it belongs to.
+    const BASES: [(UrlForm, &str); 2] = [
+        (UrlForm::Scheme, "athena-media://localhost"),
+        (UrlForm::HttpLocalhost, "athena-media://frame.localhost"),
+    ];
+
+    fn get_on(form: UrlForm, f: &Fixture, uri: &str) -> Response<Vec<u8>> {
+        let req = Request::builder()
+            .method("GET")
+            .uri(uri)
+            .body(Vec::new())
+            .unwrap();
+        let media = f.media.clone();
+        serve_on(form, &req, move |name| Some(media.join(name)))
+    }
 
     #[test]
     fn serves_a_file_in_both_url_forms() {
         let f = fixture("media-ok");
-        for base in BASES {
-            let res = get(&f, &format!("{base}/a%20b.mp3"), None);
+        for (form, base) in BASES {
+            let res = get_on(form, &f, &format!("{base}/a%20b.mp3"));
             assert_eq!(res.status(), StatusCode::OK, "{base}");
             assert_eq!(res.body().len(), 100);
             assert_eq!(res.headers()["content-type"], "audio/mpeg");
@@ -235,10 +257,13 @@ mod tests {
         }
     }
 
-    /// SEC-S01a: documents (HTML, SVG, XML, PDF) only on the Windows frame host; sub-resources
-    /// (images, audio, video, fonts) as before on both hosts.
+    /// SEC-S01a: on Windows only the frame host is answered, for documents (HTML, SVG, PDF) and
+    /// for sub-resources (images, audio) alike; the old `localhost` host answers 404 to everything.
+    ///
+    /// Before r1 the old host still answered sub-resources (`a b.mp3`, `é.png` were 200 there);
+    /// no caller uses it, so it is refused outright now.
     #[test]
-    fn documents_are_served_on_the_frame_host_only() {
+    fn only_the_frame_host_is_served() {
         let f = fixture("media-hosts");
         for name in ["d.html", "d.svg", "d.pdf"] {
             std::fs::write(f.media.join(name), b"x").unwrap();
@@ -260,11 +285,11 @@ mod tests {
                 "{doc} on the old host"
             );
         }
-        for host in ["frame.localhost", "localhost"] {
-            for sub in ["a%20b.mp3", "%C3%A9.png"] {
-                let res = serve_at(format!("athena-media://{host}/{sub}"));
-                assert_eq!(res.status(), StatusCode::OK, "{sub} on {host}");
-            }
+        for sub in ["a%20b.mp3", "%C3%A9.png"] {
+            let res = serve_at(format!("athena-media://frame.localhost/{sub}"));
+            assert_eq!(res.status(), StatusCode::OK, "{sub} on the frame host");
+            let res = serve_at(format!("athena-media://localhost/{sub}"));
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "{sub} on the old host");
         }
     }
 
@@ -304,8 +329,8 @@ mod tests {
             "/%ff%fe",
         ];
         for path in attacks {
-            for base in BASES {
-                let res = get(&f, &format!("{base}{path}"), None);
+            for (form, base) in BASES {
+                let res = get_on(form, &f, &format!("{base}{path}"));
                 assert_eq!(res.status(), StatusCode::NOT_FOUND, "{base}{path}");
                 assert!(res.body().is_empty());
             }
@@ -359,7 +384,10 @@ mod tests {
             .uri("athena-media://localhost/a.mp3")
             .body(Vec::new())
             .unwrap();
-        assert_eq!(serve(&req, |_| None).status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            serve_on(UrlForm::Scheme, &req, |_| None).status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[test]
@@ -389,7 +417,7 @@ mod tests {
             .uri("athena-media://localhost/a%20b.mp3")
             .body(Vec::new())
             .unwrap();
-        let res = serve(&head, |n| Some(media.join(n)));
+        let res = serve_on(UrlForm::Scheme, &head, |n| Some(media.join(n)));
         assert_eq!(res.status(), StatusCode::OK);
         assert!(res.body().is_empty());
         assert_eq!(res.headers()["content-length"], "100");
@@ -399,7 +427,7 @@ mod tests {
                 .uri("athena-media://localhost/a%20b.mp3")
                 .body(Vec::new())
                 .unwrap();
-            let res = serve(&req, |n| Some(f.media.join(n)));
+            let res = serve_on(UrlForm::Scheme, &req, |n| Some(f.media.join(n)));
             assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
         }
     }

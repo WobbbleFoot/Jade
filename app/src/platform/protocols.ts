@@ -1,7 +1,8 @@
 // URLs of the custom protocols (P09.04, ADR-0006). Mirrors app/src-tauri/src/protocols/csp.rs:
 // WebView2 (Windows) and Android use `http://<scheme>.frame.localhost/`, WebKit uses
 // `<scheme>://localhost/`. The `frame` label keeps the host out of the hosts Tauri treats as local
-// to the app, so Tauri's access control refuses every command from these documents (SEC-S01a).
+// to the app, so Tauri's access control is expected to refuse every command from these documents
+// (SEC-S01a; expected to hold until the Windows proof of SEC-S01b has run).
 
 export const MEDIA_SCHEME = "athena-media";
 export const CARD_SCHEME = "athena-card";

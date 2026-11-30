@@ -1,6 +1,7 @@
 //! Frames and the command ACL (SEC-S01a). Tauri gives a URL the hosting window's command
 //! authority when it counts the URL as local to the app. These tests pin, from both sides, why the
-//! documents of our custom protocols (card, plugin, media) get no authority on Windows:
+//! documents of our custom protocols (card, plugin, media) are expected to get no authority on
+//! Windows (expected to hold until the Windows proof of SEC-S01b has run):
 //!
 //! * Tauri's side: the Windows origins of our protocols are not local (`is_local_url`, modelled in
 //!   [`tauri_counts_as_local`] and checked against the real `Webview::on_message` of the running
@@ -57,7 +58,7 @@ fn wry_routes(uri: &str, protocol: &str) -> bool {
 
 /// wry `revert_uri_work_around`: what the handler's `Request::uri()` holds on Windows.
 fn as_handler_sees(uri: &str, protocol: &str) -> String {
-    uri.replacen(&format!("http://{protocol}."), &format!("{protocol}://"), 1)
+    uri.replace(&format!("http://{protocol}."), &format!("{protocol}://"))
 }
 
 fn url(s: &str) -> Url {
@@ -103,8 +104,19 @@ fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
         .unwrap()
 }
 
+/// Whether `msg` is one of Tauri's own access-control refusals. Tauri words every refusal
+/// "... not allowed ..." (debug builds, `ipc/authority.rs` `resolve_access_message`: "not allowed
+/// on window", "not allowed on origin", "not allowed. <detail>") or "Command <cmd> not allowed by
+/// ACL" (release builds, `webview/mod.rs`); `the_models_match_the_vendored_sources` pins those
+/// strings in the vendored source. Any other error, such as "Command x not found" or an argument
+/// error of a real handler, is NOT a refusal: the command got past the access control.
+fn is_acl_refusal(msg: &str) -> bool {
+    msg.contains(" not allowed")
+}
+
 /// Whether Tauri's access control refused `cmd` called from a document at `from`. The test app has
-/// no invoke handler, so a command that passes the check ends in "not found".
+/// no invoke handler for app commands, so one that passes the check ends in "not found"; core
+/// plugin commands have real handlers, so one that passes may fail on its arguments instead.
 fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
     let res = tauri::test::get_ipc_response(
         w,
@@ -119,9 +131,8 @@ fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
         },
     );
     match res {
-        Err(Value::String(msg)) => !msg.ends_with(" not found"),
-        Err(_) => true,
-        Ok(_) => false,
+        Err(Value::String(msg)) => is_acl_refusal(&msg),
+        Err(_) | Ok(_) => false,
     }
 }
 
@@ -376,4 +387,158 @@ fn frame_hosts_still_route_to_our_handlers() {
     let root = dir.path().to_path_buf();
     let res = media::serve_on(UrlForm::HttpLocalhost, &get(uri), |n| Some(root.join(n)));
     assert_eq!(res.status(), 200);
+}
+
+/// Only Tauri's own refusal text counts as a refusal (SEC-S01a r1). The cases are the strings of
+/// `resolve_access_message` and of the release-build refusal; the others are what a command that
+/// got past the access control can answer.
+#[test]
+fn only_tauris_refusal_text_counts_as_a_refusal() {
+    for refusal in [
+        "app_info not allowed on window \"main\", webview \"main\", URL: http://x.frame.localhost/\n\nallowed on: [windows: \"main\", URL: local]",
+        "plugin:event|emit not allowed on origin [http://x.frame.localhost/]. Please create a capability",
+        "plugin:app|version not allowed. Command not found",
+        "plugin:nope|x not allowed. Plugin not found",
+        "Command plugin:app|version not allowed by ACL",
+    ] {
+        assert!(is_acl_refusal(refusal), "{refusal}");
+    }
+    for passed in [
+        "Command app_info not found",
+        "invalid args `event` for command `emit`: missing required key event",
+        "unknown window",
+        "resource id 1 is invalid",
+        "",
+    ] {
+        assert!(!is_acl_refusal(passed), "{passed}");
+    }
+}
+
+/// The positive control for the core plugin commands: the app's own origin, in the window that
+/// holds the permission, gets `plugin:app|version` through the access control, so `refused` does
+/// not answer "refused" for everything. The frame origins are refused for the same command.
+#[test]
+fn a_core_plugin_command_passes_from_the_app_origin_and_not_from_a_frame() {
+    let app = app();
+    let w = window(&app, "main");
+    let cmd = "plugin:app|version";
+    assert!(!refused(&w, cmd, &app_origin(UrlForm::current())));
+    for scheme in PROTOCOL_SCHEMES {
+        let frame = url(&format!(
+            "{}frame.html",
+            base_url_for(UrlForm::HttpLocalhost, scheme)
+        ));
+        assert!(refused(&w, cmd, &frame), "{frame}");
+    }
+}
+
+/// Reads `rel` from the vendored source of the locked `name` crate.
+fn vendored(name: &str, rel: &str) -> String {
+    let version = locked_version(name);
+    let home = std::env::var_os("CARGO_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| std::path::PathBuf::from(h).join(".cargo"))
+        })
+        .expect("no cargo home");
+    let registry = home.join("registry").join("src");
+    for entry in std::fs::read_dir(&registry).unwrap().flatten() {
+        let file = entry.path().join(format!("{name}-{version}")).join(rel);
+        if file.is_file() {
+            return std::fs::read_to_string(file).unwrap();
+        }
+    }
+    panic!(
+        "{name}-{version}/{rel} not found under {}",
+        registry.display()
+    );
+}
+
+/// The version `Cargo.lock` pins for the crate `name`.
+fn locked_version(name: &str) -> String {
+    let lock = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
+    let text = std::fs::read_to_string(lock).unwrap();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line == format!("name = \"{name}\"") {
+            let version = lines.next().unwrap_or_default();
+            return version
+                .strip_prefix("version = \"")
+                .and_then(|v| v.strip_suffix('"'))
+                .unwrap_or_default()
+                .to_owned();
+        }
+    }
+    panic!("{name} is not in Cargo.lock");
+}
+
+/// The source with all whitespace removed, so formatting changes do not matter.
+fn squash(source: &str) -> String {
+    let squashed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    // A trailing comma before a closing bracket is formatting too.
+    squashed.replace(",)", ")")
+}
+
+/// The two models above are copies of private rules; this pins the versions they were read from.
+#[test]
+fn the_pinned_networking_stack_is_the_one_the_models_were_read_from() {
+    for (name, version) in [
+        ("tauri", "2.12.7"),
+        ("wry", "0.57.3"),
+        ("tauri-runtime-wry", "2.12.5"),
+    ] {
+        assert_eq!(
+            locked_version(name),
+            version,
+            "re-read is_local_url and custom_protocol_workaround before changing this"
+        );
+    }
+}
+
+/// The models (`tauri_counts_as_local`, `wry_routes`, `as_handler_sees`) and the refusal
+/// classifier are copies of rules in the vendored source: this fails when the source no longer
+/// contains the lines they were written from, whatever the version string says.
+#[test]
+fn the_models_match_the_vendored_sources() {
+    let wry = squash(&vendored("wry", "src/custom_protocol_workaround.rs"));
+    for line in [
+        // is_work_around_uri: the prefix `{http|https}://{protocol}.`
+        ".strip_prefix(http_or_https).and_then(|rest|rest.strip_prefix(\"://\")).and_then(|rest|rest.strip_prefix(protocol)).and_then(|rest|rest.strip_prefix(\".\")).is_some()",
+        "format!(\"{http_or_https}://{protocol}.\")",
+        // revert_uri_work_around: the handler sees `{protocol}://`
+        "uri.replace(&work_around_uri_prefix(http_or_https,protocol),&original_uri_prefix(protocol))",
+        "format!(\"{protocol}://\")",
+    ] {
+        assert!(wry.contains(&squash(line)), "wry no longer has: {line}");
+    }
+    // WebView2 routes by that prefix and nothing else of the host.
+    let webview2 = squash(&vendored("wry", "src/webview2/mod.rs"));
+    assert!(webview2.contains(&squash(
+        "let filter = HSTRING::from(format!(\"{work_around_uri}*\"));"
+    )));
+
+    let tauri = squash(&vendored("tauri", "src/webview/mod.rs"));
+    for line in [
+        // is_local_url, Windows and Android branch
+        "let scheme = scheme == self.manager().tauri_protocol_url(uses_https).scheme();",
+        ".and_then(|d| d.strip_suffix(\".localhost\"))",
+        ".map(|protocol| protocols.contains_key(protocol))",
+        "scheme && protocol",
+        // the other platforms: any URL of a registered scheme
+        "let local = protocols.contains_key(scheme);",
+        // the refusals `is_acl_refusal` classifies
+        "not allowed by ACL",
+    ] {
+        assert!(tauri.contains(&squash(line)), "tauri no longer has: {line}");
+    }
+    let authority = vendored("tauri", "src/ipc/authority.rs");
+    for text in [
+        "not allowed on window",
+        "not allowed on origin",
+        "not allowed. {permission_error_detail}",
+    ] {
+        assert!(authority.contains(text), "tauri no longer words: {text}");
+    }
 }

@@ -8,12 +8,18 @@
 //! URL as local to the app, and gives it the hosting window's command authority, when its scheme
 //! or (on Windows and Android) its host minus `.localhost` is a protocol the app registered. With
 //! `x.frame.localhost` the host minus `.localhost` is `x.frame`, which is not registered, so Tauri
-//! treats every document on our protocols as remote and its access control refuses every command
-//! (no capability has a `remote` entry). wry still routes the request to our handler, because it
-//! only tests the prefix `http://x.`. Both halves are pinned by tests in `shell/frame_ipc.rs`. On
-//! macOS and Linux Tauri counts any URL of a registered scheme as local, so there the only
-//! barrier is that the engine keeps Tauri's script (and with it the invoke key) out of
-//! sub-frames; the navigation guard (`shell/navigation.rs`) covers top-level documents.
+//! is expected to treat every document on our protocols as remote and its access control to refuse
+//! every command (no capability has a `remote` entry); that is expected to hold until the Windows
+//! proof of SEC-S01b has run. wry still routes the request to our handler, because it only tests
+//! the prefix `http://x.`. Both halves are pinned by tests in `shell/frame_ipc.rs`, against the
+//! vendored sources. The old host `x.localhost` is answered by nothing. On macOS and Linux Tauri
+//! counts any URL of a registered scheme as local, so there is one barrier: the engine keeps
+//! Tauri's script (and with it the invoke key) out of sub-frames. The navigation guard
+//! (`shell/navigation.rs`) keeps our documents from being the window's own page.
+//!
+//! Each policy names only the running platform's form of our origins (`sources_for`): the
+//! `x:` scheme sources on WebKit, the frame host on Windows and Android. The per-platform config
+//! files carry the matching strings (`tauri.windows.conf.json`, `tauri.android.conf.json`).
 
 /// Media files of the open profile.
 pub const MEDIA_SCHEME: &str = "athena-media";
@@ -88,18 +94,26 @@ pub const fn handler_host(form: UrlForm) -> &'static str {
     }
 }
 
-/// CSP source expressions matching `scheme` in both URL forms.
-pub fn sources(scheme: &str) -> String {
-    format!(
-        "{scheme}: {}",
-        base_url_for(UrlForm::HttpLocalhost, scheme).trim_end_matches('/')
-    )
+/// The CSP source expression matching `scheme` in the URL form `form` and in no other: the
+/// scheme source on WebKit, the frame host on Windows and Android. The other form's source would
+/// name something that is not ours there (on WebKit `x.frame.localhost` is an ordinary loopback
+/// name, on WebView2 a `x:` URL is never requested).
+pub fn sources_for(form: UrlForm, scheme: &str) -> String {
+    match form {
+        UrlForm::Scheme => format!("{scheme}:"),
+        UrlForm::HttpLocalhost => base_url_for(form, scheme).trim_end_matches('/').to_owned(),
+    }
 }
 
 /// CSP of `frame.html` (ARCHITECTURE ADR-0006; values from prompts P09.04).
 pub fn card_frame_csp() -> String {
-    let media = sources(MEDIA_SCHEME);
-    let card = sources(CARD_SCHEME);
+    card_frame_csp_for(UrlForm::current())
+}
+
+/// [`card_frame_csp`] for a given URL form (the platform is an argument so both are tested).
+pub fn card_frame_csp_for(form: UrlForm) -> String {
+    let media = sources_for(form, MEDIA_SCHEME);
+    let card = sources_for(form, CARD_SCHEME);
     [
         "default-src 'none'".to_owned(),
         format!("img-src {media} data: blob:"),
@@ -123,7 +137,12 @@ pub fn card_frame_csp() -> String {
 /// document is sandboxed even if it were navigated to directly. A CSP stops exfiltration; it is
 /// not what keeps the frame from Tauri's commands (see the module comment).
 pub fn plugin_frame_csp() -> String {
-    let plugin = sources(PLUGIN_SCHEME);
+    plugin_frame_csp_for(UrlForm::current())
+}
+
+/// [`plugin_frame_csp`] for a given URL form.
+pub fn plugin_frame_csp_for(form: UrlForm) -> String {
+    let plugin = sources_for(form, PLUGIN_SCHEME);
     [
         "default-src 'none'".to_owned(),
         format!("script-src {plugin}"),
@@ -146,9 +165,14 @@ pub const MEDIA_RESPONSE_CSP: &str = "default-src 'none'; style-src 'unsafe-inli
 /// The app windows' CSP (tauri.conf.json `app.security.csp`). No `unsafe-eval`; Tauri adds
 /// hashes for its own scripts at build time.
 pub fn app_csp() -> String {
-    let media = sources(MEDIA_SCHEME);
-    let card = sources(CARD_SCHEME);
-    let plugin = sources(PLUGIN_SCHEME);
+    app_csp_for(UrlForm::current())
+}
+
+/// [`app_csp`] for a given URL form.
+pub fn app_csp_for(form: UrlForm) -> String {
+    let media = sources_for(form, MEDIA_SCHEME);
+    let card = sources_for(form, CARD_SCHEME);
+    let plugin = sources_for(form, PLUGIN_SCHEME);
     [
         "default-src 'self'".to_owned(),
         "script-src 'self'".to_owned(),
@@ -169,7 +193,12 @@ pub fn app_csp() -> String {
 /// Fast Refresh preamble, HMR websocket and dev-server fetches on the fixed dev port). Never
 /// shipped: release builds use `app_csp()`.
 pub fn dev_app_csp() -> String {
-    app_csp()
+    dev_app_csp_for(UrlForm::current())
+}
+
+/// [`dev_app_csp`] for a given URL form.
+pub fn dev_app_csp_for(form: UrlForm) -> String {
+    app_csp_for(form)
         .replace(
             "script-src 'self'",
             "script-src 'self' 'unsafe-inline' http://localhost:1420",
@@ -184,26 +213,52 @@ pub fn dev_app_csp() -> String {
 mod tests {
     use super::*;
 
+    const BOTH: [UrlForm; 2] = [UrlForm::Scheme, UrlForm::HttpLocalhost];
+
+    /// `tauri.conf.json` as the platform with URL form `form` sees it: the base file (WebKit
+    /// form), with the per-platform file's `app.security` merged over it for the http form
+    /// (Tauri merges `tauri.<platform>.conf.json` as a JSON merge patch).
+    fn conf_for(form: UrlForm) -> serde_json::Value {
+        let mut conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        if form == UrlForm::HttpLocalhost {
+            let windows: serde_json::Value =
+                serde_json::from_str(include_str!("../../tauri.windows.conf.json")).unwrap();
+            let android: serde_json::Value =
+                serde_json::from_str(include_str!("../../tauri.android.conf.json")).unwrap();
+            assert_eq!(
+                windows["app"]["security"], android["app"]["security"],
+                "Windows and Android share the http form"
+            );
+            for key in ["csp", "devCsp"] {
+                conf["app"]["security"][key] = windows["app"]["security"][key].clone();
+            }
+        }
+        conf
+    }
+
     #[test]
     fn app_csp_is_strict_and_has_no_remote_origins() {
-        let csp = app_csp();
-        assert_eq!(directive(&csp, "default-src"), "default-src 'self'");
-        assert_eq!(directive(&csp, "script-src"), "script-src 'self'");
-        assert_eq!(
-            directive(&csp, "connect-src"),
-            "connect-src ipc: http://ipc.localhost"
-        );
-        for d in csp.split(';').map(str::trim) {
-            for tok in d.split_whitespace().skip(1) {
-                assert!(
-                    !tok.starts_with("https:") && !tok.starts_with("ws") && tok != "*",
-                    "remote source {tok} in {d}"
-                );
-                if let Some(rest) = tok.strip_prefix("http://") {
+        for form in BOTH {
+            let csp = app_csp_for(form);
+            assert_eq!(directive(&csp, "default-src"), "default-src 'self'");
+            assert_eq!(directive(&csp, "script-src"), "script-src 'self'");
+            assert_eq!(
+                directive(&csp, "connect-src"),
+                "connect-src ipc: http://ipc.localhost"
+            );
+            for d in csp.split(';').map(str::trim) {
+                for tok in d.split_whitespace().skip(1) {
                     assert!(
-                        rest.ends_with(".localhost"),
-                        "non-custom http source {tok} in {d}"
+                        !tok.starts_with("https:") && !tok.starts_with("ws") && tok != "*",
+                        "remote source {tok} in {d}"
                     );
+                    if let Some(rest) = tok.strip_prefix("http://") {
+                        assert!(
+                            rest.ends_with(".localhost"),
+                            "non-custom http source {tok} in {d}"
+                        );
+                    }
                 }
             }
         }
@@ -211,24 +266,28 @@ mod tests {
 
     #[test]
     fn dev_csp_only_relaxes_scripts_and_connect_for_the_dev_server() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
-        assert_eq!(conf["app"]["security"]["devCsp"], dev_app_csp());
-        let (prod, dev) = (app_csp(), dev_app_csp());
-        for name in [
-            "default-src",
-            "style-src",
-            "img-src",
-            "media-src",
-            "font-src",
-            "frame-src",
-            "object-src",
-            "base-uri",
-            "form-action",
-        ] {
-            assert_eq!(directive(&prod, name), directive(&dev, name), "{name}");
+        for form in BOTH {
+            assert_eq!(
+                conf_for(form)["app"]["security"]["devCsp"],
+                dev_app_csp_for(form),
+                "{form:?}"
+            );
+            let (prod, dev) = (app_csp_for(form), dev_app_csp_for(form));
+            for name in [
+                "default-src",
+                "style-src",
+                "img-src",
+                "media-src",
+                "font-src",
+                "frame-src",
+                "object-src",
+                "base-uri",
+                "form-action",
+            ] {
+                assert_eq!(directive(&prod, name), directive(&dev, name), "{name}");
+            }
+            assert!(!dev.contains("unsafe-eval") && !dev.contains("https:"));
         }
-        assert!(!dev.contains("unsafe-eval") && !dev.contains("https:"));
     }
 
     /// The main window must not make outbound requests: no network APIs or remote URLs in the
@@ -306,12 +365,38 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {name} in {csp}"))
     }
 
+    /// A policy names the running platform's form of our origins and no other: on WebKit the
+    /// `<scheme>:` sources only, on Windows and Android the frame host only. The http host is an
+    /// ordinary loopback name on WebKit (a source for it would let a frame make requests to
+    /// whatever listens there), and the scheme sources mean nothing on WebView2.
     #[test]
-    fn sources_cover_both_webview_forms() {
+    fn sources_name_the_running_form_only() {
         assert_eq!(
-            sources("athena-media"),
-            "athena-media: http://athena-media.frame.localhost"
+            sources_for(UrlForm::Scheme, "athena-media"),
+            "athena-media:"
         );
+        assert_eq!(
+            sources_for(UrlForm::HttpLocalhost, "athena-media"),
+            "http://athena-media.frame.localhost"
+        );
+        for form in BOTH {
+            for csp in [
+                app_csp_for(form),
+                dev_app_csp_for(form),
+                card_frame_csp_for(form),
+                plugin_frame_csp_for(form),
+            ] {
+                for scheme in PROTOCOL_SCHEMES {
+                    let scheme_source = format!("{scheme}:");
+                    let http_source = format!("http://{scheme}.");
+                    let names = |s: &str| csp.split_whitespace().any(|t| t.starts_with(s));
+                    match form {
+                        UrlForm::Scheme => assert!(!csp.contains(&http_source), "{csp}"),
+                        UrlForm::HttpLocalhost => assert!(!names(&scheme_source), "{csp}"),
+                    }
+                }
+            }
+        }
         let base = base_url(MEDIA_SCHEME);
         assert!(
             base == "athena-media://localhost/" || base == "http://athena-media.frame.localhost/"
@@ -322,20 +407,24 @@ mod tests {
     /// host (local to Tauri on Windows) appears in no policy.
     #[test]
     fn no_policy_names_the_plain_localhost_host() {
-        for csp in [
-            app_csp(),
-            dev_app_csp(),
-            card_frame_csp(),
-            plugin_frame_csp(),
-        ] {
-            for scheme in PROTOCOL_SCHEMES {
-                assert!(
-                    !csp.contains(&format!("http://{scheme}.localhost")),
-                    "{csp}"
-                );
+        for form in BOTH {
+            for csp in [
+                app_csp_for(form),
+                dev_app_csp_for(form),
+                card_frame_csp_for(form),
+                plugin_frame_csp_for(form),
+            ] {
+                for scheme in PROTOCOL_SCHEMES {
+                    assert!(
+                        !csp.contains(&format!("http://{scheme}.localhost")),
+                        "{csp}"
+                    );
+                }
             }
         }
-        assert!(app_csp().contains("http://athena-plugin.frame.localhost"));
+        assert!(
+            app_csp_for(UrlForm::HttpLocalhost).contains("http://athena-plugin.frame.localhost")
+        );
     }
 
     /// The host of each URL form, and the host a handler sees after wry's rewrite.
@@ -364,63 +453,88 @@ mod tests {
 
     #[test]
     fn card_csp_matches_adr_0006() {
-        let csp = card_frame_csp();
-        assert_eq!(directive(&csp, "default-src"), "default-src 'none'");
-        assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
-        assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
-        let script = directive(&csp, "script-src");
-        assert!(
-            script.contains("athena-card:")
-                && script.contains("http://athena-card.frame.localhost")
-        );
-        assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
-        assert!(!csp.contains("'self'"));
-        // P15.03: opaque origin even when loaded as a top-level document; no plugins.
-        assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
-        assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+        for form in BOTH {
+            let csp = card_frame_csp_for(form);
+            assert_eq!(directive(&csp, "default-src"), "default-src 'none'");
+            assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
+            assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
+            let script = directive(&csp, "script-src");
+            match form {
+                UrlForm::Scheme => assert!(script.contains("athena-card:"), "{script}"),
+                UrlForm::HttpLocalhost => {
+                    assert!(
+                        script.contains("http://athena-card.frame.localhost"),
+                        "{script}"
+                    )
+                }
+            }
+            assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
+            assert!(!csp.contains("'self'"));
+            // P15.03: opaque origin even when loaded as a top-level document; no plugins.
+            assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
+            assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+        }
     }
 
     #[test]
     fn plugin_csp_blocks_network_ipc_eval_and_nesting() {
-        let csp = plugin_frame_csp();
-        assert_eq!(directive(&csp, "default-src"), "default-src 'none'");
-        assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
-        assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
-        assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
-        let script = directive(&csp, "script-src");
-        assert!(
-            script.contains("athena-plugin:")
-                && script.contains("http://athena-plugin.frame.localhost")
-        );
-        assert!(!script.contains("unsafe") && !script.contains("'self'"));
-        for forbidden in [
-            "ipc:",
-            "http://ipc.localhost",
-            "athena-media",
-            "athena-card",
-            "https:",
-            "*",
-        ] {
-            assert!(!csp.contains(forbidden), "{forbidden}");
+        for form in BOTH {
+            let csp = plugin_frame_csp_for(form);
+            assert_eq!(directive(&csp, "default-src"), "default-src 'none'");
+            assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
+            assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
+            assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
+            let script = directive(&csp, "script-src");
+            match form {
+                UrlForm::Scheme => assert_eq!(script, "script-src athena-plugin:"),
+                UrlForm::HttpLocalhost => {
+                    assert_eq!(script, "script-src http://athena-plugin.frame.localhost")
+                }
+            }
+            assert!(!script.contains("unsafe") && !script.contains("'self'"));
+            for forbidden in [
+                "ipc:",
+                "http://ipc.localhost",
+                "athena-media",
+                "athena-card",
+                "https:",
+                "*",
+            ] {
+                assert!(!csp.contains(forbidden), "{forbidden}");
+            }
+            assert!(!csp.contains("allow-same-origin"));
         }
-        assert!(!csp.contains("allow-same-origin"));
     }
 
     #[test]
     fn app_csp_has_no_eval_and_frames_only_cards() {
-        let csp = app_csp();
-        assert!(!csp.contains("unsafe-eval"));
-        assert_eq!(
-            directive(&csp, "frame-src"),
-            "frame-src athena-card: http://athena-card.frame.localhost athena-plugin: http://athena-plugin.frame.localhost"
-        );
-        assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+        for (form, frame_src) in [
+            (UrlForm::Scheme, "frame-src athena-card: athena-plugin:"),
+            (
+                UrlForm::HttpLocalhost,
+                "frame-src http://athena-card.frame.localhost http://athena-plugin.frame.localhost",
+            ),
+        ] {
+            let csp = app_csp_for(form);
+            assert!(!csp.contains("unsafe-eval"));
+            assert_eq!(directive(&csp, "frame-src"), frame_src);
+            assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+        }
     }
 
+    /// The shipped policy of each platform is the generated one: the base config for WebKit, the
+    /// per-platform files for Windows and Android, and the config Tauri compiled into this build.
     #[test]
     fn tauri_conf_uses_the_generated_app_csp() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
-        assert_eq!(conf["app"]["security"]["csp"], app_csp());
+        for form in BOTH {
+            assert_eq!(
+                conf_for(form)["app"]["security"]["csp"],
+                app_csp_for(form),
+                "{form:?}"
+            );
+        }
+        let context = crate::app_context::<tauri::test::MockRuntime>();
+        let compiled = serde_json::to_value(&context.config().app.security.csp).unwrap();
+        assert_eq!(compiled, serde_json::Value::String(app_csp()));
     }
 }

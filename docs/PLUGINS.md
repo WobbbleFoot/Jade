@@ -27,11 +27,14 @@ commands. What keeps a frame from IPC is, per platform:
   control does not refuse the frame. The only thing between a frame and the commands is that the
   engine injects Tauri's script, which holds the invoke key, into the top frame only, so a frame
   has no key.
-- **Every platform:** the app windows refuse a top-level navigation to anything but the app's own
-  origin (`shell/navigation.rs`), so a link cannot make a plugin document the window's own page
-  (where it would be top frame and hold the key). On macOS and Linux the two frame documents the
-  app embeds cannot be told from top-level ones by the engine's navigation hook, so they pass
-  it; see the SEC-S01a report.
+- **Every platform:** the app windows refuse a navigation to anything but the app's own origin
+  (`shell/navigation.rs`), so no document of a plugin is ever the window's own page. On macOS and
+  Linux the engine's navigation hook also reports sub-frame loads, so the two frame documents the
+  app embeds (the card frame and a plugin's `__frame.html`) are the only other URLs it lets
+  through there. Those two do nothing as a top-level page: a plugin's frame document loads only
+  the host's SDK, and the SDK adds the plugin's entry script only inside a frame.
+- **Only the frame host is served.** On Windows and Android the protocols answer only on the frame
+  host; the old `<scheme>.localhost` host gets a 404 for everything.
 
 ## 2. Manifest
 ```json

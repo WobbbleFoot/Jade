@@ -7,7 +7,7 @@
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{UrlForm, card_frame_csp};
-use super::http_util::{gate_documents, status};
+use super::http_util::{refuse_other_hosts, status};
 use super::media::filename_from_path;
 
 /// The frame document's path inside the built frontend (vite.config.ts `cardFrame` input).
@@ -40,13 +40,16 @@ pub fn serve(
 }
 
 /// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
-/// everywhere. Documents are answered only on the frame host (`http_util::gate_documents`).
+/// everywhere. Only the frame host is answered (`http_util::refuse_other_hosts`).
 pub fn serve_on(
     form: UrlForm,
     req: &Request<Vec<u8>>,
     lookup: impl FnOnce(&str) -> Option<Asset>,
 ) -> Response<Vec<u8>> {
-    gate_documents(form, req, serve_any_host(req, lookup))
+    if let Some(refusal) = refuse_other_hosts(form, req) {
+        return refusal;
+    }
+    serve_any_host(req, lookup)
 }
 
 fn serve_any_host(
@@ -115,7 +118,7 @@ mod tests {
 
     fn get(uri: &str) -> Response<Vec<u8>> {
         let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
-        serve(&req, lookup)
+        serve_on(UrlForm::Scheme, &req, lookup)
     }
 
     #[test]
@@ -165,38 +168,36 @@ mod tests {
         }
     }
 
-    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`)
-    /// gets the document; the old `localhost` host answers sub-resources only. WebKit has one host.
+    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`) is
+    /// answered, for the document and for every sub-resource; the old `localhost` host (local to
+    /// Tauri) answers 404 to everything. WebKit has one host.
+    ///
+    /// Before r1 the old host still answered sub-resources (`assets/cardFrame-abc.js` was 200
+    /// there); no caller uses that host, so it is refused outright now.
     #[test]
-    fn the_frame_document_is_served_on_the_frame_host_only() {
+    fn only_the_frame_host_is_served() {
         let serve_at = |form, uri: &str| {
             let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
             serve_on(form, &req, lookup)
         };
         let win = UrlForm::HttpLocalhost;
-        assert_eq!(
-            serve_at(win, "athena-card://frame.localhost/frame.html").status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            serve_at(win, "athena-card://localhost/frame.html").status(),
-            StatusCode::NOT_FOUND
-        );
-        for host in ["frame.localhost", "localhost"] {
-            let res = serve_at(
-                win,
-                &format!("athena-card://{host}/assets/cardFrame-abc.js"),
-            );
+        for path in ["frame.html", "assets/cardFrame-abc.js"] {
             assert_eq!(
-                res.status(),
+                serve_at(win, &format!("athena-card://frame.localhost/{path}")).status(),
                 StatusCode::OK,
-                "{host}: sub-resources as before"
+                "{path}"
+            );
+            for host in ["localhost", "evil.example", "frame.localhost.evil"] {
+                let res = serve_at(win, &format!("athena-card://{host}/{path}"));
+                assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path} on {host}");
+                assert!(res.body().is_empty());
+            }
+            assert_eq!(
+                serve_at(UrlForm::Scheme, &format!("athena-card://localhost/{path}")).status(),
+                StatusCode::OK,
+                "{path} on WebKit"
             );
         }
-        assert_eq!(
-            serve_at(UrlForm::Scheme, "athena-card://localhost/frame.html").status(),
-            StatusCode::OK
-        );
     }
 
     #[test]
@@ -206,6 +207,9 @@ mod tests {
             .uri("athena-card://localhost/frame.html")
             .body(Vec::new())
             .unwrap();
-        assert_eq!(serve(&req, lookup).status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            serve_on(UrlForm::Scheme, &req, lookup).status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
     }
 }

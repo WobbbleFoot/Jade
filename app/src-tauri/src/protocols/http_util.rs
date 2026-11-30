@@ -157,53 +157,25 @@ fn sniff(head: &[u8]) -> &'static str {
     "application/octet-stream"
 }
 
-/// Whether a webview would render a response of this `Content-Type` as a page and may run script
-/// in it (HTML, XHTML, XML, SVG) or hand it to a viewer (PDF).
-pub fn is_document_type(content_type: &str) -> bool {
-    let essence = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    matches!(
-        essence.as_str(),
-        "text/html"
-            | "application/xhtml+xml"
-            | "text/xml"
-            | "application/xml"
-            | "image/svg+xml"
-            | "application/pdf"
-    ) || essence.ends_with("+xml")
-}
-
-/// Whether the host a handler sees (see [`handler_host`]) may be served documents in `form`.
-/// WebKit has one host, so there is nothing to tell apart; on Windows and Android only the frame
-/// host qualifies, because Tauri counts a top-level document on the old `x.localhost` host as
-/// local to the app.
-pub fn host_serves_documents(form: UrlForm, host: Option<&str>) -> bool {
+/// Whether the host a handler sees (see [`handler_host`]) is one our protocols answer on in
+/// `form`. WebKit has one host, so there is nothing to tell apart; on Windows and Android only the
+/// frame host qualifies. The old `x.localhost` host is one Tauri counts as local to the app, and
+/// no caller uses it, so it is refused outright rather than filtered by content type.
+pub fn serves_host(form: UrlForm, host: Option<&str>) -> bool {
     match form {
         UrlForm::Scheme => true,
         UrlForm::HttpLocalhost => host == Some(handler_host(form)),
     }
 }
 
-/// Final check on a handler's answer: a document type goes out only on a host that may serve
-/// documents; anything else answers 404 on the other host. Sub-resources are untouched.
-pub fn gate_documents(
-    form: UrlForm,
-    req: &Request<Vec<u8>>,
-    res: Response<Vec<u8>>,
-) -> Response<Vec<u8>> {
-    let is_document = res
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(is_document_type);
-    if is_document && !host_serves_documents(form, req.uri().host()) {
-        return status(StatusCode::NOT_FOUND);
+/// The answer for a request on a host our protocols do not serve in `form` (404), `None` when the
+/// host is served. Every protocol calls this before reading anything.
+pub fn refuse_other_hosts(form: UrlForm, req: &Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
+    if serves_host(form, req.uri().host()) {
+        None
+    } else {
+        Some(status(StatusCode::NOT_FOUND))
     }
-    res
 }
 
 /// An empty response with `status` (and the headers every protocol response carries).
@@ -263,53 +235,42 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-"), 0), Unsatisfiable);
     }
 
-    /// SEC-S01a: what counts as a document, and which host may serve one.
+    /// SEC-S01a r1: which host our protocols answer on. Replaces the round-1 test of the
+    /// document-type gate (`document_types_and_hosts`), whose host assertions all stay: the host
+    /// rule is now applied to every response, so the content-type classification is gone.
     #[test]
-    fn document_types_and_hosts() {
-        for doc in [
-            "text/html",
-            "text/html; charset=utf-8",
-            "TEXT/HTML",
-            "application/xhtml+xml",
-            "text/xml",
-            "application/xml",
-            "image/svg+xml",
-            "application/pdf",
-            "application/rss+xml",
-        ] {
-            assert!(is_document_type(doc), "{doc}");
-        }
-        for sub in [
-            "text/javascript; charset=utf-8",
-            "text/css",
-            "application/json",
-            "image/png",
-            "audio/mpeg",
-            "video/mp4",
-            "font/woff2",
-            "text/plain",
-            "application/octet-stream",
-            "",
-        ] {
-            assert!(!is_document_type(sub), "{sub}");
-        }
-        // Windows/Android: only the frame host (as the handler sees it) serves documents.
-        assert!(host_serves_documents(
-            UrlForm::HttpLocalhost,
-            Some("frame.localhost")
-        ));
+    fn only_the_frame_host_is_served() {
+        // Windows/Android: only the frame host (as the handler sees it) is answered.
+        assert!(serves_host(UrlForm::HttpLocalhost, Some("frame.localhost")));
         for host in [
             Some("localhost"),
             Some("evil.example"),
             Some("frame.localhost.evil"),
             None,
         ] {
-            assert!(
-                !host_serves_documents(UrlForm::HttpLocalhost, host),
-                "{host:?}"
-            );
+            assert!(!serves_host(UrlForm::HttpLocalhost, host), "{host:?}");
         }
-        assert!(host_serves_documents(UrlForm::Scheme, Some("localhost")));
+        assert!(serves_host(UrlForm::Scheme, Some("localhost")));
+
+        let req = |uri: &str| Request::builder().uri(uri).body(Vec::new()).unwrap();
+        let refusal = refuse_other_hosts(
+            UrlForm::HttpLocalhost,
+            &req("athena-media://localhost/a.png"),
+        )
+        .expect("the old host is refused");
+        assert_eq!(refusal.status(), StatusCode::NOT_FOUND);
+        assert!(refusal.body().is_empty());
+        assert_eq!(refusal.headers()["x-content-type-options"], "nosniff");
+        assert!(
+            refuse_other_hosts(
+                UrlForm::HttpLocalhost,
+                &req("athena-media://frame.localhost/a.png")
+            )
+            .is_none()
+        );
+        assert!(
+            refuse_other_hosts(UrlForm::Scheme, &req("athena-media://localhost/a.png")).is_none()
+        );
     }
 
     #[test]

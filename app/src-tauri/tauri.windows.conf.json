@@ -1,6 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://athena-media.frame.localhost; media-src 'self' blob: http://athena-media.frame.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src http://athena-card.frame.localhost http://athena-plugin.frame.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' http://localhost:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://athena-media.frame.localhost; media-src 'self' blob: http://athena-media.frame.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 ws://localhost:1421; frame-src http://athena-card.frame.localhost http://athena-plugin.frame.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
+    },
     "windows": [
       {
         "label": "main",
