@@ -1,0 +1,926 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_mtime.py",
+ "kind": "apkg_mtime",
+ "scenarios": [
+  {
+   "input": {
+    "differs": false,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/identical/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/differs/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/identical/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/differs/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/identical/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600100,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "IfNewer",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/differs/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600100,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "Always/identical/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "Always/differs/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "Always/identical/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "Always/differs/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "Always/identical/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Always",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "Always/differs/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "Never/identical/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795599900,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "Never/differs/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795599900,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "Never/identical/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": 0,
+    "targetUsn": 7
+   },
+   "name": "Never/differs/target-equal",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "Never/identical/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600100,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": true,
+    "mode": "Never",
+    "tagsOnly": false,
+    "targetMtimeOffset": 100,
+    "targetUsn": 7
+   },
+   "name": "Never/differs/target-newer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "target back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600100,
+     "tags": [
+      "alpha"
+     ],
+     "usn": 7
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "differs": false,
+    "mode": "IfNewer",
+    "tagsOnly": true,
+    "targetMtimeOffset": -100,
+    "targetUsn": 7
+   },
+   "name": "IfNewer/tags-only/target-older",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": true,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": true,
+     "note": true,
+     "note_text": true,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 0,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 1
+   }
+  },
+  {
+   "input": {
+    "mode": "IfNewer",
+    "twice": true
+   },
+   "name": "twice/IfNewer",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 0
+   }
+  },
+  {
+   "input": {
+    "mode": "Always",
+    "twice": true
+   },
+   "name": "twice/Always",
+   "output": {
+    "cards": 1,
+    "changes": {
+     "browser_sidebar": false,
+     "browser_table": false,
+     "card": false,
+     "config": false,
+     "deck": false,
+     "deck_config": false,
+     "mtime": false,
+     "note": false,
+     "note_text": false,
+     "notetype": false,
+     "study_queues": false,
+     "tag": false
+    },
+    "conflicting": 0,
+    "duplicate": 1,
+    "foundNotes": 1,
+    "new": 0,
+    "note": {
+     "fields": [
+      "front",
+      "back"
+     ],
+     "guid": "mtimeguid",
+     "mod": 1795600000,
+     "tags": [
+      "alpha"
+     ],
+     "usn": -1
+    },
+    "updated": 0
+   }
+  }
+ ],
+ "sourceMtime": 1795600000
+}

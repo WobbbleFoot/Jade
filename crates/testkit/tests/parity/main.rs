@@ -7,6 +7,7 @@
 // Test code: a panic is the failure report (the workspace denies these in library code).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod apkg_mtime;
 mod content;
 mod filtered;
 mod manual;
@@ -86,6 +87,11 @@ fn filtered_custom_study() {
 #[test]
 fn load_balancer() {
     scheduler::load_balancer();
+}
+
+#[test]
+fn apkg_mtime() {
+    apkg_mtime::apkg_mtime();
 }
 
 #[test]
