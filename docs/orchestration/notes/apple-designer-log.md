@@ -1502,9 +1502,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - `git fetch origin`: `origin/main` is `b14fdece`, 99 commits ahead of my base (47 of mine on the branch). Not merged in yet.
 - `notes/apple-designer.md`: a new "Where things stand" block at the top, written so a fresh session can take over (the branch, the commits per part, what is left of part c, the owner's decisions since plan 4, the master's ref, what I owe, the habits).
 
+**between 18:42:33Z and 18:53:47Z (`date -u`) | MSG-OUT, MERGE, MISTAKE, OWNER, MSG-IN, MSG-OUT | main merged in; four helpers allowed; the owner is away**
+- **MSG-OUT (msg `5633701e`):** the owner's "it looks perfect!" for the master's log; I merge `main` next.
+- **MERGE:** `git merge --no-ff --no-commit origin/main` (`b14fdece`): "Automatic merge went well", no conflicts.
+- **MISTAKE (mine):** I ran `just check-fast` on the uncommitted merge. With the merge staged, check-fast took all of main's Rust changes for mine and started the nextest run (1,283 tests, with compiles); the command passed its 10-minute limit and went on as a background task of this session. I tried to stop it with a process-kill command; **the command was refused** ("Destructive or Unwanted Actions"), rightly: its pattern would also have matched other agents' test runs. I did not look for another way to kill it; this session has no stop tool for a background task, so it runs to its end. Told the master at once (below).
+- **Merge committed: `f108597d`** (author read back, noreply). `origin/main` has moved 9 commits further since.
+- **OWNER, to me, verbatim: "You are allowed to create upto 4 subagents at Fable 5.2 high".** This replaces D5's "Opus, high" and my "two at a time" for helpers: up to four, Fable 5.2, high effort.
+- **MSG-IN (master, a relay):** the owner is away for about 5 to 8 hours; their words to the master, verbatim: "Owner will be gone for about 5-8 hours let everyone know. Whatever changes that need my approval do come I pre approve of it and log what i preapproved of so when i come back i can see". The master keeps a ledger `docs/orchestration/PREAPPROVED.md` on `main` (what, who asked, the options, why, how to undo) and asks me for those five points for anything I take under it; its own rule: the recommended and most reversible option, hold what can wait; not covered: releases, deploys, signing keys, force-push, deleting branches wholesale, a rename, permission settings; AW-GATE stays the owner's.
+- **MSG-OUT (msg `a149ad1c`):** the load warning with what happened and the refusal; the owner's word on helpers; how I take the relay: I build what the approved plan covers; anything I would have shown the owner I take only if it is the recommended, reversible option and cannot wait at no cost, with the five points sent in the same turn; otherwise it waits. Nothing taken under it so far.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **Helpers: up to four, Fable 5.2, high effort (owner, 18:5xZ).** Plan: four plan-first helpers for AW-PRIM parts d and e (inputs A, inputs B, overlays, data), each in its own worktree from my head, Vitest only, no baselines, `pnpm -C app install --frozen-lockfile --offline` first; I do part c and the chrome myself and read every diff | me | 18:53Z |
+| The owner is away about 5–8 hours (from about 18:50Z). Anything taken under the relayed pre-approval: five points to the master for `PREAPPROVED.md` in the same turn. AW-GATE is not pre-approved | me | 18:53Z |
+| A background `check-fast` (nextest) of mine is still running; when it ends, run `check-fast` again on the committed merge. **Commit a merge before running check-fast** | me | 18:53Z |
 | (closed 18:42Z: "it looks perfect!") The owner looks at the glow | — | 18:40Z |
 | **Next action: `git merge origin/main` into AW-PRIM (99 commits; conflicts possible in `e2e/a11y/helpers.ts`, `features/study/Reviewer.tsx`, the i18n catalogues), `check-fast`, then the rest of part c** | me | 18:42Z |
 | THEME-BOOT: measure the blank first frame (colour, duration; Chromium and the real webview) and send the numbers; the fix is a platform step after AW-PRIM merges, its boot script reviewed by me. Not while the master's picture check runs | me, then master | after 18:40Z |
