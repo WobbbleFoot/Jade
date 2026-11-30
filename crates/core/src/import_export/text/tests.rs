@@ -641,3 +641,105 @@ fn export_reports_progress_and_can_be_cancelled() {
     );
     assert!(seen.load(std::sync::atomic::Ordering::Relaxed) > 0);
 }
+
+// --- CSV rows with a guid, replayed from real Anki (CSV-GUID-PARITY) ---
+
+const CSV_GUID: &str = include_str!("../../../../testkit/fixtures/parity/csv_guid.json");
+
+/// The target collection `tools/parity/gen_csv_guid.py` builds, with every note's mtime at 1.
+fn csv_guid_target() -> Collection {
+    let mut col = col();
+    for (guid, notetype, fields) in [
+        ("g_known", "Basic", ["q1", "a1"]),
+        ("g_same", "Basic", ["q3", "a3"]),
+        ("g_other", "Cloze", ["{{c1::q2}}", "x"]),
+        ("g_ff", "Basic", ["qff", "aff"]),
+    ] {
+        let nt = col.get_notetype_by_name(notetype).unwrap().unwrap();
+        let mut note = col.new_note(nt.id).unwrap();
+        note.guid = guid.to_owned();
+        note.fields = s(&fields);
+        col.add_note(&mut note, DeckId(1)).unwrap();
+    }
+    col.storage
+        .db()
+        .execute("UPDATE notes SET mod = 1", [])
+        .unwrap();
+    col
+}
+
+fn previews(notes: &[LogNote]) -> Vec<String> {
+    notes.iter().map(|n| n.preview.clone()).collect()
+}
+
+/// Notes as the fixture records them: guid ("*" for one we did not choose), note type, fields,
+/// tags and whether the importer wrote the note.
+fn csv_guid_snapshot(col: &Collection, allowed: &[&str]) -> serde_json::Value {
+    let notes = all_notes(col)
+        .into_iter()
+        .map(|n| {
+            let guid = if allowed.contains(&n.guid.as_str()) {
+                n.guid.as_str()
+            } else {
+                "*"
+            };
+            serde_json::json!({
+                "guid": guid,
+                "notetype": col.get_notetype(n.notetype_id).unwrap().unwrap().name,
+                "fields": n.fields,
+                "tags": n.tags.join(" "),
+                "modChanged": n.mtime.0 != 1,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(notes)
+}
+
+#[test]
+fn csv_guid_matches_real_anki() {
+    // Anki looks a row up by its guid when it has one and only falls back to the first field
+    // when the guid is empty (`text/import.rs:318-335`); the log names follow `import_note`
+    // and `DuplicateUpdateResult::log` (`:354-370`, `:401-428`, `:486-499`).
+    let fixture: serde_json::Value = serde_json::from_str(CSV_GUID).unwrap();
+    let header = fixture["header"].as_str().unwrap();
+    let known = ["g_known", "g_same", "g_other", "g_ff"];
+    let mut failures = Vec::new();
+    for (name, case) in fixture["cases"].as_object().unwrap() {
+        let row: Vec<&str> = case["row"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for (option, resolution) in [
+            ("update", CsvDupeResolution::Update),
+            ("preserve", CsvDupeResolution::Preserve),
+            ("duplicate", CsvDupeResolution::Duplicate),
+        ] {
+            let want = &case["options"][option];
+            let mut col = csv_guid_target();
+            let log = import(&mut col, &format!("{header}{}\n", row.join("\t")), |m| {
+                m.dupe_resolution = resolution;
+            });
+            let mut allowed = known.to_vec();
+            allowed.push(row[0]);
+            let got = serde_json::json!({
+                "new": previews(&log.new),
+                "updated": previews(&log.updated),
+                "duplicate": previews(&log.duplicate),
+                "conflicting": previews(&log.conflicting),
+                "firstFieldMatch": previews(&log.first_field_match),
+                "notes": csv_guid_snapshot(&col, &allowed),
+            });
+            if &got != want {
+                failures.push(format!("{name}/{option}:\n  anki {want}\n  ours {got}"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} differences from real Anki:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

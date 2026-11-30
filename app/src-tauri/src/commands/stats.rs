@@ -85,6 +85,15 @@ pub async fn stats_card_insights(
     with_col(&state, move |col| col.card_insights(card_id)).await
 }
 
+/// Current study streak in days, 0 = hide the line (CCR-STUDY-SUMMARY). Read-only.
+#[tauri::command]
+#[specta::specta]
+pub async fn stats_study_streak(
+    state: State<'_, AppState>,
+) -> Result<athena_core::stats::StudyStreak, AppError> {
+    with_col(&state, |col| col.study_streak()).await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::commands::browser::test_support::{open_state, seed};

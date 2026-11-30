@@ -42,7 +42,7 @@ def main() -> int:
     for name, template in TEMPLATE_ICONS.items():
         path = TAURI / "icons" / name
         digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
-        check(bool(digest) and digest != template, f"{name} is the Athena icon, not Tauri's template")
+        check(bool(digest) and digest != template, f"{name} is our own icon, not Tauri's template")
     check((ROOT / "packaging" / "icon" / "athena-icon.svg").is_file(), "icon master SVG exists")
 
     print("file associations and scheme")

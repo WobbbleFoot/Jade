@@ -7,7 +7,9 @@
 // Test code: a panic is the failure report (the workspace denies these in library code).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod apkg_mtime;
 mod content;
+mod csv_guid;
 mod filtered;
 mod manual;
 mod packages;
@@ -59,6 +61,11 @@ fn deck_counts() {
 }
 
 #[test]
+fn learning_session() {
+    queues::learning_session();
+}
+
+#[test]
 fn renders() {
     content::renders();
 }
@@ -84,6 +91,16 @@ fn load_balancer() {
 }
 
 #[test]
+fn apkg_mtime() {
+    apkg_mtime::apkg_mtime();
+}
+
+#[test]
 fn packages() {
     packages::packages();
+}
+
+#[test]
+fn csv_guid() {
+    csv_guid::csv_guid();
 }

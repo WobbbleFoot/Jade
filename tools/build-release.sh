@@ -24,7 +24,10 @@ fi
 pnpm -C app tauri "${args[@]}" "$@"
 
 echo
-bundle_dir="${CARGO_TARGET_DIR:-target}/release/bundle"
+# Cargo's target dir, which an agent worktree's .cargo/config.toml may move (TOOLING-2).
+target_dir=$(cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
+  | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])' || true)
+bundle_dir="${target_dir:-target}/release/bundle"
 echo "[release] installers are in: $bundle_dir/"
 find "$bundle_dir" -maxdepth 2 -type f \
   \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' \) \

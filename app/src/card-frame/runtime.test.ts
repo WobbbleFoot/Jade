@@ -363,3 +363,167 @@ describe("audio queue", () => {
     expect(audio.played).toEqual(["a.mp3"]);
   });
 });
+
+describe("reveal fade (CARDFRAME-REVEAL)", () => {
+  interface FakeAnim {
+    el: Element;
+    keyframes: unknown;
+    options: KeyframeAnimationOptions;
+    onfinish: (() => void) | null;
+    oncancel: (() => void) | null;
+    cancelled: boolean;
+    cancel: () => void;
+    finish: () => void;
+  }
+  let anims: FakeAnim[] = [];
+  let awaited = 0;
+  const proto = Element.prototype as unknown as { animate?: unknown };
+  let original: unknown;
+
+  beforeEach(() => {
+    anims = [];
+    awaited = 0;
+    original = proto.animate;
+    proto.animate = function (
+      this: Element,
+      keyframes: unknown,
+      options: KeyframeAnimationOptions,
+    ) {
+      const a: FakeAnim = {
+        el: this,
+        keyframes,
+        options,
+        onfinish: null,
+        oncancel: null,
+        cancelled: false,
+        cancel() {
+          a.cancelled = true;
+          a.oncancel?.();
+        },
+        finish() {
+          a.onfinish?.();
+        },
+      };
+      // Anything that would await the fade reads one of these promises.
+      for (const name of ["finished", "ready"] as const)
+        Object.defineProperty(a, name, {
+          get() {
+            awaited += 1;
+            return new Promise(() => undefined);
+          },
+        });
+      anims.push(a);
+      return a;
+    };
+  });
+  afterEach(() => {
+    if (original === undefined) delete proto.animate;
+    else proto.animate = original;
+  });
+
+  const Q = '<p id="q">Front</p><hr id="answer"><p id="a">Back</p><b id="b">More</b>';
+
+  it("fades the elements after #answer: 120 ms, ease-out, opacity only, fill backwards", () => {
+    const { render } = setup();
+    render({ html: Q });
+    expect(anims).toHaveLength(0);
+    render({ html: Q, side: "answer", seq: 2 });
+    expect(anims.map((a) => a.el.id)).toEqual(["a", "b"]);
+    expect(anims[0]?.keyframes).toEqual([{ opacity: 0 }]);
+    expect(anims[0]?.options).toEqual({ duration: 120, easing: "ease-out", fill: "backwards" });
+  });
+
+  it("fades the later siblings of each ancestor of a nested #answer, skipping script/style/link", () => {
+    const { render } = setup();
+    const html =
+      '<div id="o"><p>Front</p><div id="in"><hr id="answer"><i id="i1">x</i></div><i id="i2">y</i></div><script>1</script><style></style><u id="u">z</u>';
+    render({ html });
+    render({ html, side: "answer", seq: 2 });
+    expect(anims.map((a) => a.el.id)).toEqual(["i1", "i2", "u"]);
+  });
+
+  it("wraps a bare text run in a plain custom element, then restores the same text node", () => {
+    const { render, qa } = setup();
+    const html = "Front<hr id=answer>Back text";
+    render({ html });
+    render({ html, side: "answer", seq: 2 });
+    const wrapper = qa()?.querySelector("athena-reveal");
+    expect(wrapper?.attributes.length).toBe(0);
+    const text = wrapper?.firstChild;
+    expect(anims).toHaveLength(1);
+    anims[0]?.finish();
+    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(qa()?.innerHTML).toBe('Front<hr id="answer">Back text');
+    expect(qa()?.lastChild).toBe(text);
+  });
+
+  it("does not wrap whitespace-only text", () => {
+    const { render, qa } = setup();
+    const html = "<p>Q</p><hr id=answer>\n  <p>A</p>\n";
+    render({ html });
+    render({ html, side: "answer", seq: 2 });
+    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(anims).toHaveLength(1);
+  });
+
+  it("leaves no wrapper when a re-render cancels a running fade", () => {
+    const { render, qa } = setup();
+    const html = "Front<hr id=answer>Back";
+    render({ html });
+    render({ html, side: "answer", seq: 2 });
+    expect(qa()?.querySelector("athena-reveal")).not.toBeNull();
+    render({ html, side: "answer", seq: 3 });
+    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(anims.every((a) => a.cancelled)).toBe(true);
+    expect(anims).toHaveLength(1);
+  });
+
+  it("does not animate answer to answer, a first answer render, no #answer, or no animate", () => {
+    const { render } = setup();
+    render({ html: Q, side: "answer" });
+    render({ html: Q, side: "answer", seq: 2 });
+    render({ html: "<p>cloze</p>", seq: 3 });
+    render({ html: "<p>cloze answer</p>", side: "answer", seq: 4 });
+    expect(anims).toHaveLength(0);
+    delete proto.animate;
+    render({ html: Q, seq: 5 });
+    render({ html: Q, side: "answer", seq: 6 });
+    expect(anims).toHaveLength(0);
+  });
+
+  it("reports drawn with the answer offset in the reveal task, never waiting for the fade", () => {
+    const { render, posted } = setup();
+    render({ html: Q });
+    render({ html: Q, side: "answer", seq: 2 });
+    expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2 });
+    expect(posted.at(-1)).toHaveProperty("answerTop");
+    expect(anims).toHaveLength(2);
+    expect(anims.some((a) => a.cancelled)).toBe(false);
+  });
+
+  // answer -> next card < 50 ms (DESIGN_SYSTEM §5.3): the render path is synchronous. The fade is
+  // started and forgotten: `drawn` is posted in the same call, before any animation has finished,
+  // and nothing reads an animation's `finished`/`ready` promise (nothing awaits the fade).
+  it("never awaits the fade: render returns synchronously, drawn goes out with the fade running", () => {
+    const { render, posted } = setup();
+    render({ html: Q });
+    const drawnBefore = posted.filter((m) => (m as { type: string }).type === "drawn").length;
+    render({ html: Q, side: "answer", seq: 2 });
+    expect(anims).toHaveLength(2);
+    expect(anims.every((a) => !a.cancelled)).toBe(true);
+    const drawn = posted.filter((m) => (m as { type: string }).type === "drawn");
+    expect(drawn).toHaveLength(drawnBefore + 1);
+    expect(awaited).toBe(0);
+  });
+
+  it("autoplays at reveal and forwards keys during the fade", () => {
+    const { render, audio, keys, setTrusted } = setup();
+    const avTags = [{ kind: "sound", filename: "x.mp3" }] as const;
+    render({ html: Q });
+    render({ html: Q, side: "answer", seq: 2, autoplay: true, avTags: [...avTags] });
+    expect(audio.played).toEqual(["x.mp3"]);
+    setTrusted(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    expect(keys.at(-1)).toMatchObject({ type: "key", key: "3" });
+  });
+});

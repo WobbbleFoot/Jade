@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../../design/testing";
 import { type AppError, commands, type Deck } from "../../../ipc/bindings";
 import { installMockIpc } from "../../../ipc/mock/install";
+import { newJobId } from "../../maintenance/api";
 import { DeckActionsMenu } from "./DeckActionsMenu";
 import { DeckDescription } from "./DeckDescription";
 import { ExportDeckDialog } from "./ExportDeckDialog";
@@ -123,6 +124,51 @@ describe("export and menu", () => {
     });
     expect(exportApkg.mock.calls[0]?.[0]).toBe("/tmp/deck.apkg");
     expect(exportApkg.mock.calls[0]?.[1].scope).toEqual({ deck: deck.id });
+  });
+
+  it("exports with an id from the shared job counter, which extras no longer has of its own", async () => {
+    const deck = await firstDeck();
+    const exportApkg = vi.fn(commands.exportApkg);
+    renderThemed(
+      <ExportDeckDialog deck={deck} open onOpenChange={() => undefined} api={{ exportApkg }} />,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
+    const before = newJobId();
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => {
+      expect(exportApkg).toHaveBeenCalledTimes(1);
+    });
+    const id = exportApkg.mock.calls[0]?.[2];
+    expect(Number.isSafeInteger(id)).toBe(true);
+    expect(id).toBe(before + 1);
+    expect(id).toBeGreaterThanOrEqual(1_000);
+    expect(newJobId()).toBe(before + 2);
+    expect("nextJobId" in (await import("./logic"))).toBe(false);
+  });
+
+  it("gives every export its own id even when the clock does not move", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+      const deck = await firstDeck();
+      const exportApkg = vi.fn(commands.exportApkg);
+      renderThemed(
+        <ExportDeckDialog deck={deck} open onOpenChange={() => undefined} api={{ exportApkg }} />,
+      );
+      await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
+      const seen: number[] = [newJobId()];
+      for (let i = 0; i < 2; i++) {
+        await userEvent.click(screen.getByRole("button", { name: "Export" }));
+        await waitFor(() => {
+          expect(exportApkg).toHaveBeenCalledTimes(i + 1);
+        });
+        seen.push(exportApkg.mock.calls[i]?.[2] ?? -1, newJobId());
+      }
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("menu: study selects the deck, stats and export are reachable", async () => {

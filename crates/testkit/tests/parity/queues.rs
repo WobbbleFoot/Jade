@@ -2,6 +2,7 @@
 //! queues-search unit tests (`builder_tests.rs::parity_collection`, `counts_tests.rs::Fixture`),
 //! but every value comes from the fixture input.
 
+use athena_core::cards::CardQueue;
 use athena_core::collection::Collection;
 use athena_core::deckconfig::{
     DeckConfigInner, NewCardGatherPriority, NewCardSortOrder, ReviewCardOrder, ReviewMix,
@@ -12,6 +13,7 @@ use athena_core::notes::Note;
 use athena_core::notetype::{CardTemplate, NoteField, Notetype};
 use athena_core::ops::Op;
 use athena_core::scheduler::queue::{DeckTreeNodeWithCounts, QueueEntryKind};
+use athena_core::scheduler::states::Rating;
 use athena_core::time::FixedClock;
 use serde_json::{Value, json};
 
@@ -264,4 +266,110 @@ pub fn deck_counts() {
         );
     }
     report.finish("deck_counts");
+}
+
+/// The generator's `_ls_run` (LEARN-QUEUE-PARITY): one default-deck collection, the scenario's
+/// cards (new cards at positions 1.. in order, learning cards crafted with dues relative to T0),
+/// then each operation at `T0 + at` seconds on a fixed clock: `fetch` is `get_queued_cards(100)`
+/// (labels, Anki queue numbers, counts), `answer` answers a card by label (or the first card of the
+/// last fetch for `"top"`) and records its queue and, if intraday, its due relative to T0.
+pub fn learning_session() {
+    use std::collections::HashMap;
+
+    let fixture = load("learning_session");
+    let mut report = Report::default();
+    for scenario in scenarios(&fixture) {
+        let input = &scenario["input"];
+        let clock = FixedClock::at_secs(crate::support::NOW);
+        let mut col = collection(&clock, false);
+        let nt = notetype(&mut col, 1);
+        let mut ids: HashMap<String, CardId> = HashMap::new();
+        let mut labels: HashMap<CardId, String> = HashMap::new();
+        for (i, card) in input["cards"].as_array().unwrap().iter().enumerate() {
+            let id = CardId(int(card, "id"));
+            let label = card["label"].as_str().unwrap().to_string();
+            add_note(
+                &mut col,
+                &nt,
+                id.0 / 100,
+                DeckId(1),
+                i32::try_from(i + 1).unwrap(),
+            );
+            if int(&card["card"], "queue") != 0 {
+                craft(&mut col, id, &card["card"]);
+            }
+            ids.insert(label.clone(), id);
+            labels.insert(id, label);
+        }
+        let mut at_now = 0;
+        let mut last_order: Vec<String> = Vec::new();
+        let mut steps = Vec::new();
+        for op in input["ops"].as_array().unwrap() {
+            let at = op[1].as_i64().unwrap();
+            clock.advance_secs(at - at_now);
+            at_now = at;
+            if op[0] == "fetch" {
+                // Optional `[.., limit, intraday_only]` (LEARN-FETCH-LIMIT); older ops have two items.
+                let limit = op.get(2).and_then(Value::as_u64).unwrap_or(100);
+                let only = op.get(3).and_then(Value::as_bool).unwrap_or(false);
+                let queued = col
+                    .get_queued_cards(u32::try_from(limit).unwrap(), only)
+                    .unwrap();
+                last_order = queued
+                    .cards
+                    .iter()
+                    .map(|q| labels[&q.card.id].clone())
+                    .collect();
+                steps.push(json!({
+                    "op": "fetch",
+                    "order": last_order,
+                    "queues": queued.cards.iter().map(|q| match q.kind {
+                        QueueEntryKind::New => 0,
+                        QueueEntryKind::Learning => 1,
+                        QueueEntryKind::Review => 2,
+                    }).collect::<Vec<_>>(),
+                    "counts": {
+                        "new": queued.counts.new,
+                        "learning": queued.counts.learning,
+                        "review": queued.counts.review,
+                    },
+                }));
+                continue;
+            }
+            let wanted = op[2].as_str().unwrap();
+            let label = if wanted == "top" {
+                last_order.first().cloned()
+            } else {
+                Some(wanted.to_string())
+            };
+            let Some(label) = label else {
+                steps.push(json!({"op": "answer", "card": null}));
+                continue;
+            };
+            let rating = match op[3].as_str().unwrap() {
+                "again" => Rating::Again,
+                "hard" => Rating::Hard,
+                "good" => Rating::Good,
+                "easy" => Rating::Easy,
+                other => panic!("unknown rating {other}"),
+            };
+            crate::scheduler::answer(&mut col, ids[&label], rating);
+            let card = col.get_card(ids[&label]).unwrap().unwrap();
+            let mut out = json!({
+                "op": "answer",
+                "card": label,
+                "rating": op[3],
+                "queue": card.queue as i64,
+            });
+            if card.queue == CardQueue::Learn {
+                out["dueSecsFromT0"] = (i64::from(card.due) - crate::support::NOW).into();
+            }
+            steps.push(out);
+        }
+        report.scenario(
+            scenario["name"].as_str().unwrap(),
+            diff(&json!(steps), &scenario["output"]["steps"], 0.0),
+        );
+    }
+    report.finish("learning_session");
 }

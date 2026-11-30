@@ -11,6 +11,8 @@
 #[cfg(test)]
 mod answers_tests;
 #[cfg(test)]
+mod mtime_tests;
+#[cfg(test)]
 mod other_tests;
 #[cfg(test)]
 mod tests;
@@ -97,6 +99,23 @@ fn is_newer(condition: UpdateCondition, foreign: TimestampSecs, ours: TimestampS
         UpdateCondition::Always => true,
         UpdateCondition::Never => false,
         UpdateCondition::IfNewer => foreign > ours,
+    }
+}
+
+/// Anki's rule for a note whose guid exists (`should_update`, `notes.rs:521-531`; its use in
+/// `maybe_update_existing_note`, `:416-428`): the mtimes decide, never the content. `Always`
+/// writes whenever they differ, so an older incoming note lowers the stored mtime, and an equal
+/// mtime is a duplicate. A write takes the incoming note whole (`update_note`, `:461-482`),
+/// mtime included, and logs it as updated even when nothing in it changed.
+fn should_update_note(
+    condition: UpdateCondition,
+    existing: TimestampSecs,
+    incoming: TimestampSecs,
+) -> bool {
+    match condition {
+        UpdateCondition::IfNewer => existing < incoming,
+        UpdateCondition::Always => existing != incoming,
+        UpdateCondition::Never => false,
     }
 }
 
@@ -444,8 +463,7 @@ impl<'a> Merger<'a> {
                         continue;
                     }
                     self.notes.insert(foreign.id, existing.id);
-                    let differs = existing.fields != note.fields || existing.tags != note.tags;
-                    if differs && is_newer(self.options.update_notes, note.mtime, existing_mtime) {
+                    if should_update_note(self.options.update_notes, existing_mtime, note.mtime) {
                         note.id = existing.id;
                         note.tags = col.register_tags(&note.tags)?;
                         note.usn = Usn::PENDING;

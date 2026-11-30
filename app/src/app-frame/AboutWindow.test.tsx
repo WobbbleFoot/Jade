@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { APP_NAME } from "../config/brand";
 import { renderThemed } from "../design/testing";
 import { type LegalInfo, mockCommands } from "../ipc/bindings";
 import { buildMockHandlers } from "../ipc/mock/install";
@@ -10,9 +11,9 @@ import { AboutView, AboutWindow } from "./AboutWindow";
 
 const LEGAL: LegalInfo = {
   licenseSpdx: "AGPL-3.0-or-later",
-  sourceOffer: "Athena is free software. Its source is available.",
+  sourceOffer: `${APP_NAME} is free software. Its source is available.`,
   sourceUrl: "https://example.invalid/source",
-  copyright: "Copyright © 2026 The Athena contributors",
+  copyright: `Copyright © 2026 The ${APP_NAME} contributors`,
   compatibilityNote: "Imports Anki .apkg files.",
   credits: [
     { name: "FSRS", detail: "Scheduling", license: "MIT", url: "https://example.invalid/f" },
@@ -38,10 +39,10 @@ function renderWindow(over: Record<string, () => unknown> = {}) {
 describe("About window (A-Q8, A-P16.01)", () => {
   it("shows the legal data from the backend", async () => {
     renderWindow({ appLegal: () => LEGAL });
-    expect(await screen.findByRole("heading", { level: 1, name: "Athena" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: APP_NAME })).toBeInTheDocument();
     expect(screen.getByText("Version 0.1.0")).toBeInTheDocument();
     expect(screen.getByText("AGPL-3.0-or-later")).toBeInTheDocument();
-    expect(screen.getByText("Copyright © 2026 The Athena contributors")).toBeInTheDocument();
+    expect(screen.getByText(`Copyright © 2026 The ${APP_NAME} contributors`)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "https://example.invalid/source" })).toHaveAttribute(
       "href",
       "https://example.invalid/source",

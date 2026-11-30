@@ -233,6 +233,7 @@ name = "athena-app"
 version = "0.1.0"
 dependencies = [
  "athena-core",
+ "dirs",
  "keyring",
  "serde",
  "serde_json",

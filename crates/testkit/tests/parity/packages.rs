@@ -19,13 +19,13 @@ use crate::support::{Report, card_state, diff, load, scenarios};
 /// The source collection's `col.crt` (every package file carries it). The generator ran on the
 /// day this crt was written, so Anki's "today" for the fixture is day 0 and `dueDaysFromToday`
 /// equals the raw due day. A clock 6 h after the crt gives the same "today" here.
-const SOURCE_CRT: i64 = 1_795_597_200;
+pub(super) const SOURCE_CRT: i64 = 1_795_597_200;
 
 /// A scratch folder under `$TMPDIR`, removed on drop.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "athena-parity-{label}-{}-{:?}",
             std::process::id(),
@@ -36,7 +36,7 @@ impl Scratch {
         Scratch(path)
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 }
@@ -47,7 +47,7 @@ impl Drop for Scratch {
     }
 }
 
-fn package_path(file: &str) -> PathBuf {
+pub(super) fn package_path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/parity")
         .join(file)
@@ -59,8 +59,13 @@ fn clock() -> Arc<FixedClock> {
 
 /// A fresh file-backed collection (media needs a folder) whose `crt` equals the source's.
 fn fresh(dir: &Scratch) -> Collection {
+    fresh_at(dir, clock())
+}
+
+/// [`fresh`] with the caller's clock (to move time between edits).
+pub(super) fn fresh_at(dir: &Scratch, clock: Arc<FixedClock>) -> Collection {
     let col = CollectionBuilder::new(dir.file("col.anki2"))
-        .clock(clock())
+        .clock(clock)
         .build()
         .unwrap();
     // The expectations were recorded against an Anki target without stock note types (see

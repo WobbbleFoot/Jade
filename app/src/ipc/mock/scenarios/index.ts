@@ -11,6 +11,7 @@ import { profilesScenario } from "./profiles";
 import { settingsScenario } from "./settings";
 import { statsScenario } from "./stats";
 import { studyScenario } from "./study";
+import { studySummaryScenario } from "./study-summary";
 import { syncScenario } from "./sync";
 import type { Scenario } from "./types";
 
@@ -28,5 +29,6 @@ export const scenarios: readonly Scenario[] = [
   settingsScenario,
   statsScenario,
   studyScenario,
+  studySummaryScenario,
   syncScenario,
 ];

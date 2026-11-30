@@ -189,7 +189,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). |
+| `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). With `intraday_learning_only` the result is every now and ahead learning card and `fetch_limit` is ignored, as in Anki (LEARN-FETCH-LIMIT). |
 | `study_counts` | scope: StudyScope | `QueueCounts` | P05.04 | Counts for the scope (CCR-29). |
 | `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
 | `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
@@ -285,3 +285,8 @@ Registered by the master on 2026-12-01. The package path always comes from the u
 | `plugins_approve` | id: string, approved: Permission[] | `PluginInfo` | P14.01b | Records approval for new permissions after an update. |
 | `plugins_set_enabled` | id: string, enabled: boolean | `PluginInfo` | P14.01b | Turns a plugin on or off for this profile. |
 | `plugins_uninstall` | id: string | `()` | P14.01b | Removes the plugin and its state. |
+
+## CCR-STUDY-SUMMARY (2026-11-30, additive; read-only)
+- `stats_study_streak() -> StudyStreak { days: u32 }`: the collection-wide current study streak in core study days (0 = hide).
+- `study_session_mark() -> SessionMark { sinceMs: i64 }`: the Clock's now in ms, taken when Study opens.
+- `study_session_summary(sinceMs: i64) -> SessionSummary { timeSecs: u32, answered: u32, cards: u32, remembered: u32 }`: answers with `sinceMs < id <= now`; `InvalidInput` naming "session mark" outside ±(2^53−1).

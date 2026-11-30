@@ -24,7 +24,7 @@ if $every || rust_changed; then
   rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
   echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
   if [ "$pkgs" = "--workspace" ]; then
-    cp "${CARGO_TARGET_DIR:-$ROOT/target}/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
+    cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
       || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
     echo "nextest=1" >>"$RAN"
   fi

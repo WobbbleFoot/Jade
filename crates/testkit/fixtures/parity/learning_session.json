@@ -1,0 +1,1771 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "learning_session",
+ "scenarios": [
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 1198,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "y"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "x",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "nudge_next_due_cutoff_minus2",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "y",
+       "x"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 1199,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "y"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "x",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "nudge_next_due_cutoff_minus1",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 1200,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "y"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "x",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "nudge_next_due_cutoff_at",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 1201,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "y"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "x",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "nudge_next_due_cutoff_plus1",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 1,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x"
+      ],
+      "queues": [
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x"
+      ],
+      "queues": [
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 1200,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "y"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      3,
+      "x",
+      "again"
+     ],
+     [
+      "fetch",
+      3
+     ]
+    ]
+   },
+   "name": "requeue_uses_the_cutoff_before_the_answer",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 63,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "y"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": 1202,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "fetch",
+      3
+     ],
+     [
+      "answer",
+      3,
+      "n",
+      "easy"
+     ],
+     [
+      "fetch",
+      3
+     ]
+    ]
+   },
+   "name": "window_is_anchored_at_the_last_answer",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 0,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n"
+      ],
+      "queues": [
+       0
+      ]
+     },
+     {
+      "counts": {
+       "learning": 0,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n"
+      ],
+      "queues": [
+       0
+      ]
+     },
+     {
+      "card": "n",
+      "op": "answer",
+      "queue": 2,
+      "rating": "easy"
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l"
+      ],
+      "queues": [
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "dueSecs": 1202,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100100,
+      "label": "l1"
+     },
+     {
+      "card": {
+       "dueSecs": 1204,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l2"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "fetch",
+      3
+     ],
+     [
+      "fetch",
+      6
+     ]
+    ]
+   },
+   "name": "all_zero_refreshes_the_cutoff_once",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 0,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [],
+      "queues": []
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1"
+      ],
+      "queues": [
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1"
+      ],
+      "queues": [
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": 2,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "fetch",
+      3
+     ],
+     [
+      "answer",
+      3,
+      "n",
+      "good"
+     ],
+     [
+      "fetch",
+      3
+     ]
+    ]
+   },
+   "name": "due_card_waits_for_the_next_answer",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 1,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n",
+       "l"
+      ],
+      "queues": [
+       0,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n",
+       "l"
+      ],
+      "queues": [
+       0,
+       1
+      ]
+     },
+     {
+      "card": "n",
+      "dueSecsFromT0": 603,
+      "op": "answer",
+      "queue": 1,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l",
+       "n"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": 1200,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l1"
+     },
+     {
+      "card": {
+       "dueSecs": 1201,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100300,
+      "label": "l2"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "fetch",
+      3
+     ],
+     [
+      "answer",
+      3,
+      "n",
+      "easy"
+     ],
+     [
+      "fetch",
+      3
+     ]
+    ]
+   },
+   "name": "window_edge_is_inclusive",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 1,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n",
+       "l1"
+      ],
+      "queues": [
+       0,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 1,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n",
+       "l1"
+      ],
+      "queues": [
+       0,
+       1
+      ]
+     },
+     {
+      "card": "n",
+      "op": "answer",
+      "queue": 2,
+      "rating": "easy"
+     },
+     {
+      "counts": {
+       "learning": 2,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 100,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100300,
+      "label": "a"
+     },
+     {
+      "card": {
+       "dueSecs": 10,
+       "left": 2,
+       "queue": 1,
+       "reps": 0,
+       "type": 1
+      },
+      "id": 100400,
+      "label": "z"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "x",
+      "good"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "requeue_orders_by_reps_then_due",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 3,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "n",
+       "a",
+       "z"
+      ],
+      "queues": [
+       1,
+       0,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 600,
+      "op": "answer",
+      "queue": 1,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 3,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n",
+       "a",
+       "x",
+       "z"
+      ],
+      "queues": [
+       0,
+       1,
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": 500,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "a"
+     },
+     {
+      "card": {
+       "dueSecs": -10,
+       "left": 2,
+       "queue": 1,
+       "reps": 0,
+       "type": 1
+      },
+      "id": 100300,
+      "label": "z"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "now_and_ahead_are_filters",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 2,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "z",
+       "n",
+       "a"
+      ],
+      "queues": [
+       1,
+       0,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n1"
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100200,
+      "label": "n2"
+     },
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100300,
+      "label": "n3"
+     },
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100400,
+      "label": "x"
+     },
+     {
+      "card": {
+       "dueSecs": 700,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100500,
+      "label": "y"
+     },
+     {
+      "card": {
+       "dueSecs": 1000,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100600,
+      "label": "w"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "good"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "hard"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "good"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "good"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "again"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "easy"
+     ],
+     [
+      "fetch",
+      0
+     ],
+     [
+      "answer",
+      0,
+      "top",
+      "good"
+     ],
+     [
+      "fetch",
+      0
+     ]
+    ]
+   },
+   "name": "session_follows_the_top_card",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 3,
+       "new": 3,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "n1",
+       "n2",
+       "n3",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       0,
+       0,
+       0,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 3,
+       "new": 3,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n1",
+       "n2",
+       "n3",
+       "x",
+       "y",
+       "w"
+      ],
+      "queues": [
+       0,
+       0,
+       0,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n1",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 2,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n2",
+       "n3",
+       "n1",
+       "x",
+       "y",
+       "w"
+      ],
+      "queues": [
+       0,
+       0,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n2",
+      "dueSecsFromT0": 600,
+      "op": "answer",
+      "queue": 1,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 5,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n3",
+       "n1",
+       "x",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n3",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n1",
+       "x",
+       "n3",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n1",
+      "dueSecsFromT0": 330,
+      "op": "answer",
+      "queue": 1,
+      "rating": "hard"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "n3",
+       "n1",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n3",
+       "x",
+       "n1",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n3",
+      "dueSecsFromT0": 600,
+      "op": "answer",
+      "queue": 1,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "n1",
+       "n3",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n1",
+       "x",
+       "n3",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n1",
+      "dueSecsFromT0": 600,
+      "op": "answer",
+      "queue": 1,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "x",
+       "n3",
+       "n1",
+       "n2",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "x",
+      "dueSecsFromT0": 60,
+      "op": "answer",
+      "queue": 1,
+      "rating": "again"
+     },
+     {
+      "counts": {
+       "learning": 6,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n3",
+       "n1",
+       "n2",
+       "x",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n3",
+      "op": "answer",
+      "queue": 2,
+      "rating": "easy"
+     },
+     {
+      "counts": {
+       "learning": 5,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n1",
+       "n2",
+       "x",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "card": "n1",
+      "op": "answer",
+      "queue": 2,
+      "rating": "good"
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 0,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "n2",
+       "x",
+       "y",
+       "w"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l1"
+     },
+     {
+      "card": {
+       "dueSecs": -20,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100300,
+      "label": "l2"
+     },
+     {
+      "card": {
+       "dueSecs": -10,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100400,
+      "label": "l3"
+     },
+     {
+      "card": {
+       "dueSecs": 500,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100500,
+      "label": "a"
+     },
+     {
+      "card": {
+       "dueSecs": 2000,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100600,
+      "label": "far"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0,
+      2,
+      true
+     ],
+     [
+      "fetch",
+      0,
+      0,
+      true
+     ],
+     [
+      "fetch",
+      0,
+      2,
+      false
+     ]
+    ]
+   },
+   "name": "intraday_only_ignores_fetch_limit",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2",
+       "l3",
+       "a"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2",
+       "l3",
+       "a"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

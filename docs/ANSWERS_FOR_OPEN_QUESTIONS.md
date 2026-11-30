@@ -17,7 +17,7 @@
 | Step | Answers to read |
 |---|---|
 | Preact (any step touching the runtime, bundle budget or PREACT-* branches) | A-PREACT-HOLD, A-PREACT-PROOF |
-| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands), A-NAME-JADE (the product is named Jade; Athena is internal) |
+| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands), A-NAME-JADE (the product is named Jade, inside the code too since amendment 2) |
 | P04.05 | A-Q14 |
 | P05.05 | A-P05.05 |
 | P05.06 / P15.07 (parity) | A-Q22, A-P12.01, A-Q20, A-Q12 |
@@ -247,4 +247,29 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
     - on first start, if the old app-id data folders exist and the new ones don't, copy them across, verify the copy, and only then retire the old ones;
     - the same for config, local data, the webview's stored preferences and any keychain entries named after the id;
     - it is data-safety code: tested, never deletes before a verified copy, and safe to interrupt.
+- **Amendment 2 (2026-11-30, owner to the master, verbatim):** "Actually I change my mind, change everything inside the codebase and everything henceforth from now to name the app and refer to it as Jade". This replaces the bullet "Internal name: Athena, unchanged" above.
+  - The code, crates, identifiers, docs, agent files and all new work use Jade. The change is made in one step, JADE-RENAME; until it lands, existing `athena-*` names stay as they are.
+  - History records (LOG, reports, history docs) are not rewritten.
 - **Index:** all steps.
+
+**A-CARD-WRAP: long unbroken words wrap (2026-11-30).** The owner's answer, relayed by the chat session and confirmed to the master directly ("Both correct"), verbatim: "Wrap onto next line". A card word of hundreds of characters with no spaces wraps inside the card frame, never clipped and never scrolled sideways. Step CARD-WRAP (ui-study, inside the sandboxed card frame's own styles). **Index:** CARD-WRAP, card frame, reviewer.
+
+**A-NO-VM: the Arch VM move is dropped (2026-11-30).** The owner's answer, relayed by the chat session and confirmed directly ("Both correct"), verbatim: "Not happening forget it". The work stays on this machine. The local-only Preact branches no longer need pushing for a move; A-PREACT-HOLD still keeps them local and untouched. **Index:** all (machine and infrastructure).
+
+**A-RTL-CHARTS, A-APKG-MTIME and A-STREAK-ORPHANS (2026-11-30).** The chat session put three interim decisions to the owner, who replied "Yes send". The owner then confirmed all three to the master directly ("All three correct"):
+- **A-RTL-CHARTS:** in right-to-left locales, time-axis charts (review history, forecast, heatmap) are mirrored so time runs right to left. Numerals stay as normal. This overrules the interim decision. **Index:** stats and charts, I18N-LANGS.
+- **A-APKG-MTIME:** imports match Anki fully. (1) CSV guid rows behave as in Anki: confirmed, done in CSV-GUID-PARITY. (2) On an .apkg update with identical content, write the incoming note's mtime (and usn) as Anki does (`rslib/src/import_export/package/apkg/import/notes.rs:467-478`). This overrules "keep Athena's skip". **Index:** import/export (interop-parity).
+- **A-STREAK-ORPHANS:** the collection study streak does not count review rows whose cards no longer exist; it joins cards, like the deck streak. This overrules the interim decision. It is display only: the rows are still imported and exported untouched. **Index:** stats (queues-search), CCR-STUDY-SUMMARY.
+
+## Answers recorded 2026-11-30 (master session project-hercules-25)
+
+**A-I18N-DIGITS and A-I18N-RELOAD (2026-11-30).** The master asked two questions from the I18N-LANGS plan; the owner answered the master directly.
+- **A-I18N-DIGITS.** Question: Western digits (0–9) everywhere, which the master recommended, or each language's own digits in Arabic and Bengali? Owner, verbatim: "Digits in arabic/bengali, your recommendation as long as in accomodates the user's needs 100% in their typing." So the app **shows** Western digits in every language. **Typing is never restricted:** wherever a user types a number (number fields, intervals, limits, search values, dates), Arabic-Indic and Bengali digits are accepted and read as the same number, and text the user types into notes, tags, deck names and search is stored exactly as typed. Each sub-step that touches an input has a test for it.
+- **A-I18N-RELOAD.** Question: may the window reload itself when the language changes (today it applies at the next launch)? Owner, verbatim: "Reload window on language change? Yes, good idea". The window reloads on a language change; other open windows reload too; no app restart.
+- **Index:** I18N-LANGS (every sub-step), Settings, any step with a number input.
+
+**A-I18N-LANGS — the fifteen interface languages for 1.0 (2026-11-30; replaces the ten-language reading of the same day).** The chat session relayed that the owner wanted the list chosen again; the master asked the owner directly. Owner, verbatim: "Overhaul everything and research on top ten most languages to be used on Anki like apps and perhaps top 10 most spoken languages in the world maybe?" and, on Urdu, the chosen option "Add Urdu". After the research (`docs/orchestration/notes/i18n-language-research.md`) the master offered three lists; owner's chosen option, verbatim: "By use, wider, 15".
+- **The list:** English (`en`), Spanish (`es`), Portuguese with Brazilian wording (`pt`), Simplified Chinese (`zh-Hans`), German (`de`), Japanese (`ja`), French (`fr`), Russian (`ru`), Arabic (`ar`), Italian (`it`), Urdu (`ur`), Polish (`pl`), Traditional Chinese (`zh-Hant`), Korean (`ko`), Hindi (`hi`).
+- **Not in 1.0:** Bengali and Indonesian (they were on the withdrawn list). Either can be added later with no new infrastructure.
+- **What it changes:** right-to-left now covers Arabic and Urdu (Urdu needs a Nastaliq font fallback and taller lines); the CJK font fallback covers Simplified and Traditional Chinese, Japanese and Korean; Devanagari stays for Hindi; the Bengali fallback is no longer needed. A system set to Traditional Chinese now starts in Traditional Chinese (this replaces the master's interim "falls back to English").
+- **Index:** I18N-LANGS (every sub-step), apple-designer's font and line rules (a6).

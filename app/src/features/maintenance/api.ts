@@ -32,9 +32,9 @@ export const defaultApi: MaintenanceApi = commands;
 export type Result<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
 
 /**
- * The one job-id counter for import, export, maintenance, backups and FSRS (they re-export it).
- * Two counters can hand the same id to overlapping jobs, and a progress event or a cancel then
- * reaches the wrong one. It starts at 1,000 so it stays clear of the sync counter (from 1).
+ * The one job-id counter, shared by every feature: import, export, maintenance, backups, FSRS and
+ * sync (they re-export it). Two counters can hand the same id to overlapping jobs, and a progress
+ * event or a cancel then reaches the wrong one.
  */
 let nextJob = 1_000;
 /** A fresh job id for progress-reporting commands. */

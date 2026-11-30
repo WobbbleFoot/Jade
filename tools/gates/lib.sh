@@ -11,6 +11,16 @@ LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
 mkdir -p "$LOGDIR"
 RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
 
+# Cargo's target dir (TOOLING-2): CARGO_TARGET_DIR, else an agent worktree's .cargo/config.toml
+# target-dir (tools/agent-target.sh), else $ROOT/target (CI and the main checkout). Gate logs stay
+# in $LOGDIR, inside the worktree.
+cargo_target_dir() {
+  local d
+  d=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
+    | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])') || d=""
+  echo "${d:-$ROOT/target}"
+}
+
 # True if G1 ran suite $1 (nextest | playwright) successfully in this run.sh invocation.
 g1_ran() {
   local f="$LOGDIR/g1-run.env"

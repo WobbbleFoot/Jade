@@ -4,7 +4,7 @@
   "profiles.backups.empty": "No backups yet",
   "profiles.backups.emptyBody": "Choose Back Up Now to make the first one.",
   "profiles.backups.failed": "The backup couldn’t be created.",
-  "profiles.backups.intro": "Backups of the open profile. Athena makes them automatically while you study.",
+  "profiles.backups.intro": "Backups of the open profile. {appName} makes them automatically while you study.",
   "profiles.backups.list": "Backups",
   "profiles.backups.restore": "Restore…",
   "profiles.backups.restoreConfirm": "Replace my cards",
