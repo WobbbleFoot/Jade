@@ -62,10 +62,16 @@ fn browser_first_page(c: &mut Criterion) {
             .unwrap();
         for i in 1..=n {
             let front = format!("word{}", (i * 7919) % n);
+            // One back in a thousand carries the word the field-search bench looks for.
+            let back = if i % 1000 == 0 {
+                "an explanation of the word"
+            } else {
+                "back"
+            };
             note.execute(rusqlite::params![
                 i,
                 ntid.0,
-                format!("{front}\x1fback"),
+                format!("{front}\x1f{back}"),
                 front
             ])
             .unwrap();
@@ -124,6 +130,18 @@ fn browser_first_page(c: &mut Criterion) {
                 .unwrap();
             col.browser_rows(&page.ids, BrowserMode::Cards, &columns)
                 .unwrap()
+        });
+    });
+    // PERF-BROWSE-PAGING-a: a single-field substring search (audit §2.8: 306 ms, budget 150 ms).
+    c.bench_function("browser field search: back:*explanation* (200k)", |b| {
+        b.iter(|| {
+            col.browser_search(
+                "back:*explanation*",
+                BrowserMode::Cards,
+                BrowserColumn::SortField,
+                false,
+            )
+            .unwrap()
         });
     });
     col.close(false).unwrap();
