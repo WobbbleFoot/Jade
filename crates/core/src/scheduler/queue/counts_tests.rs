@@ -448,7 +448,8 @@ fn deck_tree_budget() {
                  VALUES (?1, 1, ?2, 0, 0, 0, ?3, ?3, ?4, ?5, 2500, 1, 0, 0, 0, 0, 0, '')",
             )
             .unwrap();
-        for i in 0..200_000i64 {
+        let cards = i64::try_from(crate::heavy_cases::scale(200_000, 20_000)).unwrap();
+        for i in 0..cards {
             let deck = decks[usize::try_from(i).unwrap() % decks.len()];
             let (queue, due, ivl) = match i % 4 {
                 0 => (0, i, 0),
@@ -467,7 +468,8 @@ fn deck_tree_budget() {
     let elapsed = start.elapsed();
     assert_eq!(tree.children.len(), 51);
     eprintln!("deck_tree_with_counts: {elapsed:?}");
-    if !cfg!(debug_assertions) {
+    // The timing budget is only meaningful (and only checked) at full size, in release builds.
+    if !cfg!(debug_assertions) && crate::heavy_cases::is_full(200_000) {
         assert!(elapsed.as_millis() < 100, "deck tree took {elapsed:?}");
     }
 }

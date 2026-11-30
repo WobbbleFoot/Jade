@@ -72,6 +72,10 @@ pub use ops::{Op, OpChanges, OpOutput};
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
+#[path = "../tests/it/heavy.rs"]
+mod heavy_cases;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

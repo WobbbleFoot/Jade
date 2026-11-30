@@ -24,7 +24,14 @@ use athena_core::scheduler::states::Rating;
 const MODE_ENV: &str = "ATHENA_KILL_MODE";
 const PATH_ENV: &str = "ATHENA_KILL_PATH";
 const ABORT_ENV: &str = "ATHENA_KILL_ABORT_AT";
-const WORKER: &str = "data_safety_kill_worker";
+
+/// Libtest name of the worker, as `--exact` needs it: the module path inside the one `it`
+/// binary (crate segment stripped) plus the function name. Tracks file moves automatically.
+fn worker() -> String {
+    let path = module_path!();
+    let inner = path.split_once("::").map_or("", |(_, rest)| rest);
+    format!("{inner}::data_safety_kill_worker")
+}
 const SEED_NOTES: usize = 40;
 
 fn fixture(name: &str) -> PathBuf {
@@ -137,7 +144,7 @@ struct Run {
 /// `extra` of wall time, then kills it.
 fn run_and_kill(mode: &str, path: &Path, acks: usize, extra: Duration) -> Run {
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", WORKER, "--nocapture", "--test-threads=1"])
+        .args(["--exact", &worker(), "--nocapture", "--test-threads=1"])
         .env(MODE_ENV, mode)
         .env(PATH_ENV, path)
         .stdout(Stdio::piped())
@@ -340,7 +347,7 @@ fn data_safety_abort_at_each_import_step_rolls_everything_back() {
         };
         let before = counts(&path);
         let out = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", WORKER, "--nocapture", "--test-threads=1"])
+            .args(["--exact", &worker(), "--nocapture", "--test-threads=1"])
             .env(MODE_ENV, "import-abort")
             .env(PATH_ENV, &path)
             .env(ABORT_ENV, at.to_string())
@@ -359,4 +366,46 @@ fn data_safety_abort_at_each_import_step_rolls_everything_back() {
             "abort at note {at} left a partial import"
         );
     }
+}
+
+/// Proof that the harness really kills a real worker: `--exact` matched exactly one test (an ack
+/// arrived), the child died by SIGKILL, and its pid is gone. Red with a wrong worker name.
+#[test]
+fn data_safety_kill_really_kills_a_child_process() {
+    use std::os::unix::process::ExitStatusExt;
+    let path = scratch("proof").join("c.anki2");
+    drop(open(&path));
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &worker(), "--nocapture", "--test-threads=1"])
+        .env(MODE_ENV, "add")
+        .env(PATH_ENV, &path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut acked = 0;
+    for line in lines.by_ref() {
+        if line.unwrap().starts_with("ACK ") {
+            acked += 1;
+            break;
+        }
+    }
+    assert!(
+        acked >= 1,
+        "no ack: worker name {:?} matched no test",
+        worker()
+    );
+    child.kill().unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "not killed by SIGKILL: {status:?}"
+    );
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists() || cfg!(not(target_os = "linux")),
+        "child pid {pid} still exists"
+    );
 }
