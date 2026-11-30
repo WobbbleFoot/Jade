@@ -1196,6 +1196,11 @@ wobbblefoot, verbatim (typed as their own answer): "Leave them. Also keep whispe
 - `sheet-d.png` retaken and copied in (318,208 B); **looked at**: no bar on any of the ten pictures; layouts as before; the answer buttons sit lower now that the bar's room is gone.
 - Report: the owner's sentence under the status line; a "Revision 1" section answering F1, F2, the history question and the owner's two instructions; file sizes corrected.
 
+**10:33Z | COMMIT + GATE | `93dc4c8`** "docs(design): review round 1 answered; the owner confirms the mix and has the prototype bar removed from D; checks 367/0 in two engines (AW-EXPLORE, P19.11)". Quick gate on it, unpiped: `G0 SKIP (no Rust or app paths changed)`, `G1 SKIP (no Rust or app paths changed)`, `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change)`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —`.
+
+**after `93dc4c8` | MSG-OUT | round 1 answered, new head to the master** (msg `a777fac5`): F1, F2, the owner's change, the check lines, the owner's sentence verbatim with my reading, and that I send `MERGE-LOCK AW-EXPLORE` when it logs APPROVE.
+- **State:** waiting for the master's APPROVE. Then, in order: `MERGE-LOCK AW-EXPLORE` with the head → `OK` → `git merge --no-edit main` (the trailer on the merge commit) → quick gate and gitleaks over the branch's commits → the URL and size check → push the branch, open the PR as the record → `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com` → read the merge commit's author and committer → `MERGED AW-EXPLORE <sha>`, `MERGE-UNLOCK`. Local `main` is behind `origin/main`: `git fetch origin` first.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
