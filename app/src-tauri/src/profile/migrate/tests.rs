@@ -944,10 +944,10 @@ fn t11_a_later_essential_failure_commits_none_of_the_earlier_roots() {
 }
 
 #[test]
-fn t11_a_commit_that_cannot_rename_cleans_up_what_is_left() {
+fn t11_a_new_folder_that_cannot_be_created_aborts_cleanly() {
     let world = World::new();
     world.seed_old();
-    // The new data folder's parent is a file, so neither creating nor renaming can succeed.
+    // The new data folder's parent is a file, so neither the staging folder nor the rename can work.
     fs::create_dir_all(&world.base.config).unwrap();
     let blocked = world.tmp.path().join("blocked");
     put(&blocked, b"a file where a folder must be");
