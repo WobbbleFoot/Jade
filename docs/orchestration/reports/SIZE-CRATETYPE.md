@@ -1,6 +1,6 @@
 # SIZE-CRATETYPE — report (platform)
 
-Status: PARTIAL (waiting for the QUIET SLOT timing run). Branch `agent/platform/SIZE-CRATETYPE`, base main a49ec9b.
+Status: DONE. Branch `agent/platform/SIZE-CRATETYPE`, base main a49ec9b.
 
 ## Change
 - `app/src-tauri/Cargo.toml`: `crate-type = ["rlib"]`, with a comment naming P17 and cargo-mobile2 (`src/android/target.rs:74`). `lib.rs` `cfg_attr(mobile, tauri::mobile_entry_point)` untouched. No manifest-parsing test (master's answer 1).
@@ -36,5 +36,12 @@ Not available. No network from the worktree, and `~/.cargo/registry` has no `car
 - The worktree had no `target/`, so "before" was a cold build in this worktree at the base commit, not a reuse of the main checkout's outputs (those are older commits).
 - No scope change. No CCR.
 
-## Pending
-`QUIET SLOT NEEDED: one incremental rebuild before/after (time.rs one-line edit), ~6 min`
+## Incremental rebuild timing (quiet slot)
+Method: `cargo build -p athena-app`, warm tree, one appended comment line in `crates/core/src/time.rs` (reverted afterwards). "Before" = temporarily set the three crate types, "after" = `["rlib"]`. One run each, `TMPDIR=/tmp/sc`.
+- Start `date -u` 2026-11-30 10:18:55Z, load average 2.15 7.58 9.01. Before run began 10:19:03Z (load 2.05).
+- Before (staticlib+cdylib+rlib): 10.13 s.
+- After run began 10:19:27Z (load 1.90), ended 10:19:32Z (load 2.15). After (rlib): 5.60 s.
+- Reading: about 4.5 s (45%) less for this edit, which relinks the app lib and bin. Single run each, a comment-only edit (little recompiled apart from the app crate), so treat the exact gap as indicative, not a benchmark. The size saving (about 470 MB per profile that is no longer written) is the firmer result.
+
+## CI
+Run 46391654793 (per the coordinator): linux gates, native nextest and fork-build on ubuntu, macOS and Windows all passed on this branch.
