@@ -1039,6 +1039,41 @@ wobbblefoot approved the third version through the plan dialog (no words beyond 
 - What it does not allow: any file under `app/`, any `tokens.css` edit.
 - **DECISION:** the handoff file stays and is kept current until AW-EXPLORE merges; it is deleted in that step's last commit.
 
+**09:44Z | COMMIT | `4ea2f63`** "docs(orchestration): apple-designer-f7 takes over; owner's choice and plan 3 logged; handoff and notes current (AW-EXPLORE, P19.11)": the log, the notes, the handoff (§1, §4, §6, §7) and `notes/apple-designer-plan-3-mix.md`.
+
+**09:45Z (clock read 09:45:00Z just before) | MSG-OUT | the approved wording and the data questions** (msg `4e07d0d5`)
+- The plan's four "In plain words" lines as the approved wording; what the plan allows and does not allow; the three flow changes that come with C; the owner answers it leaves standing (D3, A-Q19, the accent picker, contrast tests first); the spec sections it touches.
+- Four data questions: the streak in days; session time; cards remembered in the session; next-due on the Study end screen.
+
+**between 09:45:00Z and 09:50:36Z | READ | skills loaded with the Skill tool, and the prototype sources**
+- Skills: `apple-design`, `impeccable` (its launcher and hooks not run, by the project rule; `reference/craft-floor.md` read), `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `micro-interaction`, `break-ui` (its `CATALOG.md` read), `ponytail`, `verification-before-completion`.
+- Read in full: `c.html`, `shared.css`, `shared.js`, `index.html`, `check/click.cjs`, `check/shoot.cjs`.
+
+**between 09:45:00Z and 09:50:36Z | SURPRISE + DECISION | what reading C against real use showed, and what the mix page does about it**
+1. **C's six-segment track cannot hold a real session.** The number of cards is not fixed (Again cards return) and runs to hundreds. Mix: one continuous bar (a transform), whose leading end takes the answer's colour for a moment. That keeps "each answer is confirmed" at any session length.
+2. **C's Study bar has no remaining counts and no "More actions" menu.** The three counts are what Anki users steer by and a setting exists for them; "More actions" is a test contract. Mix: both are there.
+3. **C's second button line ("I knew it · in 10 min") does not survive real text.** With the core's wording ("under 10 min") or German it wraps unevenly in a 150–190 px button. Mix: line 1 is the answer's name and key; line 2 is "in <interval>", and the plain-word gloss sits beside it only when there is room.
+4. **The question moves when the answer is shown** in C, because the card is centred and grows. Mix: the card is anchored at its top edge, so the question never moves on reveal.
+5. **The card tile itself blinks on every card** in C (`data-fresh` on the tile). Mix: the tile stays; only its content changes, with a fade of about 100 ms and no movement.
+6. **The ring.** Mix: two half-rings turned by `transform`, so the sweep needs no stroke animation; at most 400 ms.
+7. **C's facts row is three fixed 172 px boxes**; "120 of 135" does not fit. Mix: the boxes take their content's width.
+8. **Deck tiles and many decks.** Mix: Today shows a tile only for a top-level deck with cards due, in the user's order, at most eight; one line below names the rest and links to the Decks page, which is the labelled list the spec already describes (§5.1). The worst-case data (long, CJK and RTL names, a count of 1, 1,284 cards, a dozen subdecks, zero decks, 200 decks) goes behind a switch on the page.
+9. **Speeds** (owner: "fast and yet still feel fluid"): entering a screen 240 ms with at most three 30 ms steps (C: 460 ms, 50 ms steps); deck-page bars 240 ms with at most 90 ms of delay (C: 500 ms after up to 410 ms); answer feedback 160 ms (C: 280 ms); streak tick 240 ms after 100 ms (C: 420 ms after 900 ms); reveal and next card a 100–120 ms fade, no turn (C: 220 ms turn, 160 ms rise).
+10. **The background** is a fixed layer behind everything, three plain radial gradients built from three colour values and one strength value; no blur filter; off under increased contrast. The switch has off, whisper (default) and soft.
+11. **Button colour candidates** as two sets of three values (fill, writing on the fill, link text), light and dark: aegis gold with dark writing; owl grey-green. A script (`check/colors.cjs`) measures contrast and the distance to the answer and count colours, also under simulated colour-blindness, before any picture is judged.
+- **Not possible for me, said plainly:** the plan says "a look for banding in dark on this laptop's panel". I see screenshots, not the panel. I can measure the step size in the picture; how it looks on the panel is the owner's to see at the gate. It goes into the report under "Not verified".
+
+**between 09:45:41Z and 09:50:36Z | MSG-IN | the master: PALETTE-E2E-VACUOUS plan, answers to the data questions, the wording**
+- PALETTE-E2E-VACUOUS rewrites only the `:58` test: the palette chunk held with `page.route`; a sticky MutationObserver marker (`window.__paletteMounted`); a bubble-phase Escape counter on `window` that must stay 0; then release, `expect.poll(marker)`, a retrying `toHaveCount(0)`, Add focused. Proofs: red ×10 with line 117 deleted (must fail at `toHaveCount`), green ×20, contention ×20 at workers=4, the whole spec ×5, a marker-guard mutation red. Cases 1, 2 and 4 are sound. No change to `openSection` or `gallery-helpers.ts`. Two choices for me: (a) drop the 1 s rAF delay from this case only; (b) keep the Escape counter.
+- Data: (1) a streak exists only per deck (`DeckInsights.streakDays`, `longestStreakDays` from `statsInsightsDeck`), Insights is off by default: a Today streak needs a CCR. (2) No per-session time (`timeTodayMs` is per day): CCR. (3) Cards remembered in the session: nothing: CCR. (4) `studyCongratsInfo(deckId)` already returns `secsUntilNextLearn`, `learnRemaining`, `nextDayAt` and the flags; the deck page uses it; **no CCR, wiring in AW-REF**. It takes 1–3 as one CCR, CCR-STUDY-SUMMARY (queues-search), when the re-plan names exactly what each screen shows. "Keep going" may need core if it means going past daily limits.
+- The approved wording is logged; it asks wobbblefoot to confirm to it directly before the ANSWERS entry. My work is not blocked.
+- Its PERF window starts once MAINTENANCE-MOUNT and CARDINFO-BROWSE finish building; my run comes after.
+
+**09:51Z (clock read 09:50:36Z just before) | MSG-OUT | reply** (msg `b6b6bdd5`)
+- PALETTE-E2E-VACUOUS: no objection; yes to (a), yes to (b); one ask (the report says what each of the three proofs looks like when vacuous).
+- Data noted. The Today streak is collection-wide, in the core's days, a fact and never a loss. "Keep going" = the cards still due today in the other decks, inside today's limits, the set "Study All" gives at that moment; it never passes a daily limit; so no core change expected.
+- Findings 1 and 2 above, for its notes.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
