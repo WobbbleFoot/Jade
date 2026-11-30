@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openSection, waitUntilSettled } from "../gallery-helpers";
+import { openSection, test as walkerTest, waitUntilSettled } from "../gallery-helpers";
 import { modKey } from "../keys";
 import {
   type AppTheme,
@@ -132,8 +132,11 @@ for (const theme of THEMES) {
       await expect(grid).toBeVisible();
     });
 
-    test("deck options: change a value and save", async ({ page }) => {
-      await openSection(page, "deck-options", { theme });
+    // Walks a reused page (R33): the heavy section is the worst fresh load. gallery-focus.spec.ts
+    // checks that Tab visits the same stops on a reused page as on a fresh one.
+    walkerTest("deck options: change a value and save", async ({ galleryWalker }) => {
+      const { page } = galleryWalker;
+      await galleryWalker.open("deck-options", { theme });
       const stops = await tabThrough(page, 20);
       expect(stops.length).toBeGreaterThan(8);
       const save = page.getByRole("button", { name: /^Save/ });
