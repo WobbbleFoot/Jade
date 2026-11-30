@@ -849,11 +849,16 @@ The agent's sizing is about 50 min, including a 20 min full-suite pass with `PW_
 
 **after 06:36:55Z (no clock reading taken) | MSG-OUT + HOLD | quiet confirmed 06:50–07:45Z or until "done"** (msg `56b762ac`). No browser, no node script, no build; docs commits and `git fetch` only. One small ask, the master's call: since the focus check has never been red, one local uncommitted mutation in which the reused arm really starts elsewhere (focus an element in the middle, skip the unmount, then Tab); the check must go red; if it stays green the comparison itself is broken; report either way.
 
+**between 06:36:55Z and 06:38:11Z | COMMIT | `e160fe9`**: this log. Then a plain-words update to wobbblefoot: quiet from 06:50 to about 07:45 UTC; my Tab-key warning did not apply when measured; the choice still waits on them. No reply.
+
+**06:38Z (read at; exact, 06:38:11Z) | MSG-IN | master: the mutation ask is a required proof**
+The reused arm starts mid-section without the unmount or reset, and `gallery-focus.spec.ts` must go red; if it stays green, the agent fixes the comparison before reporting; the result goes in the report either way. No reply sent: nothing was asked.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Quiet 06:50–07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:36Z |
-| Asked, the master's call: show `gallery-focus.spec.ts` red once with a local mutation (it could not be made red by removing the focus reset) | master | 06:36Z |
+| `gallery-focus.spec.ts` must be shown red once by a local mutation (required proof, result in the WARMUP-SCREENS report) | master | 06:38Z |
 | `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Apply the fix by inheritance from the type-role element, not with a universal selector, or its heading check passes wrongly. Optional hardening of the tool offered to the master | me (AW-PRIM); master (hardening, its call) | 06:31Z |
 | WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads; one zero-difference `gallery.visual` run on the final commit. The master tells me when it merges | master | 06:30Z |
 | Joint standing rule (06:30Z): any `openSection` change gets one zero-difference `gallery.visual` run on its final commit before merge. Applies to my steps as well | me, master | 06:30Z |
