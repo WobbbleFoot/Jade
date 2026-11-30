@@ -12,7 +12,7 @@ use unicase::UniCase;
 
 use super::SqliteStorage;
 use super::checkpointer::{
-    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+    Checkpointer, FINISH_WAIT, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
 };
 use crate::error::{AppError, Result};
 
@@ -78,6 +78,46 @@ impl SqliteStorage {
             db,
             recorder: std::cell::RefCell::new(None),
         })
+    }
+
+    /// Trace: the WAL counters of this file (tests and benches).
+    #[cfg(test)]
+    pub(crate) fn trace_wal_frames(&self) -> Option<super::checkpointer::WalFrames> {
+        self.db
+            .path()
+            .and_then(|path| super::checkpointer::wal_frames(Path::new(path)))
+    }
+
+    /// Trace: what the pause found, filled into the backup trace.
+    #[cfg(test)]
+    fn trace_pause(
+        &self,
+        pause: Option<&super::checkpointer::Pause>,
+        before: Option<super::checkpointer::WalFrames>,
+        waited: std::time::Duration,
+    ) {
+        let frames_after = self.trace_wal_frames();
+        let shared = self.checkpointer.as_ref().map(Checkpointer::shared_arc);
+        super::checkpointer::trace::update(|t| {
+            t.pause = pause
+                .map(super::checkpointer::Pause::report)
+                .unwrap_or_default();
+            t.pause.waited = waited;
+            t.frames_before_pause = before;
+            t.frames_after_pause = frames_after;
+            if let Some(shared) = shared {
+                t.passes = shared.pass_log();
+                t.interrupts_sent_total = shared.interrupts_sent();
+            }
+        });
+    }
+
+    /// Trace: passes the checkpointer thread has started (the answer probe counts them).
+    #[cfg(test)]
+    pub(crate) fn trace_passes_started(&self) -> u32 {
+        self.checkpointer
+            .as_ref()
+            .map_or(0, |c| c.shared_arc().passes_started())
     }
 
     /// Stops the checkpointer thread (the perf probe's "before" baseline).
@@ -151,9 +191,21 @@ impl SqliteStorage {
                     .with_details(serde_json::json!({ "reason": "transactionOpen" })),
             );
         }
+        #[cfg(test)]
+        let frames_before = self.trace_wal_frames();
+        #[cfg(test)]
+        let pause_began = std::time::Instant::now();
         // Our own background pass must not hold the checkpoint lock against this one: pause the
-        // thread (interrupting a pass in flight) until this function returns, on every path.
-        let _pause = self.checkpointer.as_ref().map(Checkpointer::pause);
+        // thread until this function returns, on every path.
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let pause = self
+            .checkpointer
+            .as_ref()
+            .map(|checkpointer| checkpointer.pause_for_backup(FINISH_WAIT));
+        #[cfg(test)]
+        self.trace_pause(pause.as_ref(), frames_before, pause_began.elapsed());
+        #[cfg(test)]
+        let truncate_began = std::time::Instant::now();
         let previous: i64 = self
             .db
             .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
@@ -182,6 +234,11 @@ impl SqliteStorage {
                 }
             }
         }
+        #[cfg(test)]
+        super::checkpointer::trace::update(|t| {
+            t.truncate = truncate_began.elapsed();
+            t.attempts = attempts;
+        });
         // Put the session's timeout back before reporting anything.
         let previous = u64::try_from(previous).unwrap_or(0);
         self.db

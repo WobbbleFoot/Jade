@@ -649,3 +649,272 @@ fn pause_stop_close_and_drop_cannot_deadlock() {
     drop(again);
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
+
+// ---- Review round 2: a backup lets a running pass finish; it interrupts only after a bound. -----
+// (The round-1 tests above are unchanged. `pause()` stays round 1's interrupt-at-once; the backup
+// goes through `pause_for_backup`.)
+
+use super::checkpointer::{FINISH_WAIT, wal_frames};
+
+/// An "endless" pass: registers on `checkpointer` and runs a query only an interrupt can end (a
+/// safety deadline interrupts it after 20 s, and `gave_up` records that). Sends on `started` when
+/// the pass is registered. Returns whether the statement was interrupted.
+fn run_endless_pass(
+    checkpointer: &Checkpointer,
+    path: &Path,
+    started: &std::sync::mpsc::Sender<()>,
+    gave_up: &AtomicBool,
+) -> bool {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let guard = checkpointer
+        .register_pass(conn.get_interrupt_handle())
+        .unwrap();
+    let watchdog = conn.get_interrupt_handle();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            if done_rx.recv_timeout(Duration::from_secs(20)).is_err() {
+                gave_up.store(true, Ordering::SeqCst);
+                watchdog.interrupt();
+            }
+        });
+        started.send(()).unwrap();
+        let outcome: rusqlite::Result<i64> = conn.query_row(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) \
+             SELECT count(*) FROM c",
+            [],
+            |r| r.get(0),
+        );
+        let _ = done_tx.send(());
+        drop(guard);
+        outcome.is_err()
+    })
+}
+
+// R2(1): a pass that is running is not interrupted: the backup's pause waits for it. The "pass" is
+// registered by hand and idle (no statement), so any interrupt would be counted but could not
+// end it; the pause returns only when the pass ends by itself.
+#[test]
+fn a_backup_waits_for_a_running_pass_and_never_interrupts_it() {
+    let dir = TempDir::new("finish-wait");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let (waiting_tx, waiting_rx) = std::sync::mpsc::channel();
+    shared.on_pause_waiting(waiting_tx);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    std::thread::scope(|scope| {
+        // Inside the scope, so a failed assertion drops it before the scope waits for the pause.
+        let guard = checkpointer
+            .register_pass(conn.get_interrupt_handle())
+            .unwrap();
+        let pause = scope.spawn(|| checkpointer.pause_for_backup(FINISH_WAIT));
+        waiting_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(
+            shared.interrupts_sent(),
+            0,
+            "the backup interrupted a pass that had time to finish"
+        );
+        drop(guard);
+        let pause = pause.join().unwrap();
+        assert_eq!(shared.interrupts_sent(), 0);
+        let report = pause.report();
+        assert!(
+            report.pass_was_running && !report.deadline_hit,
+            "{report:?}"
+        );
+        assert!(checkpointer.is_paused());
+        drop(pause);
+    });
+    assert!(!checkpointer.is_paused());
+    drop(conn);
+    col.close(false).unwrap();
+}
+
+// R2(2): the real thread's pass, held just after it registers, is waited for by the backup and
+// completes: the observer gets a complete `Pass`, the backup's TRUNCATE needs one attempt, and
+// the WAL is empty afterwards.
+#[test]
+fn a_held_real_pass_completes_when_the_backup_pauses() {
+    let dir = TempDir::new("finish-real");
+    let path = dir.path("collection.db");
+    let off = NoCheckpointer::new();
+    let mut col = open(&path);
+    drop(off);
+    make_scratch(&col);
+    let (observed_tx, observed_rx) = std::sync::mpsc::channel();
+    // Only the size trigger can fire (no idle trigger inside this test's time).
+    let policy = Policy {
+        idle: Duration::from_secs(3_600),
+        ..Policy::default()
+    };
+    let absolute = std::path::absolute(&path).unwrap();
+    col.storage.checkpointer = Checkpointer::spawn_observed(absolute, policy, observed_tx);
+    let checkpointer = col.storage.checkpointer.as_ref().unwrap();
+    let shared = checkpointer.shared_arc();
+    let (start_tx, start_rx) = std::sync::mpsc::channel();
+    checkpointer.on_pass_start(start_tx);
+    let (waiting_tx, waiting_rx) = std::sync::mpsc::channel();
+    shared.on_pause_waiting(waiting_tx);
+    let gate = shared.hold_next_pass();
+    let limit = u64::try_from(JOURNAL_SIZE_LIMIT_BYTES).unwrap();
+    grow_wal_to(&col, &path, limit + 3_000 * FRAME);
+    start_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    let col = std::thread::scope(|scope| {
+        // Inside the scope: a failed assertion opens the gate before the scope waits.
+        let gate = gate;
+        let backup = scope.spawn(move || {
+            let attempts = col.storage.checkpoint_truncate_counted();
+            (col, attempts)
+        });
+        waiting_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(
+            shared.interrupts_sent(),
+            0,
+            "the backup interrupted the pass it should have waited for"
+        );
+        gate.send(()).unwrap();
+        let (col, attempts) = backup.join().unwrap();
+        assert_eq!(attempts.unwrap(), 1);
+        col
+    });
+    let pass = observed_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert!(pass.complete(), "{pass:?}");
+    assert_eq!(len(&wal(&path)), 0);
+    col.close(false).unwrap();
+}
+
+// R2(3): the round-1 guarantee stays as the fallback: a pass that outlasts the bound is
+// interrupted after it, and the pause returns.
+#[test]
+fn a_pass_that_outlasts_the_finish_wait_is_interrupted_after_it() {
+    let dir = TempDir::new("finish-bound");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let gave_up = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let pass = scope.spawn(|| run_endless_pass(&checkpointer, &path, &started_tx, &gave_up));
+        started_rx.recv().unwrap();
+        let began = Instant::now();
+        let pause = checkpointer.pause_for_backup(Duration::from_millis(1));
+        assert!(
+            began.elapsed() < Duration::from_millis(1_800),
+            "the pause did not interrupt the pass after the bound"
+        );
+        assert!(shared.interrupts_sent() >= 1);
+        assert!(pause.report().pass_was_running);
+        assert!(
+            pass.join().unwrap(),
+            "the endless statement was interrupted"
+        );
+        drop(pause);
+    });
+    assert!(!gave_up.load(Ordering::SeqCst));
+    assert!(!checkpointer.is_paused());
+    col.close(false).unwrap();
+}
+
+// R2(4): through the new entry point, the checkpointer resumes after every outcome and
+// pausing, stopping, closing and dropping in any order cannot deadlock.
+#[test]
+fn pause_for_backup_resumes_on_every_path_and_cannot_deadlock_with_stop_close_drop() {
+    let dir = TempDir::new("finish-resume");
+    let path = dir.path("collection.db");
+    let mut col = open(&path);
+    col.add_deck("One").unwrap();
+    let paused = |col: &Collection| col.storage.checkpointer.as_ref().unwrap().is_paused();
+
+    // `checkpoint_truncate` is the backup's way in: success, refused in a transaction, busy.
+    col.storage.checkpoint_truncate().unwrap();
+    assert!(!paused(&col));
+    col.storage.begin_trx().unwrap();
+    assert!(col.storage.checkpoint_truncate().is_err());
+    col.storage.rollback_trx().unwrap();
+    assert!(!paused(&col));
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM col", [], |r| r.get(0))
+        .unwrap();
+    col.add_deck("Two").unwrap();
+    assert!(col.storage.checkpoint_truncate().is_err());
+    assert!(!paused(&col));
+    reader.execute_batch("COMMIT").unwrap();
+    col.storage.checkpoint_truncate().unwrap();
+    assert!(!paused(&col));
+
+    // The two kinds of pause nest; the last drop resumes.
+    let checkpointer = col.storage.checkpointer.as_ref().unwrap();
+    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
+    let plain = checkpointer.pause();
+    drop(plain);
+    assert!(checkpointer.is_paused());
+    drop(backup);
+    assert!(!checkpointer.is_paused());
+
+    // A pause held across close and across drop (the guard owns its state).
+    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
+    col.close(false).unwrap();
+    drop(backup);
+
+    let col = open(&path);
+    let backup = col
+        .storage
+        .checkpointer
+        .as_ref()
+        .unwrap()
+        .pause_for_backup(FINISH_WAIT);
+    drop(col);
+    drop(backup);
+
+    // A stopped checkpointer can still be paused (a stop wins over a pause).
+    let mut checkpointer = idle_checkpointer(&path);
+    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
+    checkpointer.stop();
+    assert!(!checkpointer.is_running());
+    let again = checkpointer.pause_for_backup(FINISH_WAIT);
+    drop(backup);
+    drop(again);
+    std::fs::remove_dir_all(&dir.0).unwrap();
+}
+
+// R2(5): the measurement code reads SQLite's own counters. Guards the byte offsets in
+// `wal_frames` against the bundled SQLite.
+#[test]
+fn wal_frames_reads_the_shm_header() {
+    let dir = TempDir::new("frames");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    make_scratch(&col);
+    for _ in 0..40 {
+        scratch_commit(&col);
+    }
+    let before = wal_frames(&path).unwrap();
+    assert!(before.mx_frame > 40, "{before:?}");
+    assert_eq!(before.n_backfill, 0, "{before:?}");
+    assert!(run_once(&path).unwrap().complete());
+    let flushed = wal_frames(&path).unwrap();
+    assert_eq!(flushed.mx_frame, before.mx_frame);
+    assert_eq!(flushed.n_backfill, flushed.mx_frame, "{flushed:?}");
+    assert_eq!(
+        flushed.n_backfill_attempted, flushed.mx_frame,
+        "{flushed:?}"
+    );
+    let busy: i64 = col
+        .storage
+        .db()
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(busy, 0);
+    let restarted = wal_frames(&path).unwrap();
+    assert_eq!(restarted.mx_frame, 0, "{restarted:?}");
+    assert!(wal_frames(&dir.path("missing.db")).is_none());
+    col.close(false).unwrap();
+}

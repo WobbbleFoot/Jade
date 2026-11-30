@@ -313,9 +313,17 @@ impl Collection {
         force: bool,
         limits: BackupLimits,
     ) -> Result<Option<BackupJob>> {
+        #[cfg(test)]
+        {
+            let _ = crate::storage::checkpointer_trace::take();
+        }
+        #[cfg(test)]
+        let plan_began = std::time::Instant::now();
         let Some(plan) = self.plan_backup(backup_folder, force, limits, false)? else {
             return Ok(None);
         };
+        #[cfg(test)]
+        crate::storage::checkpointer_trace::update(|t| t.plan = plan_began.elapsed());
         let snapshot = self.take_snapshot()?;
         Ok(Some(BackupJob {
             plan,
@@ -432,7 +440,11 @@ impl Collection {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let snapshot = Scratch::named(dir, "snap", ".db");
+        #[cfg(test)]
+        let copy_began = std::time::Instant::now();
         copy_file(&source, &snapshot.path)?;
+        #[cfg(test)]
+        crate::storage::checkpointer_trace::update(|t| t.copy = copy_began.elapsed());
         Ok(snapshot)
     }
 }

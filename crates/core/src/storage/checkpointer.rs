@@ -196,6 +196,12 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
         #[cfg(test)]
         shared.signal_pass_start();
     }
+    #[cfg(test)]
+    if let Some(shared) = shared {
+        shared.wait_gate();
+    }
+    #[cfg(test)]
+    let started = Instant::now();
     let pass = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
         Ok(Pass {
             busy: row.get(0)?,
@@ -203,6 +209,14 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
             checkpointed: row.get(2)?,
         })
     });
+    #[cfg(test)]
+    if let Some(shared) = shared {
+        shared.record_pass(PassRecord {
+            duration: started.elapsed(),
+            ok: pass.is_ok(),
+            complete: pass.as_ref().is_ok_and(Pass::complete),
+        });
+    }
     // The pass is over: a pause may stop waiting. The connection closes after, which is safe (an
     // interrupt handle does nothing once its connection is closed).
     drop(registration);
@@ -246,6 +260,10 @@ pub(crate) fn poll_once_with(
 const PAUSE_WAIT: Duration = Duration::from_secs(2);
 const PAUSE_REINTERRUPT: Duration = Duration::from_millis(5);
 
+/// How long a backup's pause lets a pass already running end by itself (R2). Not used yet: the
+/// stub interrupts at once.
+pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(2);
+
 #[derive(Default)]
 struct State {
     stop: bool,
@@ -256,6 +274,31 @@ struct State {
     /// Tests: told when a pass registers (just before its checkpoint statement).
     #[cfg(test)]
     on_pass_start: Option<Sender<()>>,
+    /// Tests: a pass that has registered waits here until the sender is used or dropped.
+    #[cfg(test)]
+    gate: Option<std::sync::mpsc::Receiver<()>>,
+    /// Tests: told when a pause finds a pass running and is about to deal with it.
+    #[cfg(test)]
+    on_pause_waiting: Option<Sender<()>>,
+    /// Trace: interrupts sent by pauses, passes started, and every finished pass.
+    #[cfg(test)]
+    interrupts_sent: u32,
+    #[cfg(test)]
+    passes_started: u32,
+    #[cfg(test)]
+    pass_log: Vec<PassRecord>,
+}
+
+/// Trace (tests and benches only): one finished pass.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PassRecord {
+    /// How long the checkpoint statement ran.
+    pub(crate) duration: Duration,
+    /// False when SQLite returned an error (an interrupted pass is one).
+    pub(crate) ok: bool,
+    /// Every frame reached the main file.
+    pub(crate) complete: bool,
 }
 
 impl std::fmt::Debug for State {
@@ -299,9 +342,55 @@ impl Shared {
 
     #[cfg(test)]
     fn signal_pass_start(&self) {
-        if let Some(tx) = &self.lock().on_pass_start {
+        let mut state = self.lock();
+        state.passes_started += 1;
+        if let Some(tx) = &state.on_pass_start {
             let _ = tx.send(());
         }
+    }
+
+    /// Tests: a pass that holds a gate waits here (outside the lock) until it opens.
+    #[cfg(test)]
+    fn wait_gate(&self) {
+        let gate = self.lock().gate.take();
+        if let Some(gate) = gate {
+            // A dropped sender opens the gate too, so a failing test cannot hang the thread.
+            let _ = gate.recv();
+        }
+    }
+
+    #[cfg(test)]
+    fn record_pass(&self, record: PassRecord) {
+        self.lock().pass_log.push(record);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interrupts_sent(&self) -> u32 {
+        self.lock().interrupts_sent
+    }
+
+    #[cfg(test)]
+    pub(crate) fn passes_started(&self) -> u32 {
+        self.lock().passes_started
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pass_log(&self) -> Vec<PassRecord> {
+        self.lock().pass_log.clone()
+    }
+
+    /// Tests: `tx` gets a message when a pause finds a pass running.
+    #[cfg(test)]
+    pub(crate) fn on_pause_waiting(&self, tx: Sender<()>) {
+        self.lock().on_pause_waiting = Some(tx);
+    }
+
+    /// Tests: the next pass that registers waits until the returned sender is used or dropped.
+    #[cfg(test)]
+    pub(crate) fn hold_next_pass(&self) -> Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.lock().gate = Some(rx);
+        tx
     }
 }
 
@@ -320,37 +409,85 @@ impl Drop for PassGuard<'_> {
 /// its TRUNCATE checkpoint (`SqliteStorage::checkpoint_truncate`) so it never queues behind our
 /// own multi-second pass. It owns its state, so it may outlive the checkpointer; a stop wins over
 /// a pause.
-pub(crate) struct Pause(Arc<Shared>);
+pub(crate) struct Pause {
+    shared: Arc<Shared>,
+    #[cfg(test)]
+    report: PauseReport,
+}
+
+/// Trace (tests and benches only): what a pause found and did.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct PauseReport {
+    /// How long the pause took to return.
+    pub(crate) waited: Duration,
+    /// A pass was registered when the pause began.
+    pub(crate) pass_was_running: bool,
+    /// Interrupts this pause sent.
+    pub(crate) interrupts: u32,
+    /// The pause gave up waiting with the pass still registered.
+    pub(crate) deadline_hit: bool,
+}
 
 impl Pause {
-    fn new(shared: &Arc<Shared>) -> Self {
+    // STUB (step 1 of PERF-CHECKPOINT R2): `finish_wait` is not used yet; this is round 1's
+    // interrupt-at-once behaviour, so the new tests can be seen red against it.
+    fn new(shared: &Arc<Shared>, _finish_wait: Duration) -> Self {
+        #[cfg(test)]
+        let began = Instant::now();
         let deadline = Instant::now() + PAUSE_WAIT;
         let mut state = shared.lock();
         state.pauses += 1;
+        #[cfg(test)]
+        let (pass_was_running, interrupts_before) = (state.pass.is_some(), state.interrupts_sent);
+        #[cfg(test)]
+        if pass_was_running && let Some(tx) = &state.on_pause_waiting {
+            let _ = tx.send(());
+        }
         while let Some(handle) = state.pass.as_ref() {
             let now = Instant::now();
             if now >= deadline {
                 break;
             }
             handle.interrupt();
+            #[cfg(test)]
+            {
+                state.interrupts_sent += 1;
+            }
             state = shared
                 .pass_done
                 .wait_timeout(state, PAUSE_REINTERRUPT.min(deadline - now))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
+        #[cfg(test)]
+        let report = PauseReport {
+            waited: began.elapsed(),
+            pass_was_running,
+            interrupts: state.interrupts_sent - interrupts_before,
+            deadline_hit: state.pass.is_some(),
+        };
         drop(state);
-        Self(Arc::clone(shared))
+        Self {
+            shared: Arc::clone(shared),
+            #[cfg(test)]
+            report,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn report(&self) -> PauseReport {
+        self.report
     }
 }
 
 impl Drop for Pause {
     fn drop(&mut self) {
         {
-            let mut state = self.0.lock();
+            let mut state = self.shared.lock();
             state.pauses = state.pauses.saturating_sub(1);
         }
-        self.0.wake.notify_all();
+        self.shared.wake.notify_all();
     }
 }
 
@@ -410,8 +547,15 @@ impl Checkpointer {
 
     /// Pauses the checkpointer until the returned guard drops: interrupts a pass in flight and
     /// waits (bounded) for it to end, so a TRUNCATE checkpoint right after finds the lock free.
+    #[cfg(test)]
     pub(crate) fn pause(&self) -> Pause {
-        Pause::new(&self.shared)
+        Pause::new(&self.shared, Duration::ZERO)
+    }
+
+    /// The backup's pause (PERF-CHECKPOINT R2): no pass starts, and a pass already running gets
+    /// up to `finish_wait` to end by itself before it is interrupted.
+    pub(crate) fn pause_for_backup(&self, finish_wait: Duration) -> Pause {
+        Pause::new(&self.shared, finish_wait)
     }
 
     #[cfg(test)]
@@ -434,6 +578,12 @@ impl Checkpointer {
     #[cfg(test)]
     pub(crate) fn on_pass_start(&self, tx: Sender<()>) {
         self.shared.lock().on_pass_start = Some(tx);
+    }
+
+    /// Tests and benches: the shared state, by owner.
+    #[cfg(test)]
+    pub(crate) fn shared_arc(&self) -> Arc<Shared> {
+        Arc::clone(&self.shared)
     }
 
     /// Whether the thread has not been stopped and joined yet (tests).
@@ -474,6 +624,88 @@ fn run_thread(shared: &Shared, db: &Path, policy: Policy, observer: Option<&Send
         {
             let _ = observer.send(pass);
         }
+    }
+}
+
+/// The WAL's counters, read straight from the wal-index header (tests and benches only).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WalFrames {
+    /// `WalIndexHdr.mxFrame`: the last valid frame in the WAL.
+    pub(crate) mx_frame: u32,
+    /// `WalCkptInfo.nBackfill`: frames written back into the main file.
+    pub(crate) n_backfill: u32,
+    /// `WalCkptInfo.nBackfillAttempted`: frames a checkpoint has started to write back.
+    pub(crate) n_backfill_attempted: u32,
+}
+
+/// Reads the frame counters from `<db>-shm` with `std::fs`: no SQLite lock is taken and nothing
+/// in the WAL is disturbed. Layout (SQLite 3.54.1, `libsqlite3-sys-0.40.0/sqlite3/sqlite3.c`):
+/// `WalIndexHdr` is 48 bytes and stored twice, `mxFrame` is the u32 at byte 16; `WalCkptInfo`
+/// follows at byte 96: `nBackfill` at 96, `aReadMark[5]` at 100, `aLock[8]` at 120 and
+/// `nBackfillAttempted` at 128. Byte order is the machine's. `None` when the file is missing or
+/// shorter than the 136-byte header.
+#[cfg(test)]
+pub(crate) fn wal_frames(db: &Path) -> Option<WalFrames> {
+    use std::io::Read;
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-shm");
+    let mut header = [0_u8; 136];
+    std::fs::File::open(PathBuf::from(name))
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    let word = |at: usize| {
+        u32::from_ne_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    Some(WalFrames {
+        mx_frame: word(16),
+        n_backfill: word(96),
+        n_backfill_attempted: word(128),
+    })
+}
+
+/// What the last backup on this thread did under the lock (tests and benches only). The pieces
+/// are filled in by `SqliteStorage::checkpoint_truncate_counted` and `Collection::take_snapshot`;
+/// read it with [`trace::take`] after `start_backup`.
+#[cfg(test)]
+pub(crate) mod trace {
+    use std::cell::RefCell;
+    use std::time::Duration;
+
+    use super::{PassRecord, PauseReport, WalFrames};
+
+    #[derive(Debug, Clone, Default)]
+    pub(crate) struct BackupTrace {
+        /// `plan_backup`: folder guard, due check, directory scans.
+        pub(crate) plan: Duration,
+        /// The pause: waiting for (or interrupting) our own pass.
+        pub(crate) pause: PauseReport,
+        /// WAL counters when the backup began, and after the pause.
+        pub(crate) frames_before_pause: Option<WalFrames>,
+        pub(crate) frames_after_pause: Option<WalFrames>,
+        /// All TRUNCATE attempts together, and how many there were.
+        pub(crate) truncate: Duration,
+        pub(crate) attempts: u32,
+        /// `copy_file` of the main file.
+        pub(crate) copy: Duration,
+        /// Every pass the thread finished so far.
+        pub(crate) passes: Vec<PassRecord>,
+        /// Interrupts sent to passes over the checkpointer's life.
+        pub(crate) interrupts_sent_total: u32,
+    }
+
+    thread_local! {
+        static LAST: RefCell<BackupTrace> = RefCell::new(BackupTrace::default());
+    }
+
+    pub(crate) fn update(f: impl FnOnce(&mut BackupTrace)) {
+        LAST.with(|last| f(&mut last.borrow_mut()));
+    }
+
+    /// The trace of the latest backup on this thread; the next backup starts empty.
+    pub(crate) fn take() -> BackupTrace {
+        LAST.with(|last| std::mem::take(&mut *last.borrow_mut()))
     }
 }
 

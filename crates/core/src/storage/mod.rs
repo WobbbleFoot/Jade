@@ -42,6 +42,10 @@ pub(crate) use card::CardDeckColumn;
 pub(crate) use card::{card_queue_from_i64, card_type_from_i64};
 #[cfg(test)]
 pub(crate) use card::{card_queue_to_i64, card_type_to_i64};
+#[cfg(test)]
+pub(crate) use checkpointer::WalFrames;
+#[cfg(test)]
+pub(crate) use checkpointer::trace as checkpointer_trace;
 pub use inspect::{CollectionInfo, QueryResult};
 pub(crate) use note::fill_sort_field_and_checksum;
 pub(crate) use notetype::{normalize_notetype_for_save, same_content};
