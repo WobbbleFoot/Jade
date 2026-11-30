@@ -56,34 +56,70 @@ test("letters typed straight after the shortcut reach the palette input (late fr
 });
 
 test("Escape pressed straight after the shortcut closes the palette again", async ({ page }) => {
+  // The palette's code is held back, so when Escape is pressed there is no input yet: the key can
+  // only be handled by the type-ahead buffer. Three things keep this test from passing vacuously:
+  //  - a sticky MutationObserver marker records that the palette really mounted (even if it closes
+  //    again at once), so "closed" below is never a pass before the palette ever existed;
+  //  - an Escape counter below the type-ahead listener stays at 0: the buffer swallowed the key
+  //    (a leaked Escape would reach whatever is underneath the palette);
+  //  - the close is asserted with a retrying count, only after the marker is set.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/CommandPalette/, async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.addInitScript(() => {
-    const frame = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (callback) =>
-      frame(() => {
-        setTimeout(() => {
-          callback(performance.now());
-        }, 1000);
-      });
+    const w = window as unknown as { __paletteMounted: boolean; __escapes: number };
+    w.__paletteMounted = false;
+    w.__escapes = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches("[data-command-palette]") || node.querySelector("[data-command-palette]"))
+          )
+            w.__paletteMounted = true;
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
   });
   await openApp(page);
+  // The Escape counter sits on <html> in the capture phase: just below the document-level capture
+  // listener of the type-ahead buffer, so it counts an Escape only if the buffer did not take it.
+  // (Not on window in the bubble phase: Base UI's floating roots stop Escape before it gets there,
+  // so such a counter reads 0 even when the buffer is not armed.) Added after the page has loaded
+  // because <html> does not exist yet in an init script.
+  await page.evaluate(() => {
+    const w = window as unknown as { __escapes: number };
+    document.documentElement.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape") w.__escapes += 1;
+      },
+      true,
+    );
+  });
+  const state = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __paletteMounted: boolean; __escapes: number };
+      return { mounted: w.__paletteMounted, escapes: w.__escapes };
+    });
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
-  await page.keyboard.press("Escape");
-  // A palette that wrongly stayed in the queue appears only after its code has loaded, it has
-  // mounted and its queued frame has run. Wait for each by state: the network idle (the palette
-  // chunk is in), then a probe frame queued now. Every frame is a second late here, so the probe
-  // fires after the palette has mounted and run its own queued frame. (Not "no frame pending": the
-  // app keeps requesting frames, and under CPU throttle that never reaches zero.)
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          resolve();
-        });
-      }),
-  );
+  await page.keyboard.press("Escape"); // nothing awaited in between
+  // While the code is held: no palette yet, and the buffered Escape did not leak to the page.
   await expect(page.locator("[data-command-palette]")).toHaveCount(0);
+  expect(await state()).toEqual({ mounted: false, escapes: 0 });
+  release();
+  // The palette did mount (the shortcut was handled), then the buffered Escape closed it again.
+  await expect.poll(async () => (await state()).mounted).toBe(true);
+  await expect(page.locator("[data-command-palette]")).toHaveCount(0);
+  expect((await state()).escapes).toBe(0);
+  // Focus is back on the opener (Add had it before the shortcut; this holds only after a close).
   await expect(page.getByRole("button", { name: "Add" })).toBeFocused();
 });
 
