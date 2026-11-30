@@ -1,6 +1,6 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
-STATUS: **PARTIAL after review round 1.** The code for R1 (the backup pauses the checkpointer) is done, tested and gated; the proof needs `QUIET SLOT NEEDED: perf_bench_backup_lock_time 8 of 8 on ext4 plus one 500-answer ext4 re-probe, ~10 min`. Round 0 result stands: the checkpointer cuts answer stalls from 343-540 ms max to 5-6 ms on a real disk.
+STATUS: **R1 proof run: 7 of 8, not 8 of 8.** The pause removed `checkpointBusy` (0 of 8 runs; it was 5 of 8 before), but one run failed the bench's own 1000 ms lock budget (1049 ms), and the lock time is bimodal (22-24 ms in 3 runs, 750-1049 ms in 5). The re-probe is not "unchanged": 1 answer over 10 ms, max 17.65 ms (see "R1 proof" below). Round 0 result for answers stands in the 500-answer runs of round 0 (max 5-6 ms), but the one re-probe at load ~2.4 did not reproduce it.
 
 ## Review round 1 (master, PERF-CHECKPOINT-R1.md): the backup pauses the checkpointer
 Finding 1 (blocking): a backup right after a huge commit lost to our own multi-second PASSIVE pass (`checkpointBusy`, 5 of 8 runs on ext4). Fix, as asked, no new public API:
@@ -12,7 +12,41 @@ Finding 1 (blocking): a backup right after a huge commit lost to our own multi-s
 - Finding 3 (known limit, idle trigger stays at 2 s): the paced 2.1 s run (60 answers, max 10.5 ms, one answer over 10 ms, mean 1.17 ms against 0.43) is an adversarial alignment of pass and answer; any idle value collides with some study pace. Documented here, not changed.
 - Finding 4 (env knobs kept): `ATHENA_BENCH_PACE_MS`, `ATHENA_BENCH_ANSWERS`, `ATHENA_BENCH_SETTLE_MS` (probe in `backup/perf_bench.rs`). **Timing only means something with `TMPDIR` on a real disk** (this machine's `/tmp` is tmpfs, where fsync is free and no stall shows); the probe's module comment says so too.
 - Setup note: `tools/agent-target.sh` does not exist on my base (main@4368144a), so I used the worktree's default `target/` and never set `CARGO_TARGET_DIR`.
-- Proof still to run in the quiet slot: the 8 of 8 and the re-probe below.
+- Proof: see "R1 proof" directly below (run in the quiet slot, 2026-11-30, branch `agent/core-storage/PERF-CHECKPOINT-r1`, no Rust file changed since e3a89036).
+
+### R1 proof (quiet slot, ext4 `TMPDIR=/home/wobbblefoot/.cache/athena-perf-checkpoint`, `ATHENA_HEAVY_CASES=full`, release)
+`perf_bench_backup_lock_time` x 8, each run once, none repeated; the budget in the test is lock under 1000 ms. Raw output of every run was kept while the runs lasted; run 1's failure is quoted below.
+
+| Run | Start (UTC) | uptime load at start (1 min) | Result | lock ms | checkpointBusy |
+|---|---|---|---|---|---|
+| 1 | 17:33:37 | 1.46 | **FAIL** (`lock held 1049 ms at 200000 cards`, perf_bench.rs:154) | 1049 | no |
+| 2 | 17:34:05 | 1.98 | pass | 23 | no |
+| 3 | 17:34:32 | 2.53 | pass | 24 | no |
+| 4 | 17:35:00 | 2.82 | pass | 22 | no |
+| 5 | 17:35:28 | 2.72 | pass | 782 | no |
+| 6 | 17:35:55 | 2.65 | pass | 848 | no |
+| 7 | 17:36:23 | 2.57 | pass | 750 | no |
+| 8 | 17:36:51 | 2.41 | pass | 898 | no |
+
+Real count: **7 of 8 pass, 1 of 8 fails** (the 1000 ms budget, not `checkpointBusy`). The coordinator's load check (below 2) was met for the first run only (1.46); the load was 2.0-2.8 for runs 2-8, which my own runs raised (the 1-minute average includes them). The `date -u` and `uptime` of every run end are in the scratchpad `summary.txt` (not committed); the starts are above.
+
+Failed-run output (run 1): `perf_bench backup cards=200000 lock_ms=1049 job_ms=12723 job_peak_rss_mib=311 live_ms=12602 live_peak_rss_mib=282 colpkg_mib=8`, then `lock held 1049 ms at 200000 cards`.
+
+What it shows about the pause:
+- The pause does its job: no run hit `checkpointBusy` and none needed a second TRUNCATE attempt to fail (5 of 8 failed that way before the fix). A backup no longer queues behind our pass.
+- The remaining failure is a different thing: the lock time is bimodal, 22-24 ms in 3 runs (the checkpoint backlog was already flushed, so TRUNCATE had nothing to do) against 750-1049 ms in 5 runs (the TRUNCATE flushed the backlog itself, under the collection lock). Before the fix the "pass had not started yet" case measured 414-547 ms; now it is 750-1049 ms, and the 1000 ms budget sits inside that spread.
+- I did NOT instrument the pause, so I cannot say from this data whether the 2 s `PAUSE_WAIT` expired in any run or whether the interrupt was honoured at once. A hypothesis, not a finding: an interrupted pass has already written part of the backlog into the main file without the fsync the pass would have done at its end, so the backup's TRUNCATE has to sync that too, which would explain 750-1049 against 414-547 ms. I cannot name the cause, so per the brief I changed no code and wrote no test.
+- Options for the master (not built): (1) let the pause wait for a pass that is near its end instead of interrupting it, (2) count the lock budget from after the TRUNCATE (the lock the user feels is the copy, not the flush), or (3) instrument the pause (time spent waiting, whether the deadline hit, WAL frames left at TRUNCATE) and re-run 8 in a quiet slot to name the cause before changing anything.
+
+500-answer ext4 re-probe (`perf_bench_answer`, 17:37:18 UTC, load 2.41): 
+| | answers | max ms | p99 ms | mean ms | over 10 ms | big write ms | first answer after it ms | backup lock ms | checkpoint_busy |
+|---|---|---|---|---|---|---|---|---|---|
+| before (old settings, same run) | 500 | 638.75 | 54.49 | 2.244 | 10 | 357.6 | 9.20 | 36 | false |
+| after (checkpointer + pause) | 500 | **17.65** | 0.39 | 0.270 | **1** | 87.3 | 0.26 | **864** | false |
+
+Not "unchanged from the earlier probe": the earlier runs had max 5.5-5.8 ms and none over 10 ms; this one had one answer at 17.65 ms. p99 and mean are the same as before (0.39 against 0.38-0.43; 0.27 against 0.24). The machine load was 2.3-2.8 for the whole proof (the earlier probe ran at 0.8-1.0), and a single one-off outlier is consistent with that, but I have a single run and cannot tell load from a real regression. Not repeated, as the brief says. The probe's backup lock after the big write with no settle is 864 ms (earlier probe: 505 ms): the same bimodal-high value as the lock-time bench.
+
+Cache directory deleted afterwards. No code changed in this round.
 - Gate lines for R1 (commit 50fda50a plus a comment-only edit): `just check-fast` OK, 1043 passed, 3 skipped. Quick gate: G0 PASS (64 s) - **G1 FAIL only on "new #[ignore] tests (3 > baseline 2)"** (24 s; approved by the master, baseline applied at integration; the tests themselves passed in check-fast) - G8 PASS (4 s).
 
 (The sections below are from round 0 and are kept as they were, apart from the finding, which round 1 answers.)
