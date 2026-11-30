@@ -861,10 +861,15 @@ The WARMUP-SCREENS proof slot began at about 06:31Z, when the agent resumed, not
 
 **06:39Z | CHECK + MSG-OUT | what ran here inside that slot** (msg `2d345b88`). From this log: between 06:30:56Z and 06:39Z I ran `git fetch origin`, `git log`, `git show` of `tools/smoke/opsz.mjs`, three docs commits (`9531805`, `e160fe9`, `4c77010`) and file edits. No browser, no node script, no build. The `gh` log download was at 06:26–06:27Z, before the slot. Sent to the master for its record. Quiet holds until 07:45Z or its "done".
 
+**between 06:39:11Z and 06:39:26Z | COMMIT | `8bade8f`**: this log.
+
+**06:39Z (read at; exact, 06:39:26Z) | MSG-IN | master: "Correcting my correction: the start was ~06:36Z, not 06:31Z."**
+Its evidence: the resume went out in the same turn as the 06:37Z booking entry in LOG. The end stays 07:45Z. No reply sent: my account of what ran here starts at 06:30:56Z, so it covers a start at 06:36Z as well, and nothing in it changes.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet from about 06:31Z to 07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:39Z |
+| Quiet from about 06:36Z to 07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:39Z |
 | `gallery-focus.spec.ts` must be shown red once by a local mutation (required proof, result in the WARMUP-SCREENS report) | master | 06:38Z |
 | `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Apply the fix by inheritance from the type-role element, not with a universal selector, or its heading check passes wrongly. Optional hardening of the tool offered to the master | me (AW-PRIM); master (hardening, its call) | 06:31Z |
 | WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads; one zero-difference `gallery.visual` run on the final commit. The master tells me when it merges | master | 06:30Z |
