@@ -294,9 +294,20 @@ mod tests {
             assert!(!is_document_type(sub), "{sub}");
         }
         // Windows/Android: only the frame host (as the handler sees it) serves documents.
-        assert!(host_serves_documents(UrlForm::HttpLocalhost, Some("frame.localhost")));
-        for host in [Some("localhost"), Some("evil.example"), Some("frame.localhost.evil"), None] {
-            assert!(!host_serves_documents(UrlForm::HttpLocalhost, host), "{host:?}");
+        assert!(host_serves_documents(
+            UrlForm::HttpLocalhost,
+            Some("frame.localhost")
+        ));
+        for host in [
+            Some("localhost"),
+            Some("evil.example"),
+            Some("frame.localhost.evil"),
+            None,
+        ] {
+            assert!(
+                !host_serves_documents(UrlForm::HttpLocalhost, host),
+                "{host:?}"
+            );
         }
         assert!(host_serves_documents(UrlForm::Scheme, Some("localhost")));
     }

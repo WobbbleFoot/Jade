@@ -197,11 +197,16 @@ mod tests {
 
     #[test]
     fn frame_carries_the_sandboxing_csp_in_both_url_forms() {
-        for base in [
-            "athena-plugin://localhost",
-            "http://athena-plugin.localhost",
+        // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
+        for (form, base) in [
+            (UrlForm::Scheme, "athena-plugin://localhost"),
+            (UrlForm::HttpLocalhost, "athena-plugin://frame.localhost"),
         ] {
-            let res = get(&format!("{base}/demo.plugin/__frame.html"));
+            let req = Request::builder()
+                .uri(format!("{base}/demo.plugin/__frame.html"))
+                .body(Vec::new())
+                .unwrap();
+            let res = serve_on(form, &req, open);
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
                 res.headers()["content-security-policy"],
@@ -270,9 +275,14 @@ mod tests {
         };
         let win = UrlForm::HttpLocalhost;
         for doc in ["__frame.html", "page.html", "page.htm", "logo.svg", "d.pdf"] {
-            let on = |host: &str| serve_at(win, &format!("athena-plugin://{host}/demo.plugin/{doc}"));
+            let on =
+                |host: &str| serve_at(win, &format!("athena-plugin://{host}/demo.plugin/{doc}"));
             assert_eq!(on("frame.localhost").status(), StatusCode::OK, "{doc}");
-            assert_eq!(on("localhost").status(), StatusCode::NOT_FOUND, "{doc} on the old host");
+            assert_eq!(
+                on("localhost").status(),
+                StatusCode::NOT_FOUND,
+                "{doc} on the old host"
+            );
             let one_host = serve_at(
                 UrlForm::Scheme,
                 &format!("athena-plugin://localhost/demo.plugin/{doc}"),

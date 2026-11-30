@@ -1,14 +1,77 @@
-//! Navigation guard (SEC-S01a): every app window refuses a top-level navigation to anything but
-//! the app's own origin (plus the Vite dev server in debug builds).
+//! Navigation guard (SEC-S01a): every app window refuses a navigation to anything but the app's
+//! own origin (plus the Vite dev server in debug builds), so no document of ours, a plugin's
+//! packaged page or a remote page can become the window's own top-level page. Tauri allows every
+//! navigation when the app registers no handler (tauri `manager/webview.rs`: the handler is
+//! optional, then the plugins' hook, then `true`), so without this guard nothing refused them.
+//!
+//! The engine's hook has no frame information. WebView2 reports top-level navigations only, so on
+//! Windows the guard is exact. WebKit (macOS, Linux) also reports sub-frame loads through the same
+//! callback, with no way to tell them apart: refusing the two frame documents the app embeds
+//! (the card frame and a plugin's `__frame.html`) would break every card and plugin, so exactly
+//! those two URLs pass on WebKit and everything else is refused. Whether WebKit really reports
+//! sub-frames is to be probed on a real webview; if it does not, delete the exception
+//! (`embeds_frame_documents`).
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Runtime, Url};
 
-use crate::protocols::csp::UrlForm;
+use crate::protocols::csp::{CARD_SCHEME, PLUGIN_SCHEME, UrlForm};
+use crate::protocols::{card, plugin};
 
-/// Whether a webview of the app may navigate to `url`.
-pub fn allows(_form: UrlForm, _url: &Url, _dev_origin: Option<&Url>) -> bool {
-    true
+/// Whether this form's webview reports sub-frame navigations to the navigation hook.
+const fn embeds_frame_documents(form: UrlForm) -> bool {
+    matches!(form, UrlForm::Scheme)
+}
+
+/// Whether a webview of the app may navigate to `url`. `dev_origin` is the dev server's URL in
+/// debug builds, `None` in release builds.
+pub fn allows(form: UrlForm, url: &Url, dev_origin: Option<&Url>) -> bool {
+    is_app_origin(form, url)
+        || dev_origin.is_some_and(|dev| same_origin(url, dev))
+        || matches!(url.as_str(), "about:blank" | "about:srcdoc")
+        || (embeds_frame_documents(form) && is_embedded_frame_document(url))
+}
+
+/// Plain `scheme://host` with no port, user or password.
+fn bare(url: &Url) -> bool {
+    url.port().is_none() && url.username().is_empty() && url.password().is_none()
+}
+
+/// The app's own pages: `tauri://localhost` (WebKit) or `http(s)://tauri.localhost` (WebView2).
+/// The other form's origin is not one: on WebKit `tauri.localhost` is an ordinary loopback host.
+fn is_app_origin(form: UrlForm, url: &Url) -> bool {
+    bare(url)
+        && match form {
+            UrlForm::Scheme => url.scheme() == "tauri" && url.host_str() == Some("localhost"),
+            UrlForm::HttpLocalhost => {
+                matches!(url.scheme(), "http" | "https")
+                    && url.host_str() == Some("tauri.localhost")
+            }
+        }
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+/// Exactly the two documents the app puts in an iframe, in the WebKit URL form.
+fn is_embedded_frame_document(url: &Url) -> bool {
+    if !bare(url)
+        || url.host_str() != Some("localhost")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    match url.scheme() {
+        s if s == CARD_SCHEME => url.path() == card::FRAME_PATH,
+        s if s == PLUGIN_SCHEME => {
+            plugin::split_path(url.path()).is_some_and(|(_, rel)| rel == plugin::FRAME_FILE)
+        }
+        _ => false,
+    }
 }
 
 /// The guard as a Tauri plugin: its `on_navigation` hook runs for every webview, the config-made
@@ -94,7 +157,11 @@ mod tests {
             }
         }
         // The other form's app origin is not an origin of this platform.
-        assert!(!allows(UrlForm::Scheme, &u("http://tauri.localhost/"), None));
+        assert!(!allows(
+            UrlForm::Scheme,
+            &u("http://tauri.localhost/"),
+            None
+        ));
         assert!(!allows(
             UrlForm::HttpLocalhost,
             &u("tauri://localhost/"),

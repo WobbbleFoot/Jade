@@ -120,8 +120,16 @@ mod tests {
 
     #[test]
     fn frame_document_carries_the_card_csp() {
-        for base in ["athena-card://localhost", "http://athena-card.localhost"] {
-            let res = get(&format!("{base}/frame.html"));
+        // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
+        for (form, base) in [
+            (UrlForm::Scheme, "athena-card://localhost"),
+            (UrlForm::HttpLocalhost, "athena-card://frame.localhost"),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/frame.html"))
+                .body(Vec::new())
+                .unwrap();
+            let res = serve_on(form, &req, lookup);
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
                 res.headers()["content-security-policy"],
@@ -175,8 +183,15 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         for host in ["frame.localhost", "localhost"] {
-            let res = serve_at(win, &format!("athena-card://{host}/assets/cardFrame-abc.js"));
-            assert_eq!(res.status(), StatusCode::OK, "{host}: sub-resources as before");
+            let res = serve_at(
+                win,
+                &format!("athena-card://{host}/assets/cardFrame-abc.js"),
+            );
+            assert_eq!(
+                res.status(),
+                StatusCode::OK,
+                "{host}: sub-resources as before"
+            );
         }
         assert_eq!(
             serve_at(UrlForm::Scheme, "athena-card://localhost/frame.html").status(),

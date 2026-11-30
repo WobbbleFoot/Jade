@@ -77,7 +77,13 @@ fn frame_urls() -> Vec<Url> {
     let mut out = Vec::new();
     for form in [UrlForm::Scheme, UrlForm::HttpLocalhost] {
         for scheme in PROTOCOL_SCHEMES {
-            for path in ["", "frame.html", "demo.plugin/__frame.html", "a.js", "x%20y.png"] {
+            for path in [
+                "",
+                "frame.html",
+                "demo.plugin/__frame.html",
+                "a.js",
+                "x%20y.png",
+            ] {
                 out.push(url(&format!("{}{path}", base_url_for(form, scheme))));
             }
         }
@@ -283,7 +289,10 @@ fn every_registered_protocol_has_a_frame_host() {
         let name = part
             .trim_start()
             .strip_prefix("csp::")
-            .and_then(|r| r.split(|c: char| !(c.is_ascii_uppercase() || c == '_')).next())
+            .and_then(|r| {
+                r.split(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+                    .next()
+            })
             .expect("every protocol is registered with a `csp::<NAME>_SCHEME` constant");
         let decl = format!("pub const {name}: &str = \"");
         let value = csp
@@ -319,7 +328,10 @@ fn frame_hosts_still_route_to_our_handlers() {
         let base = base_url_for(UrlForm::HttpLocalhost, scheme);
         assert!(wry_routes(&base, scheme), "{base}");
         for other in PROTOCOL_SCHEMES.into_iter().filter(|o| *o != scheme) {
-            assert!(!wry_routes(&base, other), "{base} would also route to {other}");
+            assert!(
+                !wry_routes(&base, other),
+                "{base} would also route to {other}"
+            );
         }
     }
     let seen = |scheme: &str, path: &str| {

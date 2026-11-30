@@ -1,5 +1,7 @@
 // URLs of the custom protocols (P09.04, ADR-0006). Mirrors app/src-tauri/src/protocols/csp.rs:
-// WebView2 (Windows) and Android use `http://<scheme>.localhost/`, WebKit uses `<scheme>://localhost/`.
+// WebView2 (Windows) and Android use `http://<scheme>.frame.localhost/`, WebKit uses
+// `<scheme>://localhost/`. The `frame` label keeps the host out of the hosts Tauri treats as local
+// to the app, so Tauri's access control refuses every command from these documents (SEC-S01a).
 
 export const MEDIA_SCHEME = "athena-media";
 export const CARD_SCHEME = "athena-card";
@@ -32,7 +34,7 @@ export function usesHttpLocalhostForm(userAgent: string): boolean {
 /** Base URL (trailing slash) of `scheme` in the running webview. */
 export function schemeBase(scheme: string, userAgent: string): string {
   return usesHttpLocalhostForm(userAgent)
-    ? `http://${scheme}.localhost/`
+    ? `http://${scheme}.frame.localhost/`
     : `${scheme}://localhost/`;
 }
 

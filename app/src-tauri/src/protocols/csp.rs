@@ -59,7 +59,7 @@ pub const fn uses_http_localhost_form() -> bool {
 pub fn origin_host(form: UrlForm, scheme: &str) -> String {
     match form {
         UrlForm::Scheme => "localhost".to_owned(),
-        UrlForm::HttpLocalhost => format!("{scheme}.localhost"),
+        UrlForm::HttpLocalhost => format!("{scheme}.{FRAME_HOST_LABEL}.localhost"),
     }
 }
 
@@ -83,7 +83,8 @@ pub fn base_url(scheme: &str) -> String {
 pub const fn handler_host(form: UrlForm) -> &'static str {
     match form {
         UrlForm::Scheme => "localhost",
-        UrlForm::HttpLocalhost => "localhost",
+        // `frame.localhost` = `FRAME_HOST_LABEL` + ".localhost" (a test pins the equality).
+        UrlForm::HttpLocalhost => "frame.localhost",
     }
 }
 
@@ -312,7 +313,9 @@ mod tests {
             "athena-media: http://athena-media.frame.localhost"
         );
         let base = base_url(MEDIA_SCHEME);
-        assert!(base == "athena-media://localhost/" || base == "http://athena-media.frame.localhost/");
+        assert!(
+            base == "athena-media://localhost/" || base == "http://athena-media.frame.localhost/"
+        );
     }
 
     /// SEC-S01a: only the frame host is ever allowed as a source; the plain `<scheme>.localhost`
@@ -366,7 +369,10 @@ mod tests {
         assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
         assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
         let script = directive(&csp, "script-src");
-        assert!(script.contains("athena-card:") && script.contains("http://athena-card.frame.localhost"));
+        assert!(
+            script.contains("athena-card:")
+                && script.contains("http://athena-card.frame.localhost")
+        );
         assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
         assert!(!csp.contains("'self'"));
         // P15.03: opaque origin even when loaded as a top-level document; no plugins.
@@ -383,7 +389,8 @@ mod tests {
         assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
         let script = directive(&csp, "script-src");
         assert!(
-            script.contains("athena-plugin:") && script.contains("http://athena-plugin.frame.localhost")
+            script.contains("athena-plugin:")
+                && script.contains("http://athena-plugin.frame.localhost")
         );
         assert!(!script.contains("unsafe") && !script.contains("'self'"));
         for forbidden in [

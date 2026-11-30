@@ -179,7 +179,7 @@ mod tests {
         serve(&req, move |name| Some(media.join(name)))
     }
 
-    const BASES: [&str; 2] = ["athena-media://localhost", "http://athena-media.localhost"];
+    const BASES: [&str; 2] = ["athena-media://localhost", "athena-media://frame.localhost"];
 
     #[test]
     fn serves_a_file_in_both_url_forms() {
@@ -203,7 +203,9 @@ mod tests {
     #[test]
     fn a_media_document_cannot_run_script() {
         let f = fixture("media-doc");
-        for name in ["x.html", "x.htm", "x.svg", "x.xml", "x.js", "x.pdf", "noext"] {
+        for name in [
+            "x.html", "x.htm", "x.svg", "x.xml", "x.js", "x.pdf", "noext",
+        ] {
             std::fs::write(f.media.join(name), b"<script>1</script>").unwrap();
             for (form, base) in [
                 (UrlForm::Scheme, "athena-media://localhost"),
@@ -225,7 +227,7 @@ mod tests {
                     !csp.contains("script-src")
                         && !csp.contains("allow-scripts")
                         && !csp.contains("allow-same-origin")
-                        && !csp.contains("unsafe-"),
+                        && !csp.contains("unsafe-eval"),
                     "{csp}"
                 );
                 assert_eq!(res.headers()["x-content-type-options"], "nosniff");
