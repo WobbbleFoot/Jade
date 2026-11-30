@@ -17,7 +17,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | sync | — | idle | — | CI-SPEED-SYNC merged |
 | apple-designer (owner's session, equal lead; now apple-designer-f7) | P19.11 AW-EXPLORE | waiting on the owner's A/B/C choice; reading the 3 wave-1 plans | 2026-11-30 | P19.02 merged |
 | PERF-AUDIT (research session) | — | idle; re-measures each PERF item on main after merge | — | DEPS-OPT-NAMED measured |
-| ci-speed-pipeline-optimization (owner's session) | — | may edit CI on its own branch (owner, 2026-11-30); the master reviews and merges | 2026-11-30 | — |
+| ci-speed-pipeline-optimization (= previous master 3df9e55c, by its own account) | — | idle, does nothing, touches no shared file; owner may close it | 2026-11-30 | handed off at 07:28Z |
 
 ## In progress
 - Building (each stops at QUIET SLOT NEEDED before timing): PERF-BACKUP, PERF-IMPORT-GUID, PERF-LEARN-QUEUE, SIZE-CRATETYPE, PERF-BROWSE-PAGING-a.
