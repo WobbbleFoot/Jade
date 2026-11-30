@@ -1,3 +1,8 @@
+crates/core/src/backup/job.rs: #[derive(Debug)] pub struct BackupJob { }
+crates/core/src/backup/job.rs: pub fn run(self, job: &JobContext) -> Result<PathBuf>
+crates/core/src/backup/job.rs: pub fn start_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<BackupJob>>
+crates/core/src/backup/job.rs: pub fn start_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<BackupJob>>
+crates/core/src/backup/mod.rs: pub use job::BackupJob;
 crates/core/src/backup/mod.rs: pub const MINIMUM_BACKUP_INTERVAL_SECS: i64 = 30 * 60;
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct BackupLimits { pub daily: u32, pub weekly: u32, pub monthly: u32, }
