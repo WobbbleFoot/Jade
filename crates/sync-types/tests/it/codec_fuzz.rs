@@ -64,7 +64,9 @@ fn data_safety_codec_valid_round_trips_and_hostile_input_never_panics() {
         round_trip(&chunk),
         round_trip(&SmallChanges::default()),
     ];
-    for seed in 0..3000u64 {
+    // Seeds 0..cases: a reduced run is a prefix of the full 3000.
+    let cases = super::heavy::scale(3000, 100);
+    for seed in 0..cases as u64 {
         let mut rng = StdRng::seed_from_u64(seed);
         let base = &seeds[rng.random_range(0..seeds.len())];
         let bytes = mutate(&mut rng, base);
