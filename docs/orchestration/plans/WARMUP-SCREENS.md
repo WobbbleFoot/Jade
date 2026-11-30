@@ -1,6 +1,6 @@
 # WARMUP-SCREENS — plan (design-system, a18bd9bcd623187c3, 2026-11-30)
 
-Fixes R33 (fixed 5 s readiness waits against cold lazy screens). The plan came from a read-only turn. Status: **PLAN-CHANGES** (master), and apple-designer has been asked for its view (app/e2e is its lane). The master's changes are at the end.
+Fixes R33 (fixed 5 s readiness waits against cold lazy screens). The plan came from a read-only turn. Status: **PLAN-OK** (2026-11-30). The master's changes (1–7) and apple-designer's additions (8–13) are at the end; the build must follow them.
 
 ## Findings from the code
 1. **The gallery sections are not lazy.**
