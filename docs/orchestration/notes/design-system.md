@@ -257,3 +257,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## PALETTE-GIVEUP
 - Build (2026-11-30): GIVE_UP_MS 2000 -> 5000 plus comment (backstop for the palette code loading, ~1.9x worst mount 2.67 s; keys dropped, not given back). 3 new fake-timer tests (4.9 s claim, 5 s unclaimed, re-arm), existing test 2500 -> 5000 with title "stops recording when nothing claims the buffer" (master-approved). Red at 2000: 2 failed (4.9 s claim, re-arm); the 5 s test and the changed test pin the upper bound and pass at both. The :58 contention re-run is at BATCH-18 merge.
+
+## I18N-LANGS-a4
+- Build (2026-11-30): charts mirror from the document direction. direction.ts (isRtl, mirrorX, useRtl); geometry laid out LTR then mirrored; `useChartCursor` negates the horizontal step in RTL; the svg no longer forces direction:ltr (Chromium: text-anchor end follows direction, checked by measurement). Private number-format helper in charts/messages.ts taken by a3. Four e2e tests re-pinned, LTR controls added. Baselines to move: insights-dashboard-rtl-light, insights-deck-rtl-light (apple-designer regenerates).
+- Worktrees have no node_modules: `pnpm -C app install --frozen-lockfile --offline` (1 s). Python heredocs in compound commands are refused by the worktree guard: use Edit/Write. `ar` has no catalogue yet (dir stays ltr); screenshots use ar-XB.
