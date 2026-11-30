@@ -617,26 +617,36 @@ impl CsvImporter<'_> {
             .filter(|g| !g.is_empty())
             .map(str::to_owned);
 
-        if let Some(guid) = &guid
-            && let Some(existing_id) = self.existing_guids.get(guid).map(|meta| meta.id)
-        {
+        // Like Anki (`text/import.rs:318-335` find_duplicates): a row with a guid is looked up by
+        // that guid ONLY. The first field is matched only when the guid is empty, so an unknown
+        // guid is a new note, even if another note has the same first field.
+        if let Some(guid) = guid {
+            let Some(existing_id) = self.existing_guids.get(&guid).map(|meta| meta.id) else {
+                let id = self.add(col, &notetype, fields.clone(), tags, Some(guid), deck_id)?;
+                self.log.new.push(log_note(id, &fields));
+                return Ok(());
+            };
             let existing = col
                 .get_note(existing_id)?
                 .ok_or_else(|| AppError::not_found(format!("note {existing_id} not found")))?;
-            if existing.notetype_id != notetype.id {
-                self.log.conflicting.push(log_note(existing.id, &fields));
-            } else if self.meta.dupe_resolution == CsvDupeResolution::Update {
-                let changed = self.update(col, existing.clone(), fields.clone(), tags)?;
-                let target = if changed {
-                    &mut self.log.updated
-                } else {
-                    &mut self.log.duplicate
-                };
-                target.push(log_note(existing.id, &fields));
-            } else {
-                self.log
-                    .duplicate
-                    .push(log_note(existing.id, &existing.fields));
+            // Every log entry shows the existing note (before the update), as Anki's
+            // `dupe.note.into_log_note()` (`:354-370`, `:401-428`, `:486-499`).
+            let logged = log_note(existing.id, &existing.fields);
+            match self.meta.dupe_resolution {
+                CsvDupeResolution::Update if existing.notetype_id != notetype.id => {
+                    self.log.conflicting.push(logged);
+                }
+                CsvDupeResolution::Update => {
+                    let changed = self.update(col, existing, fields, tags)?;
+                    let target = if changed {
+                        &mut self.log.updated
+                    } else {
+                        &mut self.log.duplicate
+                    };
+                    target.push(logged);
+                }
+                CsvDupeResolution::Preserve => self.log.first_field_match.push(logged),
+                CsvDupeResolution::Duplicate => self.log.duplicate.push(logged),
             }
             return Ok(());
         }
@@ -665,13 +675,13 @@ impl CsvImporter<'_> {
                         .push(log_note(existing.id, &existing.fields));
                 }
                 CsvDupeResolution::Duplicate => {
-                    let id = self.add(col, &notetype, fields.clone(), tags, guid, deck_id)?;
+                    let id = self.add(col, &notetype, fields.clone(), tags, None, deck_id)?;
                     self.log.first_field_match.push(log_note(id, &fields));
                 }
             }
             return Ok(());
         }
-        let id = self.add(col, &notetype, fields.clone(), tags, guid, deck_id)?;
+        let id = self.add(col, &notetype, fields.clone(), tags, None, deck_id)?;
         self.log.new.push(log_note(id, &fields));
         Ok(())
     }
