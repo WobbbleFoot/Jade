@@ -547,6 +547,31 @@ describe("tokens.css page and tile (§2.1)", () => {
     },
   );
 
+  // Owner, 2026-11-30: Deep Jade dark "much deeper": a rich deep green, not a green-tinged black.
+  it("Deep Jade dark is clearly green: page and tile are deep jade, not near-black", () => {
+    const { color } = themeFor(["theme-dark"], "glaukos", "deep-jade");
+    for (const token of ["--bg-window", "--bg-content", "--bg-elevated"]) {
+      const c = color(token);
+      expect(c.g, `${token} green`).toBeGreaterThanOrEqual(24);
+      expect(c.g, `${token} green over red`).toBeGreaterThanOrEqual(3 * c.r);
+      expect(c.g, `${token} green over blue`).toBeGreaterThan(c.b);
+    }
+  });
+
+  // Owner, 2026-11-30: its glow adds "Plum and violet" beside the jade green.
+  it.each(["theme-light", "theme-dark"])("Deep Jade %s: the tint is jade, plum and violet", (s) => {
+    const { color } = themeFor([s], "glaukos", "deep-jade");
+    const jade = color("--tint-glaukos");
+    const plum = color("--tint-gold");
+    const violet = color("--tint-olive");
+    expect(jade.g).toBeGreaterThan(Math.max(jade.r, jade.b));
+    // Plum: red and blue over green, red leading. Violet: blue leading, green last.
+    expect(Math.min(plum.r, plum.b)).toBeGreaterThan(plum.g);
+    expect(plum.r).toBeGreaterThanOrEqual(plum.b);
+    expect(violet.b).toBeGreaterThan(violet.r);
+    expect(violet.r).toBeGreaterThanOrEqual(violet.g);
+  });
+
   it("Jade is #f5f5f7 with white tiles in light, black with #1d1d1f tiles in dark (D3)", () => {
     const light = computeCustomProperties(rules, { classes: ["theme-light"] });
     const dark = computeCustomProperties(rules, { classes: ["theme-dark"] });

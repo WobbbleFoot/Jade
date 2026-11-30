@@ -100,10 +100,10 @@ Also provide `prefers-contrast: more` variants (stronger separators, labels at 1
 | Theme (id) | Light | Dark | Action colour | Tint |
 |---|---|---|---|---|
 | **Jade** (`default`), the approved look | page `#F5F5F7`, white tiles | black page, `#1D1D1F` tiles | Glaukos `#2A797D` / `#6BB6BA` | whisper |
-| **Deep Jade** (`deep-jade`) | pale jade page `#EDF3EE`, ivory tiles `#FBFCF8`, deep green ink | near-black green page `#030605`, dark green tiles `#0C1612` | deep jade `#0B6B52` in light; jade-teal `#36B3A6` in dark | its own, in its greens and gold |
+| **Deep Jade** (`deep-jade`) | pale jade page `#EDF3EE`, ivory tiles `#FBFCF8`, deep green ink | a rich deep green: page `#051A13`, tiles `#0A2A1F` (owner, 2026-11-30: "much deeper"; tested to be clearly green, not a green-tinged black) | deep jade `#0B6B52` in light; jade-teal `#36B3A6` in dark | its own: jade with plum and violet (owner, 2026-11-30: "Plum and violet") |
 | Graphite, Paper | cool slate; warm paper | the same hues, darker | Glaukos | none |
 
-Deep Jade takes its surfaces from nephrite, the dark, low-chroma green jade, and its one bright note from imperial jadeite, deepened and, in dark, pulled toward teal: a pure jade green there sits too close to the green of Good (the distance test below). Gold, the metal jade is set in, stays the warm note of its tint; the app's red already plays the part of cinnabar beside it. Every contrast, distance and tint test runs over every built-in theme.
+Deep Jade takes its surfaces from nephrite, the dark, low-chroma green jade, and its one bright note from imperial jadeite, deepened and, in dark, pulled toward teal: a pure jade green there sits too close to the green of Good (the distance test below). Its tint sets plum and violet beside the jade green: the purples are what a green lacks, so they make it read greener (the owner's choice over rose and gold, 2026-11-30). In light the three tint colours are as bright as the page; the tint tokens keep their slot names (`--tint-gold` holds the plum, `--tint-olive` the violet). Every contrast, distance and tint test runs over every built-in theme.
 
 Rules (A-APPLE-WEB):
 

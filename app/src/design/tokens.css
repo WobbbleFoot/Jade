@@ -730,8 +730,8 @@
 /* Deep Jade: the default look's language on jade surfaces (§2.1). The surfaces take nephrite, the
    dark, low-chroma green stone: a near-black green page with dark green tiles, or a pale jade
    page with ivory tiles and deep green ink. The action colour is a deepened imperial green pulled
-   toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). Gold
-   stays the warm note of the tint. */
+   toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). Its tint
+   sets plum and violet beside the jade. */
 [data-theme="deep-jade"].theme-light {
   --bg-window: #edf3ee;
   --bg-content: #fbfcf8;
@@ -740,9 +740,11 @@
   --bg-grouped-row: #fbfcf8;
   --bg-sidebar-translucent: rgba(237, 243, 238, 0.82);
   --bg-sidebar-opaque: #edf3ee;
+  /* Jade, with pale plum (the -gold slot) and pale violet (the -olive slot); each as bright as
+     the page, so the tint changes the hue and never the contrast. */
   --tint-glaukos: #e0f8ec;
-  --tint-olive: #ecf7d8;
-  --tint-gold: #fcf2d8;
+  --tint-olive: #f3f1fe;
+  --tint-gold: #faf0fa;
 
   --fill-1: rgba(60, 100, 82, 0.17);
   --fill-2: rgba(60, 100, 82, 0.14);
@@ -763,21 +765,24 @@
 }
 
 [data-theme="deep-jade"].theme-dark {
-  --bg-window: #030605;
-  --bg-content: #0c1612;
-  --bg-elevated: #13211b;
-  --bg-grouped: #030605;
-  --bg-grouped-row: #0c1612;
-  --bg-sidebar-translucent: rgba(3, 6, 5, 0.72);
-  --bg-sidebar-opaque: #030605;
-  --tint-glaukos: #1f8f6f;
-  --tint-olive: #4d7a3a;
-  --tint-gold: #c9a545;
+  /* A rich deep green, not a green-tinged black (owner, 2026-11-30: "much deeper"). */
+  --bg-window: #051a13;
+  --bg-content: #0a2a1f;
+  --bg-elevated: #0c2f23;
+  --bg-grouped: #051a13;
+  --bg-grouped-row: #0a2a1f;
+  --bg-sidebar-translucent: rgba(5, 26, 19, 0.72);
+  --bg-sidebar-opaque: #051a13;
+  /* The tint: jade, with plum (the -gold slot) and violet (the -olive slot) as its
+     complements (owner, 2026-11-30: "Plum and violet"). */
+  --tint-glaukos: #1fa37c;
+  --tint-olive: #6a4fb0;
+  --tint-gold: #8a3f7c;
   --tint-opacity: 0.14;
 
-  --fill-1: rgba(110, 150, 132, 0.34);
-  --fill-2: rgba(110, 150, 132, 0.28);
-  --fill-3: rgba(110, 150, 132, 0.2);
+  --fill-1: rgba(110, 150, 132, 0.26);
+  --fill-2: rgba(110, 150, 132, 0.22);
+  --fill-3: rgba(110, 150, 132, 0.16);
 
   --label: rgba(238, 248, 242, 0.92);
   --label-2: rgba(206, 228, 216, 0.76);
