@@ -1,24 +1,24 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T17:33Z by master session **project-hercules-25**. Progress 146/166 (PROGRESS.md header). main `95a2f28b` + docs (BATCH-20a 549204ee and BATCH-21 95a2f28b merged this session); main's push run 46471846204 in progress (native macOS and Windows passed). Disk 61 %. Priority order: `plans/QUEUE.md`._
+_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T17:27Z by master session **project-hercules-25**. Progress 146/166 (PROGRESS.md header). main `95a2f28b` + docs (BATCH-20a 549204ee and BATCH-21 95a2f28b merged this session); main's push run 46471846204 in progress (native macOS and Windows passed). Disk 61 %. Priority order: `plans/QUEUE.md`._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | PERF-CHECKPOINT round 1 proof | **PARTIAL, QUIET SLOT NEEDED ~12 min** (a058a1f1a56c6a365; branch agent/core-storage/PERF-CHECKPOINT-r1 at e3a89036; release test binary built). Resume with "quiet slot: go" | 2026-11-30T17:22Z | PERF-BACKUP merged |
+| core-storage | PERF-CHECKPOINT round 1 proof | **PARTIAL, QUIET SLOT NEEDED ~12 min** (a058a1f1a56c6a365; branch agent/core-storage/PERF-CHECKPOINT-r1 at e3a89036; release test binary built). Resume with "quiet slot: go" | 2026-11-30T17:25Z | PERF-BACKUP merged |
 | queues-search | CCR-STUDY-SUMMARY-b (finish) | building (ac3f2f2e4d0407f9c; branch agent/queues-search/CCR-STUDY-SUMMARY-b-r1 from 1bbb13a5); then PARTIAL for a ~10 min bench slot | 2026-11-30T17:16Z | CCR-STUDY-SUMMARY-a merged |
-| scheduler | LEARN-FETCH-LIMIT | **PLAN-OK**; build (high) after the quiet slots | 2026-11-30T17:26Z | LEARN-QUEUE-PARITY merged |
-| interop-parity | APKG-MTIME-PARITY | **PLAN-OK**; build (high) after the quiet slots. CSV-GUID-PARITY f17731d1 approved, waits for BATCH-20b | 2026-11-30T17:30Z | NEXTPOS-PARITY merged |
-| templates | LATEX-GEN-a | **PLAN-OK** (10 answers); build (medium) after the quiet slots | 2026-11-30T17:26Z | TEST-CMD-NOTES2 merged |
-| ui-authoring | JOBID-EXPORT | **PLAN-OK**; build (high) after the quiet slots. CUSTOM-SCRIPT-UI: plan in, waits for apple-designer's read and the capability change on main | 2026-11-30T17:26Z | WIRE-P15.01b merged |
-| ui-study | CARD-WRAP | plan in with answers; PLAN-OK after apple-designer's read | 2026-11-30T17:26Z | CARDFRAME-REVEAL merged |
-| design-system | I18N-LANGS-a | plan in (split a1–a7); PLAN-OK after the owner's two answers and apple-designer's read | 2026-11-30T17:30Z | PALETTE-* merged |
-| platform | JADE-RENAME | **PLAN-OK**; part a builds at the freeze (after BATCH-20b), then part b, then BRAND-JADE-b2 | 2026-11-30T17:21Z | BRAND-JADE-b1 merged |
+| scheduler | LEARN-FETCH-LIMIT | **PLAN-OK**; build (high) after the quiet slots | 2026-11-30T17:25Z | LEARN-QUEUE-PARITY merged |
+| interop-parity | APKG-MTIME-PARITY | **PLAN-OK**; build (high) after the quiet slots. CSV-GUID-PARITY f17731d1 approved, waits for BATCH-20b | 2026-11-30T17:26Z | NEXTPOS-PARITY merged |
+| templates | LATEX-GEN-a | **PLAN-OK** (10 answers); build (medium) after the quiet slots | 2026-11-30T17:25Z | TEST-CMD-NOTES2 merged |
+| ui-authoring | JOBID-EXPORT | **PLAN-OK**; build (high) after the quiet slots. CUSTOM-SCRIPT-UI: plan in, waits for apple-designer's read and the capability change on main | 2026-11-30T17:25Z | WIRE-P15.01b merged |
+| ui-study | CARD-WRAP | plan in with answers; PLAN-OK after apple-designer's read | 2026-11-30T17:25Z | CARDFRAME-REVEAL merged |
+| design-system | I18N-LANGS-a | plan in (split a1–a7); PLAN-OK after the owner's two answers and apple-designer's read | 2026-11-30T17:26Z | PALETTE-* merged |
+| platform | JADE-RENAME | **PLAN-OK**; part a builds at the freeze (after BATCH-20b), then part b, then BRAND-JADE-b2 | 2026-11-30T17:22Z | BRAND-JADE-b1 merged |
 | sync | — | idle; next SYNC-ON-CLOSE (with platform, after b2) | — | SYNC-JOBID merged |
-| apple-designer (session plan-part-b-visual-refresh; equal lead; **top priority**) | P19.03 AW-PRIM part b | h1 and h2 merged into its branch (h2 8de45403); Vitest only; asks before its picture run at the end of part b. Reading three plans (CARD-WRAP, CUSTOM-SCRIPT-UI, I18N-LANGS). Treats project-hercules-25 as the master | 2026-11-30T17:21Z | P19.11 merged |
-| wave-3-batch-19-dispatch-plan (previous master) | — | stood down; writes nothing; the owner may close it | 2026-11-30T17:15Z | handed off |
+| apple-designer (session plan-part-b-visual-refresh; equal lead; **top priority**) | P19.03 AW-PRIM part b | h1 and h2 merged into its branch (h2 8de45403); Vitest only; asks before its picture run at the end of part b. Reading three plans (CARD-WRAP, CUSTOM-SCRIPT-UI, I18N-LANGS). Treats project-hercules-25 as the master | 2026-11-30T17:22Z | P19.11 merged |
+| wave-3-batch-19-dispatch-plan (previous master) | — | stood down; writes nothing; the owner may close it | 2026-11-30T17:14Z | handed off |
 | Project Hercules chat agent | — | relays owner questions | — | — |
-| incremental-tsc-check-fast (side session) | — | read-only; offered the MASTER-SKILLS patch (not applied; needs the owner's direct yes) | 2026-11-30T17:22Z | master-skills research |
+| incremental-tsc-check-fast (side session) | — | read-only; offered the MASTER-SKILLS patch (not applied; needs the owner's direct yes) | 2026-11-30T17:25Z | master-skills research |
 
 ## In progress
 - **CI:** main push run 46471846204 (BATCH-20a + BATCH-21 together). Then metrics.json (CI counted rust 1421, vitest 1877, e2e 665 on PR #24, before BATCH-21's 43 Rust tests).
