@@ -18,8 +18,9 @@
 | 6 | BRAND-JADE-b2 (wiring + id flip + review fixes) → BATCH-22, 3-OS | platform | Last wave-3 step. Data-safety critical, so after b1 is on main. |
 
 ## Tier 0.5: fixes found in review (2026-11-30, master project-hercules-25)
-- **JOBID-CROSS-WINDOW** (platform, high, plan-first): job ids unique across windows (R34). Before JADE-RENAME's freeze if it is small; otherwise right after.
-- **JOBID-FSRS-SIM** (ui-authoring, small, high): FsrsOptions' literal job id 0; the export dialog's Enter-while-busy; the two JOBID-EXPORT test nits; the stale notes clause. After JOBID-CROSS-WINDOW's design is known.
+- **JOBID-CROSS-WINDOW** (platform, high; PLAN-OK, plans/JOBID-CROSS-WINDOW.md): Rust allocates job ids (`jobs_new_id`), cancel scoped to the owning window (R34). Builds right after JADE-RENAME.
+- **JOBID-UI** (ui-authoring, high): async `newJobId` from the new command at every call site; absorbs JOBID-FSRS-SIM (the literal id 0, the export dialog's Enter-while-busy guard, the two JOBID-EXPORT test nits, the stale notes clause). After JOBID-CROSS-WINDOW and the master's bindings.
+- **JOBID-STRICT** (platform, ~20 lines): remove the legacy id range. After JOBID-UI.
 
 ## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)
 | # | Job | Owner | Why here |
