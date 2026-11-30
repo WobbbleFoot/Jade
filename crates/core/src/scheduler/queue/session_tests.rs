@@ -767,17 +767,11 @@ fn a_rolled_back_answer_leaves_the_queues_alone() {
     let (mut f, ids) = learning_fx();
     let card = f.next().unwrap();
     let before = f.col.state.card_queues.clone().unwrap();
-    f.col
-        .state
-        .card_queues
-        .as_mut()
-        .unwrap()
-        .answered
-        .extend([
-            (card.card.id, TimestampSecs(NOW + 99)),
-            (ids[3], TimestampSecs(NOW + 99)),
-            (CardId(42), TimestampSecs(NOW + 99)),
-        ]);
+    f.col.state.card_queues.as_mut().unwrap().answered.extend([
+        (card.card.id, TimestampSecs(NOW + 99)),
+        (ids[3], TimestampSecs(NOW + 99)),
+        (CardId(42), TimestampSecs(NOW + 99)),
+    ]);
     let again = f.next().unwrap();
     assert_eq!(again.card.id, card.card.id);
     let after = f.col.state.card_queues.as_ref().unwrap();
