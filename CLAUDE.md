@@ -1,6 +1,6 @@
-# CLAUDE.md — Project Hercules (the Jade app; internal name Athena)
+# CLAUDE.md — Project Hercules (the Jade app)
 
-You are working on **Project Hercules**: building **Jade** (the user-facing product name since 2026-11-30, kept in the `APP_NAME` constant; **Athena** is the internal name used for the repo, crates, code and branches — `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
+You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant; from 2026-11-30 also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. Until step JADE-RENAME lands, existing crate, path and identifier names still read `athena-*`; use them as they are, and never rename them by hand. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
 - **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**
@@ -28,7 +28,7 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 8. Stop and report: what changed, test results, follow-ups. Don't start the next step unless told to continue.
 
 ## Hard rules
-- **Never** use "Anki" in the product name, window titles, bundle ids, icons or marketing. The product name users see is **Jade**: never write it (or "Athena") as a literal in user-visible text; use `APP_NAME` or the i18n app-name variable. Factual compatibility text ("Imports Anki .apkg files") is fine.
+- **Never** use "Anki" in the product name, window titles, bundle ids, icons or marketing. The product name users see is **Jade**: never write it (or the old name "Athena") as a literal in user-visible text; use `APP_NAME` or the i18n app-name variable. Factual compatibility text ("Imports Anki .apkg files") is fine.
 - **All business logic lives in `crates/core`.** Tauri commands are thin adapters; React never computes scheduling, search or rendering.
 - **Time is injected** through the `Clock` trait. No `SystemTime::now()`/`Utc::now()` in core outside `SystemClock`.
 - **Fuzz is deterministic** (seed = card id + reps, `rand` =0.9.4 `StdRng`, same as Anki 26.09.4), switchable off for tests.

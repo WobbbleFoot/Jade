@@ -14,6 +14,7 @@
 | 3 | BRAND-JADE-b1 round 1 (macOS socket test) → BATCH-21 re-run → merge | platform | Tiny fix, CI-only after. Unblocks b2. |
 | 4 | PERF-CHECKPOINT round 1 (backup pause) → ~20 min slot | core-storage | Big user win (answers 343 → 6 ms). Needs a slot, so after #2's bench. |
 | 5 | BATCH-20b (CCR-b + PERF) → merge | master | |
+| 5b | **JADE-RENAME** (owner: Jade everywhere, code too): the script-driven rename plus persisted-name migrations, at a freeze point | platform (plan now) | After 1–5 merge, so in-flight branches don't all conflict; before b2 so b2 is written once under the new names. |
 | 6 | BRAND-JADE-b2 (wiring + id flip + review fixes) → BATCH-22, 3-OS | platform | Last wave-3 step. Data-safety critical, so after b1 is on main. |
 
 ## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)

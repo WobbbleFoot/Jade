@@ -17,7 +17,7 @@
 | Step | Answers to read |
 |---|---|
 | Preact (any step touching the runtime, bundle budget or PREACT-* branches) | A-PREACT-HOLD, A-PREACT-PROOF |
-| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands), A-NAME-JADE (the product is named Jade; Athena is internal) |
+| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands), A-NAME-JADE (the product is named Jade, inside the code too since amendment 2) |
 | P04.05 | A-Q14 |
 | P05.05 | A-P05.05 |
 | P05.06 / P15.07 (parity) | A-Q22, A-P12.01, A-Q20, A-Q12 |
@@ -247,4 +247,7 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
     - on first start, if the old app-id data folders exist and the new ones don't, copy them across, verify the copy, and only then retire the old ones;
     - the same for config, local data, the webview's stored preferences and any keychain entries named after the id;
     - it is data-safety code: tested, never deletes before a verified copy, and safe to interrupt.
+- **Amendment 2 (2026-11-30, owner to the master, verbatim):** "Actually I change my mind, change everything inside the codebase and everything henceforth from now to name the app and refer to it as Jade". This replaces the bullet "Internal name: Athena, unchanged" above.
+  - The code, crates, identifiers, docs, agent files and all new work use Jade. The change is made in one step, JADE-RENAME; until it lands, existing `athena-*` names stay as they are.
+  - History records (LOG, reports, history docs) are not rewritten.
 - **Index:** all steps.
