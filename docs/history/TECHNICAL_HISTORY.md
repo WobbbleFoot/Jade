@@ -1,8 +1,8 @@
 # Project Hercules: technical history
 
-Version 1, 30 November 2026.
+Version 1.1, 30 November 2026.
 
-This is the engineering history of Project Hercules from its first commit (`0003091`, 19 November 2026 03:46 UTC) to `c577581` (30 November 2026 11:29 UTC), which is 1,832 commits on `main`. It was written by the History session (`project-hercules-cd`) from the git history, `docs/orchestration/LOG.md`, the plan and decision documents, the GitHub pull request list and the session transcripts. [HISTORY.md](HISTORY.md) tells the same story for readers who don't write code.
+This is the engineering history of Project Hercules from its first commit (`0003091`, 19 November 2026 03:46 UTC) to `c577581` (30 November 2026 11:29 UTC), which is 1,832 commits on `main`. Section 10.1 adds the events from that cutoff to 12:20 UTC, when version 1 of this document was committed (`e6ce7e4f`). It was written by the History session (`project-hercules-cd`) from the git history, `docs/orchestration/LOG.md`, the plan and decision documents, the GitHub pull request list and the session transcripts. [HISTORY.md](HISTORY.md) tells the same story for readers who don't write code.
 
 The product has been called Jade since 30 November (A-NAME-JADE). For the whole period covered here it was called Athena, which remains the internal name of the repository, crates, code and branches, so this document says Athena. Project Hercules is the name of the project.
 
@@ -454,6 +454,24 @@ Everything else ran on the laptop. Each worktree's `target/` folder took 7 to 11
 - Being built or planned: BRAND-JADE (the rename, including the bundle id migration), a fix round for CARDFRAME-REVEAL, and CCR-STUDY-SUMMARY (streak, session time and cards remembered from core for the redesigned screens).
 - Open plan steps (21): P13.02b (deferred until after 1.0); P15.04 (the owner's screen-reader walkthrough, after the redesign); P15.06 (design polish); P16.03 to P16.07 (code signing, auto-update, release pipeline, website and manual, beta and launch; signing needs certificates from the owner); P17.01 and P17.02 (mobile); P18.09 (Insights acceptance); P19.03 to P19.10 (the redesign build, with P19.04 in three parts).
 - Waiting on the owner (BOARD.md): wrapping of long unbroken words in cards, a VM move, a `just dev` check after the redesign lands, the screen-reader pass, signing certificates and a real keychain sign-in.
+
+### 10.1 After the cutoff (11:29 to 12:20)
+
+- 11:43: BATCH-18 merged as PR #19 (`4f9d4c04`). Its CI run: Rust 1,385, Vitest 1,840, Playwright 664, 58 data-safety tests (was 49), total bundle 2,300,537 B, startup 503,212 B; local visual G6 417 of 417 with no differences. CARDINFO-BROWSE also fixed a real bug: while a lazily loaded sheet was still mounting in Study, Space or 1 could reveal or answer the card behind it (`a79d044e`).
+- The speed fixes in BATCH-18, each timed before and after on the same build in a quiet slot:
+
+| Step | Before | After |
+|---|---|---|
+| PERF-BACKUP | an automatic backup held the collection lock 11.3 to 11.8 s (17.3 s in the audit's setup) | the lock is held 25 to 28 ms; the export runs off the lock in 12 to 13 s |
+| PERF-IMPORT-GUID | 30,000-note import 40.4 to 41.1 s (debug test build) | 14.2 to 14.6 s, under the 20 s budget |
+| PERF-LEARN-QUEUE | next card after answering a learning card, with 4,000 due learning cards among 200,000: 23.56 ms | 0.356 ms |
+| PERF-BROWSE-PAGING-a | field-wildcard search 45.68 ms | 26.50 ms. The remaining budget breach is the full-sort first page (about 320 ms against 150 ms), left for part b |
+| SIZE-CRATETYPE | staticlib, cdylib and rlib for every desktop build | rlib only: about 470 MB less written per build profile; one incremental rebuild went from 10.1 s to 5.6 s |
+
+- 11:45: BRAND-JADE planned in three parts: a (the name, with the identifier unchanged), b1 (the data-migration engine and its tests) and b2 (keychain re-key, startup wiring and the identifier change). The master and `apple-designer` approved part a, it was dispatched at high effort at 11:46, and it was approved for BATCH-19 at 12:20: `APP_NAME` is "Jade" on its branch, every literal is locked to `APP_NAME` by tests, and only the three About screenshots changed.
+- 11:55: the user-facing documents were renamed to Jade (`9d9690e6`): README, SECURITY.md, BUILDING.md, self-hosting.md, PLUGINS.md, A11Y_WALKTHROUGH.md, SYNC_PROTOCOL.md (wire identifiers such as `X-Athena-Sync-Version` stay), KIT_README.md, ARCHITECTURE.md and `tools/smoke/README.md`.
+- 11:57 to 12:02: CARDFRAME-REVEAL round 2 was approved, and BATCH-19 was integrated on `master/BATCH-19` with it and CCR-STUDY-SUMMARY-a, which adds `study_session_mark`, `study_session_summary` and `stats_study_streak` for the redesigned screens.
+- 12:20: the owner chose "Commit both to main (Recommended)" for this history, committed as `e6ce7e4f`.
 
 ## 11. Open threads
 

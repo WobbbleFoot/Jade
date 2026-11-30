@@ -1,6 +1,6 @@
 # Project Hercules: the story so far
 
-Version 1, 30 November 2026. Written by History, a Claude session that wobbblefoot started on 30 November to record the project. All times are UTC. The engineering details, with references to every commit, are in [TECHNICAL_HISTORY.md](TECHNICAL_HISTORY.md).
+Version 1.1, 30 November 2026, covering events up to 12:20 UTC that day. Written by History, a Claude session that wobbblefoot started on 30 November to record the project. All times are UTC. The engineering details, with references to every commit, are in [TECHNICAL_HISTORY.md](TECHNICAL_HISTORY.md).
 
 ## What the app is
 
@@ -104,13 +104,13 @@ A couple of hours later wobbblefoot asked for more: "Like bro I know its about a
 
 wobbblefoot picked a mixture: "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess". The result, prototype D, has a background glow you can barely see, made from three colours from Athena's stories: glaukos, Homer's word for her eyes and her owl; the green of the olive, her tree; and the gold of her aegis. Glaukos, a grey-green, also became the colour of buttons and links. The design changes how a few things work, too: every deck gets its own Study button, each answer can be undone for five seconds, and the end of a session offers to keep going.
 
-On 30 November wobbblefoot approved it: "D is perfect and good to go to be implemented into the main app with You and master working together". The colours were picked for Athena on the same morning that the app was renamed Jade. Building the redesign starts once the batch of work now in testing and the rename have been merged.
+On 30 November wobbblefoot approved it: "D is perfect and good to go to be implemented into the main app with You and master working together". The colours were picked for Athena on the same morning that the app was renamed Jade. Building the redesign starts once the first part of the rename has been merged.
 
 ## Speed (29 and 30 November)
 
 On 29 November wobbblefoot asked for faster checks: "CI and local checks are too slow. Fix the pipeline, not the test coverage." The test runs were reorganised so that each test suite runs once per change, the slowest cases run at full size overnight, and fixed pauses inside tests became waits for the thing they were waiting for. No test was deleted or weakened, which the project's rules forbid in any case.
 
-A separate research session measured the app with a collection of 200,000 cards. Studying turned out to be fast: the engine needs about 1.8 milliseconds per answer, against a budget of 50. The slow spots were long jobs that lock the collection. An automatic backup held it for 17 seconds, and importing 30,000 notes took 52 seconds against a target of 20. Fixes for both are in the batch being tested now.
+A separate research session measured the app with a collection of 200,000 cards. Studying turned out to be fast: the engine needs about 1.8 milliseconds per answer, against a budget of 50. The slow spots were long jobs that lock the collection. An automatic backup held it for 17 seconds, and importing 30,000 notes took 52 seconds against a target of 20. Fixes for both were merged at 11:44 on 30 November. Measured before and after on the same setup, the backup's hold on the collection went from about 11 seconds to 25 milliseconds, and the import from about 40 seconds to about 14.
 
 The team also tried swapping React, the framework the screens are built with, for a smaller one called Preact, to make the app's code smaller. With Preact, a key pressed just as a menu or dialog appeared could get lost. wobbblefoot put it on hold: "Stay on react for now at least until the redesign and let chat agent know this too".
 
@@ -122,11 +122,13 @@ Around the same time, after reading the list of everything the agents had instal
 
 At 11:22 on 30 November wobbblefoot sent the master this: "BIG DESIGN CHANGE RELAY THIS TO EVERY AGENT YOU CAN COMMUNICATE TO. THE OFFICIAL PRODUCT NAME IS NO LONGER ATHENA IT IS NOW 'Jade' CHANGE EVERY UI/UX LOCAL WORKAROUND. keep the internal name Athena for pushes and stuff thats fine."
 
-Everything a user sees will say Jade: window titles, menus, the installer, the About page, the help text and the documentation. The code inside keeps the name Athena. The copyright line becomes "The Jade contributors". The app's technical identifier changes as well, and that moves the folder where each profile's data is kept, so the rename includes a one-time move that copies the data, checks the copy, and only then retires the old folder. The rename is being built now.
+Everything a user sees will say Jade: window titles, menus, the installer, the About page, the help text and the documentation. The code inside keeps the name Athena. The copyright line becomes "The Jade contributors". The app's technical identifier changes as well, and that moves the folder where each profile's data is kept, so the rename includes a one-time move that copies the data, checks the copy, and only then retires the old folder.
+
+The rename comes in three parts. The first, the name itself, was finished and approved at 12:20 and goes into the next batch; the folder move follows in the other two. The project's documents for users, such as the README, the security policy and the guides for building and self-hosting, were switched to Jade at 11:55.
 
 ## Where things stand
 
-At the end of 30 November, 147 of the plan's 168 steps are done. The plan grew from 134 steps as work was added, mainly Insights and the redesign. The project has 1,832 commits, about 95,000 lines of Rust and 90,000 lines of TypeScript (tests included), and close to 3,850 automated tests, plus 417 screenshot comparisons.
+At 12:20 UTC on 30 November, 147 of the plan's 168 steps are done. The plan grew from 134 steps as work was added, mainly Insights and the redesign. The project has 1,876 commits, about 97,000 lines of Rust and 91,000 lines of TypeScript (tests included), and close to 3,900 automated tests, plus 417 screenshot comparisons.
 
 What the app can do today:
 
