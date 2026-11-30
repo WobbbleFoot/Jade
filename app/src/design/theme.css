@@ -389,6 +389,16 @@
   backdrop-filter: var(--material-blur);
 }
 
+/* ───────────────────────────── Page tint (§2.1) ───────────────────────────── */
+/* The still layer behind every screen. Put it on one empty, aria-hidden element that fills the
+   window; nothing else carries it. Off (opacity 0) under increased contrast and in themes that
+   set no tint. */
+@utility bg-page-tint {
+  background-image: var(--tint-image);
+  opacity: var(--tint-opacity);
+  pointer-events: none;
+}
+
 /* ─────────────────────────── Indeterminate progress ─────────────────────────── */
 /* A segment sliding across the track (transform only). Under Reduce Motion components swap it
    for `animate-pulse` (opacity only). */

@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
-import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS } from "./theme/themes";
+import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN } from "./theme/themes";
 import {
   computeCustomProperties,
   type ElementState,
@@ -557,6 +557,80 @@ describe("tokens.css page and tile (§2.1)", () => {
   });
 });
 
+/**
+ * The page tint (DESIGN_SYSTEM §2.1): one still layer of three colours behind every screen. Text
+ * that stands on the page is tested where the tint is strongest: the page under each tint colour
+ * at the layer's full strength.
+ */
+describe("tokens.css page tint (§2.1)", () => {
+  const TINTS = ["--tint-glaukos", "--tint-olive", "--tint-gold"] as const;
+  const opacity = (classes: string[], theme = "default") =>
+    Number(
+      computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }).get(
+        "--tint-opacity",
+      ),
+    );
+
+  it.each(["theme-light", "theme-dark"])("%s: text on the tinted page keeps its contrast", (s) => {
+    const failures: Failure[] = [];
+    const strength = opacity([s]);
+    expect(strength).toBeGreaterThan(0);
+    for (const accent of ACCENT_COLORS) {
+      const { color } = themeFor([s], accent);
+      for (const tint of TINTS) {
+        const bg = composite({ ...color(tint), a: strength }, color("--bg-window"));
+        for (const fg of [...LABELS, ...COLORED_TEXT]) {
+          check(failures, `${fg} on the page under ${tint} (${accent})`, color(fg), bg, AA_TEXT);
+        }
+        for (const edge of ["--focus-ring", "--control-border"]) {
+          check(
+            failures,
+            `${edge} on the page under ${tint} (${accent})`,
+            color(edge),
+            bg,
+            NON_TEXT,
+          );
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("is whisper strength in Jade: 0.5 in light, 0.1 in dark", () => {
+    expect(opacity(["theme-light"])).toBe(0.5);
+    expect(opacity(["theme-dark"])).toBe(0.1);
+  });
+
+  it("in light the tint colours are as bright as the page, so nothing on it gets darker", () => {
+    const { color } = themeFor(["theme-light"], "glaukos");
+    const page = relativeLuminance(color("--bg-window"));
+    for (const tint of TINTS) {
+      // 0.003 of luminance is under 0.02 of contrast ratio; the contrast test above is the guard.
+      expect(Math.abs(relativeLuminance(color(tint)) - page), tint).toBeLessThan(0.003);
+    }
+  });
+
+  it("is off under increased contrast and in the themes that set no tint", () => {
+    expect(opacity(["theme-light", "contrast-more"])).toBe(0);
+    expect(opacity(["theme-dark", "contrast-more"])).toBe(0);
+    for (const theme of ["graphite", "paper"]) {
+      expect(opacity(["theme-light"], theme), theme).toBe(0);
+      expect(opacity(["theme-dark"], theme), theme).toBe(0);
+    }
+  });
+
+  it("is plain gradients from tokens, exposed as bg-page-tint", () => {
+    const props = computeCustomProperties(rules, { classes: ["theme-light"] });
+    const image = props.get("--tint-image") ?? "";
+    expect(image.match(/radial-gradient\(/g)).toHaveLength(3);
+    for (const tint of TINTS) expect(image).toContain(`var(${tint})`);
+    expect(image).not.toMatch(/blur|url\(/);
+    const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    expect(themeCss).toMatch(/@utility bg-page-tint \{[^}]*background-image: var\(--tint-image\);/);
+    expect(themeCss).toMatch(/@utility bg-page-tint \{[^}]*opacity: var\(--tint-opacity\);/);
+  });
+});
+
 describe("tokens.css built-in themes (P14.03)", () => {
   it.each(BUILT_IN_THEME_IDS.filter((id) => id !== "default"))(
     "%s overrides only themeable tokens, for both schemes",
@@ -567,7 +641,9 @@ describe("tokens.css built-in themes (P14.03)", () => {
           .filter((r) => r.selectors.some((s) => s.join("") === sel))
           .flatMap((r) => r.decls.map(([k]) => k));
         expect(decls.length, sel).toBeGreaterThan(0);
-        for (const k of decls) expect(THEMEABLE_TOKENS as readonly string[], k).toContain(k);
+        // A built-in theme may also set the tint's strength, which a theme file may not.
+        const allowed: readonly string[] = [...THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN];
+        for (const k of decls) expect(allowed, k).toContain(k);
       }
     },
   );

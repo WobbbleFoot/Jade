@@ -249,6 +249,35 @@
   --material-popover-bg: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
   --bg-sidebar: var(--bg-sidebar-translucent);
 
+  /* The page tint (§2.1): one still layer behind every screen, three plain radial gradients (no
+     blur filter, no image, never animated), drawn with the `bg-page-tint` utility at
+     --tint-opacity. Colours and strength are per scheme, below. */
+  --tint-image:
+    radial-gradient(
+      90% 75% at 0% 0%,
+      var(--tint-glaukos),
+      color-mix(in srgb, var(--tint-glaukos) 62%, transparent) 25%,
+      color-mix(in srgb, var(--tint-glaukos) 30%, transparent) 45%,
+      color-mix(in srgb, var(--tint-glaukos) 9%, transparent) 62%,
+      transparent 76%
+    ),
+    radial-gradient(
+      70% 60% at 100% 0%,
+      var(--tint-gold),
+      color-mix(in srgb, var(--tint-gold) 62%, transparent) 25%,
+      color-mix(in srgb, var(--tint-gold) 30%, transparent) 45%,
+      color-mix(in srgb, var(--tint-gold) 9%, transparent) 62%,
+      transparent 76%
+    ),
+    radial-gradient(
+      100% 70% at 55% 100%,
+      var(--tint-olive),
+      color-mix(in srgb, var(--tint-olive) 62%, transparent) 25%,
+      color-mix(in srgb, var(--tint-olive) 30%, transparent) 45%,
+      color-mix(in srgb, var(--tint-olive) 9%, transparent) 62%,
+      transparent 76%
+    );
+
   /* Semantic colours mapped onto the per-scheme system palette below. */
   /* The action colour (§2.1). Default: Glaukos, the grey-green; the accent picker re-points it. */
   --accent: var(--system-glaukos-fill);
@@ -404,6 +433,12 @@
   --bg-grouped-row: #ffffff;
   --bg-sidebar-translucent: rgba(245, 245, 247, 0.8);
   --bg-sidebar-opaque: #f5f5f7;
+  /* As bright as the page itself: the tint changes the hue and never darkens what text stands on
+     (the coloured counts pass by a thin margin on the plain page). */
+  --tint-glaukos: #dcfcf4;
+  --tint-olive: #f0fad4;
+  --tint-gold: #fff5d6;
+  --tint-opacity: 0.5;
 
   --fill-1: rgba(120, 120, 128, 0.2);
   --fill-2: rgba(120, 120, 128, 0.16);
@@ -499,6 +534,11 @@
   --bg-grouped-row: #1d1d1f;
   --bg-sidebar-translucent: rgba(0, 0, 0, 0.7);
   --bg-sidebar-opaque: #000000;
+  /* On black: the colours themselves, very thin. */
+  --tint-glaukos: #6fa39b;
+  --tint-olive: #8c9a4e;
+  --tint-gold: #d2ac47;
+  --tint-opacity: 0.1;
 
   --fill-1: rgba(120, 120, 128, 0.36);
   --fill-2: rgba(120, 120, 128, 0.32);
@@ -593,6 +633,7 @@
   --bg-grouped-row: #ffffff;
   --bg-sidebar-translucent: rgba(243, 244, 246, 0.82);
   --bg-sidebar-opaque: #f3f4f6;
+  --tint-opacity: 0;
 
   --fill-1: rgba(100, 110, 125, 0.2);
   --fill-2: rgba(100, 110, 125, 0.15);
@@ -615,6 +656,7 @@
   --bg-grouped-row: #1a1d21;
   --bg-sidebar-translucent: rgba(13, 15, 17, 0.72);
   --bg-sidebar-opaque: #0d0f11;
+  --tint-opacity: 0;
 
   --fill-1: rgba(118, 128, 142, 0.36);
   --fill-2: rgba(118, 128, 142, 0.3);
@@ -638,6 +680,7 @@
   --bg-grouped-row: #fffdf8;
   --bg-sidebar-translucent: rgba(248, 245, 238, 0.84);
   --bg-sidebar-opaque: #f8f5ee;
+  --tint-opacity: 0;
 
   --fill-1: rgba(120, 102, 74, 0.2);
   --fill-2: rgba(120, 102, 74, 0.15);
@@ -660,6 +703,7 @@
   --bg-grouped-row: #211e19;
   --bg-sidebar-translucent: rgba(18, 16, 13, 0.72);
   --bg-sidebar-opaque: #12100d;
+  --tint-opacity: 0;
 
   --fill-1: rgba(130, 118, 100, 0.36);
   --fill-2: rgba(130, 118, 100, 0.3);
@@ -687,6 +731,7 @@
   --separator-opaque: #8e8e93;
   --control-border: rgba(60, 60, 67, 0.76);
   --focus-ring-strength: 100%;
+  --tint-opacity: 0;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.32);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.4);
@@ -725,6 +770,7 @@
   --separator-opaque: #8e8e93;
   --control-border: rgba(235, 235, 245, 0.62);
   --focus-ring-strength: 100%;
+  --tint-opacity: 0;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.32);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.4);
