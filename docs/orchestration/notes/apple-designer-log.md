@@ -1497,9 +1497,16 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 **after 18:40:17Z | MSG-IN | the master on THEME-BOOT**
 It checked: the windows are not created hidden (`tauri.conf.json` sets no `visible: false` and no background colour; `shell/windows.rs` calls `show()` only when it re-focuses an existing window). So my reading stands. It asks for the measurement (colour and duration of the blank frame, test browser and real window). Its first thought for the fix, a platform step after AW-PRIM is on `main`: the native window's background colour set from the saved appearance at creation, and a small blocking boot script that sets the theme attribute before first paint, reviewed by me; it must read `jade.appearance.v2`.
 
+**18:42:33Z (`date -u`) | OWNER, NOTES | the owner on the glow and the themes**
+- **Owner, verbatim: "The designs in the file pahts you provided me i viewed them in my browser and it looks perfect!"** They opened `part-c-glow.png` and `part-c-glow-deep-jade-dark.png` through `file://` in the browser. So the glow's strength, Deep Jade's deep green and the plum and violet stand as built. It is their word on four pictures of one screen (Today in the frame), with old layouts; the owner gate after the three rebuilt screens stays the judgement on the design.
+- `git fetch origin`: `origin/main` is `b14fdece`, 99 commits ahead of my base (47 of mine on the branch). Not merged in yet.
+- `notes/apple-designer.md`: a new "Where things stand" block at the top, written so a fresh session can take over (the branch, the commits per part, what is left of part c, the owner's decisions since plan 4, the master's ref, what I owe, the habits).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| (closed 18:42Z: "it looks perfect!") The owner looks at the glow | — | 18:40Z |
+| **Next action: `git merge origin/main` into AW-PRIM (99 commits; conflicts possible in `e2e/a11y/helpers.ts`, `features/study/Reviewer.tsx`, the i18n catalogues), `check-fast`, then the rest of part c** | me | 18:42Z |
 | THEME-BOOT: measure the blank first frame (colour, duration; Chromium and the real webview) and send the numbers; the fix is a platform step after AW-PRIM merges, its boot script reviewed by me. Not while the master's picture check runs | me, then master | after 18:40Z |
 | The owner looks at the glow (`part-c-glow.png`): strength in Jade and in Deep Jade, the plum and violet | wobbblefoot | 18:40Z |
 | Part c continues: the tint in `SecondaryWindow` and the remaining screen roots; Tile, Button, IconButton, SegmentedControl, ProgressRing; merge `main` in first (not done yet) | me | 18:40Z |
