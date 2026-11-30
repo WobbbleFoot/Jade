@@ -1,5 +1,57 @@
 # Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
 
+> **Plan change 2 (2026-11-30, for approval): the smoothness checks.** You asked: "Make sure that the animations and all dont compromise the overall user feel of the app like no jitters or nothing. Check for every parameter you can think of." This box adds checks. It changes no design. Everything below it stands.
+>
+> ## In plain words
+>
+> - "Smooth" becomes a list of things I measure, not a feeling I claim. Each has a number or a yes/no, a way to check it, and a step where it is checked.
+> - Three kinds of check: **rules a test enforces on the code** (cheap, run on every change), **measurements in a test browser** (run with each screen step), and **measurements in the real app window on your laptop** (the only place feel is real).
+> - If a number is missed, the motion gets simpler until it is met. Motion is never kept at the cost of smoothness.
+> - Honest limit: tests catch jitter that can be counted (slow frames, jumps, late responses). Whether it *feels* right is still yours to judge at the check; I give you the numbers beside it.
+>
+> ## The parameters
+>
+> | # | What could feel wrong | The line | How it is checked | Where |
+> |---|---|---|---|---|
+> | 1 | Slow or uneven frames | Worst frame ≤ 34 ms, median ≤ 17 ms, in the real app window on the T480 | The frame probe (`design/frame-probe.ts`): a screen change, a card change, a reveal, a fast scroll of Today and of Browse | AW-MOTION builds the probe; every later screen step reads it |
+> | 2 | The app answers late | Press feedback within one frame; answer → next card under 50 ms (exists); reveal under 50 ms; nothing waits for a motion to end | Existing perf mark for the card; new marks for reveal and for navigation start | AW-REF-c, AW-MOTION |
+> | 3 | Things jump when data arrives | Layout shift under 0.05 with data delayed 300 ms; none at all after first paint on a warm screen | Playwright with the browser's own layout-shift counter, `?latency=300` | Each AW-REF step |
+> | 4 | Motion that makes the page re-lay out | Only transform and opacity move. No animated height, width, margin, padding, top/left, shadow, blur or gradient | A new rule test over all source: no `transition-all`, no transition or animation on a layout property; the existing height transition in `Reviewer.tsx` goes | **Part c, now** |
+> | 5 | Motion longer than promised | A card's fade ≤ 120 ms, a screen change ≤ 300 ms, a rare moment ≤ 400 ms, no start delay over 100 ms | Token test (exists since b6) + the rule test rejects a raw duration outside the tokens | Part c |
+> | 6 | Motion you cannot interrupt | A second action never waits: a new navigation cancels the running one; answering during a fade works; hover out mid-fade is clean | Playwright: ten answers in one second lose none and leave nothing half-faded; navigate twice within 100 ms lands on the second | AW-REF-c, AW-MOTION |
+> | 7 | Leftover or runaway motion | After a screen settles, no finite animation is still running; only spinners loop | Already true for the gallery (`waitUntilSettled`); add one assertion per reference screen | AW-REF |
+> | 8 | Flashes | No white or wrong-colour flash at start, on opening a window, or on a theme change; no spinner for a load under 150 ms; the glow never pops in | First-paint colour test per theme (**finding to fix: first paint is black for every dark theme, so Deep Jade dark would flash black → green**); screenshot at first frame | Part c (first paint), AW-MOTION |
+> | 9 | The glow costing frames | Scrolling over the glow costs no extra slow frames; the glow is painted once, not on every scroll | Frame probe with the glow on and off, in the real app window; the layer gets its own compositing layer only if the numbers ask for it | Part c (measure once the layer is in) |
+> | 10 | Blur costing frames | The two blurred bars over the glow keep line 1; if not on a machine, blur switches off there | The probe decides (the fallback is already in the spec) | AW-MOTION |
+> | 11 | Rings in the dark glow | No visible bands on your panel | Your eyes at the check; a screenshot cannot show it. Way out: weaker, or none in dark | AW-GATE |
+> | 12 | Scroll jumps | Back returns to the old position with no visible jump; a new screen starts at the top; showing an answer never moves the question | Playwright: position before and after; question's position before and after reveal (to half a pixel) | AW-MOTION, AW-REF-c |
+> | 13 | Focus jumps or lost keys | A key pressed right after a screen change acts on the new screen; focus lands once, where expected | First-key and nav specs, three runs, Chromium and WebKit | AW-MOTION |
+> | 14 | Text shimmering while it moves | Text never scales; a rise ends on a whole pixel and leaves no transform behind; fonts are loaded before first paint, so nothing reflows | Rule test (no scale on text containers); font-ready check; the optical-size fix (done) | Part c |
+> | 15 | Numbers and timers twitching | Every changing number is tabular in a reserved space; the undo chip appears and leaves without moving its neighbours | Layout-shift count while a countdown runs and while the chip comes and goes | AW-REF-c |
+> | 16 | Hover that shoves things | Hover in at once, out in 120 ms, only where a pointer hovers; a lift is a transform, never a size change | Rule test + one Playwright check on a deck tile | AW-REF-a |
+> | 17 | Resizing the window | No jump at any width; the sidebar folds without the content reflowing twice | Playwright sweeps the width from 600 to 1600 px and counts layout shifts not caused by the resize itself | AW-REF-a |
+> | 18 | Long lists | Browse with 200,000 rows at 44 px scrolls at line 1; first page under 150 ms | Existing bench + the probe | AW-WORK (Browse) |
+> | 19 | Slow machines | With the processor throttled 4×, every check above still passes or the app steps down a level by itself (shared element off → fade only → instant) | Playwright CPU throttle; the degrade ladder | AW-MOTION |
+> | 20 | Reduce Motion | Nothing moves: a 150 ms crossfade only; the OS switch takes effect at once, without a restart | Existing tests + one live-toggle test | AW-MOTION |
+> | 21 | Right-to-left | Motion and the glow mirror; nothing slides the wrong way | RTL spec on the three screens | AW-REF |
+> | 22 | Start-up | First screen within its budget; nothing swaps after it appears (a saved setting arriving late must not change the screen or the sidebar under you) | Start-up marks (exist) + layout-shift count over the first second | AW-REF-a |
+> | 23 | Two engines | Everything above holds in Chromium and in WebKit; line 1 is read in the real WebKitGTK window | WebKit project for nav and motion specs; the smoke tool | AW-MOTION |
+>
+> ## What I add to the build
+>
+> 1. **Now, in part c:** `design/motion-rules.test.ts`, a rule test over `app/src` (rows 4, 5, 14, 16). Written first; it will fail on today's `transition-[height]` in `Reviewer.tsx` and on anything else it finds, and I fix each or list it with a reason. Also the first-paint fix for Deep Jade (row 8).
+> 2. **With each reference screen:** a small Playwright spec `e2e/smooth/<screen>.spec.ts` for the rows marked AW-REF. One helper counts layout shifts and long tasks; no fixed sleeps.
+> 3. **In AW-MOTION:** the frame probe, the throttle run, the WebKit runs, and the real-window reading. If the master's smoke tool should carry the real-window reading, that is a request to the master (the tool is its file).
+> 4. **In every step report:** a "Smoothness" table with the rows that step touched, the number measured, and where it was measured (test browser or real window). A row I could not measure is written as "not measured", never left out.
+>
+> **Order of giving way, if a line is missed:** shorten or drop the motion → simplify the surface (blur off, glow weaker) → instant. Reading tests and the 50 ms card budget never give way.
+>
+> **Cost:** about 150 lines for the rule test, about 80 lines per screen spec, no new dependency, nothing in the start-up bundle.
+>
+> **State when this box was written:** part b is committed. The glow layer and the three screens' transparent backgrounds are written and tested but **not committed yet** (the master's timing run was on); after approval I run the fast checks, commit, show you the glow, and then start with the rule test.
+
+---
+
 > **Work plan for AW-PRIM part b (2026-11-30, for approval).** It changes nothing in the approved plan below; it says how I split part b into tasks and what goes to helpers.
 >
 > ## Part b in plain words
