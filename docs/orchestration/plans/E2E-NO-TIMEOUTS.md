@@ -19,3 +19,17 @@ There are 8 `waitForTimeout` calls in 7 files, the same on main and on the GALLE
 - The proof runs need a quiet machine. Sub-agents can't send messages, so stop at PARTIAL with "QUIET SLOT NEEDED: <what, minutes>" and the master resumes you.
 
 No new app marker is needed (`data-narrow` exists). No test is deleted or weakened. Size about 110 lines. apple-designer gets this plan before the build (its lane).
+
+## apple-designer's four conditions (accepted by the master, 2026-11-29; mandatory)
+1. **Visual proof (a build condition).** `openSection` sets the moment every `gallery.visual.spec.ts` screenshot is taken. Replacing its 600 ms with `waitUntilSettled` moves the capture earlier: anything that appears on a timer could vanish or flicker (skeletons after 150 ms, tooltips and toasts with delays, a lazy chunk still loading).
+   - Run `gallery.visual.spec.ts` with `PW_VISUAL=1` against the **current** baselines, without `--update-snapshots`.
+   - It needs **zero differences** in three normal runs and one run under 6× CPU throttle.
+   - A difference is a finding: fix it with a state wait for that section's end state, **never** by updating a baseline in this step.
+   - CI does not run visual tests (`GATES_SKIP_VISUAL=1`), so this local proof is the only guard.
+2. **Order in `openSection`:** first wait for the section to be ready (`[data-gallery-ready]`, and the frame's own ready state for `frame`), then `waitUntilSettled`. Quiet alone can come before the content.
+3. **`goTo` h1 contract:**
+   - Check that every screen `goTo` is called with has a visible h1 today.
+   - Scope the locator to the main landmark.
+   - List "every routed screen has an h1 in main" in the report as a test contract, beside `data-narrow` and the gallery contracts. apple-designer keeps it through AW (a toolbar or visually hidden h1 is allowed).
+4. **Merge order:** E2E-NO-TIMEOUTS merges **before AW-PRIM (P19.03) branches**, and the master tells apple-designer when it has. AW-PRIM then regenerates baselines on the final helper.
+
