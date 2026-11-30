@@ -120,3 +120,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## SIZE-CRATETYPE (audit 3.3)
 - `app/src-tauri/Cargo.toml` `[lib] crate-type = ["rlib"]` for desktop: the `staticlib` and `cdylib` outputs had no consumer and were relinked on every build. `lib.rs` `cfg_attr(mobile, tauri::mobile_entry_point)` is kept.
 - **P17.01 must restore `["staticlib","cdylib","rlib"]`** (cargo-mobile2 `src/android/target.rs:74` errors without all three) or add a mobile wrapper crate. Cargo has no target-conditional `crate-type`. Prove the choice by building desktop again (size and link time) and one mobile target.
+
+## BRAND-JADE-a (product name Jade)
+- Name flows from `APP_NAME` (brand.rs / brand.ts / bindings.ts line). Conf files and the plist cannot import it, so Rust tests (`lib.rs` tauri_conf / bundle_metadata / info_plist / legal_copyright) and `i18n/brand-name.test.ts` (html titles, catalogues) lock them to it. Only `brand.rs` has a literal "Jade" test.
+- `translate()` always passes `{ appName: APP_NAME }` (explicit param wins). Permanent default: AW strings use `{appName}`; do not remove it as unused. No literal Jade/Athena in `locales/en/*.json` (test).
+- `generate_notices.py` reads APP_NAME from brand.rs. The committed THIRD_PARTY_NOTICES.md was already stale (keyring etc. missing); no gate runs `--check`. Regenerated, so the diff is large. Suggest a gate.
+- Kept internal: athena:// scheme, athena-card/media/plugin protocols, .athenaplugin, window.athena, X-Athena-Sync-Version, localStorage keys, keychain service, icon file name, binary athena-app, APP_ID.
+- Gallery: only about-{light,dark,light-hc} showed the name. Playwright `--grep` does not match the "@visual" tag text with a space: use `--grep "about"` and check with `--list`.
+- Tools: heredocs and `git -C ..` are refused by the worktree guard; cargo fmt is part of check-fast (run `cargo fmt --all` before it).

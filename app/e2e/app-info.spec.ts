@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { APP_NAME } from "../src/config/brand";
 import { modKey } from "./keys";
 
 /**
@@ -25,6 +26,6 @@ test("mock latency doesn't block the frame, and the palette has no About page", 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Statistics");
   await page.keyboard.press(`${await modKey(page)}+K`);
-  await input.fill("about athena");
+  await input.fill(`about ${APP_NAME.toLowerCase()}`);
   await expect(page.getByRole("option", { name: /About/ })).toHaveCount(0);
 });

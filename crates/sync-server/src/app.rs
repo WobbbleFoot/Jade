@@ -253,9 +253,12 @@ async fn require_version(request: Request, next: Next) -> Response {
         .get(VERSION_HEADER)
         .and_then(|v| v.to_str().ok());
     if !is_supported_version(header) {
-        return ServerError::new(ErrorKind::Invalid, "Please update Athena")
-            .with_status(StatusCode::UPGRADE_REQUIRED)
-            .into_response();
+        return ServerError::new(
+            ErrorKind::Invalid,
+            format!("Please update {}", athena_core::brand::APP_NAME),
+        )
+        .with_status(StatusCode::UPGRADE_REQUIRED)
+        .into_response();
     }
     next.run(request).await
 }
@@ -430,5 +433,32 @@ mod client_ip_tests {
         assert_eq!(got, ip("172.18.0.2"));
         let got = client_ip(&cfg(true), &ext("172.18.0.2"), &HeaderMap::new());
         assert_eq!(got, ip("172.18.0.2"));
+    }
+}
+
+#[cfg(test)]
+mod version_message_tests {
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    /// The 426 body is shown to users, so it names the product through `APP_NAME` (A-NAME-JADE).
+    #[tokio::test]
+    async fn upgrade_required_names_the_product() {
+        let app = Router::new()
+            .route("/", get(|| async { "ok" }))
+            .layer(middleware::from_fn(require_version));
+        let reply = app
+            .oneshot(Request::get("/").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::UPGRADE_REQUIRED);
+        let body = reply.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            json["error"]["message"],
+            format!("Please update {}", athena_core::brand::APP_NAME)
+        );
     }
 }
