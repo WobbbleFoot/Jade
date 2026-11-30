@@ -7,6 +7,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AppError, commands, events, type Progress } from "../../ipc/bindings";
+import { newJobId } from "../maintenance/api";
 import { IMPORT_EXTENSIONS, type ImportKind } from "./logic";
 
 export type TransferApi = Pick<
@@ -65,11 +66,8 @@ function safeUnlisten(fn: () => unknown) {
   }
 }
 
-let nextJob = 1_000;
-/** A fresh job id for progress-reporting commands. */
-export function newJobId(): number {
-  return nextJob++;
-}
+/** The shared job-id counter (see `maintenance/api.ts`): one source for import and maintenance. */
+export { newJobId };
 
 export type Result<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
 
@@ -104,7 +102,9 @@ export function useJob<T>(cancelJob: (jobId: number) => Promise<unknown>) {
     return () => {
       disposed = true;
       if (unlisten) safeUnlisten(unlisten);
-      current.current = null;
+      // `current` is kept: under StrictMode this cleanup runs between mount and mount, and a job
+      // started by a mount effect (MAINTENANCE-MOUNT auto-start) must still settle afterwards. A
+      // result that arrives after a real unmount sets state on nothing, which React ignores.
     };
   }, []);
 

@@ -195,6 +195,57 @@ describe("Tag Manager", () => {
   });
 });
 
+describe("job states (MAINTENANCE-MOUNT)", () => {
+  const interrupted = () =>
+    Promise.resolve({ status: "error" as const, error: { kind: "Interrupted", message: "x" } });
+
+  it("Check Database: a cancelled run is not an error and can run again", async () => {
+    const maintenanceCheckDatabase = vi
+      .fn<MaintenanceApi["maintenanceCheckDatabase"]>()
+      .mockImplementationOnce(interrupted as never)
+      .mockImplementation(commands.maintenanceCheckDatabase);
+    renderThemed(<CheckDatabasePanel api={withApi({ maintenanceCheckDatabase })} autoStart />);
+    expect(await screen.findByText("Check cancelled")).toBeInTheDocument();
+    expect(screen.getByText("Your collection was not changed.")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+    expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
+  });
+
+  it("Check Media: a stopped scan says files may have been renamed", async () => {
+    renderThemed(<CheckMediaPanel api={withApi({ mediaCheck: interrupted as never })} />);
+    expect(await screen.findByText("Scan stopped")).toBeInTheDocument();
+    expect(screen.getByText(/may already have been renamed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+  });
+
+  it("every job gets its own id from one counter shared with import", async () => {
+    const { newJobId } = await import("../import/api");
+    const { newJobId: maintenanceId } = await import("./api");
+    expect(newJobId).toBe(maintenanceId);
+    const a = newJobId();
+    expect(maintenanceId()).toBe(a + 1);
+  });
+
+  it("the window starts Check Database by itself only when asked, and only on its tab", async () => {
+    const maintenanceCheckDatabase = vi.fn(commands.maintenanceCheckDatabase);
+    const api = withApi({ maintenanceCheckDatabase });
+    const { unmount } = renderThemed(<MaintenanceWindow api={api} />);
+    expect(await screen.findByRole("button", { name: "Check Database" })).toBeInTheDocument();
+    expect(maintenanceCheckDatabase).not.toHaveBeenCalled();
+    unmount();
+
+    const other = renderThemed(<MaintenanceWindow api={api} initialTool="tags" autoStart />);
+    await screen.findByRole("tree", { name: "Tags" });
+    expect(maintenanceCheckDatabase).not.toHaveBeenCalled();
+    other.unmount();
+
+    renderThemed(<MaintenanceWindow api={api} autoStart />);
+    expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
+    expect(maintenanceCheckDatabase).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Maintenance window", () => {
   it("opens on the requested tool", async () => {
     renderThemed(<MaintenanceWindow initialTool="tags" />);
