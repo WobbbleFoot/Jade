@@ -50,7 +50,7 @@ export function StudyScreen({ deckName, onExit, onBrowse, api = ipcStudyApi }: S
     },
     [customizer],
   );
-  const { open, sheet } = useEditNoteSheet({
+  const { open, sheet, noteId } = useEditNoteSheet({
     onSaved: () => {
       void session.refreshCurrent();
     },
@@ -74,6 +74,7 @@ export function StudyScreen({ deckName, onExit, onBrowse, api = ipcStudyApi }: S
         session={session}
         deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
+        sheetOpen={noteId !== null || info?.open === true}
         onCardInfo={(cardId) => {
           setInfo({ cardId, open: true });
         }}

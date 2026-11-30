@@ -417,6 +417,11 @@ export interface ReviewerProps {
   showIntervals?: boolean;
   /** How wide the card and the answer bar may grow (Settings › Study). Default `default`. */
   cardWidth?: CardWidth;
+  /**
+   * A sheet the host opened over the reviewer (Card Info, Edit) is open or still loading. Its
+   * dialog is not in the DOM yet while its chunk loads, so the keys must stop here too.
+   */
+  sheetOpen?: boolean;
   /** Wall clock in ms (tests). */
   now?: () => number;
 }
@@ -446,6 +451,7 @@ export function Reviewer({
   showCounts = true,
   showIntervals = true,
   cardWidth = "default",
+  sheetOpen = false,
   now = Date.now,
 }: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -496,7 +502,7 @@ export function Reviewer({
     (act: () => void): ActionHandler =>
     ({ source }) => {
       if (source !== "menu" && source !== "palette") return DECLINED;
-      if (limit.open || modalOpen()) return;
+      if (limit.open || sheetOpen || modalOpen()) return;
       act();
     };
   const grade = (rating: Rating) =>
@@ -522,7 +528,7 @@ export function Reviewer({
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
-      if (limit.open) return;
+      if (limit.open || sheetOpen) return;
       // A sheet or dialog over the reviewer (Card Info, Edit) owns its keys: Space or 1–4 there
       // must not answer the card behind it.
       if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]'))
@@ -534,7 +540,7 @@ export function Reviewer({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [session, platform, twoButton, limit.open]);
+  }, [session, platform, twoButton, limit.open, sheetOpen]);
 
   // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
   const scrolledFor = useRef(-1);
@@ -673,7 +679,7 @@ export function Reviewer({
                 frameRef={frameRef}
                 tts={tts}
                 onKey={(k) => {
-                  if (limit.open) return;
+                  if (limit.open || sheetOpen) return;
                   if (!handleStudyKey(session, k, twoButton, true))
                     runActionKey(k, platform, false, true);
                 }}
