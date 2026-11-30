@@ -133,3 +133,73 @@ Lists of the slowest tests and files: `ci-speed/before-app-slowest.txt`.
 1. Run the a11y gallery scans once per CI run (G6 reuses G1's results). That saves about 14 min per PR.
 2. Proposed step **GALLERY-AXE-FAST** (design-system, plan-first, `app/e2e` is apple-designer's lane): keep all 399 tests and their results, but reuse one page per worker and theme, switching sections in the app instead of a fresh page load each time. It needs a measured before and after with the seeded-violation control kept.
 3. Playwright `--workers` on the 4-vCPU hosted runner: measured in Step 1, not assumed.
+
+## After (re-measured 2026-11-30, same setups)
+
+### Hosted CI
+
+| What | Before | After |
+|---|---|---|
+| PR wall time (set by) | ~45 min (safety gates) | **16–24 min** (one `linux` job): PR #10 23.5 (app, cold caches after the opt-level change), #11 16.1 (Rust only), #12 17.2 (app) |
+| Jobs per PR | gates + check ×3 OS + bindings + deny | `linux` only |
+| Playwright runs per PR | 4 (3 OS + G1) + the @a11y specs again in G6 | **1** (G1); G6 checks G1's JSON |
+| main push | gates 44.6 + check ×3 + fork-build ×3 | `linux` 19.7 min + native nextest macOS 2.9 / Windows 3.3 min (72d9d8f) |
+| fork-build | every main push | dispatch, `v*` tags, weekly: macOS 11.8, Windows 14.0, ubuntu 18.3 min (ci-release settings, run 46357640023) |
+| heavy cases at full size | inside every run | nightly job, 11.5 min (dispatch run; the cron did not fire on its first night) |
+
+**Gate breakdown, PR #12 (app paths, 789 s; before 2497 s):**
+
+| Gate | Time | Note |
+|---|---|---|
+| G0 | 59 s | |
+| G1 | 581 s | vitest 1801 + Playwright 654 (before 1313 s with nextest) |
+| G4 | 46 s | |
+| G5 | 155 s | ran its own tests, because G1 had no nextest on app-only paths |
+| G6 | 0 s | before 860 s; now checks 530 a11y results from G1's JSON |
+| G7 | 7 s | |
+| G8 | 0 s | before, its deny ran again |
+
+G2 and G3 skipped (no core paths).
+
+**PR #11 (Rust-only paths):**
+- G1 nextest 1358 (413 s incl. build);
+- G2 81 s;
+- G3 checked 49 data_safety tests from G1's JUnit.
+
+### Local Rust (PERF-AUDIT, same setup: clean detached copy, fresh target, -j8, local .cargo/config.toml)
+
+| | Before (2411bc8) | `"*"` opt 2 (d4fa445) | **Named list D (BATCH-14)** |
+|---|---|---|---|
+| clean build | 188 s | 429 s | **189 s** |
+| nextest run | 47.9 s | 11.6 s | **16.1 s** |
+| nextest wall incl. compile | 89 s | 13 s | 19 s |
+| summed test time | 254.5 s | 79.2 s | 108.9 s |
+| tests / binaries | 1322 / 21 | 1358 / 12 | 1358 / 12 |
+| slowest test | 28.1 s | 3.4 s | — |
+| incremental (time.rs edit) | 28 s | 11 s | 11–19 s (noise) |
+
+**Reading:**
+- The `"*"` override made tests 4× faster but clean builds 2.3× slower: it reached proc macros and build scripts.
+- The named list keeps most of the test gain at the old clean-build cost.
+- The remaining gap is in sync-server::it, 36 s against 12.5 s; follow-up DEPS-OPT-BISECT.
+- Without opt-level 2, SQLite and zstd (the C libraries) make core tests 44 % slower, so they stay optimised.
+
+### Local app suites (master, quiet window, main 72d9d8f)
+
+| | Before (79b970d) | After |
+|---|---|---|
+| vitest wall | 88 s, 1740 tests | 102 s, 1801 tests (not a CI-SPEED target; slowest files unchanged) |
+| Playwright `--workers=2` wall | 1013 s, 645 tests | **493 s**, 654 tests, 0 flaky |
+| Playwright summed test time | 1982 s | 943 s |
+| gallery.a11y.spec.ts | 1215 s (61 %) | 259 s (27.5 %; GALLERY-AXE-FAST) |
+
+Lists: `ci-speed/after/app-slowest.txt` and `ci-speed/after/rust-summary.txt` (the `"*"` run).
+
+### Nothing lost
+- **Test counts only grew:** rust 1322 → 1358, vitest 1740 → 1801, e2e 645 → 654.
+- **No test was deleted, skipped or weakened.** Heavy loops run at full size at checkpoint level and in the nightly job; seeds are a prefix of the full run.
+- **G3/G4/G5 still check their tests:** they read G1's JUnit and fail on a missing, failed or skipped test. The ANSI bug was fixed with a self-test.
+- **Still open:**
+  - the deliberate G3 red check on a scratch branch;
+  - the scheduled nightly firing;
+  - the full checkpoint run.
