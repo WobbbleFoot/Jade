@@ -881,14 +881,27 @@ Its evidence: the resume went out in the same turn as the 06:37Z booking entry i
 What the harder check means for my fix: "intended" is now each element at its own size. A fix that only lets a heading's setting inherit would be red wherever text inside a heading has a different size. That is correct, and it is met if every type-role rule sets its own optical size beside its own font size, which the tokens-only rule already pushes me to. Pseudo-element text (`::before`, `::after`) is the one thing the tool cannot reach; I know of no heading text drawn that way today and have not searched for it.
 No reply sent: nothing was asked.
 
+**after 07:00:03Z (no clock reading taken) | COMMIT | `287e94b`**: this log and the notes file. Then a plain-words update to wobbblefoot: GitHub's runs record timings; the letter-width tool is stricter, read and not run; the choice still waits on them. No reply.
+
+**07:10Z (read at; exact, 07:10:13Z) | MSG-IN | master: "WARMUP-SCREENS is done and approved. It's BATCH-16, PR #15, in CI. Quiet is over"**
+The agent finished at 07:05Z. My asks, as reported:
+- **Mutation:** focusing a middle button on the reused arm made `gallery-focus` red, 6/6: the comparison works.
+- **(b):** `gallery.a11y` 402/402 (the 399 sections plus 3 cold boots), `resetGallery` unchanged.
+- **(c):** the fresh gallery loads that remain, from the annotations: `gallery.visual` 412 annotated plus 4 frame loads; keyboard.flows 9 (onboarding, study-reviewer, add-window ×3); `gallery-focus` 6 (the fresh halves); a11y cold boots 3; card-map-height 3; occlusion-editor 1; plus each worker's first walker boot.
+- **Annotation:** `Date.now()` before `goto`, pushed right after the existing ready wait, nothing between it and settle. The full suite with `PW_VISUAL=1` on the final code: 0 screenshot differences (the standing-rule run). BATCH-16's app tree is byte-identical to that code.
+Numbers: transforms after global-setup 5 → 0, also across the full suite; global-setup +1.3 s; fresh gallery ready over 434 loads with 2 workers on 8 cores: median 1.58 s, max 2.48 s against the 5 s wait. CI prints its own number from this PR on. Merge notice to follow.
+The hold from 06:36Z ends with this message.
+
+**after 07:10:13Z (no clock reading taken) | MSG-OUT | my asks are closed** (msg `3d1eb974`)
+Said: taken as reported; I have not read the report or the diff and will when BATCH-16 is on `main`. Two things I take from the numbers: with 2 workers a fresh page is ready in 1.58 s median and 2.48 s max, against 2.3–4.8 s with 4 workers in Phase A, so **my `gallery.visual` runs in AW use 2 workers**; and the residual exposure in CI is 22 named fresh loads (9 + 6 + 3 + 3 + 1) plus each worker's first boot, since `gallery.visual`'s 416 are local only. Also that I read the hardened `opsz.mjs` and how I will write the fix.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet from about 06:36Z to 07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:39Z |
+| WARMUP-SCREENS = BATCH-16, PR #15, in CI; merge notice to come. When it is on `main`: read its report and diff (not read yet); the joint one-re-run rule for R33 ends; the `gallery-ready-ms` line starts printing | master, then me | 07:10Z |
+| **Run `gallery.visual` with 2 workers in AW** (fresh page ready: median 1.58 s, max 2.48 s with 2 workers; 2.3–4.8 s with 4) | me | 07:10Z |
 | CI now prints the 15 slowest Playwright tests and keeps the JSON report 14 days (BATCH-15, `720ea32`). First numbers from the runner: slowest test 12.3 s ("every screen: Tab walks"), Playwright wall time 554 s. `gallery-ready-ms` max and median appear once WARMUP-SCREENS merges: read the GALLERY-LAZY trigger (above 3.5 s) there | master (merge), then me (read) | 07:00Z |
-| `gallery-focus.spec.ts` must be shown red once by a local mutation (required proof, result in the WARMUP-SCREENS report) | master | 06:38Z |
 | `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Since BATCH-15 (`720ea32`) the tool sets the intended value on the heading and every element inside it, each at its own size, so it can no longer pass by construction. For the fix: every type-role rule sets its own optical size beside its own font size; no universal selector | me (AW-PRIM) | 07:00Z |
-| WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads; one zero-difference `gallery.visual` run on the final commit. The master tells me when it merges | master | 06:30Z |
 | Joint standing rule (06:30Z): any `openSection` change gets one zero-difference `gallery.visual` run on its final commit before merge. Applies to my steps as well | me, master | 06:30Z |
 | GALLERY-LAZY (candidate): not scheduled. Triggers: a fresh gallery load above 3.5 s in CI, any CI failure at the ready wait, or my `gallery.visual` timing out at the ready wait with 4 workers or fewer. **I report the last from AW-PRIM's first visual run.** Locally the heaviest section already has only 0.2–1.2 s of margin at 4 workers | me (report), master (build) | 06:28Z |
 | Lead for AW-WORK and AW-READ: Deck options and the Insights grid mount with 1.2–2.2 s of long tasks (dev build, 4 workers). Measure in a production build when AW reaches them | me | 06:28Z |
