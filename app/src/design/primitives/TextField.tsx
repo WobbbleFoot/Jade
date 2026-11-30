@@ -53,7 +53,7 @@ interface TextInputCommon {
 
 export interface TextFieldProps extends TextInputCommon {
   type?: TextFieldType | undefined;
-  /** `sm` 24 px (toolbars) · `md` 28 px (default). */
+  /** One look (§3): both are at least 36 px with `reading` text. `sm` only pads less inline. */
   size?: TextFieldSize | undefined;
   /** Accessible label of the clear button; giving one turns the button on. */
   clearLabel?: string | undefined;
@@ -72,8 +72,8 @@ export const INPUT_FRAME =
   "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-[:is(input,textarea):disabled]:bg-fill-3 has-[:is(input,textarea):disabled]:text-label-disabled has-[:is(input,textarea):disabled]:ring-separator [&_svg]:size-4 [&_svg]:shrink-0";
 
 export const INPUT_SIZES: Readonly<Record<TextFieldSize, string>> = {
-  sm: "min-h-6 px-1.5 text-subheadline",
-  md: "min-h-7 px-2 text-body",
+  sm: "min-h-(--control-field) px-2 text-reading",
+  md: "min-h-(--control-field) px-3 text-reading",
 };
 
 /** The bare input inside a frame. */
@@ -161,7 +161,7 @@ export interface TextAreaProps extends TextInputCommon {
 }
 
 export const TEXT_AREA =
-  "block w-full min-w-0 resize-y rounded-sm bg-content px-2 py-1 text-body text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
+  "block min-h-(--control-field) w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-reading text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
 
 export function TextArea({
   value,

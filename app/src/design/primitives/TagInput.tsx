@@ -148,7 +148,7 @@ export function TagInput({
         className={cx(
           INPUT_FRAME,
           INPUT_SIZES[size],
-          "flex-wrap [&_input]:min-w-16",
+          "flex-wrap py-1 [&_input]:min-w-16",
           tags.length > 0 ? "ps-1" : "ps-2",
           className,
         )}
@@ -214,7 +214,11 @@ export function TagInput({
               className={cx(COMBOBOX_SCROLL, "outline-none")}
             >
               {(item: Item) => (
-                <Autocomplete.Item key={item.id} value={item} className={cx(MENU_ITEM, "h-7 px-2")}>
+                <Autocomplete.Item
+                  key={item.id}
+                  value={item}
+                  className={cx(MENU_ITEM, "h-(--row-chrome) px-2")}
+                >
                   <span className="min-w-0 flex-1 truncate">{item.value}</span>
                 </Autocomplete.Item>
               )}
