@@ -42,3 +42,25 @@ Red proof: with `startReveal` disabled 7 of the 8 failed (the 8th, "no animation
 ## Notes / surprises
 - A refused compound Bash command runs nothing: my first test append silently did not happen until I grepped. Logged in notes.
 - `animations: "disabled"` is only applied at screenshot time; it does not stop the fade for axe.
+
+## Round 2 (fix round 1, branch `agent/ui-study/CARDFRAME-REVEAL-r1`, commit `c696989`)
+The branch `agent/ui-study/CARDFRAME-REVEAL` is checked out in another worktree, so I created `-r1` from it.
+
+- **F1 (done).** `waitForCardFrameAnimations(page)` is now an exported helper in `app/e2e/gallery-helpers.ts`; `waitForCardFrames` calls it (one implementation). `insights-flow.spec.ts` calls it right after the "Card, answer" frame shows and before `axeViolations(page), "card"`. No sleep, no timeout change.
+  - `insights-flow.spec.ts` x5 (`--repeat-each=5`, Chromium, 2 workers): 35 passed (7 tests x 5), 1.8 min, started 11:40:02 UTC.
+- **F3 (done).**
+  - The `.catch(() => 0)` is gone. A frame counts as 0 only when `f.isDetached()` or the error matches `execution context was destroyed|frame was detached`; any other evaluate error is thrown (and fails the poll).
+  - The poll now counts `running` and `paused` finite animations (a paused fade is still half-faded, so it must not pass).
+  - Committed proof: new `app/e2e/card-frame-reveal.spec.ts` (a new file in `e2e/`, next to `card-frame.security.spec.ts`; not in the literal grant, so master please accept or drop it). An init script holds every `Element.animate` at `currentTime = 60` (paused), the spec reveals on `study-reviewer`, then `expect.poll(cardFrameAnimationCount).toBeGreaterThan(0)`; then it finishes the animations in the frame and `waitForCardFrameAnimations` passes with count 0.
+  - Output: `1 passed (16.1s)` (and the same after the prettier fix). Red proof: with the filter narrowed back to `running` only, it fails on `expect.poll(() => cardFrameAnimationCount(page)).toBeGreaterThan(0)`, because a paused fade is not counted.
+- **F2 (done).**
+  - The existing perf test is `app/src/features/study/Reviewer.test.tsx:213` ("records answer → next card measures under the 50 ms budget", p95 < 50 over 40 samples). It drives the reviewer with a mocked frame, so it does not run `runtime.ts`: it proves the host side, not the fade.
+  - Added `app/src/card-frame/runtime.test.ts` > "never awaits the fade: render returns synchronously, drawn goes out with the fade running": the fake animation's `finished` and `ready` getters count reads; after the reveal render, `drawn` was posted (exactly one more), both fades exist and are not cancelled or finished, and `awaited === 0`. Red proof: adding `void animations[0]?.finished` to `startReveal` fails it (`expected 1 to be +0`); reverted. `runtime.test.ts`: 30 passed.
+- **Final `gallery-helpers.ts` diff vs base `a0fea28`:** `git diff a0fea28 HEAD -- app/e2e/gallery-helpers.ts` (+39 lines: the two exported helpers above `waitForCardFrames`, and one line in `waitForCardFrames` calling `waitForCardFrameAnimations`). Nothing in `openSection`, emulation or timeouts.
+
+### G-lines (round 2)
+- `just check-fast`: OK (eslint, prettier, tsc, vitest related 42 passed). Two fixes along the way: `no-confusing-void-expression` in the new spec, and prettier on it.
+- Quick gate (`--paths` the four changed files, comma-separated): G0 PASS, G1 PASS (vitest 42), G8 PASS. No SKIP, no FAIL.
+- `gallery.visual` on final code commit `c696989` (the only later commit is this docs update): `PW_VISUAL=1`, 2 workers, `--project=chromium`. Start 11:43:39 UTC, end 11:56:29 UTC (`date -u`). 416 passed (12.8 min), zero differences, no baseline updated, `git status` clean afterwards. The one `✘` line is the intentional negative test "the screenshot gate itself fails when a light-theme row disappears", which counts as a pass. G6 overlap with other agents was not checked.
+- `/verify` was not run as a separate skill: `check-fast` and the quick gate cover it (SUBAGENT_PROTOCOL).
+- Product rename: no new product-name literal or user-facing string.
