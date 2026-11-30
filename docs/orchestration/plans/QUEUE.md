@@ -22,6 +22,8 @@
 - **JOBID-UI** (ui-authoring, high): async `newJobId` from the new command at every call site; absorbs JOBID-FSRS-SIM (the literal id 0, the export dialog's Enter-while-busy guard, the two JOBID-EXPORT test nits, the stale notes clause). After JOBID-CROSS-WINDOW and the master's bindings.
 - **JOBID-STRICT** (platform, ~20 lines): remove the legacy id range. After JOBID-UI.
 
+- **Follow-ups from today's reviews** (each plan-first): QUEUE-MISSING-CARD (queues-search with scheduler; RULE: a queued card missing from storage is an error in Anki, `queue/mod.rs:109-120`, plus its mtime check; ours skips it) · QUEUE-STATES-ONE-READ (queues-search; each fetched card is read twice) · APKG-UPDATE-DETAILS (interop-parity; NFC on update and the duplicate preview, Anki `notes.rs:62-67, 461-482`) · APKG-ALWAYS-NOTETYPE also takes the APKG-MTIME-PARITY test nits (LOG REVIEW entry) · the study mocks' fetch limit with the intraday flag (whoever next edits `mock/base.ts` study handlers) · WEBVIEW-MINIMUMS (master: state and configure minimum webview versions).
+
 ## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)
 | # | Job | Owner | Why here |
 |---|---|---|---|
