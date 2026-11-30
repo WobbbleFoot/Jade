@@ -286,6 +286,18 @@ describe("tokens.css structure", () => {
     }
   });
 
+  it("with no accent chosen the action colour is Glaukos (§2.1, A-APPLE-WEB-3)", () => {
+    const props = computeCustomProperties(rules, { classes: ["theme-light"] });
+    expect(props.get("--accent")).toBe("var(--system-glaukos-fill)");
+    expect(props.get("--accent-fg")).toBe("var(--system-glaukos-on-fill)");
+    expect(props.get("--accent-text")).toBe("var(--system-glaukos-text)");
+    const of = (classes: string[]) => computeCustomProperties(rules, { classes });
+    expect(of(["theme-light"]).get("--system-glaukos-fill")).toBe("#2a797d");
+    expect(of(["theme-light"]).get("--system-glaukos-text")).toBe("#1d676a");
+    expect(of(["theme-dark"]).get("--system-glaukos-fill")).toBe("#6bb6ba");
+    expect(of(["theme-dark"]).get("--system-glaukos-text")).toBe("#89cfd3");
+  });
+
   it("text-size factors match TEXT_SIZE_FACTORS (§2.2)", () => {
     for (const [size, factor] of Object.entries(TEXT_SIZE_FACTORS)) {
       const props = computeCustomProperties(rules, {

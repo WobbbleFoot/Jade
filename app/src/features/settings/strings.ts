@@ -106,6 +106,7 @@ export const STRINGS = {
     dark: t("settings.appearance.dark"),
     accent: t("settings.appearance.accent"),
     accents: {
+      glaukos: t("settings.appearance.accents.glaukos"),
       blue: t("settings.appearance.accents.blue"),
       purple: t("settings.appearance.accents.purple"),
       pink: t("settings.appearance.accents.pink"),

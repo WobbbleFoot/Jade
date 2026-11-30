@@ -250,9 +250,10 @@
   --bg-sidebar: var(--bg-sidebar-translucent);
 
   /* Semantic colours mapped onto the per-scheme system palette below. */
-  --accent: var(--system-blue-fill);
-  --accent-fg: var(--system-blue-on-fill);
-  --accent-text: var(--system-blue-text);
+  /* The action colour (§2.1). Default: Glaukos, the grey-green; the accent picker re-points it. */
+  --accent: var(--system-glaukos-fill);
+  --accent-fg: var(--system-glaukos-on-fill);
+  --accent-text: var(--system-glaukos-text);
   --focus-ring: color-mix(in srgb, var(--accent-text) var(--focus-ring-strength), transparent);
   --selection-bg: color-mix(in srgb, var(--accent-text) 24%, transparent);
 
@@ -428,6 +429,12 @@
   --scrim: rgba(0, 0, 0, 0.2);
 
   /* System palette: hue (indicators) · text (≥ 4.5:1 on surfaces) · fill + on-fill (≥ 4.5:1). */
+  /* Glaukos: the default action colour. Measured apart from the answer and count colours
+     (reports/AW-EXPLORE.md; design/accent-distance.test.ts). */
+  --system-glaukos: #2a797d;
+  --system-glaukos-text: #1d676a;
+  --system-glaukos-fill: #2a797d;
+  --system-glaukos-on-fill: #ffffff;
   --system-blue: #007aff;
   --system-blue-text: #006add;
   --system-blue-fill: #0071ec;
@@ -516,6 +523,10 @@
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   --scrim: rgba(0, 0, 0, 0.45);
 
+  --system-glaukos: #6bb6ba;
+  --system-glaukos-text: #89cfd3;
+  --system-glaukos-fill: #6bb6ba;
+  --system-glaukos-on-fill: #071f20;
   --system-blue: #0a84ff;
   --system-blue-text: #2f96ff;
   --system-blue-fill: #0974df;
@@ -681,6 +692,8 @@
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.4);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.48);
 
+  --system-glaukos-text: #12494b;
+  --system-glaukos-fill: #1a5557;
   --system-blue-text: #004fa4;
   --system-blue-fill: #0055b1;
   --system-purple-text: #723590;
@@ -717,6 +730,8 @@
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.4);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.48);
 
+  --system-glaukos-text: #a5dfe2;
+  --system-glaukos-on-fill: #000000;
   --system-blue-text: #7ebeff;
   --system-blue-fill: #0055b1;
   --system-purple-text: #dca4f8;
@@ -742,6 +757,11 @@
 /* ──────────────────────────────── Accents ──────────────────────────────── */
 /* Must come after the theme blocks; they only re-point the semantic accent tokens. */
 
+[data-accent="glaukos"] {
+  --accent: var(--system-glaukos-fill);
+  --accent-fg: var(--system-glaukos-on-fill);
+  --accent-text: var(--system-glaukos-text);
+}
 [data-accent="blue"] {
   --accent: var(--system-blue-fill);
   --accent-fg: var(--system-blue-on-fill);

@@ -10,8 +10,10 @@ export const COLOR_SCHEME_PREFERENCES = ["system", "light", "dark"] as const;
 
 /** The accent colour picker (§2.1). Order is the order shown in Settings. */
 export type AccentColor =
-  "blue" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "graphite";
+  "glaukos" | "blue" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "graphite";
 export const ACCENT_COLORS = [
+  // The grey-green of the default look (§2.1); first in the picker.
+  "glaukos",
   "blue",
   "purple",
   "pink",
