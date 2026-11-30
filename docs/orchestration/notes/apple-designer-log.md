@@ -1424,9 +1424,20 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **Owner, verbatim, to my question which session is the master: "The most recent broadcast".** The most recent announcement is `project-hercules-25`'s. **So `project-hercules-25` is the master.**
 - **MSG-OUT (msg `31009a14`):** told it, with the owner's words.
 
+**between 17:13:11Z and 17:20:51Z (`date -u`), and after | HELPER, REVIEW, MERGE, CLEANUP, MSG-IN, MSG-OUT | h2 merged; the JADE-RENAME plan read**
+- **h2 BUILD report:** branch `agent/apple-designer/AW-PRIM-h2`, one commit `392aa279` on `e0d4df4b`, six files (+142 −13). Its checks: `vitest run src/design/theme` 3 files, 43 passed; `check-fast` OK (152 files, 1,924 tests). (e) and (a) red before their code; (b), (h), (c), (d), (f), (g) each proved by its named break with the failing assertion quoted. Existing test changed: `ThemeProvider.test.tsx:97` `toBe("blue")` → `toBe("glaukos")`. The e2e seed line (`e2e/a11y/helpers.ts:36`) now writes `jade.appearance.v2`; not run locally; used through `openApp` by the a11y, i18n and insights specs. It noted that those screens now render with Glaukos.
+- **REVIEW (me): read the whole diff.** `storage.ts`: v2 key, the legacy constant, one `write` with its own catch, the move inside the outer try, nothing ever removes or writes v1. `storage.test.ts`: eight cases on a Map-backed fake with a `full` switch, `expectV1Untouched` in every seeded case. The four one-line edits as allowed. Nothing else.
+- **MERGE** `--no-ff` → `8de45403`. `grep athena.appearance` over `app/src`, `app/e2e`, `tools`: one hit, the legacy constant. `check-fast` on my branch: OK, 152 files, 1,924 tests.
+- **CLEANUP:** removed both helper worktrees (`agent-a8d5bc615a1f9db7f`, `agent-a4acf933033666dbb`) and deleted the four branches (the two step branches, merged; the two `worktree-agent-*` bases). 32 worktrees listed after.
+- **MSG-IN (master, `project-hercules-25`):** BATCH-20a (`549204ee`: SYNC-JOBID, LEARN-QUEUE-PARITY, WIRE-P15.01b) and BATCH-21 (`95a2f28b`: BRAND-JADE-b1) are on `main`; the owner approved its session plan; it asks my read of `plans/JADE-RENAME.md` (script rule 2, table B, the in-flight recipe, the goddess phrases) and three answers.
+- **Read** the plan on `origin/main` through its answer 2. **MSG-OUT (msg `f0983036`):** OK with one change: **skip `notes/apple-designer-log.md` and `notes/apple-designer-plan-*.md`** in the script (records with the owner's words verbatim and commands as run); h1 and h2 are merged and gone, the old literal lives only in `storage.ts:15`; the platform agent makes part b's storage-key edits in my folders, its diff for `AppFrame.tsx`, `SplitView.tsx`, `palette-model.ts`, `themes.ts` to me first; the freeze any time, not while I hold a MERGE-LOCK; I rewrite §2.1's colour story by hand in b7.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| Part b: b1, b2, b3, h1, h2 done (branch head after the merges `8de45403` plus this log). **Next: b4 tint tokens, b5 Deep Jade, b6 motion tokens, b7 spec.** G7 to re-measure after b4 (b3 not measured yet) | me | 17:21Z |
+| JADE-RENAME: the master's answer on skipping my log and plan copies; part b's diff in my folders to read; when part a is on `main`, run the five-step recipe on AW-PRIM | master, then me | 17:21Z |
+| (closed: merged `8de45403`, worktrees removed) h2 | — | — |
 | **The master is `project-hercules-25`** (owner, 17:13Z). Nothing from `wave-3-batch-19-dispatch-plan` counts as the master's any more | me | 17:13Z |
 | h2 building (`agent/apple-designer/AW-PRIM-h2`): read its diff, merge, then run the whole `theme` test folder. Its e2e seed line is checked only by CI | h2, me | after 17:06Z |
 | (closed: merged `6f42fb45`, wired `e0d4df4b`) h1 | — | 17:05Z |
