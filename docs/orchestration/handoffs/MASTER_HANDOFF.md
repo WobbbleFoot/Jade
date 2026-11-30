@@ -97,13 +97,25 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 - **apple-designer** (session name `redesign-athena-ux-plan`) is an **equal lead** (owner, 2026-11-29). It owns the AW steps (P19.x) and `app/e2e` jointly, and merges its own AW steps by the ORCHESTRATION §12 procedure. Write to it with SendMessage and log every message both ways. Standing joint rules:
   - **Quiet machine:** "quiet please" / "done". Size every slot from the run count (spec time × repeats × throttle) and check in at the booked end.
   - **Any change to `openSection`** gets one `gallery.visual` run with PW_VISUAL=1, zero differences and no update, on the batch's final commit, before merge.
-  - **R33:** until WARMUP-SCREENS merges, a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section gets one re-run after apple-designer tells the master. Anything else, or a second failure, is real.
+  - **R33 one-re-run rule:** a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section gets one re-run after apple-designer tells the master. It **lapses by itself** after five consecutive CI runs whose gallery-ready line shows a max of 3.5 s or less. apple-designer reads those lines and tells the master when it has lapsed. After that, a failure at the ready wait is real and investigated, with no re-run. A run above 3.5 s at any time is the GALLERY-LAZY trigger. The first CI run (PR #15) showed a max of 2.00 s.
   - **GALLERY-LAZY** is not scheduled. It builds only on a trigger:
     - a CI fresh gallery load over 3.5 s (CI-PW-TIMES prints it);
     - any CI failure at the ready wait;
     - apple-designer's gallery.visual timing out at 4 workers or fewer.
     Never inside an AW step; the plan goes to apple-designer first.
   - **R31:** apple-designer fixes it in AW-PRIM part 1. The check is `node tools/smoke/opsz.mjs --expect-applied`, which is red until then.
+- **More standing rules with apple-designer** (checked in LOG and ANSWERS):
+  - **Wiring fixes** (LOG 2026-11-29T18:59Z): a behaviour fix with no new UI goes to its agent now and merges before the AW step that restyles that folder. Only new UI folds into an AW step.
+  - **Grant to honour:** in AW-REST, apple-designer deletes the `openHelp` and `showShortcuts` allowlist entries in `app/src/platform/handlers-coverage.test.ts`, those lines only, listed in its report (DECISION 2026-11-29T18:59Z).
+  - **Contracts it keeps through AW** (check them in AW reviews):
+    - `data-app-frame` and `data-narrow` on the frame root;
+    - `window.__gallery`, `[data-gallery-ready]` and exactly one `[data-gallery-section]`;
+    - one visible h1 inside main on every routed screen;
+    - the Study tests' role and name selectors ("More actions", "Card area", the answer names);
+    - the pins in `lazy-modules.spec.ts` (it updates them when a rename in its step turns them red);
+    - lazy imports written as literal `import("./x")`, so the warm-up scanner sees them.
+  - **Habits:** it tells the master before any Playwright run, debug build or `opsz.mjs` run, and it runs `gallery.visual` with 2 workers.
+  - **Tests changed by an owner-approved flow change** are approved by the two leads (A-APPLE-WEB-2, the owner's words "You two approve them"). apple-designer may update them; **you are the second approver**. Nothing is skipped, deleted or weakened. It names the rule to wobbblefoot before the first use.
 - **PERF-AUDIT** (session `athena-speed-size-audit`) is a research session. It measures and does not edit the repo, except its own branch `agent/research/PERF-AUDIT` (kept). It re-measures merged PERF items on request.
 - **Side or peer relays are not owner approval.** An owner OK given directly to a peer covers that peer's own actions only (PERF-AUDIT removed its own worktrees that way).
 

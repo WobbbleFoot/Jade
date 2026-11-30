@@ -50,7 +50,7 @@ Both arms pass although goto-to-ready reaches 8-9 s: the 5 s default `expect` wa
 ### 4. Full suite, one pass, not timed (1004 s at workers=2), `PW_VISUAL=1`, `DEBUG=vite:transform`, no `--update-snapshots`
 - 31 spec files, 1081 tests: **1081 expected, 0 unexpected, 0 flaky, 0 skipped**. The one result with status `failed` is `the screenshot gate itself > fails when a light-theme row disappears`, which is `test.fail()` and must fail.
 - `gallery.a11y`: 402 passed (399 walker sections + 3 cold-boot tests), same as before the change (399 section results were all passing in GALLERY-AXE-FAST); the walker's `resetGallery` is unchanged, so no violation was added or lost.
-- `gallery.visual`: 416 tests, 415 + the expected failure; **zero screenshot differences** against the committed baselines (the standing rule for `openSection` changes; apple-designer repeats it on the final commit).
+- `gallery.visual`: 416 tests, 415 + the expected failure; **zero screenshot differences** against the committed baselines (the standing rule for `openSection` changes). BATCH-16's app tree is byte-identical to the code this pass ran on, so this run satisfies the rule and no further run is owed (master correction, 2026-11-30, at apple-designer's note).
 - Modules transformed after global-setup: **0** (3 lines within 16 ms of the mark: `card-frame/runtime`, `image-occlusion`, `audio-queue`, logged just after the setup ended). Nothing is left to explain.
 - `gallery-ready-ms` over the whole suite (434 fresh gallery loads, workers=2, 8 cores): **median 1583 ms, max 2482 ms** (`gallery.visual`). That is the realistic margin against the 5 s wait: about 2×.
 
