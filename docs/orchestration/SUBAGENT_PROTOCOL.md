@@ -22,6 +22,7 @@ Every dispatch runs in two phases. The master approves your plan before you writ
 ## 1. Start of a dispatch
 1. You're in an **isolated git worktree** branched from `main`. Confirm with `git status` and `git log -1 --oneline`, and check that the base matches the `BASE` line of the dispatch.
 2. Create your branch: `git switch -c agent/<your-name>/<STEP>`.
+   Then, before any `cargo` command, run `tools/agent-target.sh <your-name>` once (TOOLING-2, owner 2026-11-30). It points your builds at your persistent target dir, so you reuse your last build. Never set `CARGO_TARGET_DIR` yourself; the gates read the target dir from cargo metadata.
 3. Read, in this order: the dispatch message → your step in the plan file → **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md`** (the "How to use" rules, then every entry its index lists for your step or for "all"; mandatory, even if the dispatch lists none) → the doc sections it cites → `docs/contracts/*` for the modules you touch → `docs/orchestration/notes/<your-name>.md` (your notes from earlier runs) → the existing code you'll change.
 4. If any `Needs` step's code is missing from your base, **stop** and report `BLOCKED`.
 
