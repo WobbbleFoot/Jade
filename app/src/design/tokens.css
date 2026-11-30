@@ -399,10 +399,10 @@
   --bg-window: #f5f5f7;
   --bg-content: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-grouped: #f2f2f7;
+  --bg-grouped: #f5f5f7;
   --bg-grouped-row: #ffffff;
-  --bg-sidebar-translucent: rgba(246, 246, 248, 0.8);
-  --bg-sidebar-opaque: #f6f6f8;
+  --bg-sidebar-translucent: rgba(245, 245, 247, 0.8);
+  --bg-sidebar-opaque: #f5f5f7;
 
   --fill-1: rgba(120, 120, 128, 0.2);
   --fill-2: rgba(120, 120, 128, 0.16);
@@ -485,13 +485,13 @@
 .theme-dark {
   color-scheme: dark;
 
-  --bg-window: #1c1c1e;
-  --bg-content: #232325;
+  --bg-window: #000000;
+  --bg-content: #1d1d1f;
   --bg-elevated: #2c2c2e;
-  --bg-grouped: #1c1c1e;
-  --bg-grouped-row: #2c2c2e;
-  --bg-sidebar-translucent: rgba(30, 30, 32, 0.7);
-  --bg-sidebar-opaque: #1e1e20;
+  --bg-grouped: #000000;
+  --bg-grouped-row: #1d1d1f;
+  --bg-sidebar-translucent: rgba(0, 0, 0, 0.7);
+  --bg-sidebar-opaque: #000000;
 
   --fill-1: rgba(120, 120, 128, 0.36);
   --fill-2: rgba(120, 120, 128, 0.32);
@@ -576,12 +576,12 @@
 /* Graphite: cool, low-chroma slate surfaces. */
 [data-theme="graphite"].theme-light {
   --bg-window: #f3f4f6;
-  --bg-content: #f9fafb;
+  --bg-content: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-grouped: #f1f2f5;
-  --bg-grouped-row: #f9fafb;
-  --bg-sidebar-translucent: rgba(241, 243, 245, 0.82);
-  --bg-sidebar-opaque: #f1f3f5;
+  --bg-grouped: #f3f4f6;
+  --bg-grouped-row: #ffffff;
+  --bg-sidebar-translucent: rgba(243, 244, 246, 0.82);
+  --bg-sidebar-opaque: #f3f4f6;
 
   --fill-1: rgba(100, 110, 125, 0.2);
   --fill-2: rgba(100, 110, 125, 0.15);
@@ -597,13 +597,13 @@
 }
 
 [data-theme="graphite"].theme-dark {
-  --bg-window: #16181b;
-  --bg-content: #1c1f23;
+  --bg-window: #0d0f11;
+  --bg-content: #1a1d21;
   --bg-elevated: #25292e;
-  --bg-grouped: #16181b;
-  --bg-grouped-row: #25292e;
-  --bg-sidebar-translucent: rgba(24, 27, 31, 0.72);
-  --bg-sidebar-opaque: #191c20;
+  --bg-grouped: #0d0f11;
+  --bg-grouped-row: #1a1d21;
+  --bg-sidebar-translucent: rgba(13, 15, 17, 0.72);
+  --bg-sidebar-opaque: #0d0f11;
 
   --fill-1: rgba(118, 128, 142, 0.36);
   --fill-2: rgba(118, 128, 142, 0.3);
@@ -621,12 +621,12 @@
 /* Paper: warm, low-glare reading surfaces with ink-brown labels. */
 [data-theme="paper"].theme-light {
   --bg-window: #f8f5ee;
-  --bg-content: #fbf8f1;
+  --bg-content: #fffdf8;
   --bg-elevated: #fffdf8;
-  --bg-grouped: #f7f4ec;
-  --bg-grouped-row: #fbf8f1;
-  --bg-sidebar-translucent: rgba(248, 245, 237, 0.84);
-  --bg-sidebar-opaque: #f8f5ed;
+  --bg-grouped: #f8f5ee;
+  --bg-grouped-row: #fffdf8;
+  --bg-sidebar-translucent: rgba(248, 245, 238, 0.84);
+  --bg-sidebar-opaque: #f8f5ee;
 
   --fill-1: rgba(120, 102, 74, 0.2);
   --fill-2: rgba(120, 102, 74, 0.15);
@@ -642,13 +642,13 @@
 }
 
 [data-theme="paper"].theme-dark {
-  --bg-window: #1e1b17;
-  --bg-content: #25221d;
+  --bg-window: #12100d;
+  --bg-content: #211e19;
   --bg-elevated: #2f2b25;
-  --bg-grouped: #1e1b17;
-  --bg-grouped-row: #2f2b25;
-  --bg-sidebar-translucent: rgba(34, 30, 25, 0.72);
-  --bg-sidebar-opaque: #221f1a;
+  --bg-grouped: #12100d;
+  --bg-grouped-row: #211e19;
+  --bg-sidebar-translucent: rgba(18, 16, 13, 0.72);
+  --bg-sidebar-opaque: #12100d;
 
   --fill-1: rgba(130, 118, 100, 0.36);
   --fill-2: rgba(130, 118, 100, 0.3);
@@ -829,6 +829,6 @@
 @media (prefers-color-scheme: dark) {
   :root:not(.theme-light):not(.theme-dark) {
     color-scheme: dark;
-    background-color: #1c1c1e;
+    background-color: #000000;
   }
 }

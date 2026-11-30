@@ -5,7 +5,7 @@
  */
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { composite, contrastRatio, type Rgba } from "./color";
+import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
 import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS } from "./theme/themes";
 import {
@@ -308,7 +308,9 @@ describe("tokens.css structure", () => {
   it("Linux and reduced transparency make the sidebar and materials opaque (§2.4)", () => {
     for (const cls of ["platform-linux", "reduce-transparency"]) {
       const props = computeCustomProperties(rules, { classes: ["theme-dark", cls] });
-      expect(substitute("var(--bg-sidebar)", props)).toBe("#1e1e20");
+      // D4 (A-APPLE-WEB D3): was #1e1e20. The opaque sidebar is the page colour.
+      expect(substitute("var(--bg-sidebar)", props)).toBe("#000000");
+      expect(substitute("var(--bg-sidebar)", props)).toBe(substitute("var(--bg-window)", props));
     }
     const rt = computeCustomProperties(rules, { classes: ["theme-light", "reduce-transparency"] });
     expect(substitute("var(--material-bar-bg)", rt)).toBe("#ffffff");
@@ -516,6 +518,30 @@ describe("tokens.css optical size (§2.2, R31)", () => {
   it("nothing else sets variation settings: no universal rule, nothing on <html>", () => {
     expect(themeCss.match(/font-variation-settings/g)).toHaveLength(ALL.length);
     expect(globalCss).not.toContain("font-variation-settings");
+  });
+});
+
+/** Page and tile (DESIGN_SYSTEM §2.1): a tile always stands out from the page by being lighter. */
+describe("tokens.css page and tile (§2.1)", () => {
+  it.each(BUILT_IN_THEME_IDS.flatMap((theme) => ["light", "dark"].map((s) => [theme, s] as const)))(
+    "%s %s: the tile is lighter than the page, and grouped surfaces follow them",
+    (theme, scheme) => {
+      const { color } = themeFor([`theme-${scheme}`], "blue", theme);
+      const lum = (token: string) => relativeLuminance(color(token));
+      expect(lum("--bg-content")).toBeGreaterThan(lum("--bg-window"));
+      expect(color("--bg-grouped")).toEqual(color("--bg-window"));
+      expect(color("--bg-grouped-row")).toEqual(color("--bg-content"));
+      expect(color("--bg-sidebar-opaque")).toEqual(color("--bg-window"));
+    },
+  );
+
+  it("Jade is #f5f5f7 with white tiles in light, black with #1d1d1f tiles in dark (D3)", () => {
+    const light = computeCustomProperties(rules, { classes: ["theme-light"] });
+    const dark = computeCustomProperties(rules, { classes: ["theme-dark"] });
+    expect([light.get("--bg-window"), light.get("--bg-content")]).toEqual(["#f5f5f7", "#ffffff"]);
+    expect([dark.get("--bg-window"), dark.get("--bg-content")]).toEqual(["#000000", "#1d1d1f"]);
+    // First paint, before ThemeProvider runs, must already be the dark page.
+    expect(tokensCss).toMatch(/prefers-color-scheme: dark[\s\S]*background-color: #000000;/);
   });
 });
 
