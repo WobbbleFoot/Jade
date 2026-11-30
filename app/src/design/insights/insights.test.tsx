@@ -191,9 +191,19 @@ describe("KpiCard", () => {
     for (const name of ["Short", "Medium", "Long"]) {
       expect(valuePart(name)).toHaveClass("whitespace-nowrap");
     }
-    expect(valuePart("Short")).toHaveClass("text-numeral-xl");
-    expect(valuePart("Medium")).toHaveClass("text-title-1");
-    expect(valuePart("Long")).toHaveClass("text-title-2");
+    expect(valuePart("Short")).toHaveClass("text-display");
+    expect(valuePart("Medium")).toHaveClass("text-section-title");
+    expect(valuePart("Long")).toHaveClass("text-tile-title");
+  });
+
+  it("is a flat tile: tile colour and radius, no border, no shadow, a hairline only under increased contrast", () => {
+    renderThemed(<KpiCard label="Workload" value="3" />);
+    const card = screen.getByRole("group", { name: "Workload" });
+    expect(card).toHaveAttribute("data-tile");
+    expect(card).toHaveClass("rounded-xl", "bg-content");
+    const classes = card.className.split(/\s+/);
+    expect(classes.filter((c) => /^(border|shadow|ring)/.test(c))).toEqual([]);
+    expect(classes).toContain("contrast-more:ring-1");
   });
 
   it("heading level follows the prop", () => {
