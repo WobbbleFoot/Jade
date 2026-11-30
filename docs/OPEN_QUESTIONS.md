@@ -104,6 +104,20 @@ Decisions taken during the build that the owner should review. Agents propose en
 
 - **Browser field search, multi-field globs (PERF-BROWSE-PAGING-a review).** Anki's `write_single_field` (`tools/parity/anki-ref/rslib/src/search/sqlwriter.rs:690-725`) merges adjacent matching field indices into one range slot, so a field-name glob that matches neighbouring fields (e.g. `f*:*foo*`) can match text spanning their separator. Athena ORs one exact clause per field: stricter, and unchanged by PERF-BROWSE-PAGING-a. **Decision taken (interim):** keep Athena's per-field result (no false positives); revisit only if a parity fixture shows a difference users would notice.
 - **Intraday learning queue vs Anki (PERF-LEARN-QUEUE findings).** (1) Nudge bound: Anki nudges only if `next.due + 1 < cutoff` (`scheduler/queue/learning.rs:107-119`); Athena if `next.due <= cutoff` (`session.rs:83-88`). (2) Anki's learning count moves only with `current_learning_cutoff`; Athena recomputes it from the clock on every fetch. (3) Anki errors when the answered card isn't on top of the queue; Athena ignores unqueued ids. **Decision taken (interim):** (1) and (2) are RULE-area gaps and are fixed to match Anki in step LEARN-QUEUE-PARITY (scheduler); (3) stays (defensive; no user-visible difference).
+  - **LEARN-QUEUE-PARITY (2026-11-30, scheduler): done.** The intraday learning queue now matches Anki 26.09.4:
+    - one learning cutoff, set at build, moved to each answer's time and, when all counts are zero, to the clock;
+    - the requeue sees the cutoff from before the answer;
+    - the nudge bound is `next.due + 1 < cutoff`;
+    - the insert order is `(reps == 0, due)`;
+    - counts and "now"/"ahead" come from the cutoff.
+    A real-Anki fixture (`learning_session.json`, 12 scenarios) replays it in G2.
+    **Visible effect (owner chose "Match Anki fully"):** a learning card that falls due while the learner is on a review card waits behind the main queue until the next answer, exactly as in Anki. The learn-ahead window no longer widens with the clock between answers. Two tests and the scripted-session snapshot that pinned the old behaviour were rewritten to Anki's.
+    **Still different from Anki:**
+    - counts are derived from the queue rather than kept incrementally (identical unless the clock goes backwards);
+    - undo clears the queues;
+    - answered ids not in the queue are ignored rather than an error;
+    - `intraday_learning_only` still truncates to `fetch_limit`, which Anki ignores (`queue/mod.rs:97-102`). Follow-up step LEARN-FETCH-LIMIT.
+    Owner to confirm.
 - **Import differences left by PERF-IMPORT-GUID (ANKI_ANALYSIS §20.2).** (1) For a CSV row with a non-empty guid the collection doesn't have, Anki adds it without trying first-field matching; Athena still falls through to first-field matching. **Decision taken (interim):** match Anki in step CSV-GUID-PARITY (interop-parity), with a real-Anki fixture. (2) When an imported note's content is identical, Anki still rewrites its mtime on update; Athena skips the write. **Decision taken (interim):** keep Athena's (no needless write or sync churn); owner to confirm.
 - **Collection streak counts orphan revlog rows (CCR-STUDY-SUMMARY-a).** Review rows with no card (from an import or sync) count toward the collection-wide streak; the deck streak (P18), which joins `cards`, doesn't see them. **Decision taken (interim):** count them, because the streak is about the user's study; it differs from the deck streak only in that edge case.
 

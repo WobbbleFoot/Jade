@@ -268,7 +268,7 @@ days_elapsed    = (now.date - created.date) in days, minus 1 if !rollover_passed
 - **Legacy collections** without a (valid) `creationOffset` use Anki's older cutoff: `crt_at_rollover` = rollover on `crt`'s date in the *current* offset; `days_elapsed = (now − crt_at_rollover) / 86 400` (truncating, min 0); `next_day_at` = today's rollover, +1 day if it is `< now` (strict: exactly at the rollover `next_day_at == now`). The V1 scheduler's timing (no rollover) is not supported.
 - `secs_until_rollover = max(0, next_day_at − now)`. A learning `due > 1 000 000 000` is a unix timestamp (intraday); otherwise a day number. For `rated:`/`added:`/stats, day *n* is `[next_day_at − (days_elapsed − n + 1) × 86 400, +86 400)` — whole-day steps back from `next_day_at`, ignoring DST.
 - `days_elapsed` is "today" for every review-due comparison: a review card is due when `due <= days_elapsed`.
-- Intraday learning cards are due when `due (unix secs) <= now + learn_ahead_secs` (§9.5).
+- Intraday learning cards are counted and shown against the stored learning cutoff, not the clock: due when `due (unix secs) <= learning_cutoff + learn_ahead_secs`. The cutoff is set at build, moves to each answer's time, and moves to now only when all counts are zero (§9.5, §9.6; Anki `scheduler/queue/learning.rs:33-67`, `mod.rs:189-195`).
 - **Converting a learning delay to days:** if a learning step's delay reaches past `next_day_at`, it becomes an interday step: `days = ((secs − secs_until_rollover) / 86 400) + 1`, card goes to queue 3 (DayLearn) with `due = days_elapsed + days`. [states/interval_kind.rs]
 
 ---
