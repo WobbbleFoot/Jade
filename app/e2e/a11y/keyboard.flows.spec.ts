@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openSection } from "../gallery-helpers";
+import { openSection, waitUntilSettled } from "../gallery-helpers";
 import { modKey } from "../keys";
 import {
   type AppTheme,
@@ -121,7 +121,11 @@ for (const theme of THEMES) {
       await expectFocusVisible(page);
       await page.keyboard.type("dog");
       await page.keyboard.press("Enter");
-      await page.waitForTimeout(400);
+      // No busy marker on the results (aria-busy is not set), so wait on state: the search has
+      // answered when the status line shows a count and the grid is drawn, then the page is quiet.
+      await expect(page.getByRole("status").filter({ hasText: /shown/ })).toBeVisible();
+      await expect(page.getByRole("grid", { name: "Cards" })).toBeVisible();
+      await waitUntilSettled(page);
       await page.keyboard.press("Tab");
       await tabThrough(page, 10);
       const grid = page.getByRole("grid", { name: "Cards" });

@@ -69,8 +69,20 @@ test("Escape pressed straight after the shortcut closes the palette again", asyn
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.keyboard.press("Escape");
-  // Give a palette that wrongly stayed in the queue time to appear (frames here take a second).
-  await page.waitForTimeout(2500);
+  // A palette that wrongly stayed in the queue appears only after its code has loaded, it has
+  // mounted and its queued frame has run. Wait for each by state: the network idle (the palette
+  // chunk is in), then a probe frame queued now. Every frame is a second late here, so the probe
+  // fires after the palette has mounted and run its own queued frame. (Not "no frame pending": the
+  // app keeps requesting frames, and under CPU throttle that never reaches zero.)
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      }),
+  );
   await expect(page.locator("[data-command-palette]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add" })).toBeFocused();
 });

@@ -87,9 +87,9 @@ export async function openSection(
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
   }
-  // Fonts and spring animations settle before a screenshot or an axe run.
-  await page.evaluate("document.fonts.ready.then(() => true)");
-  await page.waitForTimeout(600);
+  // The section is ready (above); now fonts and spring animations settle before a screenshot or an
+  // axe run. Order matters: a quiet page can come before its content.
+  await waitUntilSettled(page);
 }
 
 /**
@@ -137,7 +137,7 @@ const QUIET_FRAMES = 3;
  * skeleton pulse and indeterminate progress run forever, and waiting for them would never end on a
  * `*-loading` section.
  */
-async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
+export async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
   await page.evaluate("document.fonts.ready.then(() => true)");
   await page.evaluate(
     (needed) =>
