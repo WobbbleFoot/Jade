@@ -854,10 +854,17 @@ The agent's sizing is about 50 min, including a 20 min full-suite pass with `PW_
 **06:38Z (read at; exact, 06:38:11Z) | MSG-IN | master: the mutation ask is a required proof**
 The reused arm starts mid-section without the unmount or reset, and `gallery-focus.spec.ts` must go red; if it stays green, the agent fixes the comparison before reporting; the result goes in the report either way. No reply sent: nothing was asked.
 
+**between 06:38:11Z and 06:39:11Z | COMMIT | `4c77010`**: this log. Two lines to wobbblefoot (the Tab-key check must be shown failing once; the choice still waits on them). No reply.
+
+**06:39Z (read at; exact, 06:39:11Z) | MSG-IN | master: a correction, "my mistake again"**
+The WARMUP-SCREENS proof slot began at about 06:31Z, when the agent resumed, not 06:50Z as it wrote. The end is still 07:45Z or its "done". Logged on its side as a MISS.
+
+**06:39Z | CHECK + MSG-OUT | what ran here inside that slot** (msg `2d345b88`). From this log: between 06:30:56Z and 06:39Z I ran `git fetch origin`, `git log`, `git show` of `tools/smoke/opsz.mjs`, three docs commits (`9531805`, `e160fe9`, `4c77010`) and file edits. No browser, no node script, no build. The `gh` log download was at 06:26–06:27Z, before the slot. Sent to the master for its record. Quiet holds until 07:45Z or its "done".
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet 06:50–07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:36Z |
+| Quiet from about 06:31Z to 07:45Z or until the master's "done" (WARMUP-SCREENS proofs): nothing heavy | master | 06:39Z |
 | `gallery-focus.spec.ts` must be shown red once by a local mutation (required proof, result in the WARMUP-SCREENS report) | master | 06:38Z |
 | `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Apply the fix by inheritance from the type-role element, not with a universal selector, or its heading check passes wrongly. Optional hardening of the tool offered to the master | me (AW-PRIM); master (hardening, its call) | 06:31Z |
 | WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads; one zero-difference `gallery.visual` run on the final commit. The master tells me when it merges | master | 06:30Z |
