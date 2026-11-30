@@ -71,7 +71,8 @@ type Load =
       congrats: CongratsInfo | null;
     };
 
-const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
+// No fill of its own: the window paints the page colour and the tint behind every screen (§2.1).
+const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto";
 const COLUMN = "mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-8";
 const CARD = "rounded-xl bg-content p-5 shadow-raised";
 const FORECAST_DAYS = 7;
