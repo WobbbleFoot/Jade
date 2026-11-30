@@ -79,6 +79,7 @@ export async function openSection(
   // Screens that read the clock (Today's greeting and 12-week heatmap) must look the same on every
   // run: freeze "now" so baselines don't change at midnight or with the hour. Timers still run.
   await page.clock.setFixedTime(GALLERY_NOW);
+  const navigationStart = Date.now();
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
     await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
@@ -86,6 +87,11 @@ export async function openSection(
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
+    // Only a number for the CI report (tools/ci/pw-slowest.py reads this type); nothing asserts it.
+    base.info().annotations.push({
+      type: "gallery-ready-ms",
+      description: String(Date.now() - navigationStart),
+    });
   }
   // The section is ready (above); now fonts and spring animations settle before a screenshot or an
   // axe run. Order matters: a quiet page can come before its content.
