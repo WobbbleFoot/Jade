@@ -1040,3 +1040,28 @@ fn now_and_ahead_are_filters_not_prefixes() {
     assert_eq!(kinds[1].1, QueueEntryKind::New);
     assert_eq!(kinds[2], (a, QueueEntryKind::Learning));
 }
+
+/// LEARN-FETCH-LIMIT: with `intraday_learning_only` Anki returns every "now" entry and then every
+/// "ahead" entry and applies no limit (queue/mod.rs:97-102; only the whole-queue branch has
+/// `take(fetch_limit)`, line 104). The new card in main is not returned.
+#[test]
+fn intraday_only_ignores_the_fetch_limit() {
+    let mut f = Fx::new(1, 0);
+    let deck = f.deck;
+    // Three due now, one ahead (+500), one beyond the learn-ahead window (+2000).
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, -20, -10, 500, 2000], 2002);
+    let wanted = ids[..4].to_vec();
+    let unlimited = f.col.get_queued_cards(100, true).unwrap();
+    let ids_of = |q: &QueuedCards| q.cards.iter().map(|c| c.card.id).collect::<Vec<_>>();
+    assert_eq!(ids_of(&unlimited), wanted);
+    let limited = f.col.get_queued_cards(2, true).unwrap();
+    assert_eq!(ids_of(&limited), wanted, "limit 2 must not truncate");
+    let zero = f.col.get_queued_cards(0, true).unwrap();
+    assert_eq!(ids_of(&zero), wanted, "limit 0 must not truncate");
+    assert!(limited.cards.iter().all(|c| c.kind == QueueEntryKind::Learning));
+    assert_eq!(limited.counts, unlimited.counts);
+    // Guard (Anki mod.rs:104): the whole-queue path still honours the limit.
+    let all = f.col.get_queued_cards(2, false).unwrap();
+    assert_eq!(all.cards.len(), 2);
+    assert_eq!(all.counts, unlimited.counts);
+}
