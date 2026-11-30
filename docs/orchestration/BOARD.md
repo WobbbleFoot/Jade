@@ -1,48 +1,56 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T09:35Z (master session master-session-housekeeping-plan). Progress 146/166 PROGRESS steps. main `2ed76cc` (BATCH-16 + docs); main CI green._
+_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T10:13Z (master session master-session-housekeeping-plan). Progress 146/166 PROGRESS steps (nothing merged yet this session). main `4bdd699` (BATCH-16 + docs); main CI green. Disk 66 % (67 GB free), 16 worktrees._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | PERF-BACKUP | building, high (a5a523da3306fedf3); stops at QUIET SLOT | 2026-11-30T09:23Z | CI-SPEED-CORE merged |
+| core-storage | PERF-BACKUP | PARTIAL, pre-reviewed (no findings); parked for QUIET SLOT ~10 min (a5a523da3306fedf3) | 2026-11-30 | CI-SPEED-CORE merged |
 | templates | — | idle (no ready step) | — | TEST-CMD-NOTES2 merged |
-| scheduler | PERF-LEARN-QUEUE | PARTIAL, parked for QUIET SLOT (~5 min) (a9bb50fd210e9de4d); next LEARN-QUEUE-PARITY | 2026-11-30T09:35Z | WIRE-CMD-SCHED merged |
-| queues-search | PERF-BROWSE-PAGING-a | PARTIAL, pre-reviewed, parked for QUIET SLOT (~10 min) (ad86005f0aa7a88c3) | 2026-11-30T09:35Z | P15.01b, P18.03 merged |
-| interop-parity | PERF-IMPORT-GUID | PARTIAL, parked for red proof + QUIET SLOT (~5 min) (ad2315d1db41712c8) | 2026-11-30T09:35Z | NEXTPOS-PARITY merged |
-| platform | SIZE-CRATETYPE | PARTIAL, parked for QUIET SLOT (~6 min) (a58684ff0c64eb070); fork-build CI run 46391654793 | 2026-11-30T09:35Z | WIRE-DECKOPTIONS merged |
-| design-system | PALETTE-ESC-TEST | building (a75085bd589017452) | 2026-11-30T09:35Z | WARMUP-SCREENS merged (BATCH-16) |
-| ui-study | CARDINFO-BROWSE | building, high (a295b10f42ad6d6ba) | 2026-11-30T09:35Z | STUDY-ANSWER-MENU merged |
-| ui-authoring | MAINTENANCE-MOUNT | building, high (a084c69afcaa6cdab) | 2026-11-30T09:35Z | EDITNOTE-OUTSIDE-STUDY merged |
-| sync | — | idle | — | CI-SPEED-SYNC merged |
-| apple-designer-f7 (owner's session, equal lead) | P19.11 AW-EXPLORE | owner chose (relayed, unconfirmed wording): C's feel + B's speeds + a faint Athena-colour background; resume plan awaiting owner approval | 2026-11-30T09:35Z | P19.02 merged |
-| PERF-AUDIT (research session) | — | idle; re-measures each PERF item on main after merge | — | DEPS-OPT-NAMED measured |
-| ci-speed-pipeline-optimization (= previous master 3df9e55c, by its own account) | — | idle, does nothing, touches no shared file; owner may close it | 2026-11-30 | handed off at 07:28Z |
+| scheduler | PERF-LEARN-QUEUE | PARTIAL; parked for QUIET SLOT ~5 min (a9bb50fd210e9de4d); next LEARN-QUEUE-PARITY | 2026-11-30 | WIRE-CMD-SCHED merged |
+| queues-search | PERF-BROWSE-PAGING-a | PARTIAL, pre-reviewed (matches Anki sqlwriter); parked for QUIET SLOT ~10 min (ad86005f0aa7a88c3) | 2026-11-30 | P15.01b, P18.03 merged |
+| interop-parity | PERF-IMPORT-GUID | PARTIAL, red proof done (6/6); parked for QUIET SLOT ~5 min (ad2315d1db41712c8) | 2026-11-30 | NEXTPOS-PARITY merged |
+| platform | SIZE-CRATETYPE | PARTIAL; CI + fork-build on 3 OSes green (run 46391654793); parked for QUIET SLOT ~6 min (a58684ff0c64eb070) | 2026-11-30 | WIRE-DECKOPTIONS merged |
+| design-system | PALETTE-E2E-VACUOUS | building, high (ae7fbefa4ed539f4a); PALETTE-ESC-TEST approved, in BATCH-17 | 2026-11-30 | WARMUP-SCREENS merged |
+| ui-study | CARDINFO-BROWSE | round 3, high (a295b10f42ad6d6ba): applying A-CARDINFO-STUDY-TEST; real key-guard bug fixed (a79d044) | 2026-11-30 | STUDY-ANSWER-MENU merged |
+| ui-authoring | — | idle; MAINTENANCE-MOUNT approved, in BATCH-17 | 2026-11-30 | EDITNOTE-OUTSIDE-STUDY merged |
+| sync | — | idle; next SYNC-JOBID (small) | — | CI-SPEED-SYNC merged |
+| apple-designer (session build-alive-focus-design, was apple-designer-f7; equal lead) | P19.11 AW-EXPLORE | mix page d.html built; untimed shoot/click checks running; then DONE, DESIGN_SYSTEM amendment, docs-only merge; then the P19.03–P19.10 re-plan for the owner | 2026-11-30 | P19.02 merged |
+| Project Hercules chat agent (owner's read-only chat session) | — | relays owner questions | 2026-11-30 | Preact answer delivered |
+| ci-speed-pipeline-optimization (previous master 3df9e55c) | — | idle, does nothing; owner may close it | 2026-11-30 | handed off 07:28Z |
+| PERF-AUDIT | — | session ended; post-merge re-measurement falls to the agents' own before/after timings unless restarted | — | DEPS-OPT-NAMED measured |
 
 ## In progress
-- Building: PERF-BACKUP (core-storage), MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST.
-- Parked for one quiet window (~40 min, booked with apple-designer-f7 + PERF-AUDIT once compiles settle): PERF-LEARN-QUEUE 5 min, PERF-IMPORT-GUID 5 min (after its red proof), SIZE-CRATETYPE 6 min, PERF-BROWSE-PAGING-a 10 min; PERF-BACKUP ~10 min when it parks.
-- CI: SIZE-CRATETYPE fork-build run 46391654793.
+- **CI:** BATCH-17 PR #16 (MAINTENANCE-MOUNT + PALETTE-ESC-TEST): linux (gates) PASS. Local G6 visual (PW_VISUAL=1, zero differences, 2 workers) after the quiet window, then merge.
+- **Building:** PALETTE-E2E-VACUOUS (red/green/spec proofs at workers=1); CARDINFO-BROWSE round 3.
+- **Parked for one quiet window** (booked with apple-designer once the two builds park): PERF-LEARN-QUEUE 5 min, PERF-IMPORT-GUID 5 min, SIZE-CRATETYPE 6 min, PERF-BROWSE-PAGING-a 10 min, PERF-BACKUP 10 min, PALETTE-E2E-VACUOUS contention ~2 min.
 
 ## In review / waiting to merge
-- —
+- BATCH-17 (PR #16): MAINTENANCE-MOUNT, PALETTE-ESC-TEST. Waiting on local G6 visual.
+- Next batch (BATCH-18): CARDINFO-BROWSE, PALETTE-E2E-VACUOUS, and the five PERF steps as their timings land. SIZE-CRATETYPE adds the P17.01 note to the step text; PERF-BACKUP adds CCR-BACKUP-JOB to docs/contracts/core-api.md.
 
 ## Queued next (in order)
-1. Quiet slots for the 5 PERF proofs, one at a time; then review and BATCH-17+.
-2. New fix steps: LEARN-QUEUE-PARITY (scheduler, high), CSV-GUID-PARITY (interop-parity), DBCHECK-CANCEL-MID (core-storage) — plan-first, after their agents' PERF steps merge.
-3. CI-SPEED finish: watch the nightly heavy cron after 2026-12-01 03:17Z; the G3 red check (handoff §2.6b); the checkpoint run (also CP-05 part 2).
-4. Next PERF waves: PERF-CHECKPOINT, PERF-ROWCACHE+ROWSQL, PERF-EXPORT-BULK, PERF-MEDIA, PERF-STARTUP, SIZE-IPC, SIZE-ZIP/SCHEMARS (master), DEPS-OPT-BISECT (PERF-AUDIT), PERF-BROWSE-PAGING-b (+CCR-BROWSE-TOTAL, WIRE).
-5. P18.09 (master); follow-up queue in the handoff §8.
+1. The quiet window; then G6 visual for BATCH-17 and merge; then apple-designer's runs; then BATCH-18.
+2. Fix steps, plan-first: LEARN-QUEUE-PARITY (scheduler, high), CSV-GUID-PARITY (interop-parity), DBCHECK-CANCEL-MID and MEDIACHECK-CANCEL-ATOMIC (core-storage), SYNC-JOBID (sync), DECK-BROWSE-SEARCH / STATS-BROWSE (check Anki first), ZOOM and MENU-UNHANDLED-FEEDBACK (platform, R29).
+3. Next PERF waves: PERF-CHECKPOINT (after PERF-BACKUP), PERF-ROWCACHE+ROWSQL, PERF-EXPORT-BULK, PERF-MEDIA, PERF-STARTUP, SIZE-IPC, SIZE-ZIP/SCHEMARS (master), PERF-BROWSE-PAGING-b (+ CCR-BROWSE-TOTAL + WIRE-P15.01b), DEPS-OPT-BISECT.
+4. CCR-STUDY-SUMMARY (queues-search: collection streak, session time, cards remembered) once apple-designer's re-plan names what each screen shows (A-APPLE-WEB-3).
+5. CI-SPEED finish (nightly heavy cron after 2026-12-01T03:17Z; G3 red check), CP-06 (R15) after this wave, then P18.09.
 
 ## Blocked
-- P19.03 AW-PRIM onward: the owner's A/B/C choice (P19.11). P15.04 (owner screen-reader walkthrough), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0.
+- P19.03 AW-PRIM onward: the owner's approval of apple-designer's P19.03–P19.10 re-plan (direction decided: A-APPLE-WEB-3).
+- P15.04 (owner screen-reader walkthrough, after the AW screens), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0. Preact held (A-PREACT-HOLD).
 
 ## Waiting on wobbblefoot
-- P19.11: choose prototype A, B or C (then the master asks about B-Today's "4 due" against A-Q19).
 - Long unbroken words in cards: wrap or scroll sideways.
-- VM move; Preact decision once the table is ready; screen-reader pass; signing certificates.
-- OK to remove the merged agent worktrees (64 worktrees, disk 91 %).
-- `just dev` check: Add cards, deck Options, Card Info Edit, Study menu.
+- The VM move.
+- A `just dev` check: Add cards, deck Options, Card Info Edit, the Study menu (and, after BATCH-17, Tools > Check Database).
+- The screen-reader pass (P15.04b), after the AW screens.
+- Signing certificates (P16.03+); a real-keychain sign-in.
+- apple-designer's P19.03–P19.10 re-plan approval (coming).
+- Optional: restart PERF-AUDIT for post-merge re-measurement; close the old master session.
+
+## Decided this session
+A-CARDINFO-BROWSE-TEST, A-APPLE-WEB-3 (Alive + Focus speeds + Athena glow + one action colour), A-CARDINFO-STUDY-TEST, A-PREACT-HOLD; worktree and branch cleanup done (57 worktrees, 495 branches); pushes allowed.
 
 ## Merged (last 10)
 BATCH-16 (PR #15) · BATCH-15 (PR #14) · BATCH-14 (PR #13) · BATCH-13 (PR #12) · BATCH-12 (PR #11) · BATCH-11 (PR #10) · CI-SPEED (PR #9) · PERF-AUDIT (docs) · BATCH-10 (PR #8) · P19.02 AW-TOKENS (PR #7)
