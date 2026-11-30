@@ -52,6 +52,26 @@ pub async fn study_congrats_info(
     with_col(&state, move |col| col.congrats_info(deck_id)).await
 }
 
+/// Start of a study session: now from the collection's clock (CCR-STUDY-SUMMARY). Read-only.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_session_mark(
+    state: State<'_, AppState>,
+) -> Result<athena_core::stats::SessionMark, AppError> {
+    with_col(&state, |col| col.session_mark()).await
+}
+
+/// What the session since `since_ms` achieved (CCR-STUDY-SUMMARY). Read-only; `since_ms` outside
+/// ±(2^53-1) is rejected naming the "session mark".
+#[tauri::command]
+#[specta::specta]
+pub async fn study_session_summary(
+    state: State<'_, AppState>,
+    since_ms: i64,
+) -> Result<athena_core::stats::SessionSummary, AppError> {
+    with_col(&state, move |col| col.session_summary(since_ms)).await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::commands::browser::test_support::{open_state, seed};
