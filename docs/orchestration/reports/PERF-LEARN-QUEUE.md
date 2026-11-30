@@ -1,4 +1,4 @@
-# PERF-LEARN-QUEUE (scheduler) — PARTIAL, waiting for the quiet slot
+# PERF-LEARN-QUEUE (scheduler) — DONE
 
 Branch `agent/scheduler/PERF-LEARN-QUEUE`, base a49ec9b. Granted paths used: `queue/{session.rs,session_tests.rs,mod.rs}`, `benches/session_answer.rs`.
 
@@ -29,3 +29,12 @@ Branch `agent/scheduler/PERF-LEARN-QUEUE`, base a49ec9b. Granted paths used: `qu
 ## Quiet slot
 QUIET SLOT NEEDED: session_learning bench before/after, ~5 minutes.
 Procedure: after: `cargo bench -p athena-core --bench session_answer -- session_learning`. Before: `git checkout a49ec9b -- crates/core/src/scheduler/answering.rs crates/core/src/scheduler/queue/mod.rs crates/core/src/scheduler/queue/session.rs`, keep the new bench file and the test module out (benches do not need them), run the same command, then `git checkout HEAD -- <the three files>`.
+
+## Bench result (quiet slot)
+Start 2026-11-30 10:20:04Z, load 2.31 6.47 8.52. End 10:24:25Z, load 2.82 4.40 7.17. Command: `cargo bench -p athena-core --bench session_answer -- "learning card"` (the filter `session_learning` matches nothing: criterion filters on the bench id, not the function name).
+| | time per fetch after one answer (4k due learning, 200k cards) |
+|---|---|
+| before (a49ec9b src) | 23.56 ms [23.04, 24.19] |
+| after | 356 us [344, 371] |
+
+Reading: about 66x faster on the stress set. The "after" is a single run on a machine whose load average was still falling (2.3 one-minute), and the before run was single too; the gap is far larger than that noise. The before figure is higher than the audit's 15 ms because the bench keeps all 4k cards due now. A realistic collection (~1 % learning) gains little; this removes the O(due learning) cost. The remaining 356 us is the card read, states and button intervals for the returned card.
