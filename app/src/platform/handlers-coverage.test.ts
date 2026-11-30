@@ -50,10 +50,6 @@ const APP_SOURCES: Sources = Object.fromEntries(
 
 /** Actions with no handler yet, and the step that fixes each. Delete an entry when it lands. */
 const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
-  // MAINTENANCE-MOUNT: Tools > Check Database / Check Media / Empty Cards.
-  checkDatabase: "MAINTENANCE-MOUNT",
-  checkMedia: "MAINTENANCE-MOUNT",
-  emptyCards: "MAINTENANCE-MOUNT",
   // ZOOM: View > Zoom In / Out / Actual Size.
   zoomIn: "ZOOM",
   zoomOut: "ZOOM",

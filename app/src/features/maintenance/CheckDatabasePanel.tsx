@@ -1,38 +1,56 @@
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import type { CheckDatabaseOutput } from "../../ipc/bindings";
-import { defaultApi, type MaintenanceApi, newJobId, useAsync } from "./api";
-import { ErrorView, ListBox, Loading, Panel } from "./shared";
+import { useJob } from "../import/api";
+import { defaultApi, type MaintenanceApi } from "./api";
+import { JobBody, useAutoStart } from "./job";
+import { ListBox, Panel } from "./shared";
 import { phaseMessage, problemMessage, STRINGS } from "./strings";
 
 const S = STRINGS.checkDatabase;
 
+/**
+ * Check Database. It is a core job: the live phase shows while it runs, and Cancel stops it. A
+ * cancel changes nothing: every repair runs in one transaction that a cancel rolls back, and
+ * the file check before it only reads.
+ */
 export function CheckDatabasePanel({
   api = defaultApi,
   autoStart = false,
 }: {
   api?: MaintenanceApi;
+  /** Run when the tool opens (the menu action does; the tab opened by hand waits for Start). */
   autoStart?: boolean;
 }) {
-  const [result, run] = useAsync(async () => {
-    const r = await api.maintenanceCheckDatabase(newJobId());
-    return r.status === "ok" ? { status: "ok" as const, data: r.data.output } : r;
-  }, autoStart);
+  const { job, start, cancel } = useJob<CheckDatabaseOutput>((id) => api.jobsCancel(id));
+  const run = () => {
+    void start(async (id) => {
+      const r = await api.maintenanceCheckDatabase(id);
+      return r.status === "ok" ? { status: "ok" as const, data: r.data.output } : r;
+    });
+  };
+  useAutoStart(autoStart, run);
 
   const footer =
-    result.state === "idle" ? (
-      <Button variant="primary" onClick={() => void run()}>
+    job.state === "idle" && !autoStart ? (
+      <Button variant="primary" onClick={run}>
         {S.start}
       </Button>
-    ) : result.state === "ok" ? (
-      <Button onClick={() => void run()}>{S.again}</Button>
+    ) : job.state === "ok" ? (
+      <Button onClick={run}>{S.again}</Button>
     ) : null;
 
   return (
     <Panel intro={S.intro} footer={footer}>
-      {result.state === "loading" && <Loading label={phaseMessage("dbcheck.progress.integrity")} />}
-      {result.state === "error" && <ErrorView error={result.error} onRetry={() => void run()} />}
-      {result.state === "ok" && <Report output={result.data} />}
+      <JobBody
+        job={job}
+        auto={autoStart}
+        phase={(label) => phaseMessage(label ?? "dbcheck.progress.integrity")}
+        onCancel={() => void cancel()}
+        onRetry={run}
+        cancelled={{ title: S.cancelledTitle, body: S.cancelledBody }}
+      />
+      {job.state === "ok" && <Report output={job.data} />}
     </Panel>
   );
 }

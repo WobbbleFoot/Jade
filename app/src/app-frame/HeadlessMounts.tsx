@@ -14,6 +14,7 @@ import type { FrameMounts } from "./FrameMounts";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 
 const ProfilesSheet = lazy(() => import("./ProfilesSheet"));
+const MaintenanceMount = lazy(() => import("../features/maintenance/MaintenanceMount"));
 const OnboardingHost = lazy(async () => ({
   default: (await import("../features/onboarding/OnboardingHost")).OnboardingHost,
 }));
@@ -132,6 +133,11 @@ export default function HeadlessMounts({
         </Suspense>
       )}
       {mounts.profiles && <ProfilesSheetMount api={mounts.profiles.api} />}
+      {mounts.maintenance && (
+        <Suspense fallback={null}>
+          <MaintenanceMount api={mounts.maintenance.api} />
+        </Suspense>
+      )}
     </>
   );
 }
