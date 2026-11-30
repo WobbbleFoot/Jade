@@ -103,4 +103,11 @@ Also adapted (not behavioural): the oracle `old_sync_answered_entries` uses the 
 - The `learning_session` fixture needs wall-clock seconds to regenerate (~40 s) and a quiet machine (retries on second-boundary slips; 30 tries per scenario).
 
 ## Quick gates
-See the gate output pasted below by the master run; my local result is recorded in `docs/orchestration/notes/scheduler.md` (LEARN-QUEUE-PARITY section) and in the final message.
+- `just parity`: 13 passed (incl. `learning_session`).
+- `just check-fast`: OK (fmt, clippy, 1044 tests passed, 2 skipped).
+- `tools/gates/run.sh --level quick --paths <the 13 changed files>`:
+  - G0 PASS — rust (140s)
+  - G1 PASS — rust 1044 (18s)
+  - G8 PASS — brand clean · Rust licences ok (3s)
+  - `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (161s)`
+- Extra: `tools/gates/run.sh --level merge --only G2`: `G2 PASS — parity: 12 kinds replayed, 0 pending; export check OK (latest+legacy, scratch deck) (3s)`.
