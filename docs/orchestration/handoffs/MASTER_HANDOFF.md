@@ -156,7 +156,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ---
 
-## 6. Preact (held, owner decides)
+## 6. Preact (held: A-PREACT-HOLD, owner 2026-11-30: stay on React at least until the AW redesign is done)
 
 Unchanged since the last handoff:
 - `master/PREACT` `45e6e10` is local-only and far behind main.

@@ -16,6 +16,7 @@
 ## Index by step
 | Step | Answers to read |
 |---|---|
+| Preact (any step touching the runtime, bundle budget or PREACT-* branches) | A-PREACT-HOLD, A-PREACT-PROOF |
 | all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands) |
 | P04.05 | A-Q14 |
 | P05.05 | A-P05.05 |
@@ -227,3 +228,5 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 - **Index:** the AW steps and every later UI step.
 
 **A-CARDINFO-STUDY-TEST — The Study key-guard test may focus a named button.** CARDINFO-BROWSE found and fixed a real bug: while a lazily loaded sheet was still mounting in Study, Space or 1 could reveal or answer the card behind (Reviewer `sheetOpen`, commit a79d044). The existing test `StudyScreen.test.tsx` "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind" focused the sheet's first button, which is now Edit Note, and only passed because of that bug. Owner's answer to the master, verbatim (chosen option, 2026-11-30): "Approve the selector (Recommended)". Option text: "The test focuses the sheet's \"Technical details\" button by name instead of the first button. Every assertion stays unchanged. Listed before/after in the report." Scope: that one selector in that one test, in step CARDINFO-BROWSE.
+
+**A-PREACT-HOLD — Stay on React at least until the redesign is done (amends A-PREACT-PROOF).** The owner asked (through the read-only chat session) which fix the master recommends for Preact's key-loss window (R26). The master recommended staying on React through the AW redesign (AW-PRIM to AW-CLEAN) and revisiting Preact once afterwards, only with a Preact-side effect flush, and only if a measured table shows a startup gain you can feel in the real webview and zero lost keys with the full suites green. Owner's answer to the master, verbatim (2026-11-30): "Stay on react for now at least until the redesign and let chat agent know this too". **Action (master):** no Preact merge before AW-CLEAN (P19.10). `master/PREACT` and the Preact branches stay local and untouched. A-PREACT-PROOF's "merge now" is on hold until the owner reopens it. R19 (total bundle) and AW-PRIM's startup headroom are handled under React, by a budget re-measure if needed (owner's call, as with A-BUNDLE-REBASE).
