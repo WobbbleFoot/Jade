@@ -6,7 +6,11 @@
 //! changed after it. Old backups are then thinned to [`BackupLimits`]. Restoring a backup is
 //! [`crate::import_export::import_colpkg`].
 //!
-//! Owner: interop-parity (P08.05). Contract: master.
+//! [`Collection::maybe_backup`] is synchronous. The periodic backup uses
+//! [`Collection::start_backup`] instead: it only snapshots under the collection lock and returns
+//! a [`BackupJob`] to run on another thread (`job.rs`, PERF-BACKUP).
+//!
+//! Owner: interop-parity (P08.05). Contract: master. `job.rs`: core-storage (PERF-BACKUP).
 
 use std::path::{Path, PathBuf};
 
@@ -14,9 +18,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
 use crate::error::Result;
+#[cfg(test)]
 use crate::progress::JobContext;
 use crate::time::TimestampSecs;
 
+mod job;
+pub use job::BackupJob;
+
+#[cfg(test)]
+mod data_safety;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
@@ -68,30 +78,10 @@ impl Collection {
         force: bool,
         limits: BackupLimits,
     ) -> Result<Option<PathBuf>> {
-        let now = self.now_secs();
-        let existing = list_backups(backup_folder)?;
-        if !force && let Some(newest) = existing.first() {
-            let modified_secs = self.storage.modified()?.0.div_euclid(1000);
-            let too_soon = now.0 - newest.created.0 < MINIMUM_BACKUP_INTERVAL_SECS;
-            let unchanged = modified_secs < newest.created.0;
-            if too_soon || unchanged {
-                return Ok(None);
-            }
-        }
-        std::fs::create_dir_all(backup_folder)?;
-        let mut stamp = now;
-        // Two forced backups in the same second must not overwrite each other.
-        while existing.iter().any(|b| b.created == stamp) {
-            stamp.0 += 1;
-        }
-        let path = backup_folder.join(backup_file_name(stamp));
-        self.export_colpkg(&path, false, false, &JobContext::none())?;
-        let all = list_backups(backup_folder)?;
-        for doomed in backups_to_delete(&all, now, limits) {
-            // Best effort: an undeletable old backup must not fail the new one.
-            let _ = std::fs::remove_file(&doomed.path);
-        }
-        Ok(Some(path))
+        // Synchronous: waits for a backup in flight, then builds the new one inline (the
+        // on-close and pre-restore backups need the file when this returns). The periodic
+        // backup uses `start_backup` instead (PERF-BACKUP).
+        self.backup_now(backup_folder, force, limits)
     }
 }
 
