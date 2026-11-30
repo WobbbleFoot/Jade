@@ -1,6 +1,6 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
-STATUS: **PARTIAL.** Code, tests and gates are done. The timing is not: `QUIET SLOT NEEDED: 200k answer-latency + WAL + backup-lock probe before/after, ~15 min`.
+STATUS: **DONE, with one finding for the master: `checkpointBusy` does occur when a backup starts right after a huge write (see "Finding").** The checkpointer cuts answer stalls from 343-540 ms max to 5-6 ms on a real disk. The pause flag was not built (master instruction 6).
 
 Branch `agent/core-storage/PERF-CHECKPOINT`, base main@4368144a (equal to `main`, no fast-forward needed). Commits: 7479d424 (red tests and stub), 772dfa5b (implementation), the rustfmt commit, d3cd1ef8 (probe, notes, handoff), and the one with this report. Plan: `docs/orchestration/plans/PERF-CHECKPOINT.md`, master answers 1-5. Skills loaded: m07-concurrency, sql-queries, m10-performance. Owner answers read: A-P16.01, A-Q6, A-ANKI-REF, A-NAME-JADE, A-FIX-IMPORT-1 (none changes this step; the restore guard is untouched).
 
@@ -39,13 +39,49 @@ Also green: the whole of `athena-core` (1017 lib + 20 `it`, including `data_safe
 - Merge-level `--only G1,G3`: **G1 PASS rust 1402 (221 s) - G3 PASS 75 data_safety tests (6 s)**.
 - Not run: G2/G4/G5/G6/G7 (not in scope of a storage-internal change; no contract, binding or UI change).
 
-## Measurements: NOT TAKEN (waiting for the quiet slot)
-QUIET SLOT NEEDED: 200k answer-latency + WAL + backup-lock probe before/after, ~15 min. I did not time anything, as instructed.
-- Probe: `backup/perf_bench.rs::perf_bench_answer_latency_wal_and_backup_lock` (ignored). It builds one 200k-card collection, closes it, copies it twice, and measures the old settings (thread stopped, `wal_autocheckpoint = 1000`, no size limit) on one copy and the new on the other. Per session: 500 `answer_card` timings (max, p99, mean, count over 10 ms), one big write (`UPDATE cards SET mod = mod + 1`) and the first answer after it, the WAL size when a backup starts, the backup lock time and whether it came back `checkpointBusy`.
-- Command: `ATHENA_HEAVY_CASES=full cargo test -p athena-core --release --lib perf_bench_answer -- --ignored --nocapture` (about 1 release build plus the fill, 10 to 15 minutes alone). `ATHENA_BENCH_PACE_MS=2100` runs the paced variant (idle trigger between answers, like real use); the default 0 is the worst case (size trigger alone). Also `perf_bench_backup_lock_time` once for the unchanged 25-28 ms lock figure.
-- Targets: answer max/p99 under 10 ms, a first-answer-after-big-write with no 0.5-1.9 s stall, a small WAL at backup, `checkpoint_busy=false`.
+## Measurements (200k cards, release build, quiet machine)
+Probe: `backup/perf_bench.rs::perf_bench_answer_latency_wal_and_backup_lock` (ignored). One 200k collection is built and closed, then copied twice. "before" = the old settings on one copy (thread stopped, `wal_autocheckpoint = 1000`, no size limit); "after" = the new code on the other. Per session: N `answer_card` timings on scattered cards, then one big write (`UPDATE cards SET mod = mod + 1`, a 35 MiB WAL), the first answer after it, then `start_backup`.
+
+**Which disk matters.** `/tmp` is tmpfs here (fsync is free), which hid every stall: runs A and B show no difference on tmpfs. The real numbers use `TMPDIR=/home/wobbblefoot/.cache/athena-perf-checkpoint` on the NVMe ext4 `/home`. This deviates from "temp files under /run/media/.../Cache" (an exfat disk, where fsync cost would not represent the user's machine). The probe first used neighbouring card ids (answers rewrite the same pages, so a checkpoint is cheap); the final probe scatters them.
+
+| Run | Start-end (UTC) | Load (1 min) start / end | Setup |
+|---|---|---|---|
+| A | 13:22:04 - 13:25:21 | 0.91 / 1.00 | tmpfs, neighbouring ids (includes the release build) |
+| B | 13:25:46 - 13:28:37 | 0.74 / 1.02 | tmpfs, scattered ids |
+| C | 13:28:53 - 13:28:57 | 0.80 / 0.89 | ext4, 500 answers, no pause before the backup |
+| D | 13:29:08 - 13:32:18 | 0.76 / 0.98 | ext4, 500 answers, 3 s settle before the backup |
+| E | 13:32:22 - 13:36:43 | 0.98 / 0.11 | ext4, paced 2100 ms, 60 answers, 3 s settle |
+| F | 13:36:55 - 13:40:39 | 0.17 / 0.68 | `perf_bench_backup_lock_time` x 8 (see "Finding") |
+
+| Run | | answer max ms | p99 ms | mean ms | over 10 ms | big write ms | first answer after it ms | WAL at backup MiB | backup lock ms | checkpoint_busy |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A tmpfs | before | 0.59 | 0.44 | 0.202 | 0 | 91.7 | 0.23 | 10.79 | 21 | false |
+| A tmpfs | after | 0.34 | 0.26 | 0.208 | 0 | 91.2 | 0.24 | 34.64 | 29 | false |
+| B tmpfs | before | 0.90 | 0.86 | 0.211 | 0 | 90.8 | 0.23 | 11.66 | 21 | false |
+| B tmpfs | after | 0.50 | 0.36 | 0.216 | 0 | 84.0 | 0.26 | 35.37 | 32 | false |
+| **C ext4** | before | **342.90** | **39.05** | 1.383 | **6** | 248.8 | 5.01 | 11.66 | 30 | false |
+| **C ext4** | after | **5.80** | **0.38** | 0.239 | **0** | 86.3 | 0.26 | 35.37 | **505** | false |
+| D ext4 (3 s settle) | before | 539.73 | 43.15 | 1.886 | 6 | 311.4 | 7.73 | 11.66 | 32 | false |
+| D ext4 (3 s settle) | after | 5.48 | 0.43 | 0.241 | 0 | 84.7 | 0.25 | 35.37 | **18** | false |
+| E ext4 paced 2100 ms x 60 | before | 5.38 | 5.38 | 0.434 | 0 | 254.1 | 4.83 | 13.34 | 37 | false |
+| E ext4 paced 2100 ms x 60 | after | **10.51** | 10.51 | **1.166** | **1** | 85.3 | 0.26 | 10.65 | 16 | false |
+
+Reading:
+- **Answers: the goal is met on a real disk.** The old 1000-page autocheckpoint put 6 answers over 10 ms in 500 (max 343 and 540 ms in two runs, p99 39-43 ms, mean 1.4-1.9 ms). With the thread: max 5.5-5.8 ms, p99 under 0.5 ms, none over 10 ms, mean 0.24 ms. The first answer after the big write: 5.0-7.7 ms before, 0.26 ms after. The big write itself is 3 times faster (85 ms against 249-311 ms) because its commit no longer checkpoints.
+- **WAL at backup (file length):** 35 MiB after the big write, against 11-13 MiB before. A PASSIVE pass does not shrink the file; the next commit resets it and `journal_size_limit` truncates it to 4 MiB (test 3). What matters for the backup is the unflushed backlog, which runs C and D show.
+- **Backup lock:** with 3 s between the big write and the backup (D), 18 ms (the pass had flushed the 35 MiB). With no gap (C), the TRUNCATE flushed the whole backlog under the lock: 505 ms (still under the 1 s budget, 28 times the settled case). Before the change the same case was 30 ms only because the big write's own COMMIT paid for the checkpoint (249 ms inside the write).
+- **Paced run E is not better for the thread: max 10.5 ms, one answer over 10 ms, mean 1.17 ms against 0.43 before.** The 2.1 s pace is almost exactly the 2 s idle trigger, so each pass starts as the next answer arrives and the two compete for the disk (the pass fsyncs the main file). It is an adversarial alignment, not the shape of real study (irregular 3-30 s gaps), and only 60 answers were taken (the run takes 4.5 minutes), so the mean is an estimate. It does show the idle pass can cost an answer a few ms when they coincide. I did not change the design; a longer idle (for example 5 s) or a pass that skips while the previous poll saw a change are the options.
+
+## Finding for the master: `checkpointBusy` does happen
+Instruction 6 said to stop and report if `checkpoint_busy=true` shows. The answer probe never printed true (all runs false), but `perf_bench_backup_lock_time` (PERF-BACKUP's bench, which backs up straight after its 200k-row fill) **fails 5 times out of 8 on ext4** at `col.start_backup(...).unwrap()` with `Conflict, "the collection is busy; the WAL could not be checkpointed", details.reason = "checkpointBusy"`. It passes on tmpfs (lock 23 ms, as PERF-BACKUP's 25-28 ms) and passes on ext4 only when the pass has not started yet (lock 414-547 ms).
+- Cause: the fill is one huge commit; the thread's size trigger starts a pass within 500 ms, which takes seconds on ext4 (hundreds of MiB, fsync). `start_backup`'s TRUNCATE tries 4 x 50 ms and gives up while the pass holds the checkpoint lock.
+- No data is at risk: the periodic backup logs "postponed" and retries on the next 5-minute check; the on-close and pre-restore backups already fall back to a live export on any Conflict; `checkpoint_truncate` is unchanged.
+- Real-world exposure: a backup tick that lands while a pass flushes a big import (seconds, once).
+- Not built, as instructed. Options: a pause flag (the thread skips or waits for a running pass while `start_backup` runs, about 15 lines in `checkpointer.rs` and `sqlite.rs`), or a longer TRUNCATE wait when the busy cause is our own thread. I suggest the flag, as a follow-up dispatch.
+- I left `perf_bench_backup_lock_time` unchanged (PERF-BACKUP's code); it needs a settle or an error-tolerant start on a real disk. The new probe has `ATHENA_BENCH_SETTLE_MS`.
 
 ## Follow-ups / requests
-- Master: ADR-0008 line (backstop, size limit, thread). Nothing for contracts.
-- If the probe shows `checkpoint_busy=true`: add the "pause the thread while a backup starts" flag (answer 3). Not built.
+- Master: ADR-0008 line (backstop, size limit, thread); ignore baseline 2 -> 3 (approved, applied at integration).
+- Decide on the backup pause hook above, and on the idle value (see run E).
+- Probe knobs (env): `ATHENA_BENCH_PACE_MS`, `ATHENA_BENCH_ANSWERS`, `ATHENA_BENCH_SETTLE_MS`. Run with `TMPDIR` on a real disk, never tmpfs.
 - Not covered: another process writing the same collection file (the app opens a profile once); the Windows delete case is tested on Linux by the same sequence, native CI on main covers Windows.

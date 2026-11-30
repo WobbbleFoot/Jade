@@ -214,7 +214,11 @@ fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerS
     let ids: Vec<i64> = col
         .storage
         .db()
-        .prepare("SELECT id FROM cards WHERE type = 2 ORDER BY id LIMIT ?1")
+        // Scattered cards, like real study: neighbouring ids would share b-tree pages, and a
+        // checkpoint of a WAL that rewrote the same few pages is cheap and hides the stall.
+        .prepare(
+            "SELECT id FROM cards WHERE type = 2 ORDER BY (id / 4 * 7919) % 100003, id LIMIT ?1",
+        )
         .unwrap()
         .query_map([i64::try_from(answers + 1).unwrap()], |r| r.get(0))
         .unwrap()
@@ -264,6 +268,15 @@ fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerS
     let big_write_ms = ms(started.elapsed());
     let first_after_big_ms = ms(answer_one(&mut col, ids[answers]));
 
+    // `ATHENA_BENCH_SETTLE_MS` (default 0): time between the big write and the backup. The
+    // periodic backup runs minutes after a write; 0 is the worst case (no pass could run yet).
+    let settle = std::env::var("ATHENA_BENCH_SETTLE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    if settle > 0 {
+        std::thread::sleep(Duration::from_millis(settle));
+    }
     let wal_before_backup_mib = wal_mib(db);
     let started = Instant::now();
     let (backup_busy, backup_lock_ms) = match col.start_backup(backups, true) {
@@ -343,11 +356,15 @@ fn perf_bench_answer_probe_runs_at_small_scale() {
 #[ignore = "benchmark: run with --release --ignored --nocapture (see the comment above)"]
 fn perf_bench_answer_latency_wal_and_backup_lock() {
     let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
-    let answers = if crate::heavy_cases::is_full(FULL_CARDS) {
-        500
-    } else {
-        50
-    };
+    // `ATHENA_BENCH_ANSWERS` overrides the count (the paced variant needs far fewer).
+    let answers = std::env::var("ATHENA_BENCH_ANSWERS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(if crate::heavy_cases::is_full(FULL_CARDS) {
+            500
+        } else {
+            50
+        });
     let (before, after) = run_answer_probe(cards, answers);
     println!("perf_bench checkpoint cards={cards}");
     print_stats(&before);
