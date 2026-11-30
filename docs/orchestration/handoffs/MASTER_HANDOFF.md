@@ -18,65 +18,42 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ---
 
-## 1. State right now (update this line when you take over)
+## 1. State right now (rewritten 2026-11-30T11:56Z by master-session-housekeeping-plan, not yet compacted)
 
-**Written at 2026-11-30T06:42Z, last updated 2026-11-30T07:27Z (date -u).**
-- main `7c56dc4` (BATCH-16 merged) + docs. Progress 146/166 PROGRESS steps. metrics: rust 1358, vitest 1801, e2e 664.
-- Open: P19.03–P19.11 (AW, apple-designer), P18.09 (master), P15.04/06, P16.03–07, P17.01–02, P13.02b (deferred).
-
-**In flight when written:**
-- **No sub-agent is running.**
-- BATCH-13 to BATCH-16 are merged (PRs #12–#15).
-- The five PERF plans are **PLAN-OK**, and their builds are **not dispatched**. That is your first action (§2.3).
-- apple-designer and PERF-AUDIT are idle. apple-designer is waiting on the owner's A/B/C choice.
-- To check: main's push runs for BATCH-15 (`720ea32`) and BATCH-16 (`7c56dc4`). The first run on the new `v1-rust` cache prefix is cold and must save it.
-
----
+- **The product is now Jade** (A-NAME-JADE). Athena is the internal name. Copyright holder: "The Jade contributors". The app id changes to `io.github.wobbblefoot.jade` through a never-delete migration (BRAND-JADE-b1/b2).
+- **main** `f4f7b7a8`. Merged this session:
+  - BATCH-17 (MAINTENANCE-MOUNT, PALETTE-ESC-TEST);
+  - TOOLING-1 (incremental tsc, touched-only lint and format at quick level);
+  - P19.11 AW-EXPLORE (merged by apple-designer, 04e674c);
+  - BATCH-18 (CARDINFO-BROWSE, PALETTE-E2E-VACUOUS, PALETTE-GIVEUP, SIZE-CRATETYPE, PERF-LEARN-QUEUE, PERF-IMPORT-GUID, PERF-BROWSE-PAGING-a, PERF-BACKUP);
+  - the Jade docs rename (9d9690e6).
+- **Progress** 147/168. **metrics:** rust 1385, vitest 1840, e2e 664, ignored.rust 2. The G1 ignore baseline was wrongly 1358; fixed.
+- **Machine:**
+  - The build cache lives on the "Cache" USB stick (`/run/media/wobbblefoot/Cache/sccache`, 26 GiB cap) through `~/.local/lib/athena/sccache`, which the machine-local `.cargo/config.toml` points at. Its file name is sccache so the cc crate caches C compiles too. It falls back to a plain compile without the stick.
+  - Temp files go to `Cache/tmp/`. The "USB first" rule is in §12.
+  - The self-hosted runner `~/actions-runner` is deleted (owner OK). 57 merged worktrees and 495 branches were removed (owner OK). Disk ~45 %.
+- **In flight:**
+  - platform **BRAND-JADE-a** (agent a59a5a94474c74eab, resumed after a PARTIAL; its work sits in its worktree, uncommitted when last checked);
+  - ui-study **CARDFRAME-REVEAL fix round** (acb81a77400e7271f; F1 insights-flow wait via an exported helper, F2 the answer→next pin, F3 the poll proven to see the frame; the gallery-helpers diff goes to apple-designer).
+- **Approved, waiting for BATCH-19:** CCR-STUDY-SUMMARY-a (`agent/queues-search/CCR-STUDY-SUMMARY-a` 46a3b49). At integration: register `stats_study_streak`, `study_session_mark`, `study_session_summary` in `commands/mod.rs`; add the contract lines from its report to ipc.md and core-api.md; update the public-api snapshot; run `just bindings`. Then dispatch part b (bench, 200k perf test, mocks per plans/CCR-STUDY-SUMMARY.md).
 
 ## 2. Next actions, in order
 
-1. **WARMUP-SCREENS: DONE, merged in BATCH-16** (`7c56dc4`); apple-designer was told. CI now prints fresh gallery ready times (first run: 46 loads, median 1.32 s, max 2.00 s). Kept for reference: if its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
-   - Review it against `plans/WARMUP-SCREENS.md` items 1–13 and the later asks in LOG:
-     - apple-designer's a, b, c;
-     - the mutation that must turn `gallery-focus.spec.ts` red;
-     - the `gallery-ready-ms` annotation, with no new await in `openSection`.
-   - Integrate it as BATCH-16 on current main.
-   - The local **G6 visual** run (PW_VISUAL=1, zero differences, no update) is a joint standing rule for any `openSection` change. The agent's full-suite PW_VISUAL=1 pass can count only if it ran on the final commit.
-   - Tell apple-designer when it merges.
-   - If the agent stopped at PARTIAL in the old session and can't be resumed from yours, dispatch a fresh build agent with the plan and the branch, and log it.
-2. **BATCH-15 and BATCH-16 are merged.** Watch **main's push runs** for them: it must save the new `v1-rust` cache. The run after that is the first warm one on the named-list profile. Compare its G0/G1 with PR #14's G0 239 s and G1 934 s, both cold.
-3. **Dispatch the five PERF builds** as fresh agents carrying their approved plans (`PHASE: BUILD`), effort as noted. Every one of them stops at PARTIAL with "QUIET SLOT NEEDED" before timing runs. Book slots one at a time with apple-designer and PERF-AUDIT, sized from the agent's own estimate.
-
-   | Step | Agent | Plan | Effort | Notes |
-   |---|---|---|---|---|
-   | PERF-BACKUP | core-storage | `plans/PERF-BACKUP.md` | high | Two commits merge together. CCR-BACKUP-JOB approved. Grant: `app/src-tauri/src/profile/periodic.rs` tick 57-95, plus an app test. Grant: a `data_safety_kill.rs` backup mode, scaled with the heavy-cases helper. |
-   | PERF-IMPORT-GUID | interop-parity | `plans/PERF-IMPORT-GUID.md` | medium | RULE behaviour toward Anki: duplicate guids are both added; last wins in the target. Real-Anki fixture if `import anki` works. ANKI_ANALYSIS updated. |
-   | PERF-LEARN-QUEUE | scheduler | `plans/PERF-LEARN-QUEUE.md` | medium | Grant: `scheduler/queue/{session,session_tests,mod}.rs` and a bench. The oracle must be identical for one answer per fetch. |
-   | SIZE-CRATETYPE | platform | `plans/SIZE-CRATETYPE.md` | medium | Desktop `crate-type = ["rlib"]`, comment only. The master runs a fork-build dispatch on the branch before merge. |
-   | PERF-BROWSE-PAGING-a | queues-search | `plans/PERF-BROWSE-PAGING.md` | medium | Sub-step -a only (positional field LIKE). -b comes later with CCR-BROWSE-TOTAL plus a ui-authoring WIRE step. -c is deferred. |
-
-   After each merge, tell PERF-AUDIT. It re-measures the item on main with its §A probes in a slot you give it.
-4. **Next PERF waves** (plan-first):
-   - PERF-CHECKPOINT (core-storage, after PERF-BACKUP; build on `checkpoint_truncate`);
-   - PERF-ROWCACHE + ROWSQL (core-storage);
-   - PERF-EXPORT-BULK (interop-parity, after IMPORT-GUID);
-   - PERF-MEDIA and PERF-STARTUP (platform);
-   - SIZE-IPC (platform + master for bindings);
-   - SIZE-ZIP and SIZE-SCHEMARS (master, one-line manifest changes, each with a justification);
-   - DEPS-OPT-BISECT (PERF-AUDIT, ~6–7 × 1.5 min quiet: find the crate that makes `sync-server::it` 36 s instead of 12.5 s);
-   - PERF-BROWSE-PAGING-b.
-   The audit backlog is `docs/research/PERFORMANCE_AUDIT.md` §4.
-5. **PALETTE-ESC-TEST** (design-system, after WARMUP-SCREENS): make the palette Escape test pin `CommandPalette.tsx:117`. Today it survives removing that line.
-6. **CI-SPEED finish** (the owner's CI speed brief; report, then stop):
-   - Done: the before/after report (`notes/ci-speed-baseline.md` "After") and the fork-build plus heavy verification (dispatch run 46357640023, green).
-   - **Open:**
-     - (a) The nightly `heavy` cron didn't fire on its first night (03:17Z, 2026-11-30). Check `gh run list --event schedule` after 2026-12-01 03:17Z.
-     - (b) The deliberate G3 red check. Suggested form, no scratch branch needed: in `.claude/integ`, run `tools/gates/run.sh --level merge --only G1,G3 --paths crates/core/tests/it/data_safety_kill.rs`. Then edit `target/gates/nextest-junit.xml` to mark one data_safety testcase as failed, and re-run G3 alone with the same `GATE_RUN_ID`. It must FAIL; restore the file and it must PASS. An `#[ignore]` is already caught by G1's ignore baseline and count ratchet.
-     - (c) The full checkpoint run (`tools/gates/run.sh --level checkpoint`, hours, quiet machine), which also covers CP-05 part 2 (§7).
-   - Then send wobbblefoot the before/after summary and stop CI-SPEED.
-7. **P18.09** (master): Insights integration and acceptance.
-
----
+1. **BRAND-JADE-a:** review → integrate (re-run `just bindings`; check the APP_NAME line), G6 visual, PR, merge. Then send apple-designer "BRAND-JADE-a merged <sha>"; AW-PRIM branches from it.
+2. **CARDFRAME-REVEAL round 2** review (apple-designer reads the final gallery-helpers diff), then **BATCH-19** with CCR-STUDY-SUMMARY-a (+ BRAND-JADE-a if ready together).
+3. **BRAND-JADE-b1:** add `dirs = "7"` to `app/src-tauri/Cargo.toml` first (approved), then dispatch the build from plans/BRAND-JADE.md. Then b2 (the id flip with the wiring, never alone) and a user note on the old data folders.
+4. **TOOLING-2** proposal to the owner: persistent per-agent target dirs. sccache shares nothing across worktree paths (keys include the target path); a warm target cuts a core test build by 77 %. Gates must read target_directory from cargo metadata first.
+5. **Follow-ups** (plan-first):
+   - LEARN-QUEUE-PARITY (scheduler, high);
+   - CSV-GUID-PARITY;
+   - DBCHECK-CANCEL-MID and MEDIACHECK-CANCEL-ATOMIC (core-storage);
+   - SYNC-JOBID;
+   - **WIRE-P15.01b** (moved up: the Browser still calls the full browserSearch, ~320 ms at 200k cards);
+   - ZOOM and MENU-UNHANDLED-FEEDBACK;
+   - DECK-BROWSE-SEARCH;
+   - PERF-CHECKPOINT and the next PERF wave.
+6. **CP-06** (R15, long overdue) and **P18.09**.
+7. **History** (session project-hercules-cd, owner's, read-only) writes `docs/history/TECHNICAL_HISTORY.md` and `docs/history/HISTORY.md`. Commit them on the owner's word.
 
 ## 3. Waiting on wobbblefoot
 
