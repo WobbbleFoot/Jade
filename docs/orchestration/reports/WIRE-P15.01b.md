@@ -33,3 +33,11 @@ Honest note: I wrote the tests and the implementation in one pass and first ran 
 ## Follow-ups
 - QUIET SLOT NEEDED: browser_first_page bench (full vs paged, `cid:`, `back:*explanation*`), ~10 min.
 - Optional e2e: End key fetches the last page at 200k.
+
+## Bench (quiet slot; `cargo bench -p athena-core --bench browser_first_page`, 200k cards)
+Start: `08:19:09 up 2 days, 22:41, load average: 0.63, 1.00, 2.77` / `Mon Nov 30 01:19:09 PM UTC 2026`. End: `08:21:37 up 2 days, 22:43, load average: 1.14, 1.18, 2.58` / `Mon Nov 30 01:21:37 PM UTC 2026`.
+- Full (unpaged search sorted by sort field + 50 rows): 286.61 ms [285.95, 287.31]; split: search 292 ms, rows 6.7 ms.
+- Paged (LIMIT 50 + 50 rows): 15.09 ms [15.06, 15.13]. About 19x faster; inside the 150 ms budget.
+- `back:*explanation*` (200k, unpaged): 26.19 ms [26.06, 26.35].
+- One unpaged re-index after a bulk op (the held-id restore) is the "full" search with no rows: about 290 ms at 200k, in the background. Not a separate bench case.
+- `cid:`: the bench has no `cid:` case and `crates/core/benches` is outside my paths, so not measured. Suggest the owner of that file adds one (`cid:1,2,3` paged, cards mode).
