@@ -1,8 +1,27 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
-## R2 (round 2, in progress): measuring the backup's lock time on the round-1 behaviour
+## R2 (round 2): the backup's lock time was one flush; P1 built, proof pending
 
-STATUS (2026-11-30, after the measuring slot): **a single flush of the whole WAL is the cost, not the interrupt. Fix (a) cannot help, so the build stops with PLAN REVISED (master answer 2).** Branch `agent/core-storage/PERF-CHECKPOINT-r2`, step 1 @ a78b42a4 (instrumentation and five tests, `pause_for_backup` is a stub with round 1's behaviour); the bench's unaided arm was changed after run 4 (see below). Owner answers applied: A-NAME-JADE (no user-visible text touched), A-ANKI-REF (Anki's `checkpoint` is a single `pragma wal_checkpoint(truncate)`, `tools/parity/anki-ref/rslib/src/storage/sqlite.rs:559-575`, no pause or retry, so there is no parity risk). Skills loaded: m07-concurrency, m10-performance.
+STATUS (2026-11-30): **P1 is built (approved by the master after the measurement); the proof slot has not run yet.** A single flush of the whole WAL was the cost, not the interrupt, so fix (a) was dropped (master answer 2) and the size trigger now needs a committed backlog. Branch `agent/core-storage/PERF-CHECKPOINT-r2`: step 1 a78b42a4 (instrumentation), measurement e51a2c1d, P1 below. Owner answers applied: A-NAME-JADE (no user-visible text touched), A-ANKI-REF (Anki's `checkpoint` is a single `pragma wal_checkpoint(truncate)`, `tools/parity/anki-ref/rslib/src/storage/sqlite.rs:559-575`, no pause or retry, so there is no parity risk). Skills loaded: m07-concurrency, m10-performance.
+
+### What P1 changed (`storage/checkpointer.rs`, nothing else in production)
+- `Policy::min_backlog_frames` (default `MIN_BACKLOG_FRAMES = 1_000`): the size rule (WAL file over 4 MiB) now also needs that many committed frames waiting. 1000 frames of 4120 bytes is about the 4 MiB a reset keeps; in the traces the pointless pass saw 46 and a real outrunning writer is in the thousands. The idle rule is unchanged.
+- `wal_backlog(db)`: `mxFrame - nBackfill` read from the first 100 bytes of `<db>-shm` with `std::fs` (no SQLite lock). It returns `None`, and the trigger then applies the size rule alone (round 1's rule), when the file is missing or unreadable, shorter than 100 bytes, the header's `isInit` byte is 0, or `nBackfill > mxFrame` (a torn read). It reads only bytes below 100, so it stays clear of the `aLock` bytes at 120..128 that SQLite byte-range-locks on Windows.
+- `Trigger::decide_with_backlog` is the new method; `Trigger::decide` is kept (now `cfg(test)`, it is `decide_with_backlog(.., None, ..)`) and the 22 round-1 tests are byte-identical (`git diff a81dc1a7` shows 0 deleted lines in the test file).
+- Fix (a) is gone: no `pause_for_backup`, no `FINISH_WAIT`, no gate or finish-wait seams. Production uses round 1's `Checkpointer::pause()` again. The instrumentation (trace, `wal_frames`, pass log, interrupt count, poll counter) stays `cfg(test)`.
+- Windows: **untested**. The `-shm` read is a plain `File::open` plus `read_exact`; any error lands in the `None` fallback. The fallback tests build their own `-shm` files and run on every platform; the two tests that read a live wal-index (`the_backlog_follows_the_real_wal_index`, `wal_frames_reads_the_shm_header`) and the two huge-transaction tests return early if this platform cannot read it.
+- Known limit (also in the module doc): a legitimate pass (a real backlog above the floor) running at the moment of a huge COMMIT still makes that COMMIT skip its backstop autocheckpoint, and the flush lands under the backup's lock again. BACKUP-FLUSH-OUTSIDE-LOCK is the queued follow-up.
+- The trade: the flush a big write used to leave for the backup now happens inside the big write's own COMMIT (as before PERF-CHECKPOINT). Its measured size comes from the proof runs (`fill_commit_ms` on the trace line), see "R2 proof" when it exists.
+
+### P1 tests (`storage/checkpoint_data_safety.rs`, all in the `data_safety` group)
+Written after the production change, not before (a slip against "tests first"); I proved them against the old rule by turning the backlog condition off for one run: `a_large_wal_file_with_a_small_committed_backlog_does_not_fire`, `the_idle_rule_ignores_the_backlog` and the huge-transaction test all went red, then back to green. All without sleeping (synthetic `Instant`s, files, a `Condvar` poll counter).
+- (a) `a_large_wal_file_with_a_small_committed_backlog_does_not_fire` (0, 46 and 999 frames).
+- (b) `a_large_wal_file_with_a_large_committed_backlog_fires_at_once` (1000 and 50 000 frames; a small file never fires).
+- (c) `the_idle_rule_ignores_the_backlog` (and `decide` equals `decide_with_backlog(None)`).
+- (d) `an_unreadable_wal_index_means_an_unknown_backlog_and_the_size_rule_alone` (missing, 99 bytes, empty, `isInit` 0, torn, a directory, then the exact 100-byte and full-header good cases) and `the_backlog_follows_the_real_wal_index`.
+- (e) `no_pass_is_in_flight_at_the_commit_of_one_huge_transaction_and_the_commit_flushes_itself`: a real thread polling every millisecond, one transaction through a 50-page cache until the WAL file passes 4 MiB with nothing committed, two whole polls (counted with a `Condvar`), then: no pass started, none in the pass log, and after the COMMIT `nBackfill == mxFrame` (with the thread paused across the COMMIT, so a legitimate pass starting in that instant cannot flake it). Control `the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction`: the same transaction with `min_backlog_frames = 0` does start a pass mid-transaction.
+- Steps 1's `wal_frames_reads_the_shm_header` stays. The four step-1 tests that described fix (a) (wait-and-never-interrupt, held real pass, outlasts the bound, resume-and-deadlock through `pause_for_backup`) were removed with fix (a); the round-1 tests cover the interrupt fallback and the resume paths.
+- 30 tests in the group, run six times in a row: 6 of 6 green. `just check-fast`: 1051 passed, 3 skipped. Quick gate lines are under "Gate lines (R2)" below.
 
 ### Trace table (quiet slot, release, ext4 `TMPDIR=/home/wobbblefoot/.cache/athena-perf-checkpoint`, `ATHENA_HEAVY_CASES=full ATHENA_BENCH_UNAIDED=1`, run through `cargo test`, 200k cards, one run each, none repeated)
 Every run started with 1-minute load below 1.0 (the wait loop: below 1.0; run 1 was started again after a missing TMPDIR directory made it fail in 0 s, no number came from that). Frames are `mxFrame/nBackfill/nBackfillAttempted` read from `<db>-shm`. "ord" = which arm ran first (A = the backup under test, U = the unaided arm).
@@ -38,13 +57,17 @@ The R1 report says an interrupted checkpoint "keeps the progress made". It does 
 ### Why the round-1 "TRUNCATE flushes the backlog itself" was incomplete
 It is true, but the backlog exists only because the thread's pass was running when the fill's COMMIT tried its backstop autocheckpoint (T1). In the 5 slow runs the 14083 frames the pass did not cover were never flushed by anyone before the backup. The thread would flush them at its next poll (size trigger, within 0.5 s, about 400 ms of work off the lock), but a backup that starts inside that window pays for it under the lock.
 
-### Revised plan (what I propose instead of fix (a); nothing of it is built)
-Root cause: the size trigger (WAL file over 4 MiB) fires in the middle of one huge transaction, when almost nothing is committed (46 frames). That pass is pointless (it can only cover committed frames) and it holds the checkpoint lock, so the fill's own COMMIT backstop skips its autocheckpoint and the whole WAL is left for the backup's TRUNCATE.
-- **P1 (recommended, core only, `storage/checkpointer.rs`):** the size trigger also asks how many committed frames are waiting (`mxFrame - nBackfill`, read from the `-shm` header with `std::fs`, no SQLite lock) and does not fire below a floor (about 1000 frames, 4 MiB). The big transaction's COMMIT then runs its backstop autocheckpoint itself, as the unaided arm does (run 5 shows the result: lock 23 ms, TRUNCATE 6.9 ms). Cost: that flush (about 0.4-1.2 s on this disk) lands in the big write's own commit, as it did before PERF-CHECKPOINT (an import commit of 250-340 ms then). Fail-open: any read error or short file falls back to today's rule. New tests: a big uncommitted transaction starts no pass; a real committed backlog still does; a new `Trigger` method keeps `decide` and its round-1 tests byte-identical. Risk: the `-shm` read is Linux/macOS-verified only; on Windows SQLite byte-range-locks part of that file, so I would read only bytes 0-119 and fall back on error, but I cannot test it here. Limit: if a pass legitimately runs at the moment of a huge COMMIT (a backlog above the floor already), the backstop is skipped again and the same flush lands under the backup lock; only follow-up (b) removes that.
-- **P2 (if you do not want the `-shm` read):** the size trigger needs the WAL signature unchanged for about 250 ms (portable, heuristic: a transaction that stalls longer than that still gets a pointless pass).
-- **P3 (no change):** keep round 1 and say the floor is one flush; then BACKUP-FLUSH-OUTSIDE-LOCK is the fix. The bench's own 1000 ms bar then fails whenever the disk flush is slow (T0 was 1187 ms in run 6), so it would stay a flaky ignored bench.
-- Fix (a) is not recommended: it adds a wait for a pass that has nothing to do, and the lock does not change.
-Needs from you: pick P1, P2 or P3. P1 and P2 need no contract change and no file outside `storage/` and `backup/perf_bench.rs`.
+### Gate lines (R2, quick, touched files only, after the P1 commit)
+```
+G0 PASS — rust (474s)
+G1 FAIL — new #[ignore] tests (3 > baseline 2) — needs a master-approved reason (27s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (5s)
+GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (506s)
+```
+The G1 line is the known one on this base (R1 added no `#[ignore]` either; the baseline is 3 on the next batch). R2 added no `#[ignore]` test.
+
+### Options that were on the table (P1 chosen by the master)
+P2 (the size rule needs the WAL quiet for about 250 ms) and P3 (no change) were the alternatives; fix (a) was dropped because the lock does not change when the backup waits for a pass that has 46 frames to do.
 
 ## R1 (round 1)
 
