@@ -1,6 +1,6 @@
 # PERF-IMPORT-GUID report (interop-parity)
 
-Status: PARTIAL, waiting for the quiet slot (30k-note import timing). Commit 7350dc9 on `agent/interop-parity/PERF-IMPORT-GUID`.
+Status: DONE (30k-note timing taken in the quiet slot). Commit 7350dc9 on `agent/interop-parity/PERF-IMPORT-GUID`.
 
 ## What changed
 - `Collection::note_guid_map()` (`import_export/apkg/mod.rs`): guid -> {id, mtime, notetype} read once, `ORDER BY id` (comment quotes Anki `storage/note/mod.rs:358-363`). Used by `import_notes` (apkg) and `CsvImporter` (text). The map is frozen, as in Anki.
@@ -36,4 +36,18 @@ See the final message for G-lines.
 - Anki's CSV does no first-field match for a non-empty unknown guid; Athena falls through to it.
 - Anki rewrites mtime on an update with identical content; Athena skips it (`differs`).
 
-QUIET SLOT NEEDED: 30k-note import before/after, ~5 minutes
+## 30k-note import timing (quiet slot, 2026-11-30)
+Input: one package of 30 000 Basic notes written by Athena's own exporter, the same file for every run (`#[ignore]` test `import_30k_notes_timing`, run with `ATHENA_IMPORT_30K=<dir> cargo nextest run -p athena-core --run-ignored only -E 'test(import_30k)' --no-capture`; only `import_apkg` is timed). Test profile (debug build, optimised dependencies), not release. Before = base `apkg/mod.rs` and `text/mod.rs` from a49ec9b plus a no-op `probe` shim; after = this branch.
+
+| Run | Start (UTC) / load1 | Import time |
+|---|---|---|
+| after 1 | 10:26:01 / 2.12 | 14.20 s |
+| before 1 | 10:26:28 / 2.19 | 41.10 s |
+| before 2 | 10:27:30 / 2.61 | 40.43 s |
+| after 2 and 3 | 10:28:19 / 2.30 | 14.50 s, 14.58 s |
+
+End of the slot: 10:29:07, load1 2.33. Load stayed near 2 throughout (the 15-minute figure fell from 6.5 to 5.9, so earlier builds were still draining).
+
+Reading: 41 s down to 14.5 s, about 2.8 times faster, under the 20 s budget in a debug-profile run. The audit's 52.2 s and its predicted 9.4 s came from another setup, so only the before/after ratio is comparable, not my absolute numbers. About 14 s remains: the per-note SQL lookup was roughly two thirds of the import, and the rest (note and card inserts, tags, undo bookkeeping) is untouched by this step. A release-profile run is the way to compare with the 9.4 s prediction; I did not do one (the LTO build does not fit the slot).
+
+I stopped my own leftover background wait loop (pid 431334) before timing. The two importer files were restored from HEAD and the tree is clean after the commit.

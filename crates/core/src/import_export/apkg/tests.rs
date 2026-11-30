@@ -471,6 +471,48 @@ fn guid_duplicated_in_the_target_resolves_to_the_highest_id_like_anki() {
     expect_dup_guid(&col, &log, &dup_guid_expected()["twoInTarget"]);
 }
 
+/// Timing run for PERF-IMPORT-GUID, not part of the suite:
+/// `ATHENA_IMPORT_30K=<dir> cargo nextest run -p athena-core --run-ignored only import_30k`.
+/// The package (30 000 notes) is written once into `<dir>`; only the import is timed.
+#[test]
+#[ignore = "timing run, needs a quiet machine"]
+fn import_30k_notes_timing() {
+    let dir = std::path::PathBuf::from(std::env::var("ATHENA_IMPORT_30K").unwrap());
+    let pkg = dir.join("30k.apkg");
+    if !pkg.exists() {
+        let tmp = TestDir::new();
+        let mut src = col_in(&tmp, 0);
+        let basic = src.get_notetype_by_name("Basic").unwrap().unwrap();
+        for i in 0..30_000 {
+            let mut note = src.new_note(basic.id).unwrap();
+            note.fields = vec![format!("front {i}"), format!("back {i}")];
+            src.add_note(&mut note, DeckId(1)).unwrap();
+        }
+        src.export_apkg(
+            &pkg,
+            crate::import_export::ExportAnkiPackageOptions {
+                scope: crate::import_export::ExportScope::WholeCollection,
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy: false,
+            },
+            &JobContext::none(),
+        )
+        .unwrap();
+        return;
+    }
+    let tmp = TestDir::new();
+    let mut dst = col_in(&tmp, 0);
+    let start = std::time::Instant::now();
+    let log = dst
+        .import_apkg(&pkg, ImportAnkiPackageOptions::default(), &JobContext::none())
+        .unwrap()
+        .output;
+    eprintln!("IMPORT_30K secs={:.2} new={}", start.elapsed().as_secs_f64(), log.new.len());
+    assert_eq!(log.new.len(), 30_000);
+}
+
 #[test]
 fn guid_map_is_built_once_and_notes_are_never_looked_up_one_by_one() {
     let dir = TestDir::new();
