@@ -12,6 +12,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseColor } from "./color";
 import { accentApart, APART_MIN, apartRatio, dataColors } from "./accent-distance";
+import { BUILT_IN_THEME_IDS } from "./theme/themes";
+import { computeCustomProperties, evaluateColor, parseRules, substitute } from "./token-cascade";
 
 // Read from disk: Vitest stubs CSS modules (even `?raw`) to empty strings unless `test.css` is on.
 const tokensCss = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
@@ -49,6 +51,27 @@ describe("dataColors", () => {
     expect(answers[0]).toEqual(parseColor("#ff3b30"));
     expect(texts[0]).toEqual(parseColor("#006add"));
   });
+});
+
+/** The real tokens: the action colour a built-in theme ships with must stay apart (§2.1). */
+describe("the default action colour of every built-in theme", () => {
+  const rules = parseRules(tokensCss);
+  it.each(BUILT_IN_THEME_IDS.flatMap((theme) => SCHEMES.map((s) => [theme, s] as const)))(
+    "%s %s: fill and link stay apart from the data colours",
+    (theme, scheme) => {
+      const props = computeCustomProperties(rules, {
+        classes: [scheme],
+        attrs: { "data-theme": theme },
+      });
+      const color = (token: string) => evaluateColor(substitute(`var(${token})`, props));
+      const r = accentApart(
+        { fill: color("--accent"), text: color("--accent-text") },
+        dataColors(tokensCss, scheme, theme),
+      );
+      expect(r.fill, "fill").toBeGreaterThanOrEqual(APART_MIN);
+      expect(r.text, "link").toBeGreaterThanOrEqual(APART_MIN);
+    },
+  );
 });
 
 const GOLD = {
