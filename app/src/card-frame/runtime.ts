@@ -86,6 +86,26 @@ function imageSettled(img: HTMLImageElement): Promise<void> {
   });
 }
 
+/** Reveal fade (CARDFRAME-REVEAL): opacity only, the same under Reduce Motion. */
+const REVEAL_MS = 120;
+/** Unknown hyphenated element: wraps a bare text run during the fade; no class, id or style. */
+const REVEAL_WRAPPER = "athena-reveal";
+
+/** The nodes that appear below `#answer`: later siblings of it and of each ancestor up to `#qa`. */
+function revealTargets(qa: Element, marker: Element): Node[] {
+  const out: Node[] = [];
+  for (let node: Element | null = marker; node && node !== qa; node = node.parentElement) {
+    for (let n = node.nextSibling; n; n = n.nextSibling) {
+      if (n.nodeType === 1) {
+        const tag = (n as Element).tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK") continue;
+        out.push(n);
+      } else if (n.nodeType === 3 && (n.textContent ?? "").trim() !== "") out.push(n);
+    }
+  }
+  return out;
+}
+
 export function createFrameRuntime({
   doc,
   post,
@@ -95,6 +115,8 @@ export function createFrameRuntime({
   mathJax,
 }: FrameRuntimeDeps) {
   const queue = new AudioQueue(audio, post);
+  /** Tears down the running reveal fade (cancels animations, unwraps text runs). */
+  let endFade: (() => void) | null = null;
   let current: RenderPayload | null = null;
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
@@ -146,8 +168,59 @@ export function createFrameRuntime({
     return current?.avTags[Number(idx)];
   }
 
+  /** Fades in what `#answer` introduces. Created in the render task, so no frame shows it unfaded. */
+  function startReveal(): void {
+    const marker = doc.getElementById("answer");
+    if (!marker || !qa.contains(marker) || typeof marker.animate !== "function") return;
+    const wrappers: Element[] = [];
+    const animations: Animation[] = [];
+    for (const node of revealTargets(qa, marker)) {
+      let el: Element;
+      if (node.nodeType === 3) {
+        el = doc.createElement(REVEAL_WRAPPER);
+        node.parentNode?.insertBefore(el, node);
+        el.appendChild(node);
+        wrappers.push(el);
+      } else el = node as Element;
+      animations.push(
+        el.animate([{ opacity: 0 }], {
+          duration: REVEAL_MS,
+          easing: "ease-out",
+          fill: "backwards",
+        }),
+      );
+    }
+    if (animations.length === 0) return;
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      endFade = null;
+      for (const a of animations) {
+        a.onfinish = null;
+        a.oncancel = null;
+        a.cancel();
+      }
+      for (const w of wrappers) {
+        while (w.firstChild) w.parentNode?.insertBefore(w.firstChild, w);
+        w.remove();
+      }
+    };
+    endFade = end;
+    let pending = animations.length;
+    for (const a of animations) {
+      const one = () => {
+        if (--pending <= 0) end();
+      };
+      a.onfinish = one;
+      a.oncancel = one;
+    }
+  }
+
   function render(p: RenderPayload): void {
     queue.stop();
+    endFade?.();
+    const reveal = current?.side === "question" && p.side === "answer";
     current = p;
     awaiting = null;
     base.href = p.mediaBase;
@@ -162,6 +235,7 @@ export function createFrameRuntime({
     mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
     runScripts(qa, doc);
+    if (reveal) startReveal();
     const typeans = qa.querySelector<HTMLInputElement>("input#typeans");
     if (typeans && p.side === "question") typeans.focus();
     const settle = () => {
