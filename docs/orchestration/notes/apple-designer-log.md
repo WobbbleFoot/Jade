@@ -1314,6 +1314,9 @@ The plan is `~/.claude/plans/tidy-booping-curry-of-ae8250b5-0ab3-4c83-8125-fa72f
 - `git fetch origin`: `origin/main` is `c8680e43`. Read the plan file in full. Part a: `translate()` passes `{ appName: APP_NAME, ...params }`; the 7 `en` keys use `{appName}`; a lock test against a literal "Jade" or "Athena" in `locales/en/*.json`; `app/index.html`, the dev-gallery `index.html` and `sections-frame.tsx`, `ipc/mock/base.ts` from `APP_NAME`; expected-value test edits through `APP_NAME`; baselines: one visual run, only name-only pictures regenerated (about 15), a second full run at 0 differences, the list to me. Internal names (`athena://`, `.athenaplugin`, `window.athena`, storage keys) stay. It records the decision as A-NAME-JADE.
 - **MSG-OUT (msg `95f7965c`):** yes to part a. Asks: one line per changed picture, and a picture whose wrapping or truncation changes is named separately; the report says the default `{appName}` parameter stays in `translate()` for good (AW's new strings use it). I branch AW-PRIM from "BRAND-JADE-a merged <sha>", after telling it.
 
+**between 11:45:38Z and 11:46:11Z (`date -u`) | MSG-IN | BRAND-JADE-a dispatched**
+The master dispatched it to platform at high effort; my two asks are binding in the brief; it sends "BRAND-JADE-a merged <sha>". No reply needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
