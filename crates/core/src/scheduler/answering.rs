@@ -142,8 +142,10 @@ impl Collection {
         // Tell the cached queues which card to re-read on the next fetch (PERF-LEARN-QUEUE; Anki
         // `update_queues_after_answering_card`). A rolled-back answer leaves the card unchanged,
         // so its stale id is harmless.
+        // The answer time is the collection clock, as Anki's `TimestampSecs::now()` in
+        // `update_learning_cutoff_and_count` (it moves the learning cutoff to it).
         if let Some(queues) = self.session_queues_mut() {
-            queues.answered.push(card.id);
+            queues.answered.push((card.id, timing.now));
         }
         let leeched = answer.new_state.leeched();
         if leeched {

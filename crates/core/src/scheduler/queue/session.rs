@@ -1,12 +1,15 @@
 //! The study session (ANALYSIS §9.5–9.6; Anki `scheduler/queue/{mod,learning,main}.rs`).
 //!
 //! The built `CardQueues` are cached on the collection and kept up to date incrementally:
-//! - **Presentation order:** intraday learning due now → main queue → intraday learning due
-//!   within the learn-ahead window (recomputed from the clock on every call).
+//! - **Presentation order:** intraday learning due by the learning cutoff → main queue →
+//!   intraday learning due within the learn-ahead window past it. The learning cutoff is Anki's
+//!   `current_learning_cutoff`: set at build, moved to the answer time by each answer and to the
+//!   clock when all counts are zero; time passing alone does not move it (LEARN-QUEUE-PARITY).
 //! - **After an answer:** Answer Card doesn't invalidate the queues. On the next call the
-//!   answered entry is detected (its `reps` changed), popped, and — if the card is now in
-//!   intraday learning — requeued by due, with Anki's nudge: when the main queue is empty and
-//!   it would be shown again right away, it goes behind the next learning card.
+//!   answered entry is detected, popped, and — if the card is now in intraday learning —
+//!   requeued by `(reps == 0, due)`, seeing the cutoff as the previous answer left it, with
+//!   Anki's nudge: when the main queue is empty and it would be shown again right away, it goes
+//!   behind the next learning card. Then the cutoff moves to the answer time.
 //! - **Rebuild:** when cleared (undo, ops that set `study_queues`, sync), when the study day,
 //!   the selected deck or the preset/config stamp changes.
 
@@ -78,34 +81,40 @@ enum Fate {
 }
 
 impl CardQueues {
-    fn learn_ahead_cutoff(&self, now: TimestampSecs) -> i64 {
-        now.0 + self.learn_ahead_secs
+    /// The end of the learn-ahead window: `learning_cutoff + learn_ahead`
+    /// (Anki `current_learn_ahead_cutoff`, learning.rs:174-177).
+    fn learn_ahead_cutoff(&self) -> i64 {
+        self.learning_cutoff.0 + self.learn_ahead_secs
     }
 
-    /// Inserts a learning entry by due (Anki `requeue_learning_entry`), nudging it behind the
-    /// next learning card when nothing else would be shown before it.
-    fn requeue_learning_entry(&mut self, mut entry: LearningQueueEntry, now: TimestampSecs) {
-        let cutoff = self.learn_ahead_cutoff(now);
+    /// Inserts a learning entry (Anki `requeue_learning_entry`, learning.rs:107-126): nudged
+    /// behind the next learning card when nothing else would be shown before it, then placed by
+    /// `(reps == 0, due)` (`insert_intraday_learning_card`, learning.rs:140-150).
+    fn requeue_learning_entry(&mut self, mut entry: LearningQueueEntry) {
+        let cutoff = self.learn_ahead_cutoff();
+        // learning_collapsed() is "main queue empty" (learning.rs:128-130).
         if entry.due.0 <= cutoff
             && self.main.is_empty()
             && let Some(next) = self.intraday_learning.front()
             && next.due.0 >= entry.due.0
-            && next.due.0 <= cutoff
+            && next.due.0 + 1 < cutoff
         {
             entry.due = TimestampSecs(next.due.0 + 1);
         }
+        let key = |e: &LearningQueueEntry| (e.reps == 0, e.due);
         let idx = self
             .intraday_learning
-            .iter()
-            .position(|e| e.due.0 > entry.due.0)
-            .unwrap_or(self.intraday_learning.len());
+            .binary_search_by(|e| key(e).cmp(&key(&entry)))
+            .unwrap_or_else(|idx| idx);
         self.intraday_learning.insert(idx, entry);
     }
 
     /// Counts from the current queue contents (ANALYSIS §9.6): learning = interday learning in
-    /// the main queue + intraday learning due within the learn-ahead cutoff.
-    fn current_counts(&self, now: TimestampSecs) -> QueueCounts {
-        let cutoff = self.learn_ahead_cutoff(now);
+    /// the main queue + intraday learning due within the learn-ahead window of the cutoff.
+    /// Anki keeps these incrementally (learning.rs:51-67, mod.rs:170); this is the same number
+    /// derived from the queue, without Anki's `saturating_sub` FIXME case (mod.rs:167-170).
+    fn current_counts(&self) -> QueueCounts {
+        let cutoff = self.learn_ahead_cutoff();
         let mut counts = QueueCounts::default();
         for entry in &self.main {
             match entry.kind {
@@ -121,6 +130,17 @@ impl CardQueues {
                 .count(),
         )
         .unwrap_or(u32::MAX);
+        counts
+    }
+
+    /// Anki `CardQueues::counts` (mod.rs:186-195): the counts, and when they are all zero the
+    /// learning cutoff is first brought up to `now` so newly due learning cards are counted.
+    fn refreshed_counts(&mut self, now: TimestampSecs) -> QueueCounts {
+        let mut counts = self.current_counts();
+        if counts == QueueCounts::default() {
+            self.learning_cutoff = now;
+            counts = self.current_counts();
+        }
         counts
     }
 }
@@ -203,14 +223,19 @@ impl Collection {
         let mut queues = queues;
 
         // Answered cards, in answer order, one at a time (Anki `update_queues_after_answering_card`,
-        // rslib/src/scheduler/queue/mod.rs:216): `pop_entry` (mod.rs:164-177) takes the entry out
-        // of the intraday queue wherever it is, or off the main queue if it is the head, then
-        // `maybe_requeue_learning_card` (learning.rs:72) requeues it, seeing the queue as the
-        // previous answer left it.
-        let mut pending = std::mem::take(&mut queues.answered);
+        // rslib/src/scheduler/queue/mod.rs:216-229): `pop_entry` (mod.rs:164-177) takes the entry
+        // out of the intraday queue wherever it is, or off the main queue if it is the head, then
+        // `maybe_requeue_learning_card` (learning.rs:72) requeues it, seeing the queue and the
+        // learning cutoff as the previous answer left them, and only then does
+        // `update_learning_cutoff_and_count` (learning.rs:51) move the cutoff to the answer time.
+        let pending = std::mem::take(&mut queues.answered);
         let mut seen = std::collections::HashSet::with_capacity(pending.len());
-        pending.retain(|id| seen.insert(*id));
-        for id in pending {
+        for (id, answered_at) in pending {
+            if !seen.insert(id) {
+                // A second answer to a card that is already handled: only the cutoff moves.
+                queues.learning_cutoff = answered_at;
+                continue;
+            }
             let (reps, from_main) =
                 if let Some(pos) = queues.intraday_learning.iter().position(|e| e.id == id) {
                     (queues.intraday_learning[pos].reps, false)
@@ -221,6 +246,7 @@ impl Collection {
                 };
             let card = self.read_queue_card(id)?;
             match self.fate(card.as_ref(), reps, next_day_at) {
+                // Rolled back or never applied: the queues and the cutoff stay as they were.
                 Fate::Keep => {}
                 fate => {
                     if from_main {
@@ -229,8 +255,9 @@ impl Collection {
                         queues.intraday_learning.retain(|e| e.id != id);
                     }
                     if let Fate::Requeue(entry) = fate {
-                        queues.requeue_learning_entry(entry, timing.now);
+                        queues.requeue_learning_entry(entry);
                     }
+                    queues.learning_cutoff = answered_at;
                 }
             }
         }
@@ -245,12 +272,12 @@ impl Collection {
                 }
                 Fate::Requeue(new_entry) => {
                     queues.main.pop_front();
-                    queues.requeue_learning_entry(new_entry, timing.now);
+                    queues.requeue_learning_entry(new_entry);
                 }
             }
         }
 
-        queues.counts = queues.current_counts(timing.now);
+        queues.counts = queues.refreshed_counts(timing.now);
         self.state.card_queues = Some(queues);
         Ok(())
     }
@@ -263,20 +290,20 @@ impl Collection {
     ) -> Result<QueuedCards> {
         self.ensure_queues(scope)?;
         self.sync_answered_entries()?;
-        let now = self.timing_today()?.now;
         let Some(queues) = self.state.card_queues.as_ref() else {
             return Ok(QueuedCards {
                 cards: Vec::new(),
                 counts: QueueCounts::default(),
             });
         };
-        let cutoff = queues.learn_ahead_cutoff(now);
+        let (cutoff, ahead_cutoff) = (queues.learning_cutoff.0, queues.learn_ahead_cutoff());
         let limit = usize::try_from(fetch_limit).unwrap_or(usize::MAX);
-        // now → main → ahead.
+        // now → main → ahead (Anki `intraday_now_iter`, `intraday_ahead_iter`, learning.rs:33-47:
+        // filters over the whole queue, relative to the learning cutoff).
         let mut order: Vec<(crate::ids::CardId, QueueEntryKind)> = queues
             .intraday_learning
             .iter()
-            .take_while(|e| e.due.0 <= now.0)
+            .filter(|e| e.due.0 <= cutoff)
             .map(|e| (e.id, QueueEntryKind::Learning))
             .collect();
         if !intraday_learning_only {
@@ -286,8 +313,7 @@ impl Collection {
             queues
                 .intraday_learning
                 .iter()
-                .skip_while(|e| e.due.0 <= now.0)
-                .take_while(|e| e.due.0 <= cutoff)
+                .filter(|e| e.due.0 > cutoff && e.due.0 <= ahead_cutoff)
                 .map(|e| (e.id, QueueEntryKind::Learning)),
         );
         order.truncate(limit);

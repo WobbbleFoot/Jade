@@ -169,6 +169,12 @@ fn scripted_thirty_answer_session() {
 
 /// Session log for `scripted_thirty_answer_session`: `answer# card kind new/learn/review`
 /// before each answer. Learn steps 1m/10m, learn-ahead 20m, 15 s per answer.
+///
+/// LEARN-QUEUE-PARITY re-pinned lines 19-20 and 29: Anki's "now" is the learning cutoff, which
+/// is the time of the previous answer (learning.rs:33-38, mod.rs:216-229), 15 s behind the clock
+/// here. c15 (answered Again at +225 s, due +285 s) is therefore not yet "now" at answer 19
+/// (cutoff +270 s) and waits behind the main queue (c19 New first); at answer 20 (cutoff +285 s)
+/// it is due. Line 29 follows from the changed queue order.
 const SESSION_SNAPSHOT: &str = "\
 00 c00 New 15/0/10\n\
 01 c01 Review 14/1/10\n\
@@ -189,8 +195,8 @@ const SESSION_SNAPSHOT: &str = "\
 16 c16 Review 5/11/4\n\
 17 c17 New 5/11/3\n\
 18 c18 Review 4/11/3\n\
-19 c15 Learning 4/11/2\n\
-20 c19 New 4/11/2\n\
+19 c19 New 4/11/2\n\
+20 c15 Learning 3/12/2\n\
 21 c20 New 3/12/2\n\
 22 c21 Review 2/13/2\n\
 23 c22 New 2/14/1\n\
@@ -199,7 +205,7 @@ const SESSION_SNAPSHOT: &str = "\
 26 c05 Learning 0/16/0\n\
 27 c12 Learning 0/16/0\n\
 28 c00 Learning 0/16/0\n\
-29 c01 Learning 0/15/0\n\
+29 c19 Learning 0/15/0\n\
 ";
 
 #[test]
@@ -581,14 +587,16 @@ fn reset_sync_reads() {
 
 impl Collection {
     /// The algorithm before PERF-LEARN-QUEUE: re-reads every intraday learning card due within
-    /// learn-ahead on each call. Kept as the oracle for the incremental sync.
+    /// learn-ahead on each call. Kept as the oracle for the incremental sync (with the same
+    /// cutoff rules, LEARN-QUEUE-PARITY: the scan finds what changed, the pending list gives the
+    /// answer time).
     fn old_sync_answered_entries(&mut self) -> Result<()> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
         let Some(mut queues) = self.state.card_queues.take() else {
             return Ok(());
         };
-        let cutoff = queues.learn_ahead_cutoff(timing.now);
+        let cutoff = queues.learn_ahead_cutoff();
         let mut requeue = Vec::new();
         let mut kept = std::collections::VecDeque::new();
         for entry in queues.intraday_learning.drain(..) {
@@ -617,10 +625,17 @@ impl Collection {
                 }
             }
         }
+        // Anki order (mod.rs:223-229): requeue with the cutoff as it was, then move the cutoff to
+        // the time of the last answer. The scan finds what changed; the answer time comes from
+        // the pending list.
         for entry in requeue {
-            queues.requeue_learning_entry(entry, timing.now);
+            queues.requeue_learning_entry(entry);
         }
-        queues.counts = queues.current_counts(timing.now);
+        if let Some((_, answered_at)) = queues.answered.pop() {
+            queues.learning_cutoff = answered_at;
+        }
+        queues.answered.clear();
+        queues.counts = queues.refreshed_counts(timing.now);
         self.state.card_queues = Some(queues);
         Ok(())
     }
@@ -758,7 +773,11 @@ fn a_rolled_back_answer_leaves_the_queues_alone() {
         .as_mut()
         .unwrap()
         .answered
-        .extend([card.card.id, ids[3], CardId(42)]);
+        .extend([
+            (card.card.id, TimestampSecs(NOW + 99)),
+            (ids[3], TimestampSecs(NOW + 99)),
+            (CardId(42), TimestampSecs(NOW + 99)),
+        ]);
     let again = f.next().unwrap();
     assert_eq!(again.card.id, card.card.id);
     let after = f.col.state.card_queues.as_ref().unwrap();
