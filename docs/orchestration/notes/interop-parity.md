@@ -90,6 +90,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - apkg and CSV importers read `Collection::note_guid_map()` (guid -> id/mtime/notetype, `ORDER BY id`, last row wins) once and never refresh it, like Anki (`notes.rs:338,347`, `text/import.rs:205,331`). The apkg update decision uses the map's frozen mtime/notetype, as Anki's `maybe_update_existing_note`.
 - `note_id_by_guid` is now `#[cfg(test)]`; thread-local `apkg::probe` counters pin "1 map, 0 per-note lookups" (apkg and CSV, 200 notes).
 - Real anki 26.09.4 is importable here (`python3 -I -c "import anki"`); `tools/parity/gen_dup_guid.py <out>` writes `packages/dup_guid.{apkg,json}` (apkg scenarios fresh/oneInTarget/twoInTarget, plus `csv`). The CSV Rust test hardcodes the json's csv values.
-- Known divergence left alone: Anki's CSV does no first-field match for a non-empty unknown guid; Athena falls through to it. Also Anki rewrites mtime on an identical-content update; Athena skips (`differs`).
+- Known divergence left alone: Anki's CSV does no first-field match for a non-empty unknown guid; Athena falls through to it. (The mtime rewrite on an identical-content update is fixed: APKG-MTIME-PARITY, below.)
 - Clippy `items_after_test_module`: put `#[cfg(test)] mod` blocks at the end of the file.
 - Under load the fuzz test timings are noisy (tiny inputs); the real proof is the 30k import in a quiet slot.
+## APKG-MTIME-PARITY
+- apkg note update = `should_update_note` (`apkg/mod.rs`): IfNewer `existing < incoming`, Always `existing != incoming`, Never false; content is never compared; a write stores the incoming mtime and usn -1 and logs "updated". `is_newer` (Always = true) is still used for notetypes and presets (open: APKG-ALWAYS-NOTETYPE).
+- Fixture `apkg_mtime.json` (top level, G2 kind) + `packages/apkg_mtime.apkg`, from `tools/parity/gen_apkg_mtime.py <fixtures_dir>` (21 scenarios). The JSON is byte-identical across runs; the .apkg is not (zip timestamps, wall-clock notetype id, col.mod/scm, and the dummy note's random guid/ids inside it), so never regenerate the .apkg without regenerating the json in the same commit.
+- Real Anki saves the import options in the collection config (`apkg/import/mod.rs:62-66`): the first import with a non-default mode flips `config` (+ `browser_sidebar`, `browser_table`, `mtime`) in `OpChanges`. The generator runs the first import with the same mode so the second import's flags show only the note writes.
+- Anki's `OpChanges.browser_sidebar` has no counterpart in ours (compared as false).
+- Replay can't set `usn` (public API); the core test `mtime_tests.rs` sets/reads mod and usn by SQL. Replay edits the note twice (away and back) at a `FixedClock` set to T to get identical content with mtime T.
+- The shared scratchpad dir is shared with other agents: use unique file names there, never run a script you did not write (an `edit1.py` of someone else appeared under my name).
+- Sandbox: a `cat >> file <<EOF` heredoc and `python - <<EOF && git ...` compounds are refused in a worktree; use the Write tool and plain single commands.
