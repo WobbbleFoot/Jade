@@ -287,6 +287,7 @@ impl Collection {
             learn_ahead_secs,
             current_day: timing.days_elapsed,
             build_time: timing.now,
+            learning_cutoff: timing.now,
             selected_deck: deck,
             ..CardQueues::default()
         })

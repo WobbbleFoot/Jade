@@ -493,16 +493,20 @@ When a deck is selected for study:
 
 ```
 next card = first of:
-  1. intraday learning cards with due <= now                      ("now")
+  1. intraday learning cards with due <= cutoff                        ("now")
   2. the main queue (interday learning / reviews / new, mixed)
-  3. intraday learning cards with due <= now + learn_ahead (20 min)  ("ahead")
+  3. intraday learning cards with cutoff < due <= cutoff + learn_ahead  ("ahead", 20 min)
 ```
 
-When nothing is left but learning cards due later than the learn-ahead cutoff, the session shows "congrats" with a countdown. After answering, a learning card is **re-inserted** by due time; if it would be shown again immediately and the main queue is empty, Anki nudges it behind the next learning card to avoid instant repeats.
+**The cutoff is not the clock.** The queue keeps one `current_learning_cutoff` (rslib `scheduler/queue/mod.rs:37-40`): it is set to the time of the build, moved to the time of **every answer** (`update_learning_cutoff_and_count`, `learning.rs:51-67`, called from `update_queues_after_answering_card`, `mod.rs:216-229`) and moved to the clock when all three counts are zero (`mod.rs:189-195`). Time passing alone does not move it: a learning card that falls due while the reviewer is looking at a review card still waits behind the main queue ("ahead") until the next answer. "now" and "ahead" are filters over the whole intraday queue (`learning.rs:33-47`), not prefixes of it.
+
+When nothing is left but learning cards due after the learn-ahead window, the session shows "congrats" with a countdown.
+
+After an answer, in this order (`mod.rs:223-229`): the answered entry is popped; a card still in intraday learning and due today is **requeued** with the cutoff **as the previous answer left it** (`maybe_requeue_learning_card`, `learning.rs:72-90`); then the cutoff moves to the answer time. Requeue (`requeue_learning_entry`, `learning.rs:107-126`): if the entry would be shown again immediately (`entry.due <= cutoff + learn_ahead`) and the main queue is empty, and the first intraday entry has `next.due >= entry.due` and `next.due + 1 < cutoff + learn_ahead`, the entry's due becomes `next.due + 1` (behind the next card, so the same card isn't shown twice in a row). The entry is inserted by binary search on `(reps == 0, due)` (`learning.rs:22-28, 140-150`): cards attempted before sort ahead of never-attempted ones, whatever their dues.
 
 ### 9.6 Counts
 
-The three numbers shown on the deck list and study screen are **New (blue)**, **Learning (red)** and **To review (green)**. Learning counts *cards* (intraday cards due within the learn-ahead cutoff + interday ones). Counts update incrementally after each answer; the queue is rebuilt lazily when the day rolls over, when settings change, or after a sync/undo.
+The three numbers shown on the deck list and study screen are **New (blue)**, **Learning (red)** and **To review (green)**. Learning counts *cards* (intraday cards with `due <= cutoff + learn_ahead`, using the learning cutoff of §9.5, plus interday ones). Anki keeps them incrementally (`learning.rs:51-67`, `mod.rs:164-195`), so they move only with the cutoff: at build, after each answer, and when every count is zero (`CardQueues::counts`, `mod.rs:186-195`). Athena derives the same number from the queue and the stored cutoff (`queue/session.rs`); it differs from Anki's only in the `saturating_sub` FIXME case of `pop_entry` (`mod.rs:167-170`, answering an intraday card that was not counted). The queue is rebuilt lazily when the day rolls over, when settings change, or after a sync/undo. Parity: `learning_session.json` (LEARN-QUEUE-PARITY).
 
 ---
 

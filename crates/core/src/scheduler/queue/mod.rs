@@ -76,7 +76,14 @@ pub struct CardQueues {
     pub(crate) settings_stamp: (i64, i64),
     /// Cards answered since the queues last synced, in answer order (PERF-LEARN-QUEUE). The
     /// next fetch handles exactly these, as Anki's `update_queues_after_answering_card` does.
-    pub(crate) answered: Vec<crate::ids::CardId>,
+    ///
+    /// Each entry carries the answer time (the collection clock): Anki moves its learning cutoff
+    /// to the time of every answer (LEARN-QUEUE-PARITY).
+    pub(crate) answered: Vec<(crate::ids::CardId, TimestampSecs)>,
+    /// Anki's `current_learning_cutoff` (`scheduler/queue/mod.rs:37-40`): "now" for the intraday
+    /// learning queue. Set at build, moved to the answer time by every answer, and to the clock
+    /// when all counts are zero. Time passing alone does not move it.
+    pub(crate) learning_cutoff: TimestampSecs,
     /// Scheduler-owned per-session data (e.g. the load balancer, P04.05).
     pub(crate) scheduler_slot: session::SchedulerSlot,
 }
