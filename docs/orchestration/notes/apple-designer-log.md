@@ -1173,6 +1173,29 @@ Plan 3 says the role handoff is deleted in this step's last commit. I keep it, c
 - Without a browser: the page's script parses (Node); `colors.cjs`: "every required value is over its line".
 - **10:25Z | MSG-OUT |** "ready to run" for one `click.cjs chromium` run, with the two edits described (msg `3630c5b4`). Waiting for "go".
 
+**between 10:25:42Z and 10:32:39Z | MSG-IN | the master: wait, then go; leave the history**
+- F1 and F2 read right, with the extra textbook-title catch. Wait: a timing slot (a 30k-note import) was mid-run; it sends "go" when that reports and holds every other slot until my "done".
+- **History: leave it alone.** Never pushed, so nothing is public yet; titles of publicly shared decks, not private data; the tree no longer carries them; not worth breaking §12's "no rebase". "If wobbblefoot wants the history scrubbed before the first push, they can say so."
+- Later: "go. The import slot is finished and the machine is yours."
+
+**between 10:25:42Z and 10:32:39Z | COMMIT | `a2168ea`** "docs(design): review round 1 — the Today cap marked as proposed until the owner approves it; invented deck names in the prototype's worst-case data (AW-EXPLORE, P19.11)".
+
+**between 10:25:42Z and 10:32:39Z | OWNER | the old commits; the picks confirmed; the bar; D is the design to build**
+My question (a dialog): two earlier commits of this never-pushed branch hold the real deck title with its authors' nicknames; a first upload to the public repo cannot be taken back; leave them, or clean them first? Options "Leave them (Recommended)" and "Clean them first". I asked because the push is irreversible and the master had left it to the owner.
+wobbblefoot, verbatim (typed as their own answer): "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together"
+- **History: untouched.**
+- **The picks are confirmed by the owner:** whisper, and the grey-green ("owl").
+- **"remove the config bar at the bottom of the app":** the prototype bar on D. Done (next entry).
+- **ASSUME:** "good to go to be implemented" confirms D as the design to build, with the master and me together. It does not replace the build plan: plan 3, step 4, brings the re-plan of P19.03–P19.10 to the owner in plan mode before any file under `app/` changes. The Today cap of eight stays marked "proposed" in the spec (F1) and is named in the re-plan in one plain line; D shows the rule with the demo data, but only the 200-deck data shows the cap.
+- Standing, from AW-SPEC's report, for the session that starts the build: wobbblefoot, verbatim, "when the real coding actually begins pause and let me set your effort to medium".
+
+**between 10:25:42Z and 10:32:39Z | WRITE + GATE | the bar removed from D; three runs under the master's "go"**
+- `d.html`: the prototype bar is `display: none` unless the page is opened with `?bar=1`; the room it needed (72 px under the page, the Study footer and the end screen) is a variable that is 0 without the bar. `index.html`: D's tile no longer speaks of the bar. `check/click.cjs`: D is opened with `?bar=1` where a check uses the bar, and five new checks open D plainly (no bar visible; a deck's name opens its page; Escape returns; six cards by keyboard reach the end; back to Today, no error).
+- Told the master before running that it was three runs, not one, and why (msg `5d04f869`), with the owner's sentence verbatim.
+- `click.cjs chromium`: `chromium: 367 checks, 0 failed`. `click.cjs webkit`: `webkit: 367 checks, 0 failed`. `shoot.cjs chromium`: "no console errors, no page errors, no failed requests". "done" to the master (msg `e38329d0`).
+- `sheet-d.png` retaken and copied in (318,208 B); **looked at**: no bar on any of the ten pictures; layouts as before; the answer buttons sit lower now that the bar's room is gone.
+- Report: the owner's sentence under the status line; a "Revision 1" section answering F1, F2, the history question and the owner's two instructions; file sizes corrected.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

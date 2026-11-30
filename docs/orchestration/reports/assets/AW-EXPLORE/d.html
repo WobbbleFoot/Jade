@@ -115,7 +115,7 @@
       .page {
         max-width: 1044px;
         margin: 0 auto;
-        padding: 32px 32px 136px;
+        padding: 32px 32px calc(64px + var(--bar-room));
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -646,8 +646,8 @@
       .study footer {
         display: grid;
         justify-content: center;
-        padding: 12px 32px 104px;
-        min-height: 188px;
+        padding: 12px 32px calc(32px + var(--bar-room));
+        min-height: calc(116px + var(--bar-room));
         align-content: start;
         container-type: inline-size;
       }
@@ -731,7 +731,7 @@
         place-content: center;
         justify-items: center;
         gap: 12px;
-        padding: 32px 32px 136px;
+        padding: 32px 32px calc(64px + var(--bar-room));
         text-align: center;
       }
       .end .ring2 {
@@ -786,8 +786,19 @@
         margin-top: 12px;
       }
 
-      /* The prototype bar carries three more switches here, so it may take two rows. */
+      /* The owner chose (whisper, the grey-green) and asked for the bar to go (2026-11-30): this page
+         shows the design alone. The bar and its switches still exist for the checks: add ?bar=1. */
+      :root {
+        --bar-room: 0px;
+      }
+      :root[data-bar="1"] {
+        --bar-room: 72px;
+      }
       .proto-bar {
+        display: none;
+      }
+      :root[data-bar="1"] .proto-bar {
+        display: flex;
         inset-inline: 12px;
         width: fit-content;
         max-width: calc(100vw - 24px);
@@ -841,6 +852,7 @@
       root.dataset.aura = q.get("aura") || "whisper";
       root.dataset.accent = q.get("accent") || "owl";
       root.dataset.data = q.get("data") || "demo";
+      root.dataset.bar = q.get("bar") === "1" ? "1" : "0";
       // The core's wording for a learning step keeps its meaning ("<10m" is "under 10 min").
       D.cards.slice(0, 3).forEach((c) => (c.iv = ["under 1 min", "under 6 min", "under 10 min", "4 days"]));
       D.spent = 1;
@@ -937,7 +949,7 @@
             rebar();
           } else if (act === "data") {
             // Other data comes in through the same door as the demo data: the page loads with it.
-            const p = new URLSearchParams({ data: arg, theme: root.dataset.theme, aura: root.dataset.aura, accent: root.dataset.accent });
+            const p = new URLSearchParams({ data: arg, theme: root.dataset.theme, aura: root.dataset.aura, accent: root.dataset.accent, bar: root.dataset.bar });
             location.search = p.toString();
           }
         },

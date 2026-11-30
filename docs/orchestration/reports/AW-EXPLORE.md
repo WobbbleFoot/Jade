@@ -2,6 +2,22 @@
 **Agent:** apple-designer · **Branch:** agent/apple-designer/AW-EXPLORE · **Head:** see `git log` · **Base:** main@b9a74e9
 **Status:** DONE — wobbblefoot chose (2026-11-30; on `main` as A-APPLE-WEB-3), the mix is built and checked as a fourth page, and `docs/DESIGN_SYSTEM.md` is amended. Second session of this step: `apple-designer-f7`, plan `notes/apple-designer-plan-3-mix.md`.
 
+**The owner on the finished mix (2026-11-30, between 10:25Z and 10:33Z, verbatim):** "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together". ("Leave them" answers my question about two old commits; see Revision 1.)
+
+## Revision 1 (2026-11-30): the master's review, round 1, and the owner's last change
+
+| Finding | What I did |
+|---|---|
+| **F1.** The spec's rule "Today shows a tile only for a deck with cards due, at most eight; the tree moves to Decks" is a flow change the owner has not approved, and the spec binds every agent | `DESIGN_SYSTEM.md` §5.1: the tile rule now reads "one for each top-level deck, in the user's own order". The cap is its own item, opening "Proposed; pending the owner's approval in the AW re-plan. Do not build it before that approval:". The sketch's last line is labelled "(proposed)". §5.1a opens with the same mark. I agree with the finding |
+| **F2.** `d.html`'s worst-case data used the name of a real published deck, with its authors' handles, three times; the repo is public | Replaced by an invented name of the same length and shape, in `d.html` and in this report. Also replaced, though not listed: a real textbook series title inside the Japanese deck name. A search for the old names over this branch's files finds none. **My mistake:** realistic test data does not need real names |
+| The old names remain in two earlier commits of this branch (never pushed) | Put to the owner as a question, because a first push to a public repo cannot be taken back. Answer: "Leave them." The master advised the same. History is untouched |
+| **Owner:** "remove the config bar at the bottom of the app" | `d.html` shows no prototype bar. The bar and its switches (glow, button colour, data) remain for the checks behind `?bar=1`; the space it needed is given back to the page. `index.html` says so. `sheet-d.png` is retaken without the bar |
+| **Owner:** "keep whisper and owl color" | No change: they are the page's defaults and the spec's values |
+
+Checks after these changes, on the committed files: `chromium: 367 checks, 0 failed`; `webkit: 367 checks, 0 failed`; `shoot.cjs chromium`: "no console errors, no page errors, no failed requests"; `colors.cjs`: "every required value is over its line". The five new checks are the page as the owner opens it: no bar; a deck's name opens its page; Escape returns; six cards by keyboard reach the end; back to Today with no error. I looked at the retaken `sheet-d.png`: no bar on any of the ten pictures, the layouts as before.
+
+**What the owner's sentence does and does not settle.** It confirms the two picks and the mix as the design to build. It does not replace the build plan: the re-plan of P19.03–P19.10 still comes to the owner in plan mode before any file under `app/` changes (plan 3, step 4), and it names the Today cap in one plain line for a yes or no. The owner saw D, which shows that rule with the demo data ("1 deck has nothing due today. All 4 decks ›"); I do not read "D is perfect" as their word on the cap of eight, which only the 200-deck data shows.
+
 ## The choice and the mix (2026-11-30)
 
 **wobbblefoot's words, in order:** "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess" · "Appendation to previous prompt: Keep animations fast and yet still feel fluid" · "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black" · on the glow: "build it, default to "whisper" … Pick one strength from the page, then move on. Another round of looks would stall the work."
@@ -56,7 +72,7 @@ The pixel figures in rows 1 and 2 were measured with the first version of the wo
 
 **What held up:** counts in the thousands (separators), a count of 1 ("1 card is waiting"), zero decks (an empty state with one next step), one card ("1 card done.", "Day 1 of a new streak."), a streak of 365, a CJK name, a right-to-left name, an emoji-first name, a one-letter name, a 190-character question, intervals such as "3.9 months", a 400-character deck description.
 
-### Checks (final runs on the committed files, 2026-11-30, between 10:05Z and 10:18Z)
+### Checks (the runs before the review, 2026-11-30, between 10:05Z and 10:18Z; Revision 1 has the final ones: 367 checks)
 | Check | Result |
 |---|---|
 | `node …/check/click.cjs <dir> chromium` | `chromium: 362 checks, 0 failed` |
@@ -190,7 +206,7 @@ Second session (2026-11-30). Owner answers applied: A-APPLE-WEB-3 (the choice: i
 - **Review of this step, then the docs-only merge** the master decided on 2026-11-30 (no CI job starts for `docs/**`): APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with the noreply author → MERGED, MERGE-UNLOCK.
 - Dependencies: none. CCRs: CCR-STUDY-SUMMARY (collection streak, session time, cards remembered), to be written with the re-plan; the next-card time needs none (`studyCongratsInfo`).
 - Cross-path edits: none.
-- Files added in the second session: `assets/AW-EXPLORE/d.html` (43,470 B), `check/colors.cjs`, `sheet-d.png` (339,172 B); changed: `shared.js` (two hooks), `index.html`, `check/click.cjs`, `check/shoot.cjs`; `docs/DESIGN_SYSTEM.md`; notes, log, plan 3. **A departure from plan 3:** the role handoff `handoffs/APPLE_DESIGNER_HANDOFF.md` is kept and current, not deleted. The re-plan starts in a fresh session, and that file holds the standing rules, the contracts and what the re-plan must contain. It goes when the re-plan is approved.
+- Files added in the second session: `assets/AW-EXPLORE/d.html` (43,962 B after Revision 1), `check/colors.cjs`, `sheet-d.png` (318,208 B after Revision 1); changed: `shared.js` (two hooks), `index.html`, `check/click.cjs`, `check/shoot.cjs`; `docs/DESIGN_SYSTEM.md`; notes, log, plan 3. **A departure from plan 3:** the role handoff `handoffs/APPLE_DESIGNER_HANDOFF.md` is kept and current, not deleted. The re-plan starts in a fresh session, and that file holds the standing rules, the contracts and what the re-plan must contain. It goes when the re-plan is approved.
 - When this branch is reviewed: it adds only `docs/orchestration/reports/AW-EXPLORE.md`, `docs/orchestration/reports/assets/AW-EXPLORE/**` and my notes and log.
 
 ## Risks noticed

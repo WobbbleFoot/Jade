@@ -2,6 +2,8 @@
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
 
+> **State 2026-11-30T10:33Z:** the owner confirmed the mix, verbatim: "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together". The bar is gone from D (`?bar=1` brings it back for the checks). The master's review round 1 is answered (the Today cap is marked "proposed" in the spec; invented names in the test data). Waiting for its APPROVE, then the docs-only merge. The build plan still needs the owner's approval in plan mode.
+>
 > **State 2026-11-30T10:22Z:** the mix page `reports/assets/AW-EXPLORE/d.html` is built and checked, the picks are made (glow "whisper"; buttons the grey-green "Glaukos"), `docs/DESIGN_SYSTEM.md` is amended and `reports/AW-EXPLORE.md` is DONE. **Next: the master's review, the docs-only merge (§7), then plan mode for the re-plan of P19.03–P19.10, best in a fresh session** (it needs the token files, the primitives, the frame and the three reference screens read in full). `notes/apple-designer.md` has the picks, the facts the measuring gave, and what AW-REF must keep.
 >
 > **Updated 2026-11-30T09:42Z by session `apple-designer-f7`, which took over.** wobbblefoot chose (the words are in §4) and approved a third plan: `docs/orchestration/notes/apple-designer-plan-3-mix.md`. It amends plans 1 and 2 and is the one to follow now. §1, §4, §6 and §7 below are current; the rest is as the previous session wrote it. This file is deleted in AW-EXPLORE's last commit.

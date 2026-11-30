@@ -31,7 +31,8 @@ const state = (page) => page.evaluate(() => ({ ...window.Proto.S, given: [...win
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
       page.on("pageerror", (e) => errors.push(e.message));
       const theme = mode === "dark" ? "dark" : "light";
-      await page.goto(`file://${path.resolve(protoDir, v + ".html")}?theme=${theme}`);
+      // The mix page hides the prototype bar (the owner asked); the checks ask for it with ?bar=1.
+      await page.goto(`file://${path.resolve(protoDir, v + ".html")}?theme=${theme}${v === "d" ? "&bar=1" : ""}`);
       await page.waitForFunction(() => window.__ready === true);
       const tag = `${v} ${mode}:`;
 
@@ -139,6 +140,31 @@ const state = (page) => page.evaluate(() => ({ ...window.Proto.S, given: [...win
     }
   }
 
+  // The mix page as the owner opens it: no prototype bar, and every screen reachable without it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`file://${path.resolve(protoDir, "d.html")}?theme=light`);
+    await page.waitForFunction(() => window.__ready === true);
+    check("d plain: no prototype bar on the page", !(await page.locator(".proto-bar").isVisible()));
+    await page.locator("#app .deck .open").first().click();
+    check("d plain: a deck's name opens its page", (await view(page)) === "deck");
+    await page.keyboard.press("Escape");
+    check("d plain: Escape returns to Today", (await view(page)) === "today");
+    await page.locator("#app [data-go=study]").first().click();
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press(" ");
+      await page.keyboard.press(" ");
+    }
+    check("d plain: six cards by keyboard reach the end", (await view(page)) === "done");
+    await page.locator("#app [data-go=today]").first().click();
+    check("d plain: and back to Today, with no error", (await view(page)) === "today" && errors.length === 0, errors.join(" | "));
+    await ctx.close();
+  }
+
   // The mix page with the worst realistic data, wide and narrow: nothing may stick out of the
   // window, shrink under 12 px, or throw.
   for (const data of ["worst", "empty", "many", "one"]) {
@@ -148,7 +174,7 @@ const state = (page) => page.evaluate(() => ({ ...window.Proto.S, given: [...win
       const errors = [];
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(`file://${path.resolve(protoDir, "d.html")}?data=${data}&theme=light`);
+      await page.goto(`file://${path.resolve(protoDir, "d.html")}?data=${data}&theme=light&bar=1`);
       await page.waitForFunction(() => window.__ready === true);
       const tag = `d ${data} ${width}px:`;
       for (const jump of data === "empty" ? ["today"] : ["today", "deck", "study", "done"]) {
