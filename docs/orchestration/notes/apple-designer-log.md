@@ -743,14 +743,29 @@ The 6× arms dropped, back on my condition; a separate untimed full-suite pass w
 
 **05:18Z | CHECK | read items 8–13 on `origin/main`** (`git fetch origin`, `git show origin/main:docs/orchestration/plans/WARMUP-SCREENS.md`, whole file). They say what I sent, including "galleryWalker is proven equivalent for axe results only" and my view that the 2 s constant stays. One small thing seen and not raised: the status line at the top of the file still reads "PLAN-CHANGES" while the last section's title reads "→ PLAN-OK". Not worth a message on its own; I mention it with the next one. No reply sent: nothing was asked.
 
+**after 05:18:01Z (no clock reading taken) | COMMIT | `060082f`**: this log. Then two lines to wobbblefoot: the master took all my points, the written plan says what I asked, the choice still waits on them. No reply.
+
+**05:29Z (read at; exact, 05:29:07Z) | MSG-IN | master: "E2E-NO-TIMEOUTS is merged: BATCH-13 is on main at 72d9d8f, which meets your condition 4, so AW-PRIM can branch from here."**
+- PR #12's linux job passed in 17.2 min: vitest 1801, e2e 654 (+3, the `waitUntilSettled` self-test). G6 checked 530 a11y tests from G1's run.
+- The quick gate on `main` passed; `app/e2e` has 0 `waitForTimeout`.
+- G7 startup is 503,017 B, +5.8 % on the 475,509 baseline, unchanged since BATCH-10, inside the +10 % budget. "Worth knowing before AW-PRIM adds anything to startup."
+- Next: the WARMUP-SCREENS build; its Phase A needs about 30 min of quiet after the master's app-suite re-measure, "which starts now (~25 min)".
+
+**05:29Z | CHECK | on `origin/main` after `git fetch origin`:** `72d9d8f Merge BATCH-13 (PR #12): E2E-NO-TIMEOUTS, condition waits instead of fixed sleeps`, with `b5bac5d` (docs) on top. `git grep -c waitForTimeout origin/main -- app/e2e` prints nothing (no match); the same search for `waitUntilSettled` finds six files (`a11y/helpers.ts`, `a11y/keyboard.flows.spec.ts`, `a11y/reflow.spec.ts`, `gallery-helpers.ts`, `image-occlusion-review.spec.ts`, `wait-until-settled.spec.ts`), so the search itself works. Not checked by me: the CI job, the test counts, G7.
+G7 room, computed from the master's numbers: ceiling 475,509 × 1.10 = 523,060 B; 523,060 − 503,017 = **20,043 B** left. My older note said about 24.7 KB of total room; this is the startup figure and the newer one.
+
+**after 05:29:07Z (no clock reading taken) | MSG-OUT | merge seen; AW-PRIM does not branch yet** (msg `529b563d`)
+Said: condition 4 is met; AW-PRIM still waits on wobbblefoot's choice and on their approval of the re-plan; my two cheap checks; the 20,043 B; the status-line mismatch in the WARMUP-SCREENS plan file (top says "PLAN-CHANGES", last section says "→ PLAN-OK"), no action needed; still quiet for the app-suite re-measure and for Phase A after it.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet window from 05:14Z, about 45 min (CI-SPEED re-measure): nothing heavy until the master's "done". After it, another of about 30 min for WARMUP-SCREENS Phase A | master | 05:14Z |
+| Quiet: the master's app-suite re-measure from about 05:29Z (about 25 min), then WARMUP-SCREENS Phase A (about 30 min): nothing heavy until the master's "done" | master | 05:29Z |
+| **AW-PRIM (P19.03) may branch from `main` at `72d9d8f` or later as far as the team is concerned. It still waits on two things from wobbblefoot: the choice, then approval of the re-plan.** G7 startup room: 20,043 B (re-measure on the branch before part 1) | wobbblefoot | 05:29Z |
 | WARMUP-SCREENS: approved with my six points (plan items 8–13). Rule fixed before measuring: longest fresh-context time to gallery ready on the CI-like proxy, under 2.5 s → accept as a 6× artefact; else move the tests, with a focus-order proof per moved keyboard test. Next: Phase A verdicts; the palette `GIVE_UP_MS` probe result. The new spec will pin module names in my paths: a rename in AW-MOTION or AW-REST updates that list in the same step, listed in the report | master, then me | 05:18Z |
 | WARMUP-SCREENS (R33's fix: warm the lazy chunks in global-setup): its plan comes to me before the master approves; aim is on `main` before AW-PRIM's PR. Until it lands, the joint rule: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → tell the master first, then one re-run; anything else, or a second failure, is real | master, then me | 05:13Z |
 | `tools/smoke/opsz.mjs --expect-applied` (red today) lands in the batch after BATCH-13; it is AW-PRIM's check for R31; needs the debug app built and a display, so I tell the master before running it | master, then me | 05:13Z |
-| E2E-NO-TIMEOUTS = **BATCH-13, PR #12**, approved by the master, CI running; the master sends the merge notice before AW-PRIM branches; then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 05:09Z |
+| (closed 05:29Z: merged as `72d9d8f`) E2E-NO-TIMEOUTS = **BATCH-13, PR #12**, approved by the master, CI running; the master sends the merge notice before AW-PRIM branches; then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 05:09Z |
 | PALETTE-ESC-TEST (the palette Escape test does not pin the line that closes it): goes to design-system after E2E-NO-TIMEOUTS; keep the new test green through AW once it is on `main` | master, then me | 01:48Z |
 | **R31 (open, mine):** WebKitGTK does not apply auto optical sizing (502.453 px auto = opsz 14; 461.125 px at opsz 32). Fix in AW-PRIM part 1, as its own first commit: a unitless optical-size value per type token that tracks the size (px × `--text-scale`), applied on `.platform-win` and `.platform-linux` only; goes into the re-plan for wobbblefoot's approval first; checks = zero differences in `gallery.visual` on that commit alone, then `opsz.mjs --expect-applied` green. To measure first: `calc()` as the number in `font-variation-settings`, and a number from the two fluid title sizes | me (after the choice) | 05:13Z |
 | AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
