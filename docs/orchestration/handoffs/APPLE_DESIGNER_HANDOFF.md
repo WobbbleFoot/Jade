@@ -1,4 +1,6 @@
-# Apple Designer handoff: the choice is made; the mix page is being built
+# Apple Designer handoff: AW-EXPLORE is merged; next is the build plan (re-plan of P19.03–P19.10)
+
+> **State 2026-11-30T10:36Z: AW-EXPLORE (P19.11) is on `main` as `04e674c` (PR #18).** A-APPLE-WEB-3 on `main` records prototype D as the design to build (whisper glow, Glaukos action colour, no prototype bar). **What is left for the next session, in plan mode:** the re-plan of P19.03–P19.10 (§8 below says what it must contain; `notes/apple-designer.md` adds what this session learnt) for wobbblefoot's approval. No file under `app/` and no `tokens.css` edit before that approval. When real coding begins, pause so the owner can set the effort. This session's notes and log are on the local branch `agent/apple-designer/AW-REPLAN`. §7's merge steps are out of date in one point: merge locally with `git merge --no-ff` and push, because GitHub refuses `gh pr merge --author-email` for this account (see the notes). Delete this file when the re-plan is approved.
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
 
