@@ -55,7 +55,7 @@ if app_changed; then
   ts=(); for f in "${lint[@]}"; do [[ "$f" =~ \.(ts|tsx|mjs)$ ]] && ts+=("$f"); done
   if [ ${#ts[@]} -gt 0 ]; then
     step "eslint (${#ts[@]} files)"
-    pnpm -C app exec eslint --max-warnings 0 "${ts[@]}"
+    pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${ts[@]}"
   fi
   if [ ${#lint[@]} -gt 0 ]; then
     step "prettier --check (${#lint[@]} files)"
