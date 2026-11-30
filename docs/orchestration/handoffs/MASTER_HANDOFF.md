@@ -20,7 +20,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ## 1. State right now (update this line when you take over)
 
-**Written at 2026-11-30T06:45Z.**
+**Written at 2026-11-30T06:42Z (commit time).**
 - main `1920fa9` + docs, with BATCH-14 merged. Progress 146/166 PROGRESS steps.
 - Open: P19.03–P19.11 (AW, apple-designer), P18.09 (master), P15.04/06, P16.03–07, P17.01–02, P13.02b (deferred).
 
