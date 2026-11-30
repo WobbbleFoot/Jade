@@ -1328,9 +1328,16 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **CCR-STUDY-SUMMARY-a:** bindings `studySessionMark`, `studySessionSummary`, `statsStudyStreak`; default mocks: streak 12; 372 s, 7 answered, 6 cards, 6 remembered. Part b (named scenarios) after the merge.
 - Its G6 (2 workers) and the PR's CI are running, plus a `platforms=all` dispatch. It sends "BATCH-19 merged <sha>"; AW-PRIM branches from that. **I run nothing until then.** No reply needed.
 
+**between 12:22:20Z and 12:34:00Z (`date -u`) | MSG-IN, MSG-OUT | WIRE-P15.01b's plan (ui-authoring), in my AW-WORK paths**
+- The message came from the same socket (`297738.sock`) under a new session name, `wave-3-batch-19-dispatch-plan`; I take it as the master and reply to that name.
+- **In:** the Browser moves from the full `browserSearch` (about 320 ms at 200k cards) to `browserSearchPage` (16 ms); pages of 100 ids cached per search generation, in-flight de-duplication; row keys and the selection become indices; the Table primitive untouched; select-all-then-act resolves ids with one unpaged call at act time; sort and mode changes refetch page 0; placeholders for unloaded rows; a fix to the paged mock for `cid:`; no new design, components, tokens or strings; 13 red-first tests; `features/browser/api.ts`, `ResultsTable.tsx`, `Browser.tsx`, the browser mock scenario. Its question: blank placeholder cells until my restyle? Order: it merges before my restyle of those files.
+- **Out (msg `9bafe8b8`):** OK. (1) Blank cells with the Table's existing placeholder: yes. (2) **Safety ask:** an index must never act on a different card than the one seen selected: the selection belongs to one search generation and is cleared or re-resolved by id when it changes; a bulk action resolves ids against the generation the selection was made in and does nothing, saying so, if it moved; select-all uses that generation's unpaged ids; tests for each, or one line saying where the plan already does it. (3) For my rebase: row heights only from the two row tokens (44 / 32 px after AW-PRIM), no pixel or rows-per-screen assumption in `api.ts` or the cache; `aria-rowindex` and names work for unloaded rows. (4) Order agreed; it does not block AW-PRIM.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| The master's session is now named `wave-3-batch-19-dispatch-plan` (same socket); reply to the name of its latest message | me | 12:34Z |
+| WIRE-P15.01b (paged Browser, ui-authoring): on `main` before AW-WORK's Browse step; the master's answer on my safety ask (indices and search generations) | master | 12:34Z |
 | **AW-PRIM's base is "BATCH-19 merged <sha>" (PR #20: BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a).** CCR part b (mock scenarios: missed-day, day-one, all-again, empty, long) is needed by AW-REF-a and -c, not by AW-PRIM | master | 12:22Z |
 | (closed 12:22Z: one merge, BATCH-19) AW-PRIM's base: BRAND-JADE-a and BATCH-19 | — | 11:57Z |
 | **In AW-PRIM part f and AW-REF-c: `waitForCardFrames` now also waits for card-frame fades (`waitForCardFrameAnimations`); any spec that runs axe or reads text right after a reveal calls it.** A fixture card must not hold a finite animation paused | me | 11:57Z |
