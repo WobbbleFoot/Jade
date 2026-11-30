@@ -29,11 +29,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 - BATCH-13 to BATCH-16 are merged (PRs #12–#15).
 - The five PERF plans are **PLAN-OK**, and their builds are **not dispatched**. That is your first action (§2.3).
 - apple-designer and PERF-AUDIT are idle. apple-designer is waiting on the owner's A/B/C choice.
-
----|---|---|
-| WARMUP-SCREENS (R33) | design-system `a0585f95298c30285` | **DONE and APPROVED** (LOG REPORT/REVIEW ~07:10Z). Integrated as BATCH-16 → **PR #15** in CI. On green: merge, watch main's push run (and CI's new gallery-ready line), tell apple-designer. |
-| main push run after BATCH-15 | CI | `720ea32`: must save the new `v1-rust` cache (the first run on the new prefix is cold). |
-| PERF wave 1, five plans | see §2 | All **PLAN-OK**. Build phases **not dispatched**. |
+- To check: main's push runs for BATCH-15 (`720ea32`) and BATCH-16 (`7c56dc4`). The first run on the new `v1-rust` cache prefix is cold and must save it.
 
 ---
 
@@ -270,7 +266,7 @@ New since then (2026-11-29/30):
 
 ## 13. Where things are
 
-- Log, board, risks, metrics: `docs/orchestration/{LOG,BOARD,RISKS}.md`, `metrics.json` (tests: rust 1358, vitest 1801, e2e 654).
+- Log, board, risks, metrics: `docs/orchestration/{LOG,BOARD,RISKS}.md`, `metrics.json` (tests: rust 1358, vitest 1801, e2e 664).
 - Plans: `docs/orchestration/plans/`. Reports: `reports/<STEP>.md`. Notes: `notes/<agent>.md`, and `notes/ci-speed-baseline.md` (before/after) with `notes/ci-speed/`.
 - The audit: `docs/research/PERFORMANCE_AUDIT.md`.
 - Gates: `tools/gates/run.sh`, with `junit_check.py` and the self-tests in `tools/gates/tests/`. CI helpers: `tools/ci/changed-paths.sh` and `tools/ci/pw-slowest.py`. Local checks: `just check-fast` (`tools/check-fast.sh`).
