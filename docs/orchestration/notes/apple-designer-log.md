@@ -1266,9 +1266,15 @@ The plan is `~/.claude/plans/tidy-booping-curry-of-ae8250b5-0ab3-4c83-8125-fa72f
 **10:58:09Z (`date -u`) | DECISION | the role handoff file is deleted**
 `handoffs/APPLE_DESIGNER_HANDOFF.md` says of itself "Delete this file when the re-plan is approved." Its standing rules, contracts and merge steps are in `notes/apple-designer.md`, in plan 4 and in ORCHESTRATION §12. Deleted in this commit.
 
+**between 10:58:09Z and 10:59:19Z (`date -u`) | COMMIT, MSG-OUT | plan 4 on the branch; the master told**
+- Commit `8415564` on `agent/apple-designer/AW-REPLAN` (author read back: the noreply address): the log, the notes, `notes/apple-designer-plan-4-build.md`, the handoff file removed. Not pushed.
+- **MSG-OUT (msg `9f1fd788`):** the plan is approved; the step ids (P19.03 one batch in parts a–f; P19.04a Today and Decks, P19.04b Deck page, P19.04c Study; P19.06 before P19.05; P19.04a needs P19.03 and CCR-STUDY-SUMMARY); the cross-path request **CARDFRAME-REVEAL** (the frame's wrapper fades and lifts the part from `#answer` down: opacity and transform only, 120 ms, 4 px, nothing under Reduce Motion or without `#answer`; card HTML, note-type CSS, `onDrawn`/`onHeight`/`data-ready` and the 50 ms budget unchanged; wanted before AW-GATE; its plan to me first; a parity or security objection goes to the owner as an options brief); the two points for its later review (no height transition on the card tile; the changed-flow tests of plan 4 §5).
+- **State:** nothing of mine runs; no lock; no PR. Waiting for BATCH-17 and BATCH-18 on `main`, then the owner's effort setting before the first commit under `app/`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| CARDFRAME-REVEAL (sent 10:59Z, msg `9f1fd788`): the master's answer, then its plan to me before PLAN-OK | master | 10:59Z |
 | **Plan 4 is approved (`notes/apple-designer-plan-4-build.md`). Next: AW-PRIM (P19.03a–f).** It branches from `origin/main` only after BATCH-17 and BATCH-18 are there (they carry MAINTENANCE-MOUNT, PALETTE-ESC-TEST, CARDINFO-BROWSE, PALETTE-E2E-VACUOUS, PALETTE-GIVEUP); I tell the master before I branch and re-measure G7 room | master (the two batches), then me | 2026-11-30 10:58Z |
 | **Pause before the first commit under `app/`** so the owner can set the effort (their standing word) | wobbblefoot | 10:58Z |
 | CCR-STUDY-SUMMARY (queues-search): its plan comes to me before the master's PLAN-OK; it must be on `main` before AW-REF branches; AW-GATE waits for it (owner: "When complete") | master, then me | 10:58Z |
