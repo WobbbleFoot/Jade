@@ -1,7 +1,10 @@
-//! Study streak and session summary (CCR-STUDY-SUMMARY). Read-only, `revlog` only.
+//! Study streak and session summary (CCR-STUDY-SUMMARY). Read-only.
 //!
-//! - Streak: consecutive study days with a counted answer (`ANSWERS`), ending today or, when
-//!   today has none yet, yesterday. Whole collection; orphan revlog rows count.
+//! - Streak: consecutive study days with a counted answer (`ANSWERS`) on a card that still
+//!   exists (A-STREAK-ORPHANS: rows whose card is gone, kept by an import or a sync, never
+//!   count), ending today or, when today has none yet, yesterday. Whole collection, no deck
+//!   filter, so a card in a filtered deck counts. Display only: no row is changed.
+//! - Session summary stays `revlog` only.
 //! - Session: `session_mark` is "now" from the injected clock; `session_summary(since)` counts
 //!   answers with `since < id <= now` at query time. Rows synced in mid-session after the mark
 //!   count as well (documented, not guarded).
@@ -62,7 +65,8 @@ impl Collection {
     pub fn study_streak(&self) -> Result<StudyStreak> {
         let next_day_at = self.timing_today()?.next_day_at.0;
         let mut stmt = self.storage.db().prepare_cached(&format!(
-            "SELECT MAX(r.id) FROM revlog r WHERE {ANSWERS} AND r.id > 0 AND r.id < ?1"
+            "SELECT MAX(r.id) FROM revlog r WHERE {ANSWERS} AND r.id > 0 AND r.id < ?1 \
+             AND EXISTS (SELECT 1 FROM cards c WHERE c.id = r.cid)"
         ))?;
         // Rows at or after tomorrow's start (future-dated) are never seen.
         let mut below = day_start_ms(next_day_at, 1);
