@@ -3,7 +3,7 @@
 ## Summary
 - Branch `agent/design-system/PALETTE-E2E-VACUOUS` from main f8abb75 (no fast-forward needed). One file changed: `app/e2e/a11y/palette-type-ahead.spec.ts`, the `:58` test only.
 - The test now holds the CommandPalette chunk, records a sticky mount marker (MutationObserver), counts Escapes that the type-ahead buffer did not take, asserts all of that while the chunk is held, releases, polls the marker, asserts a retrying `toHaveCount(0)`, then Add focused. No rAF delay, no `waitForTimeout`, `skip`, `only` or eslint-disable. Window fields typed locally with `as unknown as {…}`.
-- Status: PARTIAL. Workers=1 proofs are done. The contention x20 run waits for the quiet slot.
+- Status: DONE with one finding. Workers=1 proofs all pass. Contention x20 (2 runs, 40 tests): 39 passed, 1 failed; the failure is the type-ahead 2000 ms give-up under CPU starvation, not a test defect (see "Contention proof"). The test was not changed.
 - **Deviation from the approved plan (decision for the master to note):** the Escape counter is a **capture** listener on `document.documentElement` (added after load), not a bubble listener on `window`. A window bubble counter is vacuous in this scenario: with the buffer not armed it still read 0 (see proof 4). Reason and evidence below.
 - Owner answers applied: A-P16.01 (no product change), A-Q6, A-ANKI-REF (all: nothing in scope touches them), A-APPLE-WEB, A-APPLE-WEB-2, A-APPLE-WEB-3 (test-only; keyboard-only flow, Add focus restore asserted).
 
@@ -39,8 +39,28 @@ Nothing mutated is committed. Every mutation was shown with `git diff app/src` b
 - Fix: capture listener on `document.documentElement`, which runs after the buffer's `document` capture listener (and its `stopPropagation`) and before any Base UI handler. It counts exactly the Escapes the buffer did not take. It is attached after `openApp` because `<html>` does not exist yet in an init script. Mutation 1 above shows it can fail.
 - Side finding for the palette domain: with the buffer unarmed, an Escape typed right after the shortcut is eaten by the focused opener's floating root and never reaches the page either; nothing to fix.
 
+## Contention proof (quiet slot, `PW_PORT=14873`, `nice -n 19 taskset -c 0,1`, `--workers=4`, `:58` x20, Chromium)
+- Run 1: start 2026-11-30T10:43:28Z, load average 1.83 2.10 3.54; end 10:44:41Z, load 8.18 3.86 4.03. Result: **19 passed, 1 failed** (run #9, 14.6 s; the passes took 2.5-9.1 s).
+  ```
+  Error: expect(locator).toHaveCount(expected) failed
+  Locator:  locator('[data-command-palette]')
+  Expected: 0
+  Received: 1
+  Timeout:  5000ms
+      14 × locator resolved to 1 element - unexpected value "1"
+  > 120 |   await expect(page.locator("[data-command-palette]")).toHaveCount(0);
+  ```
+  Failed at the retrying count after the marker poll had passed: the palette mounted and stayed open. The test was not changed.
+- Run 2 (same command, start 10:45:12Z load 5.68 3.67 3.96; end 10:46:18Z load 9.82 5.13 4.44): **20 passed**. Total 39/40 under contention.
+- My Playwright and Vite processes were stopped (none left on ports 14871-14873).
+
+### Root cause of the one failure (from the failed run's trace; the trace is in `.claude/tmp/PALETTE-E2E-VACUOUS/out-cont/`, not committed)
+Trace timeline of the failing run (ms): Mod+K at 45088, Escape at 45216, chunk released (`Continue request`) at 45285 (about 200 ms after the shortcut). The marker poll then needed until 47762 to see the palette mount: **about 2.67 s after the shortcut**, with 4 workers on two niced cores compiling and rendering the palette. `type-ahead.ts` has `GIVE_UP_MS = 2000`: an armed buffer that is not claimed within 2 s is disarmed and cleared (`disarmTypeAhead` empties it), so the buffered Escape was gone when the palette finally mounted, and the palette stayed open. It is not a test race: the Escape was buffered and released correctly; the buffer expired first.
+- This is the same 2000 ms give-up that WARMUP-SCREENS saw (GIVE_UP_MS 2000 -> 0/5 at 6x CPU, 10000 -> 5/5). It is a designed policy (an unclaimed buffer gives keys back), not a logic bug: with the palette code present, mounting takes milliseconds.
+- Decision for the master (not taken by me; `app/src/app-frame/type-ahead.ts` is outside this dispatch's paths, and I did not weaken the test): either accept 1/40 under a 2-core starved proxy, or raise `GIVE_UP_MS` (e.g. to 5000) in a follow-up in my own `app-frame` domain, or hold the chunk for less time. The honest test caught a real, if extreme-load, behaviour: under starvation longer than 2 s, an Escape typed right after the shortcut is dropped rather than applied.
+
 ## Not done
-- Contention x20 (`--workers=4` under `nice -n 19 taskset -c 0,1`), waiting for the quiet slot.
+- Nothing left from the plan; the contention result above is a 39/40 with one explained failure, so the master should decide whether it blocks the merge.
 - (Gate) `tools/gates/run.sh --level quick --paths app/e2e/a11y/palette-type-ahead.spec.ts`: `G0 PASS — app (210s) · G1 SKIP (no Rust or app paths changed) · G8 PASS — brand clean · Rust licences ok · GATES quick: PASS G0 G8 · SKIP G1 · FAIL —`.
 
 ## Follow-ups
