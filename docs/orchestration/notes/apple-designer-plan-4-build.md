@@ -1,0 +1,220 @@
+# Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
+
+## In plain words
+
+You picked D. This plan builds it in the real app, in this order:
+
+1. **The parts** (buttons, tiles, colours, letter sizes, the faint glow). Every screen changes a little at once here.
+2. **Three screens done properly:** Today, the deck page, Study with its end screen. Plus a real **Decks page**, because Today's tiles cannot rename, drag or delete.
+3. **The screen-to-screen movement.**
+4. **You look at it on your laptop** and say yes or no. This waits until the streak and the end-of-session numbers are really there.
+5. **All other screens**, then the clean-up.
+
+Three things you should know before you say yes:
+
+- **Between step 1 and the end, the app looks half-new.** New buttons and sizes arrive everywhere at once; each screen's layout follows in its own step. It works the whole time.
+- **One small part of D I cannot build inside my folders:** the answer "fading in" happens inside the card's sandbox. I ask the master for that piece. Until it lands, showing the answer has no fade of its own.
+- **I stop once, right before the first code change,** so you can set the effort.
+
+Your three answers from today are in §2. Nothing else is open.
+
+---
+
+## Context
+
+AW has begun: AW-SPEC (P19.01), AW-TOKENS (P19.02) and AW-EXPLORE (P19.11) are merged; A-APPLE-WEB-3 on `main` records prototype D, whisper glow and the Glaukos action colour. No file under `app/` has the new look. Plans 1–3 (`docs/orchestration/notes/apple-designer-plan-{1-aw,2-change,3-mix}.md`) are approved; this plan replaces plan 1's §3 (steps) and amends its §4–§5 (tokens, motion) with what D and today's reading changed. Where this plan is silent, plan 1 §4–§5 holds.
+
+## 1. What I read, and where the sources no longer match the code
+
+**Read in full this session:** `CLAUDE.md`, `APPLE_WEB_HANDOFF.md`, `APPLE_DESIGNER_HANDOFF.md`, `SUBAGENT_PROTOCOL.md`, `notes/apple-designer.md`, the log's "Open items", plans 1 and 3, `reports/AW-EXPLORE.md`, `docs/DESIGN_SYSTEM.md`, `tokens.css`, `theme.css`, `global.css`, `fonts.css`, `AppFrame.tsx`, `screens.tsx`, `navigation.ts`, `type-ahead.ts`, `TodayScreen.tsx`, `DeckList.tsx`, `DeckOverview.tsx`, `Reviewer.tsx`, `StudyScreen.tsx`, `study/format.ts`, `study/strings.ts`, `home/strings.ts`, primitives `Button`, `IconButton`, `Badge`, `EmptyState`, `Skeleton`, `Kbd`, `Progress`, `Toolbar`, `SegmentedControl`, `theme/preferences.ts`, `theme/storage.ts`, `dev-gallery/params.ts`, `e2e/gallery-helpers.ts` (first 200 lines). On `origin/main`: A-APPLE-WEB-3, ORCHESTRATION §12, RISKS R19/R26/R31/R33. Pictures viewed: `today-light`, `deck-overview-light`, `study-reviewer-answer-light`, `study-reviewer-done-dark`, `sheet-d.png`.
+
+**Not read in full (said plainly):** `Sidebar.tsx` and `Table.tsx` (style constants only), the input and overlay primitives, `motion.ts`/`presence.ts` (exports only), `tokens.test.ts` (the pinned tests only), `session.ts`, `ReviewerActions.tsx`, `ReviewerModes.tsx`, the gallery sections, plan 2, reports AW-SPEC/AW-TOKENS, and the other 408 baseline pictures. Each is read at the start of the part that edits it; a finding that changes this plan comes back to you as a plan change.
+
+| Source says | Code says (`origin/main` `ecead44`) | Effect |
+|---|---|---|
+| Spec §5.1a: the tree "moves to Decks" | `decks` is a **placeholder** in `screens.tsx`; Today's `DeckList` is the only place decks are managed | A real Decks screen is new scope in AW-REF (owner: yes) |
+| Spec §2.1: "a user who chose another accent keeps it" | `storage.ts` saves the whole preferences object, so "blue" is stored for anyone who changed any look setting | One migration (owner: move saved Blue once) |
+| Spec §5.3: line 2 of an answer button is "in the core's own words" | The interval label is built in React (`study/format.ts`, mirroring Anki's `answer_button_time_collapsible`) from core's seconds | The long wording is new i18n strings and a second formatter in the same file; the short one and its tests stay |
+| Spec §5.3: "the answer section fades in within 120 ms and rises 4 px" | The answer is drawn inside the sandboxed card frame (`app/src/card-frame/`, not my path) | A request to the master (§7, risk 1) |
+| Spec §2.5 / Hard rule: transform and opacity only | `Reviewer.tsx:301` animates the card tile's **height** today | §7, disagreement 1 |
+| Spec §2.1 `--focus-ring`: `--accent` at 50 % | `tokens.css:254`: `--accent-text` at 85 % (100 % under increased contrast) | The file is right (the spec says so); the spec line is corrected in AW-PRIM |
+| Spec §2.2 tracking: 0 at `section-title` and above | `tokens.css`: −0.005em / −0.01em / −0.01em (tuned in AW-TOKENS) | The file is right; the spec line is corrected |
+| Notes: `sheetOpen` in Study is a contract (CARDINFO-BROWSE) | Not on `main` yet: branch `agent/ui-study/CARDINFO-BROWSE`; BATCH-17 is PR #16, open | AW-PRIM branches only after BATCH-17 and BATCH-18 are on `main` |
+| Brief §3 counts | Recounted: `text-footnote` 141 in 70 files, `text-subheadline` 38/30, `shadow-raised` 23/19, `border-separator` 74/59; new tokens used in 1 file (the Type gallery page) | Same picture |
+| Baselines "400" | 413 pictures | — |
+| — | The gallery runs with `platform="linux"` | The R31 rule is live in the Chromium baselines, so "zero differences" is a real check of it |
+
+## 2. wobbblefoot's answers
+
+**D1–D10 (A-APPLE-WEB):** D1 app-wide · D2 one kind of screen, 17 px, 44 px rows; Browse compact opt-in; no big title on tool screens · D3 black page, `#1d1d1f` tiles · D4 tests pinning a superseded look may move, each listed before/after · D5 my sub-agents: Opus, high · D6 owner gate after three screens · D7 screen-reader walkthrough waits · D8 WebKit CI for nav and motion specs · D9 the extra skill only after I read all of it · D10 `app/src/design/`, `app/src/app-frame/`, `app/src/features/*`, `app/e2e/`, `app/src/i18n/locales/`, `app/src/i18n/ns/`, `docs/DESIGN_SYSTEM.md`, `docs/orchestration/SKILLS.md`, my reports/notes/handoffs · I regenerate baselines, the master verifies.
+
+**A-APPLE-WEB-2/-3:** Apple is the floor plus designed delight; flows may change, each shown first; scheduling and Anki compatibility never touched; D is the design; whisper; Glaukos; flow changes: Study on every deck tile, undo offered 5 s, "Keep going". Answer 4: named specs locally, full suites in CI; for AW-PRIM "run the full suite once before merge so the three-run stability check is done on the whole picture."
+
+**Today (2026-11-30), chosen options:**
+
+| Question | Answer | Consequence |
+|---|---|---|
+| What Today shows | "Due decks, max eight (Recommended)" | Tiles only for top-level decks with cards due, at most eight; one line names the rest and links to Decks; a real Decks page holds the tree. The "proposed" marks leave spec §5.1/§5.1a |
+| A saved Blue | "Move to grey-green once (Recommended)" | One migration on first start; Blue stays in the picker; other accents untouched |
+| When you check the three screens | "When complete (Recommended)" | AW-GATE waits for CCR-STUDY-SUMMARY; the master is asked to dispatch it at once |
+
+**The changed-flow test rule, named before its first use** (your words in A-APPLE-WEB-2: "You two approve them"): a test that describes a flow you approved to change is rewritten by me and approved by the master as second approver. Nothing is skipped, deleted or weakened; each is listed before and after in the step report. §5 lists them.
+
+## 3. The steps
+
+Every step: branch `agent/apple-designer/<STEP>` from `origin/main`; skills loaded first (`apple-design`, `impeccable`, `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `ponytail`, `verification-before-completion`, plus the step's own); tests written red first; `just check-fast` before each commit; quick gate and G7 before the report; contact sheet (light and dark, 1280 × 800); the master's review; merge by ORCHESTRATION §12 (MERGE-LOCK → merge `main` in → G6 visual with every changed image viewed, G7, `check-fast`, named specs → PR, `linux` job green → local `git merge --no-ff`, author read back, plain push → watch main's run → MERGED, MERGE-UNLOCK). I tell the master before any Playwright run, debug build or `opsz.mjs` run. `gallery.visual` runs with 2 workers.
+
+| Step | Who | Files | Tests first | Ends with |
+|---|---|---|---|---|
+| **AW-PRIM (P19.03a–f)**, one batch, six stacked parts | me; sub-agents for parts d–e | below | below | Walker green on primitive sections; D4 tests listed; baselines regenerated once; under the lock: entire Playwright suite once with `PW_VISUAL=1`, two more no-update `gallery.visual` runs (three passes), `gallery.a11y`, G7 |
+| **AW-REF-a (P19.04a)** Today + Decks | me | `features/home/`, new `features/decks/`, `app-frame/screens.tsx` (+`lazy-modules.spec.ts` list), i18n `home`, new `decks` | §5; walker sections `today*`, `decks*` added to `MIGRATED` (red) | Handoff §9 checks 3 and 6 on these screens; `break-ui` pass on the real screen |
+| **AW-REF-b (P19.04b)** Deck page | me | `features/deck/`, i18n `deck` | §5; `deck*` into `MIGRATED` | Same |
+| **AW-REF-c (P19.04c)** Study + end | me | `features/study/`, i18n `study` | §5; `study*` into `MIGRATED`; keep green: `ReviewerAnswerMenu.test.tsx`, `actions.test.ts`, `StudyScreen.test.tsx` (actions, Card Info focus return and Edit, key guard), `StudyScreen.pending-sheet.test.tsx`, `card-info*.test.tsx` | Same; answer → next card under 50 ms unchanged |
+| **AW-MOTION (P19.06)** | me | `app-frame/` (`screen-transition.ts`, `ScreenReady.tsx`, `scroll-memory.ts`, `navigation.ts`, `screens.tsx`, `AppFrame.tsx`), `design/frame-probe.ts`, `theme.css`, `dev-gallery/MotionLab.tsx`, `e2e/nav/*.spec.ts` | Checks 4, 5, 7 as failing specs | Checks 4, 5, 7, 8; nav and first-key specs 3× in Chromium and WebKit locally; request to the master for the `webkit` CI project (D8) |
+| **AW-GATE (P19.05)** | you, me | — | — | Your yes on the three screens, complete with the core values; four questions of handoff §10 plus: rings in the dark glow on your panel? does the motion feel fast and fluid? |
+| **AW-READ (P19.07)** | one Opus sub-agent per screen; I review | Stats · Insights · Onboarding (+gallery entries of the slides) · Card info · Custom study | Sections into `MIGRATED` first; a short flow review per screen to you before building | Check 3; own baselines |
+| **AW-WORK (P19.08)** | same | Browse · Add/Edit/Occlusion · Note types · Deck options · Settings/Profiles · Import/Export/Maintenance | Same | Same; Browse 60 fps and first page; Deck options and Insights mount time measured in a production build |
+| **AW-REST (P19.09)** | sub-agents; I review | Palette, About, sync dialogs, profiles sheet, `features/sync/`, `features/plugins/`, the HELP-SHORTCUTS overlay | Same | Same; the two allowlist lines in `handlers-coverage.test.ts` removed (my grant) |
+| **AW-CLEAN (P19.10)** | me | Old type tokens/utilities, `--shadow-1`, `shadow-raised` deleted; retired-utility test; walker over every section + `xlarge` pass | Check 2 red first | Checks 1, 2, 3, 9; final baselines |
+
+**Order:** AW-PRIM → AW-REF-a → -b → -c → AW-MOTION (while the core values land) → AW-GATE → AW-READ, AW-WORK, AW-REST (two sub-agents at a time, none while the master runs G6) → AW-CLEAN → P15.04b, P15.06.
+
+**AW-PRIM parts**
+
+- **a. Optical size (R31), alone, before any value flip.** Measure first, in Chromium and in the real webview: whether `font-variation-settings: "opsz" clamp(14, calc(17 * var(--text-scale)), 32)` is accepted, and whether the two fluid titles can yield a number; only if not, those two are fixed at 32. Then: a unitless `--type-<token>-opsz` per type token, old and new (18), in `tokens.css`; in `theme.css` one rule per type utility under `:where(.platform-win, .platform-linux)` setting `font-variation-settings: "opsz" var(…)`; never `.platform-mac`, never a universal selector, never on `html`. Checks: `gallery.visual` on this commit alone with zero differences; `node tools/smoke/opsz.mjs --expect-applied` green.
+- **b. Flips** (§4): radii, `--r-tall`, dark surfaces, sidebar colours, theme retune, first-paint colour, table rows, macOS body split removed; the Glaukos accent, the migration, the page-tint tokens; motion tokens; the three D4 `tokens.test.ts` tests moved; spec corrections (§1) and the "proposed" marks removed.
+- **c. Tile, Button, IconButton, SegmentedControl, ProgressRing** (two half rings turned by transform; value arc `--success`); the tint layer in `AppFrame` and `SecondaryWindow`; the `<main>` wrapper and every screen root lose their own page fill so the tint shows.
+- **d. Chrome and inputs:** Sidebar (`size`: chrome 32 px / list 44 px; icons `--label-2`), Toolbar, frame title, EmptyState, Skeleton (me); TextField, Field, SearchField, TagInput, Select, Combobox, Stepper, Slider, Checkbox, Radio, Toggle, Tabs, Disclosure, grouped form (sub-agents).
+- **e. Data and overlays** (sub-agents): Table, Badge/CountPill, Kbd, ProgressBar, Toast, Dialog, sheet, Menu, Popover, Tooltip, `design/charts/`, `design/insights/` text.
+- **f. Close** (me): the gallery walker on `galleryWalker` with a `MIGRATED` list and a `textSize` key in `GalleryParams`; fixes for any reflow, i18n-layout or axe failure the larger primitives cause on screens not yet moved; baselines; contact sheet. If `openSection` changes, its zero-difference run comes before the baselines move.
+
+**Sub-agent brief (every one):** the one task · worktree and branch from the named base · allowed paths · `DESIGN_SYSTEM.md` sections · two or three skills as its first tool calls · the check that ends it · Opus, high · never update baselines, list them · every Hard rule · the commit trailer. I read each diff before it enters my report. I ask the master before adding a worktree.
+
+## 4. Token design (changes against today's `tokens.css`; names stay unless marked new)
+
+**Type.** The eight new tokens are in the file since AW-TOKENS and stay as tuned. Old → new, moved by hand per screen: `large-title` → `screen-title` (`section-title` on a tool screen or window) · `title-1` → `section-title` · `title-2` → `tile-title` · `title-3`, `headline` → `reading` semibold (`ui` semibold in chrome) · `body` → `reading` (`ui` in chrome and control labels) · `callout` → `ui` · `subheadline` → `ui` (label, header) or `fine` (hint, overline) · `footnote` → `ui` if needed to operate, else `fine` · `numeral-xl` → `display`. New: `--type-<token>-opsz` = the token's px × `--text-scale`, clamped to 14–32, unitless.
+
+**Coexistence until AW-CLEAN.** Old `--type-*` and `text-*` stay beside the new; no name is reused; a screen moves in one step and its sections join `MIGRATED`. Radius and colour tokens keep their names and flip once, in part b. `html` keeps 14 px (macOS loses its 13 px) and points at `--type-ui-size` at AW-CLEAN, so `rem` widths never move. `--shadow-1`/`shadow-raised` lose uses step by step.
+
+| Token | Today | New |
+|---|---|---|
+| `--r-sm` / `--r-xl` | 6 / 20 | 8 / 28 |
+| `--r-tall` (new, `rounded-tall`) | — | 22 |
+| `--r-xs` / `--r-md` / `--r-lg` / `--r-full` | 4 / 10 / 14 / 9999 | unchanged |
+| `--table-row-regular` / `-compact` | 28 / 22 | 44 / 32 |
+| `--type-body-base` on macOS | 13 / 18 | 14 / 20 (rule deleted) |
+| `--bg-window` dark | `#1c1c1e` | `#000000` |
+| `--bg-content` dark | `#232325` | `#1d1d1f` |
+| `--bg-grouped` / `-row` light | `#f2f2f7` / `#ffffff` | `#f5f5f7` / `#ffffff` |
+| `--bg-grouped` / `-row` dark | `#1c1c1e` / `#2c2c2e` | `#000000` / `#1d1d1f` |
+| `--bg-sidebar-opaque` light / dark | `#f6f6f8` / `#1e1e20` | `#f5f5f7` / `#000000` |
+| `--bg-sidebar-translucent` light / dark | `rgba(246,246,248,.8)` / `rgba(30,30,32,.7)` | `rgba(245,245,247,.8)` / `rgba(0,0,0,.7)` |
+| First paint, dark (`tokens.css:807`) | `#1c1c1e` | `#000000` |
+| Graphite light tile / dark page, tile | `#f9fafb` / `#16181b`, `#1c1f23` | `#ffffff` / `#0d0f11`, `#1a1d21` |
+| Paper light tile / dark page, tile | `#fbf8f1` / `#1e1b17`, `#25221d` | `#fffdf8` / `#12100d`, `#211e19` |
+| `--system-glaukos-fill` / `-on-fill` / `-text` (new) light | — | `#2a797d` / `#ffffff` / `#1d676a` |
+| the same, dark | — | `#6bb6ba` / `#071f20` / `#89cfd3` |
+| the same under increased contrast | — | starting values light `#1a5557` / `#ffffff` / `#12494b`, dark `#6bb6ba` / `#000000` / `#a5dfe2`; the 7:1 tests decide |
+| `:root --accent*` | blue triple | glaukos triple; `[data-accent="glaukos"]` added; the eight others unchanged |
+| `--tint-glaukos` / `-olive` / `-gold` (new) | — | light `#dcfcf4` / `#f0fad4` / `#fff5d6`; dark `#6fa39b` / `#8c9a4e` / `#d2ac47` |
+| `--tint-opacity` (new) | — | light `0.5`, dark `0.10`; `0` under `.contrast-more` and in Graphite and Paper |
+| `--tint-image` (new, utility `bg-page-tint`) | — | three radial gradients: glaukos from the top start corner, gold from the top end corner, olive from the bottom; sizes from `d.html` |
+| `--motion-dur-card` / `-land` / `-enter` / `-moment` (new) | — | 100 / 160 / 240 / 400 ms |
+| `--motion-stagger`, `--motion-rise`, `--motion-rise-answer` (new) | — | 30 ms, 8 px, 4 px |
+
+Labels, fills, data colours, chart palette, shadows 2–3, `--easy` and `--count-new` (blue) are unchanged. Built-in theme and increased-contrast values are starting values: a value that fails a contrast test moves to the nearest passing one.
+
+**Accent in code.** `ACCENT_COLORS` gains `"glaukos"` first; `DEFAULT_APPEARANCE.accent = "glaukos"`; storage key `athena.appearance.v2`: when v2 is absent and v1 exists, v1 is read, `blue` becomes `glaukos`, the result is saved as v2 (tests: blue moves once; purple stays; a Blue picked afterwards stays). New tests: glaukos triple passes the accent tests in four looks; label, label-2, label-3, `count-*` and `accent-text` pass 4.5:1 on the page composited with each tint colour at `--tint-opacity`.
+
+**The tint layer.** One `aria-hidden` element directly inside the frame root, behind the split view, outside `<main>` (so it takes no part in the screen change). In the default theme the Linux sidebar paints no fill of its own, so the tint runs under it; with vibrancy or a built-in theme the sidebar is as today. Tiles, bars and popovers stay opaque.
+
+**Accent-only-for-actions clean-up in part e:** ring → `--success`; "Coming up" today bar → `--success` (in AW-REF-b); sidebar icons → `--label-2`. `ProgressBar` keeps the accent until its screens are reviewed in AW-WORK (D shows none).
+
+## 5. The three screens, the Decks page, and the tests that change
+
+**Today (AW-REF-a).** Hero tile (32 px padding): ring (done of due today), greeting as `screen-title`, one `lead` sentence, **Study All** (`lg`), the streak as a `display` numeral with its label above the 12-week map (absent until the core value exists; "Day 1" after a missed day). "Decks" `section-title` with **New Deck** as a plain link. Deck tiles two across (`minmax(0, 1fr)` columns): name (two lines, tooltip), the three-part bar, labelled counts, subdeck names on one line, an always-visible **Study** pill; the name opens the deck. Only top-level decks with cards due, at most eight, in the user's order; one `ui` line says what is not shown and links to Decks. States: empty, loading (skeleton shaped like the tiles), error, done, worst case, 200 decks. The counts in that line are tallied from `study_deck_tree` in `home/model.ts`, as `summarize` does today.
+
+**Decks (AW-REF-a, new `features/decks/DecksScreen.tsx`).** `screen-title` "Decks", a `lead` sentence with totals, **New Deck**, then the existing `DeckList` (moved here unchanged in behaviour: keyboard model, disclosure, inline rename, drag, delete with undo, context menu) in one tile with 44 px rows and labelled count columns. Registered in `screens.tsx` as a literal glob path; joins `SCREENS_WITH_OWN_H1`; `lazy-modules.spec.ts` list updated in the same step. ⌘⇧N works on both screens.
+
+**Deck page (AW-REF-b).** One hero tile: "‹ Today/Decks" link, the name as `screen-title`, description in the prose width, **Study Now · 1 min** (`lg`) with Custom study, Options, Browse as plain links (filtered deck: Rebuild, Empty, Edit), the three `display` numerals in the label colour with dot labels at the end side. "Coming up" tile with numbers above the bars. Completion, empty, loading, error, worst-case states.
+
+**Study (AW-REF-c).** Bar: leave button · last two path parts joined by "›" (tooltip: whole path) · session bar (6 px, one fill moved by transform, leading end in the last answer's colour, 160 ms) · undo chip (5 s, fades only) · the three counts · More actions. Card tile flat, `--r-xl`, anchored at its top edge. Show Answer: one wide filled pill. Answer buttons: two lines, `--r-tall`, Good filled; line 2 "in under 10 min" / "in 4 days" from a new long formatter beside the short one; the gloss yields first. Next card: the tile stays, content fades in 100 ms, no movement (today: 180 ms exit upward, spring entrance from 12 px). End screen: ring from old to new value, `display` headline, the streak sentence, three fact tiles (time, remembered of answered, until the next card), **Keep going · N cards left** or **Back to Today**. Until CCR-STUDY-SUMMARY is on `main`, the streak and the first two facts are absent. The session bar's fraction is answered-in-this-session over that plus core's remaining counts: display only.
+
+**Kept contracts:** `data-app-frame`, `data-narrow`; the gallery hooks; one visible h1 in `main` per routed screen; "More actions", the "Card area" region, the answer names Again/Hard/Good/Easy; the accessible name of an answer button keeps "next in" so `keyboard.flows.spec.ts:91` (`/^Good\b.*next in/`) passes unchanged; `preloadScreen`'s call shape; `sheetOpen`.
+
+**Tests that describe a changed flow (before → after; the master is second approver):**
+
+| Test | Before | After |
+|---|---|---|
+| `home.test.tsx` "greets, summarises … lists decks with spoken counts" (incl. line 53) | Study All inside the summary card; a deck tree | Study All inside the hero tile; deck tiles with spoken counts and a Study button each |
+| `home.test.tsx` tree keyboard, collapse, rename ×2, delete ×4, row-menu Add cards | Rendered in `TodayScreen` | Same assertions, rendered in `DecksScreen` (new `decks.test.tsx`) |
+| `home.test.tsx` "studies a deck" | Row's hover icon / menu | The tile's Study pill |
+| new | — | Only due top-level decks; at most eight; the rest line's numbers; its link opens Decks |
+| `deck.test.tsx` "shows the counts … Study Now" | Button "Study Now"; counts in count colours | "Study Now · 1 min" (the estimate in the name); numerals in the label colour |
+| `Reviewer.test.tsx` "shows deck name, counts …" | "Spanish::Vocabulary" | "Spanish › Vocabulary", whole path in the tooltip |
+| `Reviewer.test.tsx` "answer buttons show interval labels" | "<10m" | "in under 10 min" (`format.test.ts` keeps its cases and gains the long ones) |
+| `Reviewer.test.tsx` "shows the done state with a way back" | "All caught up", Back to Decks | The end screen; Keep going or Back to Today |
+| `Reviewer.test.tsx` slot-role test | Three slots, outgoing slides | Re-read before deciding; the three-frame prefetch stays, only the visible motion changes |
+| new | — | Undo chip shows after an answer, undoes on click, is gone and unclickable after 5 s (fake timers); Keep going requests the collection scope and never exceeds a limit (mock asserts the same call Study All makes) |
+| `tokens.test.ts` (D4) | body 13/18 on macOS; radii 6/20; dark sidebar `#1e1e20` | 14/20 everywhere; 8/28; `#000000` |
+| `insights.test.tsx:194–196`, the two primitive snapshot files (D4) | old utilities | new utilities, each listed |
+
+## 6. Motion design
+
+**Budgets (spec §2.5).** Hundreds a day: a fade of at most 120 ms, no movement. A screen change: done within 300 ms. Rare moments: one authored motion, at most 400 ms, start delay at most 100 ms. Reduce Motion: a 150 ms crossfade and nothing else.
+
+**Wiring (AW-MOTION).** Every route change in `AppFrame` (`go`, Back, Forward, `onExit`, the launch route) goes through one function in `app-frame/screen-transition.ts`:
+1. Save the leaving screen's scroll position under its history-entry key (`navigation.ts` gains a key per entry; screens mark their scroller `data-screen-scroller`, because screens scroll, not `<main>`).
+2. Hold: make sure the incoming screen's code is loaded. `preloadScreen` grows to cover every screen and return a promise (its call shape in `main.tsx` stays valid) and is called on hover and focus of whatever leads there. Warm: synchronous. Cold: the old screen stays live for at most 150 ms.
+3. `document.startViewTransition(cb)`; in `cb`: `flushSync(() => setNav(next))`, then wait for the screen's ready signal (`useScreenReady(loaded)`; a screen that does not report is ready on mount) or what is left of the 150 ms, then restore scroll on Back/Forward.
+4. A second navigation calls `skipTransition()` on the running one.
+
+**CSS (`theme.css`).** `:root { view-transition-name: none }`; `<main>` named; `::view-transition { pointer-events: none }`; the group clipped to `<main>`. Old screen out in 120 ms on `ease.fade`. Forward to a screen that opens with a title: fade, and at most three steps (opening block, next heading, all tiles together) rise 8 px, 30 ms apart, 240 ms each, once. Back and tool screens: the whole screen settles 8 px on `spring.smooth` (from above on Back). `data-nav="forward|back"` on `<html>` gives the direction. Shared element: the activated deck tile's name → the deck page title, named at the moment of navigation. Toolbar hairline and material from a `data-scrolled` attribute set by one capture-phase scroll listener. Tiles below the fold: `animation-timeline: view()` behind `@supports`.
+
+**Fallback.** No `startViewTransition` (jsdom, old engines): today's plain `setNav`, so unit tests are untouched. A cold screen past 150 ms shows a tile-shaped skeleton; `<Loading />` only when a load fails.
+
+**Degrade ladder (`design/frame-probe.ts`, one probe).** 3 full → 2 without the shared element → 1 fade only → 0 instant. When 3 of the last 5 screen changes exceed worst 34 ms or median 17 ms, step down one level and remember it on the device. Dev builds print the line per navigation; the motion lab shows last worst/median, the level and a reset. The same probe decides the Linux blur fallback.
+
+**Motion lab first:** the card frame inside a transition snapshot on WebKitGTK; `overflow: clip` on the group; the shared element. If the frame captures blank, Study enters with a plain fade.
+
+**In-screen motion built in AW-REF, not AW-MOTION:** card content fade, session-bar landing, undo chip, ring, streak tick, the deck tile's hover lift (a shadow layer whose opacity fades; the tile moves 2 px by transform).
+
+## 7. Risks beyond the brief's §11, and where I disagree
+
+**Risks**
+1. **The reveal fade lives in the card sandbox.** `app/src/card-frame/` is not my path. Request to the master: the frame's own wrapper fades and lifts the part from `#answer` down (120 ms, 4 px; card HTML and note-type CSS untouched; off under Reduce Motion). Until it lands the reveal has no motion of its own. Shown to you at the gate either way.
+2. **Hybrid `main`** between AW-PRIM and each screen's own step: new primitives in old layouts; Browse rows are 44 px at once. Part f fixes what the gates catch; looks are not finished until the screen's step.
+3. **Scope grew:** a Decks screen, and AW-REF is three steps, not one.
+4. **The gate depends on core work** (CCR-STUDY-SUMMARY) that is not mine. Sent to the master today; if it is late, the gate is late.
+5. **Startup size:** 19,906 B of room at last count. Today gains tiles; the tint and accent add CSS while old and new utilities coexist. G7 per step; if AW-PRIM cannot fit I stop and report.
+6. **R31 fix may not be expressible** as one formula for the two fluid titles; then they are fixed at 32 and the report says what Chromium draws differently.
+7. **Every baseline moves in AW-PRIM** (tint, accent, radii, sizes), so the review of 413 pictures is by contact sheet and by the walker, not picture by picture alone.
+8. **Banding of the dark glow** on your panel cannot be seen in a screenshot. If you see rings at the gate: weaker or none in dark. Never a blur.
+9. **Every e2e test gains a transition** in AW-MOTION (Chromium has the API); focus and first-key timing is this codebase's recurring bug family (R26). Nav and first-key specs 3× in two engines before the PR.
+10. **17 px in fixed-size windows** (Add, Note types, Settings sizes live in `app/src-tauri/`): if a form no longer fits, that is a request to the master.
+11. **Selected table rows and text selection turn grey-green**, and Good (filled grey-green) sits beside Easy's blue dot: measured apart in AW-EXPLORE, judged by eye at the gate.
+12. **macOS and Windows are checked by gates only;** baselines are Linux.
+
+**Disagreements**
+1. **With the spec I amended (§5.3, "the surface animates its height smoothly") and today's code:** animating height breaks the Hard rule (transform and opacity only). I build the tile's height change as instant, with the content fading, and show it at the gate. If it reads as a jump, I come back with options; I do not animate height.
+2. **With the brief (carried from plan 1, still mine):** value flips belong in AW-PRIM, not AW-TOKENS (done); one mover at a time, not rise plus stagger; `flushSync` alone would snapshot an empty screen, so the callback also waits for the ready signal; the walker runs as a ratchet from AW-PRIM, not only at AW-CLEAN; copy casing stays untouched.
+3. **With the brief's §8 ("entire Playwright suite" for AW-MOTION):** replaced by the CI speed policy and your answer 4: named specs with repeats locally, the full suite in CI; AW-PRIM alone gets the full local run.
+
+## 8. Open questions
+
+None blocking. One pause is built in: after approval and the docs commits, before the first commit under `app/`, I stop so you can set the effort.
+
+## 9. Verification
+
+- **Per step:** `just check-fast` before each commit; `tools/gates/run.sh --level quick --paths <changed>` and `--only G7` before the report; the step's named specs; the gallery by eye in light, dark and high contrast.
+- **Baselines:** on a quiet machine, 2 workers, `PW_VISUAL=1 pnpm -C app exec playwright test e2e/gallery.visual.spec.ts --update-snapshots` for the step's sections only (all in AW-PRIM); every changed picture viewed; three no-update passes; before/after contact sheet under `docs/orchestration/reports/assets/<STEP>/`. The master verifies with its own G6.
+- **R31:** zero differences on part a alone; `node tools/smoke/opsz.mjs --expect-applied` green in the real webview.
+- **Real app:** `just dev` on the T480 for each AW-REF step and AW-MOTION: Today → a deck tile → Study → answers → end → Keep going → Back; frame-time line read from the console (worst ≤ 34 ms, median ≤ 17 ms; your own check at the gate).
+- **Reports to you:** now; at the gate; when AW-CLEAN has merged.
+
+## 10. First actions after approval
+
+1. Log this session (owner answers verbatim, the master's message and my reply) in `notes/apple-designer-log.md`; copy this plan to `notes/apple-designer-plan-4-build.md`; update notes; delete `handoffs/APPLE_DESIGNER_HANDOFF.md` (its own text says so). Commit on `agent/apple-designer/AW-REPLAN`, files by name, with the trailer.
+2. Send the master: the step table with sub-step ids for ASSIGNMENTS/PROGRESS/BOARD, the card-frame request (risk 1), and a reminder that CCR-STUDY-SUMMARY gates AW-GATE.
+3. Wait for BATCH-17 and BATCH-18 on `main`; tell the master; `git switch --no-track -c agent/apple-designer/AW-PRIM origin/main`; re-measure G7 room.
+4. **Pause for your effort setting.** Then AW-PRIM part a, starting with the two measurements.
