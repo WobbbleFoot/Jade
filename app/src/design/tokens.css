@@ -127,6 +127,8 @@
   --control-sm: calc(28px * var(--text-scale));
   --control-md: calc(32px * var(--text-scale));
   --control-lg: calc(44px * var(--text-scale));
+  /* A text field: tall enough for 17 px text with its outline. */
+  --control-field: calc(36px * var(--text-scale));
   --row-chrome: calc(32px * var(--text-scale));
   --row-list: calc(44px * var(--text-scale));
   --width-page: 980px;

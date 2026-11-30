@@ -451,6 +451,8 @@ describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
     expect(props.get("--control-sm")).toBe(scaled("28px"));
     expect(props.get("--control-md")).toBe(scaled("32px"));
     expect(props.get("--control-lg")).toBe(scaled("44px"));
+    // A text field: at least 36 px, so 17 px text has room (§3 Inputs).
+    expect(props.get("--control-field")).toBe(scaled("36px"));
     expect(props.get("--row-chrome")).toBe(scaled("32px"));
     expect(props.get("--row-list")).toBe(scaled("44px"));
     expect(props.get("--width-page")).toBe("980px");
