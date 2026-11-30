@@ -149,8 +149,8 @@ describe("Browser", { timeout: 20_000 }, () => {
 
   it("sidebar click builds the search through core; Option-click narrows with AND", async () => {
     const build = vi.fn(commands.searchBuild);
-    const search = vi.fn(commands.browserSearch);
-    renderThemed(<Browser api={withApi({ searchBuild: build, browserSearch: search })} />);
+    const search = vi.fn(commands.browserSearchPage);
+    renderThemed(<Browser api={withApi({ searchBuild: build, browserSearchPage: search })} />);
     const flag = await screen.findByRole("treeitem", { name: "Red" });
     await userEvent.click(flag);
     await waitFor(() => {
@@ -171,17 +171,17 @@ describe("Browser", { timeout: 20_000 }, () => {
   });
 
   it("sorts through core when a header is clicked", async () => {
-    const search = vi.fn(commands.browserSearch);
-    renderThemed(<Browser api={withApi({ browserSearch: search })} />);
+    const search = vi.fn(commands.browserSearchPage);
+    renderThemed(<Browser api={withApi({ browserSearchPage: search })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Deck" }));
     await waitFor(() => {
-      expect(search).toHaveBeenLastCalledWith("", "cards", "deck", false);
+      expect(search).toHaveBeenLastCalledWith("", "cards", "deck", false, 0, 100);
     });
   });
 
   it("switches to notes mode with ⌘⌥T", async () => {
-    const search = vi.fn(commands.browserSearch);
-    renderThemed(<Browser api={withApi({ browserSearch: search })} />);
+    const search = vi.fn(commands.browserSearchPage);
+    renderThemed(<Browser api={withApi({ browserSearchPage: search })} />);
     await screen.findByRole("grid", { name: "Cards" });
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search cards" }), {
       key: "t",
@@ -190,15 +190,15 @@ describe("Browser", { timeout: 20_000 }, () => {
       altKey: true,
     });
     expect(await screen.findByRole("grid", { name: "Notes" })).toBeInTheDocument();
-    expect(search).toHaveBeenLastCalledWith("", "notes", "sortField", false);
+    expect(search).toHaveBeenLastCalledWith("", "notes", "sortField", false, 0, 100);
   });
 
   it("explains an invalid search inline", async () => {
     const api = withApi({
-      browserSearch: (text, ...rest) =>
+      browserSearchPage: (text, ...rest) =>
         text.includes("(")
           ? Promise.resolve({ status: "error" as const, error: ERR("InvalidInput") })
-          : commands.browserSearch(text, ...rest),
+          : commands.browserSearchPage(text, ...rest),
     });
     renderThemed(<Browser api={api} />);
     const box = await screen.findByRole("combobox", { name: "Search cards" });
@@ -213,7 +213,8 @@ describe("Browser", { timeout: 20_000 }, () => {
 
   it("shows the empty state", async () => {
     const api = withApi({
-      browserSearch: () => Promise.resolve({ status: "ok" as const, data: [] }),
+      browserSearchPage: () =>
+        Promise.resolve({ status: "ok" as const, data: { ids: [], total: 0 } }),
     });
     renderThemed(<Browser api={api} initialSearch="zzz" />);
     expect(await screen.findByText("Nothing matches")).toBeInTheDocument();
@@ -236,7 +237,11 @@ describe("Browser", { timeout: 20_000 }, () => {
       }),
     );
     const api = withApi({
-      browserSearch: () => Promise.resolve({ status: "ok" as const, data: ids }),
+      browserSearchPage: (_s, _m, _c, _r, offset, limit) =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: { ids: ids.slice(offset, offset + limit), total: ids.length },
+        }),
       browserRows: rows,
     });
     renderThemed(<Browser api={api} />);
@@ -273,7 +278,8 @@ describe("Browser", { timeout: 20_000 }, () => {
       release = r;
     });
     const api = withApi({
-      browserSearch: () => Promise.resolve({ status: "ok" as const, data: [11, 12] }),
+      browserSearchPage: () =>
+        Promise.resolve({ status: "ok" as const, data: { ids: [11, 12], total: 2 } }),
       browserRows: async (want, _m, cols) => {
         await gate;
         return {

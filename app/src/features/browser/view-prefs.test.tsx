@@ -89,10 +89,10 @@ describe("Browser across sessions", { timeout: 20_000 }, () => {
     today.unmount();
 
     // Tomorrow: a new session asks the core for the same order and shows the same density.
-    const search = vi.fn(commands.browserSearch);
-    renderThemed(<Browser storage={storage} api={{ ...commands, browserSearch: search }} />);
+    const search = vi.fn(commands.browserSearchPage);
+    renderThemed(<Browser storage={storage} api={{ ...commands, browserSearchPage: search }} />);
     await screen.findByRole("grid", { name: "Cards" });
-    expect(search).toHaveBeenCalledWith("", "cards", "deck", false);
+    expect(search).toHaveBeenCalledWith("", "cards", "deck", false, 0, 100);
     await user.click(screen.getByRole("button", { name: "View" }));
     expect(await screen.findByRole("menuitemradio", { name: "Compact" })).toHaveAttribute(
       "aria-checked",
