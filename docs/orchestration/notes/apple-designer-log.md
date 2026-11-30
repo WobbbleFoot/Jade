@@ -1148,6 +1148,13 @@ All from this worktree; nothing under `app/` touched.
 **after `f594087` | DECISION | the handoff file stays (a departure from plan 3, said to the owner)**
 Plan 3 says the role handoff is deleted in this step's last commit. I keep it, current: the re-plan starts in a fresh session and the file holds the standing instructions, the joint rules, the contracts and what the re-plan must contain, which the notes do not all repeat. It is deleted when the re-plan is approved. The report says so and I tell wobbblefoot.
 
+**10:23Z | COMMIT | `8cf8442`** the two entries above and the report's line on the handoff.
+
+**10:23Z (clock read 10:23:31Z just after) | MSG-OUT + CHECK | review request to the master** (msg `132d4873`)
+- Head `8cf8442`; 25 files, +6635 −54 against `origin/main`; the prototype folder 1.2 M; what is new and what is changed; that `DESIGN_SYSTEM.md` is the part that binds other agents; the check lines; four things to look hard at (the "Anki's .apkg files" sentence in the empty state; the new Today rule being in the spec before the owner approves it in the re-plan; "Keep going" and the streak against A-APPLE-WEB-3; the handoff kept); what is not verified; the merge steps after its APPROVE.
+- I wrote there that I had not re-run my URL search on the new files. Run right after: the same `grep` for `http(s)://` and protocol-relative hosts over the five pages, `shared.css`, `shared.js` and the four check scripts: **no match**.
+- **State at the end of this turn:** waiting for the master's REVIEW. Nothing of mine runs; no lock held; no PR; the branch is still local only.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
