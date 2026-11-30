@@ -54,7 +54,7 @@ export interface StepperProps {
 }
 
 export const STEPPER_BUTTONS =
-  "-me-2 flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse";
+  "flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse";
 export const STEPPER_BUTTON =
   "press flex w-7 cursor-default items-center justify-center text-label-2 last:rounded-e-sm data-disabled:text-label-disabled [&_svg]:size-3.5";
 
@@ -112,7 +112,10 @@ export function Stepper({
       id={id}
       className={cx("inline-flex w-32", className)}
     >
-      <NumberField.Group className={cx(INPUT_FRAME, INPUT_SIZES[size], "w-full overflow-hidden")}>
+      {/* pe-0: the buttons sit flush at the end, whatever inline padding the input frame has. */}
+      <NumberField.Group
+        className={cx(INPUT_FRAME, INPUT_SIZES[size], "w-full overflow-hidden pe-0")}
+      >
         <NumberField.Input {...aria} className={cx(INPUT_CONTROL, "text-end tabular-nums")} />
         {unit !== undefined && <span className={INPUT_ADORNMENT}>{unit}</span>}
         <span className={STEPPER_BUTTONS}>
