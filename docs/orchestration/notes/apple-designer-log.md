@@ -1317,9 +1317,17 @@ The plan is `~/.claude/plans/tidy-booping-curry-of-ae8250b5-0ab3-4c83-8125-fa72f
 **between 11:45:38Z and 11:46:11Z (`date -u`) | MSG-IN | BRAND-JADE-a dispatched**
 The master dispatched it to platform at high effort; my two asks are binding in the brief; it sends "BRAND-JADE-a merged <sha>". No reply needed.
 
+**between 11:46:11Z and 11:57:33Z (`date -u`) | MSG-IN, REVIEW, MSG-OUT | CARDFRAME-REVEAL round 2: the final helper diff read**
+- **MSG-IN:** round 2 has the master's APPROVE. F1: `waitForCardFrameAnimations(page)` exported, called by `waitForCardFrames` and by `insights-flow` before its post-reveal axe scan (×5: 35/35). My point as F3: a frame counts 0 only if detached or its context destroyed; any other evaluate error throws; paused fades count too; new spec `app/e2e/card-frame-reveal.spec.ts` holds animations at 60 ms and asserts a count above 0, then 0 (red when the filter is narrowed to running-only). `gallery.visual` on the code commit: 416 passed, 0 differences, no update.
+- **Read:** `git diff a0fea28 agent/ui-study/CARDFRAME-REVEAL-r1 -- app/e2e/gallery-helpers.ts` (+39 lines): `cardFrameAnimationCount`, `waitForCardFrameAnimations`, one added call in `waitForCardFrames` before the scroll-stillness wait. As described.
+- **MSG-OUT (msg `2db5294b`):** OK. Noted for its report's risks: a fixture card whose own CSS holds a finite animation paused would keep the poll above 0 until timeout (none today; the failure would be loud). Preference stated: AW-PRIM waits for BATCH-19 as well as BRAND-JADE-a, because part f edits `gallery-helpers.ts`; asked the master to say if it would rather I branch earlier and merge `main` in.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **In AW-PRIM part f and AW-REF-c: `waitForCardFrames` now also waits for card-frame fades (`waitForCardFrameAnimations`); any spec that runs axe or reads text right after a reveal calls it.** A fixture card must not hold a finite animation paused | me | 11:57Z |
+| (closed 11:57Z: read, OK sent) CARDFRAME-REVEAL final `gallery-helpers.ts` diff | — | 11:33Z |
+| AW-PRIM's base: BRAND-JADE-a, and by my preference BATCH-19 (CARDFRAME-REVEAL) too; the master's answer pending | master | 11:57Z |
 | BATCH-18 is on `main` (`4f9d4c04`). **AW-PRIM waits only on BRAND-JADE-a** (approved by me 11:45Z; platform builds it at high effort); then its baseline list to me, tell the master, branch, re-measure G7, part a | master | 11:45Z |
 | In AW, new screen text that names the app uses `{appName}` in the catalogue, never a literal (BRAND-JADE's lock test enforces it) | me | 11:45Z |
 | CARDFRAME-REVEAL: read the final `gallery-helpers.ts` diff after its fix round (F1, F2), before merge | master, then me | 11:33Z |
