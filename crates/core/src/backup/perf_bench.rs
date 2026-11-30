@@ -165,7 +165,13 @@ fn perf_bench_backup_lock_time() {
 // ```
 //
 // `ATHENA_BENCH_PACE_MS` (default 0) sleeps between answers: 2100 lets the idle trigger fire
-// between answers the way real use does; 0 is the worst case (the size trigger alone).
+// between answers the way real use does (it is also an adversarial alignment with the 2 s idle
+// trigger: a known limit); 0 is the worst case (the size trigger alone). `ATHENA_BENCH_ANSWERS`
+// sets the answer count (default 500) and `ATHENA_BENCH_SETTLE_MS` the wait between the big
+// write and the backup (default 0).
+//
+// TIMING NEEDS A REAL DISK: run with `TMPDIR` on one (for example under `$HOME`). `/tmp` is often
+// tmpfs, where fsync is free and no checkpoint stall shows at all.
 
 /// What one measured session reports.
 struct AnswerStats {
