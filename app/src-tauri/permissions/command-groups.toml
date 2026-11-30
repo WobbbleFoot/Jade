@@ -70,7 +70,7 @@ permissions = ["allow-tags-clear-unused", "allow-tags-remove", "allow-tags-renam
 [[set]]
 identifier = "cmds-study"
 description = "Review queue and answering."
-permissions = ["allow-scheduler-answer-card", "allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set", "allow-scheduler-states", "allow-scheduler-unbury-deck", "allow-study-congrats-info", "allow-study-counts", "allow-study-deck-tree", "allow-study-queued-cards"]
+permissions = ["allow-scheduler-answer-card", "allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set", "allow-scheduler-states", "allow-scheduler-unbury-deck", "allow-study-congrats-info", "allow-study-counts", "allow-study-deck-tree", "allow-study-queued-cards", "allow-study-session-mark", "allow-study-session-summary"]
 
 [[set]]
 identifier = "cmds-filtered"
@@ -85,7 +85,7 @@ permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-eval
 [[set]]
 identifier = "cmds-stats"
 description = "Statistics."
-permissions = ["allow-stats-card", "allow-stats-card-insights", "allow-stats-deck-map", "allow-stats-graphs", "allow-stats-insights-deck", "allow-stats-insights-tree", "allow-stats-trouble-spots"]
+permissions = ["allow-stats-card", "allow-stats-card-insights", "allow-stats-deck-map", "allow-stats-graphs", "allow-stats-insights-deck", "allow-stats-insights-tree", "allow-stats-study-streak", "allow-stats-trouble-spots"]
 
 [[set]]
 identifier = "cmds-stats-card"

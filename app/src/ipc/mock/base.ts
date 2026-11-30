@@ -940,6 +940,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Stats
     statsGraphs: ({ days }) => graphs(store, days),
+    // CCR-STUDY-SUMMARY defaults (named scenarios arrive with part b). The summary shows
+    // cards (6) apart from answers (7), so a tile that prints the wrong pair is caught.
+    statsStudyStreak: () => ({ days: 12 }),
+    studySessionMark: () => ({ sinceMs: 1_700_000_000_000 }),
+    studySessionSummary: () => ({ timeSecs: 372, answered: 7, cards: 6, remembered: 6 }),
     statsInsightsTree: ({ period }) => ({
       period,
       fsrsEnabled: false,

@@ -64,3 +64,6 @@ The branch `agent/ui-study/CARDFRAME-REVEAL` is checked out in another worktree,
 - `gallery.visual` on final code commit `c696989` (the only later commit is this docs update): `PW_VISUAL=1`, 2 workers, `--project=chromium`. Start 11:43:39 UTC, end 11:56:29 UTC (`date -u`). 416 passed (12.8 min), zero differences, no baseline updated, `git status` clean afterwards. The one `✘` line is the intentional negative test "the screenshot gate itself fails when a light-theme row disappears", which counts as a pass. G6 overlap with other agents was not checked.
 - `/verify` was not run as a separate skill: `check-fast` and the quick gate cover it (SUBAGENT_PROTOCOL).
 - Product rename: no new product-name literal or user-facing string.
+
+## Risks (added at integration, from apple-designer's review)
+- `cardFrameAnimationCount` counts **paused** finite animations in any child frame as well as running ones. A future test fixture card whose own CSS holds a finite animation paused would keep `waitForCardFrameAnimations` above 0 until its timeout. The gallery's fixture cards have none today. If a later fixture needs one, the failure is loud in this helper, never an early picture.

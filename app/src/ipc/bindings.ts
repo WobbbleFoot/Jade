@@ -236,6 +236,13 @@ export const commands = {
 	studyDeckTree: (options?: InvokeOptions) => typedError<DeckTreeNodeWithCounts, AppError>(__TAURI_INVOKE("study_deck_tree", undefined, options)),
 	/**  Congrats screen info. (core step P05.05) */
 	studyCongratsInfo: (deckId: DeckId | null, options?: InvokeOptions) => typedError<CongratsInfo, AppError>(__TAURI_INVOKE("study_congrats_info", { deckId }, options)),
+	/**  Start of a study session: now from the collection's clock (CCR-STUDY-SUMMARY). Read-only. */
+	studySessionMark: (options?: InvokeOptions) => typedError<SessionMark, AppError>(__TAURI_INVOKE("study_session_mark", undefined, options)),
+	/**
+	 *  What the session since `since_ms` achieved (CCR-STUDY-SUMMARY). Read-only; `since_ms` outside
+	 *  ±(2^53-1) is rejected naming the "session mark".
+	 */
+	studySessionSummary: (sinceMs: number, options?: InvokeOptions) => typedError<SessionSummary, AppError>(__TAURI_INVOKE("study_session_summary", { sinceMs }, options)),
 	/**  Normalises a search (errors carry position). (core step P06.01) */
 	searchNormalize: (text: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("search_normalize", { text }, options)),
 	/**  Builds search text from structured terms. (core step P06.01) */
@@ -271,6 +278,8 @@ export const commands = {
 	browserFindAndReplace: (request: FindReplaceRequest, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("browser_find_and_replace", { request }, options)),
 	/**  Statistics screen data (home heatmap uses it too). (core step P06.05) */
 	statsGraphs: (search: string, days: number, options?: InvokeOptions) => typedError<GraphsData, AppError>(__TAURI_INVOKE("stats_graphs", { search, days }, options)),
+	/**  Current study streak in days, 0 = hide the line (CCR-STUDY-SUMMARY). Read-only. */
+	statsStudyStreak: (options?: InvokeOptions) => typedError<StudyStreak, AppError>(__TAURI_INVOKE("stats_study_streak", undefined, options)),
 	/**  Card Info. (core step P06.05) */
 	statsCard: (cardId: CardId, options?: InvokeOptions) => typedError<CardStats, AppError>(__TAURI_INVOKE("stats_card", { cardId }, options)),
 	/**  Insights dashboard tree (CCR-30). (core step P18.01) */
@@ -1912,6 +1921,23 @@ export type SearchTerm =
 /**  `-(…)`. */
 ({ not: SearchTerm }) & { addedInDays?: never; deck?: never; flag?: never; notetype?: never; ratedInDays?: never; state?: never; tag?: never; text?: never };
 
+/**  Where a study session starts: `now` in ms from the collection's clock. */
+export type SessionMark = {
+	sinceMs: number,
+};
+
+/**  What one session achieved. */
+export type SessionSummary = {
+	/**  Sum of `revlog.time`, whole seconds ("studying", not wall-clock). */
+	timeSecs: number,
+	/**  Answer rows. */
+	answered: number,
+	/**  Distinct cards answered. */
+	cards: number,
+	/**  Answers with ease > 1. */
+	remembered: number,
+};
+
 /**  What one side of a sync holds. */
 export type SideCounts = {
 	notes: number,
@@ -1939,6 +1965,11 @@ export type StudyScope =
 "currentDeck" | 
 /**  The whole collection ("Study All", A-P11.01): every top-level deck with its own limits. */
 "collection";
+
+/**  Consecutive study days; 0 means "hide the line". */
+export type StudyStreak = {
+	days: number,
+};
 
 /**  Who is signed in (never contains a secret). */
 export type SyncIdentity = {
@@ -2214,6 +2245,8 @@ export type MockCommandHandlers = {
     studyCounts: (args: { scope: StudyScope }) => QueueCounts | Promise<QueueCounts>,
     studyDeckTree: () => DeckTreeNodeWithCounts | Promise<DeckTreeNodeWithCounts>,
     studyCongratsInfo: (args: { deckId: DeckId | null }) => CongratsInfo | Promise<CongratsInfo>,
+    studySessionMark: () => SessionMark | Promise<SessionMark>,
+    studySessionSummary: (args: { sinceMs: number }) => SessionSummary | Promise<SessionSummary>,
     searchNormalize: (args: { text: string }) => string | Promise<string>,
     searchBuild: (args: { terms: SearchTerm[]; joiner: SearchJoiner }) => string | Promise<string>,
     searchCards: (args: { text: string; order: SearchOrder }) => CardId[] | Promise<CardId[]>,
@@ -2230,6 +2263,7 @@ export type MockCommandHandlers = {
     browserToggleMark: (args: { noteIds: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     browserFindAndReplace: (args: { request: FindReplaceRequest }) => OpOutput<number> | Promise<OpOutput<number>>,
     statsGraphs: (args: { search: string; days: number }) => GraphsData | Promise<GraphsData>,
+    statsStudyStreak: () => StudyStreak | Promise<StudyStreak>,
     statsCard: (args: { cardId: CardId }) => CardStats | Promise<CardStats>,
     statsInsightsTree: (args: { period: InsightsPeriod }) => InsightsTree | Promise<InsightsTree>,
     statsInsightsDeck: (args: { deckId: DeckId; period: InsightsPeriod; includeStreak: boolean }) => DeckInsights | Promise<DeckInsights>,
@@ -2390,6 +2424,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "study_counts": return mockCommandHandler(mockHandlers.studyCounts, "study_counts", args);
             case "study_deck_tree": return mockCommandHandler(mockHandlers.studyDeckTree, "study_deck_tree", args);
             case "study_congrats_info": return mockCommandHandler(mockHandlers.studyCongratsInfo, "study_congrats_info", args);
+            case "study_session_mark": return mockCommandHandler(mockHandlers.studySessionMark, "study_session_mark", args);
+            case "study_session_summary": return mockCommandHandler(mockHandlers.studySessionSummary, "study_session_summary", args);
             case "search_normalize": return mockCommandHandler(mockHandlers.searchNormalize, "search_normalize", args);
             case "search_build": return mockCommandHandler(mockHandlers.searchBuild, "search_build", args);
             case "search_cards": return mockCommandHandler(mockHandlers.searchCards, "search_cards", args);
@@ -2406,6 +2442,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "browser_toggle_mark": return mockCommandHandler(mockHandlers.browserToggleMark, "browser_toggle_mark", args);
             case "browser_find_and_replace": return mockCommandHandler(mockHandlers.browserFindAndReplace, "browser_find_and_replace", args);
             case "stats_graphs": return mockCommandHandler(mockHandlers.statsGraphs, "stats_graphs", args);
+            case "stats_study_streak": return mockCommandHandler(mockHandlers.statsStudyStreak, "stats_study_streak", args);
             case "stats_card": return mockCommandHandler(mockHandlers.statsCard, "stats_card", args);
             case "stats_insights_tree": return mockCommandHandler(mockHandlers.statsInsightsTree, "stats_insights_tree", args);
             case "stats_insights_deck": return mockCommandHandler(mockHandlers.statsInsightsDeck, "stats_insights_deck", args);

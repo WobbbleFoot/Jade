@@ -285,3 +285,8 @@ Registered by the master on 2026-12-01. The package path always comes from the u
 | `plugins_approve` | id: string, approved: Permission[] | `PluginInfo` | P14.01b | Records approval for new permissions after an update. |
 | `plugins_set_enabled` | id: string, enabled: boolean | `PluginInfo` | P14.01b | Turns a plugin on or off for this profile. |
 | `plugins_uninstall` | id: string | `()` | P14.01b | Removes the plugin and its state. |
+
+## CCR-STUDY-SUMMARY (2026-11-30, additive; read-only)
+- `stats_study_streak() -> StudyStreak { days: u32 }`: the collection-wide current study streak in core study days (0 = hide).
+- `study_session_mark() -> SessionMark { sinceMs: i64 }`: the Clock's now in ms, taken when Study opens.
+- `study_session_summary(sinceMs: i64) -> SessionSummary { timeSecs: u32, answered: u32, cards: u32, remembered: u32 }`: answers with `sinceMs < id <= now`; `InvalidInput` naming "session mark" outside ±(2^53−1).
