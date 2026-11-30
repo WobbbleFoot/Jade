@@ -12,6 +12,7 @@
  * which is Redo on Windows and Linux.
  */
 import { lazy, Suspense } from "react";
+import type { MaintenanceApi } from "../features/maintenance/api";
 import type { ProfilesApi } from "../features/profiles/api";
 import type { OnboardingApi } from "../features/onboarding/api";
 import type { PluginsApi } from "../features/plugins/api";
@@ -24,6 +25,7 @@ const HeadlessLoaded = lazy(() => import("./HeadlessMounts"));
 export interface FrameMounts {
   onboarding?: { api?: OnboardingApi; onSampleCreated?: (deckId: number) => void } | undefined;
   plugins?: { api?: PluginsApi } | undefined;
+  maintenance?: { api?: MaintenanceApi } | undefined;
   profiles?: { api?: ProfilesApi } | undefined;
   sync?: { api?: SyncApi } | undefined;
 }
@@ -37,6 +39,7 @@ const MOCK_BACKEND = import.meta.env.VITE_IPC === "mock";
 export const DEFAULT_MOUNTS: FrameMounts = {
   ...(MOCK_BACKEND ? {} : { onboarding: {} }),
   plugins: {},
+  maintenance: {},
   profiles: {},
   sync: {},
 };

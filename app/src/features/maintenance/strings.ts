@@ -41,6 +41,8 @@ const PHASES: Readonly<Record<string, string>> = {
   "dbcheck.progress.notes": t("maintenance.PHASES.dbcheck.progress.notes"),
   "dbcheck.progress.cards": t("maintenance.PHASES.dbcheck.progress.cards"),
   "dbcheck.progress.tags": t("maintenance.PHASES.dbcheck.progress.tags"),
+  "media.check.files": t("maintenance.PHASES.media.check.files"),
+  "media.check.notes": t("maintenance.PHASES.media.check.notes"),
 };
 
 /** Resolves a core problem key; unknown keys fall back to a generic sentence (never the raw key). */
@@ -58,6 +60,7 @@ export const STRINGS = {
   common: {
     working: t("maintenance.common.working"),
     retry: t("maintenance.common.retry"),
+    runAgain: t("maintenance.common.runAgain"),
     cancel: t("maintenance.common.cancel"),
     close: t("maintenance.common.close"),
     errorTitle: t("maintenance.common.errorTitle"),
@@ -77,6 +80,8 @@ export const STRINGS = {
     okBody: t("maintenance.checkDatabase.okBody"),
     fixedTitle: (n: number) => t("maintenance.checkDatabase.fixedTitle", { n }),
     integrityFailed: t("maintenance.checkDatabase.integrityFailed"),
+    cancelledTitle: t("maintenance.checkDatabase.cancelledTitle"),
+    cancelledBody: t("maintenance.checkDatabase.cancelledBody"),
   },
   emptyCards: {
     tab: t("maintenance.emptyCards.tab"),
@@ -101,6 +106,8 @@ export const STRINGS = {
     intro: t("maintenance.checkMedia.intro"),
     loading: t("maintenance.checkMedia.loading"),
     progressLabel: t("maintenance.checkMedia.progressLabel"),
+    cancelledTitle: t("maintenance.checkMedia.cancelledTitle"),
+    cancelledBody: t("maintenance.checkMedia.cancelledBody"),
     okTitle: t("maintenance.checkMedia.okTitle"),
     okBody: t("maintenance.checkMedia.okBody"),
     missing: (n: number) => t("maintenance.checkMedia.missing", { n }),

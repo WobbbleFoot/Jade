@@ -5,15 +5,24 @@ import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { MediaCheckOutput } from "../../ipc/bindings";
-import { defaultApi, type MaintenanceApi, newJobId, useAsync } from "./api";
-import { ErrorView, ListBox, Loading, Panel } from "./shared";
-import { STRINGS } from "./strings";
+import { useJob } from "../import/api";
+import { defaultApi, type MaintenanceApi } from "./api";
+import { JobBody, useAutoStart } from "./job";
+import { ListBox, Panel } from "./shared";
+import { phaseMessage, STRINGS } from "./strings";
 
 const S = STRINGS.checkMedia;
 const MAX_ROWS = 200;
 
+/**
+ * Check Media: scans when it opens. The scan is a core job, so the live phase shows. It has no
+ * Cancel: core renames badly named files first and rewrites the notes at the end, so stopping
+ * halfway could leave a renamed file that its notes still point at under the old name.
+ */
 export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
-  const [result, rerun] = useAsync(() => api.mediaCheck(newJobId()), true);
+  const { job, start } = useJob<MediaCheckOutput>((id) => api.jobsCancel(id));
+  const rerun = () => void start((id) => api.mediaCheck(id));
+  useAutoStart(true, rerun);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -31,7 +40,7 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         ? { title: done(r.data), kind: "success" }
         : { title: STRINGS.common.errorTitle, kind: "error" },
     );
-    void rerun();
+    rerun();
   };
   const unwrapOp = async (
     p: Promise<{ status: "ok"; data: { output: number } } | { status: "error" }>,
@@ -40,7 +49,7 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
     return r.status === "ok" ? { status: "ok" as const, data: r.data.output } : r;
   };
 
-  const out = result.state === "ok" ? result.data : null;
+  const out = job.state === "ok" ? job.data : null;
   const footer = out && (
     <>
       {out.trashCount > 0 && (
@@ -86,8 +95,13 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
 
   return (
     <Panel intro={S.intro} footer={footer}>
-      {result.state === "loading" && <Loading label={S.loading} />}
-      {result.state === "error" && <ErrorView error={result.error} onRetry={() => void rerun()} />}
+      <JobBody
+        job={job}
+        auto
+        phase={(label) => phaseMessage(label ?? "media.check.files")}
+        onRetry={rerun}
+        cancelled={{ title: S.cancelledTitle, body: S.cancelledBody }}
+      />
       {out && <MediaReport out={out} />}
       <Alert
         open={confirmEmpty}

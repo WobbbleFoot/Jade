@@ -23,9 +23,15 @@ export type MaintenanceTool = "checkDatabase" | "emptyCards" | "checkMedia" | "d
 export function MaintenanceWindow({
   api = defaultApi,
   initialTool = "checkDatabase",
+  autoStart = false,
 }: {
   api?: MaintenanceApi;
   initialTool?: MaintenanceTool;
+  /**
+   * Run Check Database as soon as the window opens on that tab, as the menu action does (Anki's
+   * own check starts at once). Opened by hand, or on another tab, it waits for Start.
+   */
+  autoStart?: boolean;
 }) {
   return (
     <Tabs
@@ -41,8 +47,9 @@ export function MaintenanceWindow({
           <Tab value="tags">{STRINGS.tags.tab}</Tab>
         </TabList>
       </div>
-      <TabPanel value="checkDatabase" className={PANEL}>
-        <CheckDatabasePanel api={api} />
+      {/* Kept mounted: leaving the tab must not lose a check that is still running. */}
+      <TabPanel value="checkDatabase" className={PANEL} keepMounted>
+        <CheckDatabasePanel api={api} autoStart={autoStart && initialTool === "checkDatabase"} />
       </TabPanel>
       <TabPanel value="emptyCards" className={PANEL}>
         <EmptyCardsPanel api={api} />
