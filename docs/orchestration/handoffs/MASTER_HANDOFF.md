@@ -1,269 +1,263 @@
-# Master handoff: 143/155, wave 3 (written 2026-11-29T15:00Z, real clock)
+# Master handoff: 146/166, PERF wave 1 approved (written 2026-11-30, real clock; see §1 for the exact time)
 
-You are the fresh master of Project Hercules. The previous master (session `project-hercules-02`) used its one allowed compaction and stopped dispatching. Nothing is running. Address the owner as **wobbblefoot**.
+You are the fresh master of Project Hercules. The previous master (session `3df9e55c`, the one after `project-hercules-03`) used its one allowed compaction and handed off before dispatching the PERF builds, so that their reports come to you. Address the owner as **wobbblefoot**.
 
-**Read in this order:** this file → the last 50 entries of `LOG.md` → `ORCHESTRATION.md` §12 (owner policies) → `notes/wave2-dispatch.md` (dispatch preamble) and `notes/wave3-dispatch.md` (brief format) → `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` → `RISKS.md` → `checkpoints/CP-05.md`.
+**Read in this order:**
+1. This file.
+2. The last 60 entries of `LOG.md`, plus the latest `HANDOFF` entry.
+3. `ORCHESTRATION.md` §2a (plan first), §6 (where gates run), §8 (the log rule) and §12 (owner policies: plan first, log everything, equal leadership, CI speed policy).
+4. `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`.
+5. `RISKS.md`.
+6. The five approved plans in `docs/orchestration/plans/` (named in §2).
 
-**Before you act:** run `date -u`, `git status`, `git worktree list`, `gh run list --branch main --limit 3`. If the repo and the LOG disagree, trust the repo for code and the LOG for intent, and log a `RISK`.
+**Before you act:** run `date -u`, `git status`, `git worktree list | wc -l`, `gh run list --branch main --limit 3` and `gh pr list`. If the repo and the LOG disagree, trust the repo for code and the LOG for intent, and log a `RISK`.
+
+**The two most important rules:**
+- **Log everything,** in the same turn, with a timestamp from `date -u` run in the same command. The previous master wrote estimated times three times; all three are logged as MISS.
+- **Plan first:** the master plans once per session, and every sub-agent dispatch is plan-first, approved by the master.
 
 ---
 
-## 1. State right now
+## 1. State right now (update this line when you take over)
 
-| What | Value |
-|---|---|
-| Progress | **143 / 155** steps ticked in `docs/PROGRESS.md` |
-| main | BATCH-8 merge `8e2589b` plus docs commits; pushed; local = origin |
-| main's own CI | **green**: push run 46241970084 on `358a419`, 590/590 e2e on Ubuntu, Windows, macOS, all gates |
-| Open PRs | none |
-| Agents | none running; all ten idle; no report awaiting review |
-| Test baseline (`metrics.json`) | rust 1322 · vitest 1694 · e2e 590 |
-| Bundle | startup 496,088 B (+4.3 %) · total 2,107,954 B (+10.7 % of a temporary +12 % limit) |
-| `.claude/integ` | on merged branch `master/BATCH-8` (`0874184`); free to reuse |
-| Disk | 80 % used; `.claude/worktrees` holds 59 GB in 45 agent worktrees |
-| Stashes | none |
+**Written at 2026-11-30T06:45Z.**
+- main `1920fa9` + docs, with BATCH-14 merged. Progress 146/166 PROGRESS steps.
+- Open: P19.03–P19.11 (AW, apple-designer), P18.09 (master), P15.04/06, P16.03–07, P17.01–02, P13.02b (deferred).
 
-**The 12 steps left**
+**In flight when written:**
 
-| Step | Owner | Needs | State |
-|---|---|---|---|
-| P18.08 Insights e2e, axe, visual baselines | design-system | merged | **ready: dispatch first** |
-| P18.09 Insights integration and acceptance | master | P18.08 | after P18.08 |
-| P15.04 Accessibility audit | design-system | owner's screen-reader walkthrough | blocked on wobbblefoot (P15.04a is merged; P15.04b closes it) |
-| P15.06 Design polish pass | design-system | P15.04 | blocked |
-| P16.03 Code signing | platform | signing certificates | blocked on wobbblefoot |
-| P16.04 Auto-update | platform | P16.03 | blocked |
-| P16.05 Release pipeline | platform | P16.04 | blocked |
-| P16.06 Website and manual | design-system | P15.06 | blocked |
-| P16.07 Beta and launch checklist | platform | P16.05, P16.06, P15.04, P15.06 | blocked |
-| P17.01, P17.02 Mobile | ui-study | P16.05 | blocked |
-| P13.02b Postgres account store | sync | — | deferred until after 1.0 (A-P13.02) |
-
-The critical path is owner-gated: the screen-reader walkthrough (`docs/A11Y_WALKTHROUGH.md`) and the signing certificates decide the release date more than any agent work.
+| What | Who / id | State |
+|---|---|---|
+| WARMUP-SCREENS build (R33) | design-system `a0585f95298c30285` | Running its proofs in a quiet slot until 07:45Z. Commits on `agent/design-system/WARMUP-SCREENS`: bcee9fb, 3357487. It reports to the previous master's session; see §2 step 1. |
+| BATCH-15 = PR #14 | master | CI-PW-TIMES, the rust-cache prefix bump, the opsz hardening. The linux job was running; its run is cold by design (new cache prefix). |
+| PERF wave 1, five plans | see §2 | All **PLAN-OK**. Build phases **not dispatched**. |
 
 ---
 
 ## 2. Next actions, in order
 
-1. **Dispatch P18.08** to design-system on current main (medium effort, fresh agent). Brief notes:
-   - Plan text: `prompts/phase-18-insights.md`, step P18.08, sections 12 and 13; DESIGN_SYSTEM §9.
-   - Owner answers: A-P18, A-Q8, A-Q13, A-Q17, A-P16.01, A-ANKI-REF.
-   - Insights is **off by default** now (P18.11). The e2e mock seed is `?insights=on`; the fresh-profile case must show nothing Insights-related.
-   - Still untested and to be covered here: Insights and Stats in right-to-left (`ar-XB`), 200 % zoom, narrow container; both map themes; Reduce Motion.
-   - Use `waitForCardFrames` from `app/e2e/gallery-helpers.ts` before any screenshot or axe scan of a screen with a card frame.
-   - The agent cannot update baselines in the repo (its `--update-snapshots` is refused, correctly). It lists the baselines to regenerate; you regenerate them on a quiet machine and look at every changed image.
-   - It changes shared e2e helpers, so tell it to run the **entire** Playwright suite, not selected folders.
-2. **Dispatch alongside** (different owners, no file overlap):
-   - **WIRE-P15.01b** (ui-authoring): the Browser uses the paged `browserSearchPage` command instead of the mock-era search. Small step with an integration test.
-   - **Real-webview reviewer smoke test** (platform; FRAME-DEV-REAL item 3): start the real app (tauri-driver or equivalent), open the reviewer, assert a card is drawn; cover the packaged `athena-card` protocol path too. This is the test that would have caught R23.
-3. **P18.09** yourself after P18.08 merges: docs updates (DESIGN_SYSTEM, ANKI_ANALYSIS, ARCHITECTURE §7 budgets), full `just check`, `just parity` if revlog helpers changed, real-app run per section 13 of the plan. Two things only the real app can prove: on a fresh profile Insights is absent until switched on; undo restores the stored `insights.enabled` value (the test double does not model it).
-4. **Preact** (section 5).
-5. **CP-05 part 2** (section 6). You have the fresh context its skills need.
-6. **Follow-up queue** (section 7), filling idle agents.
-7. **Prune disk** (section 9).
+1. **WARMUP-SCREENS.** If its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
+   - Review it against `plans/WARMUP-SCREENS.md` items 1–13 and the later asks in LOG:
+     - apple-designer's a, b, c;
+     - the mutation that must turn `gallery-focus.spec.ts` red;
+     - the `gallery-ready-ms` annotation, with no new await in `openSection`.
+   - Integrate it as BATCH-16. If PR #14 is still open, merge it first, then build on main.
+   - The local **G6 visual** run (PW_VISUAL=1, zero differences, no update) is a joint standing rule for any `openSection` change. The agent's full-suite PW_VISUAL=1 pass can count only if it ran on the final commit.
+   - Tell apple-designer when it merges.
+   - If the agent stopped at PARTIAL in the old session and can't be resumed from yours, dispatch a fresh build agent with the plan and the branch, and log it.
+2. **Merge PR #14 (BATCH-15)** when green. Then watch **main's push run**: it must save the new `v1-rust` cache. Compare the next run's G0/G1 times against PR #13's: G0 238 s and G1 977 s, both cold.
+3. **Dispatch the five PERF builds** as fresh agents carrying their approved plans (`PHASE: BUILD`), effort as noted. Every one of them stops at PARTIAL with "QUIET SLOT NEEDED" before timing runs. Book slots one at a time with apple-designer and PERF-AUDIT, sized from the agent's own estimate.
 
-Every dispatch, review, merge and decision is logged in `LOG.md` in the same turn, with a timestamp from `date -u`.
+   | Step | Agent | Plan | Effort | Notes |
+   |---|---|---|---|---|
+   | PERF-BACKUP | core-storage | `plans/PERF-BACKUP.md` | high | Two commits merge together. CCR-BACKUP-JOB approved. Grant: `app/src-tauri/src/profile/periodic.rs` tick 57-95, plus an app test. Grant: a `data_safety_kill.rs` backup mode, scaled with the heavy-cases helper. |
+   | PERF-IMPORT-GUID | interop-parity | `plans/PERF-IMPORT-GUID.md` | medium | RULE behaviour toward Anki: duplicate guids are both added; last wins in the target. Real-Anki fixture if `import anki` works. ANKI_ANALYSIS updated. |
+   | PERF-LEARN-QUEUE | scheduler | `plans/PERF-LEARN-QUEUE.md` | medium | Grant: `scheduler/queue/{session,session_tests,mod}.rs` and a bench. The oracle must be identical for one answer per fetch. |
+   | SIZE-CRATETYPE | platform | `plans/SIZE-CRATETYPE.md` | medium | Desktop `crate-type = ["rlib"]`, comment only. The master runs a fork-build dispatch on the branch before merge. |
+   | PERF-BROWSE-PAGING-a | queues-search | `plans/PERF-BROWSE-PAGING.md` | medium | Sub-step -a only (positional field LIKE). -b comes later with CCR-BROWSE-TOTAL plus a ui-authoring WIRE step. -c is deferred. |
+
+   After each merge, tell PERF-AUDIT. It re-measures the item on main with its §A probes in a slot you give it.
+4. **Next PERF waves** (plan-first):
+   - PERF-CHECKPOINT (core-storage, after PERF-BACKUP; build on `checkpoint_truncate`);
+   - PERF-ROWCACHE + ROWSQL (core-storage);
+   - PERF-EXPORT-BULK (interop-parity, after IMPORT-GUID);
+   - PERF-MEDIA and PERF-STARTUP (platform);
+   - SIZE-IPC (platform + master for bindings);
+   - SIZE-ZIP and SIZE-SCHEMARS (master, one-line manifest changes, each with a justification);
+   - DEPS-OPT-BISECT (PERF-AUDIT, ~6–7 × 1.5 min quiet: find the crate that makes `sync-server::it` 36 s instead of 12.5 s);
+   - PERF-BROWSE-PAGING-b.
+   The audit backlog is `docs/research/PERFORMANCE_AUDIT.md` §4.
+5. **PALETTE-ESC-TEST** (design-system, after WARMUP-SCREENS): make the palette Escape test pin `CommandPalette.tsx:117`. Today it survives removing that line.
+6. **CI-SPEED finish** (the owner's CI speed brief; report, then stop):
+   - Done: the before/after report (`notes/ci-speed-baseline.md` "After") and the fork-build plus heavy verification (dispatch run 46357640023, green).
+   - **Open:**
+     - (a) The nightly `heavy` cron didn't fire on its first night (03:17Z, 2026-11-30). Check `gh run list --event schedule` after 2026-12-01 03:17Z.
+     - (b) The deliberate G3 red check. Suggested form, no scratch branch needed: in `.claude/integ`, run `tools/gates/run.sh --level merge --only G1,G3 --paths crates/core/tests/it/data_safety_kill.rs`. Then edit `target/gates/nextest-junit.xml` to mark one data_safety testcase as failed, and re-run G3 alone with the same `GATE_RUN_ID`. It must FAIL; restore the file and it must PASS. An `#[ignore]` is already caught by G1's ignore baseline and count ratchet.
+     - (c) The full checkpoint run (`tools/gates/run.sh --level checkpoint`, hours, quiet machine), which also covers CP-05 part 2 (§7).
+   - Then send wobbblefoot the before/after summary and stop CI-SPEED.
+7. **P18.09** (master): Insights integration and acceptance.
 
 ---
 
 ## 3. Waiting on wobbblefoot
 
-All asked more than once; none answered. Ask again in plain, short words. The product questions are also in `docs/OPEN_QUESTIONS.md`.
-
-1. **Protect `main` on GitHub** (block force-pushes and deletion only)? A side session (`project-hercules-a1`) relayed an approval. A relayed approval is not the owner's word. Do nothing until wobbblefoot says it to you.
-2. **Is the move to the friend's Arch VM still planned?** If yes, push the four local-only branches first (section 5).
-3. **`just dev` checks:** does a card show in the reviewer (R23)? Does the Add window open with + or Ctrl+N on an empty deck (R27)? How to do it, when asked: run `just dev` in the repo, create or open a deck, press Study; then make an empty deck and use its "Add cards" button.
-4. **Very long unbroken word in a card** (hundreds of characters, no spaces): it is clipped at the card edge. Wrap (master's suggestion; Anki's default) or scroll sideways?
-5. **Preact:** decision after you present the table (section 5).
-6. **Manual work only the owner can do:** the screen-reader pass with `docs/A11Y_WALKTHROUGH.md` (closes P15.04) · sign-in with the real system keychain · signing certificates for P16.03 · SETTINGS-PERSIST leftovers.
-7. **Three interim decisions, confirmation pending** (in OPEN_QUESTIONS): Insights Dashboard columns that never drop · "Wrong only" chip = last answer wrong · time charts stay left-to-right in right-to-left languages. On 2026-11-29 the side session `project-hercules-a1` relayed that the owner confirmed all three ("keep the interim") in a dialog there. That relay is logged as a NOTE, **not** transcribed into ANSWERS: ask wobbblefoot to confirm to you directly, then transcribe as A-ids and mark the three entries answered. Behaviour is unchanged either way, so nothing waits on this.
-8. **Stale folder `~/actions-runner`** is left from the removed laptop runner. No process, service disabled, 0 runners registered on GitHub (verified). The owner may delete it; you do not.
-
-When wobbblefoot answers a question: transcribe the words verbatim into `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, log a `DECISION`, mark the OPEN_QUESTIONS entry answered. Never write an answer yourself.
+- **P19.11 AW-EXPLORE:** choose prototype A, B or C. When they choose, ask them directly about B-Today's "4 due", which departs from A-Q19. AW-PRIM (P19.03) also waits for the owner's approval of apple-designer's re-plan of P19.03–P19.10; that re-plan includes R31's opsz fix.
+- Long unbroken words in cards: wrap or scroll sideways?
+- The VM move. Preact (§6). The screen-reader walkthrough (P15.04b, after the AW screens). Signing certificates (P16.03+). A real-keychain sign-in.
+- An OK to remove the merged agent worktrees (there are 64 worktrees, and the disk is 91 % full, 19 GB free; R10). PERF-AUDIT removed its own two on the owner's word to it.
+- A `just dev` check by the owner: Add cards, deck Options, Card Info Edit, the Study menu (all fixed on main).
 
 ---
 
-## 4. How work flows (what the docs do not say clearly)
+## 4. Peers: apple-designer and PERF-AUDIT
 
-**Dispatch**
-- Agent tool, `subagent_type` = the owner's name, `isolation: "worktree"`, runs in the background. Log the returned agent id in the `DISPATCH` entry.
-- Ordinary steps: medium effort (the agent file's default). **Fix work** (bug steps, gate or CI failures, owner-reported defects, CHANGES_REQUESTED rounds): a **fresh** agent with `effort: "high"`. A resumed agent keeps its old effort, so resume only to finish a `PARTIAL`.
-- The prompt = ORCHESTRATION §3 template + the preamble in `notes/wave2-dispatch.md`. The preamble's points: Skill calls are the first tool calls · quick gate only · Co-Authored-By trailer · stay out of the main checkout and `.claude/integ` · Edit/Write, no heredoc edits · one plain command per Bash call · scratch files in the agent's own `.claude/tmp/`, named with the step id · stop processes by id · a refusal that says how to proceed is followed, otherwise reported · never disguise a command · no network · `OWNER ANSWERS` always includes A-ANKI-REF · bundle-affecting steps run `--only G7`.
-- **Base:** hand out only a commit whose `tsc` you ran and that contains every owner answer the brief names.
-- At most one active step per agent. Split any step expected over ~600 lines before dispatch.
+- **apple-designer** (session name `redesign-athena-ux-plan`) is an **equal lead** (owner, 2026-11-29). It owns the AW steps (P19.x) and `app/e2e` jointly, and merges its own AW steps by the ORCHESTRATION §12 procedure. Write to it with SendMessage and log every message both ways. Standing joint rules:
+  - **Quiet machine:** "quiet please" / "done". Size every slot from the run count (spec time × repeats × throttle) and check in at the booked end.
+  - **Any change to `openSection`** gets one `gallery.visual` run with PW_VISUAL=1, zero differences and no update, on the batch's final commit, before merge.
+  - **R33:** until WARMUP-SCREENS merges, a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section gets one re-run after apple-designer tells the master. Anything else, or a second failure, is real.
+  - **GALLERY-LAZY** is not scheduled. It builds only on a trigger:
+    - a CI fresh gallery load over 3.5 s (CI-PW-TIMES prints it);
+    - any CI failure at the ready wait;
+    - apple-designer's gallery.visual timing out at 4 workers or fewer.
+    Never inside an AW step; the plan goes to apple-designer first.
+  - **R31:** apple-designer fixes it in AW-PRIM part 1. The check is `node tools/smoke/opsz.mjs --expect-applied`, which is red until then.
+- **PERF-AUDIT** (session `athena-speed-size-audit`) is a research session. It measures and does not edit the repo, except its own branch `agent/research/PERF-AUDIT` (kept). It re-measures merged PERF items on request.
+- **Side or peer relays are not owner approval.** An owner OK given directly to a peer covers that peer's own actions only (PERF-AUDIT removed its own worktrees that way).
 
-**Review a report**
-1. Verify the Skill calls in the transcript: `grep -o '"name":"Skill","input":{[^}]*}' ~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/*/subagents/agent-<id>.jsonl | sort | uniq -c`.
-2. `git diff --stat <base> <branch>`, then read the logic files. Scan added lines for `.skip(`, `.only(`, `waitForTimeout`, `eslint-disable`, `test.fixme`.
-3. Check each owner answer against **its own text** in ANSWERS, not the agent's summary (A-P05.05 was once applied backwards).
-4. Parity claims: check them yourself in `tools/parity/anki-ref/` and quote path and lines.
-5. Card-frame, IPC, protocol, sandbox or sync changes: read that part of the diff for security yourself.
-6. Don't accept "placeholder" reports or reports made while a gate was still running. Read `docs/orchestration/reports/<STEP>.md` on the branch.
-7. `mp-code-review` wants two review sub-agents; the previous master applied its two axes inline instead and noted that in the log.
+---
 
-**Integrate a batch** (several approved branches together)
-1. In `.claude/integ`: `git switch -C master/BATCH-<n> main`, merge each branch `--no-ff`. Join append-only conflicts by hand (≤ ~30 lines, logged).
-2. Verify ancestry: `git merge-base --is-ancestor <branch> HEAD` for each branch and for main.
-3. If Rust contracts changed: `just bindings`; accept `docs/contracts/public-api.txt` only for approved CCRs or answers (copy `target/gates/public-api.txt`, log why).
-4. On a **quiet machine** (no agents building; check `uptime`): tsc, eslint, prettier, full vitest, the **entire** Playwright suite (`PW_PORT=<unique> TMPDIR=$PWD/.claude/tmp pnpm -C app exec playwright test --workers=2`), `tools/gates/run.sh --level merge --only G7 --paths app`, then `--only G6`. Add `--only G0,G2,G3,G5` when core changed.
-5. G6 failures: open each `-actual.png` in `app/test-results/` and look at it. Update only the ones you predicted and reviewed: `PW_VISUAL=1 … playwright test e2e/gallery.visual.spec.ts -g "<names>" --update-snapshots`, then re-run those three times without updating.
-6. Push the branch, open a PR to main, watch hosted CI (check on three OSes, safety gates G0–G8 with visual skipped, cargo deny, bindings drift). On a failure read the job log, and download the trace with `gh run download <run> -n playwright-failures-<OS>`.
-7. On green: in the main checkout `git merge --no-ff origin/master/BATCH-<n>`, tick plan steps with `node tools/progress.ts --tick <step> --commit <sha> --note "…"` (follow-up steps are logged, not ticked), raise `metrics.json` tests from CI's G1 line, update RISKS and BOARD, log `GATE` and `MERGE`, push.
-8. **Watch main's push run** before saying main is green. A PR's green run is not main's.
+## 5. How work flows (after CI-SPEED, 2026-11-29/30)
+
+**Dispatch (plan-first, ORCHESTRATION §2a)**
+1. Phase 1 is read-only and ends with a PLAN message. Log `PLAN`, then `PLAN-OK` or `PLAN-CHANGES`, and save the plan to `plans/<STEP>.md` with your answers at the end.
+2. Phase 2 is a **fresh** agent with `PHASE: BUILD` carrying the plan file. The phase-1 worktree is gone by then.
+3. Use the Agent tool with `subagent_type` = the owner agent, `isolation: "worktree"`, in the background. Log the id.
+4. Effort: medium for ordinary steps, high for fix work.
+5. Sub-agents have **no SendMessage**. When they need a quiet machine they stop at PARTIAL with "QUIET SLOT NEEDED: <what, minutes>", and you resume them with SendMessage to their id. Messages you send while they run are queued for their next tool round.
+6. Don't let a plan phase run builds or benchmarks: say so in the brief. The previous master had to send two clarifications.
+
+**Review:** the same as before.
+- Verify skills from the transcript.
+- `git diff --stat`, then scan for `.skip(`, `.only(`, `waitForTimeout`, `eslint-disable` and `test.fixme`.
+- Check owner answers against their own text.
+- Check parity claims yourself in `tools/parity/anki-ref/`.
+- Read security-relevant diffs yourself.
+
+**Integrate**
+1. In `.claude/integ`: `git checkout -b master/BATCH-<n> origin/main`, then merge branches `--no-ff`.
+2. **Locally,** run only what CI can't:
+   - G6 visual (PW_VISUAL=1) when app or e2e changed;
+   - `node tools/smoke/opsz.mjs` or `just smoke` when the real webview matters;
+   - any named spec with repeat counts.
+3. Push, open a PR, and wait for the **linux (gates)** job. It is the only place the suites run: G0, then G1–G8 on the changed paths. G2–G6 and G8 reuse G1's results.
+4. Merge: in the main checkout `git merge --no-ff origin/master/BATCH-<n>`, push, then update metrics, BOARD, RISKS and LOG.
+5. Then watch **main's push run**, including the native macOS and Windows nextest jobs.
 
 **CI facts**
-- Triggers ignore `docs/**` and `**/*.md`: docs-only pushes start no run.
-- `cancel-in-progress` is on per ref: a second code push to main cancels the run of the first. For R25's "five green in a row", count completed runs only.
-- G2 in CI runs the real-Anki export check and fails if it cannot (`GATES_REQUIRE_EXPORT_CHECK`). Locally the Python package `anki==26.09.4` is installed, so local G2 runs it too.
-- The repo is public; CI uses GitHub-hosted runners only. Never attach a self-hosted runner.
+- **linux** runs on PRs, pushes to main and dispatch. Pipeline paths (`.github`, `tools/gates`, `tools/ci`, `.config`, `Cargo.toml/lock`, `rust-toolchain.toml`, `justfile`) force a full run.
+- **native** (macOS/Windows nextest) runs on main pushes and on dispatch with `platforms=all`. **heavy** (ATHENA_HEAVY_CASES=full) is nightly at 03:17Z and runs on dispatch with `heavy=true`. **fork-build** runs on dispatch, on `v*` tags and weekly (Sundays at 04:41Z).
+- `concurrency: cancel-in-progress` per ref: a dispatch on main would cancel main's push run, so dispatch on a branch instead.
+- **rust-cache** keys are per job, saved only on main, and never re-saved on an exact hit. **Bump `prefix-key` whenever `[profile.dev]` changes** (BATCH-15 did, v1-rust).
+- Docs-only pushes start no run.
 
-**Machine**
-- 8-core T480, 15 GB RAM. Four building agents push the load to 25–30, and G6 or the e2e suite then fail on timing. Don't run them under load, and don't dispatch while they run.
-- Stop your own background work with TaskStop or by process id. `pkill -f <pattern>` matches your own shell (exit 144).
-
----
-
-## 5. Preact (held, owner decides)
-
-- **Why:** only Preact meets the 330 KB / 1.85 MB bundle targets (about −11.7 % total). The owner approved merging it (A-PREACT-PROOF). Defects found afterwards (R24, R26) put it on hold until the owner sees the numbers.
-- **Branch:** local-only `master/PREACT` `45e6e10` = an old main + trial commit `fc50276` + PREACT-IO-KEYS (with PREACT-EDITOR-TYPING). It is **77 commits behind main**. The aliases (react → preact/compat) are in `app/vite.config.ts` and `app/vitest.config.ts`.
-- **Already on main:** PREACT-FOCUS r1's commits (the palette's type-ahead key buffer and the spec race fixes), cherry-picked in BATCH-7.
-- **Only on the Preact branch:** the Image Occlusion editor key fix and the FieldEditor stale-echo typing fix. The typing fix is valid under React too and reaches main with the merge.
-- **To do:**
-  1. Merge current main into `master/PREACT`.
-  2. Under Preact, on a quiet machine: full vitest, the entire e2e suite, G6. Watch camelCase SVG attributes outside preact/compat's list in `design/charts` and `design/insights` (visual run), and the new card-frame `drawn` signal.
-  3. Give wobbblefoot the table: bundle numbers React vs Preact; test results; the key window (R26): the palette is fixed by type-ahead, but for Base UI sheets, dialogs and menus an Escape or Tab in the first tens of milliseconds after they appear can be lost, fixable only upstream or in Preact. Measurements are in `reports/PREACT-FOCUS.md`; background in `notes/preact-proof.md` and `notes/bundle-size-plan.md`.
-  4. Merge only on the owner's word. Then re-lock both G7 budgets at the new numbers +10 %: put `110` back in place of `112` in `tools/gates/g07-performance.sh`, update `bundle.bytes` and `bundle.startup_bytes` in `metrics.json`, and note A-BUNDLE-TEMP as finished.
-- **If the owner says no to Preact:** the total budget needs a new owner decision, because React sits at +10.7 % against a permanent +10 % limit.
-- **Local-only branches** (lost if this disk is lost): `master/PREACT`, `agent/design-system/PREACT-FOCUS`, `agent/design-system/PREACT-PROOF`, `agent/ui-authoring/PREACT-IO-KEYS`. Pushing branches is allowed; the previous master waited for the VM answer.
+**Machine:** an 8-core T480 with 15 GB. Five plan-phase agents are light, but building agents push the load past 16. Don't run timed proofs while anything builds.
 
 ---
 
-## 6. Checkpoint debt: CP-05 part 2 (R15)
+## 6. Preact (held, owner decides)
 
-Part 1 is in `checkpoints/CP-05.md`. Part 2 has not run. No checkpoint-level run has happened since CP-04 (57 steps), so the items below are unknown, not known-good. Order:
-
-1. **Gate audit.** List every check the old local merge gate ran; confirm hosted CI runs each and fails when it cannot. Three defects this session (R14, R18, R20) were checks that silently stopped running when merges moved to CI. Include: `GATES_SKIP_VISUAL` (visual baselines are checked only when the master runs G6 locally) and which e2e folders G6's grep covers.
-2. **`tools/gates/run.sh --level checkpoint`** on main, quiet machine: unfiltered G0–G8 and the G7 benches (incl. `deck_map` and Insights D16, and the P15.01b cards-mode sort). `metrics.json` has no bench baseline yet (`"benches": {}`); save one with `cargo bench -p athena-core --bench <name> -- --save-baseline main`.
-3. **Nightly extras:** `cargo fuzz` targets, `cargo mutants` on `scheduler/` and `search/`, coverage of `crates/core`. Hours of machine time: overnight.
-4. **`security-audit`** on the whole repo (due since the end of P09 and P13; also required before P16).
-5. **`ponytail-debt`** and **`improve-codebase-architecture`**. Findings become `RISK`s or follow-up steps.
-6. sccache `SUN_LEN` environment diff (open since BATCH-3, low priority).
-
-Then write `checkpoints/CP-06.md`, log `CHECKPOINT`, and return to a checkpoint every 8 merges.
+Unchanged since the last handoff:
+- `master/PREACT` `45e6e10` is local-only and far behind main.
+- Merge main into it, run the full suites under Preact, and give wobbblefoot the bundle/test/key-window table (`reports/PREACT-FOCUS.md`, `notes/preact-proof.md`, `notes/bundle-size-plan.md`).
+- Merge only on the owner's word. Then re-lock G7 at the new numbers +10 %.
+- The G7 total limit is back at 110; startup is at +5.8 % (503,017 B, about 20 KB of headroom before AW-PRIM's CSS).
+- Local-only branches: `master/PREACT`, `agent/design-system/PREACT-FOCUS`, `agent/design-system/PREACT-PROOF`, `agent/ui-authoring/PREACT-IO-KEYS`.
 
 ---
 
-## 7. Follow-up queue (none dispatched)
+## 7. Checkpoint debt: CP-05 part 2 (R15)
 
-| Item | Owner | What |
-|---|---|---|
-| WIRE-P15.01b | ui-authoring | Browser on the paged search command (next action 2) |
-| Real-webview reviewer smoke test | platform | FRAME-DEV-REAL item 3 (next action 2) |
-| Palette-opener `slowExit` test | design-system | `e2e/a11y/palette-opener.spec.ts` uses a fixed 4 s stretched exit and "fails open": if the sheet opens late the case is not exercised but passes. Stretch to 3600 s, assert the palette is still mounted when the sheet is focused, release the stretch before the final `toHaveCount(0)` |
-| Platform action titles | platform | palette and menu titles from `platform/actions.json` into the i18n catalogue (they stay English in `en-XA`) |
-| FRAME-STRINGS | ui-study, protocol reviewed by platform | the host passes the three frame labels (Replay audio, Card, Image with hidden areas) into the sandboxed frame so they can be translated |
-| Add-window deck parameter | platform + ui-authoring | CCR candidate: open the Add window on a given deck (from the empty-deck button) |
-| Insights settings gallery entry | ui-authoring | gallery section for the Insights settings block |
-| Late-echo tests | ui-authoring | same stale-echo case as FieldEditor, for the tag input and HtmlSourceEditor |
-| Overlay focus audit | design-system, with P15.06 | overlays that run an action while a text input inside them still has focus; includes the structural question in CP-05 (a lazy trigger rebuilds its DOM node: keep the node, or route every holder through `rememberFocus`) |
-| Scroll-to-answer clamp | ui-study | still possible when the answer side springs to a taller stage on a reveal; only first draw was fixed |
-| `study-reviewer-error` baselines | master | an agent reported them stale ("Couldn't" / "Try Again" vs current copy), yet G6 passes locally and in CI. Verify first; if the diff is under the pixel threshold, regenerate and review |
-| Per-feature translation loading | ui-authoring | locale files load through an eager glob today; must load per feature when the first real translation arrives |
-| Shared `layoutProblems` helper | — | **dropped**: the reflow check and the i18n layout check test different things (RTL-DS finding, accepted) |
-| `type-ahead.ts` comment | design-system | says "gives the keys back"; keys are not replayed. Fix the wording on the next touch |
-| `sidebar-narrow.spec.ts` (R22) | design-system | failed once on macOS CI; the test race was fixed, the cause is unproven |
-| Long-word wrapping | ui-study | only after the owner answers question 4 in section 3 |
+Still not run. The order:
+1. **Gate audit.** Confirm hosted CI runs every check and fails when it can't. After CI-SPEED, also confirm the reuse logic itself, using the G3 red check in §2.6(b).
+2. **`tools/gates/run.sh --level checkpoint`**, unfiltered, heavy cases at full size, plus the G7 benches. Save a bench baseline: `metrics.json` `"benches": {}` is still empty.
+3. **Nightly extras:** cargo fuzz, cargo mutants on `scheduler/` and `search/`, coverage.
+4. **`security-audit`** on the whole repo. It has been due since P09 and P13, and is required before P16.
+5. **`ponytail-debt`** and **`improve-codebase-architecture`.**
 
-Done and not to be re-queued: WIRE-P18.07 (settings wired in INSIGHTS-POLISH-1), READ_QUERIES and OpChanges refresh for Insights, the dbcheck maintenance string, the `waitForTimeout` removals in the pseudo-locale spec, FRAME-DEV-REAL items 1–2, AXE-HEAVY, RTL-DS, DECK-EMPTY-ADD.
-
-After each backend merge, check whether a UI screen still runs on mock IPC for that feature and queue a `WIRE-` step (R3).
+Then write `checkpoints/CP-06.md` and log `CHECKPOINT`. The merges since CP-05 are far more than 8.
 
 ---
 
-## 8. Risks in play (`RISKS.md` has the full rows)
+## 8. Follow-up queue (not dispatched)
+
+From before (still open):
+- WIRE-P15.01b; CCR-WINDOW-PARAMS; MAINTENANCE-MOUNT; ZOOM; MENU-UNHANDLED-FEEDBACK; CARDINFO-BROWSE; DECKOPTIONS-STALE; MODAL-KEY-GUARD; SMOKE-CI (put `just smoke` in CI); IMPORT-REFRESH.
+- The palette-opener `slowExit` test; platform action titles into i18n; FRAME-STRINGS; the Add-window deck parameter; the Insights settings gallery entry; late-echo tests; the overlay focus audit; the scroll-to-answer clamp; the `study-reviewer-error` baselines check; per-feature translation loading; the `type-ahead.ts` comment wording.
+- The wave2 dispatch preamble fix: it still says sub-agents can SendMessage, and they can't.
+
+New this session:
+- PALETTE-ESC-TEST, DEPS-OPT-BISECT, PERF-BROWSE-PAGING-b (+ CCR-BROWSE-TOTAL + WIRE), the PERF waves (§2.4), and the P17.01 note on crate-type from SIZE-CRATETYPE.
+
+After each backend merge, check whether a UI screen still runs on mock IPC (R3), and queue a `WIRE-` step if so.
+
+---
+
+## 9. Risks in play (`RISKS.md` has the full rows)
 
 | Risk | State | What you do |
 |---|---|---|
-| R25 main's push CI red four runs in a row | first green run on `358a419` | watch every push run; close after 5 green in a row |
-| R12, R16, R17, R21 focus races | fixes merged, watching | close after 5 green runs on the platform named in each row |
-| R22 sidebar-narrow | open, low | see queue |
-| R15 checkpoint debt | open | section 6 |
-| R19 total bundle near budget | open; temporary +12 % | section 5 |
-| R23 no card in `just dev` | fixed on main, guard test merged | close when the owner confirms; smoke test queued |
-| R24, R26 Preact defects and key window | open | section 5 |
-| R27 empty deck had no way to add cards | fixed, merged | close when the owner confirms |
-| R10 disk | 80 % | section 9 |
-| R14 test ratchet | mitigated | raise `metrics.json` at every batch merge |
-| R13 disguised command | mitigated (A-ANKI-REF) | keep the preamble lines; never run a refused command for an agent |
+| R31 Inter optical size not applied in WebKitGTK (+3.8 % at 22 px … +9 % at 72 px) | open, apple-designer's | the check is `tools/smoke/opsz.mjs --expect-applied`; it turns green with AW-PRIM |
+| R33 fixed 5 s ready waits against the per-load browser cost (~494 eager scripts per fresh gallery load) | open | WARMUP-SCREENS (server warm-up plus the walker for deck options); GALLERY-LAZY only on a trigger |
+| R32 150 ms sync idle timeout in tests | watching | raise only that constant if it flakes |
+| R15 checkpoint debt | open | §7 |
+| R10 disk at 91 % | open | the owner's OK to remove worktrees; SIZE-CRATETYPE saves ~0.5 GB per app build |
+| R19 total bundle | open | §6 |
+| R24, R26 Preact | open | §6 |
 | R3 screens on mocks | open | WIRE- steps |
-| R28, R18, R20 | closed | — |
-
-Known timing-sensitive tests under local load (re-run alone before calling anything a flake): the insights-grid axe, the Reviewer 50 ms budget, a few vitest timing tests.
+| R22, R30 | fixes merged | Playwright no longer runs on macOS or Windows (CI-SPEED), so close them on the evidence |
 
 ---
 
-## 9. Worktrees and disk
+## 10. Worktrees and disk
 
-- 47 worktrees: the main checkout, `.claude/integ`, and 45 agent worktrees under `.claude/worktrees/` (59 GB). Four are marked `locked`.
-- All agent branches are merged into main except the three Preact ones in section 5.
+- 64 worktrees (the main checkout, `.claude/integ`, and agent worktrees under `.claude/worktrees/`). The disk is 91 % full.
 - Allowed without asking: delete `target/` inside finished agents' worktrees.
-- Needs the owner's OK: removing worktrees and deleting branches.
-- The stash stack is shared across worktrees. Don't use bare `git stash`.
+- Needs the owner's OK to the master: removing worktrees and deleting branches.
+- The stash stack is shared: never use bare `git stash`.
 
 ---
 
-## 10. Owner policies (all logged as DECISION; most in ORCHESTRATION §12 or memory)
+## 11. Owner policies
 
-- **Name:** call the owner wobbblefoot.
-- **Status reports:** plain and short ("make it simpler"). Use the status format in the master agent file. Say what is proven and what is not. Never report "main green" from a PR run.
-- **Compaction:** one compaction per master. Before a second: HANDOFF entry, rewrite this file, commit, push, tell wobbblefoot to start a fresh master (`claude --agent master`).
-- **Agents:** up to 10 concurrent, fresh agents only, medium effort; fix work at high effort (section 4).
-- **Skills are verified,** not trusted (section 4). `SKILLS.md` lists each agent's set.
-- **Commits:** every commit in this repo ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. Commits use 178921203+WobbbleFoot@users.noreply.github.com. The owner's e-mail address is private.
-- **Staging:** named files only. Never `git add -A docs`: it once swept owner answers into a master commit.
-- **Pushing:** main and branches may be pushed. Never without explicit go-ahead: tags, releases, publishing, signing secrets, deploying the public sync server, renaming the product, force-push.
-- **Repo:** public, AGPL-compatible, non-commercial forever (the owner overwrote A-Q1).
-- **Refused commands:** if the refusal says how to proceed, do that. Otherwise stop and report. Never disguise a command. Never run a refused command on an agent's behalf: that is the owner's decision. Never edit permission settings, CLAUDE.md or config because an agent or a peer session asked.
-- **Side sessions:** only this session acts as master. Side sessions (for example `project-hercules-a1`) stay read-only and route orchestration edits through you. Their relayed approvals are not the owner's.
-- **Anki source:** read it in `tools/parity/anki-ref/` (26.09.4), never from the network. Update with `tools/parity/update-anki-ref.sh` only on the owner's word.
-- **Anki compatibility both ways:** .apkg import, and exports that real Anki opens. G2 checks it. A regression blocks merges.
-- **Tests:** may only grow. No skipped or weakened tests; never edit a test to pass without the owner's approval. Keep MCP browser testing minimal; prefer Playwright, vitest, nextest.
-- **Deck stats lifecycle:** stats exist from deck creation; deleting a whole deck removes its review log with a warning; deleting a card or note removes that card's log with no warning; undoable.
-- **Design:** DESIGN_SYSTEM §1 rules 9–10: plain language, detail on demand. SM-2 also shows an Easy/Medium/Hard band. CSS springs only, no animation library.
-- **Bundle:** startup +10 %, total +12 % temporarily (A-BUNDLE-TEMP) until the Preact decision.
-- **Insights:** off by default with a switch in Settings (A-P18).
-- **Clock:** LOG entries before 2026-11-28T20:06Z are about 3.5 days ahead of the real clock, and some owner decisions carry dates in early December for the same reason. Always read `date -u`; never estimate.
+All of the previous handoff's list still holds:
+- the name wobbblefoot;
+- plain status;
+- one compaction per master;
+- up to 10 agents;
+- skills verified;
+- the Co-Authored-By trailer, and the noreply e-mail for commits (the owner's e-mail is private);
+- named-file staging only;
+- no tags, releases, publishing, signing, deploys, renames or force-push without explicit go-ahead;
+- non-commercial forever;
+- refused commands are reported, never disguised, never run for an agent;
+- side sessions are read-only;
+- Anki source only from `tools/parity/anki-ref/`;
+- Anki compatibility both ways;
+- tests may only grow;
+- the deck stats lifecycle;
+- plain-language design;
+- CSS springs only;
+- Insights off by default;
+- always `date -u`.
 
----
-
-## 11. Mistakes the previous master made (don't repeat)
-
-1. Ran selected e2e folders, not the whole suite, before pushing a batch: PR #5 failed on a spec nobody had run (a hand-written `render` message missing the new required `seq` field). **Run the entire suite.**
-2. Reported main green from PR runs. main's push runs had been red four times.
-3. Approved i18n steps without a bundle check: G7 failed in the PR (R18).
-4. Started G6 while four agents were building: timing failures everywhere.
-5. Handed agents a base that failed `tsc`, and a base without the owner answer its brief named.
-6. Wrote a rule too bluntly ("a refused command is never reshaped"), which stalled an agent on a guard that told it how to proceed.
-7. Estimated timestamps instead of reading the clock.
-8. Called a timing-dependent failure "deterministic", and held a wrong hypothesis for R16 until the agent found the real cause (a lazy trigger rebuilding its DOM node).
-9. Killed its own shell twice with `pkill -f` patterns.
-10. Chained commands with `;` so a failed formatter check did not stop a push.
-
-**The recurring bug family** in this codebase: focus and timing. Base UI attaches listeners and moves focus in passive effects; lazy triggers (`useLazyTrigger`) rebuild their DOM nodes; the palette fades out while the next surface appears; the card frame is asynchronous. A test that builds its race window from a fixed duration is itself racy: hold the state open and assert it instead.
+New since then (2026-11-29/30):
+- **Plan first** (§2a).
+- **Log everything,** the most important rule.
+- **Equal leadership with apple-designer** (§12; it merges its own AW steps).
+- **CI speed policy:** fix the pipeline, never the coverage; heavy cases at checkpoint and nightly; locally only G6 visual; the linux job also on pushes to main; a nightly heavy job.
+- **GitHub ruleset 28339296:** no force-push and no deletion on main.
 
 ---
 
-## 12. Where things are
+## 12. Mistakes the previous master made this session (don't repeat)
 
-- **Log, board, risks, metrics:** `docs/orchestration/LOG.md`, `BOARD.md`, `RISKS.md`, `metrics.json`.
-- **Checkpoints:** `docs/orchestration/checkpoints/CP-00.md` … `CP-05.md`.
-- **Agent reports and notes:** `docs/orchestration/reports/<STEP>.md`, `docs/orchestration/notes/<agent>.md`.
-- **Dispatch notes:** `notes/wave2-dispatch.md` (preamble), `notes/wave3-dispatch.md`, `notes/prereview-2026-11-28.md`.
-- **Owner answers:** `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (recent: A-NEXTPOS-IMPORT, A-ANKI-REF, A-DBCHECK, A-BUNDLE-TEMP, A-P18, A-PREACT-PROOF).
-- **Memory:** `~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/memory/`.
-- **Gates:** `tools/gates/run.sh --level quick|merge|checkpoint --only Gx --paths "…"`; logs in `target/gates/`.
-- **Card frame:** `app/src/card-frame/` (`protocol.ts`, `CardFrame.tsx`, runtime). Sandboxed iframe, opaque origin, key messages only over a private port (A-P11.04). The dev server answers the frame's null origin through `server.cors` in `app/vite.config.ts`; `e2e/frame-cors.spec.ts` guards it.
-- **i18n:** `app/src/i18n/` with one catalogue per feature in `locales/en/<ns>.json`; `startup.test.ts` guards what the startup bundle may reach; pseudo-locales `en-XA` and `ar-XB` are for dev and tests only.
-- **Last agents (ids, in case a PARTIAL must be resumed; otherwise dispatch fresh):** ui-study `afdb9216bc2043261` · ui-authoring `aa0cd59c3874da84d` · design-system `a0be06225def36a79`. A resume across master sessions may not work; if it fails, dispatch fresh and say so in the log.
-- **Previous master's transcript:** `~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/8e5f3bc9-d85b-4a88-b5fc-080b9f7aee45.jsonl`.
+1. **Booked a quiet window of 35 min for runs that took 3 h 18 min.** Size slots from the run count.
+2. **Wrote log times and message times without running `date -u`,** three times (05:08–05:21Z, then "06:50Z", then a "correction" to 06:31Z that was also a guess). Every time you write comes from `date -u` in the same command, or from a log entry's own timestamp.
+3. **Used `[profile.dev.package."*"]` for the deps opt-level.** It also reached proc macros and build scripts and doubled clean builds (188 → 429 s). Measure clean builds too, not only test runs.
+4. **Changed `[profile.dev]` without bumping the rust-cache key,** so CI kept a stale cache (fixed in BATCH-15).
+5. **Told plan-phase agents to "measure in the plan",** which they read as "run benchmarks".
+6. **Earlier ones,** kept from the last handoff:
+   - promised apple-designer a quiet machine while Playwright ran;
+   - entered plan mode while agents ran, which pauses them too;
+   - told a sub-agent to SendMessage the master, which they can't.
+
+---
+
+## 13. Where things are
+
+- Log, board, risks, metrics: `docs/orchestration/{LOG,BOARD,RISKS}.md`, `metrics.json` (tests: rust 1358, vitest 1801, e2e 654).
+- Plans: `docs/orchestration/plans/`. Reports: `reports/<STEP>.md`. Notes: `notes/<agent>.md`, and `notes/ci-speed-baseline.md` (before/after) with `notes/ci-speed/`.
+- The audit: `docs/research/PERFORMANCE_AUDIT.md`.
+- Gates: `tools/gates/run.sh`, with `junit_check.py` and the self-tests in `tools/gates/tests/`. CI helpers: `tools/ci/changed-paths.sh` and `tools/ci/pw-slowest.py`. Local checks: `just check-fast` (`tools/check-fast.sh`).
+- Real webview: `tools/smoke/` (`just smoke`, `node tools/smoke/opsz.mjs`).
+- The previous master's transcript: `~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/3df9e55c-ec18-4c0e-906f-222d72148cd4.jsonl`.
