@@ -1,6 +1,6 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T10:17Z (master session master-session-housekeeping-plan). Progress 146/166 PROGRESS steps (nothing merged yet this session). main `4bdd699` (BATCH-16 + docs); main CI green. Disk 66 % (67 GB free), 16 worktrees._
+_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T10:37Z (master session master-session-housekeeping-plan). Progress 147/166 PROGRESS steps (P19.11 merged this session). main `4bdd699` (BATCH-16 + docs); main CI green. Disk 66 % (67 GB free), 16 worktrees._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
@@ -15,7 +15,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | ui-study | — | idle; CARDINFO-BROWSE APPROVED (incl. the key-guard bug fix), joins BATCH-18 | 2026-11-30T10:17Z | STUDY-ANSWER-MENU merged |
 | ui-authoring | — | idle; MAINTENANCE-MOUNT approved, in BATCH-17 | 2026-11-30 | EDITNOTE-OUTSIDE-STUDY merged |
 | sync | — | idle; next SYNC-JOBID (small) | — | CI-SPEED-SYNC merged |
-| apple-designer (session build-alive-focus-design; equal lead; **top priority**, owner 2026-11-30) | P19.11 AW-EXPLORE | mix page checks running; its runs and reviews go first | 2026-11-30T10:17Z | P19.02 merged |
+| apple-designer (session build-alive-focus-design; equal lead; **top priority**) | P19.03–P19.10 re-plan | AW-EXPLORE (P19.11) MERGED 04e674c; re-plan to the owner next (fresh session likely); AW-PRIM branches only after BATCH-17/18 are on main | 2026-11-30T10:37Z | P19.11 merged |
 | Project Hercules chat agent (owner's read-only chat session) | — | relays owner questions | 2026-11-30 | Preact answer delivered |
 | ci-speed-pipeline-optimization (previous master 3df9e55c) | — | idle, still listed; owner may close it | 2026-11-30 | handed off 07:28Z |
 | PERF-AUDIT | — | session ended; post-merge re-measurement falls to the agents' own before/after timings unless restarted | — | DEPS-OPT-NAMED measured |
@@ -38,7 +38,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 5. CI-SPEED finish (nightly heavy cron after 2026-12-01T03:17Z; G3 red check), CP-06 (R15) after this wave, then P18.09.
 
 ## Blocked
-- P19.03 AW-PRIM onward: the owner's approval of apple-designer's P19.03–P19.10 re-plan (direction decided: A-APPLE-WEB-3).
+- P19.03 AW-PRIM onward: the owner's approval of apple-designer's P19.03–P19.10 re-plan (direction decided: A-APPLE-WEB-3, prototype D); and BATCH-17/18 on main first.
 - P15.04 (owner screen-reader walkthrough, after the AW screens), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0. Preact held (A-PREACT-HOLD).
 
 ## Waiting on wobbblefoot
@@ -54,4 +54,4 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 A-CARDINFO-BROWSE-TEST, A-APPLE-WEB-3 (Alive + Focus speeds + Athena glow + one action colour), A-CARDINFO-STUDY-TEST, A-PREACT-HOLD; worktree and branch cleanup done (57 worktrees, 495 branches); pushes allowed.
 
 ## Merged (last 10)
-BATCH-16 (PR #15) · BATCH-15 (PR #14) · BATCH-14 (PR #13) · BATCH-13 (PR #12) · BATCH-12 (PR #11) · BATCH-11 (PR #10) · CI-SPEED (PR #9) · PERF-AUDIT (docs) · BATCH-10 (PR #8) · P19.02 AW-TOKENS (PR #7)
+P19.11 AW-EXPLORE (04e674c, by apple-designer) · BATCH-16 (PR #15) · BATCH-15 (PR #14) · BATCH-14 (PR #13) · BATCH-13 (PR #12) · BATCH-12 (PR #11) · BATCH-11 (PR #10) · CI-SPEED (PR #9) · PERF-AUDIT (docs) · BATCH-10 (PR #8) · P19.02 AW-TOKENS (PR #7)
