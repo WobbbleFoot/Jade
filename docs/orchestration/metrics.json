@@ -46,7 +46,7 @@
     "P12.07a": "pass"
   },
   "ignored": {
-    "rust": 1358,
+    "rust": 0,
     "ts": 0
   },
   "merges": [],
@@ -58,7 +58,7 @@
   "tests": {
     "e2e": 664,
     "rust": 1358,
-    "vitest": 1801
+    "vitest": 1823
   },
   "updated": "2026-11-29T08:18Z"
 }
