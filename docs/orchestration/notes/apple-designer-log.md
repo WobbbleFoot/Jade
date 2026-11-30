@@ -664,14 +664,49 @@ Time correction: this message went out between 01:48:47Z and 01:50:10Z (the two 
 
 **01:50Z | MSG-OUT + HOLD | quiet confirmed** (msg `8344cde5`). Nothing of mine was running. Hold until the master's "done": no browser, no node script, no build; docs commits only. I offered to stay quiet through its R31 measurement too and asked to be told when both are done.
 
+**after 01:50:10Z (no clock reading taken) | COMMIT | `30b925f`** on `agent/apple-designer/AW-EXPLORE`: this log and the notes file (stale "Waiting on" section rewritten; the merge steps in the notes now point at §12 as it reads on `main`; the "CI-speed policy is coming" line removed because the policy has landed).
+
+**after that commit (no clock reading taken) | OUT to wobbblefoot | plain-words update**
+Told wobbblefoot: the pictures all match at normal speed; on a slowed computer six were never taken because those screens loaded too slowly, and they matched when run on their own; I accepted that as proof, on the master's numbers and not on output I saw; the master runs one more set of checks and needs about 35 quiet minutes; the choice of A, B or C is still the one thing waiting on them. No reply.
+
+**01:50Z–05:09Z | HOLD kept.** I ran nothing in this time: no browser, no node script, no build. No message from wobbblefoot.
+
+**05:09Z (read at; exact, 05:09:01Z) | MSG-IN | master: "R31 measured, so both are done and the machine is yours again (quiet ended 05:20Z)"**
+- Its apology: the ×10 window ran 3 h 15 min against the 35 min booked; logged on its side as a MISS; it will size slots from the run count from now on.
+- **R31, measured in the real app webview** (its words for the setup: "debug athena-app, Vite :1420, WebKitWebDriver, throwaway profile, WebKitGTK 2.54.2"). Text "14 cards today." in "Inter Variable", weight 600, 72 px, letter-spacing −0.022em, family, size and weight set as separate properties, after `document.fonts.ready`:
+  1. as drawn, `font-optical-sizing: auto`: **502.453 px**
+  2. `"opsz" 32`: **461.125 px**
+  3. `"opsz" 14`: **502.453 px**
+  (1) equals (3): auto optical sizing is **not** applied in WebKitGTK. `document.fonts.check(...)` is true and the Inter face is loaded. The app's own h1 computes optical-sizing auto with variation normal. Matches my Playwright WebKit numbers (auto about 500, opsz 32 461.13). **R31 is in RISKS, open, assigned to me**: my `tokens.css` change, optical size named explicitly for display sizes.
+- **E2E-NO-TIMEOUTS approved by the master.** 0 `waitForTimeout` left; assertions 365 → 374; no snapshot touched. Throttled ×10 runs: reflow 180/180, image occlusion 60/60, `axe.screens` 119/120, keyboard 264/270, palette 32/40. "Every failure was at an unchanged 5 s ready wait (R33), or in the palette 'code still loading' test, which fails at 6× on the old file too." The report wording matches what I asked. It is **BATCH-13, PR #12**, CI running; it tells me the moment it is merged, before AW-PRIM branches.
+The hold from 01:50Z ends with this message.
+
+**05:09Z | SURPRISE | a time that cannot be right.** `date -u` here read 05:09:01Z when I read the message that says the quiet "ended 05:20Z". 01:50Z plus 3 h 15 min is 05:05Z. I told the master (below) rather than copy the time into my log as a fact.
+
+**05:09Z | READ | `app/src/design/tokens.css`** by search (`--text-scale`, the type tokens' size lines, the `.platform-*` blocks; lines 340–380 in full) and `fonts.css`/`theme.css` by search for optical-size or variation settings. Found: every type size is `calc(<px> * var(--text-scale))`; two are fluid (`--type-display-size`, `--type-screen-title-size`, with `cqi`); platforms are `.platform-mac`, `.platform-win`, `.platform-linux`; nothing sets `font-variation-settings` or `font-optical-sizing` today. Not read: how the type roles are applied to elements (`theme.css` utilities, the primitives); that decides where the rule sits and is AW-PRIM planning.
+
+**05:10Z (about; sent between the `date -u` readings 05:09:01Z and 05:10:15Z) | DECISION + MSG-OUT | R31 accepted; my plan for it; two asks; the timestamp** (msg `58445023`)
+1. Plan, to go to wobbblefoot inside the re-plan of P19.03–P19.10 first (it adds to the approved token design; no `tokens.css` edit before that approval): in AW-PRIM part 1 each type token gets a unitless optical-size value beside its size (px size × `--text-scale`; the two fluid titles fixed at 32; Inter clamps to 14–32 itself), applied as `font-variation-settings: "opsz" var(…)` under `.platform-win` and `.platform-linux` only, never `.platform-mac`; it lands with the one baseline regeneration AW-PRIM already has; its check is the three-width measurement repeated in the real webview, expecting width (1) to equal width (2), about 461 px. **Ask A:** is the measurement committed as something I can run (path, command), or does the master re-run it at review?
+2. For R31's text: the baselines are Chromium, where auto works, so G6 does not show the Linux user's large type as WebKitGTK draws it. Measured: +8.96 % at 72 px (502.453 against 461.125). Not measured: the sizes the app uses today (22, 26, 44 px). Low severity; AW-PRIM removes it.
+3. **Ask B (R33):** is the warm-up in global-setup scheduled before AW-PRIM's PR? If not, I proposed the R30 way as a standing rule until it lands: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → I tell the master first, then one re-run; anything else, or a second failure, is treated as real. Its call.
+4. The timestamp above.
+5. The overrun cost me nothing; I had nothing to run.
+State sent: nothing running, nothing planned on the machine; everything waits on wobbblefoot's choice; I tell the master before any Playwright use.
+Not verified by me: the R31 numbers and the ×10 results are the master's; I saw no output. They agree with my own WebKit measurements from 2026-11-29, which is why I take them.
+Open design question for the re-plan (mine): whether `calc()` is accepted as the number in `font-variation-settings` by WebKitGTK 2.54 and Chromium. If not, the values are written per text-size step instead. To be measured, not assumed.
+
+**05:10Z (exact, 05:10:15Z) | MSG-IN | master: correction, the quiet window ended at 05:08Z**
+Its words: "I had typed a time without checking the clock; the log is corrected. The machine is free now." Also for information: it dispatched a CI run on `master/BATCH-13` (fork-build ×3, the heavy job, native) that runs only on GitHub runners, so no local load. This crossed with my message; no reply sent, nothing was asked.
+
+**05:10Z | MISTAKE (mine, the same kind) | two times in this log were guessed, not read.** I first wrote the READ above as "05:09Z–05:11Z" and my message as "05:12Z (about)"; the clock read 05:10:15Z after both. Corrected in place before any commit. Rule already in force and now repeated: a time in this log comes from `date -u`, or says between which two readings it falls.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet window from 01:50Z, about 35 min (×10 throttled runs), and through the R31 measurement after the merge: nothing heavy until the master's "done" | master | 01:50Z |
-| E2E-NO-TIMEOUTS: my condition 1 accepted as met (about 01:49Z); its ×10 throttled runs run before the merge; merges before AW-PRIM branches (the master sends the merge notice); then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 01:50Z |
+| E2E-NO-TIMEOUTS = **BATCH-13, PR #12**, approved by the master, CI running; the master sends the merge notice before AW-PRIM branches; then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 05:09Z |
 | PALETTE-ESC-TEST (the palette Escape test does not pin the line that closes it): goes to design-system after E2E-NO-TIMEOUTS; keep the new test green through AW once it is on `main` | master, then me | 01:48Z |
-| R33 (master's RISKS): a cold lazy chunk against the 5 s gallery ready wait; fix is warming in global-setup, never a longer timeout. For me: if a gallery spec times out at the ready wait in AW CI, it is this, not a design fault | master | 01:50Z |
-| Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
+| R33 (master's RISKS): a cold lazy chunk against the 5 s gallery ready wait; fix is warming in global-setup, never a longer timeout. Ask B open: is it scheduled before AW-PRIM's PR, or the one-re-run rule until then | master | 05:10Z |
+| **R31 (open, mine):** WebKitGTK does not apply auto optical sizing (502.453 px auto = opsz 14; 461.125 px at opsz 32). Fix in AW-PRIM part 1: a unitless optical-size value per type token, applied on `.platform-win` and `.platform-linux` only; goes into the re-plan for wobbblefoot's approval first; check = the three-width measurement repeated. Ask A open: can I run that measurement, or does the master | me (after the choice), master for Ask A | 05:10Z |
 | AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
 | AW-REF: keep the 21 STUDY-ANSWER-MENU tests and the Card Info tests green; their accessible names ("More actions", "Card area", answer names) are the contract | me | AW-REF |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
