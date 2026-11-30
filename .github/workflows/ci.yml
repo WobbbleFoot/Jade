@@ -314,6 +314,9 @@ jobs:
         run: docker build -f packaging/sync-server/Dockerfile -t athena-sync-server:fork-build .
 
       - name: Upload unsigned installers
+        # The unsigned Windows installer is not uploaded for now (master, 2026-11-30). The Windows
+        # bundle is still built here, so a broken one is still caught.
+        if: runner.os != 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: athena-unsigned-${{ runner.os }}
