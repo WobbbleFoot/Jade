@@ -296,12 +296,13 @@ describe("tokens.css structure", () => {
     }
   });
 
-  it("body text is 13/18 on macOS and 14/20 elsewhere (§6)", () => {
-    const base = (classes: string[]) => computeCustomProperties(rules, { classes });
-    expect(base(["platform-mac"]).get("--type-body-base")).toBe("13px");
-    expect(base(["platform-mac"]).get("--type-body-leading-base")).toBe("18px");
-    expect(base(["platform-win"]).get("--type-body-base")).toBe("14px");
-    expect(base(["platform-linux"]).get("--type-body-leading-base")).toBe("20px");
+  // D4 (A-APPLE-WEB): was "body text is 13/18 on macOS and 14/20 elsewhere".
+  it("the root text size is 14/20 on every platform (§2.2, §6)", () => {
+    for (const platform of ["platform-mac", "platform-win", "platform-linux"]) {
+      const props = computeCustomProperties(rules, { classes: [platform] });
+      expect(props.get("--type-body-base"), platform).toBe("14px");
+      expect(props.get("--type-body-leading-base"), platform).toBe("20px");
+    }
   });
 
   it("Linux and reduced transparency make the sidebar and materials opaque (§2.4)", () => {
@@ -319,13 +320,20 @@ describe("tokens.css structure", () => {
   it("the spacing, radius and type scales match the spec (§2.2–2.3)", () => {
     const props = computeCustomProperties(rules, { classes: [] });
     expect(props.get("--space-unit")).toBe("4px");
-    expect(["xs", "sm", "md", "lg", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
+    // D4 (A-APPLE-WEB): sm was 6px, xl was 20px; tall is new (controls too tall to be a pill).
+    expect(["xs", "sm", "md", "lg", "tall", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
       "4px",
-      "6px",
+      "8px",
       "10px",
       "14px",
-      "20px",
+      "22px",
+      "28px",
     ]);
+    const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    expect(themeCss).toContain("--radius-tall: var(--r-tall);");
+    // Content rows are 44 px; the Browse table's compact choice is 32 px (§2.3, §5.5).
+    expect(props.get("--table-row-regular")).toBe("calc(44px * var(--text-scale))");
+    expect(props.get("--table-row-compact")).toBe("calc(32px * var(--text-scale))");
     expect(props.get("--type-large-title-size")).toBe("calc(26px * var(--text-scale))");
     expect(props.get("--type-numeral-xl-tracking")).toBe("-0.5px");
   });

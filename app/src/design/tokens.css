@@ -138,10 +138,12 @@
 
   /* Radius (§2.3). Concentric rule: inner radius = outer radius − padding. */
   --r-xs: 4px;
-  --r-sm: 6px;
+  --r-sm: 8px;
   --r-md: 10px;
   --r-lg: 14px;
-  --r-xl: 20px;
+  /* Controls and small tiles too tall to be a pill (two-line answer buttons, end-screen facts). */
+  --r-tall: 22px;
+  --r-xl: 28px;
   --r-full: 9999px;
 
   /* Hairlines: 1 px, 0.5 px on 2× displays (see @media below). */
@@ -153,8 +155,8 @@
 
   /* List/table row heights (§5.5 row density). They scale with text so 125 % never clips (§7).
      The Table measures these (virtualisation needs the exact height). */
-  --table-row-regular: calc(28px * var(--text-scale));
-  --table-row-compact: calc(22px * var(--text-scale));
+  --table-row-regular: calc(44px * var(--text-scale));
+  --table-row-compact: calc(32px * var(--text-scale));
 
   /* Motion fallbacks for CSS-only transitions (§2.5). Springs live in motion.ts. */
   --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -324,12 +326,6 @@
   /* 24 px and 4 px on the 4-pt spacing scale. */
   --insights-tile-size: calc(var(--space-unit) * 6);
   --insights-tile-gap: var(--space-unit);
-}
-
-/* Body size is 13/18 on macOS, 14/20 elsewhere (§6). */
-.platform-mac {
-  --type-body-base: 13px;
-  --type-body-leading-base: 18px;
 }
 
 /* The system font applies its own size-specific tracking (§2.2): the new scale adds none. */
