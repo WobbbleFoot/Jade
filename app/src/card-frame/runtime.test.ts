@@ -376,11 +376,13 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     finish: () => void;
   }
   let anims: FakeAnim[] = [];
+  let awaited = 0;
   const proto = Element.prototype as unknown as { animate?: unknown };
   let original: unknown;
 
   beforeEach(() => {
     anims = [];
+    awaited = 0;
     original = proto.animate;
     proto.animate = function (
       this: Element,
@@ -402,6 +404,14 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
           a.onfinish?.();
         },
       };
+      // Anything that would await the fade reads one of these promises.
+      for (const name of ["finished", "ready"] as const)
+        Object.defineProperty(a, name, {
+          get() {
+            awaited += 1;
+            return new Promise(() => undefined);
+          },
+        });
       anims.push(a);
       return a;
     };
@@ -489,6 +499,21 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     expect(posted.at(-1)).toHaveProperty("answerTop");
     expect(anims).toHaveLength(2);
     expect(anims.some((a) => a.cancelled)).toBe(false);
+  });
+
+  // answer -> next card < 50 ms (DESIGN_SYSTEM §5.3): the render path is synchronous. The fade is
+  // started and forgotten: `drawn` is posted in the same call, before any animation has finished,
+  // and nothing reads an animation's `finished`/`ready` promise (nothing awaits the fade).
+  it("never awaits the fade: render returns synchronously, drawn goes out with the fade running", () => {
+    const { render, posted } = setup();
+    render({ html: Q });
+    const drawnBefore = posted.filter((m) => (m as { type: string }).type === "drawn").length;
+    render({ html: Q, side: "answer", seq: 2 });
+    expect(anims).toHaveLength(2);
+    expect(anims.every((a) => !a.cancelled)).toBe(true);
+    const drawn = posted.filter((m) => (m as { type: string }).type === "drawn");
+    expect(drawn).toHaveLength(drawnBefore + 1);
+    expect(awaited).toBe(0);
   });
 
   it("autoplays at reveal and forwards keys during the fade", () => {

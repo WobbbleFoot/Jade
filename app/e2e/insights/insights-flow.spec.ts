@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { APP_THEMES, axeViolations, goTo, openApp } from "../a11y/helpers";
+import { waitForCardFrameAnimations } from "../gallery-helpers";
 import { openInsightsDashboard } from "./helpers";
 
 /**
@@ -52,6 +53,8 @@ for (const theme of APP_THEMES) {
     const stats = page.getByRole("group", { name: "Card statistics" });
     await expect(stats.locator("dt").first()).toHaveText("Right");
     await expect(stats.locator("dt").nth(1)).toHaveText("Wrong");
+    // The answer fades in inside the frame (120 ms): axe must not read it half-faded.
+    await waitForCardFrameAnimations(page);
     expect(await axeViolations(page), "card").toEqual([]);
 
     // Next, then previous (Right and Left arrow keys), staying out of the frame's keys.
