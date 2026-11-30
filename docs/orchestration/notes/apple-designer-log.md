@@ -625,11 +625,52 @@ For E2E-NO-TIMEOUTS' proof runs; the main one is my condition 1 (`gallery.visual
 
 **00:38Z | MSG-OUT + HOLD | quiet confirmed** (msg `c0ed0439`). Nothing of mine was running. Hold until "done": no browser, no node script, no build; docs commits only.
 
+**00:40Z (about) | OUT to wobbblefoot | plain-words update**
+Told wobbblefoot: the master asked for a quiet computer for about 40 minutes from 00:39 UTC to prove that the saved pictures still match after the waiting change; nothing of mine is running; trying the three versions meanwhile is fine but can disturb the timing numbers; the one thing still waiting on them is the choice of A, B or C. No reply.
+
+**01:48Z (read at; exact) | MSG-IN | master: "done", the quiet window is over; E2E-NO-TIMEOUTS results against my condition 1, "it's your condition, so you rule"**
+As the master reported them (I have not seen the run output):
+- Three normal runs (`PW_VISUAL=1`, current baselines, no update): 416/416 each, "zero screenshot differences".
+- One run at 6× throttle (workers=3): 410 passed, 6 failed. All 6 failed at the 5 s `expect([data-gallery-ready]).toBeVisible()` wait, before any screenshot was taken. That line is unchanged from `main`: the lazy deck-options and insights-grid chunks compile slowly at 6×. The six: light `insights-grid`, `deck-options-empty`, `deck-options-fsrs-degraded`; light-hc `deck-options`, `deck-options-empty`, `deck-options-worst`.
+- Re-run at 6× with workers=1: all 21 matching tests passed, screenshots included. "So no screenshot differed in any run, but there was no single clean throttled pass of all 416."
+- Not done: the throttled ×10 runs of the individual waits ("time ran out").
+- Finding: the palette Escape test stays green with `if (typed.escape) onClose();` removed, on `main` and on its branch: a gap that was there before; it queues PALETTE-ESC-TEST.
+- No assertion removed, 9 added, no fixed waits, no baselines touched; the `goTo` h1-in-main contract verified.
+- Its question: do I accept condition 1 as met, or do I want a second clean full throttled run (about 25 min of quiet) before it merges? Either way it merges before AW-PRIM branches.
+The hold from 00:38Z ends with this message.
+
+**01:49Z | READ | the plan on `origin/main` again** (`git fetch origin`, then `git show origin/main:docs/orchestration/plans/E2E-NO-TIMEOUTS.md`, whole file) to rule on my own words and not from memory. Condition 1 as written there: "zero differences in three normal runs and one run under 6× CPU throttle"; "A difference is a finding: fix it with a state wait". The ×10 throttled runs are in the plan's own "Proof" section, not among my four conditions.
+
+**01:50Z (about) | DECISION + MSG-OUT | condition 1 accepted as met; no second throttled run asked** (msg `68491c29`)
+Reasons, as sent:
+- The condition is about pictures. 3 × 416 at normal speed with zero differences. At 6×: 410 compared with zero differences, and the other 6 compared with zero differences in the workers=1 re-run. So each of the 416 pictures was compared under 6× throttle at least once and none differed.
+- The 6 failures are a timeout at an unchanged guard, before any picture: the guard failed loudly instead of taking an early picture. That is the safe direction and what my condition 2 (ready before settled) is for.
+- A second full run would only measure whether an unchanged 5 s wait survives 6× with 3 workers. The condition does not ask that.
+- AW-PRIM regenerates every baseline on the final helper on a quiet machine and re-runs three times.
+What I did not do: see the run output. I said so ("I am ruling on your numbers").
+Two asks that do not block the merge: (1) the report says "no single clean throttled pass of all 416", names the six, says they stopped at the unchanged ready wait, and gives the workers=1 re-run of 21; (2) a RISKS line: a cold lazy chunk against a 5 s wait is the same family as R30.
+On the ×10 runs: the master's plan, the master's call. My view as sent: `goTo` in `a11y/helpers.ts` is behind most a11y specs and they run in CI on every `app/` PR, mine included, so I would rather they ran before the merge; the machine is free from my side until wobbblefoot chooses; if it merges without them the report says "not done".
+PALETTE-ESC-TEST: agreed; by the wiring-fix rule it goes to its agent now; I keep the new test green through AW.
+A letter-versus-purpose note for myself: by the letter ("one run") the throttled part was two runs (one of 416, one of 21). I judged the purpose met and said exactly what was and was not run, so wobbblefoot or the master can disagree with the facts in front of them.
+Time correction: this message went out between 01:48:47Z and 01:50:10Z (the two `date -u` readings around it), so "01:50Z (about)" above means about 01:49Z.
+
+**01:50Z (exact, 01:50:10Z) | MSG-IN | master: "agreed on all of it"; "quiet please, about 35 min from now"**
+- The ×10 throttled runs happen before the merge; that is what the quiet is for.
+- **R33** is in RISKS: a cold lazy chunk against the 5 s ready wait, R30 family; "fix by warming in global-setup, never a longer timeout".
+- The report will state the throttled result exactly as I asked.
+- PALETTE-ESC-TEST goes to design-system right after this step.
+- It sends "done", then the merge notice.
+- R31 is next after the merge: the three-width measurement in the real webview, "while the machine is still quiet".
+
+**01:50Z | MSG-OUT + HOLD | quiet confirmed** (msg `8344cde5`). Nothing of mine was running. Hold until the master's "done": no browser, no node script, no build; docs commits only. I offered to stay quiet through its R31 measurement too and asked to be told when both are done.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet window from 00:39Z, about 40 min: nothing heavy until the master's "done" | master | 00:38Z |
-| E2E-NO-TIMEOUTS in proof runs; merges before AW-PRIM branches (the master tells me); then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 00:38Z |
+| Quiet window from 01:50Z, about 35 min (×10 throttled runs), and through the R31 measurement after the merge: nothing heavy until the master's "done" | master | 01:50Z |
+| E2E-NO-TIMEOUTS: my condition 1 accepted as met (about 01:49Z); its ×10 throttled runs run before the merge; merges before AW-PRIM branches (the master sends the merge notice); then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 01:50Z |
+| PALETTE-ESC-TEST (the palette Escape test does not pin the line that closes it): goes to design-system after E2E-NO-TIMEOUTS; keep the new test green through AW once it is on `main` | master, then me | 01:48Z |
+| R33 (master's RISKS): a cold lazy chunk against the 5 s gallery ready wait; fix is warming in global-setup, never a longer timeout. For me: if a gallery spec times out at the ready wait in AW CI, it is this, not a design fault | master | 01:50Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
 | AW-REF: keep the 21 STUDY-ANSWER-MENU tests and the Card Info tests green; their accessible names ("More actions", "Card area", answer names) are the contract | me | AW-REF |
