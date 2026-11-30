@@ -70,5 +70,11 @@ tauri-plugin-window-state = "2.5"
 webkit2gtk = { version = "2.0", features = ["v2_8"] }
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
+# Tests drive `Webview::on_message` and the plugin hooks through Tauri's mock runtime, so the
+# ACL and navigation tests exercise Tauri's own code (SEC-S01a). Dev builds only; nothing new in
+# the tree: the feature only exposes `tauri::test`.
+[dev-dependencies]
+tauri = { version = "2.12", features = ["test"] }
+
 [lints]
 workspace = true
