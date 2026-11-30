@@ -56,45 +56,33 @@ test("letters typed straight after the shortcut reach the palette input (late fr
 });
 
 test("Escape pressed straight after the shortcut closes the palette again", async ({ page }) => {
-  // The same late frames, counted: `__rafPending` is the number of callbacks still queued.
   await page.addInitScript(() => {
-    const w = window as unknown as { __rafPending: number };
-    w.__rafPending = 0;
     const frame = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (callback) => {
-      w.__rafPending++;
-      return frame(() => {
+    window.requestAnimationFrame = (callback) =>
+      frame(() => {
         setTimeout(() => {
-          try {
-            callback(performance.now());
-          } finally {
-            w.__rafPending--;
-          }
+          callback(performance.now());
         }, 1000);
       });
-    };
   });
   await openApp(page);
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.keyboard.press("Escape");
   // A palette that wrongly stayed in the queue appears only after its code has loaded, it has
-  // mounted and its queued frame has run. So wait for each in turn, by state: the network idle (the
-  // palette chunk is in), then a probe frame queued now. Every frame is a second late here, so the
-  // probe fires after the palette has mounted and queued its own frame; wait until the probe has
-  // fired and nothing is pending. Then the state is final (no time window).
+  // mounted and its queued frame has run. Wait for each by state: the network idle (the palette
+  // chunk is in), then a probe frame queued now. Every frame is a second late here, so the probe
+  // fires after the palette has mounted and run its own queued frame. (Not "no frame pending": the
+  // app keeps requesting frames, and under CPU throttle that never reaches zero.)
   await page.waitForLoadState("networkidle");
-  await page.evaluate(() => {
-    const w = window as unknown as { __probeFired: boolean };
-    w.__probeFired = false;
-    requestAnimationFrame(() => {
-      w.__probeFired = true;
-    });
-  });
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __rafPending: number; __probeFired: boolean };
-    return w.__probeFired && w.__rafPending === 0;
-  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      }),
+  );
   await expect(page.locator("[data-command-palette]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add" })).toBeFocused();
 });
