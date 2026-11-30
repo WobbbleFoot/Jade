@@ -4,6 +4,8 @@
 > `Read docs/orchestration/handoffs/SECURITY_RESEARCHER_HANDOFF.md and follow its Prompt exactly.`
 > The owner picks the model and effort. The master logs the session.
 
+> **Standing (owner to the master, 2026-11-30, after this handoff was written):** "Give the security bot all permissions you have. equal hierarchy". The researcher is an equal lead with the master and apple-designer. ORCHESTRATION §12, "Equal leadership: the security researcher", says what that means and supersedes "read-only" below for the researcher's own `SEC-` fix steps.
+
 ## Why this exists
 
 - The owner asked for it, verbatim:
