@@ -133,7 +133,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 
 ## 7. Senior review checklist (every merge)
 
-1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
+1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met? **No silent deferral (owner, 2026-11-30):** every item of the step's Do and Done when is either in the diff or named in the report as taken by an open step. A deferral to no step, or to a step that is already ticked, is `CHANGES_REQUESTED`, unless the master creates and logs the follow-up step before approving. Browser editing fell between P11.08 and P11.09 this way, both ticked.
 2. **Owner answers:** the report has `Owner answers applied: A-…` (or `none`), and every action in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` indexed for the step (and "all") is done. Answers outrank plan text. An unapplied answer is `CHANGES_REQUESTED`.
 2b. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
 3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
@@ -145,6 +145,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 9. **UX (UI steps):** the DESIGN_SYSTEM §9 checklist, with screenshots attached in the report.
 10. **Docs:** ANALYSIS updated if behaviour was clarified; notes file updated; open questions logged.
 11. **Owner answers:** every `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` entry indexed for this step is applied, and the report's "Owner answers applied" line is present and true. A missing or false line means `CHANGES_REQUESTED`.
+12. **Review skills (owner, 2026-11-30):** the master ran the review skills `master.md` names for this kind of diff. That is always `mp-code-review` with the step text as the spec and the built-in `code-review`, plus the when-skills that apply. The REVIEW entry lists them (§8).
 
 **Verdicts:** `APPROVE` → merge. `CHANGES_REQUESTED` → resume the same agent with numbered findings (max 2 rounds). `REJECT` → the approach is wrong: re-plan the step (possibly split it) and dispatch again with new guidance. After 2 failed rounds, escalate (§10).
 
@@ -158,7 +159,7 @@ One line per event, newest at the bottom, UTC timestamps:
 2026-11-19T14:02Z | DISPATCH  | scheduler      | P03.05 | base=main@4f1c2ab branch=agent/scheduler/P03.05
 2026-11-19T14:41Z | REPORT    | scheduler      | P03.05 | status=done sha=91be0d3 tests+=23 ccr=0 requests=0
 2026-11-19T14:44Z | GATE      | master         | P03.05 | merge PASS G0 G1 G2 G3 G4 G5 G8, SKIP G6 G7 (3m12s)
-2026-11-19T14:52Z | REVIEW    | master         | P03.05 | APPROVE — early-review path verified by hand (ANALYSIS §6.5)
+2026-11-19T14:52Z | REVIEW    | master         | P03.05 | APPROVE skills=mp-code-review,code-review,m15-anti-pattern spec=complete — early-review path verified by hand (ANALYSIS §6.5)
 2026-11-19T14:53Z | MERGE     | master         | P03.05 | main@c0ffee1 unblocked: P03.06
 ```
 
@@ -174,7 +175,7 @@ Event types: `DISPATCH, PLAN, PLAN-OK, PLAN-CHANGES, MESSAGE, REPORT, PARTIAL, B
 2026-11-20T02:10Z | HANDOFF   | master         | —      | active: templates P02.05 (agent aad8b14ac1cb28faa), scheduler P03.08 (ac2eb95d777b5d320); waiting on: P02.05 review; next: review P03.08 diff, merge P10.06, dispatch P04.01 when ready; open decisions: Q17 push rule
 ```
 
-Rules: every dispatch logs the sub-agent's agent_id (needed for SendMessage resume). Decisions and review findings are logged as `DECISION` or `NOTE` in the turn they are made, never held only in memory. On resume, the master reads the last 50 log entries and the latest HANDOFF, checks `git worktree list` against active agents, and logs a `RISK` for any mismatch.
+Rules: every dispatch logs the sub-agent's agent_id (needed for SendMessage resume). Every `REVIEW` entry names the skills run (`skills=a,b`) and the spec coverage: `spec=complete`, or `spec=deferred:<item>→<open step>` (owner, 2026-11-30; §7 items 1 and 12). Decisions and review findings are logged as `DECISION` or `NOTE` in the turn they are made, never held only in memory. On resume, the master reads the last 50 log entries and the latest HANDOFF, checks `git worktree list` against active agents, and logs a `RISK` for any mismatch.
 
 ---
 
