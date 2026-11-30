@@ -4,6 +4,8 @@
 >
 > **Since A-APPLE-WEB (owner, 2026-11-29)** the visual language follows apple.com: its type scale, flat tiles, pill buttons, spacing and motion curves. The app still behaves natively on each platform (menus, window chrome, shortcuts, scrolling). Athena takes a language, not assets: no Apple font, icon, logo, image or copy, and no page of apple.com is reproduced. Where one of Apple's values fails a contrast test, the nearest passing value is used.
 >
+> **Since A-APPLE-WEB-2 and A-APPLE-WEB-3 (owner, 2026-11-29 and 2026-11-30)** Apple's look is the floor, not the goal. The owner chose from four clickable prototypes (`docs/orchestration/reports/assets/AW-EXPLORE/`, version D is the choice): **the look, layout and flows of "Alive" at the speed of "Focus", kept fluid; a barely visible page background in Athena's colours; and an action colour that sits well with those colours and with black.** Where this document and a prototype differ, this document is right: the prototypes are sketches.
+>
 > While the AW steps run, old and new tokens coexist in code (§2.2, §2.3). This document describes the target; `docs/orchestration/ASSIGNMENTS.md` says which screens have moved.
 
 ---
@@ -15,7 +17,7 @@
 3. **Instant.** Every interaction gives feedback within 100 ms; answering a card feels *physical* — never waits.
 4. **Keyboard-complete, pointer-friendly.** Every action has a shortcut, and is discoverable through menus, tooltips and ⌘K.
 5. **Forgiving.** Every destructive action is undoable (⌘Z), or confirmed with a clear explanation when it can't be undone (full sync, deleting a deck with cards).
-6. **Calm.** No gamified noise, no nagging. Progress is shown honestly and quietly.
+6. **Calm and warm.** Progress is shown honestly and warmly, never as pressure (owner, 2026-11-30: the feel of "Alive"). No nagging, no loss messages, no rewards to chase, no sound. A streak is a fact on the screen: a missed day starts "Day 1" and says nothing more.
 7. **Explain, don't expose.** Scheduler concepts (FSRS, desired retention, learning steps) get plain-language explanations and live previews of their effect.
 8. **Platform-respectful.** Native menus, window controls, font rendering, scrolling physics and shortcuts on each OS.
 9. **Everything Anki does, nothing in the way** (owner, 2026-11-29). Athena has all of Anki's core functions (studying, scheduling, decks, note types, templates, cloze, media, search, browsing, filtered decks, custom study, statistics, import/export, sync) and its decks stay fully compatible with Anki (`.apkg` in and out). Completeness never shows up as clutter: the everyday path is short and obvious, and power features live one level down (menus, "More options", ⌘K), never on the main surface.
@@ -48,6 +50,12 @@
 
     Anki's own nouns that users meet everywhere (card, note, deck, note type, tag) stay as they are, for compatibility and familiarity. Every screen review checks rule 10 (§9 checklist and `/design-review`).
 11. **Large type, few flat surfaces, one filled action** (owner, 2026-11-29, A-APPLE-WEB). Content is set at 17 px on every screen and nothing is smaller than 12 px. Surfaces are flat tiles on the page colour: no resting shadow, no outline around a box, no tile inside a tile. Each screen, sheet and dialog has one filled primary pill. Screen changes move as one short, shared transition and never block input.
+12. **Delight is designed, not sprinkled** (owner, 2026-11-29 and 2026-11-30, A-APPLE-WEB-2 and -3). Five rules:
+    1. **Every answer is confirmed at once**, in its own colour, with nothing to wait for (§5.3, the session bar).
+    2. **Numbers change in place.** They are tabular, their space is reserved, and a number that changes may tick once.
+    3. **Fast, and still fluid.** What is done hundreds of times a day gets a fade of at most 120 ms and no movement; nothing large ever cuts hard (§2.5).
+    4. **Rare moments get one authored motion each**: the end of a session, the first run. Never two at once, never on a repeated action.
+    5. **Every state is cared for.** Empty, done and error states are designed, say what is so in plain words, and offer one next step.
 
 ---
 
@@ -70,8 +78,11 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 | `--label-2` | `rgba(60,60,67,0.64)` | `rgba(235,235,245,0.64)` | Secondary text |
 | `--label-3` | `rgba(60,60,67,0.36)` | `rgba(235,235,245,0.36)` | Tertiary/placeholder |
 | `--separator` | `rgba(60,60,67,0.14)` | `rgba(84,84,88,0.55)` | Hairlines |
-| `--accent` | `#007AFF` | `#0A84FF` | Accent (user-overridable) |
-| `--accent-fg` | `#FFFFFF` | `#FFFFFF` | Text on accent |
+| `--accent` | `#2A797D` | `#6BB6BA` | The action colour. The default is **Glaukos**, the grey-green of Athena's owl (user-overridable) |
+| `--accent-fg` | `#FFFFFF` | `#071F20` | Text on accent |
+| `--accent-text` | `#1D676A` | `#89CFD3` | Links, plain buttons, the focus ring |
+| `--tint-glaukos` / `--tint-olive` / `--tint-gold` | `#DCFCF4` / `#F0FAD4` / `#FFF5D6` | `#6FA39B` / `#8C9A4E` / `#D2AC47` | The page tint: three colours of one still layer behind every screen |
+| `--tint-opacity` | `0.5` | `0.10` | The strength of that layer ("whisper") |
 | `--focus-ring` | `color-mix(in srgb, var(--accent) 50%, transparent)` | same | 3 px focus ring |
 | `--danger` | `#FF3B30` | `#FF453A` | Destructive |
 | `--warning` | `#FF9500` | `#FF9F0A` | Warnings |
@@ -80,13 +91,20 @@ All styling comes from CSS variables. Tailwind's theme maps to these variables; 
 | `--count-new` / `--count-learn` / `--count-review` | `#007AFF` / `#FF9500` / `#34C759` | dark variants | Deck counts (learning uses orange instead of Anki's red: calmer, still distinct) |
 | `--flag-1..7` | red, orange, green, blue, pink, teal, purple | dark variants | Flags |
 
-Also provide `prefers-contrast: more` variants (stronger separators, labels at 100 % opacity) and an **accent colour picker** in Settings (Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite).
+Also provide `prefers-contrast: more` variants (stronger separators, labels at 100 % opacity) and an **accent colour picker** in Settings (Glaukos, Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite). Glaukos is the default; a user who chose another accent keeps it.
 
 Rules (A-APPLE-WEB):
 
 - **`tokens.css` holds the tested values.** Where this table and the file differ (label alphas and accent fills were raised for WCAG AA in P10.01), the file is right.
 - **Page and tile.** The page is `--bg-window`; a tile is `--bg-content`. In dark the page is darker than the tile, in light the tile is lighter than the page. The built-in Graphite and Paper themes keep that order in their own hues. Token names never change, so user themes keep working; when a user theme makes page and tile nearly the same colour, tiles gain a hairline.
 - **The accent marks actions only:** the one filled primary pill, links, the focus ring and selection. It is not used on sidebar icons, headings or decoration.
+- **Why Glaukos and not gold** (owner, 2026-11-30: "a colour that eases viewing pleasure with athena's own colour and black"; measured in `reports/AW-EXPLORE.md`). The action colour must stay apart from the answer and count colours, also for colour-blind eyes. A gold pill sits next to the orange of Hard and, for red-green colour-blind eyes, on top of the green; a bronze link sits on the red count. Glaukos stays apart from all of them for those eyes. Gold lives in the page tint.
+- **The page tint** (owner, 2026-11-30: "very light Gradient Diffusion in the bg (Should be barely visible) … lore accurate colour for Athena"). The colours come from her sources: *glaukos*, Homer's word for her eyes and her owl; the olive, her tree; the gold of the aegis and of Phidias's statue.
+  - One still layer behind every screen, outside the screen change (§2.5), so it never moves or flashes. Three radial gradients on it: glaukos from the top start corner, gold from the top end corner, olive from the bottom. The layer's opacity is `--tint-opacity`.
+  - **At heart the page stays `--bg-window`**: `#F5F5F7` in light, black in dark. In light the three tint colours are as bright as the page itself, so the tint changes the hue and never darkens what text stands on. On black they are the colours themselves, very thin.
+  - Plain gradients only: no blur filter, no animation, no image. Tiles and bars stay opaque on top of it; the sidebar shows it through.
+  - Off under increased contrast and in the high-contrast theme. The built-in Graphite and Paper themes and user themes carry no tint unless they set the three tint tokens.
+  - Text that stands on the page is tested for contrast at the tint's worst point, not on the plain page colour.
 - **Data colours** (new, learning, to review; again, hard, good, easy; flags; chart series) appear as small dots, thin bars, chart marks and numerals up to `ui` size. Deck-list counts stay plain coloured numbers (A-Q19). Numerals at `lead` size and above take the label colour, with a data-colour dot beside their label.
 - **Text colours** are `--label`, `--label-2`, `--label-3` and the `*-text` variants. They are darker than apple.com's greys because they must pass the contrast tests.
 
@@ -119,7 +137,7 @@ Text size preference (Small / Default / Large / Extra Large) scales a root facto
 ### 2.3 Spacing, radius, elevation
 
 - Spacing scale (4-pt grid): `0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64`.
-- Radius: `--r-xs 4` (badges, heatmap cells, `<kbd>`), `--r-sm 8` (inputs, small controls, thumbnails, row highlights), `--r-md 10` (menu items, toasts), `--r-lg 14` (popovers, menus, sheets, dialogs), `--r-xl 28` (tiles and the study card), `--r-full` (every button and segmented control). Concentric rule: inner radius = outer radius − padding.
+- Radius: `--r-xs 4` (badges, heatmap cells, `<kbd>`), `--r-sm 8` (inputs, small controls, thumbnails, row highlights), `--r-md 10` (menu items, toasts), `--r-lg 14` (popovers, menus, sheets, dialogs), `--r-tall 22` (controls and small tiles too tall to be a pill: the two-line answer buttons, the fact tiles of the end screen), `--r-xl 28` (tiles and the study card), `--r-full` (every other button and segmented control). Concentric rule: inner radius = outer radius − padding.
 - Control and row heights (they scale with the text size): controls `--control-sm 28`, `--control-md 32`, `--control-lg 44`; rows `--row-chrome 32` (sidebar, menus) and `--row-list 44` (content lists, form rows); tables `--table-row-regular 44`, `--table-row-compact 32`.
 - **Resting surfaces are flat.** Tiles, buttons, cards and inputs carry no shadow. `--shadow-1` (`shadow-raised`) is retired: it stays in code until its last use is gone (AW-CLEAN) and is not used in new code.
 - **Floating surfaces keep their shadows:** `--shadow-2` (popovers, menus, toasts, a row while it is dragged) `0 8px 24px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06)`; `--shadow-3` (sheets, dialogs) `0 24px 64px rgba(0,0,0,.20), 0 0 0 .5px rgba(0,0,0,.08)`. Dark mode: lighter surface + stronger hairline instead of heavier shadow.
@@ -153,12 +171,20 @@ Springs are implemented in CSS (spring curves generated from these tokens, appli
 
 Rules: animate **transform and opacity only**; every animation is interruptible; nothing blocks input; press feedback = scale 0.97 + `--fill-2` within one frame; with *Reduce Motion* every movement becomes a 150 ms crossfade.
 
-**Budget by frequency.** Answering a card happens hundreds of times a day: it keeps the motion of §5.3 and its 50 ms budget, and gains nothing. A screen change happens dozens of times: one short transition. Onboarding and the done state are rare and may be expressive. Hover highlights appear at once and leave in 120 ms.
+**Budget by frequency** (owner, 2026-11-30: "Keep animations fast and yet still feel fluid").
+
+| How often | What | Budget |
+|---|---|---|
+| Hundreds of times a day | Showing the answer, the next card, pressing an answer | A fade of at most 120 ms. The answer may rise 4 px; the card does not move. The answer counts at the key press and the motion follows; the 50 ms budget of §5.3 is untouched |
+| Dozens of times a day | A screen change | Done within 300 ms |
+| Rare | The end of a session, onboarding | One authored motion, at most 400 ms, with no start delay over 100 ms |
+
+Hover highlights appear at once and leave in 120 ms. **Fluid** means: springs and ease-out curves, always interruptible, no bounce, and no hard cut where a large area changes. **Progress that moves** (a ring, a bar) moves by transform: a ring is two half rings turned under fixed clips, a bar is a full-length fill moved along its track. Never a stroke, a width or a gradient animation.
 
 **Screen change** (main window; CSS and platform APIs only).
 - It uses `document.startViewTransition`, called on the DOM directly and feature-detected. Without the API the screen swaps instantly.
 - Only `<main>` takes part (it carries the `view-transition-name`; the root is excluded), so the sidebar and toolbar stay live. `::view-transition { pointer-events: none }`: the new screen takes clicks from its first frame, and keys reach it throughout. A second navigation skips the running transition.
-- The outgoing screen fades out in `dur.micro` on `ease.fade`. The incoming one fades in. One thing moves at a time: going forward to a screen that opens with a title, up to six blocks (title, lead, pill, then tiles) rise 12 px, 40 ms apart, once per navigation; on Back, and on tool screens, the whole screen settles 12 px on `spring.smooth` (from above on Back). The change ends within 500 ms.
+- The outgoing screen fades out in `dur.micro` on `ease.fade`. The incoming one fades in. One thing moves at a time: going forward to a screen that opens with a title, at most three steps (the opening block, the next heading, then all tiles together) rise 8 px, 30 ms apart, once per navigation; on Back, and on tool screens, the whole screen settles 8 px on `spring.smooth` (from above on Back). The change ends within 300 ms. The page tint (§2.1) takes no part: it is behind the screens and stays still.
 - **Hold, then swap.** A screen's code is preloaded on hover and focus of whatever leads to it. On navigation the outgoing screen stays until the incoming one has its code and first data, for at most 150 ms; after that the transition goes to a skeleton shaped like the screen. The spinner page appears only when a screen fails to load.
 - **Shared element.** A deck row's name becomes the Deck overview title (the row is named at the moment of navigation, since names must be unique).
 - **Scroll.** A forward navigation starts at the top; Back and Forward restore the position the screen had. The toolbar gains its hairline and material once content scrolls beneath it. Tiles below the fold fade and rise 8 px as they first enter view (`animation-timeline`, behind `@supports`).
@@ -199,9 +225,19 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 
 Hover and pressed are colour shifts through `color-mix`; press keeps the `press` utility (scale 0.97). Disabled, loading and focus-ring behaviour are as before; the ring follows the pill. A pill never truncates its label: groups wrap.
 
+**Answer button** (Study only; a deliberate step past the pill). Two lines, radius `--r-tall`, four of equal width in one row (at most 220 px each).
+- Line 1, `reading` semibold: the data-colour dot, the answer's name (Again, Hard, Good, Easy: these names never change) and its key hint at the end.
+- Line 2, `ui`: when the card comes back, in the core's own words ("in under 10 min", "in 4 days"). A plain-word gloss ("I forgot", "Barely", "I knew it", "Too easy") sits beside it while the row is wide enough, and yields first when it is not. The interval never truncates.
+- **Good** is the filled one (`--accent`, `--accent-fg`, no dot). The other three are `--fill-3`.
+- A key hint on any filled button takes the button's own text colour with a thin ring of it; it never sits on a lightened chip, which fails contrast.
+
 **The rest.**
 - **List row** (content lists such as the deck list). 44 px, `reading` name, numeric columns in `ui` under a header row so a number never appears unlabelled. Hover is a `--fill-3` highlight with radius `--r-sm`, instant in and 120 ms out.
 - **Count** (`CountPill`). `ui`, tabular, plain coloured number (A-Q19), zero dimmed.
+- **Deck tile** (Today). A tile with the deck's name as its `tile-title` (at most two lines, the whole name in a tooltip), a thin bar split into new, learning and to review in their data colours, the three counts as dot, number and label, the names of its subdecks on one line that may end in an ellipsis, and a **Study** pill (`md`, secondary) that is always visible. The name opens the deck. At rest the tile is flat; on hover it lifts 2 px and a shadow fades in (160 ms).
+- **Session bar** (Study). One continuous bar, 6 px, for a session of any length: a full-length fill moved along its track by transform. Its leading end keeps the colour of the last answer until the next one, and lands there in 160 ms. This is the confirmation each answer gets (§1, rule 12.1).
+- **Progress ring.** The value arc is `--success` on a `--fill-3` track with round ends; it moves by transform only (§2.5).
+- **Undo chip** (Study). A secondary pill with its key hint that offers itself for 5 seconds after each answer, then fades out and cannot be clicked. It only fades; it never moves.
 - **Toolbar.** 48 px with the bar material. Its hairline and material appear once content scrolls beneath it (§2.5). Title in `ui` semibold; its buttons are `md`.
 - **Sidebar.** As app chrome: rows 32 px, `ui` labels, icons in `--label-2`, the selected row a `--fill-3` row with radius `--r-sm`, group headers `fine` semibold in `--label-2`. As a content list (the deck list): rows 44 px with `reading` names.
 - **Segmented control.** A `--fill-3` pill track with a pill thumb; labels `ui`.
@@ -241,7 +277,7 @@ Hover and pressed are colour shifts through `color-mix`; press keeps the `press`
   | | Opens with a title | Tool screens |
   |---|---|---|
   | Which | Today, Deck overview, Stats, Insights, Onboarding, Card info, the done state, every empty and error state | Browse, Add/Edit and the field editor, Image occlusion, Note types, Deck options, Settings, Import/Export, Maintenance, Profiles |
-  | Opening | `screen-title`, one `lead` sentence, one primary pill (`lg`), then tiles. Secondary actions are plain links beside the pill or live in the toolbar | Toolbar, then content. No large title above a table or an editor; a window or sheet title is `section-title` |
+  | Opening | `screen-title`, one `lead` sentence, one primary pill (`lg`), then tiles. On Today and the deck page these three sit inside the first tile, the hero tile (§5.1, §5.2). Secondary actions are plain links beside the pill or live in the toolbar | Toolbar, then content. No large title above a table or an editor; a window or sheet title is `section-title` |
 
   Study opens with the card (§5.3).
 - Sidebar and toolbar follow §3. The sidebar folds away below 700 px of window width.
@@ -254,27 +290,35 @@ Hover and pressed are colour shifts through `color-mix`; press keeps the `press`
 ### 5.1 Today (home)
 
 ```
-Good morning                                         screen-title
-9 to review · 5 new · about 3 min                    lead; numbers in the label colour, the rest secondary
-( Study All )                                        the one primary pill, 44 px
+┌──────────────────────────────────────────────────────────────┐
+│  ◔ 0      Good morning                    12 day streak      │  hero tile, 32 px padding
+│  of 14    14 cards are waiting.           ▢▢▢▢▢▢▢▢▢▢▢▢       │  ring · screen-title · lead · the 12-week map
+│           About 3 minutes.                Last 12 weeks      │
+│           ( Study All )                                      │  the one primary pill, 44 px
+└──────────────────────────────────────────────────────────────┘
 
-┌──────────────────────────────────────────────────────────────┐
-│ ◔ 0 of 14 done today      ▢▢▢▢▢▢▢▢▢▢▢▢  last 12 weeks        │  tile: ring + heatmap across the tile
-└──────────────────────────────────────────────────────────────┘
-┌──────────────────────────────────────────────────────────────┐
-│ Decks                           New    Learning   To review  │  tile-title + ui column headers
-│ ⌄ Biology                         1        0          3      │  44 px rows, reading names
-│     Cells                         1        0          3      │
-│   Default                         0        0          0      │
-└──────────────────────────────────────────────────────────────┘
+Decks                                                + New Deck    section-title · plain link
+
+┌─────────────────────────────┐ ┌─────────────────────────────┐
+│ Biology                   › │ │ Japanese                  › │  deck tiles (§3), two across
+│ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ │ │ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ │
+│ ● 1 new  ● 3 to review      │ │ ● 2 new  ● 4 to review      │
+│ Cells             ( Study ) │ │ Kanji · Vocab N5  ( Study ) │
+└─────────────────────────────┘ └─────────────────────────────┘
+1 deck has nothing due today.   All 4 decks ›                       ui, secondary · link to Decks
 ```
 
-- `screen-title` with a gentle greeting by time of day. The `lead` sentence carries the summary ("**48** to review · **20** new · about **14 min**"; time estimated from the user's average answer time per card type; A-P05.05). The one primary pill is **Study All** (↩).
-- **Daily progress ring** (reviews done vs. due today), quiet, no streak guilt, in one tile with the 12-week heatmap, which spans the tile.
-- **Deck list** in one tile: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return.
-- **New Deck** is a plain button in the toolbar (⌘⇧N).
-- Empty state (new user): the Empty state of §3: "Start by importing a deck or creating your first one", primary pill Import…, then New Deck and Try a Sample Deck as secondary pills.
-- States in the gallery: empty, loading, error, done, worst case.
+- **Hero tile.** Today's ring (done of due today, `--success`, the number inside it), a `screen-title` greeting by time of day, and one `lead` sentence in plain words: "**14** cards are waiting. About **3 minutes**." (time estimated from the user's average answer time per card type; A-P05.05; an hour or more reads "1 h 47 min"). After a session: "8 cards to go. About 2 minutes."; with nothing left: "Everything due is studied." and no pill. The one primary pill is **Study All** (↩).
+- **The long view** sits in the same tile: the streak in days as a `display` numeral with its label, above the 12-week map. The streak is collection-wide and comes from the core (CCR-STUDY-SUMMARY); it is a fact, never a warning (§1, principle 6). With no streak the line is absent and the map stands alone. The tile becomes one column when it is narrow.
+- **Deck tiles** (§3): one for each top-level deck **that has cards due**, in the user's own order, **at most eight**. Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
+- **One line under the tiles** says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**. Today is for starting; the whole tree is managed on the Decks page (§5.1a).
+- **New Deck** is a plain link beside the "Decks" heading (⌘⇧N).
+- Empty state (new user): the Empty state of §3: "Add your first deck", one sentence, primary pill Import…, New Deck as a secondary pill and Try a sample deck as a link.
+- States in the gallery: empty, loading, error, done, worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
+
+### 5.1a Decks
+
+The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return. The list is virtualised when it is long.
 
 ### 5.2 Deck overview
 
@@ -294,32 +338,31 @@ The N4 list from the textbook, plus anything…        reading, in the 680 px pr
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- The deck name is the `screen-title`; the description (markdown) is `reading` text on the page, not in a box.
-- The one primary pill is **Study Now** (↩). Custom study, Options and Browse deck are plain links beside it. A filtered deck shows Rebuild, Empty and Edit there.
-- **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot; the time estimate under them.
-- "Coming up" tile: the next 7 days of due cards.
+- **Since the owner's choice (2026-11-30) the opening is one hero tile**, not text on the page: the sketch above shows the parts, and they sit together in a tile with 32 px padding. The deck name is the `screen-title` (a long name wraps; only a word too long for a line breaks inside itself), the description (markdown) is `reading` text under it in the prose width, the actions come under that, and the three numbers stand at the tile's end side. When the tile is narrow the numbers go below and may wrap.
+- The one primary pill is **Study Now** (↩) and carries the time estimate ("Study Now · 1 min"). Custom study, Options and Browse deck are plain links beside it. A filtered deck shows Rebuild, Empty and Edit there.
+- **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot.
+- "Coming up" tile: the next 7 days of due cards as bars scaled to the largest day, each with its number above it; today's bar is `--success`.
 - When nothing is due: a calm completion state with when the next card is due (live countdown while learning cards are pending) and Custom study as a link.
 - States in the gallery: done, done with learning cards pending, done by limits, empty, loading, error, worst case.
 
 ### 5.3 Study (the reviewer) — the most important screen
 - **Focus layout:** sidebar auto-collapses, toolbar fades to a slim bar showing deck name, the three counts (current card's count underlined) and an ••• menu. Optional full-screen (⌃⌘F). Moving the pointer to the top edge reveals controls.
-- **Card surface:** a tile, centered in the free space, reading width 560 / 720 / 960 px (Settings › Study), generous padding, `--r-xl`, `--bg-content`, flat. Card HTML renders in the sandboxed iframe and keeps its note type's own styling (parity); the surface animates its height smoothly as content changes.
-- **Bar:** deck path in `ui`; the three counts keep their colours (`ui`, tabular; the current card's count underlined).
+- **Card surface:** a tile **anchored at its top edge** (near the middle of a tall window, at the top of a short one), so showing the answer never moves the question and the tile grows downward; reading width 560 / 720 / 960 px (Settings › Study), generous padding, `--r-xl`, `--bg-content`, flat. Card HTML renders in the sandboxed iframe and keeps its note type's own styling (parity); the surface animates its height smoothly as content changes.
+- **Bar** (`ui`), from start to end: a round button that leaves the session; the last two parts of the deck path joined by "›" (never the raw `::`; the whole path in a tooltip); in the middle the **session bar** (§3); then the **undo chip** while it lives, the three counts in their colours (semibold, tabular, the current card's count underlined, each with a tooltip and the group with one accessible label), and the ••• **More actions** menu. The counts follow the "show remaining counts" setting.
 - **Question state:** one wide filled **Show Answer** pill, 44 px (Space / ↩), in the answer bar, with a subtle `<kbd>` hint.
-- **Reveal:** the answer section fades and rises 8 px (`spring.smooth`); the page scrolls to `#answer` if needed; audio autoplays per settings.
-- **Answer bar:** four equal 44 px pills, **Again · Hard · Good · Easy**. The next interval (`<1m`, `6m`, `1d`, `4d`) sits above each pill in `ui`, secondary and tabular; the key hint below in `fine`. **Good** is the screen's filled primary; the other three are `--fill-3` pills with their data-colour dot. Keys 1–4; Space/↩ = Good. Optional "two-button mode" (Again / Good) follows the same rule.
+- **Reveal:** the answer section fades in within 120 ms and rises 4 px; the question stays where it is; the page scrolls to `#answer` if needed; audio autoplays per settings.
+- **Answer bar:** four **answer buttons** (§3), **Again · Hard · Good · Easy**, always at the same place at the bottom. **Good** is the screen's filled primary. Keys 1–4; Space/↩ = Good. Optional "two-button mode" (Again / Good) follows the same rule.
 
   ```
-            <1m          <6m          <10m          4d
-        ( ● Again )  ( ● Hard )   (   Good   )  ( ● Easy )
-             1            2            3            4
+   ┌ ● Again        1 ┐ ┌ ● Hard         2 ┐ ┌ Good           3 ┐ ┌ ● Easy         4 ┐
+   └ in under 1 min   ┘ └ in under 6 min   ┘ └ in under 10 min  ┘ └ in 4 days        ┘
   ```
-- **Transition to next card:** current card exits up with opacity (180 ms), next enters from 12 px below (`spring.smooth`). Again uses the same motion (no punishing effects).
-- **Undo:** toast "Undid **Good**" with Redo; ⌘Z / Z.
+- **Next card:** the card tile stays where it is and its content fades in within 100 ms, with no movement. The answer just given shows at the leading end of the session bar (§3). Again uses the same motion (no punishing effects).
+- **Undo:** the undo chip offers itself in the bar for 5 seconds after each answer (owner-approved flow change, 2026-11-30); ⌘Z / Z work at any time; a toast "Undid **Good**" with Redo confirms.
 - **Quick actions** (menu + shortcuts): Edit (E, opens inline editor sheet without leaving the session), Flag (⌘1–7), Mark (*), Bury card (−) / note (=), Suspend card (@) / note (!), Card Info (I), Replay audio (R / F5), Record own voice (V), Options (O), Delete note (⌘⌫).
 - **Type-in answer:** native-styled text field inside the card; on reveal shows a character diff (correct green, wrong red strikethrough, missing grey).
 - **Timer** (if enabled) shows quietly in the toolbar; session time-limit reached → gentle sheet with "Keep going / Stop for now".
-- **Congrats screen:** animated check (stroke draw), a `display` headline ("Done for today"), the session's numbers (cards, time, % correct) as `display` numerals with `ui` labels, when the next card is due in `reading` (live countdown if learning cards are pending), one primary pill (Back to Decks) and Custom study as a link.
+- **End of a session** (rare, so it is a moment; §1 rule 12.4). Centred on the page: today's ring running from its old value to the new one (transform only, at most 400 ms), a `display` headline in plain words ("6 cards done."), one `lead` sentence with the streak ("That makes a 13-day streak."; the number ticks once; after a missed day it reads "Day 1 of a new streak."), three facts as small tiles (`--r-tall`; a `section-title` numeral over a `ui` label): time spent, cards remembered of cards answered, and the time until the next card (live countdown if learning cards are pending). Then the one primary pill: **Keep going · 8 cards left** when cards are still due today in other decks (owner-approved flow change, 2026-11-30: it studies the set Study All would give at that moment, inside today's limits, and never passes a daily limit), with Back to Today as a link beside it; when nothing is left, Back to Today is the primary pill and Custom study a link. Data: the next-card time comes from `studyCongratsInfo`; the streak, the time and the remembered count come from the core (CCR-STUDY-SUMMARY). Until a value exists, its part is absent; React computes none of them.
 - **Performance:** next card's HTML and states are prefetched; answer → next card < 50 ms.
 
 ### 5.4 Add & Edit note
@@ -437,5 +480,8 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 - [ ] No text under 12 px; content is `reading`; only new type tokens are used.
 - [ ] One filled primary pill on the screen, sheet or dialog.
 - [ ] No resting shadow on tiles, buttons, cards or inputs; no tile inside a tile; no outline drawn around a box.
-- [ ] A screen that opens with a title has its title, lead sentence and primary pill before the first tile (§4).
+- [ ] A screen that opens with a title has its title, lead sentence and primary pill before the first tile, or inside the hero tile (§4).
 - [ ] Screen changes use the shared transition, and Back restores the scroll position (§2.5).
+- [ ] Motion stays inside the budget by frequency (§2.5): nothing done all day moves, a screen change ends within 300 ms, a rare moment within 400 ms.
+- [ ] The page tint is behind the screen and nothing but tiles, bars and text sits on it; text on the page passes contrast at the tint's worst point (§2.1).
+- [ ] A single-column grid that holds text may shrink (`minmax(0, 1fr)`): a long name or number wraps or ends in an ellipsis inside its tile, and never widens it.

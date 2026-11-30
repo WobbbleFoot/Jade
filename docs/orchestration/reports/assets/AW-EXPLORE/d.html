@@ -147,8 +147,10 @@
       }
       .hero .say {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 8px;
         justify-items: start;
+        min-width: 0;
       }
       .hero .say .pill {
         margin-top: 12px;
@@ -197,14 +199,23 @@
         border-color: var(--green);
       }
       .ring2 .h1 {
-        clip-path: inset(0 0 0 calc(50% - 0.5px));
+        clip-path: inset(0 0 0 50%);
       }
       .ring2 .h1 i {
         clip-path: inset(0 50% 0 0);
         transform: rotate(var(--a1, 0deg));
       }
+      /* The second half is drawn only once the value passes the half; it overlaps the first by
+         half a pixel so no hairline shows where the two meet at the bottom. */
       .ring2 .h2 {
         clip-path: inset(0 calc(50% - 0.5px) 0 0);
+        visibility: hidden;
+      }
+      .ring2[data-over] .h2 {
+        visibility: visible;
+      }
+      .ring2[data-zero] .half {
+        visibility: hidden;
       }
       .ring2 .h2 i {
         clip-path: inset(0 0 0 50%);
@@ -252,6 +263,8 @@
       .deck {
         position: relative;
         display: grid;
+        /* The one column may shrink: a long name or a dozen subdecks must not widen the tile. */
+        grid-template-columns: minmax(0, 1fr);
         gap: 14px;
         align-content: start;
         min-width: 0;
@@ -381,12 +394,15 @@
       }
       .dhero .say {
         display: grid;
+        /* May shrink below its longest word, which then breaks instead of widening the page. */
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
         justify-items: start;
         min-width: 0;
       }
       .dhero h1 {
-        overflow-wrap: anywhere;
+        max-width: 100%;
+        overflow-wrap: break-word;
       }
       .links {
         display: flex;
@@ -570,7 +586,8 @@
         display: grid;
         justify-items: center;
         align-content: start;
-        padding: clamp(16px, 9vh, 96px) 32px 16px;
+        /* Near the middle in a tall window, at the top in a short one, so the answer still fits. */
+        padding: clamp(16px, calc((100vh - 600px) * 0.8), 180px) 32px 16px;
         overflow-y: auto;
       }
       .card {
@@ -771,9 +788,13 @@
 
       /* The prototype bar carries three more switches here, so it may take two rows. */
       .proto-bar {
+        inset-inline: 12px;
+        width: fit-content;
+        max-width: calc(100vw - 24px);
+        margin-inline: auto;
+        transform: none;
         flex-wrap: wrap;
         justify-content: center;
-        max-width: min(1180px, calc(100vw - 24px));
         border-radius: 22px;
       }
 
@@ -893,7 +914,7 @@
         const g = ANG(p);
         return `<div class="ring2" style="--s:${size}px;--w:${width}px;--a1:${g.a1}deg;--a2:${g.a2}deg;--a:${g.a}deg" role="img" aria-label="${nf(
           done,
-        )} of ${nf(total)} done" data-p="${p}"${p ? "" : " data-zero"}${from === undefined ? "" : ` data-from="${from}"`}>
+        )} of ${nf(total)} done" data-p="${p}"${p ? "" : " data-zero"}${p > 0.5 ? " data-over" : ""}${from === undefined ? "" : ` data-from="${from}"`}>
           <i class="trk"></i><span class="half h1"><i></i></span><span class="half h2"><i></i></span><b class="cap"></b><b class="cap c1"></b>
           <div class="mid">${mid}</div></div>`;
       };
@@ -952,6 +973,7 @@
           [h1, h2, cap].forEach((e) => (e.style.transition = "none"));
           set(A);
           d.toggleAttribute("data-zero", p0 === 0);
+          d.toggleAttribute("data-over", p0 > 0.5);
           d.getBoundingClientRect();
           h1.style.transition = `transform ${t1}ms ${ease}`;
           h2.style.transition = `transform ${TOTAL - t1}ms ${ease} ${t1}ms`;
@@ -959,6 +981,7 @@
           requestAnimationFrame(() => {
             set(B);
             d.removeAttribute("data-zero");
+            d.toggleAttribute("data-over", p1 > 0.5);
           });
         },
         views: {

@@ -99,16 +99,24 @@ const state = (page) => page.evaluate(() => ({ ...window.Proto.S, given: [...win
         await page.locator(".proto-bar [data-jump=today]").click();
         const pill = () => page.evaluate(() => getComputedStyle(document.querySelector("#app .pill.primary")).backgroundColor);
         const glow = () => page.evaluate(() => getComputedStyle(document.body, "::before").opacity);
+        // A colour eases to its new value, so each check waits for the state it expects (never a sleep).
+        const settles = (fn, arg) =>
+          page.waitForFunction(fn, arg, { timeout: 3000 }).then(
+            () => true,
+            () => false,
+          );
+        const pillIs = ([want, same]) => (getComputedStyle(document.querySelector("#app .pill.primary")).backgroundColor === want) === same;
+        const glowIs = (want) => getComputedStyle(document.body, "::before").opacity === want;
         const owl = await pill();
         await page.locator('.proto-bar [data-act="accent:gold"]').click();
-        check(`${tag} the Buttons switch changes the pill`, (await pill()) !== owl, owl);
+        check(`${tag} the Buttons switch changes the pill`, await settles(pillIs, [owl, false]), await pill());
         await page.locator('.proto-bar [data-act="accent:owl"]').click();
-        check(`${tag} and back`, (await pill()) === owl);
+        check(`${tag} and back`, await settles(pillIs, [owl, true]), await pill());
         const whisper = await glow();
         await page.locator('.proto-bar [data-act="aura:off"]').click();
-        check(`${tag} the Glow switch turns the tint off`, (await glow()) === "0", await glow());
+        check(`${tag} the Glow switch turns the tint off`, await settles(glowIs, "0"), await glow());
         await page.locator('.proto-bar [data-act="aura:whisper"]').click();
-        check(`${tag} whisper is a thin layer`, (await glow()) === whisper && Number(whisper) > 0 && Number(whisper) <= 0.5, whisper);
+        check(`${tag} whisper is a thin layer`, (await settles(glowIs, whisper)) && Number(whisper) > 0 && Number(whisper) <= 0.5, whisper);
 
         await page.locator(".proto-bar [data-jump=study]").click();
         check(
@@ -150,15 +158,19 @@ const state = (page) => page.evaluate(() => ({ ...window.Proto.S, given: [...win
           const w = window.innerWidth;
           const out = [];
           const small = [];
+          const spill = [];
           for (const el of document.querySelectorAll("#app *")) {
             const b = el.getBoundingClientRect();
             const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
             if (text && b.width > 0 && (b.right > w + 0.5 || b.left < -0.5)) out.push(`${el.tagName}.${el.className}:${Math.round(b.left)}..${Math.round(b.right)}`);
             if (text && parseFloat(getComputedStyle(el).fontSize) < 12) small.push(`${el.tagName}.${el.className}`);
+            const t = text && b.width > 0 && el.closest(".tile")?.getBoundingClientRect();
+            if (t && (b.right > t.right + 0.5 || b.left < t.left - 0.5)) spill.push(`${el.tagName}.${el.className}:${Math.round(b.left)}..${Math.round(b.right)} in ${Math.round(t.left)}..${Math.round(t.right)}`);
           }
-          return { w, scroll: document.documentElement.scrollWidth, out: out.slice(0, 4), small: small.slice(0, 4) };
+          return { w, scroll: document.documentElement.scrollWidth, out: out.slice(0, 4), small: small.slice(0, 4), spill: spill.slice(0, 4) };
         });
         check(`${tag} nothing wider than the window on ${jump}`, r.scroll <= r.w && r.out.length === 0, `scroll ${r.scroll} of ${r.w}; ${r.out.join(", ")}`);
+        check(`${tag} nothing sticks out of its tile on ${jump}`, r.spill.length === 0, r.spill.join(", "));
         check(`${tag} no text under 12 px on ${jump}`, r.small.length === 0, r.small.join(", "));
       }
       check(`${tag} no console or page errors`, errors.length === 0, errors.join(" | "));

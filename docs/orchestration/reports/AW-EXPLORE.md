@@ -1,8 +1,85 @@
 # Report AW-EXPLORE (P19.11) — Three versions of Today, a deck page and Study to choose from
 **Agent:** apple-designer · **Branch:** agent/apple-designer/AW-EXPLORE · **Head:** see `git log` · **Base:** main@b9a74e9
-**Status:** PARTIAL — the three versions are built and checked; the step is done when wobbblefoot's choice is logged as a DECISION (A-APPLE-WEB-2).
+**Status:** DONE — wobbblefoot chose (2026-11-30; on `main` as A-APPLE-WEB-3), the mix is built and checked as a fourth page, and `docs/DESIGN_SYSTEM.md` is amended. Second session of this step: `apple-designer-f7`, plan `notes/apple-designer-plan-3-mix.md`.
 
-## Summary
+## The choice and the mix (2026-11-30)
+
+**wobbblefoot's words, in order:** "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess" · "Appendation to previous prompt: Keep animations fast and yet still feel fluid" · "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black" · on the glow: "build it, default to "whisper" … Pick one strength from the page, then move on. Another round of looks would stall the work."
+
+**So:** C's look, layout and flows; B's speeds, kept fluid; a barely visible page background in Athena's colours; an action colour that fits them and black. My own recommendation (B for Today and Study) was not taken. The mix is **`assets/AW-EXPLORE/d.html`** ("D · The mix"), linked first on `index.html`.
+
+### What I picked on the page, and why
+| Pick | Value | Why (numbers from `check/colors.cjs`) |
+|---|---|---|
+| Glow strength | **whisper** | The owner's default. Light: the furthest colour the tint reaches is `#f3f8e6`, 2.7 from the page in OKLab×100 (about 2 is the smallest step a careful eye sees side by side). Dark: the brightest point is `#151107`. No check forced weaker |
+| Glow colours, light | `#dcfcf4`, `#f0fad4`, `#fff5d6` at 0.5 | **A tint that darkens the light page fails the contrast tests**: the coloured count text passes at only 4.70–4.77:1 on today's plain page, and my first tint (7 % of the full colours) took it to 4.41. So in light the three colours are as bright as the page: luminance 0.9131–0.9148 against 0.9143, worst contrast 4.69 |
+| Glow colours, dark | `#6fa39b`, `#8c9a4e`, `#d2ac47` at 0.10 | The colours themselves, thin. Lowest text contrast on the tinted black: 6.20 (the blue count) |
+| Button colour | **the grey-green ("glaukos")**: light `#2a797d` with white writing, link `#1d676a`; dark `#6bb6ba` with `#071f20` writing, link `#89cfd3` | Writing on the pill 5.09 and 7.36; link on the page 6.03 and 11.93, on a tile 6.56 and 9.56. Against the answer and count colours it sits 0.95 to 4.05 times as far as those colours sit from each other, in normal, protan and deutan vision |
+| Not gold | fill `#ddb84c` / `#d8b45c` | It reads well (8.99, 9.03) but sits on the data colours: the pill is 0.52× from orange in normal vision, **0.18× from green for protanopia** (1.3 against 7.1), and the bronze link 0.54× from the red count. In dark 0.40–0.58×. Gold stays in the glow |
+
+The reference is measured, not chosen: "×" means the distance to the nearest of blue, red, orange and green, divided by the smallest distance between any two of those four in the same kind of vision. Both colours are weak for tritanopia (the grey-green 0.41–0.91×), where blue and green are close for every colour; that kind is rare and every action has a text label. The colour-blind figures come from a simulation whose matrices I wrote from memory (the script says so): an indication, not a test with people. A hue scan from green to blue (165–235) changed the result little; hue 200 sits between the two.
+
+### What the mix changes in C, and why
+| C | D | Reason |
+|---|---|---|
+| A track of six segments | One continuous bar; its leading end keeps the last answer's colour | A real session has no fixed length (Again cards return) and runs to hundreds |
+| No remaining counts, no ••• menu in Study | Both are there | The counts are what Anki users steer by; "More actions" is a test contract |
+| Second button line "I knew it · in 10 min" | Line 2 is "in under 10 min"; the gloss sits beside it only while there is room | With the core's wording or German it wrapped unevenly |
+| The question moves up when the answer shows | The card is anchored at its top edge | Nothing the eye is on should jump |
+| The whole card tile blinks on each card; the answer "turns" in 220 ms | The tile stays; content fades in 100 ms; the answer fades in 120 ms and rises 4 px | "Fast and yet still feel fluid"; nothing done all day moves |
+| Entering a screen: 460 ms, 50 ms steps | 240 ms, at most three 30 ms steps: done by 300 ms | The same |
+| Ring animates its stroke, 600 ms | Two half rings turned by transform, at most 400 ms | The Hard rule: transform and opacity only |
+| Streak tick 420 ms after 900 ms | 240 ms after 100 ms | No long start delay |
+| Key hint on the filled pill: white on a lightened chip (under 4.5:1) | The pill's own text colour with a thin ring | Contrast |
+| A tile for every deck | A tile for each top-level deck with cards due, at most eight; one line names the rest and links to Decks | See the worst-case pass |
+| A soft shadow under the study card | Flat | The floor: no resting shadow |
+
+### Worst-case pass (`break-ui`; the page's Data switch: Worst case, Empty, 200 decks, One card)
+**What broke**
+| # | Severity | Field | Worst-case value | What happened | Fix (in `d.html`) |
+|---|---|---|---|---|---|
+| 1 | Broken | deck name, subdecks | "AnKing Overhaul for Step 1 & 2 (v12, tagged) — Zanki/Lolnotacop/Pathoma <merged>" with 14 subdecks | The name and the subdeck line ran out of the tile, across its neighbour and off the page (284..1498 in a tile of 260..744; the page scrolled sideways to 1,580 px of 1,280) | The tile's one column may shrink (`grid-template-columns: minmax(0, 1fr)`); name clamps at two lines; subdeck line ends in an ellipsis; both keep a tooltip |
+| 2 | Broken | deck page title | the same name, window 700 px | The title made the page 777 px wide in a 700 px window | Same rule on the title's column, plus `max-width: 100%`; a word too long for a line breaks inside itself |
+| 3 | Broken | session length | 120 cards; unknown total | C's six fixed segments cannot show it | The continuous bar |
+| 4 | Ugly | "Coming up" | 340 due in one day | C sets the bar height at 10 px per card: 3,400 px | Bars scale to the largest day; a zero day keeps a 4 px stub |
+| 5 | Fragile | the three numbers on the deck page | 1,284 · 12 · 9,999 at 700 px | By my arithmetic within a few pixels of the tile's inner width | The row wraps |
+| 6 | Ugly | end-screen facts | "2 h 5 min", "120 of 135" | C's three boxes are a fixed 172 px | Boxes take their content's width |
+| 7 | Fragile | every string from data | `<merged>`, `&` | The sketch wrote data straight into HTML | Escaped in one place; the app never injects such text as HTML anyway |
+
+Seen and measured: 1 (in the pictures, and by the check with the fix removed) and 2 (by the check). Reasoned from C's code and fixed before D first ran: 3 to 7.
+
+**Decisions made**
+- Deck names wrap to two lines, then clamp; the whole name is in a tooltip. A single word too long for the line (German "Rechtsschutzversicherungsgesellschaften") breaks before its last letter: ugly, and left as it is. Shrinking the type or hyphenating a name in an unknown language would be worse.
+- **Tiles do not hold a deep tree.** With 200 decks, tiles for all of them would be a wall of 100 rows. Today shows up to eight top-level decks that have cards due, in the user's order; the tree, drag-and-drop and rename live on the Decks page as the labelled list the spec already had. This keeps one piece of my first recommendation (A's table), for a reason of function.
+
+**What held up:** counts in the thousands (separators), a count of 1 ("1 card is waiting"), zero decks (an empty state with one next step), one card ("1 card done.", "Day 1 of a new streak."), a streak of 365, a CJK name, a right-to-left name, an emoji-first name, a one-letter name, a 190-character question, intervals such as "3.9 months", a 400-character deck description.
+
+### Checks (final runs on the committed files, 2026-11-30, between 10:05Z and 10:18Z)
+| Check | Result |
+|---|---|
+| `node …/check/click.cjs <dir> chromium` | `chromium: 362 checks, 0 failed` |
+| `node …/check/click.cjs <dir> webkit` | `webkit: 362 checks, 0 failed` |
+| `node …/check/shoot.cjs <dir> <out> chromium` and `webkit` | "no console errors, no page errors, no failed requests", 65 pages each |
+| `node …/check/colors.cjs <dir>` | "every required value is over its line" |
+| Red proof of the tile check | With the tile fix removed: `362 checks, 4 failed` (the name and the subdeck line outside the tile). Restored: 0 failed |
+
+The 362 checks are A, B, C and D in light, dark and Reduce Motion, and D alone for: the default glow and button colour; both switches; "More actions", the "Card area" and the labelled counts in Study; the question's position before and after reveal (equal to half a pixel); the end ring's label; and, with each worst data set at 1280 and 700 px, nothing wider than the window, nothing outside its tile, no text under 12 px, no error. A first run of the switch checks failed because they read a colour while it was still easing; they now wait for the state they expect.
+
+Looked at by me. From the first run, before the fixes: D's Today light, answer light and end dark at full size; the choices sheet (both button colours, and the glow off and soft, in light and dark) and the worst-case sheet at sheet size. From the final run: the committed `sheet-d.png` (Chromium) and WebKit's `sheet-d` at sheet size, and the worst-case Today in light at full size. The first run showed two faults that the final pictures no longer have: a green hairline on the ring at zero and at the bottom, and the switch bar wrapping to three rows. The choices and worst-case sheets are not committed (0.5 MB and 1.3 MB); `shoot.cjs` makes them again.
+
+### Not verified (said plainly)
+- **Banding on this laptop's panel.** The plan asked for a look at the panel. I see screenshots, not the panel, and I saw no rings in them. By calculation the dark tint's brightest channel climbs to level 21 of 255 over about 680 px, so it rises one level about every 30 px, the smallest step eight bits allow; whether that shows as rings on the T480's panel is for the owner's eyes at the gate. If it does: weaker, or no tint in dark. Never a blur.
+- **GNOME Web itself**, smoothness, screen readers, RTL layout, 125 % text, long translations: as before, not checked on the sketches.
+- **How the motion feels.** The durations are set from the rules and checked for function; no frame times were measured, and a picture does not show motion.
+- The tritanopia weakness above; and the simulation itself.
+
+### What goes to the build plan
+- The spec amendment is in this branch: `DESIGN_SYSTEM.md` §1 (principle 6 and the new principle 12), §2.1 (Glaukos accent, the page tint), §2.3 (`--r-tall`), §2.5 (budget by frequency), §3 (answer button, deck tile, session bar, ring, undo chip), §4, §5.1, new §5.1a (Decks), §5.2, §5.3, §9.
+- **Flow changes, owner-approved in plan 3:** every deck tile has its own visible Study pill; undo offers itself for 5 s; the end of a session offers "Keep going" inside today's limits. New here, for the re-plan's approval: Today shows only decks with cards due, at most eight.
+- **Data** (the master's answer, 2026-11-30): the next-card time exists (`studyCongratsInfo`); the collection streak, session time and remembered count need CCR-STUDY-SUMMARY, to be written when the re-plan names exactly what each screen shows.
+- For AW-REF: `sheetOpen` in Study is a contract (CARDINFO-BROWSE); the session bar and tile shrink rules above; RTL needs the bar's direction mirrored.
+
+## Summary (first session, 2026-11-29: the three versions)
 - Three clickable prototypes, **A Calm**, **B Focus**, **C Alive**, each with Today, a deck page, Study (question, answer, four answers, undo) and the end of a session, in light and dark, on the same sample data. One index page links them.
 - They are stand-alone pages under `docs/orchestration/reports/assets/AW-EXPLORE/`. **No file under `app/` changed**: no baseline, bundle, test or gate is touched.
 - They keep the floor of A-APPLE-WEB (17 px text, 12 px minimum, flat tiles, pills, black dark page, the app's Inter font and token values) and differ in what the app is about, and in how the screens work.
@@ -98,6 +175,7 @@ None: no app code. The checks are two scripts kept with the prototypes, `assets/
 ## Decisions & assumptions
 Owner answers applied: A-APPLE-WEB (the floor), A-APPLE-WEB-2 (go beyond the floor, rethink flows, three versions first), A-Q19 (kept in A and C; B's Today departs from it and says so). A-P16.01 and A-ANKI-REF read; nothing to apply.
 Skills loaded: `apple-design`, `impeccable` (with its `craft-floor` reference; its context launcher and hooks not run, by the project rule), `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `ponytail`, `verification-before-completion`, `micro-interaction`, `break-ui`.
+Second session (2026-11-30). Owner answers applied: A-APPLE-WEB-3 (the choice: in D and in the spec amendment), A-APPLE-WEB and A-APPLE-WEB-2 (the floor; flows shown first), A-Q19 (D's tiles and the Study bar keep plain coloured counts, each with a label). Skills loaded with the Skill tool: `apple-design`, `impeccable` (launcher and hooks not run; `craft-floor` read), `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `micro-interaction`, `break-ui` (`CATALOG.md` read; the worst-case pass was run this time), `ponytail`, `verification-before-completion`. Decisions of the second session are in "The choice and the mix" above; the first session's follow.
 1. Prototypes are outside the app on purpose (approved plan): nothing to gate, nothing to delete from `main`'s code later.
 2. The demo session is six cards of "Spanish › Vocabulary" while Today says 14; finishing it shows "6 of 14" on Today, so progress carries over.
 3. The Inter font is built into `assets/AW-EXPLORE/fonts.css` as data (204 KB, generated; the OFL text is beside it). It is not in the app bundle. Two copied font files were committed in `d81d306` and removed again in the next commit; they remain in this branch's history (153 KB).
@@ -107,8 +185,10 @@ Skills loaded: `apple-design`, `impeccable` (with its `craft-floor` reference; i
 7. The prototype bar at the bottom is not part of any design.
 
 ## Requests to master
-- Dependencies: none. CCRs: none yet; the list under "What each would need" becomes CCRs after the choice.
+- **Review of this step, then the docs-only merge** the master decided on 2026-11-30 (no CI job starts for `docs/**`): APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with the noreply author → MERGED, MERGE-UNLOCK.
+- Dependencies: none. CCRs: CCR-STUDY-SUMMARY (collection streak, session time, cards remembered), to be written with the re-plan; the next-card time needs none (`studyCongratsInfo`).
 - Cross-path edits: none.
+- Files added in the second session: `assets/AW-EXPLORE/d.html` (43,470 B), `check/colors.cjs`, `sheet-d.png` (339,172 B); changed: `shared.js` (two hooks), `index.html`, `check/click.cjs`, `check/shoot.cjs`; `docs/DESIGN_SYSTEM.md`; notes, log, plan 3. The role handoff file is deleted in this step's last commit.
 - When this branch is reviewed: it adds only `docs/orchestration/reports/AW-EXPLORE.md`, `docs/orchestration/reports/assets/AW-EXPLORE/**` and my notes and log.
 
 ## Risks noticed
@@ -117,4 +197,5 @@ Skills loaded: `apple-design`, `impeccable` (with its `craft-floor` reference; i
 - Mixing versions (my own recommendation does) must end as one language, not three; the spec amendment after the choice has to settle it.
 
 ## Screenshots
+`assets/AW-EXPLORE/sheet-d.png`: the mix (Today, deck, question, answer, end; light above, dark below; glow at whisper, grey-green buttons).
 `assets/AW-EXPLORE/sheet-a.png`, `sheet-b.png`, `sheet-c.png`: each shows Today, deck, question, answer and end, light on the top row and dark below (Chromium, 1280 × 800 per screen). Re-make them with `check/shoot.cjs`.
