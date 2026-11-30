@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from "@playwright/test";
+import { waitUntilSettled } from "../gallery-helpers";
 import { type ScreenKey, SCREEN_TITLES, goTo, openApp } from "./helpers";
 
 /**
@@ -89,12 +90,18 @@ test.describe("reflow", { tag: "@a11y" }, () => {
         await page.evaluate(() => {
           document.documentElement.style.fontSize = "125%";
         });
+        // 125 % of the 16 px root: the new size is applied when the computed value says so.
+        await expect
+          .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+          .toBe("20px");
       },
     ],
     [
       "200pct",
       async (page: Page) => {
         await page.setViewportSize({ width: 640, height: 400 });
+        // The frame folds its sidebar away below 700 px and says so.
+        await expect(page.locator("[data-app-frame]")).toHaveAttribute("data-narrow", "true");
       },
     ],
   ] as const) {
@@ -104,7 +111,7 @@ test.describe("reflow", { tag: "@a11y" }, () => {
         await openApp(page);
         await goTo(page, screen);
         await setup(page);
-        await page.waitForTimeout(500);
+        await waitUntilSettled(page);
         await shot(page, `${screen}-${name}`);
         const problems = await layoutProblems(page);
         expect(problems.scrollX, "page scrolls sideways").toBeLessThanOrEqual(1);
