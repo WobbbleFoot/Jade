@@ -199,6 +199,16 @@ pub(crate) fn poll_once(db: &Path, trigger: &mut Trigger, now: Instant) -> Optio
     Some(outcome)
 }
 
+/// STUB.
+pub(crate) fn poll_once_with(
+    db: &Path,
+    trigger: &mut Trigger,
+    now: Instant,
+    _shared: Option<&Shared>,
+) -> Option<Result<Pass>> {
+    poll_once(db, trigger, now)
+}
+
 /// Stop flag shared with the thread.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
@@ -267,6 +277,29 @@ impl Checkpointer {
         }
     }
 
+    /// STUB (red phase): no pause yet.
+    pub(crate) fn pause(&self) -> Pause {
+        Pause
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_paused(&self) -> bool {
+        false
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_pass(&self, _handle: rusqlite::InterruptHandle) -> Option<PassGuard> {
+        Some(PassGuard)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> &Shared {
+        &self.shared
+    }
+
+    #[cfg(test)]
+    pub(crate) fn on_pass_start(&self, _tx: Sender<()>) {}
+
     /// Whether the thread has not been stopped and joined yet (tests).
     #[cfg(test)]
     pub(crate) fn is_running(&self) -> bool {
@@ -279,6 +312,13 @@ impl Checkpointer {
         Arc::downgrade(&self.shared)
     }
 }
+
+/// STUB.
+pub(crate) struct Pause;
+
+/// STUB.
+#[cfg(test)]
+pub(crate) struct PassGuard;
 
 impl Drop for Checkpointer {
     fn drop(&mut self) {

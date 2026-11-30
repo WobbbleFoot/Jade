@@ -139,6 +139,12 @@ impl SqliteStorage {
     /// lock, so this must stay bounded) and then fails with `Conflict`,
     /// `details.reason = "checkpointBusy"`.
     pub(crate) fn checkpoint_truncate(&self) -> Result<()> {
+        self.checkpoint_truncate_counted().map(|_| ())
+    }
+
+    /// [`SqliteStorage::checkpoint_truncate`], returning how many attempts it needed (tests
+    /// assert a backup never has to retry).
+    pub(crate) fn checkpoint_truncate_counted(&self) -> Result<u32> {
         if !self.db.is_autocommit() {
             return Err(
                 AppError::conflict("cannot checkpoint while a transaction is open")
@@ -151,7 +157,9 @@ impl SqliteStorage {
         self.db.busy_timeout(CHECKPOINT_BUSY_TIMEOUT)?;
         let mut busy = 1;
         let mut outcome = Ok(());
+        let mut attempts = 0;
         for attempt in 0..CHECKPOINT_ATTEMPTS {
+            attempts = attempt + 1;
             if attempt > 0 {
                 std::thread::sleep(CHECKPOINT_RETRY_PAUSE);
             }
@@ -182,7 +190,7 @@ impl SqliteStorage {
             )
             .with_details(serde_json::json!({ "reason": "checkpointBusy" })));
         }
-        Ok(())
+        Ok(attempts)
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
