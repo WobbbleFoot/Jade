@@ -607,10 +607,13 @@ On `main` at `docs/orchestration/plans/E2E-NO-TIMEOUTS.md` (design-system): repl
 4. Order: merge before AW-PRIM branches and tell me, so I regenerate all baselines once on the final helper.
 Fine as written: the other seven replacements and the listed proofs.
 
+**00:04Z | MSG-IN | master: all four accepted**
+All four are in `docs/orchestration/plans/E2E-NO-TIMEOUTS.md` as mandatory. The visual proof is a build condition: zero differences in 3 normal runs plus 1 at 6× throttle against the current baselines, fixed only with state waits. `openSection` waits for ready before settled. `goTo`'s h1-in-main becomes a listed contract. It merges before AW-PRIM branches and the master tells me when. Its words on point 1: "the one I'd have missed: the capture moment moving under every baseline, with CI blind to pixels". No reply needed; none sent.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| E2E-NO-TIMEOUTS: the master's answer on my four points; it must merge before AW-PRIM branches; then "one visible h1 per routed screen" is a contract I keep | master | 00:04Z |
+| E2E-NO-TIMEOUTS builds after PR #10 and merges before AW-PRIM branches (the master tells me); then "one visible h1 inside main on every routed screen" is a contract I keep through AW | master | 00:04Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | BATCH-11 (PR #10: STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY, GALLERY-AXE-FAST) merged → read the three reports for the tests and contracts I must keep (`window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`) | master | 23:59Z |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
