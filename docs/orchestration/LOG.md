@@ -1965,3 +1965,4 @@ Format: `UTC timestamp | EVENT | actor | step | details` — see ORCHESTRATION �
 2026-11-30T16:59Z | RESUME    | master         | BRAND-JADE-b1 | round 1 sent to a3fce67b52f11dc0b (macOS SUN_LEN in t05; short socket base; keep the case on every OS).
 2026-11-30T16:59Z | RESUME    | master         | PERF-CHECKPOINT | round 1 sent to a13a194d2ceea4581 (plans/PERF-CHECKPOINT-R1.md; PARTIAL before the slot).
 2026-11-30T16:59Z | MESSAGE   | master         | plan-part-b-visual-refresh | "G6 done": h1 may start; four agent compiles running; PR #24.
+2026-11-30T17:00Z | DISPATCH  | queues-search  | CCR-STUDY-SUMMARY-b | ada21c1ad01dca716 · medium · PHASE BUILD · base main@085c2774 · plans/CCR-STUDY-SUMMARY.md part b · bench + 200k perf test + 6 named mock scenarios; PARTIAL before the slot; TOOLING-2 slot queues-search.
