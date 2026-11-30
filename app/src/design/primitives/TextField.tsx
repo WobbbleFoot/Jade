@@ -14,6 +14,7 @@
 import { Field } from "@base-ui/react/field";
 import { CircleX } from "lucide-react";
 import {
+  type CSSProperties,
   type FocusEventHandler,
   type KeyboardEventHandler,
   type ReactNode,
@@ -158,10 +159,26 @@ export interface TextAreaProps extends TextInputCommon {
   /** Grow with the content (CSS `field-sizing: content`); cap it with a max-height class. */
   autoGrow?: boolean | undefined;
   textAreaRef?: Ref<HTMLTextAreaElement> | undefined;
+  /** `reading` (default) for prose; `ui` for dense or technical text such as a script. */
+  text?: TextAreaText | undefined;
+  wrap?: "soft" | "hard" | "off" | undefined;
+  autoCapitalize?: string | undefined;
+  autoCorrect?: string | undefined;
 }
 
+export type TextAreaText = "reading" | "ui";
+
+export const TEXT_AREA_TEXT: Readonly<Record<TextAreaText, string>> = {
+  reading: "text-reading",
+  ui: "text-ui",
+};
+
+/**
+ * At least a field tall, and at least `rows` lines plus the block padding (py-1.5 twice): with
+ * `autoGrow` the browser ignores the `rows` attribute, so the minimum comes from `--rows`.
+ */
 export const TEXT_AREA =
-  "block min-h-(--control-field) w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-reading text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
+  "block min-h-[max(var(--control-field),calc(var(--rows)*1lh+--spacing(3)))] w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
 
 export function TextArea({
   value,
@@ -171,19 +188,36 @@ export function TextArea({
   autoGrow = false,
   invalid,
   textAreaRef,
+  text = "reading",
   className,
+  "aria-describedby": describedBy,
   ...rest
 }: TextAreaProps) {
   const [current, setCurrent] = useControllableState(value, defaultValue ?? "", onValueChange);
   return (
     <Field.Control
+      // On the control, not on the rendered textarea: Base UI then adds the field's own help
+      // and error ids to the caller's instead of losing them.
+      aria-describedby={describedBy}
       {...invalidProp(invalid)}
       value={current}
       onValueChange={(next) => {
         setCurrent(next);
       }}
-      className={cx(TEXT_AREA, autoGrow && "field-sizing-content resize-none", className)}
-      render={<textarea {...rest} ref={textAreaRef} rows={rows} />}
+      className={cx(
+        TEXT_AREA,
+        TEXT_AREA_TEXT[text],
+        autoGrow && "field-sizing-content resize-none",
+        className,
+      )}
+      render={
+        <textarea
+          {...rest}
+          ref={textAreaRef}
+          rows={rows}
+          style={{ "--rows": rows } as CSSProperties}
+        />
+      }
     />
   );
 }

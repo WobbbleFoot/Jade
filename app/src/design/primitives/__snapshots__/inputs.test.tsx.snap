@@ -57,6 +57,10 @@ exports[`class contract > snapshots the exported input/form class constants (vis
   "SLIDER_TRACK": "relative h-1 w-full rounded-full bg-fill-1 select-none",
   "STEPPER_BUTTON": "press flex w-7 cursor-default items-center justify-center text-label-2 last:rounded-e-sm data-disabled:text-label-disabled [&_svg]:size-3.5",
   "STEPPER_BUTTONS": "flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse",
-  "TEXT_AREA": "block min-h-(--control-field) w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-reading text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator",
+  "TEXT_AREA": "block min-h-[max(var(--control-field),calc(var(--rows)*1lh+--spacing(3)))] w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator",
+  "TEXT_AREA_TEXT": {
+    "reading": "text-reading",
+    "ui": "text-ui",
+  },
 }
 `;

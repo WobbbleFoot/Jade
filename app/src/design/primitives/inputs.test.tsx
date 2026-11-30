@@ -58,6 +58,59 @@ describe("FormField", () => {
     expect(describedBy(input)).toBe("Help");
   });
 
+  it.each([
+    ["TextField", (id: string) => <TextField aria-describedby={id} />],
+    ["TextArea", (id: string) => <TextArea aria-describedby={id} />],
+  ])(
+    "%s: a caller's aria-describedby is added to the field's help and error, not swapped for them",
+    (_, control) => {
+      renderThemed(
+        <>
+          <p id="own-hint">Own hint</p>
+          <FormField label="Deck name" description="Help" error="Name is taken">
+            {control("own-hint")}
+          </FormField>
+        </>,
+      );
+      const described = describedBy(screen.getByRole("textbox", { name: "Deck name" }));
+      expect(described).toContain("Own hint");
+      expect(described).toContain("Help");
+      expect(described).toContain("Name is taken");
+      expect(described).not.toContain("?");
+    },
+  );
+
+  it("a standalone field keeps a caller's aria-describedby as it is", () => {
+    renderThemed(
+      <>
+        <p id="own-hint">Own hint</p>
+        <TextField aria-label="Name" aria-describedby="own-hint" />
+      </>,
+    );
+    expect(describedBy(screen.getByRole("textbox", { name: "Name" }))).toBe("Own hint");
+  });
+
+  it("TextArea: rows set a minimum height that also holds while it grows with its content", () => {
+    renderThemed(<TextArea aria-label="Script" rows={4} autoGrow />);
+    const area = screen.getByRole("textbox", { name: "Script" });
+    // field-sizing: content ignores `rows`, so the height comes from this variable.
+    expect(area.style.getPropertyValue("--rows")).toBe("4");
+    expect(area.className).toContain("var(--rows)*1lh");
+    expect(area).toHaveClass("field-sizing-content");
+  });
+
+  it("TextArea: passes wrap, autoCapitalize and autoCorrect through, and can be set in `ui` text", () => {
+    renderThemed(
+      <TextArea aria-label="Script" wrap="off" autoCapitalize="off" autoCorrect="off" text="ui" />,
+    );
+    const area = screen.getByRole("textbox", { name: "Script" });
+    expect(area).toHaveAttribute("wrap", "off");
+    expect(area).toHaveAttribute("autocapitalize", "off");
+    expect(area).toHaveAttribute("autocorrect", "off");
+    expect(area).toHaveClass("text-ui");
+    expect(area).not.toHaveClass("text-reading");
+  });
+
   it("validates inline on blur and announces the message through aria-describedby", async () => {
     const user = userEvent.setup();
     renderThemed(
@@ -513,7 +566,13 @@ describe("new look (DESIGN_SYSTEM §3)", () => {
     expect(fields).toHaveLength(6);
     for (const field of fields) {
       const frame = field.tagName === "TEXTAREA" ? field : field.parentElement;
-      expect(frame).toHaveClass("min-h-(--control-field)", "text-reading");
+      expect(frame).toHaveClass("text-reading");
+      // A text area's minimum is the larger of the field height and its rows.
+      expect(frame?.className).toMatch(
+        field.tagName === "TEXTAREA"
+          ? /min-h-\[max\(var\(--control-field\),/
+          : /(^|\s)min-h-\(--control-field\)(\s|$)/,
+      );
     }
 
     // The group is a tile; its rows are at least 44 px (--row-list).
