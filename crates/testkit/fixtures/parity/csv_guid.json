@@ -1,0 +1,1055 @@
+{
+ "ankiVersion": "26.09.4",
+ "cases": {
+  "emptyGuidFirstFieldHit": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "qff"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "newback"
+       ],
+       "guid": "*",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "qff"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "qff"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "newback"
+       ],
+       "guid": "g_ff",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "qff",
+    "newback"
+   ],
+   "what": "empty guid, first field equals note g_ff (control)"
+  },
+  "knownGuidChanged": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [
+      "q1"
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "q1"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1new"
+       ],
+       "guid": "g_known",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": [
+      "q1"
+     ]
+    }
+   },
+   "row": [
+    "g_known",
+    "q1",
+    "a1new"
+   ],
+   "what": "known guid, same note type, new back"
+  },
+  "knownGuidIdentical": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [
+      "q3"
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "q3"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [
+      "q3"
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "g_same",
+    "q3",
+    "a3"
+   ],
+   "what": "known guid, content identical"
+  },
+  "knownGuidOtherNotetype": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [
+      "{{c1::q2}}"
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [
+      "{{c1::q2}}"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [
+      "{{c1::q2}}"
+     ],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "g_other",
+    "q2x",
+    "a2x"
+   ],
+   "what": "known guid on a Cloze note, CSV note type is Basic"
+  },
+  "unknownGuidFirstFieldHit": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qff"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "newback"
+       ],
+       "guid": "g_fresh",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qff"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "newback"
+       ],
+       "guid": "g_fresh",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qff"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "newback"
+       ],
+       "guid": "g_fresh",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "g_fresh",
+    "qff",
+    "newback"
+   ],
+   "what": "unknown guid, first field equals note g_ff"
+  },
+  "unknownGuidNew": {
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qnew"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qnew",
+        "anew"
+       ],
+       "guid": "g_new",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qnew"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qnew",
+        "anew"
+       ],
+       "guid": "g_new",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "firstFieldMatch": [],
+     "new": [
+      "qnew"
+     ],
+     "notes": [
+      {
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "q3",
+        "a3"
+       ],
+       "guid": "g_same",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "{{c1::q2}}",
+        "x"
+       ],
+       "guid": "g_other",
+       "modChanged": false,
+       "notetype": "Cloze",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qff",
+        "aff"
+       ],
+       "guid": "g_ff",
+       "modChanged": false,
+       "notetype": "Basic",
+       "tags": ""
+      },
+      {
+       "fields": [
+        "qnew",
+        "anew"
+       ],
+       "guid": "g_new",
+       "modChanged": true,
+       "notetype": "Basic",
+       "tags": ""
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "g_new",
+    "qnew",
+    "anew"
+   ],
+   "what": "unknown guid, first field unknown"
+  }
+ },
+ "header": "#separator:tab\n#html:false\n#guid column:1\n#notetype:Basic\n#deck:Default\n",
+ "oldMod": 1
+}
