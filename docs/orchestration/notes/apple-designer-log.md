@@ -277,14 +277,967 @@ Every commit pushed to the PR branch restarts hosted CI. So from the push until 
 
 **19:29Z | PUSH + PR | §12 step 3** — commands and results in the next entry.
 
+**19:29Z | COMMIT + PUSH | `7af9376`**
+Log commit `7af9376`, then `git push -u origin agent/apple-designer/AW-TOKENS`: new remote branch, no force. This is my first push in the project, under wobbblefoot's grant of 18:31Z and §12 step 3.
+
+**19:30Z (about) | PR | #7 opened**
+`gh pr create --base main --head agent/apple-designer/AW-TOKENS`, title "AW-TOKENS (P19.02): apple-web type, size, width and fade tokens beside the old ones". Body: what the step adds, the master's approval at `f4f3665`, the three local results, the three new baselines, the report path, A-APPLE-WEB. No tool attribution line. URL: https://github.com/WobbbleFoot/project-hercules/pull/7
+
+**19:30Z (about) | MSG-OUT | to the master: local results and PR #7** (msg `e66290cc`)
+All numbers above, head `7af9376`, the diff it should check since `29535f3`, that I push nothing more to the branch until the merge, and what I do when CI is green or red.
+
+*(Entries from here to the merge are written but not committed; see the 19:29Z decision.)*
+
+**19:30Z (about) | WATCH | hosted CI on PR #7** started in the background (`gh pr checks 7 --watch`).
+
+**after 19:30Z | MSG-IN | master: PR #7 checked, go ahead**
+It compared `origin/main...7af9376`: exactly the reviewed AW-TOKENS app change (the same 8 app files with the same line counts, plus the 3 `type-*` images) and my notes and report; nothing else. My local results are in its LOG. On green: merge `--no-ff`, push, watch `main`, `MERGED P19.02 <sha>`, `MERGE-UNLOCK`. It agrees with keeping the log uncommitted until AW-PRIM. Note: it pushed docs-only commits to `main` while the PR ran; my merge picks them up; they touch none of my files. No reply sent.
+
+**after 19:30Z | MSG-IN | master: BATCH-10 local checks started**
+While my PR runs remotely it runs BATCH-10's local checks (entire Playwright suite with screenshots, G7): WIRE-DECKOPTIONS, WIRE-STUDY-ACTIONS, SIDEBAR-NARROW-RACE. Machine busy about 50 minutes. It opens no PR and merges nothing until my `MERGE-UNLOCK`, and pauses if I need a quiet machine. I need nothing heavy locally (only the merge and push), so no objection and no reply. Its batch will have to take in my merge afterwards; that is its side.
+
+**19:31Z (exact) | OWNER | "status report"**
+wobbblefoot, verbatim: "status report". `gh pr checks 7` (run 46301128886): cargo deny pass (19s); check ubuntu, windows, macos, safety gates and bindings drift pending; fork-build skipping (as on PR #6). Nothing red.
+
+**20:15Z (exact) | GATE | hosted CI on PR #7: RED on Windows**
+The watch (task `b3q8f6hgj`) ended with exit code 1. `gh pr checks 7`, run 46301128886, head `7af9376`:
+- pass: `check (ubuntu-latest)` 26m57s · `check (macos-latest)` 33m39s · `safety gates (merge level)` 45m28s · `bindings drift` 4m21s · `cargo deny` 19s. `fork-build` skipping.
+- **fail: `check (windows-latest)` 33m25s**, job 141466081308. In it: nextest 1315 passed, vitest 139 files / 1740 tests passed, Playwright "1 failed, 644 passed (19.9m)".
+The failure, from `gh run view … --log-failed`:
+```
+1) [chromium] › e2e\a11y\axe.insights.spec.ts:35:7 › insights axe light-hc › card @a11y
+   Error: expect(locator).toBeVisible() failed
+   Locator: getByRole('heading', { name: 'Insights', level: 1 })   Timeout: 5000ms   Error: element(s) not found
+   at insights\helpers.ts:27  (openInsightsDashboard, after page.getByRole("treeitem", { name: "Insights" }).click())
+   ← openInsightsLevel helpers.ts:38 ← axe.insights.spec.ts:38
+```
+
+**20:15Z | READ | what is known**
+- Spec and helper came with BATCH-9 (P18.08, design-system, the master's lane); they are not in my diff. AW-TOKENS touches no Insights file, and no component uses the new tokens.
+- The same test passed in my local full run (1062 passed), on ubuntu and macOS in this run, and on Windows in `main`'s own BATCH-9 run (the master's word).
+- Likely a timing race in the new helper on a slow Windows runner. **Not proven:** I have not opened the trace.
+
+**20:15Z | HOLD | no merge, no re-run yet**
+§12 needs every hosted job green. I told the master before doing anything, as I said I would at 19:30Z.
+
+**20:15Z | MSG-OUT | to the master: the red job and a proposal**
+Full failure text; what I know and do not know; proposal (a) I re-run the failed Windows job once (`gh run rerun 46301128886 --failed`), it logs a suspected flake with a risk id, I merge only on green, the first red stays in both logs and my report; (b) red again means real: I stop and release the lock so its batch is not held. The helper needs its owner's look (a state-based wait after the click); I do not touch that spec in this step. Waiting for its answer.
+
+**20:16Z | MSG-IN | master: (a) agreed**
+Re-run the failed Windows job once; it logs a suspected flake as new risk **R30**; the first red stays in both logs and my report. Green → merge as planned. Red again → (b): stop, release the lock, it treats it as real. Its reading: its lane, P18.08's helper. `openInsightsDashboard` clicks the "Insights" treeitem and waits only 5 s for the lazily loaded Insights screen; sidebar items are lazy triggers that rebuild their DOM node after start-up, so an early click can be lost (the R16 family). It is sending design-system a plan-only fix, INSIGHTS-NAV-WAIT (state-based wait plus a check that the click landed, no fixed sleeps).
+
+**20:16Z (exact) | GATE | re-run started**
+`gh run rerun 46301128886 --failed` (no output, exit 0). One re-run, of the failed job only, agreed with the master. Watching with `gh run watch 46301128886 --exit-status` in the background. No reply sent; next message to the master is the result.
+
+**20:16Z–20:17Z | OWNER | two messages**
+wobbblefoot, verbatim: "tell me when github tests are done", then "status report". At 20:17Z `gh pr checks 7`: `check (windows-latest)` pending (re-run job 141479762509); ubuntu, macOS, safety gates, bindings drift, cargo deny pass; fork-build skipping. I said I would tell them the moment the re-run ends, green or red.
+
+**after 20:17Z | MSG-IN | master: R30 diagnosed from the Windows trace**
+- Its finding: the click landed (Insights treeitem selected; `<main>` read "Insights" with the Suspense "Loading…"). The Vite dev server then took about 4.6 s compiling the cold Insights module graph (about 190 modules) and the 5 s wait ran out. `global-setup` never warms Insights. Infrastructure: not my diff, not the app, not a lost click. (Its reading of the trace; I have not opened the trace myself.)
+- Fix INSIGHTS-NAV-WAIT building in design-system: an Insights warm-up in `app/e2e/global-setup.ts`; an `aria-selected` stage marker in the Insights helper; the four copies of the open sequence deduplicated. In `app/e2e` (also my lane), test-only, no app code. No objection from me; none sent.
+- **Note for AW-READ (Insights):** in dev the Insights chunk pulls in `study/Reviewer`, `card-frame/CardFrame` and `editor/recording` through `CardDetail`, which makes it heavy. Look at it when restyling; it also matters for AW-MOTION's hold-then-swap (a cold Insights load is far beyond the 150 ms hold in dev).
+- If the Windows re-run is green, merge as planned.
+
+**about 20:20Z | OWNER | the goal changes**
+wobbblefoot ran `/plan` (it printed the resume plan), then wrote, verbatim: "Like bro I know its about apple but what I truly meant is that you have to invent a UI/UX so beautiful so elegant so seemless so usable so ergonomic that the user is completely entralled by using Athena. You get me?"
+The session went back into plan mode with that message. In plan mode I read and asked only; the Windows re-run kept running on GitHub by itself.
+
+**about 20:20Z | DECISION | this is a plan change, so I asked before re-planning**
+The approved plan restyles to an agreed look and keeps how every screen works. The sentence asks for more: invention, usability, ergonomics. Three things were unclear and each sends the work a different way: how much of the Apple look stays, whether I may change how screens work, and how wobbblefoot wants to choose. Plus what to do with PR #7. I asked all four in one dialog, in plain words.
+
+**about 20:25Z | OWNER | four answers (the option chosen, verbatim)**
+| Question as asked | Answer |
+|---|---|
+| "How much of the Apple-website look should Athena keep?" Options: "Apple is the floor (Recommended)" · "Athena's own look" · "Keep Apple, add delight" | "1 + 3" (typed by wobbblefoot: the first and the third option together) |
+| "May I change how screens work, not only how they look?" Options: "Yes, rethink the flows (Recommended)" · "Only the three main screens" · "Looks only" | "Yes, rethink the flows (Recommended)" |
+| "How do you want to choose the design?" Options: "Show me 3 versions first (Recommended)" · "One version, then adjust" · "You decide everything" | "Show me 3 versions first (Recommended)" |
+| "The new letter sizes are tested and waiting on one last Windows test. … What should happen to them?" Options: "Merge when green (Recommended)" · "Hold it" · "Throw it away" | "Merge when green (Recommended)" |
+
+Option texts that carry conditions: "rethink the flows" said "Each change to how something works is shown to you before it is built. Scheduling and Anki compatibility are never touched." "3 versions" said three different versions of the Today and Study screens to click through, pick one or mix parts, "Costs about a day".
+
+**about 20:30Z | DECISION | the changed plan** (file `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md`, overwritten; the first plan `tender-toasting-tide-…md` stays as the base it amends)
+- Unchanged: every Hard rule; A-APPLE-WEB as the floor; Anki parity; the §12 procedure; AW-SPEC and AW-TOKENS.
+- New first step **AW-EXPLORE**: three stand-alone HTML/CSS prototypes under `docs/orchestration/reports/assets/AW-EXPLORE/`, each with Today, a deck page, Study (question, answer, four answers, end of session), light and dark, same sample data. Directions: **A Calm** (the agreed look done purely, the baseline), **B Focus** (the app is your next card; chrome steps back), **C Alive** (the app is your progress; warm, more expressive). Built outside the app on purpose: no code on `main`, no bundle cost, no gate for throwaway work, nothing to delete. They start from the app's font and token values and use CSS-only motion so they can really be built.
+- Before building them: a read-only walk through the three real screens to list what is slow or confusing; that list outranks my flow ideas.
+- Flow ideas to show: one click to the first card; intervals readable at a glance; a visible undo; a deck's secondary actions one step away; a session end that says when the next card is due.
+- Delight layer designed in the prototypes; what is used hundreds of times a day moves least; sound out of scope.
+- Then a new owner gate (the choice), then the spec amendment and a re-plan of P19.03–P19.10 for approval. AW-PRIM waits for the choice.
+- Risks named: scope of "rethink the flows" (guard: reference screens decided at the choice, other screens a short approved list each); tests that describe an old flow (D4 does not cover them; approval per flow change, listed before and after, master reviews); prototype lighter than the app (real judgement stays at the AW-REF gate); about a day added.
+- Assumption in it that I have not checked: that GNOME Web is installed on the laptop for the WebKitGTK look. To check at the start of AW-EXPLORE.
+
+**about 20:37Z | OWNER | changed plan approved** through the plan dialog.
+
+**during plan mode | MSG-IN | master (now named `ci-speed-pipeline-optimization`, same session ref `2c7829`): CI speed policy**
+It says wobbblefoot decided a CI speed policy that changes how both of us merge, landing later in a PR `master/CI-SPEED`; nothing changes for PR #7. Once it lands: (1) PRs run one Linux job (G0, then `run.sh --level merge` on changed paths, the only place tests run, including full Playwright when app files change); macOS and Windows run `cargo nextest` only, on push to `main` and manual dispatch. (2) Locally only the G6 visual check ("Only G6 visual locally"); §12 step 2 becomes "G6 visual locally (plus any spec the step names)", step 3 "the Linux PR job is green", step 5 `main`'s push run including the native nextest jobs; it will show me the text. (3) a new `just check-fast` per commit. (4) E2E-NO-TIMEOUTS (design-system) replaces the 8 `waitForTimeout` calls in `app/e2e`, plan-first, plan sent to me before it builds. (5) It measures the current pipeline first and needs a quiet machine for about 40 minutes after INSIGHTS-NAV-WAIT; it will send "quiet please".
+My handling: an owner decision relayed by a peer that changes my merge checks. It lowers what I run; it grants me nothing new. I follow the §12 text once it is on `main`, and I tell wobbblefoot in my session that my checks change, because they confirmed the old procedure to me.
+
+**20:38Z | GATE | PR #7 all green**
+`gh pr checks 7` after the re-run: `check (windows-latest)` **pass 21m51s** (job 141479762509); ubuntu 26m57s, macOS 33m39s, safety gates 45m28s, bindings drift 4m21s, cargo deny 19s, all pass; fork-build skipping. The watcher task `b191xntom` ended with exit code 0. The first Windows attempt stays on record as a failure (R30 on the master's side). `gh pr view 7`: `mergeStateStatus` CLEAN, `mergeable` MERGEABLE, head `7af9376…` (the first read said UNKNOWN while GitHub recomputed; the second was clean).
+
+**20:38Z (exact: 20:38:12Z) | MERGE | §12 step 4: AW-TOKENS (P19.02) merged to `main`**
+Command: `gh pr merge 7 --merge --match-head-commit 7af93763bdd806c860f7bc80bb95a53dfc240b37 --subject "Merge AW-TOKENS (PR #7): apple-web type, size, width and fade tokens beside the old ones (P19.02)" --body "Co-Authored-By: Claude <noreply@anthropic.com>"`.
+Result: merge commit `b9a74e912f9d7bd857aeeff3de0158b8a8333c64`, parents `7073dd2` (`main`) and `7af9376` (my head). A real two-parent merge; no squash, no rebase, no force. This is my first merge to `main`, under wobbblefoot's grant of 18:31Z and their "Merge when green" of today.
+**Mechanics differ from the §12 wording** ("merges with `--no-ff` into main and pushes"): local `main` is checked out in the master's working directory, which I do not touch, so the merge commit was made on GitHub. Same result. Told the master and offered to change the §12 text or the method.
+`git fetch origin main`: `7073dd2..b9a74e9`.
+
+**20:38Z | WATCH | §12 step 5** `main`'s push run for `b9a74e9`: run 46307624961, queued; watched in the background (task `bo19iap14`).
+
+**20:38Z | BRANCH | `agent/apple-designer/AW-EXPLORE`** created from `origin/main` (`b9a74e9`) with `git switch --no-track -c`, carrying this file's uncommitted entries. No upstream set, so a bare push cannot aim at `main`.
+
+**20:38Z | MSG-OUT | `MERGED P19.02 b9a74e9`** (msg `5dd0be7d`)
+To the master: the re-run result and every job's time, the merge time, sha and parents, how I merged and why, the local gate numbers again, the run I am watching, "pull before your next push", and that I keep the lock until `main`'s run is green unless it wants it back now.
+
+**20:39Z | MSG-OUT | the plan change and the CI-speed note** (msg `5e8f821d`)
+To the master: wobbblefoot's sentence verbatim; the four answers verbatim; what the changed plan means for it (AW-EXPLORE touches nothing under `app/`; AW-PRIM waits; flow changes needing the core come as requests; flow-changing tests need a per-change owner approval and its review); the request that it hear the new direction from wobbblefoot itself and record it as an amendment to A-APPLE-WEB, and give AW-EXPLORE a P19 id; until then I treat it as wobbblefoot's word to me only, good for prototypes in my reports folder and nothing else. CI-speed note acknowledged as above.
+
+**20:39Z | MISTAKE, corrected | the open-items table**
+Earlier edits had left the table with a second header row in the middle and two finished items (PR #6, the PR #7 line). Rewritten below.
+
+**20:39Z | COMMIT | on `agent/apple-designer/AW-EXPLORE`** — the entries above (held back during PR #7) and the notes summary; sha in `git log`.
+
+**20:40Z–20:45Z | READ | AW-EXPLORE, friction walk of the three real screens**
+Looked at five baselines (`today-light`, `deck-overview-light`, `study-reviewer-light`, `study-reviewer-answer-light`, `study-reviewer-done-light`) and searched the actions, labels and keys in `features/home/TodayScreen.tsx`, `features/home/DeckList.tsx`, `features/deck/DeckOverview.tsx`, `features/study/Reviewer.tsx`. I did not read those files line by line and did not run the app; the list below is from pictures and handler names, so each item is a finding to confirm in the prototype review, not a measured fact.
+
+Today
+1. The first action is hard to find: "Study All" is a small button at the right end of a summary row, and a shadowed "New Deck" button sits higher and nearer the title.
+2. What matters most is the smallest: "0 cards studied today" is the tiniest text on the screen; the deck counts are three unlabelled numbers.
+3. The content column is narrow (about 608 px in a 1280 px window); the 12-week map is a 190 px stamp.
+4. A click on a deck opens its page; studying that deck is a second click there. A direct Study action exists only as an icon on hover and in the ••• menu (`DeckList.tsx:181`, `:69`).
+5. Greeting, summary, map and deck list are four separate blocks with no order of importance.
+
+Deck page
+6. Four buttons in a row with nearly equal weight (Study Now, Custom Study…, Options, Browse deck).
+7. Three stacked cards for a description, three numbers and a small chart; the numbers are the loudest thing on the page (44 px, three colours) and their labels the quietest.
+8. The estimate ("about 1 min") is footnote-sized although it answers the question a person has before starting.
+
+Study
+9. The card sits at the top of a mostly empty area and the action bar is at the very bottom: the eye travels the whole height on every card.
+10. Answer buttons: the interval sits above the label in the smallest size; the key hint below in the same size; the recommended answer is marked only by a green outline.
+11. No sense of progress through the session beyond three small counts in the corner.
+12. Nothing confirms an answer, and undo is reachable by shortcut and menu only (the bus has it; nothing on screen offers it).
+13. The deck name shows the raw separator ("Spanish::Vocabulary").
+
+End of session
+14. "All caught up", one sentence and a small button in an empty screen. It does not say what was done, or when the next card is due, although the deck page's own done view has that information (`DeckOverview.tsx:505–511`).
+
+What already works and stays: Space and Enter reveal then answer Good, 1–4 answer; undo toasts for delete and move; deck menu with Study, Add cards, Options, Rename, Export, Delete; the heatmap and "Coming up" data exist.
+
+**20:45Z | READ | browsers for the prototypes**
+`epiphany` (GNOME Web, WebKitGTK) is installed at `/usr/bin/epiphany`: the plan's assumption holds. No `chromium`, `google-chrome-stable` or `firefox` on PATH under those names; wobbblefoot opens the index in whatever browser they use.
+
+**20:44Z (exact) | MSG-IN | master: an author-address problem with my merge; the new direction recorded**
+1. P19.02 logged and ticked (146/166). Problem: `gh pr merge` made GitHub stamp `b9a74e9` with wobbblefoot's private account e-mail as author, where recent commits use the GitHub noreply address. It cannot be rewritten (`main` is protected, no force-push). The master told wobbblefoot and logged it without the address. §12 step 4 now says: on a GitHub merge add `--author-email 178921203+WobbbleFoot@users.noreply.github.com` to `gh pr merge … --merge --match-head-commit <head>`; or merge locally with `--no-ff` on a detached HEAD and `git push origin HEAD:main`, using the repo's noreply config. `MERGE-UNLOCK` after run 46307624961 is green.
+2. wobbblefoot confirmed the direction change to the master ("Yes, confirm all of it (Recommended)"): recorded as **A-APPLE-WEB-2**, indexed for AW-*. **AW-EXPLORE is P19.11**; its "done" is wobbblefoot's choice logged as a DECISION; P19.03 now needs P19.11. Changed-flow tests: the master says wobbblefoot chose "You two approve them": if wobbblefoot approved the flow change, I may update tests that described the old flow, each listed before and after, and the master reviews each one; nothing skipped, deleted or weakened. Requests for core data or commands go to it as CCRs.
+
+**20:44Z | MISTAKE | the merge commit carries a private address as author**
+Cause: mine. `gh pr merge --merge` without `--author-email` lets GitHub use the account's primary address for the merge commit's author. I did not check the author of the commit I had just made; I checked only its parents and message. The address is not written anywhere in this log.
+What I verified, with the address never printed (masked or counted only):
+- `b9a74e9`: author address is not a noreply address; committer is `GitHub <noreply@github.com>`.
+- The repository is **PUBLIC** (`gh repo view --json visibility`).
+- On `origin/main`, author addresses: 341 commits use `178921203+WobbbleFoot@users.noreply.github.com`; **1223 commits use one single other address** (a `.com` address, the same one as `b9a74e9`), 1222 of them also as committer. The newest of those before mine are `cf9d157` and `3353b68`, both dated 2026-11-28.
+- So the master's "every other commit uses the noreply address" holds only for commits since about 2026-11-28. That address was already public in 1222 commits before my merge; my merge added one more and broke the newer convention.
+- My worktree's `git config user.email` is a noreply address, so my branch commits are fine; only the GitHub-made merge commit is affected.
+What I do from now on: every `gh pr merge` carries `--author-email` with the noreply address, and after every merge I read author and committer of the merge commit before reporting it. Nothing can be done to `b9a74e9` without a force-push to a protected branch, which is not mine to do or to ask for; whether the history is ever rewritten is wobbblefoot's decision.
+
+**20:45Z | HOLD (small) | the changed-flow test rule**
+It reaches me through the master only. It is close to what I planned (wobbblefoot approves each flow change; the master reviews each test change). I will name it to wobbblefoot in my session before I first use it. AW-EXPLORE changes no test, so nothing waits on it.
+
+**20:45Z | MSG-OUT | to the master: the mistake owned, one correction, the rest noted** (msg `4ef01d2c`)
+The mistake and my new habit; the counts above with the commands to re-run them, and the request that it correct "every other commit" with wobbblefoot if it said that to them; P19.11, A-APPLE-WEB-2 and the CCR route noted; the changed-flow test rule agreed, to be named to wobbblefoot by me before first use; `MERGE-UNLOCK` follows on green.
+
+**20:45Z | OWNER-TOLD | the address, in plain words**
+Told wobbblefoot in my reply: what I did wrong, that the repository is public, that the same address was already in 1222 older commits, that nothing I may do can remove it, and that whether to act on the history is theirs to decide.
+
+**20:45Z | COMMIT | log and notes for the author-address mistake** (sha in `git log`)
+
+**20:45Z (exact) | MSG-IN | master: counts confirmed; history already decided**
+It re-ran my commands and got the same counts (341 noreply; 1223 by one other address; newest `cf9d157`, `3353b68` on 2026-11-28). Its log entry and what it told wobbblefoot overstated the case; its log now carries a correction and it is telling wobbblefoot the real numbers. It points to **A-P16.01**, which already records the owner's acceptance, so no action on history. The `--author-email` rule stays, to keep the newer convention. Agreed that I name the changed-flow test rule to wobbblefoot first. It waits for my `MERGE-UNLOCK`.
+
+**20:45Z | READ | checked A-P16.01 myself**
+`docs/ANSWERS_FOR_OPEN_QUESTIONS.md:112` on `origin/main`, verbatim: "The owner accepts that the author email in commit metadata becomes public, so no history rewrite." So the question I left with wobbblefoot at 20:45Z ("any decision about the history") was already answered by them earlier; I had read A-P16.01 in the earlier session and did not connect it. Open item closed. My mistake stands as a break of the newer convention on one commit, not as a new exposure.
+
+**21:21Z (exact) | GATE | §12 step 5: `main`'s push run green**
+The watcher (task `bo19iap14`) ended with exit code 0. `gh run view 46307624961`: status completed, conclusion success, head `b9a74e9…`. Every job success: `check (ubuntu-latest)`, `check (macos-latest)`, `check (windows-latest)`, `safety gates (merge level)`, `bindings drift`, `cargo deny`, and `fork-build` on ubuntu, macOS and windows (these run on push to `main`; on the PR they were skipped). No re-run on this run: the Insights axe test passed on Windows at the first attempt here.
+
+**21:21Z | MSG-OUT | §12 step 6: `MERGE-UNLOCK P19.02`**
+Sent to the master with the run's result per job. Also: I now do only AW-EXPLORE (P19.11), nothing under `app/`, no builds or Playwright, so it need not ask me for quiet. **P19.02 AW-TOKENS is finished: merged, `main` green, lock returned.**
+
+**21:21Z–21:38Z | BUILD | AW-EXPLORE (P19.11): the three prototypes**
+- **Skills loaded first** (all nine the plan named): `apple-design`, `impeccable`, `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `ponytail`, `verification-before-completion`, `micro-interaction`, `break-ui`. Three of them tell the model to answer with one fixed sentence when "invoked without a specific question"; I loaded them for a task, so I did not print those sentences. `impeccable`'s context launcher and hooks were not run (project rule: `DESIGN_SYSTEM.md` is the brief); I read its `reference/craft-floor.md` before the first page.
+- **Read for real values:** colour, fill, shadow and motion tokens in `tokens.css` by `grep`; `frame-light.png` (the sidebar has Today, Decks, Browse, Statistics); `fonts.css` (Inter comes from `@fontsource-variable/inter`).
+- **Files written** in `docs/orchestration/reports/assets/AW-EXPLORE/`: `shared.css` (floor: tokens light and dark, type scale, pills, tile, heatmap, ring, sidebar, prototype bar, reduced motion), `shared.js` (sample decks and six cards, screen switcher, fake session, keys, undo, `?view=&card=&phase=&theme=` for pinned states), `a.html` (Calm), `b.html` (Focus), `c.html` (Alive), `index.html`.
+- **Design decisions made while building** (all in the report): A changes no flow; B has no greeting (a line above the big sentence would be a label on a heading), a deck row starts the deck, Enter starts from anywhere, no motion on reveal or card change; C keeps a "turn" on reveal because the approved plan named it, and I recommend dropping it; the heatmap in A stretches across the tile as 12 columns of 12 px rows; C's deck grid is two columns so four decks sit 2 × 2; intervals read "10 min", "4 days".
+- **Looked at:** `a-today-light` alone first; then the three contact sheets; then `b-today-light`, `c-today-light`, `c-answer-dark` at full size; then WebKit's `sheet-b` and `b-today-light`.
+- **Fixed after looking:** row hairlines in A had curved ends (a shadow on a rounded row) → an inset line; the page opened with a focus ring on the main button → no autofocus on first load; chart bars too heavy in A and C → slimmer; C's answer text wrapped to three lines → shorter words ("I knew it · in 10 min"); B's two-column deck list split a deck from its subdecks → a deck and its subdecks stay together; "12-day streak" spaced oddly in B → "12 days in a row".
+
+**21:25Z (about) | MISTAKE, corrected | blank contact sheets**
+My first sheet page was set with `setContent`, which may not load `file://` images, so all three sheets came out as empty frames; I read all three before noticing. Fixed by writing the sheet as a file. Cost: three wasted looks.
+
+**21:30Z–21:36Z | CHECK | click-through**
+`click.cjs` (my script; now kept in `assets/AW-EXPLORE/check/`): per version and per mode (light, dark, Reduce Motion) it opens Today, reaches the first card in one click, reveals and answers by mouse, checks that undo is offered and that Z takes the answer back, runs the six cards by keyboard, checks the answers recorded (`012322`), returns to Today with 6 done, opens the deck page, leaves with Escape, and checks that no text is under 12 px on any screen.
+Output, Chromium: `chromium: 189 checks, 0 failed`. Output, WebKit (Playwright's build, installed locally): `webkit: 189 checks, 0 failed`.
+`shoot.cjs` in both engines, last run: `no console errors, no page errors, no failed requests` (31 pages each).
+
+**21:36Z | MSG-IN | master: single screenshots are fine; then "quiet please"**
+First: single `file://` screenshots are fine; its measurement window would come in about an hour. Then, at 21:36Z: "quiet please, from now (21:36Z) for about 70 minutes" (PERF-AUDIT 45 min, then its vitest and Playwright measurement, about 25 min); hold the headless screenshots until "done"; editing static pages is fine. BATCH-10 is PR #8; the lock is the master's until it merges.
+
+**21:37Z | SURPRISE + MSG-OUT | my runs overlapped its window**
+The request reached me while two picture runs were going. From the files' times: the Chromium run ended 21:36:47Z; the WebKit run went 21:36:49Z–21:37:46Z. Told the master at once (msg `619c29a6`): the first 1 min 46 s of its window had my load in it; nothing of mine has run since 21:37:46Z; nothing will until its "done". **Hold in force: no browser, no node script, no build.**
+
+**21:38Z | SURPRISE | WebKit did not load the font**
+The WebKit pictures show the system font, not Inter: WebKit does not load a font from another folder on a `file://` page, and I had pointed at `app/node_modules`. Fix made, **not yet run in any browser** (quiet window): copied `inter-latin-opsz-normal.woff2`, `inter-latin-opsz-italic.woff2` (153 KB together) and `OFL-Inter.txt` into the prototype folder; `shared.css` now loads them from there. To verify after "done": both scripts in both engines, look again, commit the contact sheets.
+
+**21:38Z | REPORT | `docs/orchestration/reports/AW-EXPLORE.md`** written, status PARTIAL: what was checked and the numbers; what is not verified (the font fix, GNOME Web itself, smoothness, screen readers, RTL, 125 %); the friction list; the three versions side by side; what each needs that the screens lack; where each collides with a rule or an owner answer (B's "4 due" against A-Q19; B's card without a tile; C's turn against the frequency rule; the ring's stroke animation against the transform-and-opacity rule; interval wording and the "<" meaning; two-line buttons); my recommendation: **B for Today and Study, C's end of session, A's deck table for the Decks page**.
+
+**21:38Z | COMMIT | `d81d306`** — prototypes, check scripts, two copied font files with the OFL text, report, log, notes. Told wobbblefoot: the path to `index.html`, the three ideas, what was and was not checked, my pick, and the A-Q19 point for B's Today.
+
+**after 21:38Z | MSG-IN | master: "done"** — the quiet window is over; screenshots may resume.
+
+**after "done" | CHECK | re-run with the copied font files**
+`click.cjs`: `chromium: 189 checks, 0 failed`, `webkit: 189 checks, 0 failed`. `shoot.cjs` in both engines: no errors. **But WebKit's `b-today-light` still showed the wide letters.** The "fix" of 21:38Z had changed nothing.
+
+**after "done" | MSG-IN | master: BATCH-10 merged; a new step in my lane**
+BATCH-10 merged as `c17463f` (docs on top at `a5537fd`): WIRE-STUDY-ACTIONS and DECK-SETCURRENT-TOAST are on `main` before AW-REF, and WIRE-DECKOPTIONS with its ratchet test. The key-guard test is `StudyScreen.test.tsx › "StudyScreen actions" › "key guard: Space and 1 inside the Card Info sheet …"` (named in `reports/WIRE-STUDY-ACTIONS.md`). Building now, both before AW-REF: STUDY-ANSWER-MENU and EDITNOTE-OUTSIDE-STUDY. New: its Step 0 measured that `gallery.a11y.spec.ts` takes 61 % of all browser-test time (399 tests × about 2.9 s, a fresh page each); it wants to dispatch GALLERY-AXE-FAST (design-system): same 399 tests and results, one page reused per worker and theme. Plan-first, plan sent to me. Numbers in `docs/orchestration/notes/ci-speed-baseline.md` (not read by me).
+
+**after "done" | MISTAKE, corrected | I guessed at the font twice before measuring**
+- Guess 1 (21:38Z): "WebKit will not load a font from another folder on `file://`" → copied the files into the folder. No change.
+- Guess 2: "WebKit will not load any font file on a `file://` page" → wrote `check/embed-font.cjs`, which builds the font into `fonts.css` as data. No change: the WebKit picture was the same to the pixel.
+- Then I measured (a throwaway script in the scratchpad that asks each engine): in WebKit `document.fonts` listed "Inter Variable normal loaded", and the test text was 631 px wide in the declared family against 652 px in the fallback alone. **The font had been loading all along.** In Chromium the same text was 587 px.
+- Cause: **Playwright's WebKit build does not apply Inter's optical-size axis by size; Chromium does.** With `font-variation-settings` left at normal, Chromium draws the display cut at large sizes and this WebKit draws the text cut.
+- Fix that worked: the axis is named per type size in `shared.css` (`--opsz` 14, 17, 21, 28, 32) and on the large card and headline text in `a.html`, `b.html`, `c.html`. Evidence: B's headline measures 458.25 px in Chromium and 461.13 px in WebKit, both reporting `"opsz" 32`; before, about 460 px against about 500 px. WebKit's `b-today-light` looked at again: the tight display cut.
+- What I told people wrongly: wobbblefoot (21:38Z reply) and the report's first version said the font did not load in WebKit. The report is corrected. In my message to the master I wrote that I had given it the wrong diagnosis too; I had not messaged it about the font before, so that sentence was inaccurate, though the correction itself stands.
+- Lesson kept in the notes: measure before the first fix, not after the second.
+- Kept from the detour: `fonts.css` with the font as data (works on a checkout without `app/node_modules`); the two copied `.woff2` files are removed with `git rm` (they stay in this branch's history, 153 KB).
+
+**22:1xZ | CHECK | final run on the pages as committed**
+`click.cjs`: `chromium: 189 checks, 0 failed`; `webkit: 189 checks, 0 failed`. `shoot.cjs`: `no console errors, no page errors, no failed requests` in both engines. Looked at: WebKit `b-today-light` (full size) and Chromium `sheet-c`. Not looked at again after the last change: `sheet-a`, `sheet-b` in Chromium and all WebKit sheets; the last change touched only the optical size of the type.
+`sheet-a.png`, `sheet-b.png`, `sheet-c.png` (Chromium) copied into `assets/AW-EXPLORE/`.
+
+**22:2xZ | MSG-OUT | to the master** (msg `41d4920f`)
+(1) BATCH-10 noted; I keep the key-guard test green in AW-REF. (2) GALLERY-AXE-FAST: no objection, two conditions: a named reset between sections with a check that the previous section's DOM is gone, and proof that the fast run sees what the slow run saw (plant one axe violation in one section; exactly that test fails in every theme; the 399 results otherwise match a per-page run). Asked that the one-page helper live in `gallery-helpers.ts` under a name my gallery walker can import. (3) AW-EXPLORE state and numbers, that nothing is to merge until after the choice, and the A-Q19 point. (4) The optical-size finding as a risk candidate for the app, with the measurements, what is not verified (the real Tauri webview), my plan (name the axis per type token on the Inter platforms in AW-PRIM, not on macOS), and a question: can `tools/smoke` read one element's width in the real webview?
+
+**22:21Z (exact) | REPORT | `reports/AW-EXPLORE.md` updated**: the wrong "font not loaded" text replaced by the finding and its numbers; the final check results; what was looked at and what was only seen at sheet size; the font now built into `fonts.css`; screenshots section filled.
+
+**22:22Z (about) | COMMIT** — the corrected prototypes, `fonts.css`, `check/embed-font.cjs`, the three contact sheets, the corrected report, log and notes; the two copied font files removed. Worktree clean afterwards. Told wobbblefoot: the path again, the correction about the font (I had said it was not loading; it was), why it matters for the app, the final check numbers, what is still not checked, and that nothing moves until they choose.
+
+**22:31Z (exact) | MSG-IN | master: three answers**
+1. GALLERY-AXE-FAST: both my conditions are in its brief and mandatory; the one-page helper will be an export in `gallery-helpers.ts`; plan phase now, plan forwarded to me before it builds.
+2. AW-EXPLORE (P19.11) logged as PARTIAL until wobbblefoot chooses; it will ask them about A-Q19 directly too when they choose.
+3. Fonts: `tools/smoke` can measure it: its WebDriver session runs JS in the real WebKitGTK webview. It will inject one 72 px Inter headline with the axis left to the engine and with it set to 32, read both widths, and log the numbers as candidate risk **R31** (font optical sizing in WebKitGTK). Needs one debug app build (about 3 min) and port 1420; it runs it itself after its current local check. **It asks me to hold the `tokens.css` change until then.** Held; I was not going to touch `tokens.css` before AW-PRIM in any case.
+
+**22:31Z | MSG-OUT | a suggestion for that measurement** (msg `5302235f`)
+Measure three widths, not two: as the app draws it; with `"opsz" 32`; with `"opsz" 14`. If the first equals the second the axis is applied by size; if it equals the third it is not. Two widths cannot tell "applied" from "no such axis here". Also: use the app's family ("Inter Variable", weight 600), wait for `document.fonts.ready` and read `document.fonts.check(…)`; do not use the `font` shorthand on the test element, because it resets `font-variation-settings`. Gave my three reference numbers.
+
+**22:32Z (about) | MSG-IN | master: the GALLERY-AXE-FAST plan**
+On `main` at `docs/orchestration/plans/GALLERY-AXE-FAST.md`. Its summary: the gallery has no in-app route, so each test reloads and then waits a fixed 600 ms; fix with a dev-only `window.__gallery.open(...)` hook in `app/src/features/dev-gallery/main.tsx` (my lane), a worker-scoped fixture `galleryWalker` and `resetGallery()` exported from `gallery-helpers.ts`; my two conditions built in; no fixed-time fallback; `gallery.visual.spec.ts` and all baselines untouched. It dispatches the build in about 20 minutes unless I object.
+
+**22:32Z–22:33Z | READ | the plan and the file it changes**
+Read the whole plan (`git show main:docs/orchestration/plans/GALLERY-AXE-FAST.md`) and `app/src/features/dev-gallery/main.tsx` on `main`. Not read: `gallery-helpers.ts`, `gallery.a11y.spec.ts`, `params.ts`, the hosted CI workflow. So point 4 below is put as a question where I do not know (whether the hosted Linux job runs the visual spec).
+
+**22:33Z (exact) | MSG-OUT | five changes before it builds** (msg `5078e2ed`)
+1. Reset what a fresh browser context gave for free: clear localStorage and sessionStorage; restore `<html>` (dir, lang, class, data-*) from a boot snapshot; move the pointer to a neutral point and re-apply media emulation and viewport on every open.
+2. "Clear portals outside #root" must not delete silently: a node left after unmount is a leaking component. The hook reports what it found; `resetGallery` fails on a non-empty answer unless allowlisted with a reason. The plan's own self-test already assumes this.
+3. The state wait "no running document animations" never ends on sections with a spinner, skeleton pulse or indeterminate bar: count only animations with a finite iteration count.
+4. Cold boot stays covered: at least one fresh-page test per theme through `openSection`, or proof that the hosted Linux PR job runs `gallery.visual.spec.ts`.
+5. Helper shape for my walker: `walker.open(section, params)` with the same keys as `parseGalleryParams`; pass `params` to `<Gallery>` on re-render (the plan's snippet omits it); the report lists the contracts added in my folder (`window.__gallery`, `data-gallery-ready`, `data-gallery-section`).
+Agreed as written: everything else. With the five in the brief, no objection to the build.
+Basis for 1–3: reasoning from the plan and `main.tsx`, not a run. If design-system shows one is unnecessary with evidence, I drop it.
+
+**22:34Z (about) | MSG-IN | master: all five accepted; CI-SPEED is PR #9**
+All five changes are in `docs/orchestration/plans/GALLERY-AXE-FAST.md` as mandatory, under "apple-designer's five changes"; point 3 "would have hung on every *-loading section". The build is dispatched to design-system; its proof runs wait for a quiet slot; its report will list the new gallery contracts. The CI-SPEED PR is #9 and changes §12 steps 2, 3 and 5; it asks for wording changes before it merges.
+
+**22:34Z–22:35Z | READ | PR #9 as far as it touches my merges**
+`git diff main...master/CI-SPEED` for `docs/orchestration/ORCHESTRATION.md` (whole diff read), `tools/ci/changed-paths.sh`, the `g06-ui.sh` change and `CLAUDE.md` (step 5 of the workflow). Not read: `ci.yml`, `g01-tests.sh` and the other gate scripts, `check-fast.sh`.
+New §12 for AW merges: step 2 runs locally "G6 visual (every changed image viewed), G7, `just check-fast`, and any spec the step names" on the merge result; step 3 "the `linux` CI job must be green. It is the only PR job, and it runs every suite on the changed paths"; step 4 unchanged (with `--author-email`); step 5 "watches main's push run, which includes the macOS and Windows `native` nextest jobs". The policy quotes the owner: "CI and local checks are too slow. Fix the pipeline, not the test coverage. … Don't delete or weaken any test (CLAUDE.md rule still holds). Moving heavy cases to nightly/checkpoint is allowed." and their choices, among them "Only G6 visual locally".
+Found in the code: CI sets `GATES_SKIP_VISUAL=1`, so the visual spec does not run in CI at all (this is why my point 4 on cold boot mattered); the g06 report check counts a Playwright status of "flaky" as passed.
+
+**22:35Z (exact) | MSG-OUT | three additions to §12 before PR #9 merges** (msg `8a1b5efa`)
+1. Step 3 must say that any change under `app/` runs all of vitest and all of Playwright in the Linux job (a token or primitive change reaches every screen). I did not read `g01-tests.sh`; if merge level does not do that, I object to that part.
+2. Keep D8 (A-APPLE-WEB: a WebKit run for the navigation and motion specs) in the policy text: the Linux job also runs the `webkit` project for `e2e/nav/` once AW-MOTION adds it.
+3. "Any spec the step names" with a repeat count where the risk is timing. In place of the entire suite locally: AW-PRIM names G6 visual (every baseline regenerated and viewed) plus `gallery.a11y`; AW-MOTION names the new nav specs and the study first-key specs, three local runs each, Chromium and WebKit; everything else once in CI.
+Also observed, not requested: "flaky" counted as passed is where a flake like R30 now passes silently on a retry.
+
+**22:35Z | DECISION | my approved plan's verification changes with the owner's CI policy**
+The first plan (approved 2026-11-29) had "the entire Playwright suite" locally before AW-PRIM and AW-MOTION report (three times for AW-MOTION). The owner's CI speed policy, given to the master and written into §12 with their words, says "Only G6 visual locally". I follow the newer owner rule and keep the intent of my plan through named specs and repeat counts (point 3 above). Told wobbblefoot in my session, as I said I would at 20:39Z, so they can say if they want my two risky steps checked the old way.
+
+**22:35Z | OWNER-TOLD | my merge checks change** — told wobbblefoot in plain words: before, every test ran on the laptop before a merge; now only the picture comparison, the size check and a quick check of touched files run here and GitHub's Linux job runs the rest; for AW-PRIM and AW-MOTION I name the tests that matter and repeat the motion ones three times instead of running everything here; they can ask for the old way on those two steps. No answer yet.
+
+**22:36Z (exact) | MSG-IN | master: all three are in PR #9 (`38b8ad8`)**
+1. No gap: at merge level any `app/` change already runs all of Vitest and all of Playwright; `vitest related` is quick level and `check-fast` only. Step 3 now says so.
+2. D8 kept in its own line, naming the optical-size finding as the reason.
+3. Step 2 now reads "…and any spec the step names, with a repeat count where the risk is timing", with my AW-PRIM and AW-MOTION cases as examples.
+Flaky: G6 now prints each flaky `@a11y` test as `FLAKY <file>: <title>`; retries are 0 today, so none can occur yet. The push restarted PR #9's run.
+
+**22:36Z | READ | checked the wording on `master/CI-SPEED`**
+`ORCHESTRATION.md:277` (step 2) carries "any spec the step names, with a repeat count where the risk is timing"; `:278` (step 3) carries "**any change under `app/` runs all of Vitest and all of Playwright**, and any Rust change runs all of nextest. Merge level never uses `vitest related` or a Playwright subset"; `:300` is the WebKit line ("A-APPLE-WEB D8, kept"). Agreed; no reply needed, none sent. The new §12 binds me once PR #9 is on `main`.
+
+**22:36Z–23:13Z | (nothing)** — no message, no work of mine; waiting for wobbblefoot's choice.
+
+**23:13Z (exact) | MSG-IN | master: "quiet please", about 60 min from 23:13Z**
+For GALLERY-AXE-FAST's proof runs (timed before and after, the 399-result equivalence diff, my planted violation in three themes, 1/2/4 workers, isolation). Status it reports: the build is done; all five of my changes are implemented; no portal allowlist entry and no fresh-page section was needed; two first-run differences were timing gaps, fixed with state waits and no fixed times (`frame` waits for its h1; the settle wait is fonts ready plus 3 frames with no DOM mutation and no finite animation); the 3 cold-boot tests exist. New contracts in my folder: `window.__gallery` (dev only), `[data-gallery-ready]`, `[data-gallery-section="<id>"]`. Its report is on its branch: `docs/orchestration/reports/GALLERY-AXE-FAST.md` (not read by me yet). "done" follows after the runs.
+
+**23:13Z | MSG-OUT + HOLD | quiet confirmed** (msg `da35114e`)
+Nothing of mine was running when the request came (unlike 21:36Z). Hold until "done": no browser, no node script, no build; file edits and docs commits only.
+
+**23:38Z (exact) | MSG-IN | master: "done"; GALLERY-AXE-FAST proved out**
+The quiet window is over. Its numbers (the master's report of the run; I have not read `reports/GALLERY-AXE-FAST.md` on that branch): 602 s → 151 s wall at 2 workers; median 2.7 s → 0.52 s per test, iframe sections included; the 399 results identical to the per-page run; the planted violation (an unlabelled button in `badge`) fails exactly `badge` in light, dark and light-hc with the same summary text as the old spec; after the failure the next sections ran on a fresh worker; 1, 2 and 4 workers pass; no section stays on a fresh page; no portal allowlist entry; the hook is behind `import.meta.env.DEV`. It goes into BATCH-11 after CI-SPEED merges.
+My hold of 23:13Z is lifted. Nothing of mine ran during the window. No reply needed; none sent.
+
+**23:59Z (exact) | MSG-IN | master: CI-SPEED merged (`74b9448`); BATCH-11 is PR #10**
+The new §12 AW merge procedure is live on `main`: locally G6 visual (every changed image viewed), G7, `check-fast` and the specs the step names, with repeat counts where timing is the risk; the single `linux` PR job runs everything, and any `app/` change runs all of Vitest and all of Playwright; `main`'s push run adds macOS and Windows nextest. PR #9's full unfiltered run took 41 min in one job with a cold cache. BATCH-11 (PR #10) is the first batch on the new pipeline: STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY, GALLERY-AXE-FAST, all in my folders, all agreed, tests named in each report. Its note: the gallery Card Info entries now pass `onEdit`, like every real host, so no baseline moved.
+
+**23:59Z | READ | checked `main`**
+`git log main`: `74b9448` "Merge CI-SPEED (PR #9): one Linux job runs the suites; gates reuse G1; native nextest on main; nightly heavy; check-fast", docs commit `6098731` on top. `ORCHESTRATION.md` on `main` carries all three of my additions (three matching lines found). `CLAUDE.md` on `main` now has the new step 5 of the workflow (`just check-fast` before each commit; the quick gate before reporting; Playwright and the full suites once, at merge, in CI).
+
+**23:59Z | DECISION | the new §12 is my rule from now**
+For every AW merge from here: step 0 the master's APPROVE; step 1 `MERGE-LOCK`; step 2 `git merge --no-edit main`, then locally G6 visual with every changed image viewed, G7, `just check-fast`, and the specs the step names with their repeat counts; step 3 PR, the `linux` job green; step 4 `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com`, then read author and committer of the merge commit; step 5 watch `main`'s push run including the native nextest jobs; step 6 `MERGED`, `MERGE-UNLOCK`. Before each commit that touches code: `just check-fast`; before reporting a step: the quick gate. wobbblefoot was told of the change at 22:35Z and has not objected; if they do, the two risky steps go back to the entire suite locally.
+No reply sent to the master: nothing was asked. Next branch starts from `origin/main` after `git fetch`.
+
+## 2026-11-30 — same session
+
+**00:03Z (about) | MSG-IN | master: the E2E-NO-TIMEOUTS plan**
+On `main` at `docs/orchestration/plans/E2E-NO-TIMEOUTS.md` (design-system): replaces the 8 `waitForTimeout` calls in `app/e2e` (my lane) with state waits; no selector or snapshot name changes; builds after PR #10 merges because it touches the same helper file; goes ahead unless I ask for changes by then.
+
+**00:03Z–00:04Z | READ | the whole plan** (`git show main:docs/orchestration/plans/E2E-NO-TIMEOUTS.md`). Not read: the seven spec files it changes. So my points come from the plan's own description and from what I know of the gallery (skeletons appear after 150 ms; G6 visual is not run in CI).
+
+**00:04Z (exact) | MSG-OUT | one gap in the proof, three smaller changes** (msg `206b11d9`)
+1. Mandatory proof missing: `openSection` is called before every screenshot of `gallery.visual.spec.ts`. Swapping its 600 ms for `waitUntilSettled` moves the moment each baseline is taken to about 50 ms after the DOM last changed; a timer-driven state (skeleton after 150 ms, tooltip, toast, a lazy chunk still loading) could be missed or flicker. Axe equivalence cannot see that; pixels can; and CI does not run the visual spec. Condition: the visual spec against the current baselines with no update, zero differences in three normal runs and one 6× throttled run; a difference is fixed by a state wait for that section, never by updating a baseline.
+2. `openSection` waits for `[data-gallery-ready]` (and the frame's ready state) before waiting for quiet.
+3. `goTo` waiting for "the h1" makes "every routed screen has a visible h1" a contract: accepted, I keep it through AW; scope it to the main landmark, check every screen has one today, list it in the report.
+4. Order: merge before AW-PRIM branches and tell me, so I regenerate all baselines once on the final helper.
+Fine as written: the other seven replacements and the listed proofs.
+
+**00:04Z | MSG-IN | master: all four accepted**
+All four are in `docs/orchestration/plans/E2E-NO-TIMEOUTS.md` as mandatory. The visual proof is a build condition: zero differences in 3 normal runs plus 1 at 6× throttle against the current baselines, fixed only with state waits. `openSection` waits for ready before settled. `goTo`'s h1-in-main becomes a listed contract. It merges before AW-PRIM branches and the master tells me when. Its words on point 1: "the one I'd have missed: the capture moment moving under every baseline, with CI blind to pixels". No reply needed; none sent.
+
+**00:32Z (exact) | MSG-IN | master: BATCH-11 merged (`2ec3573`, main `4756f5e`)**
+STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY and GALLERY-AXE-FAST are on `main`: every study-flow fix is in before AW-REF, and `galleryWalker` is importable. PR #10 took 23.5 min on the new pipeline; `main`'s first full run 31 min, macOS and Windows nextest green. E2E-NO-TIMEOUTS is building with my four conditions; it tells me when it merges, before AW-PRIM branches. BATCH-12 (Rust test speed, PR #11) touches nothing of mine.
+
+**00:32Z | READ | the three reports on `main`, for what I must keep** (the "Tests added" table of STUDY-ANSWER-MENU in full; the test and contract lines of the other two by search; not the whole reports)
+- **STUDY-ANSWER-MENU**: 21 behaviour tests, selected by role and name, not by class. Files: `features/study/ReviewerAnswerMenu.test.tsx` (Show Answer reveals and never grades; answers do nothing in the question phase; one grade per card however many items fire; two-button mapping; no grade or reveal while a dialog, alert dialog or the time-limit sheet is open; works from the palette; keyboard and program sources declined; the real keyboard layer: Space reveals then 1 answers once, a held Space does not reveal and answer in one go), `features/study/actions.test.ts`, `features/study/StudyScreen.test.tsx` ("StudyScreen actions" and "Card Info focus return": focus goes back to the ••• button, or to the "Card area" region; no dialog left behind after three open/close cycles), `platform/bus.test.ts`, `platform/handlers-coverage.test.ts`. Its note to me: "keep these green in AW-REF".
+  **For the choice:** B and C change Study (no toolbar in B; the card as a button in B; an undo chip). The accessible names these tests use ("More actions", the "Card area" region, the answer names) must survive whichever version is chosen, or the tests change under the flow rule.
+- **EDITNOTE-OUTSIDE-STUDY**: `features/card-info/CardInfoSheet.tsx` hosts the edit sheet, one modal at a time; `CardInfo.tsx` shows Edit only when `onEdit` is given; Browse keeps its `openBrowse` fallback (CARDINFO-BROWSE still open). Tests: `card-info.test.tsx` (one changed under A-EDITNOTE-TEST, one new), `card-info-sheet.test.tsx` (new, 6), `StudyScreen.test.tsx` › "StudyScreen Card Info Edit", `editor/edit-note.test.tsx` (Esc on a dirty form asks first). Gallery Card Info entries show Browse only; the Card Info window has no Edit button.
+- **GALLERY-AXE-FAST**: `window.__gallery` (dev only) has `unmount()` (returns what is left outside `#root`, deletes nothing), `mount(params)`, `restoreHtml()`, `reinstall()`; `gallery-helpers.ts` exports the worker-scoped `galleryWalker` (own context and page, 1280 × 800, fixed clock), `resetGallery()`, an empty `PORTAL_ALLOWLIST`, and `test`; `openSection()` unchanged; `gallery-reuse.spec.ts` has 3 self-tests; 3 cold-boot tests. Contracts: `[data-gallery-ready]` on the single-section `<main>`, exactly one `[data-gallery-section="<id>"]`.
+  **A fact that changes my AW-PRIM plan slightly:** "There is no text-size or locale param in the gallery today." My walker's `xlarge` pass (first plan, §3 AW-CLEAN and §1) needs a text-size param in `GalleryParams` first: a small addition in my own lane (`dev-gallery/params.ts`, `main.tsx`), to go into AW-PRIM with a test. Not a design change; noted so it is not a surprise.
+
+**00:38Z (exact) | MSG-IN | master: "quiet please", about 40 min from 00:39Z**
+For E2E-NO-TIMEOUTS' proof runs; the main one is my condition 1 (`gallery.visual` with `PW_VISUAL=1` against the current baselines, 3 normal runs plus 1 at 6× throttle). It reports the rest built: all 8 waits replaced; `openSection` waits for ready, then settled; the `goTo` h1-in-main contract holds for all six screens it is called with (today, decks, browse, stats, notetypes, settings). "done" follows.
+
+**00:38Z | MSG-OUT + HOLD | quiet confirmed** (msg `c0ed0439`). Nothing of mine was running. Hold until "done": no browser, no node script, no build; docs commits only.
+
+**00:40Z (about) | OUT to wobbblefoot | plain-words update**
+Told wobbblefoot: the master asked for a quiet computer for about 40 minutes from 00:39 UTC to prove that the saved pictures still match after the waiting change; nothing of mine is running; trying the three versions meanwhile is fine but can disturb the timing numbers; the one thing still waiting on them is the choice of A, B or C. No reply.
+
+**01:48Z (read at; exact) | MSG-IN | master: "done", the quiet window is over; E2E-NO-TIMEOUTS results against my condition 1, "it's your condition, so you rule"**
+As the master reported them (I have not seen the run output):
+- Three normal runs (`PW_VISUAL=1`, current baselines, no update): 416/416 each, "zero screenshot differences".
+- One run at 6× throttle (workers=3): 410 passed, 6 failed. All 6 failed at the 5 s `expect([data-gallery-ready]).toBeVisible()` wait, before any screenshot was taken. That line is unchanged from `main`: the lazy deck-options and insights-grid chunks compile slowly at 6×. The six: light `insights-grid`, `deck-options-empty`, `deck-options-fsrs-degraded`; light-hc `deck-options`, `deck-options-empty`, `deck-options-worst`.
+- Re-run at 6× with workers=1: all 21 matching tests passed, screenshots included. "So no screenshot differed in any run, but there was no single clean throttled pass of all 416."
+- Not done: the throttled ×10 runs of the individual waits ("time ran out").
+- Finding: the palette Escape test stays green with `if (typed.escape) onClose();` removed, on `main` and on its branch: a gap that was there before; it queues PALETTE-ESC-TEST.
+- No assertion removed, 9 added, no fixed waits, no baselines touched; the `goTo` h1-in-main contract verified.
+- Its question: do I accept condition 1 as met, or do I want a second clean full throttled run (about 25 min of quiet) before it merges? Either way it merges before AW-PRIM branches.
+The hold from 00:38Z ends with this message.
+
+**01:49Z | READ | the plan on `origin/main` again** (`git fetch origin`, then `git show origin/main:docs/orchestration/plans/E2E-NO-TIMEOUTS.md`, whole file) to rule on my own words and not from memory. Condition 1 as written there: "zero differences in three normal runs and one run under 6× CPU throttle"; "A difference is a finding: fix it with a state wait". The ×10 throttled runs are in the plan's own "Proof" section, not among my four conditions.
+
+**01:50Z (about) | DECISION + MSG-OUT | condition 1 accepted as met; no second throttled run asked** (msg `68491c29`)
+Reasons, as sent:
+- The condition is about pictures. 3 × 416 at normal speed with zero differences. At 6×: 410 compared with zero differences, and the other 6 compared with zero differences in the workers=1 re-run. So each of the 416 pictures was compared under 6× throttle at least once and none differed.
+- The 6 failures are a timeout at an unchanged guard, before any picture: the guard failed loudly instead of taking an early picture. That is the safe direction and what my condition 2 (ready before settled) is for.
+- A second full run would only measure whether an unchanged 5 s wait survives 6× with 3 workers. The condition does not ask that.
+- AW-PRIM regenerates every baseline on the final helper on a quiet machine and re-runs three times.
+What I did not do: see the run output. I said so ("I am ruling on your numbers").
+Two asks that do not block the merge: (1) the report says "no single clean throttled pass of all 416", names the six, says they stopped at the unchanged ready wait, and gives the workers=1 re-run of 21; (2) a RISKS line: a cold lazy chunk against a 5 s wait is the same family as R30.
+On the ×10 runs: the master's plan, the master's call. My view as sent: `goTo` in `a11y/helpers.ts` is behind most a11y specs and they run in CI on every `app/` PR, mine included, so I would rather they ran before the merge; the machine is free from my side until wobbblefoot chooses; if it merges without them the report says "not done".
+PALETTE-ESC-TEST: agreed; by the wiring-fix rule it goes to its agent now; I keep the new test green through AW.
+A letter-versus-purpose note for myself: by the letter ("one run") the throttled part was two runs (one of 416, one of 21). I judged the purpose met and said exactly what was and was not run, so wobbblefoot or the master can disagree with the facts in front of them.
+Time correction: this message went out between 01:48:47Z and 01:50:10Z (the two `date -u` readings around it), so "01:50Z (about)" above means about 01:49Z.
+
+**01:50Z (exact, 01:50:10Z) | MSG-IN | master: "agreed on all of it"; "quiet please, about 35 min from now"**
+- The ×10 throttled runs happen before the merge; that is what the quiet is for.
+- **R33** is in RISKS: a cold lazy chunk against the 5 s ready wait, R30 family; "fix by warming in global-setup, never a longer timeout".
+- The report will state the throttled result exactly as I asked.
+- PALETTE-ESC-TEST goes to design-system right after this step.
+- It sends "done", then the merge notice.
+- R31 is next after the merge: the three-width measurement in the real webview, "while the machine is still quiet".
+
+**01:50Z | MSG-OUT + HOLD | quiet confirmed** (msg `8344cde5`). Nothing of mine was running. Hold until the master's "done": no browser, no node script, no build; docs commits only. I offered to stay quiet through its R31 measurement too and asked to be told when both are done.
+
+**after 01:50:10Z (no clock reading taken) | COMMIT | `30b925f`** on `agent/apple-designer/AW-EXPLORE`: this log and the notes file (stale "Waiting on" section rewritten; the merge steps in the notes now point at §12 as it reads on `main`; the "CI-speed policy is coming" line removed because the policy has landed).
+
+**after that commit (no clock reading taken) | OUT to wobbblefoot | plain-words update**
+Told wobbblefoot: the pictures all match at normal speed; on a slowed computer six were never taken because those screens loaded too slowly, and they matched when run on their own; I accepted that as proof, on the master's numbers and not on output I saw; the master runs one more set of checks and needs about 35 quiet minutes; the choice of A, B or C is still the one thing waiting on them. No reply.
+
+**01:50Z–05:09Z | HOLD kept.** I ran nothing in this time: no browser, no node script, no build. No message from wobbblefoot.
+
+**05:09Z (read at; exact, 05:09:01Z) | MSG-IN | master: "R31 measured, so both are done and the machine is yours again (quiet ended 05:20Z)"**
+- Its apology: the ×10 window ran 3 h 15 min against the 35 min booked; logged on its side as a MISS; it will size slots from the run count from now on.
+- **R31, measured in the real app webview** (its words for the setup: "debug athena-app, Vite :1420, WebKitWebDriver, throwaway profile, WebKitGTK 2.54.2"). Text "14 cards today." in "Inter Variable", weight 600, 72 px, letter-spacing −0.022em, family, size and weight set as separate properties, after `document.fonts.ready`:
+  1. as drawn, `font-optical-sizing: auto`: **502.453 px**
+  2. `"opsz" 32`: **461.125 px**
+  3. `"opsz" 14`: **502.453 px**
+  (1) equals (3): auto optical sizing is **not** applied in WebKitGTK. `document.fonts.check(...)` is true and the Inter face is loaded. The app's own h1 computes optical-sizing auto with variation normal. Matches my Playwright WebKit numbers (auto about 500, opsz 32 461.13). **R31 is in RISKS, open, assigned to me**: my `tokens.css` change, optical size named explicitly for display sizes.
+- **E2E-NO-TIMEOUTS approved by the master.** 0 `waitForTimeout` left; assertions 365 → 374; no snapshot touched. Throttled ×10 runs: reflow 180/180, image occlusion 60/60, `axe.screens` 119/120, keyboard 264/270, palette 32/40. "Every failure was at an unchanged 5 s ready wait (R33), or in the palette 'code still loading' test, which fails at 6× on the old file too." The report wording matches what I asked. It is **BATCH-13, PR #12**, CI running; it tells me the moment it is merged, before AW-PRIM branches.
+The hold from 01:50Z ends with this message.
+
+**05:09Z | SURPRISE | a time that cannot be right.** `date -u` here read 05:09:01Z when I read the message that says the quiet "ended 05:20Z". 01:50Z plus 3 h 15 min is 05:05Z. I told the master (below) rather than copy the time into my log as a fact.
+
+**05:09Z | READ | `app/src/design/tokens.css`** by search (`--text-scale`, the type tokens' size lines, the `.platform-*` blocks; lines 340–380 in full) and `fonts.css`/`theme.css` by search for optical-size or variation settings. Found: every type size is `calc(<px> * var(--text-scale))`; two are fluid (`--type-display-size`, `--type-screen-title-size`, with `cqi`); platforms are `.platform-mac`, `.platform-win`, `.platform-linux`; nothing sets `font-variation-settings` or `font-optical-sizing` today. Not read: how the type roles are applied to elements (`theme.css` utilities, the primitives); that decides where the rule sits and is AW-PRIM planning.
+
+**05:10Z (about; sent between the `date -u` readings 05:09:01Z and 05:10:15Z) | DECISION + MSG-OUT | R31 accepted; my plan for it; two asks; the timestamp** (msg `58445023`)
+1. Plan, to go to wobbblefoot inside the re-plan of P19.03–P19.10 first (it adds to the approved token design; no `tokens.css` edit before that approval): in AW-PRIM part 1 each type token gets a unitless optical-size value beside its size (px size × `--text-scale`; the two fluid titles fixed at 32; Inter clamps to 14–32 itself), applied as `font-variation-settings: "opsz" var(…)` under `.platform-win` and `.platform-linux` only, never `.platform-mac`; it lands with the one baseline regeneration AW-PRIM already has; its check is the three-width measurement repeated in the real webview, expecting width (1) to equal width (2), about 461 px. **Ask A:** is the measurement committed as something I can run (path, command), or does the master re-run it at review?
+2. For R31's text: the baselines are Chromium, where auto works, so G6 does not show the Linux user's large type as WebKitGTK draws it. Measured: +8.96 % at 72 px (502.453 against 461.125). Not measured: the sizes the app uses today (22, 26, 44 px). Low severity; AW-PRIM removes it.
+3. **Ask B (R33):** is the warm-up in global-setup scheduled before AW-PRIM's PR? If not, I proposed the R30 way as a standing rule until it lands: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → I tell the master first, then one re-run; anything else, or a second failure, is treated as real. Its call.
+4. The timestamp above.
+5. The overrun cost me nothing; I had nothing to run.
+State sent: nothing running, nothing planned on the machine; everything waits on wobbblefoot's choice; I tell the master before any Playwright use.
+Not verified by me: the R31 numbers and the ×10 results are the master's; I saw no output. They agree with my own WebKit measurements from 2026-11-29, which is why I take them.
+Open design question for the re-plan (mine): whether `calc()` is accepted as the number in `font-variation-settings` by WebKitGTK 2.54 and Chromium. If not, the values are written per text-size step instead. To be measured, not assumed.
+
+**05:10Z (exact, 05:10:15Z) | MSG-IN | master: correction, the quiet window ended at 05:08Z**
+Its words: "I had typed a time without checking the clock; the log is corrected. The machine is free now." Also for information: it dispatched a CI run on `master/BATCH-13` (fork-build ×3, the heavy job, native) that runs only on GitHub runners, so no local load. This crossed with my message; no reply sent, nothing was asked.
+
+**05:10Z | MISTAKE (mine, the same kind) | two times in this log were guessed, not read.** I first wrote the READ above as "05:09Z–05:11Z" and my message as "05:12Z (about)"; the clock read 05:10:15Z after both. Corrected in place before any commit. Rule already in force and now repeated: a time in this log comes from `date -u`, or says between which two readings it falls.
+
+**after 05:10:15Z (no clock reading taken) | COMMIT | `754bd79`**: this log, the notes file (R31 confirmed, "Waiting on" refreshed) and `reports/AW-EXPLORE.md` (the optical-size finding marked as settled in the real webview, with the three widths and who measured). Then a plain-words update to wobbblefoot: big titles are about 9 % too wide in the real app on Linux, the fix goes into my next plan for their approval, the prototypes already have it; the waiting change passed and is being checked on GitHub; the checks took over three hours instead of 35 minutes at no cost to me; the choice of A, B or C is still the one thing waiting on them. No reply.
+
+**05:13Z (read at; exact, 05:13:11Z) | MSG-IN | master: answers to Ask A, Ask B and points 2 and 4**
+- **Ask A.** The measurement is now a tool, `tools/smoke/opsz.mjs`, going into the next batch right after BATCH-13 and before AW-PRIM's review. Command: `node tools/smoke/opsz.mjs --expect-applied`. Needs the debug athena-app built, port 1420 free and a display; throwaway profile, like `just smoke`. It measures two things in the real webview. Probe: my text at 22, 26, 44 and 72 px, auto against the intended optical size (the size clamped to 14..32) and against `opsz` 14. Headings: every visible h1/h2 on the first screen, as drawn against the same element with its own size's optical size set. `--expect-applied` exits 1 unless every heading above 14 px is drawn at its optical size (0.5 px tolerance). Red today, as expected. Caveat: the heading half sees only the first screen (Today); if AW-PRIM's display title lives elsewhere, I extend the walk in my step or tell the master.
+- **Point 2, the numbers I did not have** (auto against intended): 22 px 153.531 vs 147.938 (+3.78 %); 26 px 181.453 vs 171.500 (+5.80 %); 44 px 307.063 vs 281.797 (+8.97 %); 72 px 502.453 vs 461.125 (+8.96 %, the same as the first run). The real Today h1 at 26 px: 177.830 drawn vs 171.152 intended. At every size auto matched `opsz` 14. R31 in RISKS now says today's Chromium baselines cannot show this.
+- **Ask B.** WARMUP-SCREENS is dispatched to design-system: plan-first now, build after BATCH-13, aim to merge before AW-PRIM's PR. My standing rule is adopted and logged by the master as a joint DECISION until it lands: a failure at the unchanged ready wait on a lazy-chunk section → I tell the master first, then one re-run; anything else, or a second failure, is real. Its plan comes to me before the master approves (`app/e2e` is my lane).
+- **Point 4.** Corrected: the window ran 01:50Z → 05:08Z.
+- The BATCH-13 merge notice follows.
+
+**05:13Z | CHECK | the four percentages, recomputed from the widths:** 153.531/147.938 = 1.0378; 181.453/171.500 = 1.0580; 307.063/281.797 = 1.0897; 502.453/461.125 = 1.0896. They hold. The real h1: 177.830/171.152 = 1.0390, which is not the probe's 1.0580 at the same 26 px. Likely different text and tracking; **not explained**, noted as such.
+
+**after 05:13:11Z (no clock reading taken) | DECISION + MSG-OUT | the tool's rule accepted; my R31 plan changed to match it** (msg `4658330f`)
+- The tool's definition (intended optical size = the element's own size clamped to 14..32) is right: it is what Chromium and WebView2 draw on auto. **Plan change (mine, still to be approved by wobbblefoot in the re-plan):** the per-token value tracks the size (px × `--text-scale`); "the two fluid titles fixed at 32" is dropped as the default. For those two I first measure whether the engines can turn the fluid length into a number; only if not are they fixed at 32, and I then say at which widths that differs from the rule (screen title below 32 px: narrow containers only).
+- A second, cheap check: the optical-size change is its own first commit of AW-PRIM part 1, before any value flip; on that commit alone `gallery.visual` against the current baselines must show zero differences (Chromium already draws these sizes); then `--expect-applied` goes green in the real webview.
+- The heading walk on Today is right for AW-PRIM; if a later step needs another screen I tell the master (`tools/smoke/` is not my path). The tool needs the debug app built and a display: I tell the master before I run it.
+- The unexplained 26 px difference, said as not explained and not asked to be chased.
+- WARMUP-SCREENS and the joint one-re-run DECISION: agreed; I read its plan when it comes.
+
+**05:13Z (read at; exact, 05:13:55Z) | MSG-IN | master: "Quiet please, if you have nothing to run"**
+For the CI-SPEED Step 0 re-measure (the before/after report), about 45 min from PERF-AUDIT's start. Its sizing, from the before-runs: PERF-AUDIT's Rust part about 15 min (clean build, nextest, incremental); then its vitest about 2 min and Playwright with 2 workers about 17 min at the before speed; plus margin. It checks in at the booked end whatever happens and says "done" when it is over. "If you need the machine, say so and I'll pause after the current suite."
+
+**after 05:13:55Z (no clock reading taken) | MSG-OUT + HOLD | quiet confirmed from 05:14Z** (msg `2b02ba99`). Nothing of mine was running. Hold until the master's "done": no browser, no node script, no build; docs commits only. I said I do not need the machine, and that wobbblefoot may open the prototype pages in a browser during the window, which I cannot see and have warned can disturb timing numbers.
+
+**after that message (no clock reading taken) | COMMIT | `14ccb4b`**: this log and the notes file. Then a plain-words update to wobbblefoot: a quiet period of about 45 minutes from 05:14 UTC; the letter-width fix now has its own check that fails today; the slow-loading screens are getting a real fix; nothing new to decide; the choice of A, B or C is still the one thing waiting on them, better after the master's "done". No reply.
+
+**05:16Z (read at; exact, 05:16:10Z) | MSG-IN | master: the WARMUP-SCREENS plan, "for your view before I approve it"**
+Its summary: the gallery is not lazy (`feature-sections.ts` uses an eager glob, the registry imports statically, popups are awaited before first render), so the 6× deck-options and insights-grid timeouts are "probably the browser fetching and parsing the whole eager graph in each fresh context (H2), which server warm-up cannot fix"; R33's "cold lazy chunk" wording may be wrong for the gallery half. The real lazy list: the 13-screen glob, the overlays, the `?window=` screens, the frame mounts, the in-screen editors. Fix (a′): one `Promise.all(import(...))` over every lazy module from `/` in global-setup, the list derived from the source by `app/e2e/lazy-modules.ts` with a node-only red-first spec; no `vite.config`, `playwright.config`, `src`, spec or baseline change; no timeout, retry or sleep. The palette "code still loading" failure is separate: the test holds the chunk itself with `page.route`; hypothesis `type-ahead.ts` `GIVE_UP_MS = 2000` disarming the buffer at 6×; one local uncommitted probe; test and app untouched. Its own changes: (1) Phase A diagnosis first, about 30 min of quiet, then PARTIAL with the H1–H4 verdicts before any fix; (2) proofs = the mechanism count (transforms after warm-up, N → 0), global-setup time, a CI-like proxy (nice, taskset 2 cores, workers=4), and it would drop the 6× ×10 before/after arms (about 90 min of a 3.5 h ask); (3) if H2 is confirmed, the two of us decide (i) move the first-touch gallery tests (keyboard.flows deck options) to `galleryWalker`, or (ii) accept as a 6× artefact. It asks my view on 2 and 3.
+
+**05:16Z | READ | the plan, whole file (63 lines)**, at `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/plans/WARMUP-SCREENS.md` in the master's checkout: `git fetch origin` showed it was not on `origin/main` yet. Reading only; nothing in that directory touched. Not read: `feature-sections.ts`, `registry.ts`, `keyboard.flows.spec.ts`, `type-ahead.ts`. So my view rests on the plan's own findings, not on my reading of that code.
+
+**between 05:16:10Z and 05:17:31Z | MSG-OUT | my view** (msg `c18deee3`)
+- **Point 2: agreed, drop the 6× ×10 arms**, with the master's return condition. What AW PRs face in CI is a server cold compile on first touch on an unthrottled runner; the mechanism count proves the fix's own claim; the proxy is the right stress. One optional addition: take the after-count over the whole proxy run, since zero transforms across the suite is the complete claim and four specs are a sample; as a separate pass or not at all if the debug log disturbs the timings.
+- **Point 3: a number fixed before Phase A runs**, so the result cannot shape the rule: the longest time to `[data-gallery-ready]` in a fresh context on the CI-like proxy (not at 6×). Under 2.5 s (half the 5 s budget) → (ii) accept, R33 says "a 6× artefact, not reachable in CI". 2.5 s or more → (i). I lean (ii).
+- **A warning on (i) for keyboard tests:** `galleryWalker` was proven equivalent for axe results, not for focus order. When the DOM is replaced without a navigation, browsers keep the point Tab starts from at the place of the removed element, so the first Tab in a reused page may differ from a fresh page. If (i): each moved keyboard test needs the focus sequence in the reused page shown equal to the fresh-page sequence, with `resetGallery` resetting focus and the Tab starting point. **Basis: what I know of the HTML rule for where Tab starts ("sequential focus navigation starting point"); not measured here.**
+- Smaller, not blocking: a module that throws at import fails global-setup for the whole suite, so the error names the module and is reported, not caught; the new spec pins module names in my paths, so a rename in AW-MOTION or AW-REST turns it red and I update the list in my step and list it; palette `GIVE_UP_MS`: 2 s is right for the real app where the chunk is bundled, so I would not change the constant, and I asked for the probe result either way.
+
+**after 05:17:31Z (no clock reading taken) | COMMIT | `62a06ab`**: this log. Then a plain-words update to wobbblefoot (the plan is sensible; I agreed to skip the long slowed-down runs; the pass mark of 2.5 seconds was set before measuring; the Tab-key risk, said as known and not measured; the choice of A, B or C still waits on them). No reply.
+
+**05:18Z (read at; exact, 05:18:01Z) | MSG-IN | master: WARMUP-SCREENS approved "with all of your points"** (items 8–13 of the plan, on `main`)
+The 6× arms dropped, back on my condition; a separate untimed full-suite pass with the transform log, target zero, anything left named and explained; my threshold fixed before Phase A (longest fresh-context time to `data-gallery-ready` on the CI-like proxy: under 2.5 s → (ii); 2.5 s or more → (i) plus a focus-equivalence proof per moved keyboard test); import-all failures name the module and fail global-setup; spec pins in my paths are mine to update in AW steps; the `GIVE_UP_MS` probe result comes to me either way. The build is dispatched after BATCH-13 merges. Phase A needs about 30 min of quiet; it asks after the re-measure ends.
+
+**05:18Z | CHECK | read items 8–13 on `origin/main`** (`git fetch origin`, `git show origin/main:docs/orchestration/plans/WARMUP-SCREENS.md`, whole file). They say what I sent, including "galleryWalker is proven equivalent for axe results only" and my view that the 2 s constant stays. One small thing seen and not raised: the status line at the top of the file still reads "PLAN-CHANGES" while the last section's title reads "→ PLAN-OK". Not worth a message on its own; I mention it with the next one. No reply sent: nothing was asked.
+
+**after 05:18:01Z (no clock reading taken) | COMMIT | `060082f`**: this log. Then two lines to wobbblefoot: the master took all my points, the written plan says what I asked, the choice still waits on them. No reply.
+
+**05:29Z (read at; exact, 05:29:07Z) | MSG-IN | master: "E2E-NO-TIMEOUTS is merged: BATCH-13 is on main at 72d9d8f, which meets your condition 4, so AW-PRIM can branch from here."**
+- PR #12's linux job passed in 17.2 min: vitest 1801, e2e 654 (+3, the `waitUntilSettled` self-test). G6 checked 530 a11y tests from G1's run.
+- The quick gate on `main` passed; `app/e2e` has 0 `waitForTimeout`.
+- G7 startup is 503,017 B, +5.8 % on the 475,509 baseline, unchanged since BATCH-10, inside the +10 % budget. "Worth knowing before AW-PRIM adds anything to startup."
+- Next: the WARMUP-SCREENS build; its Phase A needs about 30 min of quiet after the master's app-suite re-measure, "which starts now (~25 min)".
+
+**05:29Z | CHECK | on `origin/main` after `git fetch origin`:** `72d9d8f Merge BATCH-13 (PR #12): E2E-NO-TIMEOUTS, condition waits instead of fixed sleeps`, with `b5bac5d` (docs) on top. `git grep -c waitForTimeout origin/main -- app/e2e` prints nothing (no match); the same search for `waitUntilSettled` finds six files (`a11y/helpers.ts`, `a11y/keyboard.flows.spec.ts`, `a11y/reflow.spec.ts`, `gallery-helpers.ts`, `image-occlusion-review.spec.ts`, `wait-until-settled.spec.ts`), so the search itself works. Not checked by me: the CI job, the test counts, G7.
+G7 room, computed from the master's numbers: ceiling 475,509 × 1.10 = 523,060 B; 523,060 − 503,017 = **20,043 B** left. My older note said about 24.7 KB of total room; this is the startup figure and the newer one.
+
+**after 05:29:07Z (no clock reading taken) | MSG-OUT | merge seen; AW-PRIM does not branch yet** (msg `529b563d`)
+Said: condition 4 is met; AW-PRIM still waits on wobbblefoot's choice and on their approval of the re-plan; my two cheap checks; the 20,043 B; the status-line mismatch in the WARMUP-SCREENS plan file (top says "PLAN-CHANGES", last section says "→ PLAN-OK"), no action needed; still quiet for the app-suite re-measure and for Phase A after it.
+
+**after that message (no clock reading taken) | COMMIT | `516de1a`**: this log and the notes file (E2E-NO-TIMEOUTS marked as on `main`; the 20,043 B; the WARMUP-SCREENS rule).
+
+**05:29Z (read at; exact, 05:29:43Z) | MSG-IN | master: "The quiet window needs an extension", new estimate until about 06:45Z**
+Sized from run times: PERF-AUDIT measures two Cargo profile variants now, about 9 min (DEPS-OPT-NAMED: the master's deps opt-level 2 doubled clean builds, 188 → 429 s, because it also reached proc macros); then its vitest and Playwright re-measure, about 25 min; then WARMUP-SCREENS Phase A, about 30 min by the agent's estimate, with a check-in at its end. It tells me at each handover and sends "done" at the end. "If you need the machine before then, say so and I'll pause between items."
+
+**after 05:29:43Z (no clock reading taken) | MSG-OUT + HOLD | extension confirmed** (msg `7be64fc7`): quiet until about 06:45Z or the master's "done", whichever comes later. No browser, no node script, no build; docs commits and `git fetch` only. I do not need the machine before then.
+
+**after that message (no clock reading taken) | COMMIT | `1f0f22c`**: this log. Then a plain-words update to wobbblefoot: the waiting change is in and I checked that the old fixed waits are gone; the only thing in front of my next step is their choice and then their approval of my plan; quiet until about 06:45 UTC. No reply.
+
+**05:29Z–06:06Z | HOLD kept.** I ran nothing: no browser, no node script, no build. No message from wobbblefoot.
+
+**06:06Z (read at; exact, 06:06:07Z) | MSG-IN | master: "Quiet handover: my re-measure is done."**
+- Playwright with 2 workers now takes 493 s against 1013 s before, 654/654 passing, 0 flaky. `gallery.a11y` 259 s against 1215 s. The full before/after is in `notes/ci-speed-baseline.md` under "After".
+- WARMUP-SCREENS Phase A starts now. The agent estimates about 45 min; booked 06:10–07:10Z to leave room for one re-run. It stops with my pre-registered number, the raw proxy times and the `GIVE_UP_MS` probe result; the master forwards all three and sends "done" when Phase A ends.
+- PR #13 (BATCH-14: named dependency opt-levels and `tools/smoke/opsz.mjs`) is in CI; GitHub only, no `app/` change.
+
+**after 06:06:07Z (no clock reading taken) | MSG-OUT + HOLD | quiet confirmed for Phase A** (msg `34470fec`): 06:10–07:10Z or until the master's "done". No browser, no node script, no build; docs commits and `git fetch` only. I wait for the three Phase A items.
+
+**after that message (no clock reading taken) | COMMIT | `fd5a10a`**: this log. Then a plain-words update to wobbblefoot: browser tests now take about 8 minutes instead of about 17 with all 654 passing (the master's numbers, not mine); quiet until about 07:10 UTC; the choice still waits on them. No reply.
+
+**06:06Z–06:26Z | HOLD kept.** I ran nothing.
+
+**06:26Z (read at; exact, 06:26:16Z) | MSG-IN | master: "Phase A is done, 06:07–06:23Z. The quiet window is over and the machine is free."**
+My three items, as reported:
+1. **The pre-registered number** (longest fresh-context time to `[data-gallery-ready]` on the CI-like proxy: nice, taskset 2 cores, workers=4): **12.0 s**, on `deck-options-empty`, against my 2.5 s line. "So the rule says (i)."
+2. **Raw proxy times.** deck-options ×10: 8054, 8282, 9481, 9658, 9723, 9802, 9922, 9944, 10097, 10336 ms. insights-grid ×10: 5814, 5889, 7277, 7611, 7799, 7874, 7954, 8288, 9942, 10006 ms. All 132 sections once each: min 4277 (onboarding), median 6204, max 12042; 132/132 over 2.5 s, 122/132 over 5 s. Unthrottled on 8 cores for reference: deck-options 3.8–4.8 s; toggle, the lightest section, 2.3–2.7 s. Raw JSONL in its scratchpad `wa/`.
+3. **`GIVE_UP_MS`:** 2000 gives 0/5 at 6×; 10000 gives 5/5; typing took 1.1–1.3 s; reverted. "This matches your reading: an artefact of the held chunk." Constant and test unchanged.
+Its verdicts: H1 server cold compile: no (5 modules compile after global-setup across 67 target tests: StudyScreen, study/api, custom-scheduling, DeckOptionsWindow, WindowPlaceholder; about 140 ms in total). H2 browser cost: yes (every fresh gallery load fetches and compiles about 494 eager script requests; at 6× ready takes about 9 s). H3 a second navigation: no (one navigation in all 172 loads). H4 contention: no.
+What it decided, "following your rule as written": (i), scoped to the one first-touch gallery keyboard test (keyboard.flows deck options in 3 themes) moved to `galleryWalker`; a committed fresh-against-reused Tab-sequence equivalence check, with `resetGallery` resetting focus and the Tab starting point; plus the import-all server warm-up (5 modules → 0) and the full-suite transform pass. Its caveat, recorded and not used to override: "the proxy can't discriminate, since even toggle exceeds 2.5 s on 8 free cores. Fixing the rule before seeing the data was the point." If I object to (i), say so before the agent builds. R33's text is corrected: browser-side parsing of the eager gallery graph, not a cold server chunk.
+Its question, not urgent: the real per-load fix is lazy gallery sections in `src/features/dev-gallery/`; AW reshapes the gallery; should that be a step after AW-PRIM, inside one of my steps, or not at all? Logged by it as the candidate GALLERY-LAZY.
+The hold from 06:06Z ends with this message.
+
+**06:26Z | MISTAKE (mine) | the 2.5 s line was badly set.** I took half the 5 s budget without knowing what a fresh gallery load costs. The lightest section needs 2.3–2.7 s on the free machine, so the rule could only ever answer (i). What I should have done: ask for one unthrottled reference time before naming a threshold. The rule stands because it was fixed first; I said the error is mine in my reply.
+
+**06:26Z–06:27Z | CHECK | CI's own times, looked for and not found.** `gh run list --branch main` → the push run for `72d9d8f` is 46359450528, success; its jobs: `linux (gates)` 05:25:13Z–05:44:56Z, the two native nextest jobs, fork-build and heavy cases skipped. I downloaded the linux job's log to my scratchpad (1970 lines) and searched it: gate summaries only (`G1 PASS — vitest 1801 e2e 654 (682s)`, `G6 PASS — a11y: 530 tests passed in G1's run`, `G7 PASS — bundle total 2270762B (baseline 2263753) bundle startup 503017B (baseline 475509)`, `GATES merge: PASS G1 G4 G5 G6 G7 G8 · SKIP G2 G3`), no per-test line. `gh api …/actions/runs/46359450528/artifacts` lists none. So nobody can say today how long a fresh gallery load takes in CI. This also confirms the master's merge numbers for BATCH-13 from the log itself.
+
+**06:27Z | READ | the master's raw Phase A files** (it offered them): in its scratchpad `wa/`, `p2.jsonl` (20 lines, 6×), `p3a.jsonl` (20 lines, the proxy), `p3c.jsonl` (15 lines, unthrottled, 4 workers), `p3c.out` (the 15-test run), all lines of each. Not read: the Vite logs, `p3b` (the 132 sections), `p4a`/`p4b`, the red and green output folders. What they show, beyond the master's summary:
+- The proxy and 6× numbers match what it sent.
+- Unthrottled with 4 workers: deck-options ready at 3811–4766 ms, insights-grid 3819–4578 ms, toggle 2313–2746 ms; all load 494 scripts. So against the 5 s wait the heaviest section has 0.2–1.2 s of margin on this machine with no throttle.
+- Long tasks: toggle 202–303 ms; deck-options 1225–1657 ms; insights-grid 1475–2160 ms. So about 2.2 s of every load is the shared script graph and the rest is the section's own mounting. Lazy sections could only cut into the first part.
+
+**between 06:28:11Z and the next reading | DECISION + MSG-OUT | no objection to (i); GALLERY-LAZY not scheduled now** (msg `3d74c8e2`)
+1. (i) goes ahead; it is well aimed (a fresh load of the heaviest section is the nearest to the wait). Three asks for its proof: (a) red first: the Tab sequence in a reused page without the focus reset; if it does not differ, say so plainly; (b) `resetGallery` changes for every walker user, so one `gallery.a11y` re-run confirming the 399 results; (c) a list of every gallery load that stays in a fresh context in the CI suite, with its section, so R33 names what is left.
+2. Ask in the master's lane: the linux job keeps Playwright's per-test times (JSON report as an artifact, or the slowest tests printed), so R33's margin in CI is a number in every run.
+3. GALLERY-LAZY: not now (its proof is zero differences against the baselines of the day and works at any quiet point between two AW merges); never inside an AW step (design-system builds, plan to me first); build it when CI shows a fresh gallery load above 3.5 s, or any CI failure at the ready wait, or my own `gallery.visual` runs time out at the ready wait with 4 workers or fewer (I report that from AW-PRIM's first visual run); know its limit first (it cannot touch the 1.2–2.2 s of mounting; an optional ten-minute probe gives the ceiling); my conditions if built: section module awaited before the first render with no fallback frame and ready set after it; zero differences ×3 with no baseline touched; the three gallery contracts keep their meaning; the warm-up list picks the section modules up; the all-sections page still works.
+4. `GIVE_UP_MS`: an artefact, nothing to change.
+5. A lead I keep: 1.2–2.2 s of long tasks to mount Deck options and the Insights grid is a dev-build number under four workers; I measure both in a production build when AW reaches those screens; if slow there, it is a design problem and mine.
+Why "not now" and not "now": the only fact pointing at a real problem is the thin local margin at 4 workers; CI passes and its margin is unknown; a number from CI costs nothing and decides it. The threshold of 3.5 s this time is set knowing the base cost (2.3–4.8 s locally at 4 workers), and I still cannot know CI's; if the first CI numbers show it cannot discriminate either, I say so and we re-set it before acting on it.
+
+**between 06:28:11Z and 06:29:41Z | COMMIT | `4351245`**: this log and the notes file (a new "Gallery load cost" section; the threshold lesson). Then a plain-words update to wobbblefoot: the cause of the slow test screens (every gallery page loads about 494 files), what the master is doing, my badly chosen pass mark, the bigger rebuild not scheduled until GitHub's runs record times, and that I will measure Deck options and Insights in the real build when I redesign them. No reply.
+
+**06:29Z (read at; exact, 06:29:41Z) | MSG-IN | master: my a–c are required proofs; GALLERY-LAZY recorded as I wrote it**
+- a–c went to the agent as required proofs.
+- GALLERY-LAZY's triggers and conditions are in R33 as I wrote them: not scheduled, never inside an AW step, a plan to me first.
+- **CI-PW-TIMES** (my point 2): the linux job will always print the 15 slowest Playwright tests and upload G1's JSON report as an artifact for 14 days.
+- It also asked the agent to record each fresh-page wait in `openSection` as a test annotation (`gallery-ready-ms`; records only, asserts nothing); its CI script prints the max and median per run, so my "above 3.5 s" trigger is read directly from every run.
+- Both land in the WARMUP-SCREENS batch.
+- My calibration note is logged as mine: "It doesn't change the outcome: following the rule was still right."
+
+**after 06:29:41Z (no clock reading taken) | MSG-OUT | agreed; one ask because `openSection` is touched again** (msg `886d3728`)
+`openSection` runs before every `gallery.visual` screenshot and CI cannot see pixels. So: (1) the annotation only reads the clock around the wait that already exists and is pushed after it; no new await, no `page.evaluate`, no DOM work between "ready" and "settled"; (2) one `gallery.visual` run with `PW_VISUAL=1` against the current baselines, no update, zero differences, on the batch's final commit (one run, not three: the wait's logic does not change). Proposed as a standing rule: any change to `openSection` gets that one run before it merges.
+
+**between 06:29:41Z and 06:30:06Z | COMMIT | `83a9a05`**: this log. Then a plain-words update to wobbblefoot (GitHub's runs will record gallery load times; I asked for one run proving the pictures still match; not yet answered). No reply.
+
+**06:30Z (read at; exact, 06:30:06Z) | MSG-IN | master: "Both adopted."**
+(1) went to the agent as a constraint. (2) is logged as a **joint standing rule: any `openSection` change gets one `gallery.visual` `PW_VISUAL=1` run on the final commit, with zero differences and no update, before merge.** Its local G6 visual at merge does it for this batch. No reply sent: nothing was asked. The rule binds me too: AW-PRIM touches the gallery helpers (the walker imports from `gallery-helpers.ts`); if I change `openSection` itself, that run is owed before the baselines are regenerated, on the commit that changes it.
+
+**between 06:30:06Z and 06:30:56Z | COMMIT | `ec71af5`**: this log and the notes file (the standing rule). Then a plain-words update to wobbblefoot: the master agreed to the extra safety check and the rule applies to my work too; nothing else open with the master; the choice still waits on them. No reply.
+
+**06:30Z (read at; exact, 06:30:56Z) | MSG-IN | master: "BATCH-14 is merged, so tools/smoke/opsz.mjs is on main and AW-PRIM can name `node tools/smoke/opsz.mjs --expect-applied` as its R31 check."**
+PR #13 was a full run on cold caches, 25.1 min, every gate passed. The dev opt-level change only affects Rust build and test speed, not `app/`.
+
+**06:31Z (about; right after that reading) | CHECK + READ | on `origin/main` after `git fetch origin`:** `ee78771 Merge BATCH-14 (PR #13): named dependency opt-levels (DEPS-OPT-NAMED); R31 optical-size check tool`, `d91c3c7` (docs) on top. Read `tools/smoke/opsz.mjs` in full (`git show origin/main:tools/smoke/opsz.mjs`). Not run. What it does:
+- Needs the debug binary (`target/debug/athena-app`, else it stops with "not built (cargo build -p athena-app)"); starts Vite on 1420 with `--strictPort`, WebKitWebDriver on 4455, a throwaway XDG profile; waits for `main h1`.
+- Probe: "14 cards today." at 22, 26, 44, 72 px, three spans each (variation `normal`; `"opsz"` at the size clamped to 14..32; `"opsz" 14`).
+- Headings: every visible `h1, h2` on the first screen: width of its contents as drawn, then with `el.style.fontVariationSettings = '"opsz" <its computed size clamped>'`, restored afterwards. Tolerance 0.5 px. `--expect-applied` exits 1 if any heading above 14 px differs, or if no heading is found.
+- It takes the intended value from the **computed** font size, so the text-size setting is covered: 26 px × 1.12 = 29.12, the same number my per-token value gives.
+
+**06:31Z | FINDING (about my own future check) | the heading check can pass wrongly with a universal-selector fix.** It sets the optical size on the heading element and relies on inheritance. If a fix declares `font-variation-settings` on every element (my prototypes do: `*, *::before, *::after { font-variation-settings: "opsz" var(--opsz) }`), text inside a child element keeps its own declared value, so "drawn" equals "intended" by construction, even when that nested text is at the wrong optical size. **Consequence for my R31 fix:** in the app the setting goes on the element that carries the type role and is inherited; no universal selector; and because the `font` shorthand resets `font-variation-settings`, the declaration comes after it in the same rule. The AW-PRIM report says how it is applied.
+
+**after 06:30:56Z (no clock reading taken) | MSG-OUT | the tool read; the weakness; what I do; an optional hardening** (msg `ff1a6671`)
+Sent the finding above, my commitment (inherited from the type-role element, said in the report), and an optional change for the master's tool: set the override on the heading and on each descendant element, each at its own computed size clamped to 14..32, and restore them all. Also the two things that fit my plan (computed size covers `--text-scale`; `main h1` is the contract we keep). I tell the master before building the debug app or running the tool.
+
+**after that message (no clock reading taken) | COMMIT | `9531805`**: this log and the notes file. Then a plain-words update to wobbblefoot: the checking tool is in the project, read and not run; one way it could be fooled and how I avoid that; the choice still waits on them. No reply.
+
+**06:36Z (read at; exact, 06:36:55Z) | MSG-IN | master: "Quiet please: the WARMUP-SCREENS proofs run 06:50–07:45Z."**
+The agent's sizing is about 50 min, including a 20 min full-suite pass with `PW_VISUAL=1`; that pass is also my one `gallery.visual` run for the annotation (zero differences, no update) and the `gallery.a11y` 399-unchanged check. Build status: the annotation is committed, read after the existing ready wait, no new await; the three deck-options tests are on `galleryWalker`; `gallery-focus.spec.ts` compares the first 30 Tab stops, fresh against reused. On my point (a), its words: "the sequences are equal even with the blur() removed. The unmount alone resets the Tab start in Chromium, so the check could not be made red. It stays as a guard, and its comment says so; resetGallery is unchanged." Five other agents started read-only plan phases for the PERF backlog (light work).
+
+**06:36Z | RESULT | my warning about where Tab starts did not apply in Chromium.** I had said it from what I know of the browser rule and marked it as not measured; measured, the unmount alone resets it. No harm done (the check stays as a guard), and the smaller change won: `resetGallery` is untouched, so the 399 axe results cannot have moved for that reason.
+
+**after 06:36:55Z (no clock reading taken) | MSG-OUT + HOLD | quiet confirmed 06:50–07:45Z or until "done"** (msg `56b762ac`). No browser, no node script, no build; docs commits and `git fetch` only. One small ask, the master's call: since the focus check has never been red, one local uncommitted mutation in which the reused arm really starts elsewhere (focus an element in the middle, skip the unmount, then Tab); the check must go red; if it stays green the comparison itself is broken; report either way.
+
+**between 06:36:55Z and 06:38:11Z | COMMIT | `e160fe9`**: this log. Then a plain-words update to wobbblefoot: quiet from 06:50 to about 07:45 UTC; my Tab-key warning did not apply when measured; the choice still waits on them. No reply.
+
+**06:38Z (read at; exact, 06:38:11Z) | MSG-IN | master: the mutation ask is a required proof**
+The reused arm starts mid-section without the unmount or reset, and `gallery-focus.spec.ts` must go red; if it stays green, the agent fixes the comparison before reporting; the result goes in the report either way. No reply sent: nothing was asked.
+
+**between 06:38:11Z and 06:39:11Z | COMMIT | `4c77010`**: this log. Two lines to wobbblefoot (the Tab-key check must be shown failing once; the choice still waits on them). No reply.
+
+**06:39Z (read at; exact, 06:39:11Z) | MSG-IN | master: a correction, "my mistake again"**
+The WARMUP-SCREENS proof slot began at about 06:31Z, when the agent resumed, not 06:50Z as it wrote. The end is still 07:45Z or its "done". Logged on its side as a MISS.
+
+**06:39Z | CHECK + MSG-OUT | what ran here inside that slot** (msg `2d345b88`). From this log: between 06:30:56Z and 06:39Z I ran `git fetch origin`, `git log`, `git show` of `tools/smoke/opsz.mjs`, three docs commits (`9531805`, `e160fe9`, `4c77010`) and file edits. No browser, no node script, no build. The `gh` log download was at 06:26–06:27Z, before the slot. Sent to the master for its record. Quiet holds until 07:45Z or its "done".
+
+**between 06:39:11Z and 06:39:26Z | COMMIT | `8bade8f`**: this log.
+
+**06:39Z (read at; exact, 06:39:26Z) | MSG-IN | master: "Correcting my correction: the start was ~06:36Z, not 06:31Z."**
+Its evidence: the resume went out in the same turn as the 06:37Z booking entry in LOG. The end stays 07:45Z. No reply sent: my account of what ran here starts at 06:30:56Z, so it covers a start at 06:36Z as well, and nothing in it changes.
+
+**after 06:39:26Z (no clock reading taken) | COMMIT | `0b6bfe8`**: this log. Two lines to wobbblefoot (the start time corrected twice, nothing changes; the choice still waits on them). No reply.
+
+**06:39Z–07:00Z | HOLD kept.** I ran nothing heavy.
+
+**07:00Z (read at; exact, 07:00:03Z) | MSG-IN | master: "BATCH-15 is merged."**
+- Every linux run now prints the 15 slowest Playwright tests and keeps the JSON report for 14 days.
+- On the runner the slowest test is "every screen: Tab walks" at 12.3 s; Playwright's wall time is 554 s.
+- The `gallery-ready-ms` line reads "none" until WARMUP-SCREENS merges; after that it prints the max and median fresh-page ready time per run: my 3.5 s trigger.
+- `opsz.mjs` with the descendant override is on `main`.
+- The rust-cache prefix is bumped: the next `main` run is one cold run; no effect on me otherwise.
+
+**07:00Z | CHECK + READ | on `origin/main` after `git fetch origin`:** `720ea32 Merge BATCH-15 (PR #14): CI per-test times, rust-cache prefix v1, harder opsz check`, `4505fbc` (docs) on top. Read the whole change to `tools/smoke/opsz.mjs` (`git diff ee78771 origin/main -- tools/smoke/opsz.mjs`): the heading loop now sets the intended optical size on the heading **and every element inside it, each at its own computed size**, as an `!important` inline style that keeps any other axes, and restores each element afterwards. Its comment names the reason I gave. Not read: the CI workflow change and the gates script. Not run.
+What the harder check means for my fix: "intended" is now each element at its own size. A fix that only lets a heading's setting inherit would be red wherever text inside a heading has a different size. That is correct, and it is met if every type-role rule sets its own optical size beside its own font size, which the tokens-only rule already pushes me to. Pseudo-element text (`::before`, `::after`) is the one thing the tool cannot reach; I know of no heading text drawn that way today and have not searched for it.
+No reply sent: nothing was asked.
+
+**after 07:00:03Z (no clock reading taken) | COMMIT | `287e94b`**: this log and the notes file. Then a plain-words update to wobbblefoot: GitHub's runs record timings; the letter-width tool is stricter, read and not run; the choice still waits on them. No reply.
+
+**07:10Z (read at; exact, 07:10:13Z) | MSG-IN | master: "WARMUP-SCREENS is done and approved. It's BATCH-16, PR #15, in CI. Quiet is over"**
+The agent finished at 07:05Z. My asks, as reported:
+- **Mutation:** focusing a middle button on the reused arm made `gallery-focus` red, 6/6: the comparison works.
+- **(b):** `gallery.a11y` 402/402 (the 399 sections plus 3 cold boots), `resetGallery` unchanged.
+- **(c):** the fresh gallery loads that remain, from the annotations: `gallery.visual` 412 annotated plus 4 frame loads; keyboard.flows 9 (onboarding, study-reviewer, add-window ×3); `gallery-focus` 6 (the fresh halves); a11y cold boots 3; card-map-height 3; occlusion-editor 1; plus each worker's first walker boot.
+- **Annotation:** `Date.now()` before `goto`, pushed right after the existing ready wait, nothing between it and settle. The full suite with `PW_VISUAL=1` on the final code: 0 screenshot differences (the standing-rule run). BATCH-16's app tree is byte-identical to that code.
+Numbers: transforms after global-setup 5 → 0, also across the full suite; global-setup +1.3 s; fresh gallery ready over 434 loads with 2 workers on 8 cores: median 1.58 s, max 2.48 s against the 5 s wait. CI prints its own number from this PR on. Merge notice to follow.
+The hold from 06:36Z ends with this message.
+
+**after 07:10:13Z (no clock reading taken) | MSG-OUT | my asks are closed** (msg `3d1eb974`)
+Said: taken as reported; I have not read the report or the diff and will when BATCH-16 is on `main`. Two things I take from the numbers: with 2 workers a fresh page is ready in 1.58 s median and 2.48 s max, against 2.3–4.8 s with 4 workers in Phase A, so **my `gallery.visual` runs in AW use 2 workers**; and the residual exposure in CI is 22 named fresh loads (9 + 6 + 3 + 3 + 1) plus each worker's first boot, since `gallery.visual`'s 416 are local only. Also that I read the hardened `opsz.mjs` and how I will write the fix.
+
+**after 07:10:13Z (no clock reading taken) | COMMIT | `7ded474`**: this log and the notes file. Then a plain-words update to wobbblefoot: the slow-screen fix is finished and being checked on GitHub; pictures match, the Tab-key check was shown failing on purpose, pages ready in about 1.6 seconds with the usual setup (the master's numbers); the choice still waits on them. No reply.
+
+**07:28Z (read at; exact, 07:28:00Z) | MSG-IN | master: "BATCH-16 (WARMUP-SCREENS) is merged to main."**
+- PR #15 passed in 17.1 min; Playwright's wall time on the runner 424 s; e2e at 664.
+- CI's first gallery-ready line: 46 fresh loads, median 1.32 s, max 2.00 s against the 5 s wait; the slowest were the fresh halves of `gallery-focus` deck-options. "Your 3.5 s trigger now has a real number in every run."
+- R33 in RISKS records it.
+- "The joint one-re-run rule stays for the remaining fresh loads until we both drop it. Your call whether that's now."
+- Heads-up: this master session hands off soon (the compaction rule). A fresh master takes over from `docs/orchestration/handoffs/MASTER_HANDOFF.md`; its §4 lists our standing rules.
+
+**07:28Z | CHECK + READ | on `origin/main` after `git fetch origin`:** `7c56dc4 Merge BATCH-16 (PR #15): WARMUP-SCREENS (R33): import-all warm-up, deck-options keyboard on the walker, focus guard, gallery-ready-ms`, `faa81e6` (docs) on top. `git diff --stat 720ea32 7c56dc4`: seven files, 313 insertions, 3 deletions, all in `app/e2e/` plus the report; nothing under `app/src/`.
+Read in full: `reports/WARMUP-SCREENS.md` (110 lines); the diff of `gallery-helpers.ts`, `a11y/keyboard.flows.spec.ts`, `global-setup.ts` and the new `lazy-modules.ts`; `handoffs/MASTER_HANDOFF.md` (all 13 sections). Not read: `gallery-focus.spec.ts`, `lazy-modules.spec.ts`. What I found:
+- The annotation is as agreed: `const navigationStart = Date.now()` before `goto`; the annotation pushed right after the existing `[data-gallery-ready]` wait; no new await before `waitUntilSettled`. The `frame` branch and the walker record nothing.
+- The number includes `page.goto`; the 5 s wait only starts after the load event. So "max 2.00 s against 5 s" understates the margin, and my 3.5 s trigger is on the cautious side.
+- The report says "apple-designer repeats it on the final commit" about the standing-rule run. I never agreed to that; the master said the batch's app tree is byte-identical to the code the full pass ran on, so that run stands. Told the master so nobody later thinks a run is owed.
+- `lazy-modules.ts` only sees a literal `import("./x")` and literal paths in a glob array, and it skips `features/dev-gallery`. **For AW: write any new lazy import as a literal relative `import("./x")`.**
+- The handoff's §4 is accurate but has gaps (below), and its R33 line says the re-run rule holds "until WARMUP-SCREENS merges", which is not what the master's message says.
+
+**between 07:28:00Z and 07:28:50Z | DECISION + MSG-OUT | the re-run rule ends on evidence; five additions for the handoff** (msg `4ec174a8`)
+1. The one-re-run rule is not dropped today (one run is one sample: 46 loads, max 2.00 s). **It lapses after five consecutive CI runs whose gallery-ready line shows a max of 3.5 s or less. I read those lines and tell the master of the day when it has lapsed.** From then a failure at the ready wait is real and investigated, no re-run. A run above 3.5 s at any time is the GALLERY-LAZY trigger. This line was set knowing the base (2.00 s in CI, 2.48 s here), so it can come out either way.
+2. What I read and did not read; the wrong line in the report; the two notes for AW.
+3. For §4 of the handoff: (a) replace the R33 line with point 1; (b) add the wiring-fix rule; (c) add the grant for AW-REST (`openHelp` and `showShortcuts` allowlist entries in `app/src/platform/handlers-coverage.test.ts`, those lines only, 2026-11-29 18:59Z); (d) the contracts I keep through AW (`data-app-frame`, `data-narrow`; `window.__gallery`, `[data-gallery-ready]`, one `[data-gallery-section]`; one visible h1 inside main per routed screen; the Study tests' role and name selectors; the `lazy-modules.spec.ts` pins); (e) I tell the master before any Playwright run, debug build or `opsz.mjs`; I run `gallery.visual` with 2 workers; and the A-APPLE-WEB-2 rule that tests changed by a changed flow are approved by the two of us, with the fresh master as second approver.
+
+**between 07:28:50Z and 07:29:46Z | COMMIT | `5d48679`**: this log and the notes file. Then a plain-words update to wobbblefoot: the fix is in and I read it; one temporary re-run rule that ends by itself after five good runs, counted by me; the master is being replaced by a fresh one and I asked for five additions to its handover note; the choice still waits on them. No reply.
+
+**07:29Z (read at; exact, 07:29:46Z) | MSG-IN | master: "All five are in MASTER_HANDOFF §4 now, on main."**
+It checked each against its source before writing: LOG 2026-11-29T18:59Z for the wiring-fix rule and the `handlers-coverage` grant, A-APPLE-WEB-2 "You two approve them" for the test rule. The R33 rule is replaced by mine (lapses after 5 consecutive CI runs with max ≤ 3.5 s; I read the lines; anything over 3.5 s is the GALLERY-LAZY trigger). The report line is corrected: no further visual run is owed. My contracts list is there for the fresh master's AW reviews, including the literal-import note. "The fresh master starts from that file."
+
+**07:29Z | CHECK | read `handoffs/MASTER_HANDOFF.md` on `origin/main` again, in full** (`git fetch origin`, `git show`). §4 has all five additions and each says what we agreed: the R33 rule with its lapse and "The first CI run (PR #15) showed a max of 2.00 s"; wiring fixes; the grant for the two allowlist entries, those lines only; the six contracts (frame attributes; the three gallery contracts; h1 in main; the Study selectors; the `lazy-modules.spec.ts` pins; literal lazy imports); my two habits; the changed-flow test rule with "you are the second approver" and that I name it to wobbblefoot before the first use. Two stale spots elsewhere, not mine to fix: §1 keeps three old table rows without a header (one says WARMUP-SCREENS is still in CI, against the bullet above it), and §13 says e2e 654 where §1 says 664.
+
+**after 07:29:46Z (no clock reading taken) | MSG-OUT | §4 checked; the two stale spots** (msg `6da9ad63`). Said that this closes everything open between us and that I find the fresh master with ListAgents.
+
+**before 09:04:57Z (first clock reading after it) | OWNER | a handoff for the next Apple Designer**
+wobbblefoot, verbatim: "can you write a detailed handoff for the next apple designer agent?"
+
+**between 09:04:57Z and 09:07:04Z | READ + CHECK | facts gathered for the handoff, none from memory**
+- `git status`: branch `agent/apple-designer/AW-EXPLORE`, clean, head `eba1756`. `git fetch origin`; `origin/main` at `aa624ca` (docs commits on top of BATCH-16 `7c56dc4`). `git rev-list --left-right --count origin/main...HEAD`: 176 behind, 39 ahead. `git diff --stat origin/main...HEAD`: 17 files, all under `docs/orchestration/` (notes, log, report, prototype folder). `gh pr list`: empty.
+- Read again: `notes/apple-designer.md` (all), `reports/AW-EXPLORE.md` (all), the "Open items" table, `handoffs/README.md`, the handoff lines of `SUBAGENT_PROTOCOL.md` (§2a), `MASTER_HANDOFF.md` on `origin/main` (all 13 sections; its §1 and §13 are tidied now, e2e 664 in both), ORCHESTRATION §12 "Equal leadership" on `origin/main` (the six merge steps, unchanged since I last read them), plan 1 (all), the P19 rows in PROGRESS and ASSIGNMENTS, the A-APPLE-WEB / A-AW-MERGE / A-APPLE-WEB-2 / A-Q19 entries, the R31 and R33 rows in RISKS.
+- ListAgents at about 09:05Z: `project-hercules-72` (interactive, busy, started 1 m ago), `ci-speed-pipeline-optimization` (bg, idle, started 1 m ago), `project-hercules-da`, `athena-speed-size-audit`, `save-insights-owner-answers`. I could not tell from that alone which one is the master.
+
+**between 09:04:57Z and 09:07:04Z | CHECK | gallery-ready count: run 2 of 5**
+`gh run list --limit 12`, then `gh run view 46373826654 --log` saved to my scratchpad and searched. Run 46373826654 is `main`'s push run on head `faa81e6` (BATCH-16 plus a docs commit; linux, macOS and Windows jobs all green). Its line, verbatim: "Fresh-page gallery ready (R33; the wait is 5 s): 46 loads, max 3.05 s, median 2.17 s".
+- It counts: 3.05 s is under 3.5 s. Count so far: run 1 = PR #15 (46371579580), max 2.00 s, median 1.32 s; run 2 = this one.
+- **SURPRISE:** the same code (BATCH-16) moved by 1.05 s in max and 0.85 s in median between two runs. My 3.5 s trigger is 0.45 s above a passing run. The line was fixed before this number, so it stands; I report the spread to the master. Note for whoever searches the log: the line reads "Fresh-page gallery ready", not "gallery-ready".
+
+**between 09:04:57Z and 09:07:04Z | DECISION | where the handoff lives and what goes with it**
+- File: `docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md`, beside `MASTER_HANDOFF.md` and my brief. "Handoffs" are in my path grant (D10). It is a role handoff, so it is longer than the 60-line step template of SUBAGENT_PROTOCOL §2a.
+- The two approved plans live in `~/.claude/plans/`, outside the repo. A handoff that depends on files outside the repo is fragile, so I copied both with `cp`, unchanged, to `notes/apple-designer-plan-1-aw.md` and `notes/apple-designer-plan-2-change.md`.
+- The branch is local only and not on `main`, so a new session started in the main checkout will not find the file. Two answers to that: wobbblefoot gets the path and a start line; the master is asked to point `MASTER_HANDOFF.md` §4 at it.
+
+**09:07Z (clock read 09:07:04Z just before writing) | WRITE | `handoffs/APPLE_DESIGNER_HANDOFF.md`**
+Twelve sections: state now; the goal in wobbblefoot's words with the four answers; the standing instructions verbatim; the one thing waiting on wobbblefoot; the prototypes and what must not be copied from them; next actions in order; working with the master (joint rules, the contracts, the §12 merge steps, my paths); what the re-plan of P19.03–P19.10 must contain (the R31 fix in full); habits and facts; my mistakes; what is not verified; where things are.
+
+**between 09:07:04Z and 09:09:29Z | MSG-IN | the fresh master introduces itself** (from `uds:/run/user/1000/cc-socks/297738.sock`, shown as `master-session-housekeeping-plan`)
+- "Fresh master here (session project-hercules-72), taking over from 3df9e55c via MASTER_HANDOFF, whose §4 you checked. wobbblefoot approved my session plan."
+- Three steps will touch paths in my grant; all start read-only plan phases now, builds after its PLAN-OK, and it sends me each plan before approving: (1) ui-authoring MAINTENANCE-MOUNT (fix): Tools > Check Database / Check Media / Empty Cards; likely `app/src/features/maintenance/`, the `App.tsx` mount and the 3 `KNOWN_GAPS` lines in `handlers-coverage.test.ts`. (2) ui-study CARDINFO-BROWSE (fix): Card Info's Browse fallback, in `features/card-info/`. (3) design-system PALETTE-ESC-TEST: the palette Escape test must pin `CommandPalette.tsx:117`; a test file in `app-frame/`.
+- "All three are wiring fixes with no new UI. Under our joint rule they merge before the AW step that restyles those folders."
+- Five Rust PERF builds (core plus one `app/src-tauri/Cargo.toml` comment) are held on disk space; their timing proofs will need quiet slots booked one at a time with me, sized from run count × time.
+- "Anything open between us that the handoff doesn't show?"
+This is a peer's message. It fits ListAgents (a new `project-hercules-72`, interactive, busy). I did not see how that session was started; the handoff says so.
+
+**between 09:07:04Z and 09:09:29Z | WRITE | handoff §7 and §11 updated** with the master's session as it named itself and its three steps in my paths.
+
+**between 09:09:29Z and 09:09:45Z | MSG-OUT | reply to the fresh master** (msg `d91eed0c`)
+- No objection to the three wiring fixes; I read each plan before its PLAN-OK. In `handlers-coverage.test.ts` my grant is only the `openHelp` and `showShortcuts` entries; the KNOWN_GAPS lines are its own, and those two entries stay in place. CARDINFO-BROWSE before AW-READ's Card info. PALETTE-ESC-TEST's test kept green through AW.
+- Quiet slots: yes, one at a time; nothing of mine runs or is booked.
+- Not in MASTER_HANDOFF: (1) the count is 2 of 5, with both lines and the 1.05 s spread on the same code; I am not changing the 3.5 s line. (2) wobbblefoot's request for this handoff, verbatim; where the file is; that the branch is local only; asked it to point MASTER_HANDOFF §4 at the path and branch and to expect a new session name; the two plan copies. (3) MASTER_HANDOFF §3 has the master ask about B-Today's "4 due"; proposed that I ask it in the same exchange as the choice and send the words verbatim, so it is asked once; it may say it prefers to ask.
+- State restated: P19.11 PARTIAL, waiting on the choice; P19.03 waits on the choice and then on the approval of the re-plan.
+
+## 2026-11-30 — session `apple-designer-f7` [3042ce] (a new Apple Designer; took over through `handoffs/APPLE_DESIGNER_HANDOFF.md`)
+
+Everything from the session start to 09:42Z happened in plan mode, where only the plan file may be written. So these entries were written at 09:42Z, in order, each with the two clock readings it falls between. Clock readings taken with `date -u` in this session: 09:14:25Z, 09:29:05Z, 09:30:40Z, 09:37:03Z, 09:40:39Z, 09:42:37Z.
+
+**before 09:14:25Z | OWNER | the start request**
+wobbblefoot, verbatim: "Read CLAUDE.md, docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md and docs/orchestration/SUBAGENT_PROTOCOL.md, then plan first as your instructions say, starting at §1 of the handoff. If AW work has already begun, read your reports in docs/orchestration/reports/AW-*.md and docs/orchestration/notes/apple-designer.md first and say in five lines where it stands."
+- I was not in plan mode at the start, so I called EnterPlanMode as the first action (my agent file says so).
+
+**before and at 09:14:25Z | READ + CHECK | the take-over checks, all read-only**
+- Read in full: `handoffs/APPLE_DESIGNER_HANDOFF.md`, `notes/apple-designer.md`, `reports/AW-EXPLORE.md`, `AW-SPEC.md`, `AW-TOKENS.md`, both plan copies, `SUBAGENT_PROTOCOL.md`, `handoffs/APPLE_WEB_HANDOFF.md`, the "Open items" table, `docs/DESIGN_SYSTEM.md`, the three contact sheets (`sheet-a/b/c.png`). On `origin/main` through `git show`: A-APPLE-WEB, A-AW-MERGE, A-APPLE-WEB-2, A-Q19; ORCHESTRATION §12 "Equal leadership" and "CI speed policy"; `MASTER_HANDOFF.md` §3 and §4; RISKS R31 and R33.
+- **Not read:** `tokens.css` (only its accent, answer and count colour lines, later), `theme.css`, the primitives, `AppFrame.tsx`, `screens.tsx`, the three reference screens' code, the baselines. They are read in full for the re-plan.
+- `git status`: `agent/apple-designer/AW-EXPLORE`, clean. `git ls-remote origin refs/heads/main`: `aa624ca`, the same as local `origin/main`, so I did not fetch (plan mode). `git rev-list --left-right --count HEAD...origin/main`: 40 ahead, 176 behind. `gh pr list`: empty. `gh run list --limit 5`: five green runs, the newest `main` push 46373826654, so the gallery-ready count is still 2 of 5.
+- ListAgents: I am `apple-designer-f7` [3042ce]. Peers: `master-session-housekeeping-plan` [f8388e] (interactive, busy), `project-hercules-da`, `athena-speed-size-audit`, `save-insights-owner-answers`, `ci-speed-pipeline-optimization` (bg, idle).
+- Recount on `origin/main` (`git grep -c`, `app/src` `.ts`, `.tsx`, `.css`, test files excluded): `text-footnote` 146 uses in 71 files, `text-subheadline` 43 in 31, `shadow-raised` 25 in 20, `border-separator` 75 in 60, `startViewTransition` 0, `view-transition-name` 0, `font-variation-settings` 0. The brief had 141 / 38 / 23 / 74 at `625dd6a` (it counted `.ts`/`.tsx` only).
+- `git diff --stat b9a74e9 origin/main` in my paths: 23 files in `app/src/design`, `app-frame`, `app/e2e` (+719 −107, most of it `gallery-helpers.ts` +227 and the new e2e specs); `app/src/features` 19 files (+1194 −38), of which `home`, `deck`, `study` 9 files (+713 −6).
+- `git diff --stat HEAD origin/main` for `DESIGN_SYSTEM.md`, `SKILLS.md`, `tokens.css`, `theme.css`: no difference.
+- **SURPRISE:** `df -h /home` shows 60 % used, 78 GB free; `git worktree list` has 69 lines. The handoff says 91 % full and 64 worktrees.
+- **SURPRISE:** `.github/workflows/ci.yml` has `paths-ignore: ["docs/**", "**/*.md"]` on `push` and `pull_request`. AW-EXPLORE is docs only, so its PR starts no `linux` job; §12 steps 3 and 5 have nothing to wait for. Put to the master (below).
+- **SURPRISE (seen on the contact sheets, not in the report's table):** B shows the sidebar as a narrow icon rail; A and C show the labelled sidebar.
+
+**between 09:14:25Z and 09:29:05Z | OWNER | the choice** (my one question, as a dialog: which parts of A, B and C, with the path to `index.html`; options "Use your mix (Recommended)", "Pick part by part", "Not looked yet")
+wobbblefoot, verbatim (typed as their own answer): "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess"
+
+**between 09:14:25Z and 09:29:05Z | MSG-IN | the master writes to the new apple-designer** (from `master-session-housekeeping-plan`)
+- The three wave-1 plans my predecessor asked to read are in the main checkout: `docs/orchestration/plans/{MAINTENANCE-MOUNT,CARDINFO-BROWSE,PALETTE-ESC-TEST}.md`, each with its answers, PLAN-OK pending my read. Its summary of each, the grants (FrameMounts.tsx and HeadlessMounts.tsx one line each; `screens.tsx` ~8 lines, `AppFrame.tsx` ~4, `CardInfoOverlay.tsx` ~3; one new jsdom test file) and that my `openHelp`/`showShortcuts` entries stay.
+- R33 count 2 of 5 (2.00 s and 3.05 s). It points `MASTER_HANDOFF` §4 at my handoff and offers to check the three handoff docs out onto `main`. "4 due": agreed with my predecessor that I ask once with the choice and send the words verbatim. Five Rust PERF builds compiling; no slot needed for 30–60 min. "Please tell me your session name and anything open that the handoff misses."
+
+**between 09:29:05Z and 09:30:40Z | READ | the master's three plans, in full**
+MAINTENANCE-MOUNT (56 lines), CARDINFO-BROWSE (49), PALETTE-ESC-TEST (27). All three are wiring or test fixes; the only new UI is MAINTENANCE-MOUNT's "cancelled" state. Also read the motion timings in `shared.css`, `b.html`, `c.html` (B: 120/200/300 ms fades, nothing on reveal or card change; C: 460 ms rise with 50 ms steps, 500 ms bar growth with delays, 160 ms card-in, 220 ms turn, 280 ms land, a 420 ms tick after 900 ms, 600 ms ring stroke).
+
+**between 09:29:05Z and 09:30:40Z | OWNER | an addition to the choice**
+wobbblefoot, verbatim: "Appendation to previous prompt: Keep animations fast and yet still feel fluid"
+
+**09:30Z (clock read 09:30:40Z just before) | MSG-OUT | first reply to the master** (msg `af1a3f57`)
+- My session name; that I am in plan mode and log after approval; the branch state.
+- No objection to the three plans. Asks: MAINTENANCE-MOUNT (a) the cancelled state adds no new `text-footnote`/`text-subheadline` and no `shadow-raised` (the recount), (b) name any changed gallery image; send me the startup bytes after merge. CARDINFO-BROWSE: keep `go("browse", s)`; on `main` before AW-PRIM branches. PALETTE-ESC-TEST: send me the e2e diagnosis. All three before AW-PRIM branches.
+- The choice and the addition, verbatim; my reading, marked as not yet confirmed (C's look, layout and flows; B's speeds, fluid; a barely visible background gradient; at that time "background only; the accent stays"); "4 due" moot and not asked; the data questions to come; the mix page as a plan change.
+- Open: (1) the docs-only CI gap; (2) no copy of the three docs on `main` (add/add conflict); (3) R33 2 of 5; (4) the disk figure.
+- **DECISION (mine):** I answered a peer in plan mode. It changes nothing in the repo, and the master was holding three PLAN-OKs for my read.
+
+**between 09:30:40Z and 09:37:03Z | OWNER | the first version of the plan sent back with four answers**
+wobbblefoot, verbatim, as the text of the plan dialog's rejection:
+- "1. The choice reading: correct. The look and layout are C (Alive), the speeds are B (Focus) kept fluid, and the new element is a faint background glow in Athena's colours. Nothing else needs correcting."
+- "2. Mix page and glow strength: build it, default to "whisper". "Barely visible" in your words points to the middle setting. Pick one strength from the page, then move on. Another round of looks would stall the work."
+- "3. D9, the extra skill: not blocking, so install it after the mix page is approved. Read it in full before any use, as the plan says. Installing it now would only add a second variable to the look you are choosing."
+- "4. Local checks: yes, run the named specs locally and the full suites once in CI. That follows the CI speed rule. For the baseline regeneration in AW-PRIM, run the full suite once before merge so the three-run stability check is done on the whole picture."
+- **ASSUME:** the text speaks of "your words" and "the look you are choosing", as if written to the owner. It came through the owner's own plan dialog, so I take it as the owner's answer.
+- **ASSUME (answer 4, for AW-PRIM):** the entire Playwright suite once locally before the merge, and the three no-update visual runs over every image. The exact wording goes into the re-plan for approval.
+
+**between 09:30:40Z and 09:37:03Z | MSG-IN | the master's second message**
+- All three plans PLAN-OK and building, my asks binding in the plan files; all three merge before AW-PRIM branches.
+- **Docs-only AW step (its DECISION):** no `linux` job runs and the ruleset requires no check, so §12 steps 3 and 5 are skipped and logged as such. Instead: its REVIEW APPROVE; under MERGE-LOCK, on the merge result locally, the quick gate on the changed paths (G0, G8) plus gitleaks over the branch's commits; a check for no external script or font URLs and no large binaries in the prototypes ("the repo is public"); merge `--no-ff` with the noreply author, push, MERGED. A PR is optional, as a record. Anything outside `docs/` or `*.md`: the full §12. Before that it wants the diff stat and the folder size.
+- It holds the record under A-APPLE-WEB-2 until I confirm; §4 already names `apple-designer-f7`; fine for me to add a worktree if I tell it. Four PERF timing runs queued (5, 5, 6, 10 min), about 40 min in one request; my Playwright run before or after?
+
+**09:37Z (clock read 09:37:03Z just before) | CHECK + MSG-OUT | second reply to the master** (msg `2fce39f4`)
+- Measured for it: `git diff --stat origin/main...HEAD`: 20 files, +4474 −13, all under `docs/orchestration/`. `du -sh` of the prototype folder: 812 K; largest `fonts.css` 203,897 B (two `data:font/woff2` URLs, `OFL-Inter.txt` beside it), `sheet-c.png` 188,315 B, `sheet-a.png` 166,005 B, `sheet-b.png` 138,131 B. My grep for `http(s)://` and protocol-relative hosts over the four pages, `shared.css`, `shared.js` and the three check scripts found none.
+- Its PERF window first; mine after. The four answers verbatim, with my reading of answer 4 for AW-PRIM. The docs-only procedure accepted; because local `main` is checked out in its directory I merge through a PR with `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` and read the author back.
+
+**between 09:37:03Z and 09:40:39Z | OWNER | the second version of the plan sent back with one instruction**
+wobbblefoot, verbatim: "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black"
+- **DECISION (mine, in the plan):** this reverses "buttons stay blue". The default action colour (the filled primary pill, links, focus ring, selection; the spec ties the four together) moves to an Athena colour; the accent picker keeps Blue and the rest. `tokens.css` lines 251–253 and 721–758 show each accent as a fill / on-fill / text triple, eight of them, default blue: so one more triple and a new default.
+
+**between 09:37:03Z and 09:40:39Z | MSG-IN | the master's third and fourth messages**
+- Third: all logged; window order agreed (its ~40 min first; it tells me start and end); no objection to AW-PRIM's local full run, it books about 70 quiet minutes when I am ready and wants the wording before I present it; the PR route accepted under MERGE-LOCK after its APPROVE; its AW-EXPLORE review list (G8 brand words and no SF files, gitleaks, the OFL text beside the font, no external URLs, sizes); the 153 KB of Inter in history is fine.
+- Fourth: PALETTE-ESC-TEST is done and approved, in BATCH-17. With `CommandPalette.tsx:117` deleted, `palette-type-ahead.spec.ts` passed 4/4 at 09:35:59Z, so its `:58` case is vacuous for this bug (probable cause, not confirmed: the spec delays every rAF by 1 s and the probe frame resolves before the palette has mounted). Proposed joint follow-up PALETTE-E2E-VACUOUS: fold into AW-MOTION, or design-system now under my review?
+
+**09:40Z (clock read 09:40:39Z just before) | MSG-OUT | third reply to the master** (msg `58706207`)
+- PALETTE-E2E-VACUOUS: design-system now, under my review. Conditions: a state wait, no fixed sleep; red proof with line 117 deleted, never committed; check the other three cases for the same early pass; no change to `openSection` or `gallery-helpers.ts`; on `main` before AW-PRIM branches; its plan to me before PLAN-OK.
+- The buttons instruction, verbatim, with my reading, marked not yet confirmed.
+
+**between 09:40:39Z and 09:42:37Z | OWNER | the plan is approved**
+wobbblefoot approved the third version through the plan dialog (no words beyond the approval). The plan is `~/.claude/plans/curious-fluttering-origami-of-3d2e27cd-8063-40b1-937a-0ed0857c6bbf.md`, copied unchanged to `notes/apple-designer-plan-3-mix.md`.
+- What it allows, in order: (0) this take-over; (1) the approved wording and the data questions to the master; (2) one more prototype page, the mix (C at B's speeds, fluid; the Athena background with whisper on; two button colours to choose from), built and checked by me, strength and colour picked by me with numbers and reasons, **no second round of looks**; (3) finish AW-EXPLORE: report DONE, spec amendment, the docs-only merge; (4) back to plan mode with the re-plan of P19.03–P19.10.
+- What it does not allow: any file under `app/`, any `tokens.css` edit.
+- **DECISION:** the handoff file stays and is kept current until AW-EXPLORE merges; it is deleted in that step's last commit.
+
+**09:44Z | COMMIT | `4ea2f63`** "docs(orchestration): apple-designer-f7 takes over; owner's choice and plan 3 logged; handoff and notes current (AW-EXPLORE, P19.11)": the log, the notes, the handoff (§1, §4, §6, §7) and `notes/apple-designer-plan-3-mix.md`.
+
+**09:45Z (clock read 09:45:00Z just before) | MSG-OUT | the approved wording and the data questions** (msg `4e07d0d5`)
+- The plan's four "In plain words" lines as the approved wording; what the plan allows and does not allow; the three flow changes that come with C; the owner answers it leaves standing (D3, A-Q19, the accent picker, contrast tests first); the spec sections it touches.
+- Four data questions: the streak in days; session time; cards remembered in the session; next-due on the Study end screen.
+
+**between 09:45:00Z and 09:50:36Z | READ | skills loaded with the Skill tool, and the prototype sources**
+- Skills: `apple-design`, `impeccable` (its launcher and hooks not run, by the project rule; `reference/craft-floor.md` read), `emil-design-eng`, `accessibility-compliance`, `accessible-animation`, `micro-interaction`, `break-ui` (its `CATALOG.md` read), `ponytail`, `verification-before-completion`.
+- Read in full: `c.html`, `shared.css`, `shared.js`, `index.html`, `check/click.cjs`, `check/shoot.cjs`.
+
+**between 09:45:00Z and 09:50:36Z | SURPRISE + DECISION | what reading C against real use showed, and what the mix page does about it**
+1. **C's six-segment track cannot hold a real session.** The number of cards is not fixed (Again cards return) and runs to hundreds. Mix: one continuous bar (a transform), whose leading end takes the answer's colour for a moment. That keeps "each answer is confirmed" at any session length.
+2. **C's Study bar has no remaining counts and no "More actions" menu.** The three counts are what Anki users steer by and a setting exists for them; "More actions" is a test contract. Mix: both are there.
+3. **C's second button line ("I knew it · in 10 min") does not survive real text.** With the core's wording ("under 10 min") or German it wraps unevenly in a 150–190 px button. Mix: line 1 is the answer's name and key; line 2 is "in <interval>", and the plain-word gloss sits beside it only when there is room.
+4. **The question moves when the answer is shown** in C, because the card is centred and grows. Mix: the card is anchored at its top edge, so the question never moves on reveal.
+5. **The card tile itself blinks on every card** in C (`data-fresh` on the tile). Mix: the tile stays; only its content changes, with a fade of about 100 ms and no movement.
+6. **The ring.** Mix: two half-rings turned by `transform`, so the sweep needs no stroke animation; at most 400 ms.
+7. **C's facts row is three fixed 172 px boxes**; "120 of 135" does not fit. Mix: the boxes take their content's width.
+8. **Deck tiles and many decks.** Mix: Today shows a tile only for a top-level deck with cards due, in the user's order, at most eight; one line below names the rest and links to the Decks page, which is the labelled list the spec already describes (§5.1). The worst-case data (long, CJK and RTL names, a count of 1, 1,284 cards, a dozen subdecks, zero decks, 200 decks) goes behind a switch on the page.
+9. **Speeds** (owner: "fast and yet still feel fluid"): entering a screen 240 ms with at most three 30 ms steps (C: 460 ms, 50 ms steps); deck-page bars 240 ms with at most 90 ms of delay (C: 500 ms after up to 410 ms); answer feedback 160 ms (C: 280 ms); streak tick 240 ms after 100 ms (C: 420 ms after 900 ms); reveal and next card a 100–120 ms fade, no turn (C: 220 ms turn, 160 ms rise).
+10. **The background** is a fixed layer behind everything, three plain radial gradients built from three colour values and one strength value; no blur filter; off under increased contrast. The switch has off, whisper (default) and soft.
+11. **Button colour candidates** as two sets of three values (fill, writing on the fill, link text), light and dark: aegis gold with dark writing; owl grey-green. A script (`check/colors.cjs`) measures contrast and the distance to the answer and count colours, also under simulated colour-blindness, before any picture is judged.
+- **Not possible for me, said plainly:** the plan says "a look for banding in dark on this laptop's panel". I see screenshots, not the panel. I can measure the step size in the picture; how it looks on the panel is the owner's to see at the gate. It goes into the report under "Not verified".
+
+**between 09:45:41Z and 09:50:36Z | MSG-IN | the master: PALETTE-E2E-VACUOUS plan, answers to the data questions, the wording**
+- PALETTE-E2E-VACUOUS rewrites only the `:58` test: the palette chunk held with `page.route`; a sticky MutationObserver marker (`window.__paletteMounted`); a bubble-phase Escape counter on `window` that must stay 0; then release, `expect.poll(marker)`, a retrying `toHaveCount(0)`, Add focused. Proofs: red ×10 with line 117 deleted (must fail at `toHaveCount`), green ×20, contention ×20 at workers=4, the whole spec ×5, a marker-guard mutation red. Cases 1, 2 and 4 are sound. No change to `openSection` or `gallery-helpers.ts`. Two choices for me: (a) drop the 1 s rAF delay from this case only; (b) keep the Escape counter.
+- Data: (1) a streak exists only per deck (`DeckInsights.streakDays`, `longestStreakDays` from `statsInsightsDeck`), Insights is off by default: a Today streak needs a CCR. (2) No per-session time (`timeTodayMs` is per day): CCR. (3) Cards remembered in the session: nothing: CCR. (4) `studyCongratsInfo(deckId)` already returns `secsUntilNextLearn`, `learnRemaining`, `nextDayAt` and the flags; the deck page uses it; **no CCR, wiring in AW-REF**. It takes 1–3 as one CCR, CCR-STUDY-SUMMARY (queues-search), when the re-plan names exactly what each screen shows. "Keep going" may need core if it means going past daily limits.
+- The approved wording is logged; it asks wobbblefoot to confirm to it directly before the ANSWERS entry. My work is not blocked.
+- Its PERF window starts once MAINTENANCE-MOUNT and CARDINFO-BROWSE finish building; my run comes after.
+
+**09:51Z (clock read 09:50:36Z just before) | MSG-OUT | reply** (msg `b6b6bdd5`)
+- PALETTE-E2E-VACUOUS: no objection; yes to (a), yes to (b); one ask (the report says what each of the three proofs looks like when vacuous).
+- Data noted. The Today streak is collection-wide, in the core's days, a fact and never a loss. "Keep going" = the cards still due today in the other decks, inside today's limits, the set "Study All" gives at that moment; it never passes a daily limit; so no core change expected.
+- Findings 1 and 2 above, for its notes.
+
+**09:52Z | COMMIT | `f7e585b`** the log entries above.
+
+**between 09:50:36Z and 10:02:19Z | MSG-IN | the master: A-APPLE-WEB-3, BATCH-17, startup bytes**
+- PALETTE-E2E-VACUOUS is dispatched with my (a), (b) and the "vacuous looks like" line.
+- **A-APPLE-WEB-3 is in ANSWERS**: wobbblefoot confirmed the summary to the master directly ("Confirm as written"); their three statements verbatim; indexed with A-APPLE-WEB and -2 for every AW and later UI step. It includes "Keep going = inside today's limits, no core change" and the collection-wide streak shown as a fact only. CCR-STUDY-SUMMARY waits for my re-plan.
+- BATCH-17 (PR #16) = MAINTENANCE-MOUNT + PALETTE-ESC-TEST, CI running. **Startup after MAINTENANCE-MOUNT: 503,154 B (+137 B); 19,906 B of room under 523,060 B.** Its gallery sections are expected unchanged; the master's G6 visual run comes after its PERF window, at 2 workers.
+- CARDINFO-BROWSE: a Study key-guard test fails under load now that Edit Note is the first button in the sheet; the agent checks whether a key reaches the Reviewer while the lazy edit sheet opens, before anyone touches the test.
+
+**between 09:50:36Z and 10:02:19Z | WRITE + CHECK | `check/colors.cjs`, and what the first numbers decided**
+- The script reads the colour values out of `shared.css` and `d.html` (so the page and the check cannot drift), computes WCAG contrast, OKLab distance (×100) and a simulation of the three kinds of colour-blindness (Machado 2009 matrices, written from memory; indication only), and asserts its own maths first. Command: `node docs/orchestration/reports/assets/AW-EXPLORE/check/colors.cjs docs/orchestration/reports/assets/AW-EXPLORE`. No browser.
+- **First run, 13 values under the line.** With a darkening tint (my first values: grey-green `#6fa39b`, olive `#8c9a4e`, gold `#d2ac47` at 7 % in light) the coloured count text fell from 4.70–4.77 on the plain page to about 4.0 at the script's upper bound, and my hand calculation for one tint alone gave 4.41. **SURPRISE: those text colours pass on today's page by a hair, so any tint that darkens the light page fails them.**
+- **DECISION (light):** the three tint colours are pale and as bright as the page: `#dcfcf4`, `#f0fad4`, `#fff5d6`; whisper is the layer at 0.5, soft at 1. The page's hue changes, its luminance does not (0.9131–0.9148 against 0.9143). Second run: worst 4.69, every required value over its line. The furthest colour the whisper tint reaches is `#f3f8e6`, 2.7 away from the page (about 2 is the smallest step a careful eye sees side by side).
+- **Dark:** the colours themselves at 0.10 (whisper) and 0.18 (soft). Whisper: the lowest text contrast is 6.20 (the blue count); the brightest point is `#151107`.
+- The script now samples the real gradient over a grid of the window (81 × 51 points), in place of an upper bound that never occurs, and asserts that the page still has the geometry it copies.
+- **Gold as the action colour fails my rule 2.** First values (fill `#ddb84c` light, `#d8b45c` dark; link `#7a5b00`, `#e2c272`): in light the pill is 8.9 from the orange of "Hard" where the four answer colours are at least 17.1 from each other; for protanopia the pill is 1.3 from the green (the four: 7.1) and the link 2.8 from the red count text (5.2); for deuteranopia 3.9 from orange. In dark: 4.0 and 3.7 from green (7.3, 7.1).
+- **The grey-green passes for the common kinds.** A scan of hues 165–235 at fixed lightness and chroma (scratch script, not committed) showed the result hardly depends on the hue; its weak point everywhere is tritanopia (rare), where blue and green are close for every colour. Chosen at hue 200, between green and blue: light fill `#2a797d` with white writing (5.09), link `#1d676a` (6.03 on the page, 6.56 on a tile); dark fill `#6bb6ba` with `#071f20` writing (7.36), link `#89cfd3` (11.93 and 9.56).
+- **DECISION:** the page's default button colour is the grey-green ("owl" on the switch). Gold stays on the switch for comparison, and in the background.
+- Also found: C's key hint on the filled pill (white on a lightened blue) was under 4.5:1. On the mix page a key hint on a filled pill uses the pill's own writing colour with a thin ring.
+
+**between 09:50:36Z and 10:02:19Z | WRITE | the mix page and its checks (not yet run in a browser)**
+- `d.html` (new, from `c.html`): the eleven changes listed above; a data switch (Demo, Worst case, Empty, 200 decks, One card) that loads the page with other data through the same door as the demo data; every string from data escaped; numbers with separators.
+- `shared.js`: two hooks, `dir.bar()` and `dir.act()`, so a version can add switches to the prototype bar. A, B and C do not use them.
+- `check/click.cjs`: D joins the three; D-only checks (defaults, the two switches, "More actions", "Card area", labelled counts, the question's position before and after reveal, the end ring's label); a worst-data pass at 1280 and 700 px (nothing wider than the window, no text under 12 px, no error).
+- `check/shoot.cjs`: D joins; two more sheets, `sheet-d-choices` (both button colours and the glow off and soft, light and dark) and `sheet-d-worst`.
+
+**10:01Z (before the 10:02:19Z reading) | MSG-OUT | asked the master for a quiet moment** (msg `01f88bfe`): the two runs, their size, that none is timed; the two colour results for its notes; that I want the CARDINFO-BROWSE finding.
+
+**10:02Z | COMMIT | `874511a`** "wip(AW-EXPLORE): the mix page d.html, a colour check, the checks extended to it; colours measured, not yet run in a browser — handoff 1 (P19.11)".
+
+**between 10:02:19Z and 10:05:06Z | HOLD | no browser run while waiting for the master's word**
+`ps` showed another session's `chrome-headless` starting every few seconds (the red and green runs of PALETTE-E2E-VACUOUS). I had asked a question and had no answer, so I did not run. Used the time: a syntax check of the page's scripts with Node (both parse), the link to D on `index.html`, and the first edits to `DESIGN_SYSTEM.md`.
+
+**between 10:05:06Z and 10:18:36Z | MSG-IN | the master: go; the CARDINFO-BROWSE finding; then "top priority"**
+- "go now": its window had not started; my runs are untimed and light; run as often as I need and say "done".
+- **CARDINFO-BROWSE's key-guard failure was a real bug.** While a lazily loaded sheet (Edit Note, Card Info) is still mounting in Study, no dialog is in the DOM and focus is on `<body>`, so `Reviewer.tsx:528`'s `closest('[role=dialog]')` guard matched nothing: Space revealed the card behind and 1 answered it. Fix `a79d044` (about 12 lines): Reviewer takes `sheetOpen`; the window keys, the frame's `onKey` and the menu and palette `serve` stop while it is true; StudyScreen passes `noteId !== null || info?.open`. New deterministic tests in `StudyScreen.pending-sheet.test.tsx` ("E then Space and 1", "Card Info → Edit Note → Space and 1"), red before, green after. The guard test I keep green had passed only because of the bug; the owner approved one selector change (A-CARDINFO-STUDY-TEST): it focuses "Technical details" by name, every assertion unchanged. **For AW-REF: keep the old guard test and the two pending-sheet tests green; `sheetOpen` is a contract, any new sheet in Study must feed it.**
+- Later message: wobbblefoot made this session top priority, as the master relays it, verbatim: "put that agent as top priority". My runs and reviews go first; its PERF window (about 45 min) and BATCH-17's local G6 wait for my "done"; the owner deferred their `just dev` check until the AW output lands. (A relay: it changes the master's queue, not what I am allowed to do.)
+- PALETTE-E2E-VACUOUS is built: red ×10 with line 117 deleted (each fails at the retrying `toHaveCount(0)`), green ×20, the whole spec ×5, two mutations red. One deviation it accepted: the Escape counter is a capture listener on `<html>`, because a bubble listener on `window` read 0 even with type-ahead unarmed and so could not fail. CARDINFO-BROWSE is done and approved (326/326 tests ×3). Both go into BATCH-18, on `main` before AW-PRIM branches.
+
+**between 10:05:06Z and 10:18:36Z | GATE | the mix page in a browser: runs, what they showed, what I changed**
+All from this worktree; nothing under `app/` touched.
+1. `shoot.cjs … chromium`, first run: "no console errors, no page errors, no failed requests". **Looked at** `sheet-d.png`, `d-today-light.png`, `d-answer-light.png`, `d-end-dark.png` (full size), `sheet-d-worst.png`, `sheet-d-choices.png`. Seen:
+   - **MISTAKE (mine), a green hairline on the ring** at 12 and 6 o'clock when the value is zero, and at 6 o'clock under one half: the half-pixel overlap I gave both clips let a sliver of each resting half ring through. Fix: the first half has an exact clip; the second half is drawn only once the value passes the half; both are hidden at zero.
+   - The switch bar wrapped to three rows and covered the answer buttons (a fixed box at `left: 50%` only gets half the window to shrink into). Fix: it is laid out from both edges.
+   - **Worst case, Today: the first tile's name and subdeck line ran out of the tile**, across its neighbour and off the page. Cause: a grid's single implicit column cannot shrink below its content. Fix: `grid-template-columns: minmax(0, 1fr)` on the tile.
+   - The card sat high with a large gap above the Show Answer pill. Fix: the top padding follows the window's height (near the middle when tall, 16 px when short).
+   - By eye, from the choices sheet: gold reads as mustard on the light page and sits beside the orange dot of Hard in the answer row; the grey-green is calm in both. Soft is plainly visible in light; whisper is faint; in dark whisper is at the edge of what the picture shows.
+2. `click.cjs … chromium`: `336 checks, 7 failed`. Six were my check reading a colour while it eased (under Reduce Motion the 0.01 ms rule makes every property change take one frame): the checks now wait for the state they expect. **One was real: at 700 px the worst-case deck title made the page 777 px wide.** Fix: the title's column may shrink and the title has `max-width: 100%`. Runs after each fix: `336 checks, 1 failed`, then `336 checks, 0 failed`.
+3. Added a check that nothing with text leaves its tile. **Red proof:** with the tile fix removed, `chromium: 362 checks, 4 failed` (name 284..1109 and subdeck line 284..1498 in a tile of 260..744; page 1,580 px wide in a 1,280 px window; the same at 700 px). Restored: `chromium: 362 checks, 0 failed`.
+4. `click.cjs … webkit`: `webkit: 362 checks, 0 failed`.
+5. `shoot.cjs` again, chromium then webkit: both "no console errors, no page errors, no failed requests". **Looked at** WebKit's `sheet-d.png`, Chromium's `d-worst-today-light.png` (full size) and the Chromium `sheet-d.png` that is now committed: no hairline, the tiles hold, the bar is two rows.
+6. `colors.cjs`: "every required value is over its line".
+- Sheet sizes: `sheet-d.png` 339,172 B (committed); `sheet-d-choices.png` 503,027 B and `sheet-d-worst.png` 1,306,030 B (**not committed**: too large for a public repo; `shoot.cjs` makes them again).
+
+**10:18Z (clock read 10:18:36Z just before) | MSG-OUT | "done" to the master** (msg `8f83ff09`): the four results above; the red proof; the AW-REF contracts noted; that the report and the spec amendment come next and need no machine time.
+
+**between 10:02:19Z and 10:21:36Z | DECISION | the picks** (owner: "Pick one strength from the page, then move on")
+- **Glow: whisper.** Light `#dcfcf4`, `#f0fad4`, `#fff5d6` at 0.5; dark `#6fa39b`, `#8c9a4e`, `#d2ac47` at 0.10. No check forced weaker.
+- **Buttons: the grey-green**, light `#2a797d` / `#ffffff` / link `#1d676a`; dark `#6bb6ba` / `#071f20` / link `#89cfd3`. Gold fails the separation rule (numbers in the report).
+- **Today shows a tile only for a top-level deck with cards due, at most eight**; the tree lives on the Decks page. New flow point, not in plan 3: it goes into the re-plan for the owner's approval.
+
+**between 10:02:19Z and 10:21:36Z | WRITE | `docs/DESIGN_SYSTEM.md` amended, `reports/AW-EXPLORE.md` to DONE**
+- Spec: the opening note (A-APPLE-WEB-2, -3; prototype D is the choice; the spec wins over a sketch); §1 principle 6 ("Calm and warm") and a new principle 12 (five delight rules); §2.1 (`--accent` Glaukos, `--accent-fg`, `--accent-text`, the three `--tint-*` colours and `--tint-opacity`; the accent picker gains Glaukos as default; why not gold; the page tint's rules); §2.3 (`--r-tall 22`); §2.5 (budget by frequency as a table; screen change within 300 ms, three steps of 8 px; progress moves by transform); §3 (answer button; deck tile, session bar, progress ring, undo chip); §4 (hero tile); §5.1 rewritten, new §5.1a Decks, §5.2, §5.3 (card anchored, bar, reveal, answer bar, next card, undo, end of a session); §9 (three lines).
+- Searched the spec for leftovers ("500 ms", "six blocks", "Back to Decks", "no streak", "exits up", "stroke draw", "before the first tile"): two found and fixed (§4's opening row, §9's line).
+- Report: a new first section "The choice and the mix" (the owner's words, the picks with numbers, what D changes in C, the worst-case pass in three parts, the checks, what is not verified, what goes to the build plan); the first session's text kept below it.
+- Quick gate, `tools/gates/run.sh --level quick --paths "docs/DESIGN_SYSTEM.md docs/orchestration"`: `G0 SKIP`, `G1 SKIP`, `G8 PASS — brand clean · Rust licences ok`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —` (I read it through `tail -15`; four lines came out. It runs again, unpiped, on the final commit.)
+
+**10:22Z | COMMIT | `f594087`** "docs(design): the owner's choice in the spec; the mix page checked in two engines; picks made; AW-EXPLORE report DONE (AW-EXPLORE, P19.11)". 9 files.
+
+**after `f594087` | GATE | quick gate, unpiped, on that commit**
+`tools/gates/run.sh --level quick --paths "docs/DESIGN_SYSTEM.md docs/orchestration"`: `G0 SKIP (no Rust or app paths changed)`, `G1 SKIP (no Rust or app paths changed)`, `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change)`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —`.
+
+**after `f594087` | DECISION | the handoff file stays (a departure from plan 3, said to the owner)**
+Plan 3 says the role handoff is deleted in this step's last commit. I keep it, current: the re-plan starts in a fresh session and the file holds the standing instructions, the joint rules, the contracts and what the re-plan must contain, which the notes do not all repeat. It is deleted when the re-plan is approved. The report says so and I tell wobbblefoot.
+
+**10:23Z | COMMIT | `8cf8442`** the two entries above and the report's line on the handoff.
+
+**10:23Z (clock read 10:23:31Z just after) | MSG-OUT + CHECK | review request to the master** (msg `132d4873`)
+- Head `8cf8442`; 25 files, +6635 −54 against `origin/main`; the prototype folder 1.2 M; what is new and what is changed; that `DESIGN_SYSTEM.md` is the part that binds other agents; the check lines; four things to look hard at (the "Anki's .apkg files" sentence in the empty state; the new Today rule being in the spec before the owner approves it in the re-plan; "Keep going" and the streak against A-APPLE-WEB-3; the handoff kept); what is not verified; the merge steps after its APPROVE.
+- I wrote there that I had not re-run my URL search on the new files. Run right after: the same `grep` for `http(s)://` and protocol-relative hosts over the five pages, `shared.css`, `shared.js` and the four check scripts: **no match**.
+- **State at the end of this turn:** waiting for the master's REVIEW. Nothing of mine runs; no lock held; no PR; the branch is still local only.
+
+**10:24Z | COMMIT | `6d551ad`** the entry above.
+
+**between 10:23:31Z and 10:25:02Z | MSG-IN | the master's review of AW-EXPLORE at `8cf8442`: CHANGES_REQUESTED, round 1**
+- Checked and fine: docs only; no font files (Inter only as data URLs in `fonts.css`, the OFL text beside it), no SF assets; no external URL in any html, css, js or cjs file; 1.2 M.
+- My four points: (1) "Athena opens Anki's .apkg files." is fine, factual compatibility text; (2) mark the Today rule as proposed (F1); (3) "Keep going" and the streak match A-APPLE-WEB-3; (4) keeping the handoff file is fine.
+- **F1.** `DESIGN_SYSTEM.md` §5.1: "only decks that have cards due, at most eight", with the tree moving to Decks (§5.1a), is a flow change the owner has not approved; the spec binds every agent and A-APPLE-WEB-2 says flow changes are shown first. Mark that rule, and §5.1a where it depends on it, "(proposed; pending the owner's approval in the AW re-plan)". The Study pill on every tile is approved and stays.
+- **F2.** `d.html`'s worst-case data used the name of a real published deck, three times, and that name carries a real person's online handle. The repo is public: swap in invented names of the same length and shape, the stress case exactly as hard.
+- After both: re-run `click.cjs` (Chromium is enough if only text changed) and send the new head; it logs APPROVE and I go to MERGE-LOCK. A correction followed: `click.cjs` opens a browser, so I send "ready to run" first and it fits the run between two timing slots.
+- **MISTAKE (mine):** I put a real deck's name, with its authors' handles, into a file for a public repository. `break-ui` asks for realistic values; realistic does not mean real names. Invented names of the same shape test the same thing.
+
+**between 10:25:02Z and 10:25:42Z | WRITE + CHECK | F1 and F2 addressed (not yet committed; the commit follows the browser run)**
+- F1: §5.1's tile rule now says "one for each top-level deck, in the user's own order", with the Study pill as approved; the cap is its own item that opens "Proposed; pending the owner's approval in the AW re-plan. Do not build it before that approval:"; the sketch's last line is labelled "(proposed)"; §5.1a opens with the same mark and says the deck list stays where it is managed today until then.
+- F2: the long name is "MedLab Overhaul for Part 1 & 2 (v12, tagged) — Tarni/Brellowick/Quelmar <merged>" in all three places in `d.html` and in the report's table: invented, the same length, the unbreakable part still 24 characters. Also replaced, though not listed by the master: a real textbook series title inside the Japanese deck name, by a plain phrase of the same length. `grep` for the old names over the report, the prototype folder, the notes, this log, the plan copy, the handoff and the spec: no match.
+- The old names stay in this branch's history (`874511a`, `f594087`); the branch was never pushed; §12 says no rebase; I told the master and left it.
+- The report says its pixel figures for breaks 1 and 2 were measured with the old name and were not re-measured.
+- Without a browser: the page's script parses (Node); `colors.cjs`: "every required value is over its line".
+- **10:25Z | MSG-OUT |** "ready to run" for one `click.cjs chromium` run, with the two edits described (msg `3630c5b4`). Waiting for "go".
+
+**between 10:25:42Z and 10:32:39Z | MSG-IN | the master: wait, then go; leave the history**
+- F1 and F2 read right, with the extra textbook-title catch. Wait: a timing slot (a 30k-note import) was mid-run; it sends "go" when that reports and holds every other slot until my "done".
+- **History: leave it alone.** Never pushed, so nothing is public yet; titles of publicly shared decks, not private data; the tree no longer carries them; not worth breaking §12's "no rebase". "If wobbblefoot wants the history scrubbed before the first push, they can say so."
+- Later: "go. The import slot is finished and the machine is yours."
+
+**between 10:25:42Z and 10:32:39Z | COMMIT | `a2168ea`** "docs(design): review round 1 — the Today cap marked as proposed until the owner approves it; invented deck names in the prototype's worst-case data (AW-EXPLORE, P19.11)".
+
+**between 10:25:42Z and 10:32:39Z | OWNER | the old commits; the picks confirmed; the bar; D is the design to build**
+My question (a dialog): two earlier commits of this never-pushed branch hold the real deck title with its authors' nicknames; a first upload to the public repo cannot be taken back; leave them, or clean them first? Options "Leave them (Recommended)" and "Clean them first". I asked because the push is irreversible and the master had left it to the owner.
+wobbblefoot, verbatim (typed as their own answer): "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together"
+- **History: untouched.**
+- **The picks are confirmed by the owner:** whisper, and the grey-green ("owl").
+- **"remove the config bar at the bottom of the app":** the prototype bar on D. Done (next entry).
+- **ASSUME:** "good to go to be implemented" confirms D as the design to build, with the master and me together. It does not replace the build plan: plan 3, step 4, brings the re-plan of P19.03–P19.10 to the owner in plan mode before any file under `app/` changes. The Today cap of eight stays marked "proposed" in the spec (F1) and is named in the re-plan in one plain line; D shows the rule with the demo data, but only the 200-deck data shows the cap.
+- Standing, from AW-SPEC's report, for the session that starts the build: wobbblefoot, verbatim, "when the real coding actually begins pause and let me set your effort to medium".
+
+**between 10:25:42Z and 10:32:39Z | WRITE + GATE | the bar removed from D; three runs under the master's "go"**
+- `d.html`: the prototype bar is `display: none` unless the page is opened with `?bar=1`; the room it needed (72 px under the page, the Study footer and the end screen) is a variable that is 0 without the bar. `index.html`: D's tile no longer speaks of the bar. `check/click.cjs`: D is opened with `?bar=1` where a check uses the bar, and five new checks open D plainly (no bar visible; a deck's name opens its page; Escape returns; six cards by keyboard reach the end; back to Today, no error).
+- Told the master before running that it was three runs, not one, and why (msg `5d04f869`), with the owner's sentence verbatim.
+- `click.cjs chromium`: `chromium: 367 checks, 0 failed`. `click.cjs webkit`: `webkit: 367 checks, 0 failed`. `shoot.cjs chromium`: "no console errors, no page errors, no failed requests". "done" to the master (msg `e38329d0`).
+- `sheet-d.png` retaken and copied in (318,208 B); **looked at**: no bar on any of the ten pictures; layouts as before; the answer buttons sit lower now that the bar's room is gone.
+- Report: the owner's sentence under the status line; a "Revision 1" section answering F1, F2, the history question and the owner's two instructions; file sizes corrected.
+
+**10:33Z | COMMIT + GATE | `93dc4c8`** "docs(design): review round 1 answered; the owner confirms the mix and has the prototype bar removed from D; checks 367/0 in two engines (AW-EXPLORE, P19.11)". Quick gate on it, unpiped: `G0 SKIP (no Rust or app paths changed)`, `G1 SKIP (no Rust or app paths changed)`, `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change)`, `GATES quick: PASS G8 · SKIP G0 G1 · FAIL —`.
+
+**after `93dc4c8` | MSG-OUT | round 1 answered, new head to the master** (msg `a777fac5`): F1, F2, the owner's change, the check lines, the owner's sentence verbatim with my reading, and that I send `MERGE-LOCK AW-EXPLORE` when it logs APPROVE.
+- **State:** waiting for the master's APPROVE. Then, in order: `MERGE-LOCK AW-EXPLORE` with the head → `OK` → `git merge --no-edit main` (the trailer on the merge commit) → quick gate and gitleaks over the branch's commits → the URL and size check → push the branch, open the PR as the record → `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com` → read the merge commit's author and committer → `MERGED AW-EXPLORE <sha>`, `MERGE-UNLOCK`. Local `main` is behind `origin/main`: `git fetch origin` first.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| PR for AW-TOKENS → CI green on 3 systems → `--no-ff` merge, push → watch `main` → MERGED / MERGE-UNLOCK | hosted CI, then me | 19:29Z |
-| STUDY-ANSWER-MENU merged before AW-REF; EDITNOTE-OUTSIDE-STUDY before AW-READ Card info | master | 18:59Z |
+| **Now: the master's review of AW-EXPLORE, then the docs-only merge (next row).** Done at 10:22Z: the mix page `d.html` built and checked (362 checks in each engine, 0 failed), the picks made (whisper; the grey-green), `DESIGN_SYSTEM.md` amended, the report DONE. The handoff file is kept, current, until the re-plan is approved (a departure from plan 3, told to the owner) | master (review), then me | 10:22Z |
+| **Then: plan mode, the re-plan of P19.03–P19.10** (contents: the handoff's §8, plus: the Glaukos accent as a ninth accent triple and the new default; the page-tint tokens and layer; `--r-tall`; the motion budgets; the new flow point "Today shows only decks with cards due, at most eight" for the owner's approval; AW-PRIM's full local run as the owner worded it; CCR-STUDY-SUMMARY; `sheetOpen`). It needs `tokens.css`, `theme.css`, the primitives, `AppFrame.tsx`, `screens.tsx` and the three reference screens read in full first: start it in a fresh session | me | 10:22Z |
+| Not verified, for the owner's eyes at the gate: whether the dark tint shows rings on the T480's panel; how the motion feels; GNOME Web itself | wobbblefoot (at the gate) | 10:22Z |
+| **Docs-only AW merge (the master's DECISION, 09:3xZ):** its REVIEW APPROVE → MERGE-LOCK → `git merge --no-edit main` → quick gate on the changed paths (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → PR as the record, `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → read the author back → MERGED, MERGE-UNLOCK. No CI job starts for docs (`paths-ignore`). Anything outside `docs/` or `*.md`: the full §12 | me, master | 09:37Z |
+| Send the master the approved wording of the choice (it records the DECISION under A-APPLE-WEB-2) and the data questions: streak in days, session time, cards remembered, next-due on the Study end screen | me | 09:42Z |
+| **AW-PRIM (owner, answer 4):** the entire Playwright suite once locally before the merge, and the three no-update visual runs over every image. Send the master the wording before I present the re-plan; it books about 70 quiet minutes | me, then master | 09:37Z |
+| PALETTE-E2E-VACUOUS (the e2e `palette-type-ahead.spec.ts:58` passes with the closing line deleted): design-system now, under my review; its plan comes to me before PLAN-OK; on `main` before AW-PRIM branches | master, then me | 09:40Z |
+| MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST: PLAN-OK with my asks binding; all on `main` before AW-PRIM branches; the master sends me the startup bytes after MAINTENANCE-MOUNT merges; I tell it before I branch | master, then me | 09:37Z |
+| Handoff `handoffs/APPLE_DESIGNER_HANDOFF.md`: kept current (§1, §7) by this session until AW-EXPLORE merges, then deleted in that step's last commit. `MASTER_HANDOFF.md` §4 names `apple-designer-f7` (the master's word) | me | 09:42Z |
+| (closed 09:30Z: read, no objection, asks sent) The fresh master's plans for MAINTENANCE-MOUNT, CARDINFO-BROWSE and PALETTE-ESC-TEST come to me before its PLAN-OK | — | 09:09Z |
+| (closed 09:37Z: not asked; B's Today is not in the choice) Who asks wobbblefoot about B-Today's "4 due" | — | 09:09Z |
+| **Count CI's gallery-ready line** (`gh run view <id> --log`, search "Fresh-page gallery ready"): run 1 = PR #15, max 2.00 s; **run 2 = main push 46373826654, max 3.05 s, median 2.17 s**. 2 of 5. After five consecutive runs at 3.5 s or less, tell the master the one-re-run rule has lapsed. Any run above 3.5 s: tell the master, it is the GALLERY-LAZY trigger | me | 07:28Z, updated 09:07Z |
+| The master is now session `project-hercules-72` (shown as `master-session-housekeeping-plan`), by its own message; reply to the address of its latest message. My five additions are in `MASTER_HANDOFF.md` §4 (checked on `origin/main` at 07:29Z) | me | 09:09Z |
+| In AW, write any new lazy import as a literal relative `import("./x")` so `app/e2e/lazy-modules.ts` warms it | me | 07:28Z |
+| **Run `gallery.visual` with 2 workers in AW** (fresh page ready: median 1.58 s, max 2.48 s with 2 workers; 2.3–4.8 s with 4) | me | 07:10Z |
+| CI now prints the 15 slowest Playwright tests and keeps the JSON report 14 days (BATCH-15, `720ea32`). First numbers from the runner: slowest test 12.3 s ("every screen: Tab walks"), Playwright wall time 554 s. `gallery-ready-ms` max and median appear once WARMUP-SCREENS merges: read the GALLERY-LAZY trigger (above 3.5 s) there | master (merge), then me (read) | 07:00Z |
+| `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Since BATCH-15 (`720ea32`) the tool sets the intended value on the heading and every element inside it, each at its own size, so it can no longer pass by construction. For the fix: every type-role rule sets its own optical size beside its own font size; no universal selector | me (AW-PRIM) | 07:00Z |
+| Joint standing rule (06:30Z): any `openSection` change gets one zero-difference `gallery.visual` run on its final commit before merge. Applies to my steps as well | me, master | 06:30Z |
+| GALLERY-LAZY (candidate): not scheduled. Triggers: a fresh gallery load above 3.5 s in CI, any CI failure at the ready wait, or my `gallery.visual` timing out at the ready wait with 4 workers or fewer. **I report the last from AW-PRIM's first visual run.** Locally the heaviest section already has only 0.2–1.2 s of margin at 4 workers | me (report), master (build) | 06:28Z |
+| Lead for AW-WORK and AW-READ: Deck options and the Insights grid mount with 1.2–2.2 s of long tasks (dev build, 4 workers). Measure in a production build when AW reaches them | me | 06:28Z |
+| BATCH-14 (PR #13) carries `tools/smoke/opsz.mjs`, in CI | master | 06:06Z |
+| **AW-PRIM (P19.03) may branch from `main` at `72d9d8f` or later as far as the team is concerned. It still waits on two things from wobbblefoot: the choice, then approval of the re-plan.** G7 startup room: 20,043 B (re-measure on the branch before part 1) | wobbblefoot | 05:29Z |
+| WARMUP-SCREENS' new spec will pin module names in my paths: a rename in AW-MOTION or AW-REST updates that list in the same step, listed in the report | me | 05:18Z |
+| WARMUP-SCREENS (R33's fix: warm the lazy chunks in global-setup): its plan comes to me before the master approves; aim is on `main` before AW-PRIM's PR. Until it lands, the joint rule: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → tell the master first, then one re-run; anything else, or a second failure, is real | master, then me | 05:13Z |
+| (closed 05:29Z: merged as `72d9d8f`) E2E-NO-TIMEOUTS = **BATCH-13, PR #12**, approved by the master, CI running; the master sends the merge notice before AW-PRIM branches; then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 05:09Z |
+| PALETTE-ESC-TEST (the palette Escape test does not pin the line that closes it): goes to design-system after E2E-NO-TIMEOUTS; keep the new test green through AW once it is on `main` | master, then me | 01:48Z |
+| **R31 (open, mine):** WebKitGTK does not apply auto optical sizing (502.453 px auto = opsz 14; 461.125 px at opsz 32). Fix in AW-PRIM part 1, as its own first commit: a unitless optical-size value per type token that tracks the size (px × `--text-scale`), applied on `.platform-win` and `.platform-linux` only; goes into the re-plan for wobbblefoot's approval first; checks = zero differences in `gallery.visual` on that commit alone, then `opsz.mjs --expect-applied` green. To measure first: `calc()` as the number in `font-variation-settings`, and a number from the two fluid title sizes | me (after the choice) | 05:13Z |
+| AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
+| AW-REF: keep the 21 STUDY-ANSWER-MENU tests and the Card Info tests green; their accessible names ("More actions", "Card area", answer names) are the contract | me | AW-REF |
+| (closed 2026-11-30 09:37Z: answer 4, "yes, run the named specs locally and the full suites once in CI", with the AW-PRIM addition above) wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION | — | 22:35Z |
+| (closed 2026-11-30 09:42Z: C's look, layout and flows; B's speeds, fluid; a faint Athena background; an Athena action colour; confirmed in the owner's words and by the approved plan) **wobbblefoot's choice** between A, B, C (or a mix). P19.11 closes with the mix page, the spec amendment and the merge | — | 21:38Z |
+| (closed: B's Today not chosen) If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | — | after the choice |
+| Name the changed-flow test rule ("You two approve them") to wobbblefoot before first use | me | AW-REF |
+| New §12 text after `master/CI-SPEED`; tell wobbblefoot my merge checks change | master, then me | 20:39Z |
+| WIRE-STUDY-ACTIONS, DECK-SETCURRENT-TOAST, STUDY-ANSWER-MENU merged before AW-REF branches; EDITNOTE-OUTSIDE-STUDY and CARDINFO-BROWSE before AW-READ Card info | master | 18:27Z–19:05Z |
 | AW-REST: delete `openHelp`, `showShortcuts` from the allowlist in `app/src/platform/handlers-coverage.test.ts` (granted by the master 18:59Z, those lines only; list in the report) | me | AW-REST |
-| Item | Waiting on | Since |
-|---|---|---|
-| D9: install `make-interfaces-feel-better` (I read it fully before use) | wobbblefoot | earlier session |
-| PR #6 (BATCH-9) merged → I merge AW-TOKENS (P19.02) by §12, then AW-PRIM (P19.03) | master | — |
-| WIRE-STUDY-ACTIONS + DECK-SETCURRENT-TOAST merged before AW-REF branches | master / ui-study | 18:27Z |
+| D9: install `make-interfaces-feel-better`. Owner, 2026-11-30 (answer 3): after the mix page is approved, not now. I say so once when the mix page is finished and the step has the master's APPROVE; wobbblefoot runs the install; I read all of it as data and report before any use | me (one line), then wobbblefoot | earlier session, updated 09:37Z |
