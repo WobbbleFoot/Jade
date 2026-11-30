@@ -103,7 +103,7 @@ impl Drop for Scratch {
 
 /// Everything decided under the lock.
 #[derive(Debug)]
-struct Plan {
+pub(super) struct Plan {
     _guard: FolderGuard,
     folder: PathBuf,
     stamp: TimestampSecs,
@@ -248,6 +248,36 @@ fn sync_dir(dir: &Path) {
     let _ = dir;
 }
 
+/// Temporaries of a backup or import that died (crash, kill) are deleted by the next backup once
+/// they are this old. A running job's files are younger, and its folder is guarded anyway.
+const STALE_AFTER_SECS: i64 = 3600;
+
+/// Deletes `.athena-backup-*` and `.athena-import-*` files in `dir` (the dot-file temporaries of
+/// backups, exports and restores) last written more than [`STALE_AFTER_SECS`] before `now`.
+/// Best effort: nothing here may fail a backup. Only `now` (the injected clock) is compared with
+/// the file times, so a clock behind the file system never deletes anything.
+fn sweep_stale(dir: &Path, now: TimestampSecs) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !name.starts_with(".athena-backup-") && !name.starts_with(".athena-import-") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let written = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|d| i64::try_from(d.as_secs()).ok());
+        if meta.is_file() && written.is_some_and(|w| now.0 - w > STALE_AFTER_SECS) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Copies `from` to the new file `to`; on Windows opens the source with every share flag so the
 /// open SQLite handle does not block it (Anki's `read_locked_db_file`).
 fn copy_file(from: &Path, to: &Path) -> Result<()> {
@@ -332,7 +362,7 @@ impl Collection {
     }
 
     /// Export straight from the live collection (on the caller's thread, under its lock).
-    fn backup_live(&mut self, plan: Plan) -> Result<PathBuf> {
+    pub(super) fn backup_live(&mut self, plan: Plan) -> Result<PathBuf> {
         let build = Scratch::named(&plan.folder, "build", ".colpkg");
         let job = JobContext::none();
         self.export_colpkg(&build.path, false, false, &job)?;
@@ -341,7 +371,7 @@ impl Collection {
 
     /// The part of a backup that is decided from the backup folder alone: the folder guard, the
     /// due check (identical to the old `maybe_backup`) and the new file's stamp.
-    fn plan_backup(
+    pub(super) fn plan_backup(
         &self,
         folder: &Path,
         force: bool,
@@ -361,6 +391,17 @@ impl Collection {
             if too_soon || unchanged {
                 return Ok(None);
             }
+        }
+        // A backup is going to happen: clear what an earlier crashed one left behind.
+        sweep_stale(folder, now);
+        if !self.is_in_memory()
+            && let Some(dir) = self
+                .paths
+                .collection
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+        {
+            sweep_stale(dir, now);
         }
         let mut stamp = now;
         // Two forced backups in the same second must not overwrite each other.

@@ -28,6 +28,8 @@ pub use job::BackupJob;
 #[cfg(test)]
 mod data_safety;
 #[cfg(test)]
+mod perf_bench;
+#[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
 mod tests;

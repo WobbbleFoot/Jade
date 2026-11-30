@@ -416,3 +416,123 @@ fn data_safety_unsafe_snapshots_are_refused() {
             .is_some()
     );
 }
+
+/// Sets a file's modification time far in the past (what a crash an hour ago looks like).
+fn make_stale(path: &Path) {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+}
+
+// 3. A crash at each stage (snapshot, build, before publish, before thinning) leaves no partial
+// `backup-*` file and deletes nothing. The next backup sweeps the old leftovers (and only those)
+// and succeeds. A truncated file under a backup name is refused as the pre-restore backup.
+#[test]
+fn data_safety_crash_at_every_stage_leaves_no_partial_backup() {
+    let clock = Arc::new(FixedClock::at_secs(NOW));
+    // Thinning that would delete everything older than today, so "nothing deleted" is visible.
+    let ruthless = BackupLimits {
+        daily: 0,
+        weekly: 0,
+        monthly: 0,
+    };
+    for stage in [
+        Stage::Snapshot,
+        Stage::Built,
+        Stage::BeforePublish,
+        Stage::BeforeThin,
+    ] {
+        let dir = TestDir::new();
+        let mut col = seeded(&dir, &clock);
+        let folder = dir.file("backups");
+        clock.set(TimestampSecs(NOW - 3 * 86_400).as_millis());
+        let old = col.maybe_backup(&folder, true).unwrap().unwrap();
+        clock.set(TimestampSecs(NOW).as_millis());
+
+        let job = col
+            .start_backup_with(&folder, true, ruthless)
+            .unwrap()
+            .unwrap();
+        let err = job
+            .run_hooked(&JobContext::none(), &mut |at| {
+                if at == stage {
+                    Hook::Crash
+                } else {
+                    Hook::Continue
+                }
+            })
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Interrupted, "{stage:?}");
+
+        // The temporaries a killed process leaves behind are there (and only dot-files).
+        let leftovers = [temp_files(dir.path()), temp_files(&folder)].concat();
+        assert_eq!(leftovers.len(), 1, "{stage:?}: {leftovers:?}");
+        // Every `backup-*` file is whole, and the old one is still there until thinning ran.
+        let listed = list_backups(&folder).unwrap();
+        for backup in &listed {
+            crate::import_export::package::PackageReader::open(Path::new(&backup.path)).unwrap();
+        }
+        let expect = if stage == Stage::BeforeThin { 2 } else { 1 };
+        assert_eq!(listed.len(), expect, "{stage:?}");
+        assert!(old.exists(), "{stage:?}: nothing was deleted");
+
+        // Leftovers younger than an hour are not touched by the next backup ...
+        let young = folder.join(".athena-backup-build-young.colpkg");
+        std::fs::write(&young, b"in flight elsewhere").unwrap();
+        clock.advance_secs(120);
+        col.maybe_backup_with(&folder, true, ruthless)
+            .unwrap()
+            .unwrap();
+        assert!(young.exists(), "{stage:?}: a young temp file is kept");
+        assert_eq!(
+            [temp_files(dir.path()), temp_files(&folder)].concat().len(),
+            2,
+            "{stage:?}: the young file and the crash leftover (also young here)"
+        );
+        // ... but ones older than that are swept, from both folders, with their siblings.
+        for scanned in [dir.path().to_path_buf(), folder.clone()] {
+            for name in temp_files(&scanned) {
+                make_stale(&scanned.join(name));
+            }
+        }
+        clock.advance_secs(60);
+        let healed = col
+            .maybe_backup_with(&folder, true, ruthless)
+            .unwrap()
+            .unwrap();
+        assert!(healed.exists());
+        assert!(temp_files(dir.path()).is_empty(), "{stage:?}");
+        assert!(temp_files(&folder).is_empty(), "{stage:?}");
+        assert!(!old.exists(), "{stage:?}: thinning works again");
+        let mut restored = restore(&dir, "healed", &healed, &clock);
+        assert_healthy(&mut restored);
+    }
+
+    // A truncated file under a backup name opens as nothing and is refused as the safety copy.
+    let dir = TestDir::new();
+    let mut col = seeded(&dir, &clock);
+    let folder = dir.file("backups");
+    let good = col.maybe_backup(&folder, true).unwrap().unwrap();
+    let bytes = std::fs::read(&good).unwrap();
+    let truncated = folder.join("backup-2026-11-26-13.00.00.colpkg");
+    std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
+    col.close(false).unwrap();
+    let target = dir.file("col.anki2");
+    let err = import_colpkg(
+        &good,
+        &target,
+        &dir.file("col.media"),
+        &truncated,
+        TimestampSecs(0),
+        &JobContext::none(),
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(error_reason(&err), Some("noVerifiedBackup"));
+    // The refusal left the collection as it was.
+    let mut col = open_at(&target, &clock);
+    assert_healthy(&mut col);
+}
