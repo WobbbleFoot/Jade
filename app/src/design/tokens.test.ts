@@ -438,6 +438,79 @@ describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
   });
 });
 
+/**
+ * Optical size (DESIGN_SYSTEM §2.2, RISKS R31). WebKitGTK does not pick Inter's optical size from
+ * the type size, so every type token names it: its own px size at the current text scale (the
+ * font clamps the value to its 14–32 axis). Only on the platforms that draw Inter.
+ */
+describe("tokens.css optical size (§2.2, R31)", () => {
+  const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+  const globalCss = readFileSync(new URL("./global.css", import.meta.url), "utf8");
+  /** Px size of each fixed-size type token at text scale 1, old scale and new. */
+  const FIXED: Record<string, number> = {
+    "large-title": 26,
+    "title-1": 22,
+    "title-2": 17,
+    "title-3": 15,
+    headline: 13,
+    body: 14,
+    callout: 12,
+    subheadline: 11,
+    footnote: 10,
+    "numeral-xl": 44,
+    "section-title": 28,
+    "tile-title": 21,
+    lead: 21,
+    reading: 17,
+    ui: 14,
+    fine: 12,
+  };
+  /** These shrink with their container, so their optical size is read from the size itself. */
+  const FLUID = ["display", "screen-title"];
+  const ALL = [...Object.keys(FIXED), ...FLUID];
+  const on = (platform: string) => computeCustomProperties(rules, { classes: [platform] });
+
+  it.each(["platform-linux", "platform-win"])("%s: a fixed token's optical size is its px", (p) => {
+    const props = on(p);
+    for (const [name, px] of Object.entries(FIXED)) {
+      expect(props.get(`--type-${name}-opsz`), name).toBe(
+        `"opsz" calc(${String(px)} * var(--text-scale))`,
+      );
+      // The number is the token's own size: they cannot drift apart unnoticed.
+      const size = substitute(`var(--type-${name}-size)`, props);
+      expect(size, name).toContain(`${String(px)}px`);
+    }
+  });
+
+  it.each(["platform-linux", "platform-win"])("%s: a fluid token follows its own size", (p) => {
+    const props = on(p);
+    for (const name of FLUID) {
+      expect(props.get(`--type-${name}-opsz`), name).toBe(
+        `"opsz" tan(atan2(var(--type-${name}-size), 1px))`,
+      );
+    }
+  });
+
+  it("macOS and an unknown platform set none: the system font sizes itself", () => {
+    for (const props of [on("platform-mac"), computeCustomProperties(rules, { classes: [] })]) {
+      for (const name of ALL) expect(props.get(`--type-${name}-opsz`), name).toBeUndefined();
+    }
+  });
+
+  it.each(ALL)("text-%s applies its token's optical size, and normal without one", (name) => {
+    expect(themeCss).toMatch(
+      new RegExp(
+        `@utility text-${name} \\{\\s*font-variation-settings: var\\(--type-${name}-opsz, normal\\);\\s*\\}`,
+      ),
+    );
+  });
+
+  it("nothing else sets variation settings: no universal rule, nothing on <html>", () => {
+    expect(themeCss.match(/font-variation-settings/g)).toHaveLength(ALL.length);
+    expect(globalCss).not.toContain("font-variation-settings");
+  });
+});
+
 describe("tokens.css built-in themes (P14.03)", () => {
   it.each(BUILT_IN_THEME_IDS.filter((id) => id !== "default"))(
     "%s overrides only themeable tokens, for both schemes",
