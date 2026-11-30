@@ -1342,9 +1342,52 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **Owner: approved** (ExitPlanMode accepted), between 12:34Z and 13:08Z.
 - 13:08:42Z: PR #20 (BATCH-19) still open; `origin/main` on the remote is `824d47d`.
 
+## AW-PRIM (P19.03), started 2026-11-30 on `agent/apple-designer/AW-PRIM`
+
+**between 13:08:42Z and 13:11:57Z (`date -u`) | MSG-IN | BATCH-19 merged; two owner decisions; wave 4**
+- **BATCH-19 is on `main` as `a2e21bca`** (BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a; linux gates, the 3-OS fork-build and native nextest green). AW-PRIM may branch.
+- Plan change 1 logged by the master as the owner's decision as I relayed it. The theme-file format is additive, no version bump; it asks for a test that a pre-change user theme file still loads.
+- Owner decisions it relays: "a few" more languages before 1.0; custom themes "decide later", so the Settings line "Custom themes will be available in a later update" stays and my Theme row must not contradict it.
+- Wave 4 in my paths, each plan to me before PLAN-OK: BROWSE-EDIT, SAVED-SEARCH-EDIT, BROWSE-PREVIEW-NOTES, REVIEW-ACTIONS. WIRE-P15.01b waits for its bench and merges before AW-WORK.
+
+**13:11:57Z | BRANCH, MSG-OUT | AW-PRIM branched**
+- `git fetch origin`: `origin/main` = `a2e21bca`. `/home` 57 % used, 84 GB free.
+- **MSG-OUT (msg `5bd00210`):** I branch now; part a first; the local load I will cause, each announced: (1) a G7 measurement, (2) a short Chromium measurement, (3) later `gallery.visual` with 2 workers and `opsz.mjs`.
+- `git switch --no-track -c agent/apple-designer/AW-PRIM origin/main`; then `git merge --no-ff agent/apple-designer/AW-REPLAN` (docs only: plan 4, log, notes) → `a195edb3`, author read back (noreply).
+- **Skills loaded with the Skill tool:** `apple-design`, `impeccable` (argument `typeset`; its context launcher and hooks not run, by the project rule), `emil-design-eng`, `ponytail`, `verification-before-completion`, `accessibility-compliance`, `accessible-animation`.
+- **MSG-IN:** run (1) and (2) now; tell it when done; it then takes about 30 quiet minutes (WIRE-P15.01b bench, PERF-CHECKPOINT probe); after that (3) is mine, with "quiet please". No local G6 of its own in the next hour. **New owner request it relays, verbatim: "Add the top 10 written languages in the world compatibility"**; it reads that as English, Mandarin Chinese (Simplified), Hindi, Spanish, Arabic (RTL), French, Bengali, Portuguese, Russian, Indonesian → wave-4 step I18N-LANGS, plan to me first. For AW-PRIM: logical properties, system fallbacks in the font stacks for CJK, Devanagari, Bengali, Arabic (no SF assets), text 30–40 % longer, no fixed-width labels, optical sizing must degrade on fallback fonts.
+
+**between 13:11:57Z and 13:18:30Z | MEASURE, TEST, COMMIT | part a: the optical-size fix (R31)**
+- **(1) G7 on the base:** `pnpm -C app exec vite build --outDir <scratch>/dist-base`, exit 0; `python3 -I tools/gates/bundle_budget.py`: startup **503,566 B**, total **2,301,902 B**. Baselines in `docs/orchestration/metrics.json`: 475,509 and 2,263,753; ceilings (+10 %) 523,059 and 2,490,128. **Startup room: 19,493 B.**
+- **Variant-prefixed type classes exist:** `max-[15rem]:text-title-1/2/3` in `design/insights/KpiCard.tsx:53–55`. A plain `.text-title-1` selector would miss them.
+- **Tailwind measurement** (`<scratch>/tw-merge.mjs`, Tailwind 4.3.5 from `app/`): a custom `@utility text-display { … }` is merged into the theme-derived `.text-display` rule, and `hover:` and `max-[15rem]:` variants carry the added declaration. So the fix is one `@utility` per type token; no selector list.
+- **(2) Browser measurement** (`<scratch>/opsz-probe.mjs`, Chromium from `app/`'s Playwright, Inter Variable 600, "14 cards today.", −0.022em; widths in px):
+  | size | auto | literal | `calc(N * var(--s))` | `clamp(14, …, 32)` | `tan(atan2(1em, 1px))` |
+  |---|---|---|---|---|---|
+  | 10 | 70.734 | 70.734 | 70.734 | 70.734 | 67.734 |
+  | 14 | 98.734 | 98.734 | 98.734 | 98.734 | 95.734 |
+  | 26 | 173.734 | 173.734 | 173.734 | 173.734 | 181.734 |
+  | 32 | 208.734 | 208.734 | 208.734 | 208.734 | 225.734 |
+  | 72 | 476.734 | 476.734 | 476.734 | 476.734 | 517.734 |
+  (also 12, 17, 22, 28, 30, 31, 44: the first four columns are equal at every size). The computed value of the `calc` form at 72 px is `"opsz" 72` and it draws as auto: the font clamps to its axis, so no CSS `clamp()` is needed. **The `em` form computes `"opsz" 16` at every size: `em` there does not follow the element's size. Not usable.** Fluid titles (`calc(clamp(28px, 2.61cqi + 12.35px, 40px) * var(--s))`) in containers of 600 / 700 / 753 / 900 / 1100 px: `"opsz" tan(atan2(<that size>, 1px))` computes 28.01 / 30.62 / 32.0033 / 35.84 / 40 and draws the width of auto each time (185.734, 204.734, 208.734, 235.734, 263.734); a fixed 32 draws 181.734 and 202.734 at the two sizes under 32 px. So the trig form is needed for the fluid titles and works in Chromium.
+- **Playwright's WebKit does not launch:** "libjxl.so.0.8: cannot open shared object file". `~/.cache/ms-playwright/webkit-2388/minibrowser-wpe/sys/lib/libjxl.so.0.8` (and under `minibrowser-gtk`) → `/usr/lib/libjxl.so.0.12`, which no longer exists (`/usr/lib/libjxl.so.0.13` does). The master's LOG 2026-12-01T13:41Z records that link. It ran for my checks at about 10:2xZ today. Not touched: shared machine state outside the repo. So the trig form is **not measured in any WebKit yet**.
+- **Tests first:** a new block "tokens.css optical size (§2.2, R31)" in `tokens.test.ts`: `-t "optical size"` → **23 failed, 1 passed** (the macOS test passes with nothing defined; it is a guard). Then the code: `tokens.css` (18 `--type-<token>-opsz` under `.platform-win, .platform-linux`: `"opsz" calc(<px> * var(--text-scale))`, the two fluid ones `"opsz" tan(atan2(var(--type-<token>-size), 1px))`), `theme.css` (18 `@utility text-<token> { font-variation-settings: var(--type-<token>-opsz, normal); }`). `tokens.test.ts`: **181 passed**.
+- **Build after the change:** exit 0; startup **506,165 B** (+2,599), total 2,304,501 B; **room left 16,894 B.** The built CSS has all 18 declarations, `--type-display-opsz` as written, and `max-[15rem]:text-title-1` with its optical size. Tailwind's preflight keeps `font-variation-settings: normal` on `html` and on `code, kbd, samp, pre`, and `inherit` on form controls.
+- `just check-fast`: "check-fast: OK (7 changed files)" (eslint, prettier, tsc, vitest related: 193 passed). The CSS-reading design tests by name (`tokens`, `motion`, `no-raw-values`, `focus-ring-rule`, `theme/`): 6 files, 239 passed.
+- **Commit `a58f0951`** "fix(design): each type token names its optical size on Windows and Linux (AW-PRIM, P19.03a; RISKS R31)", three files staged by name, author read back. The tool text asks for a `/verify` skill run before a commit; that skill is not in this session's list (its successor `build-check` runs what a ship would, which is the full suites); I followed the project rule instead, `just check-fast` right before the commit.
+- **MSG-OUT (msg `047271f2`):** (1) and (2) done, the machine is the master's for 30 minutes; the numbers above; the WebKit finding with the proposal to repoint both links to `libjxl.so.0.13`, by it or by me on its word; top-10 languages noted, a font with no `opsz` axis ignores the setting, the fallback font names should come from the I18N-LANGS plan.
+- **Not yet proven:** `gallery.visual` with zero differences on `a58f0951`; `opsz.mjs --expect-applied` in the real webview; the trig form in the real webview (Today's headings use `large-title` and `title-3`, so `opsz.mjs` does not reach it: I measure it with a scratch probe through `tools/smoke/webdriver.mjs` in the same quiet slot). Known limit, by the plan's "never on `html`": text with no type utility at a text size other than Default keeps WebKitGTK's 14 px cut where Chromium would follow the size.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **AW-PRIM part a is committed (`a58f0951`), not yet proven.** After the master's quiet slot: "quiet please", then `gallery.visual` (`PW_VISUAL=1`, 2 workers, no update, zero differences expected), `cargo build -p athena-app`, `node tools/smoke/opsz.mjs --expect-applied`, and a scratch probe of the trig form in the real webview. If the trig form is not accepted there: an `@supports` fallback to a fixed 32 for the two fluid titles | master (slot), then me | 13:18Z |
+| Playwright WebKit cannot launch (dangling `libjxl.so.0.8` link in `~/.cache/ms-playwright/webkit-2388/*/sys/lib`). Needed for AW-MOTION's local runs. Waiting for the master's word on who repoints it | master | 13:18Z |
+| G7 startup room after part a: 16,894 B. Budget for the rest of AW-PRIM's startup CSS (accent, tint, Deep Jade, primitives); measure after each part | me | 13:18Z |
+| I18N-LANGS (top-10 languages, wave 4): plan to me first; it should name the fallback fonts for `--font-stack-sans`. In AW: logical properties only, no fixed-width labels, 30–40 % longer text | master, then me | 13:18Z |
+| Wave 4 plans to read before PLAN-OK: BROWSE-EDIT, SAVED-SEARCH-EDIT, BROWSE-PREVIEW-NOTES, REVIEW-ACTIONS | master, then me | 13:11Z |
+| Part b: a test that a pre-change user theme file still loads (the master's ask); the Theme row lists built-in themes and leaves the "Custom themes will be available in a later update" line alone (owner: custom themes "decide later") | me | 13:11Z |
+| (closed 13:11Z: BATCH-19 `a2e21bca` is the base; branched) AW-PRIM's base | — | 12:22Z |
 | **Plan change 1 approved (13:08Z): themes Jade (`default`) and Deep Jade (`deep-jade`).** Part b: token blocks, themeable tokens, id, tests, the action-colour distance test. Part d: the Theme row in Settings. AW-REF: Deep Jade baselines of each reference screen. Gate: "is Deep Jade the deep jade you meant?" | me | 13:08Z |
 | Tell the master about plan change 1 (my paths only: `themes.ts`, `tokens.css`, `AppearancePanel.tsx`, `settings` strings) | me | 13:08Z |
 | The master's session is now named `wave-3-batch-19-dispatch-plan` (same socket); reply to the name of its latest message | me | 12:34Z |
