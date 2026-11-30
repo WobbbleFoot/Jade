@@ -717,7 +717,9 @@ mod abort_tests {
         let thread = std::thread::spawn(move || {
             let cmd = rx.recv().unwrap();
             drop(cmd); // dropped reply sender => "sync session ended" error
-            std::thread::sleep(Duration::from_millis(200));
+            // The ordering under test: the lock is released a moment AFTER the error reply.
+            // The delay only has to be longer than the reply path; 30 ms is plenty.
+            std::thread::sleep(Duration::from_millis(30));
             drop(held);
         });
         let r = sessions.call(1, "s", Cmd::Finish).await;

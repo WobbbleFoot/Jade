@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use super::support::wait_until_async;
 use athena_core::Collection;
 use athena_core::collection::CollectionBuilder;
 use athena_core::ids::{DeckId, NoteId, NotetypeId};
@@ -380,6 +381,21 @@ async fn start_session(http: &Http, last: i32) -> String {
     start.session_id
 }
 
+/// True once a session can start, that is once the user's file lock is free; the probe session
+/// is aborted at once. Replaces fixed sleeps that guessed how long a rollback takes.
+async fn lock_becomes_free(http: &Http) -> bool {
+    wait_until_async(Duration::from_secs(10), || async {
+        let r = http.post(ep::SYNC_START, json!({"last_sync_usn": 1})).await;
+        if r.status != 200 {
+            return false;
+        }
+        let sid = r.parse::<StartResponse>().session_id;
+        http.post(ep::SYNC_ABORT, json!({"session_id": sid})).await;
+        true
+    })
+    .await
+}
+
 fn one_note_chunk(dev: &Device) -> Chunk {
     let ids = dev.col.sync_changed_ids(Changed::Pending).unwrap();
     dev.col.sync_chunk(&ids, 0).unwrap()
@@ -423,8 +439,8 @@ async fn abort_leaves_the_server_unchanged_and_releases_the_lock() {
     let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
     assert_eq!(r.status, 409);
 
-    // Rolled back, and the lock is free again.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Rolled back, and the lock is free again: abort releases it before replying (the
+    // SYNC-FLAKE regression guard), so there is nothing to wait for.
     assert_eq!(server.open().sync_sanity_counts().unwrap(), before);
     sync(&mut a, &http).await;
     assert_eq!(
@@ -453,7 +469,10 @@ async fn sanity_mismatch_requires_a_full_sync() {
         .await
         .parse();
     assert!(matches!(r, SanityResponse::Mismatch { server } if server == before));
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        lock_becomes_free(&http).await,
+        "session lock never released"
+    );
     let meta: MetaResponse = http.post(ep::SYNC_META, meta_body(&a)).await.parse();
     assert_eq!(
         meta.decision,
@@ -481,7 +500,10 @@ async fn out_of_order_chunks_end_the_session() {
     let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
     assert_eq!(r.status, 409);
     // A retried chunk is harmless.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        lock_becomes_free(&http).await,
+        "session lock never released"
+    );
     let sid = start_session(&http, 1).await;
     let chunk = one_note_chunk(&a);
     for _ in 0..2 {
@@ -494,7 +516,8 @@ async fn out_of_order_chunks_end_the_session() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn idle_sessions_roll_back_and_unlock() {
-    let server = Server::start(Duration::from_millis(200)).await;
+    // The idle expiry is the behaviour under test, so this one keeps a real (short) timeout.
+    let server = Server::start(Duration::from_millis(100)).await;
     let nt = seed(&server);
     let mut a = device(&server, "a");
     add_note(&mut a.col, nt, "x");
@@ -508,7 +531,12 @@ async fn idle_sessions_roll_back_and_unlock() {
         )
         .await;
     assert_eq!(r.status, 200);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // Wait for the expiry: a new session can only start once the idle one rolled back and
+    // released the lock. (Finishing first would commit the note, so probe with `start`.)
+    assert!(
+        lock_becomes_free(&http).await,
+        "idle session never released the lock"
+    );
     let r = http.post(ep::SYNC_FINISH, json!({"session_id": sid})).await;
     assert_eq!(r.status, 409);
     assert_eq!(server.open().sync_sanity_counts().unwrap(), before);
