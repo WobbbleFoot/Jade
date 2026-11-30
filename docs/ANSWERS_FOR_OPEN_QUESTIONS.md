@@ -251,3 +251,7 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
   - The code, crates, identifiers, docs, agent files and all new work use Jade. The change is made in one step, JADE-RENAME; until it lands, existing `athena-*` names stay as they are.
   - History records (LOG, reports, history docs) are not rewritten.
 - **Index:** all steps.
+
+**A-CARD-WRAP: long unbroken words wrap (2026-11-30).** The owner's answer, relayed by the chat session and confirmed to the master directly ("Both correct"), verbatim: "Wrap onto next line". A card word of hundreds of characters with no spaces wraps inside the card frame, never clipped and never scrolled sideways. Step CARD-WRAP (ui-study, inside the sandboxed card frame's own styles). **Index:** CARD-WRAP, card frame, reviewer.
+
+**A-NO-VM: the Arch VM move is dropped (2026-11-30).** The owner's answer, relayed by the chat session and confirmed directly ("Both correct"), verbatim: "Not happening forget it". The work stays on this machine. The local-only Preact branches no longer need pushing for a move; A-PREACT-HOLD still keeps them local and untouched. **Index:** all (machine and infrastructure).

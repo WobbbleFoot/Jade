@@ -29,7 +29,7 @@
 | 13 | I18N-LANGS-b (9 translations) | ui-authoring / design-system | After a; strings settle after AW-WORK, which avoids translating twice. |
 
 ## Tier 2: small follow-ups (fill idle lanes, in this order)
-JOBID-EXPORT (ui-authoring) · DBCHECK-CANCEL-MID, then MEDIACHECK-CANCEL-ATOMIC (core-storage, after PERF) · BENCH-CID (queues-search, after CCR-b) · ZOOM, then MENU-UNHANDLED-FEEDBACK (platform, after SYNC-ON-CLOSE) · DECK-BROWSE-SEARCH · EXPORT-CARDS-TEXT (interop-parity, idle lane, so early) · TAG-COLLAPSE · EDITOR-COLOR-ALIGN · DEVTOOLS-SETTING · MIGRATE-BYTE-COMPARE · clean-ups (FEATURE-GAPS §D) · NOTICES-CHECK (master).
+CARD-WRAP (ui-study, owner A-CARD-WRAP; first, since ui-study is idle) · JOBID-EXPORT (ui-authoring) · DBCHECK-CANCEL-MID, then MEDIACHECK-CANCEL-ATOMIC (core-storage, after PERF) · BENCH-CID (queues-search, after CCR-b) · ZOOM, then MENU-UNHANDLED-FEEDBACK (platform, after SYNC-ON-CLOSE) · DECK-BROWSE-SEARCH · EXPORT-CARDS-TEXT (interop-parity, idle lane, so early) · TAG-COLLAPSE · EDITOR-COLOR-ALIGN · DEVTOOLS-SETTING · MIGRATE-BYTE-COMPARE · clean-ups (FEATURE-GAPS §D) · NOTICES-CHECK (master).
 
 ## Tier 3: after AW-WORK restyles the Study screen
 REVIEW-ACTIONS (ui-study): Previous Card Info, audio pause/seek, Set Due/Forget, Create Copy.

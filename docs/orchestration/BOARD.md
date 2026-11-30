@@ -42,8 +42,6 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 - P15.04 (owner screen-reader walkthrough, after the AW screens), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0. Preact held (A-PREACT-HOLD).
 
 ## Waiting on wobbblefoot
-- Long unbroken words in cards: wrap or scroll sideways.
-- The VM move.
 - A `just dev` check (deferred by the owner until apple-designer's AW output lands).
 - The screen-reader pass (P15.04b), after the AW screens.
 - Signing certificates (P16.03+); a real-keychain sign-in.
