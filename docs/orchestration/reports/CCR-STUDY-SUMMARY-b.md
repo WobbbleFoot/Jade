@@ -1,6 +1,6 @@
 # Report CCR-STUDY-SUMMARY-b — study summary bench, 200k perf test, named mock scenarios
 **Agent:** queues-search · **Branch:** agent/queues-search/CCR-STUDY-SUMMARY-b-r1 (cut from agent/queues-search/CCR-STUDY-SUMMARY-b @ 1bbb13a5) · **Head:** see git log · **Base:** main@085c2774
-**Status:** PARTIAL (timed runs wait for the quiet slot)
+**Status:** DONE (perf test timed; criterion bench cannot run until the manifest entry exists)
 
 ## Summary
 - Reviewed the dead agent's commit 1bbb13a5 (5 files, +304) against plan part b. Every listed item is present and correct; no code change was needed.
@@ -33,3 +33,10 @@ Skills loaded: m10-performance, sql-queries, vitest-v4
 
 ## Risks noticed
 - None beyond the timing run itself writing a ~2M-row DB (bench uses temp dir; see timed plan).
+
+## Timed results (quiet slot, release)
+- Command 1: `cargo test -p athena-core --release study_summary_200k -- --ignored --nocapture`, TMPDIR=/home/wobbblefoot/.cache/jade-ccr-b (the test uses an in-memory DB, so TMPDIR does not matter for it).
+  - Before: 2026-11-30 17:39:33 UTC, load 0.71 2.25 4.93. After: 17:40:38 UTC, load 1.42 2.11 4.68.
+  - 2,000,000 revlog rows, 200k cards, 365-day streak: **streak median 0.963 ms, session summary median 0.028 ms** (budget < 10 ms each, plan "a few ms"): PASS. Test finished in 21.84 s. Informational full-log scan (window since 0): 848 ms, not a session shape.
+- Command 2: `cargo bench -p athena-core --bench study_summary`: **NOT MEASURED.** Before 17:40:58 UTC, load 1.11; after 17:40:58 UTC. It ran "0 tests" in 0.00 s: cargo auto-discovered `benches/study_summary.rs` with the default libtest harness, so criterion's `main` is not used. It needs `[[bench]] name = "study_summary" harness = false` in `crates/core/Cargo.toml` (master-owned, I cannot edit manifests). After that entry lands, run `cargo bench -p athena-core --bench study_summary`. (The same entry was needed in earlier steps' notes.) The perf test already covers the budget.
+- Temp dir /home/wobbblefoot/.cache/jade-ccr-b deleted.
