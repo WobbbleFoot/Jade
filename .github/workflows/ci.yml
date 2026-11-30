@@ -65,6 +65,9 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          # v1 (DEPS-OPT-NAMED): the dev profile's opt-levels changed but Cargo.lock did not, so the key
+          # stayed the same and an exact hit is never re-saved. Bump it when [profile.dev] changes.
+          prefix-key: v1-rust
           key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
@@ -158,6 +161,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           key: native-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
@@ -182,6 +186,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           key: heavy
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
