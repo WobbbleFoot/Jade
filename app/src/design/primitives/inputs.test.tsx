@@ -21,6 +21,7 @@ import {
   Slider,
   SLIDER_BUBBLE_HIDDEN,
   Stepper,
+  TagInput,
   TextArea,
   TextField,
   Toggle,
@@ -466,6 +467,59 @@ describe("Grouped form", () => {
     expect(describedBy(nick)).toBe("Shown when syncing");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ nick: "Ana", sounds: true }));
+  });
+});
+
+describe("new look (DESIGN_SYSTEM §3)", () => {
+  it("text inputs and the grouped form use the new type tokens, no resting shadow and token heights", () => {
+    const { container } = renderThemed(
+      <Form aria-label="Look">
+        <FormField label="Name" description="Help" error="Taken">
+          <TextField defaultValue="a" clearLabel="Clear" />
+        </FormField>
+        <FormField label="Small">
+          <TextField size="sm" />
+        </FormField>
+        <TextArea aria-label="Comment" />
+        <FormSection header="Group" footer="Footnote">
+          <FormRow label="Row" description="Row help">
+            <TextField />
+          </FormRow>
+        </FormSection>
+        <SearchField
+          aria-label="Search"
+          clearLabel="Clear"
+          tokens={[{ id: "deck", label: "deck:Spanish", removeLabel: "Remove deck:Spanish" }]}
+          onTokenRemove={() => undefined}
+        />
+        <TagInput
+          aria-label="Tags"
+          tags={["verbs"]}
+          onTagsChange={() => undefined}
+          removeLabel={(tag) => `Remove ${tag}`}
+        />
+      </Form>,
+    );
+    const classes = [...container.querySelectorAll("[class]")].map(
+      (el) => el.getAttribute("class") ?? "",
+    );
+    const old =
+      /(^|[\s:])(text-(body|callout|subheadline|footnote|headline|title-\d|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+    expect(classes.filter((c) => old.test(c))).toEqual([]);
+
+    // A field is at least 36 px (--control-field), at either size.
+    // By role: Base UI's Autocomplete also renders hidden inputs.
+    const fields = [...screen.getAllByRole("textbox"), ...screen.getAllByRole("combobox")];
+    expect(fields).toHaveLength(6);
+    for (const field of fields) {
+      const frame = field.tagName === "TEXTAREA" ? field : field.parentElement;
+      expect(frame).toHaveClass("min-h-(--control-field)", "text-reading");
+    }
+
+    // The group is a tile; its rows are at least 44 px (--row-list).
+    const tile = container.querySelector("[data-tile]");
+    expect(tile).toHaveClass("rounded-xl", "bg-content");
+    expect(tile?.firstElementChild).toHaveClass("min-h-(--row-list)");
   });
 });
 
