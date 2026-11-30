@@ -67,7 +67,8 @@ const browserSearchPage = (store: MockStore) => ({
     let all: number[];
     if (cids) {
       const cards = store.cards.filter((c) => cids.includes(c.id));
-      all = args.mode === "notes" ? [...new Set(cards.map((c) => c.noteId))] : cards.map((c) => c.id);
+      all =
+        args.mode === "notes" ? [...new Set(cards.map((c) => c.noteId))] : cards.map((c) => c.id);
     } else if (nids) {
       all =
         args.mode === "notes"

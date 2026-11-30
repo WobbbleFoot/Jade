@@ -176,7 +176,7 @@ describe("paged search", { timeout: 20_000 }, () => {
     expect(await screen.findByText("sortField 2")).toBeInTheDocument();
     expect(second).not.toHaveAttribute("aria-busy");
     expect(second).toHaveAttribute("aria-selected", "true");
-    expect(page.mock.calls.every((c) => (c[4] as number) <= 200)).toBe(true);
+    expect(page.mock.calls.every((c) => c[4] <= 200)).toBe(true);
   });
 
   it("8: unloaded rows keep their aria-rowindex and are marked busy", async () => {
@@ -275,7 +275,7 @@ describe("paged search", { timeout: 20_000 }, () => {
     expect(byNid.status === "ok" && byNid.data.ids).toContain(first);
   });
 
-  it("12: row heights come from the tokens only", async () => {
+  it("12: row heights come from the tokens only", () => {
     const files = import.meta.glob<string>(["./api.ts", "./pages.ts", "./ResultsTable.tsx"], {
       eager: true,
       query: "?raw",
@@ -291,7 +291,10 @@ describe("paged search", { timeout: 20_000 }, () => {
   it("13: a refresh refetches page 0 (after an op or an undo)", async () => {
     const page = pager(300);
     const { s, api } = (() => {
-      const s = { schedulerBuryOrSuspend: vi.fn(() => op(1)), collectionUndo: vi.fn(() => op(null)) };
+      const s = {
+        schedulerBuryOrSuspend: vi.fn(() => op(1)),
+        collectionUndo: vi.fn(() => op(null)),
+      };
       return { s, api: withApi({ browserSearchPage: page, browserRows: rowsApi(), ...s }) };
     })();
     renderThemed(<Browser api={api} />);
@@ -321,7 +324,7 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
       browserToggleMark: vi.fn(() => op(1)),
       collectionUndo: vi.fn(() => op(null)),
     };
-    const unpaged = vi.fn((..._a: Parameters<typeof commands.browserSearch>) =>
+    const unpaged = vi.fn<typeof commands.browserSearch>(() =>
       ok(Array.from({ length: total }, (_, i) => i + 1)),
     );
     const api = withApi({
@@ -447,12 +450,14 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
       browserSearchPage: (s, m, c, r, o, l) =>
         moved
           ? ok<BrowserPage>({
-              ids: [3, ...Array.from({ length: Math.min(99, 299) }, (_, i) => (i < 2 ? i + 1 : i + 2))],
+              ids: [
+                3,
+                ...Array.from({ length: Math.min(99, 299) }, (_, i) => (i < 2 ? i + 1 : i + 2)),
+              ],
               total: 300,
             })
           : base(s, m, c, r, o, l),
-      browserSearch: () =>
-        ok([3, 1, 2, ...Array.from({ length: 297 }, (_, i) => i + 4)]),
+      browserSearch: () => ok([3, 1, 2, ...Array.from({ length: 297 }, (_, i) => i + 4)]),
     });
     const grid = await open(api);
     const user = userEvent.setup();
@@ -491,7 +496,7 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
   });
 
   it("(f) the unpaged call asks for the search the pages came from, not the box", async () => {
-    const unpaged = vi.fn((..._a: Parameters<typeof commands.browserSearch>) =>
+    const unpaged = vi.fn<typeof commands.browserSearch>(() =>
       ok(Array.from({ length: 250 }, (_, i) => i + 1)),
     );
     const pages = new ResultPages(

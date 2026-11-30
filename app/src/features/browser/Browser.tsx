@@ -189,10 +189,8 @@ export function Browser({
     if (sel.generation !== t.generationRef.current - 1) return;
     const held = sel.held
       ? Promise.resolve<Result<number[]> | Stale>({ status: "ok", data: [...sel.held] })
-      : old && old.generation === sel.generation
-        ? old.resolve(
-            new Set([...sel.keys].filter((k): k is number => typeof k === "number")),
-          )
+      : old?.generation === sel.generation
+        ? old.resolve(new Set([...sel.keys].filter((k): k is number => typeof k === "number")))
         : Promise.resolve<Result<number[]> | Stale>({ status: "stale" });
     void held.then(async (r) => {
       if (r.status !== "ok" || r.data.length === 0) return;

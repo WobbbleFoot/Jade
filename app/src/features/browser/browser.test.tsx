@@ -213,7 +213,8 @@ describe("Browser", { timeout: 20_000 }, () => {
 
   it("shows the empty state", async () => {
     const api = withApi({
-      browserSearchPage: () => Promise.resolve({ status: "ok" as const, data: { ids: [], total: 0 } }),
+      browserSearchPage: () =>
+        Promise.resolve({ status: "ok" as const, data: { ids: [], total: 0 } }),
     });
     renderThemed(<Browser api={api} initialSearch="zzz" />);
     expect(await screen.findByText("Nothing matches")).toBeInTheDocument();
