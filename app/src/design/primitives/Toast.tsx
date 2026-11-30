@@ -40,7 +40,7 @@ export const TOAST_VIEWPORT =
   "pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center p-4";
 export const TOAST_LIST = "pointer-events-auto flex max-w-full flex-col items-center gap-2";
 export const TOAST =
-  "material flex w-max max-w-md min-w-72 items-center gap-3 rounded-lg bg-material-popover py-2 ps-4 pe-2 text-body text-label shadow-popover";
+  "material flex w-max max-w-md min-w-72 items-center gap-3 rounded-md bg-material-popover py-2 ps-4 pe-2 text-ui text-label shadow-popover";
 
 /** The rise and its exit: the smooth spring, or the crossfade under Reduce Motion (tokens). */
 export const TOAST_MOTION = "transition-[opacity,transform] spring-smooth";
@@ -207,8 +207,8 @@ function ToastItem({ record, toaster, closeLabel, reduced, present, appear }: To
         <CircleAlert aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.error)} />
       )}
       <div className="min-w-0 flex-1 py-1">
-        <p className="text-body text-label">{record.title}</p>
-        {record.description && <p className="text-footnote text-label-2">{record.description}</p>}
+        <p className="text-ui text-label">{record.title}</p>
+        {record.description && <p className="text-ui text-label-2">{record.description}</p>}
       </div>
       {record.action && (
         <Button

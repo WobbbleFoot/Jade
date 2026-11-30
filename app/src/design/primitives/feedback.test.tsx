@@ -231,6 +231,21 @@ describe("ToastViewport", () => {
     await settle();
     expect(toastWith("Saved")).toBeUndefined();
   });
+
+  it("is a floating surface in ui type (DESIGN_SYSTEM §3)", () => {
+    const toaster = setup();
+    act(() => {
+      toaster.show({ title: "Note added", description: "Spanish" });
+    });
+    const item = toastWith("Note added");
+    expect(item).toHaveClass("rounded-md", "shadow-popover", "text-ui");
+    const region = screen.getByRole("region", { name: "Notifications" });
+    expect(within(region).getByText("Note added")).toHaveClass("text-ui");
+    expect(within(region).getByText("Spanish")).toHaveClass("text-ui", "text-label-2");
+    for (const line of item?.querySelectorAll("p") ?? []) {
+      expect(line.className).not.toMatch(/text-(body|footnote|callout|subheadline|headline)\b/);
+    }
+  });
 });
 
 describe("Progress", () => {

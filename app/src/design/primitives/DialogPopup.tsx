@@ -74,7 +74,7 @@ function ModalSurface({
             finalFocus={opener.finalFocus}
           >
             {opener.memory}
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2">
               <BaseDialog.Title className={MODAL_TITLE}>{title}</BaseDialog.Title>
               {description && (
                 <BaseDialog.Description className={MODAL_DESCRIPTION}>
@@ -185,7 +185,7 @@ export function Alert({
             finalFocus={opener.finalFocus}
           >
             {opener.memory}
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2">
               <BaseAlertDialog.Title className={MODAL_TITLE}>{title}</BaseAlertDialog.Title>
               {message && (
                 <BaseAlertDialog.Description className={MODAL_DESCRIPTION}>
