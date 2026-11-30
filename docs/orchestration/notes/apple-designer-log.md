@@ -1271,9 +1271,19 @@ The plan is `~/.claude/plans/tidy-booping-curry-of-ae8250b5-0ab3-4c83-8125-fa72f
 - **MSG-OUT (msg `9f1fd788`):** the plan is approved; the step ids (P19.03 one batch in parts a–f; P19.04a Today and Decks, P19.04b Deck page, P19.04c Study; P19.06 before P19.05; P19.04a needs P19.03 and CCR-STUDY-SUMMARY); the cross-path request **CARDFRAME-REVEAL** (the frame's wrapper fades and lifts the part from `#answer` down: opacity and transform only, 120 ms, 4 px, nothing under Reduce Motion or without `#answer`; card HTML, note-type CSS, `onDrawn`/`onHeight`/`data-ready` and the 50 ms budget unchanged; wanted before AW-GATE; its plan to me first; a parity or security objection goes to the owner as an options brief); the two points for its later review (no height transition on the card tile; the changed-flow tests of plan 4 §5).
 - **State:** nothing of mine runs; no lock; no PR. Waiting for BATCH-17 and BATCH-18 on `main`, then the owner's effort setting before the first commit under `app/`.
 
+**between 10:59:19Z and 11:02:14Z (`date -u`) | MSG-IN | the master: BATCH-17 merged; plan 4 recorded; three plan phases out**
+1. **BATCH-17 is on `main` as `9b08d12`** (MAINTENANCE-MOUNT, PALETTE-ESC-TEST). Its G6 visual run: 417/417, zero differences. Startup 503,154 B (its number; against the ceiling of 523,060 B that is 19,906 B of room, to be re-measured on my branch).
+2. Plan 4 is in PROGRESS and ASSIGNMENTS (168 steps): P19.03 parts a–f needs BATCH-17 and BATCH-18; P19.04a (Today, Decks) and P19.04c (Study, end screen) need CCR-STUDY-SUMMARY; P19.04b the deck page; P19.06 before P19.05; the gate needs 04a–c, 06 and the CCR; P19.07–P19.10 after the gate.
+3. Plan phases dispatched: PALETTE-GIVEUP (design-system; 5000 ms, fake timers, the backstop note); **CCR-STUDY-SUMMARY (queues-search)** and **CARDFRAME-REVEAL (ui-study)**, both of which I read before its PLAN-OK. CARDFRAME-REVEAL's plan must settle: finding `#answer` without touching card DOM (WAAPI preferred), card-CSS interference, whether Reduce Motion reaches the sandboxed frame (a new allowlisted message would be a contract point), screenshot stability, any parity or security objection.
+4. My two review notes are logged. On the height transition it agrees in principle and will check that the tile's height still settles before `drawn`.
+5. BATCH-18 next: CARDINFO-BROWSE, SIZE-CRATETYPE, four PERF steps, then PALETTE-E2E-VACUOUS and PALETTE-GIVEUP once built. Its G6 run uses 2 workers; it tells me before it starts.
+- No reply sent: nothing in it asks me anything. The baseline count is 417 on `main` now (413 on my older base).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| BATCH-17 is on `main` (`9b08d12`). **AW-PRIM now waits only for BATCH-18**, the owner's effort setting, and my word to the master before branching | master, wobbblefoot | 11:02Z |
+| Plans to read before the master's PLAN-OK: CCR-STUDY-SUMMARY (queues-search), CARDFRAME-REVEAL (ui-study) | master, then me | 11:02Z |
 | CARDFRAME-REVEAL (sent 10:59Z, msg `9f1fd788`): the master's answer, then its plan to me before PLAN-OK | master | 10:59Z |
 | **Plan 4 is approved (`notes/apple-designer-plan-4-build.md`). Next: AW-PRIM (P19.03a–f).** It branches from `origin/main` only after BATCH-17 and BATCH-18 are there (they carry MAINTENANCE-MOUNT, PALETTE-ESC-TEST, CARDINFO-BROWSE, PALETTE-E2E-VACUOUS, PALETTE-GIVEUP); I tell the master before I branch and re-measure G7 room | master (the two batches), then me | 2026-11-30 10:58Z |
 | **Pause before the first commit under `app/`** so the owner can set the effort (their standing word) | wobbblefoot | 10:58Z |
