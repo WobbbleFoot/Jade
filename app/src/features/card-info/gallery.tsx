@@ -55,6 +55,10 @@ const failingApi: CardInfoApi = {
 };
 const loadingApi: CardInfoApi = { statsCard: () => new Promise(() => undefined) };
 
+// Every real host passes onEdit (CardInfoSheet, EDITNOTE-OUTSIDE-STUDY), so the gallery shows the
+// Edit button the user sees; a Card Info without onEdit hides it (card-info.test.tsx covers that).
+const galleryEdit = () => undefined;
+
 const frame = (node: React.ReactNode) => (
   <div className="flex h-[44rem] w-full max-w-4xl overflow-hidden rounded-lg border border-separator">
     {node}
@@ -67,21 +71,21 @@ export const CARD_INFO_SECTIONS: GallerySection[] = [
     title: "Card Info",
     group: "Frame",
     covers: [],
-    render: () => frame(<CardInfo cardId={REVIEW_CARD} api={commands} />),
+    render: () => frame(<CardInfo cardId={REVIEW_CARD} api={commands} onEdit={galleryEdit} />),
   },
   {
     id: "card-info-new",
     title: "Card Info — new card",
     group: "Frame",
     covers: [],
-    render: () => frame(<CardInfo cardId={NEW_CARD} />),
+    render: () => frame(<CardInfo cardId={NEW_CARD} onEdit={galleryEdit} />),
   },
   {
     id: "card-info-worst",
     title: "Card Info — worst case (SM-2)",
     group: "Frame",
     covers: [],
-    render: () => frame(<CardInfo cardId={1} api={worstApi} />),
+    render: () => frame(<CardInfo cardId={1} api={worstApi} onEdit={galleryEdit} />),
   },
   {
     id: "card-info-empty",

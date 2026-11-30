@@ -100,6 +100,18 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("Esc on a dirty form asks before discarding, and closes straight away when clean", async () => {
+    const { onClose } = renderSheet();
+    await typeInto("Front", "x");
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Keep Editing" }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Discard Changes" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("closes straight away when unchanged", async () => {
     const { onClose } = renderSheet();
     await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });

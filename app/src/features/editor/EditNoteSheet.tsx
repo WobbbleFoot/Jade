@@ -6,7 +6,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Sheet } from "../../design/primitives/Dialog";
 import { toast } from "../../design/primitives/toast-store";
@@ -54,11 +54,14 @@ async function load(api: EditNoteApi, id: NoteId): Promise<Result<Loaded>> {
 
 export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: EditNoteSheetProps) {
   const [loaded, reload] = useAsync(() => load(api, noteId), true);
+  // Esc asks the form to close (it checks for unsaved edits); with no form listening, just close.
+  const [closeRequests] = useState(() => new EventTarget());
   return (
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (open) return;
+        if (closeRequests.dispatchEvent(new Event("close", { cancelable: true }))) onClose();
       }}
       title={S.title}
       size="lg"
@@ -88,6 +91,7 @@ export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: Edit
           api={api}
           onSaved={onSaved}
           onClose={onClose}
+          closeRequests={closeRequests}
           onReload={() => {
             void reload();
           }}
@@ -102,12 +106,15 @@ function Form({
   api,
   onSaved,
   onClose,
+  closeRequests,
   onReload,
 }: {
   initial: Loaded;
   api: EditNoteApi;
   onSaved: (() => void) | undefined;
   onClose: () => void;
+  /** Fires "close" when the sheet is dismissed (Esc); the form answers with `close`. */
+  closeRequests: EventTarget;
   onReload: () => void;
 }) {
   const [fields, setFields] = useState(initial.note.fields);
@@ -160,6 +167,16 @@ function Form({
     if (dirty) setConfirmDiscard(true);
     else onClose();
   };
+  useEffect(() => {
+    const onRequest = (e: Event) => {
+      e.preventDefault(); // handled here: do not close the sheet unasked
+      close();
+    };
+    closeRequests.addEventListener("close", onRequest);
+    return () => {
+      closeRequests.removeEventListener("close", onRequest);
+    };
+  });
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

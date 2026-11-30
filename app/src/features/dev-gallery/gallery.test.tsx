@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import * as charts from "../../design/charts";
 import * as insights from "../../design/insights";
 import * as primitives from "../../design/primitives";
@@ -103,5 +103,69 @@ describe("Gallery", () => {
       "?theme=dark",
       "?theme=light-hc",
     ]);
+  });
+});
+
+describe("window.__gallery (GALLERY-AXE-FAST: the walker hook in main.tsx)", () => {
+  const hook = () => {
+    const h = window.__gallery;
+    if (!h) throw new Error("hook missing");
+    return h;
+  };
+
+  beforeAll(async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    window.history.replaceState(null, "", "?section=badge");
+    await import("./main");
+  });
+
+  it("boots the section from the URL and swaps it on mount without keeping the old one", () => {
+    expect(document.querySelector('[data-gallery-section="badge"]')).not.toBeNull();
+    act(() => {
+      hook().mount({ section: "toggle", theme: "dark" });
+    });
+    expect(document.querySelector('[data-gallery-section="badge"]')).toBeNull();
+    expect(document.querySelectorAll("[data-gallery-section]")).toHaveLength(1);
+    expect(document.querySelector('[data-gallery-section="toggle"]')).not.toBeNull();
+    expect(window.location.search).toBe("?theme=dark&section=toggle");
+  });
+
+  it("unmount empties #root and reports, without deleting, what it left outside", () => {
+    const leak = document.createElement("div");
+    leak.id = "leak";
+    leak.className = "popup extra";
+    leak.setAttribute("data-base-ui-portal", "");
+    document.body.append(leak);
+    const found = hook().unmount();
+    expect(found).toEqual(["div#leak.popup[data-base-ui-portal]"]);
+    expect(document.getElementById("leak")).toBe(leak);
+    expect(document.getElementById("root")?.childElementCount).toBe(0);
+    leak.remove();
+    expect(hook().unmount()).toEqual([]);
+  });
+
+  it("restoreHtml puts <html> back to its boot attributes", () => {
+    const html = document.documentElement;
+    const bootDir = html.getAttribute("dir");
+    act(() => {
+      hook().mount({ section: "badge", theme: "dark-hc" });
+    });
+    html.setAttribute("dir", "rtl");
+    html.dataset["x"] = "1";
+    expect(html.classList.contains("theme-dark")).toBe(true);
+    hook().unmount();
+    hook().restoreHtml();
+    // Back to the boot snapshot: no theme class, no data-*, and the dir the page booted with.
+    expect(html.getAttributeNames().filter((n) => n === "class" || n.startsWith("data-"))).toEqual(
+      [],
+    );
+    expect(html.getAttribute("dir")).toBe(bootDir);
+  });
+
+  it("reinstall can run repeatedly (the previous command bus is disposed first)", () => {
+    expect(() => {
+      hook().reinstall();
+      hook().reinstall();
+    }).not.toThrow();
   });
 });

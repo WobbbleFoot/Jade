@@ -54,14 +54,6 @@ const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
   checkDatabase: "MAINTENANCE-MOUNT",
   checkMedia: "MAINTENANCE-MOUNT",
   emptyCards: "MAINTENANCE-MOUNT",
-  // Found by this scan, not in the master's list: the Study menu's Show Answer and the four
-  // answer items are dispatched by the native menu, but only the reviewer's keys reach the
-  // session. Proposed step: STUDY-ANSWER-MENU (ui-study).
-  showAnswer: "STUDY-ANSWER-MENU (proposed)",
-  answerAgain: "STUDY-ANSWER-MENU (proposed)",
-  answerHard: "STUDY-ANSWER-MENU (proposed)",
-  answerGood: "STUDY-ANSWER-MENU (proposed)",
-  answerEasy: "STUDY-ANSWER-MENU (proposed)",
   // ZOOM: View > Zoom In / Out / Actual Size.
   zoomIn: "ZOOM",
   zoomOut: "ZOOM",
@@ -73,9 +65,8 @@ const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
 
 /** Literal dispatches whose handler exists only on another screen, and the step that fixes each. */
 const DISPATCH_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
-  // Card Info's Edit button falls back to dispatching `editNote` when no `onEdit` prop is given;
-  // only the Study screen handles it. ui-study's WIRE-STUDY-ACTIONS covers card-info (confirm).
-  editNote: "WIRE-STUDY-ACTIONS (card-info Edit; confirm)",
+  // Empty: Card Info's Edit no longer dispatches `editNote` (EDITNOTE-OUTSIDE-STUDY). Browse's
+  // `openBrowse` fallback is handled by the frame; its own gap is CARDINFO-BROWSE.
 };
 
 const stripComments = (source: string) =>
