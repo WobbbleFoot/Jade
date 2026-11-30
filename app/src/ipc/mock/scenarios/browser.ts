@@ -61,15 +61,29 @@ const browserSearchPage = (store: MockStore) => ({
       );
       return { ids, total: WORST_CASE_TOTAL };
     }
-    const q = args.search
-      .toLowerCase()
-      .replace(/deck:\S+/g, "")
-      .trim();
-    const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
-    const all =
-      args.mode === "notes"
-        ? notes.map((n) => n.id)
-        : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+    // `cid:` / `nid:` lists (the Browser's bulk actions and Find Duplicates search by id).
+    const cids = idList(args.search, "cid");
+    const nids = idList(args.search, "nid");
+    let all: number[];
+    if (cids) {
+      const cards = store.cards.filter((c) => cids.includes(c.id));
+      all = args.mode === "notes" ? [...new Set(cards.map((c) => c.noteId))] : cards.map((c) => c.id);
+    } else if (nids) {
+      all =
+        args.mode === "notes"
+          ? store.notes.filter((n) => nids.includes(n.id)).map((n) => n.id)
+          : store.cards.filter((c) => nids.includes(c.noteId)).map((c) => c.id);
+    } else {
+      const q = args.search
+        .toLowerCase()
+        .replace(/deck:\S+/g, "")
+        .trim();
+      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+      all =
+        args.mode === "notes"
+          ? notes.map((n) => n.id)
+          : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+    }
     return { ids: all.slice(args.offset, args.offset + args.limit), total: all.length };
   },
 });

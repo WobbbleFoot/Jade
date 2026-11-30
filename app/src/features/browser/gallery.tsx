@@ -15,6 +15,12 @@ const hugeIds = Array.from({ length: HUGE }, (_, i) => i + 1);
 /** 200k rows with long, mixed-script cells and every row state. */
 export const hugeApi: BrowserApi = {
   ...commands,
+  browserSearchPage: (_s, _m, _c, _r, offset, limit) =>
+    Promise.resolve({
+      status: "ok",
+      data: { ids: hugeIds.slice(offset, offset + limit), total: HUGE },
+    }),
+  // Select-all-then-act resolves the whole generation with one unpaged call.
   browserSearch: () => Promise.resolve({ status: "ok", data: hugeIds }),
   browserRows: (ids, _mode, columns) =>
     Promise.resolve({
@@ -52,13 +58,13 @@ export const hugeApi: BrowserApi = {
 
 const failing: BrowserApi = {
   ...commands,
-  browserSearch: () =>
+  browserSearchPage: () =>
     Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "gallery" } }),
 };
 
 const empty: BrowserApi = {
   ...commands,
-  browserSearch: () => Promise.resolve({ status: "ok", data: [] }),
+  browserSearchPage: () => Promise.resolve({ status: "ok", data: { ids: [], total: 0 } }),
 };
 
 const frame = (node: ReactNode) => (

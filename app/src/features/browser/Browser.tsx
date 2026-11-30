@@ -21,7 +21,9 @@ import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
-import { useAsync } from "../maintenance/api";
+import { type Result, useAsync } from "../maintenance/api";
+import { selectionIds } from "./bulk";
+import type { Stale } from "./pages";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
@@ -82,7 +84,15 @@ function StateDot({ state }: { state: RowState }) {
   );
 }
 
-const NO_IDS: number[] = [];
+const NO_SELECTION: ReadonlySet<number | string> = new Set();
+
+/** The selection: row indices of one search generation, or (briefly, after an op) held ids. */
+interface Picked {
+  generation: number;
+  keys: ReadonlySet<number | string>;
+  held: readonly number[] | null;
+}
+const NO_PICKED: Picked = { generation: -1, keys: NO_SELECTION, held: null };
 const NO_ACTIVE = { id: null, row: null } as const;
 
 export function Browser({
@@ -122,7 +132,18 @@ export function Browser({
   useEffect(() => {
     saveBrowserView(store, { density, mode, column, reverse, columns: userColumns });
   }, [store, density, mode, column, reverse, userColumns]);
-  const [selection, setSelection] = useState<ReadonlySet<number | string>>(new Set());
+  // The selection is a set of row indices and belongs to one search generation: when the results
+  // are searched, sorted, switched or refreshed it is gone, so an index can never reach a
+  // different card than the one the user selected.
+  // After an operation or an undo the search re-runs; the selection then rides along as `held`
+  // ids (by id, not by index) until the new generation's indices are known, so nothing is lost
+  // and nothing can point at another card.
+  const [picked, setPicked] = useState<Picked>(NO_PICKED);
+  const current = picked.generation === t.generation;
+  const selection = current ? picked.keys : NO_SELECTION;
+  const setSelection = (keys: ReadonlySet<number | string>) => {
+    setPicked({ generation: t.generationRef.current, keys, held: null });
+  };
   const [active, setActive] = useState<{ id: number | null; row: BrowserRow | null }>(NO_ACTIVE);
   const [recents, setRecents] = useState<string[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -130,15 +151,83 @@ export function Browser({
   const modifiers = useRef({ altKey: false, metaKey: false, ctrlKey: false });
 
   const notes = t.query.mode === "notes";
-  const ids = t.search.state === "ok" ? t.search.ids : NO_IDS;
-  const selectedIds = [...selection].filter((k): k is number => typeof k === "number");
+  const pages = t.search.state === "ok" ? t.search.pages : null;
+  const total = t.search.state === "ok" ? t.search.total : 0;
+  const selectedCount = current ? (picked.held?.length ?? selection.size) : 0;
+  // Latest state for code that runs after an await.
+  const latest = useRef({ picked, pages });
+  useEffect(() => {
+    latest.current = { picked, pages };
+  });
+
+  /** The selected ids as cards or notes, or `stale` when the results moved since selecting. */
+  const resolveSelection = async (
+    generation: number,
+    want: "cards" | "notes",
+  ): Promise<Result<number[]> | Stale> => {
+    const fresh = () => generation === t.generationRef.current;
+    const { picked: sel, pages: p } = latest.current;
+    if (!fresh() || sel.generation !== generation) return { status: "stale" };
+    let ids: number[];
+    if (sel.held) ids = [...sel.held];
+    else {
+      if (p?.generation !== generation) return { status: "stale" };
+      const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
+      const r = await p.resolve(indices);
+      if (r.status !== "ok") return r;
+      ids = r.data;
+    }
+    if (!fresh()) return { status: "stale" };
+    const converted = await selectionIds(api, mode, ids, want);
+    return fresh() ? converted : { status: "stale" };
+  };
+
+  /** After an op or undo: re-run the search and carry the selection over by id. */
+  const refreshKeepingSelection = () => {
+    const { picked: sel, pages: old } = latest.current;
+    const next = t.refresh();
+    if (sel.generation !== t.generationRef.current - 1) return;
+    const held = sel.held
+      ? Promise.resolve<Result<number[]> | Stale>({ status: "ok", data: [...sel.held] })
+      : old && old.generation === sel.generation
+        ? old.resolve(
+            new Set([...sel.keys].filter((k): k is number => typeof k === "number")),
+          )
+        : Promise.resolve<Result<number[]> | Stale>({ status: "stale" });
+    void held.then(async (r) => {
+      if (r.status !== "ok" || r.data.length === 0) return;
+      const kept = r.data;
+      const alive = () => t.generationRef.current === next.generation;
+      if (!alive()) return;
+      setPicked({ generation: next.generation, keys: NO_SELECTION, held: kept });
+      const q = next.query;
+      const [all] = await Promise.all([
+        api.browserSearch(q.text, q.mode, q.column, q.reverse),
+        next.loadPage(0),
+      ]);
+      if (!alive()) return;
+      const want = new Set(kept);
+      const keys = new Set<number>();
+      // Only trust the order if it is the one page 0 reported (the collection did not move).
+      if (all.status === "ok" && all.data.length === next.total) {
+        for (const [i, id] of all.data.entries()) if (want.has(id)) keys.add(i);
+      }
+      setPicked((p) =>
+        p.generation === next.generation && p.held === kept
+          ? { generation: next.generation, keys, held: null }
+          : p,
+      );
+    });
+  };
 
   const bulk = useBulkActions({
     api,
     mode: t.query.mode,
-    selected: selectedIds,
+    selectedCount,
+    generation: t.generation,
+    resolve: resolveSelection,
     activeState: active.row?.state ?? null,
-    onChanged: t.refresh,
+    onChanged: refreshKeepingSelection,
     onSearch: (next) => {
       runText(next);
     },
@@ -147,7 +236,7 @@ export function Browser({
 
   const runText = (next: string) => {
     setText(next);
-    setSelection(new Set());
+    setSelection(NO_SELECTION);
     setActive(NO_ACTIVE);
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
@@ -163,7 +252,7 @@ export function Browser({
   };
 
   const setMode = (mode: BrowserMode) => {
-    setSelection(new Set());
+    setSelection(NO_SELECTION);
     setActive(NO_ACTIVE);
     t.apply({ ...t.query, mode });
   };
@@ -267,11 +356,10 @@ export function Browser({
       <ResultsTable
         api={api}
         label={notes ? STRINGS.table.notes : STRINGS.table.cards}
-        ids={ids}
+        pages={pages}
         mode={t.query.mode}
         columns={t.columns}
         tableColumns={tableColumns}
-        generation={t.generation}
         selection={selection}
         onSelectionChange={setSelection}
         onActiveChange={(id, row) => {
@@ -404,8 +492,8 @@ export function Browser({
         role="status"
         className="flex min-h-7 items-center gap-3 border-t border-separator px-3 text-footnote text-label-2 tabular-nums"
       >
-        <span>{STRINGS.status.shown(ids.length, notes)}</span>
-        {selectedIds.length > 0 && <span>{STRINGS.status.selected(selectedIds.length)}</span>}
+        <span>{STRINGS.status.shown(total, notes)}</span>
+        {selectedCount > 0 && <span>{STRINGS.status.selected(selectedCount)}</span>}
       </div>
     </div>
   );
@@ -467,8 +555,8 @@ export function Browser({
               <Inspector
                 api={api}
                 mode={t.query.mode}
-                selectedCount={selectedIds.length}
-                activeId={selectedIds.length <= 1 ? active.id : null}
+                selectedCount={selectedCount}
+                activeId={selectedCount <= 1 ? active.id : null}
                 row={activeRow}
                 columns={t.columns.map((c) => columnLabel(infoFor(c)?.labelKey ?? c))}
               />
