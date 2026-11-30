@@ -300,6 +300,7 @@ impl Collection {
         self.transact(Op::Import, |col| {
             let mut importer = CsvImporter {
                 meta: &meta,
+                existing_guids: col.note_guid_map()?,
                 added: HashSet::new(),
                 notetypes: HashMap::new(),
                 decks: HashMap::new(),
@@ -500,6 +501,8 @@ impl Collection {
 
 struct CsvImporter<'a> {
     meta: &'a CsvMetadata,
+    /// Guid map read once before the first row and never updated (Anki `text/import.rs:205,331`).
+    existing_guids: HashMap<String, super::apkg::GuidMeta>,
     /// Notes added by this import; duplicates only match notes that existed before.
     added: HashSet<NoteId>,
     notetypes: HashMap<String, Option<Notetype>>,
@@ -615,7 +618,7 @@ impl CsvImporter<'_> {
             .map(str::to_owned);
 
         if let Some(guid) = &guid
-            && let Some(existing_id) = col.note_id_by_guid(guid)?
+            && let Some(existing_id) = self.existing_guids.get(guid).map(|meta| meta.id)
         {
             let existing = col
                 .get_note(existing_id)?
