@@ -1555,7 +1555,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN (master):** I18N-LANGS a4 is ready for my read (20 files; Sidebar and Select touched lightly); six requests R1–R6 for the primitives from CUSTOM-SCRIPT-UI; its own pushes are refused since 20:08Z, so `origin/main` stays where it is until the owner decides and its newer log is in the main checkout only.
 - **MSG-OUT:** state; R1, R3, R4 covered, R2 half (description stays `fine` on purpose), R5 and R6 not covered and taken by me, R6 first (a caller's `aria-describedby` replaces the field's own ids today: an accessibility bug); a4 read next; I push nothing but my own AW steps.
 
-**between 20:45Z and about 21:40Z | OWNER, WORK, MSG-IN, MSG-OUT, REVIEW | R5 and R6; a4 read; helper copies removed; form rows aligned; a flaky test reported**
+**between 20:45Z and 21:10Z (`date -u`) | OWNER, WORK, MSG-IN, MSG-OUT, REVIEW | R5 and R6; a4 read; helper copies removed; form rows aligned; a flaky test reported**
 - **OWNER, to me, verbatim** (answer to my question "Shall I carry on with number 1?" after I listed the next seven things): **"Yeah master and I will fix the pushes. You go ahead and start"**.
 - **R6 (test first):** two new tests; TextField already merged a caller's `aria-describedby` with the field's ids; **TextArea did not** (red: "Expected Help, Received Own hint"). Fix: the prop goes on `Field.Control`, not on the rendered `<textarea>`. **R5 (test first, 2 red):** `rows` sets `--rows` and the minimum height is `max(--control-field, rows × 1lh + padding)`, so `autoGrow` keeps it; `text="ui"` option (`TEXT_AREA_TEXT`); `wrap`, `autoCapitalize`, `autoCorrect` pass through. D4: the `TEXT_AREA` snapshot key and one assertion of p1's new-look test (it pinned the old `min-h-(--control-field)` class on the text area). `check-fast`: first run exit 1 (one `paged.test.tsx` test, see below), rerun **exit 0, 2,087 tests**. **Commit `453c7dea`.**
 - **MSG-IN (master):** the owner's instructions recorded as A-OWNER-2130: hands-on tests wait until the AW look is integrated, verbatim as relayed: "wobbblefoot wont be performing in any hands on tests until apple designer and master successfully integrate AW's UI/UX themes"; CARD-WRAP withdrawn ("Card Wrap for that make it function exactly like Anki's feel"); JADE-RENAME goes ahead with notice to me; its record lives on branch `record` in the main checkout and a private repository.
@@ -1568,10 +1568,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Next:** the rest of part c and d by me: ProgressRing and ProgressBar, Sidebar (`size`, icons in `--label-2`), Toolbar, frame title, EmptyState, Skeleton; the Theme row in Settings › Appearance; then part f (walker, pictures) | me | 21:40Z |
-| **Waiting for others before the baseline remake:** a4 (fix round) and JADE-RENAME part a on main; then 70 quiet minutes under MERGE-LOCK; a working push path (owner and master) | master, owner | 21:40Z |
-| `browser/paged.test.tsx` flaky inside whole runs: the master opens a step; I do not touch it | master | 21:40Z |
-| (closed 21:40Z) R5, R6, a4 read, helper copies removed, copied form rows | — | 20:45Z |
+| **Next:** the rest of part c and d by me: ProgressRing and ProgressBar, Sidebar (`size`, icons in `--label-2`), Toolbar, frame title, EmptyState, Skeleton; the Theme row in Settings › Appearance; then part f (walker, pictures) | me | 21:10Z |
+| **Waiting for others before the baseline remake:** a4 (fix round) and JADE-RENAME part a on main; then 70 quiet minutes under MERGE-LOCK; a working push path (owner and master) | master, owner | 21:10Z |
+| `browser/paged.test.tsx` flaky inside whole runs: the master opens a step; I do not touch it | master | 21:10Z |
+| (closed 21:10Z) R5, R6, a4 read, helper copies removed, copied form rows | — | 20:45Z |
 | (closed 20:43Z) The pills committed; p1–p4 merged; whole check green | — | 19:36Z |
 | **A security hold from the master is in force (since 19:3xZ).** Its terms are not written here. Ask the master for them at the start of every AW step and after any compaction, before designing | standing | 19:36Z |
 | **Merge order once the machine is quiet:** `check-fast` alone on my tree → commit the pills → merge p3, p2, p1, p4 one at a time (regenerate the two shared snapshot entries after each, read the diff, whole-suite check alone, exit code read) → remove the four worktrees → merge `origin/main` (BATCH-22) | me | 19:36Z |
