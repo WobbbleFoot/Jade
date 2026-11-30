@@ -806,11 +806,23 @@ The hold from 06:06Z ends with this message.
 5. A lead I keep: 1.2–2.2 s of long tasks to mount Deck options and the Insights grid is a dev-build number under four workers; I measure both in a production build when AW reaches those screens; if slow there, it is a design problem and mine.
 Why "not now" and not "now": the only fact pointing at a real problem is the thin local margin at 4 workers; CI passes and its margin is unknown; a number from CI costs nothing and decides it. The threshold of 3.5 s this time is set knowing the base cost (2.3–4.8 s locally at 4 workers), and I still cannot know CI's; if the first CI numbers show it cannot discriminate either, I say so and we re-set it before acting on it.
 
+**between 06:28:11Z and 06:29:41Z | COMMIT | `4351245`**: this log and the notes file (a new "Gallery load cost" section; the threshold lesson). Then a plain-words update to wobbblefoot: the cause of the slow test screens (every gallery page loads about 494 files), what the master is doing, my badly chosen pass mark, the bigger rebuild not scheduled until GitHub's runs record times, and that I will measure Deck options and Insights in the real build when I redesign them. No reply.
+
+**06:29Z (read at; exact, 06:29:41Z) | MSG-IN | master: my a–c are required proofs; GALLERY-LAZY recorded as I wrote it**
+- a–c went to the agent as required proofs.
+- GALLERY-LAZY's triggers and conditions are in R33 as I wrote them: not scheduled, never inside an AW step, a plan to me first.
+- **CI-PW-TIMES** (my point 2): the linux job will always print the 15 slowest Playwright tests and upload G1's JSON report as an artifact for 14 days.
+- It also asked the agent to record each fresh-page wait in `openSection` as a test annotation (`gallery-ready-ms`; records only, asserts nothing); its CI script prints the max and median per run, so my "above 3.5 s" trigger is read directly from every run.
+- Both land in the WARMUP-SCREENS batch.
+- My calibration note is logged as mine: "It doesn't change the outcome: following the rule was still right."
+
+**after 06:29:41Z (no clock reading taken) | MSG-OUT | agreed; one ask because `openSection` is touched again** (msg `886d3728`)
+`openSection` runs before every `gallery.visual` screenshot and CI cannot see pixels. So: (1) the annotation only reads the clock around the wait that already exists and is pushed after it; no new await, no `page.evaluate`, no DOM work between "ready" and "settled"; (2) one `gallery.visual` run with `PW_VISUAL=1` against the current baselines, no update, zero differences, on the batch's final commit (one run, not three: the wait's logic does not change). Proposed as a standing rule: any change to `openSection` gets that one run before it merges.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| WARMUP-SCREENS build: (i) for keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass. My three asks for the proof (red first; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads) await the master's answer | master | 06:28Z |
-| CI keeps no per-test times (checked on run 46359450528): asked the master to have the linux job keep them | master | 06:28Z |
+| WARMUP-SCREENS batch (building): keyboard.flows deck options ×3 themes on `galleryWalker` with a fresh-against-reused Tab-sequence check; import-all warm-up; full-suite transform pass; CI-PW-TIMES (15 slowest tests printed, JSON report kept 14 days); a `gallery-ready-ms` annotation in `openSection` with max and median printed per CI run. Required proofs from me: red first for the focus reset; `gallery.a11y` 399 unchanged; the list of remaining fresh gallery loads. Asked and not yet answered: one zero-difference `gallery.visual` run on the final commit, and that as a standing rule for any `openSection` change | master | 06:29Z |
 | GALLERY-LAZY (candidate): not scheduled. Triggers: a fresh gallery load above 3.5 s in CI, any CI failure at the ready wait, or my `gallery.visual` timing out at the ready wait with 4 workers or fewer. **I report the last from AW-PRIM's first visual run.** Locally the heaviest section already has only 0.2–1.2 s of margin at 4 workers | me (report), master (build) | 06:28Z |
 | Lead for AW-WORK and AW-READ: Deck options and the Insights grid mount with 1.2–2.2 s of long tasks (dev build, 4 workers). Measure in a production build when AW reaches them | me | 06:28Z |
 | BATCH-14 (PR #13) carries `tools/smoke/opsz.mjs`, in CI | master | 06:06Z |
