@@ -135,4 +135,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Behavioural consequence (owner chose it): a learning card that falls due waits behind main until the next answer. Tests that call `f.clock.advance_secs` then expect a due learning card first must answer something in between.
 - Fixture `learning_session.json`: generator runs ops at `T0 + k + 0.05` on real seconds and reruns on a second-boundary slip; ~40 s; two runs byte-identical. `ANKI_TEST_MODE=1 python3 -I tools/parity/generate.py <dir> learning_session` (the system `anki` 26.9.4 works). Replay `queues.rs::learning_session` on a FixedClock at `NOW + k`.
 - Test-writing trap: heredoc + `;` chains with python in one Bash call is refused by the worktree guard; use `python3 -I - <<EOF` alone or a script file in the scratchpad.
-- Still differs from Anki: `intraday_learning_only` truncates to `fetch_limit` (Anki returns all, `queue/mod.rs:97-102`); counts derived (equal unless the clock goes backwards); undo clears queues.
+- Still differs from Anki: counts derived (equal unless the clock goes backwards); undo clears queues. (`intraday_learning_only` vs `fetch_limit`: fixed in LEARN-FETCH-LIMIT.)
+
+## LEARN-FETCH-LIMIT
+- `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
+- Fixture ops for `learning_session` may be `["fetch", at, limit, intraday_only]`; the 2-item form means limit 100, flag false, so old scenarios are unchanged. New scenario goes at the END of `LS_SCENARIOS`.
+- Tool traps: the worktree guard refuses `cp`/`git show` chains mixed with cargo in one command; save the fix as a patch in the scratchpad and use `git apply -R` / `git apply` for the revert-red.

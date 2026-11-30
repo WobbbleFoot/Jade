@@ -309,7 +309,12 @@ pub fn learning_session() {
             clock.advance_secs(at - at_now);
             at_now = at;
             if op[0] == "fetch" {
-                let queued = col.get_queued_cards(100, false).unwrap();
+                // Optional `[.., limit, intraday_only]` (LEARN-FETCH-LIMIT); older ops have two items.
+                let limit = op.get(2).and_then(Value::as_u64).unwrap_or(100);
+                let only = op.get(3).and_then(Value::as_bool).unwrap_or(false);
+                let queued = col
+                    .get_queued_cards(u32::try_from(limit).unwrap(), only)
+                    .unwrap();
                 last_order = queued
                     .cards
                     .iter()

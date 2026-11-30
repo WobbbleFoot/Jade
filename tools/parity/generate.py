@@ -1206,6 +1206,21 @@ LS_SCENARIOS = [
             for step in (("answer", 0, "top", rating), ("fetch", 0))
         ],
     ),
+    # LEARN-FETCH-LIMIT: `intraday_learning_only` returns every "now" and "ahead" entry and no
+    # main entry whatever the fetch limit (rslib/src/scheduler/queue/mod.rs:97-102); the
+    # whole-queue path still takes `fetch_limit` (line 104). Ops are ("fetch", at, limit, only).
+    (
+        "intraday_only_ignores_fetch_limit",
+        [
+            ("n", LS_NEW),
+            ("l1", ls_learn(-30)),
+            ("l2", ls_learn(-20)),
+            ("l3", ls_learn(-10)),
+            ("a", ls_learn(500)),
+            ("far", ls_learn(2000)),
+        ],
+        [("fetch", 0, 2, True), ("fetch", 0, 0, True), ("fetch", 0, 2, False)],
+    ),
 ]
 
 
@@ -1219,8 +1234,8 @@ def _ls_wait_until(moment: float) -> None:
         time.sleep(delay)
 
 
-def _ls_fetch(ctx: Ctx, labels: dict) -> dict:
-    q = ctx.col.sched.get_queued_cards(fetch_limit=100)
+def _ls_fetch(ctx: Ctx, labels: dict, limit: int = 100, intraday_only: bool = False) -> dict:
+    q = ctx.col.sched.get_queued_cards(fetch_limit=limit, intraday_learning_only=intraday_only)
     return {
         "op": "fetch",
         "order": [labels[c.card.id] for c in q.cards],
@@ -1250,7 +1265,7 @@ def _ls_run(tmp: str, name: str, cards: list, ops: list, attempt: int) -> dict:
         for op in ops:
             _ls_wait_until(t0 + op[1] + 0.05)
             if op[0] == "fetch":
-                last = _ls_fetch(ctx, labels)
+                last = _ls_fetch(ctx, labels, *op[2:])
                 results.append(last)
             else:
                 _, at, label, rating = op

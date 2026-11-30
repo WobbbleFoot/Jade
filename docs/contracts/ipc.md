@@ -189,7 +189,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). |
+| `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). With `intraday_learning_only` the result is every now and ahead learning card and `fetch_limit` is ignored, as in Anki (LEARN-FETCH-LIMIT). |
 | `study_counts` | scope: StudyScope | `QueueCounts` | P05.04 | Counts for the scope (CCR-29). |
 | `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
 | `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
