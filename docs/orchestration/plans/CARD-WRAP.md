@@ -89,3 +89,4 @@ Checked myself: `app/src/card-frame/frame.html:7-20` has `overflow: hidden` on `
 5. Grant: the new file `app/e2e/card-frame-wrap.spec.ts`. No `docs/DESIGN_SYSTEM.md` edit (apple-designer is rewriting that file).
 6. Check the minimum webview versions for `@layer` in ARCHITECTURE; if one is too old, use the `:where()` form and say so.
 7. Build: fresh agent, effort medium, skills break-ui, accessibility-compliance, vitest-v4.
+8. **apple-designer's read (2026-11-30): no objection. PLAN-OK.** The new spec waits with `waitForCardFrameAnimations` before it measures on the answer side. If any picture moves (candidates: `study-reviewer-worst-*`, card previews in `browse-*` and `notetypes-*`), name it in the report; apple-designer regenerates it, not the agent.
