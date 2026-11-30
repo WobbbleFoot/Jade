@@ -28,6 +28,8 @@ mod study_summary;
 mod tests;
 pub use study_summary::{SessionMark, SessionSummary, StudyStreak};
 #[cfg(test)]
+mod study_summary_perf_tests;
+#[cfg(test)]
 mod study_summary_tests;
 mod trouble;
 
