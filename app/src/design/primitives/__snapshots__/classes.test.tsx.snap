@@ -178,44 +178,44 @@ exports[`class output > display (Kbd, Badge, CountPill) 1`] = `
 {
   "badges": [
     [
-      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium bg-fill-3 text-label-2",
+      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold bg-fill-3 text-label-2",
     ],
     [
-      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium bg-accent text-accent-fg",
+      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold bg-accent text-accent-fg",
     ],
     [
-      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium bg-danger-fill text-danger-fg",
+      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold bg-danger-fill text-danger-fg",
     ],
     [
-      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium text-warning-text ring-1 ring-inset ring-current",
+      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold text-warning-text ring-1 ring-inset ring-current",
     ],
     [
-      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium text-success-text ring-1 ring-inset ring-current",
+      "span: inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold text-success-text ring-1 ring-inset ring-current",
     ],
   ],
   "counts": [
     [
-      "span: inline-flex min-w-5 items-center justify-center text-footnote tabular-nums rounded-full bg-fill-3 px-1.5 text-label-2",
+      "span: inline-flex min-w-5 items-center justify-center text-ui tabular-nums rounded-full bg-fill-3 px-1.5 text-label-2",
     ],
     [
-      "span: inline-flex min-w-5 items-center justify-center text-footnote tabular-nums px-0.5 font-medium text-count-new",
+      "span: inline-flex min-w-5 items-center justify-center text-ui tabular-nums px-0.5 text-count-new",
     ],
     [
-      "span: inline-flex min-w-5 items-center justify-center text-footnote tabular-nums px-0.5 font-medium text-count-learn",
+      "span: inline-flex min-w-5 items-center justify-center text-ui tabular-nums px-0.5 text-count-learn",
     ],
     [
-      "span: inline-flex min-w-5 items-center justify-center text-footnote tabular-nums px-0.5 font-medium text-count-review",
+      "span: inline-flex min-w-5 items-center justify-center text-ui tabular-nums px-0.5 text-count-review",
     ],
   ],
   "kbd": [
     "kbd: inline-flex items-center whitespace-nowrap gap-0.5",
-    "kbd: inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-footnote text-label-2 ring-1 ring-inset ring-separator",
-    "kbd: inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-footnote text-label-2 ring-1 ring-inset ring-separator",
+    "kbd: inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-fine text-label-2 ring-1 ring-inset ring-separator",
+    "kbd: inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-fine text-label-2 ring-1 ring-inset ring-separator",
   ],
   "kbdSubtle": [
     "kbd: inline-flex items-center whitespace-nowrap gap-px",
-    "kbd: inline-flex min-w-3 items-center justify-center font-sans text-label-2",
-    "kbd: inline-flex min-w-3 items-center justify-center font-sans text-label-2",
+    "kbd: inline-flex min-w-3 items-center justify-center font-sans text-fine text-label-2",
+    "kbd: inline-flex min-w-3 items-center justify-center font-sans text-fine text-label-2",
   ],
 }
 `;
