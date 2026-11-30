@@ -12,4 +12,20 @@ So the window is from 2026-11-30T18:47Z for about 5 to 8 hours, until wobbblefoo
 - The pre-approval was given to the master. For apple-designer and the security researcher it is a relay: each decides in its own session what it accepts, and anything they take under it is listed here too when they tell the master.
 
 ## Entries
-_None yet._
+### 1. The new master took over the main checkout and pushed BATCH-22 (2026-11-30T19:16Z)
+- **What:** master `project-hercules-a7` pushed the merge `5a1247a8` (BATCH-22: JOBID-EXPORT, LEARN-FETCH-LIMIT, APKG-MTIME-PARITY) and the CI retry commit `4b045487` to `main`, updated `metrics.json` and wrote the log. The previous master had made both commits and had asked the new one to stay out of the main checkout until its own push.
+- **Who asked:** nobody. The previous master (listed as `fix-latex-sandbox-bypass`, now a background session) is stuck. Its last command, of 19:05:58Z, includes `rm -rf` clean-ups, and your auto-mode rule holds `rm -rf` outside session-created paths for your confirmation. It never ran, so nothing was pushed or logged.
+- **Options:** (A) wait for you, with the merge unpushed and the log frozen for the whole absence; (B) push, update metrics and log, and leave the deletions alone. Chosen: B.
+- **Why:** the merge was already made and fully checked (PR #26 CI green on `c6492eff`, picture check 417 passed, noreply author, clean tree). Waiting would have stopped all work. B deletes nothing.
+- **Undo:** `git revert -m 1 5a1247a8` and `git revert 4b045487` on `main`.
+- **For you when you are back:** that session still shows its prompt. Deny it or close the session. If you approve it, it deletes the BATCH-22 temp folder and three `target/` folders (harmless), then appends four stale log entries, commits and pushes.
+
+### 2. Session plan of master project-hercules-a7 (2026-11-30T19:16Z)
+- **What:** the session plan (LOG `PLAN` entry of 19:16Z) goes ahead without your approval.
+- **Who asked:** the plan-first rule, which wants your approval once per master session.
+- **Options:** (A) wait for you; (B) proceed, keeping to plans you or the previous master already approved and to reversible steps. Chosen: B.
+- **Why:** the handoff written at your request says to log the plan and proceed. The plan restarts interrupted work and continues the order of `plans/QUEUE.md`.
+- **Undo:** tell the master to stop. Each merge is one `git revert -m 1`. Agents' work stays on their branches.
+
+## Held for you (not decided, not done)
+- **Clean-up deletions after BATCH-22:** `target/` in the worktrees of the three merged agents (`agent-a9f29cd07e4cc7d8b`, `agent-ac4b820f61d5c2596`, `agent-a1b8c5069116e09ec`) and `Cache/tmp/BATCH-22-g6*` on the stick. Your `rm -rf` rule asks for confirmation, and disk is not short (/home 71 %, stick 66 %).

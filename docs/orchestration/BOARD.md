@@ -1,51 +1,55 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T17:27Z by master session **project-hercules-25**. Progress 146/166 (PROGRESS.md header). main `95a2f28b` + docs (BATCH-20a 549204ee and BATCH-21 95a2f28b merged this session); main's push run 46471846204 in progress (native macOS and Windows passed). Disk 61 %. Priority order: `plans/QUEUE.md`._
+_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T19:20Z by master session **project-hercules-a7** (ref 3da25f). Progress 146/166 (PROGRESS.md header). **The owner is away** until about 2026-12-01T00:00–03:00Z: decisions taken meanwhile are in `PREAPPROVED.md`. main `5a1247a8` (BATCH-22) + docs. Disk: /home 71 %, stick 66 %. Priority order: `plans/QUEUE.md`. Compactions of this master: 0 of 5._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
-| core-storage | PERF-CHECKPOINT round 1 proof | **PARTIAL, QUIET SLOT NEEDED ~12 min** (a058a1f1a56c6a365; branch agent/core-storage/PERF-CHECKPOINT-r1 at e3a89036; release test binary built). Resume with "quiet slot: go" | 2026-11-30T17:25Z | PERF-BACKUP merged |
-| queues-search | CCR-STUDY-SUMMARY-b (finish) | building (ac3f2f2e4d0407f9c; branch agent/queues-search/CCR-STUDY-SUMMARY-b-r1 from 1bbb13a5); then PARTIAL for a ~10 min bench slot | 2026-11-30T17:16Z | CCR-STUDY-SUMMARY-a merged |
-| scheduler | LEARN-FETCH-LIMIT | **PLAN-OK**; build (high) after the quiet slots | 2026-11-30T17:25Z | LEARN-QUEUE-PARITY merged |
-| interop-parity | APKG-MTIME-PARITY | **PLAN-OK**; build (high) after the quiet slots. CSV-GUID-PARITY f17731d1 approved, waits for BATCH-20b | 2026-11-30T17:26Z | NEXTPOS-PARITY merged |
-| templates | LATEX-GEN-a | **PLAN-OK** (10 answers); build (medium) after the quiet slots | 2026-11-30T17:25Z | TEST-CMD-NOTES2 merged |
-| ui-authoring | JOBID-EXPORT | **PLAN-OK**; build (high) after the quiet slots. CUSTOM-SCRIPT-UI: plan in, waits for apple-designer's read and the capability change on main | 2026-11-30T17:25Z | WIRE-P15.01b merged |
-| ui-study | CARD-WRAP | plan in with answers; PLAN-OK after apple-designer's read | 2026-11-30T17:25Z | CARDFRAME-REVEAL merged |
-| design-system | I18N-LANGS-a | plan in (split a1–a7); PLAN-OK after the owner's two answers and apple-designer's read | 2026-11-30T17:26Z | PALETTE-* merged |
-| platform | JADE-RENAME | **PLAN-OK**; part a builds at the freeze (after BATCH-20b), then part b, then BRAND-JADE-b2 | 2026-11-30T17:22Z | BRAND-JADE-b1 merged |
+| core-storage | PERF-CHECKPOINT round 2, fix P1: the proof | building part 1 (a8b5a620786e25bd7, high; branch agent/core-storage/PERF-CHECKPOINT-r2p from -r2@98c22b42). Will stop with "PARTIAL: QUIET SLOT NEEDED (proof) ~25 min"; resume with "quiet slot: go" after both peers idle. Last round | 2026-11-30T19:20Z | PERF-BACKUP merged |
+| templates | LATEX-GEN-a R1-a (containment), finishing | building (a8214e7eb6cac4b99, high; branch agent/templates/LATEX-GEN-a-r1a2 from -r1a@f023d92c + the saved patch). The old worktree agent-a823aa80fb707996a holds the uncommitted original: keep it | 2026-11-30T19:20Z | TEST-CMD-NOTES2 merged |
+| ui-study | CARD-WRAP round 1, evidence and report | building (a84a2c13beab485a9, high; branch agent/ui-study/CARD-WRAP-r1b from -r1@550c098e). Playwright, three card-frame specs | 2026-11-30T19:20Z | CARDFRAME-REVEAL merged |
+| ui-authoring | — | idle. Next: CUSTOM-SCRIPT-UI-a (approved plan, build) once CARD-WRAP's Playwright run is off the machine; then I18N-LANGS a1 confirming plan | 2026-11-30T19:05Z | JOBID-EXPORT merged (BATCH-22) |
+| design-system | — | idle. Next: I18N-LANGS a4 confirming plan (RTL time-axis charts); its diff goes to apple-designer before merge | 2026-11-30T19:05Z | PALETTE-* merged |
+| queues-search | — | idle. Next: STREAK-JOIN plan (high; takes the six CCR-STUDY-SUMMARY-b nits) | 2026-11-30T19:05Z | CCR-STUDY-SUMMARY-b merged (BATCH-20b) |
+| scheduler | — | idle. Next: QUEUE-MISSING-CARD with queues-search (plan-first) | 2026-11-30T19:05Z | LEARN-FETCH-LIMIT merged (BATCH-22) |
+| interop-parity | — | idle. Next: APKG-ALWAYS-NOTETYPE, APKG-UPDATE-DETAILS, EXPORT-CARDS-TEXT (plan-first each) | 2026-11-30T19:05Z | APKG-MTIME-PARITY merged (BATCH-22) |
+| platform | JADE-RENAME part a | **PLAN-OK**; builds at the freeze (after the three fix builds are merged or parked); then part b, JOBID-CROSS-WINDOW, BRAND-JADE-b2 | 2026-11-30T17:22Z | BRAND-JADE-b1 merged |
 | sync | — | idle; next SYNC-ON-CLOSE (with platform, after b2) | — | SYNC-JOBID merged |
-| apple-designer (session plan-part-b-visual-refresh; equal lead; **top priority**) | P19.03 AW-PRIM part b | h1 and h2 merged into its branch (h2 8de45403); Vitest only; asks before its picture run at the end of part b. Reading three plans (CARD-WRAP, CUSTOM-SCRIPT-UI, I18N-LANGS). Treats project-hercules-25 as the master | 2026-11-30T17:22Z | P19.11 merged |
-| wave-3-batch-19-dispatch-plan (previous master) | — | stood down; writes nothing; the owner may close it | 2026-11-30T17:14Z | handed off |
-| Project Hercules chat agent | — | relays owner questions | — | — |
-| incremental-tsc-check-fast (side session) | — | read-only; offered the MASTER-SKILLS patch (not applied; needs the owner's direct yes) | 2026-11-30T17:25Z | master-skills research |
+| apple-designer (session smooth-animation-checks-plan, c651d9; equal lead; **top priority**) | P19.03 AW-PRIM part c → d, e | head 1fb140dd (local); four helpers building in worktrees apple-designer-p1…p4 (Vitest only); owes THEME-BOOT measurements | 2026-11-30T19:13Z | P19.11 merged |
+| security researcher (session whole-repo-security-audit, eb7269; equal lead; reports to the master) | phase 4 of its audit | reading; base 6689e522, refreshes on BATCH-22; slots A, B, C on request | 2026-11-30T18:48Z | — |
+| fix-latex-sandbox-bypass (previous master, cb1d0b, background) | — | **stuck on a permission prompt** (its `rm -rf` clean-up command of 19:05:58Z); writes nothing; the owner should deny the prompt or close it | 2026-11-30T19:05Z | handed off |
+| Project Hercules chat agent (86bf28) | — | relays owner questions | — | — |
 
 ## In progress
-- **CI:** main push run 46471846204 (BATCH-20a + BATCH-21 together). Then metrics.json (CI counted rust 1421, vitest 1877, e2e 665 on PR #24, before BATCH-21's 43 Rust tests).
-- **Quiet slots, one at a time, apple-designer told before each:** PERF-CHECKPOINT proof (12 min), then CCR-STUDY-SUMMARY-b bench (10 min). Nothing else builds meanwhile.
+- **CI:** main's push run on BATCH-22 + the CI retry fix (full unfiltered run, with native macOS and Windows): pushed at 2026-11-30T19:20Z; result to be logged.
+- **Fix builds restarted** after the previous master's restart killed them at 19:05:14Z: the three rows above.
+- **Quiet slot to come:** PERF-CHECKPOINT proof, about 25 min, when its agent stops with "PARTIAL: QUIET SLOT NEEDED (proof)". Ask apple-designer (and its four helpers) and the security researcher (its helper agents) first.
 
 ## In review / waiting to merge
-- BATCH-20b (not built): CSV-GUID-PARITY f17731d1 (approved) + PERF-CHECKPOINT (after its proof and review) + CCR-STUDY-SUMMARY-b (after it is finished and reviewed). Integration: metrics `ignored.rust` 2 → 3, the ADR-0008 line, the capability group `cmds-custom-script` for the deck-options window (for CUSTOM-SCRIPT-UI), local G6 if `app/` changed.
+- Nothing yet. BATCH-23 takes the three fix builds as each passes review (PERF: mp-code-review, code-review high, adversarial-reviewer; LaTeX: mp-code-review, code-review high, security-review; CARD-WRAP: mp-code-review, code-review, red-green-proof; local G6 visual must show zero differences).
 
-## Queued next (plans/QUEUE.md)
-1. After the slots: builds for LEARN-FETCH-LIMIT, APKG-MTIME-PARITY, JOBID-EXPORT, LATEX-GEN-a; CARD-WRAP and CUSTOM-SCRIPT-UI-a after apple-designer's read; I18N-LANGS a1 (ui-authoring) and a4 (design-system) after PLAN-OK.
-2. BATCH-20b → the freeze → JADE-RENAME-a (3-OS) → JADE-RENAME-b → BRAND-JADE-b2 (b1 review findings 1–3).
-3. Tier 2 follow-ups, including the four added today: LATEX-GEN-UI, LATEX-COLPKG-GUARD, APKG-ALWAYS-NOTETYPE, CKPT-STOP-INTERRUPT.
-4. Machine-long: CP-06 (R15) in a night window agreed with apple-designer; the nightly heavy check after 2026-12-01T03:17Z; then P18.09.
+## Queued next (plans/QUEUE.md; handoff §2.4)
+1. CUSTOM-SCRIPT-UI-a build (ui-authoring) · I18N-LANGS a1 (ui-authoring) and a4 (design-system) confirming plans · STREAK-JOIN plan (queues-search, high).
+2. LATEX-GEN-a R1-b (templates, high; CCR-LATEX-1) after R1-a merges. LATEX-GEN-UI only after the owner's TeX check M1.
+3. The freeze → JADE-RENAME-a (3-OS CI) → JADE-RENAME-b → JOBID-CROSS-WINDOW (R34, CCR-JOBID-1) → JOBID-UI → JOBID-STRICT → BRAND-JADE-b2.
+4. Tier 0.5 and tier 2 follow-ups: QUEUE-MISSING-CARD (RULE), QUEUE-STATES-ONE-READ, APKG-ALWAYS-NOTETYPE, APKG-UPDATE-DETAILS, SUMMARY-WINDOW-CLAMP, BENCH-CID, EXPORT-CARDS-TEXT, DBCHECK-CANCEL-MID, MEDIACHECK-CANCEL-ATOMIC, SYNC-ON-CLOSE, ZOOM, MENU-UNHANDLED-FEEDBACK, WEBVIEW-MINIMUMS (master), THEME-BOOT (platform, after AW-PRIM).
+5. Machine-long: CP-06 (R15) in a night window agreed with both peers; the nightly heavy run after 2026-12-01T03:17Z; then P18.09.
 
 ## Blocked
-- P19.04a/c: CCR-STUDY-SUMMARY-b on main. P19.04+: AW-PRIM (P19.03).
-- BRAND-JADE-b2: JADE-RENAME on main.
+- P19.04+: AW-PRIM (P19.03). BRAND-JADE-b2, JOBID-CROSS-WINDOW: JADE-RENAME on main.
+- LATEX-GEN-UI: the owner's manual TeX check M1.
 - P15.04 (owner screen-reader pass, after AW), P15.06, P16.03–P16.07 (signing certificates), P17.01–P17.02. P13.02b deferred after 1.0. Preact held (A-PREACT-HOLD).
 
-## Waiting on wobbblefoot
-- MASTER-SKILLS patch: apply it? (a side session relays your yes; the master needs it from you directly).
-- I18N: digits in Arabic and Bengali (Western digits recommended); may a language change reload the window (recommended).
-- Review at leisure: five interim decisions in OPEN_QUESTIONS ("Decisions the master took on 2026-11-30").
-- Later: the 10-language list if it needs correcting; custom themes; a `just dev` check; the screen-reader pass; signing certificates.
+## Waiting on wobbblefoot (on return)
+- `PREAPPROVED.md`: two decisions so far (the takeover and push of BATCH-22; this session's plan) and one thing held (clean-up deletions).
+- The previous master's background session: deny its pending prompt or close it.
+- M1, the manual TeX check, before LATEX-GEN-UI (`plans/LATEX-GEN-a-R1.md` section 8), and M2, M3.
+- The interim decisions in OPEN_QUESTIONS ("Decisions the master took on 2026-11-30").
+- AW-GATE (apple-designer's three rebuilt screens), not pre-approved.
+- Later: custom themes; a `just dev` check; the screen-reader pass; signing certificates.
 
 ## Decided today (2026-11-30)
-A-CARDINFO-BROWSE-TEST, A-APPLE-WEB-3 (+ prototype D, three re-plan answers), A-CARDINFO-STUDY-TEST, A-PREACT-HOLD, A-NAME-JADE (+ amendments 1 and 2), A-CARD-WRAP, A-NO-VM, A-RTL-CHARTS, A-APKG-MTIME, A-STREAK-ORPHANS; wave 4 = FEATURE-GAPS; top-10 languages; the priority reset; the new-master announcement rule; this session's plan ("Approve all") and "Fresh agents".
+A-CARDINFO-BROWSE-TEST, A-APPLE-WEB-3 (+ prototype D, three re-plan answers), A-CARDINFO-STUDY-TEST, A-PREACT-HOLD, A-NAME-JADE (+ amendments 1 and 2), A-CARD-WRAP, A-NO-VM, A-RTL-CHARTS, A-APKG-MTIME, A-STREAK-ORPHANS, A-I18N-DIGITS, A-I18N-RELOAD, A-I18N-LANGS; the new-master announcement rule; binding master review skills; the stick clean-up rule; equal leadership for the security researcher; the pre-approval while away; five compactions for this master during the absence.
 
 ## Merged (last 10)
-BATCH-21 (95a2f28b, PR #22: BRAND-JADE-b1) · BATCH-20a (549204ee, PR #24: SYNC-JOBID, LEARN-QUEUE-PARITY, WIRE-P15.01b) · TOOLING-2 (23029db3) · BATCH-19 (a2e21bca: BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a) · BATCH-18 (PR #19) · BATCH-17 (PR #16) · TOOLING-1 (PR #17) · P19.11 AW-EXPLORE (04e674c, by apple-designer) · BATCH-16 (PR #15) · BATCH-15 (PR #14)
+BATCH-22 (5a1247a8, PR #26: JOBID-EXPORT, LEARN-FETCH-LIMIT, APKG-MTIME-PARITY; + 4b045487 CI retry) · BATCH-20b (8bcd564c, PR #25: CSV-GUID-PARITY, CCR-STUDY-SUMMARY-b) · BATCH-21 (95a2f28b, PR #22: BRAND-JADE-b1) · BATCH-20a (549204ee, PR #24: SYNC-JOBID, LEARN-QUEUE-PARITY, WIRE-P15.01b) · TOOLING-2 (23029db3) · BATCH-19 (a2e21bca: BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a) · BATCH-18 (PR #19) · BATCH-17 (PR #16) · TOOLING-1 (PR #17) · P19.11 AW-EXPLORE (04e674c, by apple-designer)
