@@ -2,7 +2,15 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import type { AppError, Progress, SyncOutcome, SyncStatus } from "../../ipc/bindings";
-import { noop, type FullSyncSummary, type SyncApi, type SyncIdentity } from "./api";
+import { newJobId as importJobId } from "../import/api";
+import { newJobId as maintenanceJobId } from "../maintenance/api";
+import {
+  newJobId as syncJobId,
+  noop,
+  type FullSyncSummary,
+  type SyncApi,
+  type SyncIdentity,
+} from "./api";
 import { checkServerUrl, classifyError } from "./logic";
 import { SyncButton } from "./SyncButton";
 import { SyncPanel } from "./SyncPanel";
@@ -336,5 +344,26 @@ describe("SYNC-API (CCR-27)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     expect(await screen.findByText(/Couldn't load the comparison/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Keep the server" })).toBeInTheDocument();
+  });
+});
+
+describe("job ids", () => {
+  it("sync, import and maintenance share one counter", () => {
+    expect(syncJobId).toBe(maintenanceJobId);
+    expect(importJobId).toBe(maintenanceJobId);
+  });
+
+  it("a sync job after a maintenance job gets the next id", () => {
+    const first = maintenanceJobId();
+    expect(syncJobId()).toBe(first + 1);
+  });
+
+  it("2,000 alternating sync and import ids are all unique", () => {
+    const ids = new Set<number>();
+    for (let i = 0; i < 1_000; i++) {
+      ids.add(syncJobId());
+      ids.add(importJobId());
+    }
+    expect(ids.size).toBe(2_000);
   });
 });

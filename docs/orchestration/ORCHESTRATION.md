@@ -133,7 +133,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 
 ## 7. Senior review checklist (every merge)
 
-1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met?
+1. **Scope:** does the diff do this step, all of it, and nothing unrelated? Is the "Done when" truly met? **No silent deferral (owner, 2026-11-30):** every item of the step's Do and Done when is either in the diff or named in the report as taken by an open step. A deferral to no step, or to a step that is already ticked, is `CHANGES_REQUESTED`, unless the master creates and logs the follow-up step before approving. Browser editing fell between P11.08 and P11.09 this way, both ticked.
 2. **Owner answers:** the report has `Owner answers applied: A-…` (or `none`), and every action in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` indexed for the step (and "all") is done. Answers outrank plan text. An unapplied answer is `CHANGES_REQUESTED`.
 2b. **Correctness vs spec:** check every RULE the step cites against the code. Spot-check one formula or edge case by hand.
 3. **Tests are real:** would they fail without the change? Edge cases covered? Golden values traceable to ANALYSIS or the parity fixtures? Were any assertions weakened?
@@ -145,6 +145,7 @@ A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main
 9. **UX (UI steps):** the DESIGN_SYSTEM §9 checklist, with screenshots attached in the report.
 10. **Docs:** ANALYSIS updated if behaviour was clarified; notes file updated; open questions logged.
 11. **Owner answers:** every `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` entry indexed for this step is applied, and the report's "Owner answers applied" line is present and true. A missing or false line means `CHANGES_REQUESTED`.
+12. **Review skills (owner, 2026-11-30):** the master ran the review skills `master.md` names for this kind of diff. That is always `mp-code-review` with the step text as the spec and the built-in `code-review`, plus the when-skills that apply. The REVIEW entry lists them (§8).
 
 **Verdicts:** `APPROVE` → merge. `CHANGES_REQUESTED` → resume the same agent with numbered findings (max 2 rounds). `REJECT` → the approach is wrong: re-plan the step (possibly split it) and dispatch again with new guidance. After 2 failed rounds, escalate (§10).
 
@@ -158,7 +159,7 @@ One line per event, newest at the bottom, UTC timestamps:
 2026-11-19T14:02Z | DISPATCH  | scheduler      | P03.05 | base=main@4f1c2ab branch=agent/scheduler/P03.05
 2026-11-19T14:41Z | REPORT    | scheduler      | P03.05 | status=done sha=91be0d3 tests+=23 ccr=0 requests=0
 2026-11-19T14:44Z | GATE      | master         | P03.05 | merge PASS G0 G1 G2 G3 G4 G5 G8, SKIP G6 G7 (3m12s)
-2026-11-19T14:52Z | REVIEW    | master         | P03.05 | APPROVE — early-review path verified by hand (ANALYSIS §6.5)
+2026-11-19T14:52Z | REVIEW    | master         | P03.05 | APPROVE skills=mp-code-review,code-review,m15-anti-pattern spec=complete — early-review path verified by hand (ANALYSIS §6.5)
 2026-11-19T14:53Z | MERGE     | master         | P03.05 | main@c0ffee1 unblocked: P03.06
 ```
 
@@ -174,7 +175,7 @@ Event types: `DISPATCH, PLAN, PLAN-OK, PLAN-CHANGES, MESSAGE, REPORT, PARTIAL, B
 2026-11-20T02:10Z | HANDOFF   | master         | —      | active: templates P02.05 (agent aad8b14ac1cb28faa), scheduler P03.08 (ac2eb95d777b5d320); waiting on: P02.05 review; next: review P03.08 diff, merge P10.06, dispatch P04.01 when ready; open decisions: Q17 push rule
 ```
 
-Rules: every dispatch logs the sub-agent's agent_id (needed for SendMessage resume). Decisions and review findings are logged as `DECISION` or `NOTE` in the turn they are made, never held only in memory. On resume, the master reads the last 50 log entries and the latest HANDOFF, checks `git worktree list` against active agents, and logs a `RISK` for any mismatch.
+Rules: every dispatch logs the sub-agent's agent_id (needed for SendMessage resume). Every `REVIEW` entry names the skills run (`skills=a,b`) and the spec coverage: `spec=complete`, or `spec=deferred:<item>→<open step>` (owner, 2026-11-30; §7 items 1 and 12). Decisions and review findings are logged as `DECISION` or `NOTE` in the turn they are made, never held only in memory. On resume, the master reads the last 50 log entries and the latest HANDOFF, checks `git worktree list` against active agents, and logs a `RISK` for any mismatch.
 
 ---
 
@@ -230,7 +231,7 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 
 **Disk policy (human, 2026-11-26):** after every merge the master deletes that agent's worktree `target/`, and clears `target/` of any idle worktree whenever `/home` is above **98 %** (owner, 2026-11-30; was 95 % from 2026-11-28, 85 % before) (each worktree's Rust cache is 7–11 GB). Integration checkouts live in `.claude/integ` (project disk), never `/tmp`.
 
-**USB cache stick (owner, 2026-11-30):** the "Cache" USB stick (28.7 GB, exFAT, mounted at `/run/media/wobbblefoot/Cache`) holds sccache's shared build cache (`Cache/sccache`, capped at 26 GiB) and temporary files (`Cache/tmp/`). The machine-local `.cargo/config.toml` runs rustc through `~/.local/bin/athena-rustc-wrapper`, which uses sccache on the stick when it is mounted and compiles without sccache otherwise, so an unplugged stick never fails a build. `target/` folders stay on the internal NVMe (exFAT has no hard links, and USB is slow at many small writes). Large temporary files (probe exports, Playwright `--output` dirs, scratch copies) go under `Cache/tmp/<STEP or task>/` when the stick is mounted, else `.claude/tmp/`; whoever creates them deletes them when done. **USB first** (owner, 2026-11-30): the stick is filled before the laptop, by letting the build cache grow to its cap there; build folders stay on the laptop and are cleared after each merge.
+**USB cache stick (owner, 2026-11-30):** the "Cache" USB stick (28.7 GB, exFAT, mounted at `/run/media/wobbblefoot/Cache`) holds sccache's shared build cache (`Cache/sccache`, capped at 26 GiB) and temporary files (`Cache/tmp/`). The machine-local `.cargo/config.toml` runs rustc through `~/.local/bin/athena-rustc-wrapper`, which uses sccache on the stick when it is mounted and compiles without sccache otherwise, so an unplugged stick never fails a build. `target/` folders stay on the internal NVMe (exFAT has no hard links, and USB is slow at many small writes). Large temporary files (probe exports, Playwright `--output` dirs, scratch copies) go under `Cache/tmp/<STEP or task>/` when the stick is mounted, else `.claude/tmp/`; whoever creates them deletes them when done. **USB first** (owner, 2026-11-30): the stick is filled before the laptop, by letting the build cache grow to its cap there; build folders stay on the laptop and are cleared after each merge. **Clean the stick too (owner, 2026-11-30, verbatim: "Make sure that during deleting old build cache that you also delete from the usb disk so it can be used again, if youre not already doing so").** Whenever the master clears build folders after a merge, it also deletes that batch's and its steps' folders and logs under `Cache/tmp/` on the stick, and checks `df` on the stick. The sccache folder is not deleted by hand while it is under its 26 GiB cap: sccache removes its own oldest entries at the cap, and clearing it would make every agent recompile from nothing. If the stick is above 95 % full, the master lowers the cap or clears sccache once and logs it.
 
 **Standing policy (human, 2026-11-29):** run **all 10 sub-agents concurrently**, each with its skills from `SKILLS.md`. The master dispatches every idle agent that has ready work (critical path first), does not throttle for usage limits, and resumes agents with SendMessage as soon as a limit resets. Builds use the machine-local `.cargo/config.toml` at the repo root (untracked; sccache, mold, `jobs = 2`, reduced debug info), which every worktree inherits. All agents report back to the master as usual.
 
@@ -254,6 +255,8 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 **Public repo and hosted CI (human, 2026-12-02):** the repository is public (supersedes A-Q1). All CI runs on GitHub-hosted runners (free for public repos); no self-hosted runner may be attached to this repo. Merge gates run in CI on a PR from the integration branch; the master runs only G6 visual locally. Commits use the owner's GitHub noreply email.
 
 **Master compaction limit (human, 2026-12-01):** a master session may be compacted **once** and keep working, filling its context again. A second compaction is not allowed. Before context runs out a second time, the master writes a HANDOFF entry, rewrites `handoffs/MASTER_HANDOFF.md`, commits and pushes, and the work moves to a fresh master (`claude --agent master`). This replaces the earlier "hand off after the first compaction" practice.
+
+**New master announces itself (human, 2026-11-30).** Owner, verbatim: "Make this a new handoff rule for future masters, Announce yourself as the new master agent to all agents you can communicate in the future". Rule: a master that starts or takes over a session runs ListAgents during its resume and sends every session it can reach (apple-designer, the previous master if it is still listed, the chat session, side sessions) one SendMessage saying: it is the new master, its session name, since when (`date -u`), and that master messages go to that name from now on. It does this before its first dispatch or merge and logs each announcement as `MESSAGE`. A session that appears later gets the same announcement when it is first seen. If the previous master is still running, the new master also asks it to stop writing shared files, and tells wobbblefoot that two masters are live.
 
 **Agent gate level (human, 2026-11-30):** sub-agents run only the QUICK gate (`--level quick`) plus their own targeted tests, and report every G-line. The master runs the full MERGE level once per branch at merge time. Reason: ten concurrent merge-level runs (≈700 Playwright tests each) saturated the 8-core machine and never finished.
 
@@ -282,6 +285,13 @@ Ten concurrent agents use many times the tokens of one. The master never invents
   5. It watches main's push run, which includes the macOS and Windows `native` nextest jobs.
   6. It sends the master `MERGED <step> <sha>` with the gate results, then `MERGE-UNLOCK`.
   The master logs GATE and MERGE, ticks PROGRESS and updates BOARD, metrics and RISKS, so the shared files keep one writer. A red main is fixed or reverted at once by whichever of the two merged last.
+
+**Equal leadership: the security researcher (owner, 2026-11-30).** Owner to the master, verbatim: "Give the security bot all permissions you have. equal hierarchy". The security researcher session (started from `handoffs/SECURITY_RESEARCHER_HANDOFF.md`; first one: `project-hercules-00`, ref eb7269) has equal standing with the master and apple-designer.
+- The three talk directly by SendMessage. None overrules another. A disagreement goes to wobbblefoot as a short options brief from whoever raises it.
+- **What the researcher may do, as the master may:** read everything; run builds and tests; create branches and worktrees; write and commit fixes for its own security findings (steps named `SEC-…`); dispatch or brief agents for them; claim the machine with "quiet please"; and merge its own `SEC-` steps to `main` by the same procedure apple-designer uses for AW steps (above: master review logged, `MERGE-LOCK`, merge `main` in, local checks, PR with the `linux` job green, `--no-ff` merge with the noreply address, plain push, watch main's run, `MERGED … MERGE-UNLOCK`). Never force-push; nothing merges without the gates.
+- **One writer stays for the shared record:** the master keeps LOG, BOARD, PROGRESS, ASSIGNMENTS, RISKS, metrics, QUEUE and `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, and logs the researcher's messages, findings and merges. The researcher sends what should be recorded. This is about two sessions editing one file, not about rank.
+- **What the master cannot hand over:** the researcher's own tool and permission settings are set by the owner in its session; the master does not edit permission settings for anyone. The owner-only actions in §10 (releases, signing keys, deploys, force-push, renames, anything legal) stay owner-only for all three.
+- The handoff's "the repo is read-only for you" and "you change nothing in the repo" are superseded by this for the researcher's own `SEC-` steps; its rules on scratch copies for attack tests, never printing a secret, and attacking only what it starts on this machine stand.
 
 **CI speed policy (human, 2026-11-29).** Owner, verbatim: "CI and local checks are too slow. Fix the pipeline, not the test coverage. Record this under a new "CI speed policy" entry in docs/orchestration/ORCHESTRATION.md. Don't delete or weaken any test (CLAUDE.md rule still holds). Moving heavy cases to nightly/checkpoint is allowed."
 

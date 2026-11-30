@@ -169,6 +169,12 @@ fn scripted_thirty_answer_session() {
 
 /// Session log for `scripted_thirty_answer_session`: `answer# card kind new/learn/review`
 /// before each answer. Learn steps 1m/10m, learn-ahead 20m, 15 s per answer.
+///
+/// LEARN-QUEUE-PARITY re-pinned lines 19-20 and 29: Anki's "now" is the learning cutoff, which
+/// is the time of the previous answer (learning.rs:33-38, mod.rs:216-229), 15 s behind the clock
+/// here. c15 (answered Again at +225 s, due +285 s) is therefore not yet "now" at answer 19
+/// (cutoff +270 s) and waits behind the main queue (c19 New first); at answer 20 (cutoff +285 s)
+/// it is due. Line 29 follows from the changed queue order.
 const SESSION_SNAPSHOT: &str = "\
 00 c00 New 15/0/10\n\
 01 c01 Review 14/1/10\n\
@@ -189,8 +195,8 @@ const SESSION_SNAPSHOT: &str = "\
 16 c16 Review 5/11/4\n\
 17 c17 New 5/11/3\n\
 18 c18 Review 4/11/3\n\
-19 c15 Learning 4/11/2\n\
-20 c19 New 4/11/2\n\
+19 c19 New 4/11/2\n\
+20 c15 Learning 3/12/2\n\
 21 c20 New 3/12/2\n\
 22 c21 Review 2/13/2\n\
 23 c22 New 2/14/1\n\
@@ -199,7 +205,7 @@ const SESSION_SNAPSHOT: &str = "\
 26 c05 Learning 0/16/0\n\
 27 c12 Learning 0/16/0\n\
 28 c00 Learning 0/16/0\n\
-29 c01 Learning 0/15/0\n\
+29 c19 Learning 0/15/0\n\
 ";
 
 #[test]
@@ -218,8 +224,13 @@ fn counts_update_incrementally_and_learning_is_requeued() {
     // Not due yet → the main queue comes first.
     let second = f.next().unwrap();
     assert_ne!(second.card.id, first.card.id);
-    // After a minute it is due now and comes before the main queue.
+    // LEARN-QUEUE-PARITY: a minute later the card is due, but Anki's "now" is the learning
+    // cutoff, which only moves with an answer (learning.rs:33-38, mod.rs:216-229), so it still
+    // waits behind the main queue, in the "ahead" part (learning.rs:41-47).
     f.clock.advance_secs(61);
+    assert_eq!(f.next().unwrap().card.id, second.card.id);
+    // Answering moves the cutoff to the answer time: now it is due, and comes first.
+    f.answer(&second, Rating::Good);
     assert_eq!(f.next().unwrap().card.id, first.card.id);
 }
 
@@ -576,14 +587,16 @@ fn reset_sync_reads() {
 
 impl Collection {
     /// The algorithm before PERF-LEARN-QUEUE: re-reads every intraday learning card due within
-    /// learn-ahead on each call. Kept as the oracle for the incremental sync.
+    /// learn-ahead on each call. Kept as the oracle for the incremental sync (with the same
+    /// cutoff rules, LEARN-QUEUE-PARITY: the scan finds what changed, the pending list gives the
+    /// answer time).
     fn old_sync_answered_entries(&mut self) -> Result<()> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
         let Some(mut queues) = self.state.card_queues.take() else {
             return Ok(());
         };
-        let cutoff = queues.learn_ahead_cutoff(timing.now);
+        let cutoff = queues.learn_ahead_cutoff();
         let mut requeue = Vec::new();
         let mut kept = std::collections::VecDeque::new();
         for entry in queues.intraday_learning.drain(..) {
@@ -612,10 +625,17 @@ impl Collection {
                 }
             }
         }
+        // Anki order (mod.rs:223-229): requeue with the cutoff as it was, then move the cutoff to
+        // the time of the last answer. The scan finds what changed; the answer time comes from
+        // the pending list.
         for entry in requeue {
-            queues.requeue_learning_entry(entry, timing.now);
+            queues.requeue_learning_entry(entry);
         }
-        queues.counts = queues.current_counts(timing.now);
+        if let Some((_, answered_at)) = queues.answered.pop() {
+            queues.learning_cutoff = answered_at;
+        }
+        queues.answered.clear();
+        queues.counts = queues.refreshed_counts(timing.now);
         self.state.card_queues = Some(queues);
         Ok(())
     }
@@ -747,13 +767,11 @@ fn a_rolled_back_answer_leaves_the_queues_alone() {
     let (mut f, ids) = learning_fx();
     let card = f.next().unwrap();
     let before = f.col.state.card_queues.clone().unwrap();
-    f.col
-        .state
-        .card_queues
-        .as_mut()
-        .unwrap()
-        .answered
-        .extend([card.card.id, ids[3], CardId(42)]);
+    f.col.state.card_queues.as_mut().unwrap().answered.extend([
+        (card.card.id, TimestampSecs(NOW + 99)),
+        (ids[3], TimestampSecs(NOW + 99)),
+        (CardId(42), TimestampSecs(NOW + 99)),
+    ]);
     let again = f.next().unwrap();
     assert_eq!(again.card.id, card.card.id);
     let after = f.col.state.card_queues.as_ref().unwrap();
@@ -789,15 +807,22 @@ fn a_rejected_answer_changes_nothing() {
     assert_eq!(after.counts, before.counts);
 }
 
-/// Learn-ahead window edges (learning.rs:107, `due <= cutoff`): a card due exactly at the
-/// cutoff counts, one second later does not.
+/// Learn-ahead window edges: a card due exactly at the cutoff counts at build
+/// (`e.due <= cutoff`, builder/mod.rs:196-197), one second later does not. LEARN-QUEUE-PARITY:
+/// the cutoff then only moves with an answer (learning.rs:51-67), not with the clock, so a
+/// second passing changes nothing until the next answer (mod.rs:216-229) picks up the card.
 #[test]
 fn learn_ahead_edge_is_inclusive_to_the_second() {
-    let mut f = Fx::new(0, 0);
+    let mut f = Fx::new(1, 0);
     let deck = f.deck;
     add_learning_cards(&mut f.col, deck, &[1200, 1201], 2002);
-    assert_eq!(f.counts(), (0, 1, 0));
+    assert_eq!(f.counts(), (1, 1, 0));
     f.clock.advance_secs(1);
+    assert_eq!(f.counts(), (1, 1, 0));
+    // The answer at NOW+1 moves the cutoff to NOW+1; the card due at NOW+1201 now falls in.
+    let new_card = f.next().unwrap();
+    assert_eq!(new_card.kind, QueueEntryKind::New);
+    f.answer(&new_card, Rating::Easy);
     assert_eq!(f.counts(), (0, 2, 0));
 }
 
@@ -820,4 +845,198 @@ fn a_graduating_learning_card_leaves_the_queue() {
             .intraday_learning
             .is_empty()
     );
+}
+
+// --- LEARN-QUEUE-PARITY: the intraday learning queue as Anki keeps it ---------------------
+//
+// Anki 26.09.4, rslib/src/scheduler/queue/{learning,mod}.rs: the queue keeps one
+// `current_learning_cutoff`, set at build and moved only by an answer (mod.rs:216-229) or when all
+// counts are zero (mod.rs:189-195). The "now" part of the queue is `due <= cutoff`, the "ahead"
+// part `cutoff < due <= cutoff + learn_ahead` (learning.rs:33-47), counts follow the same cutoff
+// (learning.rs:51-67), a requeued card sees the cutoff as the previous answer left it
+// (mod.rs:223-229) and goes in by `(reps == 0, due)` (learning.rs:22-28, 140-150).
+
+/// `(id, due)` of every intraday learning entry, in queue order.
+fn intraday(f: &Fx) -> Vec<(CardId, i64)> {
+    f.col
+        .state
+        .card_queues
+        .as_ref()
+        .unwrap()
+        .intraday_learning
+        .iter()
+        .map(|e| (e.id, e.due.0))
+        .collect()
+}
+
+fn set_reps(col: &mut Collection, id: CardId, reps: u32) {
+    let mut card = col.get_card(id).unwrap().unwrap();
+    card.reps = reps;
+    col.transact(Op::SkipUndo, |col| col.update_card(&card))
+        .unwrap();
+}
+
+/// Main queue empty; `x` is due now, `y` is due `1200 + y_off` s from the cutoff (= build
+/// time). Answering `x` Again makes it due in 60 s. Returns `(x, y, queue after the answer)`.
+fn nudge_case(y_off: i64) -> (CardId, CardId, Vec<(CardId, i64)>) {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, 1200 + y_off], 2002);
+    let (x, y) = (ids[0], ids[1]);
+    let first = f.next().unwrap();
+    assert_eq!(first.card.id, x);
+    f.answer(&first, Rating::Again);
+    f.col.queue_counts().unwrap();
+    (x, y, intraday(&f))
+}
+
+/// learning.rs:117: nudge only if `next.due + 1 < cutoff`. next.due = cutoff - 2: nudged to
+/// cutoff - 1.
+#[test]
+fn nudge_applies_two_seconds_inside_the_cutoff() {
+    let (x, y, got) = nudge_case(-2);
+    assert_eq!(got, vec![(y, NOW + 1198), (x, NOW + 1199)]);
+}
+
+/// learning.rs:117: next.due = cutoff - 1 is `next.due + 1 == cutoff`, not `<`: no nudge.
+#[test]
+fn nudge_does_not_apply_one_second_inside_the_cutoff() {
+    let (x, y, got) = nudge_case(-1);
+    assert_eq!(got, vec![(x, NOW + 60), (y, NOW + 1199)]);
+}
+
+/// learning.rs:117: next.due = cutoff: no nudge.
+#[test]
+fn nudge_does_not_apply_at_the_cutoff() {
+    let (x, y, got) = nudge_case(0);
+    assert_eq!(got, vec![(x, NOW + 60), (y, NOW + 1200)]);
+}
+
+/// learning.rs:117: next.due = cutoff + 1: no nudge.
+#[test]
+fn nudge_does_not_apply_past_the_cutoff() {
+    let (x, y, got) = nudge_case(1);
+    assert_eq!(got, vec![(x, NOW + 60), (y, NOW + 1201)]);
+}
+
+/// mod.rs:223-229: the answered card is requeued first, with the cutoff as it was before this
+/// answer (`maybe_requeue_learning_card`, learning.rs:72-90), and only then is the cutoff moved
+/// to the answer time (`update_learning_cutoff_and_count`). Built at NOW (cutoff NOW), answered
+/// at NOW+600: the window used for the nudge is NOW+1200, so y (NOW+1500) is outside it.
+#[test]
+fn a_requeue_sees_the_cutoff_before_this_answer() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, 1500], 2002);
+    let (x, y) = (ids[0], ids[1]);
+    let first = f.next().unwrap();
+    assert_eq!(first.card.id, x);
+    f.clock.advance_secs(600);
+    f.answer(&first, Rating::Again);
+    f.col.queue_counts().unwrap();
+    assert_eq!(intraday(&f), vec![(x, NOW + 660), (y, NOW + 1500)]);
+}
+
+/// mod.rs:189-195, learning.rs:51-67: the learning count moves with the cutoff, which time
+/// alone does not move. y (due NOW+1300) is outside the window at build (cutoff NOW + 1200).
+#[test]
+fn counts_hold_still_while_no_answer_is_made() {
+    let mut f = Fx::new(1, 0);
+    let deck = f.deck;
+    add_learning_cards(&mut f.col, deck, &[1300], 2002);
+    assert_eq!(f.counts(), (1, 0, 0));
+    f.clock.advance_secs(200); // the clock-based window would now reach NOW+1400
+    assert_eq!(f.counts(), (1, 0, 0));
+    // The answer moves the cutoff to NOW+200 and adds the learning card that now falls in.
+    let card = f.next().unwrap();
+    assert_eq!(card.kind, QueueEntryKind::New);
+    f.answer(&card, Rating::Easy);
+    assert_eq!(f.counts(), (0, 1, 0));
+}
+
+/// learning.rs:41-47: presentation uses the same cutoff, so a card past the window is not
+/// shown ahead just because the clock moved; an answer moves it in.
+#[test]
+fn the_learn_ahead_window_is_anchored_at_the_last_answer() {
+    let mut f = Fx::new(1, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[1300], 2002);
+    f.next().unwrap();
+    f.clock.advance_secs(200);
+    let before = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(before.cards.len(), 1);
+    assert_eq!(before.cards[0].kind, QueueEntryKind::New);
+    f.answer(&before.cards[0], Rating::Easy);
+    let after = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(
+        after.cards.iter().map(|c| c.card.id).collect::<Vec<_>>(),
+        vec![ids[0]]
+    );
+}
+
+/// mod.rs:189-195: when every count is zero the cutoff is brought up to the clock (so a card
+/// that became due is offered), once per call; after that it holds still (counts are no longer
+/// all zero).
+#[test]
+fn all_zero_counts_refresh_the_cutoff_to_now_once() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    add_learning_cards(&mut f.col, deck, &[1300, 1500], 2002);
+    assert_eq!(f.counts(), (0, 0, 0));
+    f.clock.advance_secs(200);
+    // All zero -> cutoff NOW+200, window NOW+1400: the card at NOW+1300 counts.
+    assert_eq!(f.counts(), (0, 1, 0));
+    f.clock.advance_secs(200);
+    // Not all zero any more: still the NOW+200 window (the NOW+1500 card is outside it).
+    assert_eq!(f.counts(), (0, 1, 0));
+}
+
+/// The refresh also happens on a fetch, before the cards are chosen (mod.rs:95-105: `counts()`
+/// first, then the iterators).
+#[test]
+fn an_all_zero_fetch_offers_the_card_that_became_due() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[1300], 2002);
+    assert!(f.next().is_none());
+    f.clock.advance_secs(200);
+    assert_eq!(f.next().unwrap().card.id, ids[0]);
+}
+
+/// learning.rs:22-28, 145-148: entries are ordered by `(reps == 0, due)`; a requeued card is
+/// inserted with that key, so it goes in front of a never-answered (reps 0) entry whatever the
+/// dues. Queue [a (reps 1, +100), z (reps 0, +10)]; x answered Good -> due +600 goes between.
+#[test]
+fn requeue_inserts_by_reps_then_due() {
+    let mut f = Fx::new(1, 0); // a main card: no nudge
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, 100, 10], 2002);
+    let (x, a, z) = (ids[0], ids[1], ids[2]);
+    set_reps(&mut f.col, z, 0);
+    let first = f.next().unwrap();
+    assert_eq!(first.card.id, x);
+    f.answer(&first, Rating::Good);
+    f.col.queue_counts().unwrap();
+    assert_eq!(
+        intraday(&f),
+        vec![(a, NOW + 100), (x, NOW + 600), (z, NOW + 10)]
+    );
+}
+
+/// learning.rs:33-47: "now" and "ahead" are filters over the whole queue, not prefixes of the
+/// `(reps == 0, due)` order: z (reps 0, due before the cutoff) sorts after a (due after it) but is
+/// still shown first.
+#[test]
+fn now_and_ahead_are_filters_not_prefixes() {
+    let mut f = Fx::new(1, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[500, -10], 2002);
+    let (a, z) = (ids[0], ids[1]);
+    set_reps(&mut f.col, z, 0);
+    let all = f.col.get_queued_cards(10, false).unwrap();
+    let kinds: Vec<_> = all.cards.iter().map(|c| (c.card.id, c.kind)).collect();
+    assert_eq!(kinds.len(), 3);
+    assert_eq!(kinds[0], (z, QueueEntryKind::Learning));
+    assert_eq!(kinds[1].1, QueueEntryKind::New);
+    assert_eq!(kinds[2], (a, QueueEntryKind::Learning));
 }

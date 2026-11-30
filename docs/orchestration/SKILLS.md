@@ -28,7 +28,16 @@ Apple Designer's own sub-agents (Opus, high effort; owner, 2026-11-29) get the t
 
 UI agents also run `/impeccable audit` and `polish` on every UI step before reporting, paired with `frontend-design` and `apple-design`.
 
-**Master only:** `mp-code-review`, `ponytail-debt`, `ponytail-audit`, `improve-codebase-architecture`, `grill-with-docs`, `triage`, `writing-for-agents`.
+**Master only (owner, 2026-11-30: binding on every master session; when to load each is in `master.md`, Skills):**
+- **Every review:** `mp-code-review` (with the step text as the spec) and the built-in `code-review`.
+- **Review, when it applies:** `m15-anti-pattern`, `security-review`, `adversarial-reviewer`, `red-green-proof`, `ponytail-review`.
+- **Flakes and red `main`:** `diagnosing-bugs`, `systematic-debugging`.
+- **Checkpoints:** `ponytail-debt`, `ponytail-audit`, `codebase-design`, `test-audit` (report only).
+- **Planning and writing:** `domain-modeling`, `writing-for-agents`, `writing-plans`.
+- **Text the owner reads:** `humanizer`.
+- **P16.07:** `pre-mortem`.
+
+All were checked on 2026-11-30 to exist and to be loadable by an agent.
 
 ## Conflicts (project rules win)
 - **Tauri skill examples** use `.unwrap()` and `webview.eval(...)`. Hard rules: no `unwrap()`/`expect()` in non-test code; card HTML/JS runs only in the sandboxed iframe (ADR-0006).
@@ -38,7 +47,11 @@ UI agents also run `/impeccable audit` and `polish` on every UI step before repo
 - **`liquid-glass`** (SwiftUI only), **`glassmorphism`** (large blurred surfaces on integrated graphics), **`epic-design`** and **`gsap-*`** (animation libraries) stay out of AW steps and app UI. **`react-view-transitions`** is a React component that Preact rules out: screen changes call the DOM API (`DESIGN_SYSTEM.md` §2.5).
 - **`impeccable`** reads/writes its own `PRODUCT.md`/`DESIGN.md` and can install a hook. Our design source is `docs/DESIGN_SYSTEM.md` (tokens only). On app screens it runs in its Operate mode with `DESIGN_SYSTEM.md` as the brief. Never create a second DESIGN.md, run `/impeccable hooks on` or `doctor` repairs, or edit `.claude/settings*`; the owner decides on hooks.
 - **`security-audit`** and `impeccable` live-browser commands are authorised only on this repo. Audit reports stay outside the repo; copy findings into reports and RISKS.md without secrets.
-- **`improve-codebase-architecture`, `grill-with-docs`, `triage`, `implement`** assume a human answering or GitHub issues. Here the master answers from the docs, findings become steps or CCRs, and there are no GitHub issues or pushes.
+- **`improve-codebase-architecture`, `grill-with-docs`, `triage`, `implement`** assume a human answering or GitHub issues. They are also set to `disable-model-invocation: true`, so no agent can load them (checked 2026-11-30). The master uses `codebase-design` and `domain-modeling` instead, answers from the docs, and turns findings into steps or CCRs.
+- **`humanizer`** is for text the owner reads. LOG entries keep the §8 format and exact numbers, and owner quotes stay verbatim.
+- **`test-audit`** is report-only. Tests may only grow, so removing a test is an owner decision.
+- **The built-in `code-review`** runs at `medium` or `high`. `max` and `ultra` are only for when the owner asks.
+- **`mp-code-review`** looks for its spec in issues, `docs/` and `specs/`, and doesn't find our steps. Always hand it the step's `prompts/phase-*.md` section, `plans/<STEP>.md` and the owner answers.
 - **`ponytail` vs parity:** "minimal code" never means dropping an Anki RULE behaviour, a test, i18n or accessibility.
 - **`codebase-design` / `domain-modeling`:** keep names from `docs/contracts` and ANALYSIS; never rename a contract type to suit a skill.
 - **Global new-project protocol** (`office-hours`, `design-consultation`, `autoplan`) does not apply: the plan and design docs exist.

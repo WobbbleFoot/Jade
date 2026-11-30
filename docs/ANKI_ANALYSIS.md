@@ -268,7 +268,7 @@ days_elapsed    = (now.date - created.date) in days, minus 1 if !rollover_passed
 - **Legacy collections** without a (valid) `creationOffset` use Anki's older cutoff: `crt_at_rollover` = rollover on `crt`'s date in the *current* offset; `days_elapsed = (now − crt_at_rollover) / 86 400` (truncating, min 0); `next_day_at` = today's rollover, +1 day if it is `< now` (strict: exactly at the rollover `next_day_at == now`). The V1 scheduler's timing (no rollover) is not supported.
 - `secs_until_rollover = max(0, next_day_at − now)`. A learning `due > 1 000 000 000` is a unix timestamp (intraday); otherwise a day number. For `rated:`/`added:`/stats, day *n* is `[next_day_at − (days_elapsed − n + 1) × 86 400, +86 400)` — whole-day steps back from `next_day_at`, ignoring DST.
 - `days_elapsed` is "today" for every review-due comparison: a review card is due when `due <= days_elapsed`.
-- Intraday learning cards are due when `due (unix secs) <= now + learn_ahead_secs` (§9.5).
+- Intraday learning cards are counted and shown against the stored learning cutoff, not the clock: due when `due (unix secs) <= learning_cutoff + learn_ahead_secs`. The cutoff is set at build, moves to each answer's time, and moves to now only when all counts are zero (§9.5, §9.6; Anki `scheduler/queue/learning.rs:33-67`, `mod.rs:189-195`).
 - **Converting a learning delay to days:** if a learning step's delay reaches past `next_day_at`, it becomes an interday step: `days = ((secs − secs_until_rollover) / 86 400) + 1`, card goes to queue 3 (DayLearn) with `due = days_elapsed + days`. [states/interval_kind.rs]
 
 ---
@@ -493,16 +493,20 @@ When a deck is selected for study:
 
 ```
 next card = first of:
-  1. intraday learning cards with due <= now                      ("now")
+  1. intraday learning cards with due <= cutoff                        ("now")
   2. the main queue (interday learning / reviews / new, mixed)
-  3. intraday learning cards with due <= now + learn_ahead (20 min)  ("ahead")
+  3. intraday learning cards with cutoff < due <= cutoff + learn_ahead  ("ahead", 20 min)
 ```
 
-When nothing is left but learning cards due later than the learn-ahead cutoff, the session shows "congrats" with a countdown. After answering, a learning card is **re-inserted** by due time; if it would be shown again immediately and the main queue is empty, Anki nudges it behind the next learning card to avoid instant repeats.
+**The cutoff is not the clock.** The queue keeps one `current_learning_cutoff` (rslib `scheduler/queue/mod.rs:37-40`): it is set to the time of the build, moved to the time of **every answer** (`update_learning_cutoff_and_count`, `learning.rs:51-67`, called from `update_queues_after_answering_card`, `mod.rs:216-229`) and moved to the clock when all three counts are zero (`mod.rs:189-195`). Time passing alone does not move it: a learning card that falls due while the reviewer is looking at a review card still waits behind the main queue ("ahead") until the next answer. "now" and "ahead" are filters over the whole intraday queue (`learning.rs:33-47`), not prefixes of it.
+
+When nothing is left but learning cards due after the learn-ahead window, the session shows "congrats" with a countdown.
+
+After an answer, in this order (`mod.rs:223-229`): the answered entry is popped; a card still in intraday learning and due today is **requeued** with the cutoff **as the previous answer left it** (`maybe_requeue_learning_card`, `learning.rs:72-90`); then the cutoff moves to the answer time. Requeue (`requeue_learning_entry`, `learning.rs:107-126`): if the entry would be shown again immediately (`entry.due <= cutoff + learn_ahead`) and the main queue is empty, and the first intraday entry has `next.due >= entry.due` and `next.due + 1 < cutoff + learn_ahead`, the entry's due becomes `next.due + 1` (behind the next card, so the same card isn't shown twice in a row). The entry is inserted by binary search on `(reps == 0, due)` (`learning.rs:22-28, 140-150`): cards attempted before sort ahead of never-attempted ones, whatever their dues.
 
 ### 9.6 Counts
 
-The three numbers shown on the deck list and study screen are **New (blue)**, **Learning (red)** and **To review (green)**. Learning counts *cards* (intraday cards due within the learn-ahead cutoff + interday ones). Counts update incrementally after each answer; the queue is rebuilt lazily when the day rolls over, when settings change, or after a sync/undo.
+The three numbers shown on the deck list and study screen are **New (blue)**, **Learning (red)** and **To review (green)**. Learning counts *cards* (intraday cards with `due <= cutoff + learn_ahead`, using the learning cutoff of §9.5, plus interday ones). Anki keeps them incrementally (`learning.rs:51-67`, `mod.rs:164-195`), so they move only with the cutoff: at build, after each answer, and when every count is zero (`CardQueues::counts`, `mod.rs:186-195`). Athena derives the same number from the queue and the stored cutoff (`queue/session.rs`); it differs from Anki's only in the `saturating_sub` FIXME case of `pop_entry` (`mod.rs:167-170`, answering an intraday card that was not counted). The queue is rebuilt lazily when the day rolls over, when settings change, or after a sync/undo. Parity: `learning_session.json` (LEARN-QUEUE-PARITY).
 
 ---
 
@@ -708,7 +712,23 @@ Both are **ZIP** files:
 **Export options.** Scope (whole collection / deck / selected notes), with or without scheduling, deck presets, media, and **legacy format** (for compatibility with old clients).
 
 ### 20.2 Text (CSV/TSV)
-**GUID map is read once (apkg and CSV; verified with real Anki 26.09.4, PERF-IMPORT-GUID).** `ImportContext::import_notes` builds `note_guid_map()` (`SELECT guid, id, mod, mid FROM notes` into a HashMap, `rslib/src/storage/note/mod.rs:358-363`) once before the loop and looks each incoming note up with `existing_guids.get(&note.guid)` (`rslib/src/import_export/package/apkg/import/notes.rs:338,347`). The map is never updated, so: (1) two package notes with the same *new* guid are **both added**; (2) when the target holds the guid, **every** incoming note with it is matched against that one target note, using the map's frozen `mtime` and `mid` (`maybe_update_existing_note`), so both can be applied in turn (the later one wins); (3) a guid held by several target notes resolves to the **last row scanned** (highest id; HashMap insert overwrites). The CSV importer does the same with `all_notes_by_guid()` (`rslib/src/import_export/text/import.rs:205,331`). Real-Anki outcomes are committed in `crates/testkit/fixtures/parity/packages/dup_guid.{apkg,json}` (`tools/parity/gen_dup_guid.py`); Athena builds the map once too (`Collection::note_guid_map`, `ORDER BY id`), which also removes a query per incoming note (30k-note import). Not mirrored yet: Anki's CSV importer does no first-field matching for a row whose guid is non-empty but unknown; Athena still falls through to first-field matching.
+**GUID map is read once (apkg and CSV; verified with real Anki 26.09.4, PERF-IMPORT-GUID).** `ImportContext::import_notes` builds `note_guid_map()` (`SELECT guid, id, mod, mid FROM notes` into a HashMap, `rslib/src/storage/note/mod.rs:358-363`) once before the loop and looks each incoming note up with `existing_guids.get(&note.guid)` (`rslib/src/import_export/package/apkg/import/notes.rs:338,347`). The map is never updated, so: (1) two package notes with the same *new* guid are **both added**; (2) when the target holds the guid, **every** incoming note with it is matched against that one target note, using the map's frozen `mtime` and `mid` (`maybe_update_existing_note`), so both can be applied in turn (the later one wins); (3) a guid held by several target notes resolves to the **last row scanned** (highest id; HashMap insert overwrites). The CSV importer does the same with `all_notes_by_guid()` (`rslib/src/import_export/text/import.rs:205,331`). Real-Anki outcomes are committed in `crates/testkit/fixtures/parity/packages/dup_guid.{apkg,json}` (`tools/parity/gen_dup_guid.py`); Athena builds the map once too (`Collection::note_guid_map`, `ORDER BY id`), which also removes a query per incoming note (30k-note import).
+
+**CSV rows with a guid (verified with real Anki 26.09.4, CSV-GUID-PARITY).** The matching key is chosen by the *guid cell*, never by "guid first, then first field" (`rslib/src/import_export/text/import.rs`):
+
+> `if note.guid.is_empty() { if let Some(nids) = note.checksum().and_then(|csum| self.existing_checksums.get(notetype.id, csum, deck_id)) { return self.get_first_field_dupes(note, nids); } } else if let Some(nid) = self.existing_guids.get(&note.guid) { return self.get_guid_dupe(*nid, note)...; } Ok(Vec::new())` (`find_duplicates`, lines 318-335)
+
+An unknown non-empty guid finds no duplicate and `import_note` adds the row (`_ if ctx.dupes.is_empty() => self.add_note(ctx, log)?`, line 356) with that guid, whatever the duplicate option and even when another note has the same first field. The result per row (what each option logs; "existing" = the note found, shown as it was before the update):
+
+| Row | Update | Preserve ("keep current") | Duplicate ("keep both") |
+|---|---|---|---|
+| guid known, same note type, content changed | existing note updated (mtime written); log `updated` | not touched; log `first_field_match` | not touched; log `duplicate` |
+| guid known, same note type, content identical | not written (mtime kept); log `duplicate` | `first_field_match` | `duplicate` |
+| guid known, other note type | not touched; log `conflicting` | `first_field_match` | `duplicate` |
+| guid unknown (first field may equal another note's) | added with the guid; log `new` | `new` | `new` |
+| guid empty, first field matches | updated; log `first_field_match` (identical: `duplicate`) | `first_field_match` | added; log `first_field_match` |
+
+The quotes behind the table: `DupeResolution::Duplicate if ctx.is_guid_dupe() => log.duplicate.push(...)` and `DupeResolution::Preserve => log.first_field_match.push(...)` (`import_note`, 354-370); `if dupe.note.notetype_id != ctx.notetype.id { update_result.update(DuplicateUpdateResult::Conflicting(dupe)); continue; }` and `if dupe.identical { ...Identical(dupe) } else { ...update_note_undoable... Update(dupe) }` (`update_with_note`, 401-428); `Update(dupe) if dupe.first_field_match => log.first_field_match` else `log.updated` (`DuplicateUpdateResult::log`, 486-499). So a note-type mismatch is `conflicting` only for Update. The outcomes are committed in `crates/testkit/fixtures/parity/csv_guid.json` (`tools/parity/gen_csv_guid.py`, every row x every option) and replayed by `csv_guid_matches_real_anki` in `crates/core/src/import_export/text/tests.rs`. Athena matches all of it. **Known differences left (not fixed):** (a) a first-field match with several notes: Anki updates **all** of them (`for dupe in ctx.dupes`) and logs the highest-priority result; Athena updates the first match only. (b) Anki's `identical` (`equal_fields_and_tags`, line 617) compares tags only when the row has a tags column (`self.tags.as_ref().map_or(true, ...)`), and the `#tags:` global tags are not part of the row (`gather_tags`, `csv/import.rs:163`); so a row with identical fields whose note lacks the global tag is logged `duplicate` and the tag is **not** added, while Athena adds the tag and logs `updated`. Both are recorded in the report and in the OPEN_QUESTIONS entry.
 
 Header lines like `#separator:Tab`, `#html:true`, `#notetype column:1`, `#deck column:2`, `#tags column:5`, `#guid column:…`; duplicate resolution: update / keep both / skip; field mapping UI.
 

@@ -123,6 +123,7 @@
   "browser.actions.repositionDialog.step": "Step",
   "browser.actions.repositionDialog.title": "Reposition New Cards",
   "browser.actions.setDueDate": "Set Due Date…",
+  "browser.actions.stale": "The results changed, so nothing was changed. Select the rows again and retry.",
   "browser.actions.suspend": "Toggle Suspend",
   "browser.actions.tagsDialog.add": "Add Tags",
   "browser.actions.tagsDialog.addTitle": "Add Tags",

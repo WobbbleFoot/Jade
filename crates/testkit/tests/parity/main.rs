@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod content;
+mod csv_guid;
 mod filtered;
 mod manual;
 mod packages;
@@ -59,6 +60,11 @@ fn deck_counts() {
 }
 
 #[test]
+fn learning_session() {
+    queues::learning_session();
+}
+
+#[test]
 fn renders() {
     content::renders();
 }
@@ -86,4 +92,9 @@ fn load_balancer() {
 #[test]
 fn packages() {
     packages::packages();
+}
+
+#[test]
+fn csv_guid() {
+    csv_guid::csv_guid();
 }

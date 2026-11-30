@@ -28,7 +28,7 @@ Every item is plan-first. UI items that touch `features/browser` or the Study sc
 | DEVTOOLS-SETTING | platform | The stored Developer tools setting does nothing yet. |
 
 ## C. Owner decisions (OPEN_QUESTIONS)
-- Translations beyond English, and when.
+- Translations: the owner chose the top 10 languages before 1.0. Step **I18N-LANGS** (design-system + ui-authoring; a: picker, CLDR plurals, RTL mirroring, script font fallback, pseudo-locale test; b: 9 translations: zh-Hans, hi, es, ar, fr, bn, pt, ru, id).
 - Custom themes (planned by no step; the UI promises "a later update").
 
 ## D. Clean-ups (small; master or platform)

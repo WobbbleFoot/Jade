@@ -92,11 +92,8 @@ export const defaultApi: SyncApi = {
     }),
 };
 
-let nextJob = 1;
-/** A fresh job id for progress-reporting commands. */
-export function newJobId(): number {
-  return nextJob++;
-}
+/** The one job-id counter, shared with every other feature (a duplicate running id is rejected by core). */
+export { newJobId } from "../maintenance/api";
 
 /** Does nothing (an unsubscribe for fake backends). */
 export const noop = (): void => undefined;
