@@ -238,3 +238,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - goto-to-ready (the gallery-ready-ms annotation) includes page.goto; the failing 5 s expect starts after the load event. Over 434 fresh loads at workers=2 on 8 cores: median 1583 ms, max 2482 ms.
 - A `test.fail()` test reports status "failed" in the JSON reporter but counts as expected; read stats.unexpected, not per-result status.
 - Proof recipe: scratch wrapper config (PA_GS=old|new picks the global-setup, DEBUG=vite:transform DEBUG_COLORS=no, mark file with start/end ISO) + python parsers in the scratchpad wa/ dir; `rm -rf node_modules/.vite` before each timed arm.
+
+## PALETTE-ESC-TEST
+- Setup (2026-11-30): worktree was at aa624ca; branch agent/design-system/PALETTE-ESC-TEST created from main 2ed76cc (fast-forward, plan file only exists there).
+- Build: `app/src/app-frame/command-palette-type-ahead.test.tsx` (2 tests, jsdom, no timers, real buffer + real CommandPalette via renderThemed, `recentsStorage={null}`). Test C (onFocus drain, line 234) skipped: focus timing under Base UI's Dialog is not deterministic without timers.
+- Red proofs: line 117 deleted -> A red ("expected vi.fn() to be called 1 times, but got 0 times"), B green; lines 113-116 deleted -> B red (input value empty), A green. Restored both, green.
+- E2E evidence (09:35:59Z, Chromium, workers=1, line 117 deleted): palette-type-ahead.spec.ts 4/4 PASS. So the Escape spec (:58) is vacuous. Diagnosis (probable, not confirmed): rAF is delayed 1 s per frame, the palette needs several chained frames after the lazy chunk, so the probe frame resolves before the palette mounts and `toHaveCount(0)` passes before the bug can show.
+- Quick gate: G0, G1, G8 PASS.
