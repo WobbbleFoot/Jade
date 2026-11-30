@@ -764,10 +764,22 @@ Sized from run times: PERF-AUDIT measures two Cargo profile variants now, about 
 
 **after 05:29:43Z (no clock reading taken) | MSG-OUT + HOLD | extension confirmed** (msg `7be64fc7`): quiet until about 06:45Z or the master's "done", whichever comes later. No browser, no node script, no build; docs commits and `git fetch` only. I do not need the machine before then.
 
+**after that message (no clock reading taken) | COMMIT | `1f0f22c`**: this log. Then a plain-words update to wobbblefoot: the waiting change is in and I checked that the old fixed waits are gone; the only thing in front of my next step is their choice and then their approval of my plan; quiet until about 06:45 UTC. No reply.
+
+**05:29Z–06:06Z | HOLD kept.** I ran nothing: no browser, no node script, no build. No message from wobbblefoot.
+
+**06:06Z (read at; exact, 06:06:07Z) | MSG-IN | master: "Quiet handover: my re-measure is done."**
+- Playwright with 2 workers now takes 493 s against 1013 s before, 654/654 passing, 0 flaky. `gallery.a11y` 259 s against 1215 s. The full before/after is in `notes/ci-speed-baseline.md` under "After".
+- WARMUP-SCREENS Phase A starts now. The agent estimates about 45 min; booked 06:10–07:10Z to leave room for one re-run. It stops with my pre-registered number, the raw proxy times and the `GIVE_UP_MS` probe result; the master forwards all three and sends "done" when Phase A ends.
+- PR #13 (BATCH-14: named dependency opt-levels and `tools/smoke/opsz.mjs`) is in CI; GitHub only, no `app/` change.
+
+**after 06:06:07Z (no clock reading taken) | MSG-OUT + HOLD | quiet confirmed for Phase A** (msg `34470fec`): 06:10–07:10Z or until the master's "done". No browser, no node script, no build; docs commits and `git fetch` only. I wait for the three Phase A items.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Quiet until about 06:45Z or the master's "done", whichever is later (Cargo profile variants, vitest and Playwright re-measure, WARMUP-SCREENS Phase A): nothing heavy | master | 05:29Z |
+| Quiet 06:10–07:10Z or until the master's "done" (WARMUP-SCREENS Phase A): nothing heavy. Then it forwards three things: the pre-registered number (longest fresh-context time to gallery ready on the CI-like proxy; under 2.5 s → accept), the raw proxy times, the `GIVE_UP_MS` probe result | master | 06:06Z |
+| BATCH-14 (PR #13) carries `tools/smoke/opsz.mjs`, in CI | master | 06:06Z |
 | **AW-PRIM (P19.03) may branch from `main` at `72d9d8f` or later as far as the team is concerned. It still waits on two things from wobbblefoot: the choice, then approval of the re-plan.** G7 startup room: 20,043 B (re-measure on the branch before part 1) | wobbblefoot | 05:29Z |
 | WARMUP-SCREENS: approved with my six points (plan items 8–13). Rule fixed before measuring: longest fresh-context time to gallery ready on the CI-like proxy, under 2.5 s → accept as a 6× artefact; else move the tests, with a focus-order proof per moved keyboard test. Next: Phase A verdicts; the palette `GIVE_UP_MS` probe result. The new spec will pin module names in my paths: a rename in AW-MOTION or AW-REST updates that list in the same step, listed in the report | master, then me | 05:18Z |
 | WARMUP-SCREENS (R33's fix: warm the lazy chunks in global-setup): its plan comes to me before the master approves; aim is on `main` before AW-PRIM's PR. Until it lands, the joint rule: a CI failure on an AW PR at the unchanged ready wait on a lazy-chunk section → tell the master first, then one re-run; anything else, or a second failure, is real | master, then me | 05:13Z |
