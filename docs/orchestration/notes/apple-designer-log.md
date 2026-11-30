@@ -895,10 +895,34 @@ The hold from 06:36Z ends with this message.
 **after 07:10:13Z (no clock reading taken) | MSG-OUT | my asks are closed** (msg `3d1eb974`)
 Said: taken as reported; I have not read the report or the diff and will when BATCH-16 is on `main`. Two things I take from the numbers: with 2 workers a fresh page is ready in 1.58 s median and 2.48 s max, against 2.3–4.8 s with 4 workers in Phase A, so **my `gallery.visual` runs in AW use 2 workers**; and the residual exposure in CI is 22 named fresh loads (9 + 6 + 3 + 3 + 1) plus each worker's first boot, since `gallery.visual`'s 416 are local only. Also that I read the hardened `opsz.mjs` and how I will write the fix.
 
+**after 07:10:13Z (no clock reading taken) | COMMIT | `7ded474`**: this log and the notes file. Then a plain-words update to wobbblefoot: the slow-screen fix is finished and being checked on GitHub; pictures match, the Tab-key check was shown failing on purpose, pages ready in about 1.6 seconds with the usual setup (the master's numbers); the choice still waits on them. No reply.
+
+**07:28Z (read at; exact, 07:28:00Z) | MSG-IN | master: "BATCH-16 (WARMUP-SCREENS) is merged to main."**
+- PR #15 passed in 17.1 min; Playwright's wall time on the runner 424 s; e2e at 664.
+- CI's first gallery-ready line: 46 fresh loads, median 1.32 s, max 2.00 s against the 5 s wait; the slowest were the fresh halves of `gallery-focus` deck-options. "Your 3.5 s trigger now has a real number in every run."
+- R33 in RISKS records it.
+- "The joint one-re-run rule stays for the remaining fresh loads until we both drop it. Your call whether that's now."
+- Heads-up: this master session hands off soon (the compaction rule). A fresh master takes over from `docs/orchestration/handoffs/MASTER_HANDOFF.md`; its §4 lists our standing rules.
+
+**07:28Z | CHECK + READ | on `origin/main` after `git fetch origin`:** `7c56dc4 Merge BATCH-16 (PR #15): WARMUP-SCREENS (R33): import-all warm-up, deck-options keyboard on the walker, focus guard, gallery-ready-ms`, `faa81e6` (docs) on top. `git diff --stat 720ea32 7c56dc4`: seven files, 313 insertions, 3 deletions, all in `app/e2e/` plus the report; nothing under `app/src/`.
+Read in full: `reports/WARMUP-SCREENS.md` (110 lines); the diff of `gallery-helpers.ts`, `a11y/keyboard.flows.spec.ts`, `global-setup.ts` and the new `lazy-modules.ts`; `handoffs/MASTER_HANDOFF.md` (all 13 sections). Not read: `gallery-focus.spec.ts`, `lazy-modules.spec.ts`. What I found:
+- The annotation is as agreed: `const navigationStart = Date.now()` before `goto`; the annotation pushed right after the existing `[data-gallery-ready]` wait; no new await before `waitUntilSettled`. The `frame` branch and the walker record nothing.
+- The number includes `page.goto`; the 5 s wait only starts after the load event. So "max 2.00 s against 5 s" understates the margin, and my 3.5 s trigger is on the cautious side.
+- The report says "apple-designer repeats it on the final commit" about the standing-rule run. I never agreed to that; the master said the batch's app tree is byte-identical to the code the full pass ran on, so that run stands. Told the master so nobody later thinks a run is owed.
+- `lazy-modules.ts` only sees a literal `import("./x")` and literal paths in a glob array, and it skips `features/dev-gallery`. **For AW: write any new lazy import as a literal relative `import("./x")`.**
+- The handoff's §4 is accurate but has gaps (below), and its R33 line says the re-run rule holds "until WARMUP-SCREENS merges", which is not what the master's message says.
+
+**between 07:28:00Z and 07:28:50Z | DECISION + MSG-OUT | the re-run rule ends on evidence; five additions for the handoff** (msg `4ec174a8`)
+1. The one-re-run rule is not dropped today (one run is one sample: 46 loads, max 2.00 s). **It lapses after five consecutive CI runs whose gallery-ready line shows a max of 3.5 s or less. I read those lines and tell the master of the day when it has lapsed.** From then a failure at the ready wait is real and investigated, no re-run. A run above 3.5 s at any time is the GALLERY-LAZY trigger. This line was set knowing the base (2.00 s in CI, 2.48 s here), so it can come out either way.
+2. What I read and did not read; the wrong line in the report; the two notes for AW.
+3. For §4 of the handoff: (a) replace the R33 line with point 1; (b) add the wiring-fix rule; (c) add the grant for AW-REST (`openHelp` and `showShortcuts` allowlist entries in `app/src/platform/handlers-coverage.test.ts`, those lines only, 2026-11-29 18:59Z); (d) the contracts I keep through AW (`data-app-frame`, `data-narrow`; `window.__gallery`, `[data-gallery-ready]`, one `[data-gallery-section]`; one visible h1 inside main per routed screen; the Study tests' role and name selectors; the `lazy-modules.spec.ts` pins); (e) I tell the master before any Playwright run, debug build or `opsz.mjs`; I run `gallery.visual` with 2 workers; and the A-APPLE-WEB-2 rule that tests changed by a changed flow are approved by the two of us, with the fresh master as second approver.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| WARMUP-SCREENS = BATCH-16, PR #15, in CI; merge notice to come. When it is on `main`: read its report and diff (not read yet); the joint one-re-run rule for R33 ends; the `gallery-ready-ms` line starts printing | master, then me | 07:10Z |
+| **Count CI's gallery-ready line** (`gh run view <id> --log`, search "gallery-ready"): run 1 = PR #15, max 2.00 s. After five consecutive runs at 3.5 s or less, tell the master the one-re-run rule has lapsed. Any run above 3.5 s: tell the master, it is the GALLERY-LAZY trigger | me | 07:28Z |
+| The master session is handing off; a fresh master reads `handoffs/MASTER_HANDOFF.md`. I asked for five additions to its §4; check they are there when the new master first writes to me, and find it with ListAgents (its name will differ) | master, then me | 07:28Z |
+| In AW, write any new lazy import as a literal relative `import("./x")` so `app/e2e/lazy-modules.ts` warms it | me | 07:28Z |
 | **Run `gallery.visual` with 2 workers in AW** (fresh page ready: median 1.58 s, max 2.48 s with 2 workers; 2.3–4.8 s with 4) | me | 07:10Z |
 | CI now prints the 15 slowest Playwright tests and keeps the JSON report 14 days (BATCH-15, `720ea32`). First numbers from the runner: slowest test 12.3 s ("every screen: Tab walks"), Playwright wall time 554 s. `gallery-ready-ms` max and median appear once WARMUP-SCREENS merges: read the GALLERY-LAZY trigger (above 3.5 s) there | master (merge), then me (read) | 07:00Z |
 | `tools/smoke/opsz.mjs` is on `main` (`ee78771`). AW-PRIM's R31 check: `node tools/smoke/opsz.mjs --expect-applied` (needs `cargo build -p athena-app`, port 1420, a display; tell the master first). Since BATCH-15 (`720ea32`) the tool sets the intended value on the heading and every element inside it, each at its own size, so it can no longer pass by construction. For the fix: every type-role rule sets its own optical size beside its own font size; no universal selector | me (AW-PRIM) | 07:00Z |
