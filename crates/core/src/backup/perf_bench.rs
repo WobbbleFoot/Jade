@@ -101,8 +101,10 @@ fn print_trace(arm: &str, lock_ms: u128, sys_before: &str, sys_after: &str) {
     );
 }
 
-/// `cards` cards (two per note), 1.6 revlog rows per card, written with plain SQL.
-fn fill(col: &Collection, cards: u64) {
+/// `cards` cards (two per note), 1.6 revlog rows per card, written with plain SQL. Returns how
+/// long the final COMMIT took: with the backstop autocheckpoint on, that is where the flush of a
+/// big write lands (PERF-CHECKPOINT R2).
+fn fill(col: &Collection, cards: u64) -> Duration {
     let cards = i64::try_from(cards).unwrap();
     let notes = cards / 2;
     let mid = col
@@ -139,7 +141,9 @@ fn fill(col: &Collection, cards: u64) {
         rusqlite::params![revlog - 1, notes],
     )
     .unwrap();
+    let committing = Instant::now();
     db.execute_batch("COMMIT").unwrap();
+    committing.elapsed()
 }
 
 // Not timed: the generator writes the shape the audit measured (2 cards per note, 1.6 revlog
@@ -187,7 +191,7 @@ fn aided_arm(cards: u64) -> u128 {
         .clock(clock)
         .build()
         .unwrap();
-    fill(&col, cards);
+    let fill_ms = ms(fill(&col, cards));
     let folder = dir.file("backups");
     let frames_after_fill = col.storage.trace_wal_frames();
     let wal_after_fill = wal_mib(&dir.file("col.anki2"));
@@ -199,7 +203,7 @@ fn aided_arm(cards: u64) -> u128 {
     let lock_ms = started.elapsed().as_millis();
     let sys_after = sys_snapshot();
     println!(
-        "perf_bench trace arm=aided after_fill frames(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1}",
+        "perf_bench trace arm=aided after_fill fill_commit_ms={fill_ms:.0} frames(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1}",
         fmt_frames(frames_after_fill)
     );
     print_trace("aided", lock_ms, &sys_before, &sys_after);
@@ -243,7 +247,7 @@ fn unaided_arm(cards: u64) -> u128 {
         .db()
         .execute_batch("PRAGMA wal_autocheckpoint = 0")
         .unwrap();
-    fill(&col, cards);
+    let fill_ms = ms(fill(&col, cards));
     let frames_after_fill = col.storage.trace_wal_frames();
     let wal_after_fill = wal_mib(&dir.file("col.anki2"));
     let sys_before = sys_snapshot();
@@ -252,7 +256,7 @@ fn unaided_arm(cards: u64) -> u128 {
     let t0_ms = started.elapsed().as_millis();
     let sys_after = sys_snapshot();
     println!(
-        "perf_bench trace arm=unaided cards={cards} t0_ms={t0_ms} attempts={attempts} \
+        "perf_bench trace arm=unaided cards={cards} t0_ms={t0_ms} fill_commit_ms={fill_ms:.0} attempts={attempts} \
          frames_after_fill(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1} before: {sys_before} after: {sys_after}",
         fmt_frames(frames_after_fill)
     );

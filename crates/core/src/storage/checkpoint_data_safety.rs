@@ -650,242 +650,289 @@ fn pause_stop_close_and_drop_cannot_deadlock() {
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
 
-// ---- Review round 2: a backup lets a running pass finish; it interrupts only after a bound. -----
-// (The round-1 tests above are unchanged. `pause()` stays round 1's interrupt-at-once; the backup
-// goes through `pause_for_backup`.)
+// ---- Review round 2 (P1): the size trigger needs a committed backlog. ---------------------------
+// Measured (PERF-CHECKPOINT R2): the size rule fired in the middle of one huge transaction, when
+// 46 frames were committed; that pointless pass held the checkpoint lock, the transaction's own
+// COMMIT skipped its backstop autocheckpoint, and the backup's TRUNCATE flushed the whole WAL
+// under the collection lock (408-692 ms for 55 MiB). The round-1 tests above are unchanged.
 
-use super::checkpointer::{FINISH_WAIT, wal_frames};
+use super::checkpointer::{MIN_BACKLOG_FRAMES, WalFrames, wal_backlog, wal_frames};
 
-/// An "endless" pass: registers on `checkpointer` and runs a query only an interrupt can end (a
-/// safety deadline interrupts it after 20 s, and `gave_up` records that). Sends on `started` when
-/// the pass is registered. Returns whether the statement was interrupted.
-fn run_endless_pass(
-    checkpointer: &Checkpointer,
-    path: &Path,
-    started: &std::sync::mpsc::Sender<()>,
-    gave_up: &AtomicBool,
-) -> bool {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    let guard = checkpointer
-        .register_pass(conn.get_interrupt_handle())
-        .unwrap();
-    let watchdog = conn.get_interrupt_handle();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            if done_rx.recv_timeout(Duration::from_secs(20)).is_err() {
-                gave_up.store(true, Ordering::SeqCst);
-                watchdog.interrupt();
-            }
-        });
-        started.send(()).unwrap();
-        let outcome: rusqlite::Result<i64> = conn.query_row(
-            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) \
-             SELECT count(*) FROM c",
-            [],
-            |r| r.get(0),
-        );
-        let _ = done_tx.send(());
-        drop(guard);
-        outcome.is_err()
-    })
+fn big(policy: &Policy) -> u64 {
+    policy.size_bytes + 10
 }
 
-// R2(1): a pass that is running is not interrupted: the backup's pause waits for it. The "pass" is
-// registered by hand and idle (no statement), so any interrupt would be counted but could not
-// end it; the pause returns only when the pass ends by itself.
+// R2(a): a large WAL file with a small committed backlog does not fire the size rule.
 #[test]
-fn a_backup_waits_for_a_running_pass_and_never_interrupts_it() {
-    let dir = TempDir::new("finish-wait");
+fn a_large_wal_file_with_a_small_committed_backlog_does_not_fire() {
+    let t0 = Instant::now();
+    let policy = Policy::default();
+    let mut trigger = Trigger::new(policy, t0);
+    let len = big(&policy);
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(0), t0));
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(46), t0));
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(MIN_BACKLOG_FRAMES - 1), t0));
+}
+
+// R2(b): with a large committed backlog the size rule fires at once, as in round 1.
+#[test]
+fn a_large_wal_file_with_a_large_committed_backlog_fires_at_once() {
+    let t0 = Instant::now();
+    let policy = Policy::default();
+    let len = big(&policy);
+    let mut trigger = Trigger::new(policy, t0);
+    assert!(trigger.decide_with_backlog(sig(len, 1), Some(MIN_BACKLOG_FRAMES), t0));
+    let mut trigger = Trigger::new(policy, t0);
+    assert!(trigger.decide_with_backlog(sig(len, 1), Some(50_000), t0));
+    // A small file never fires the size rule, whatever the backlog.
+    let mut trigger = Trigger::new(policy, t0);
+    assert!(!trigger.decide_with_backlog(sig(policy.size_bytes, 1), Some(50_000), t0));
+    // The named threshold is about the size a reset keeps (4 MiB of 4120-byte frames).
+    assert!(u64::from(MIN_BACKLOG_FRAMES) * FRAME <= policy.size_bytes + FRAME);
+}
+
+// R2(c): the idle rule does not look at the backlog: a changed WAL that has been quiet for 2 s is
+// flushed whatever it holds, and a change restarts the wait.
+#[test]
+fn the_idle_rule_ignores_the_backlog() {
+    let t0 = Instant::now();
+    let policy = Policy::default();
+    for backlog in [Some(0), Some(1), None] {
+        let mut trigger = Trigger::new(policy, t0);
+        assert!(!trigger.decide_with_backlog(sig(8_000, 1), backlog, t0));
+        assert!(!trigger.decide_with_backlog(sig(8_000, 1), backlog, tick(t0, 19)));
+        assert!(trigger.decide_with_backlog(sig(8_000, 1), backlog, tick(t0, 20)));
+    }
+    // A large file with a small backlog still gets its pass once the WAL has been quiet.
+    let mut trigger = Trigger::new(policy, t0);
+    let len = big(&policy);
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(3), t0));
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(3), tick(t0, 19)));
+    assert!(trigger.decide_with_backlog(sig(len, 1), Some(3), tick(t0, 20)));
+    // `decide` (the round-1 rule) and an unknown backlog agree.
+    let mut a = Trigger::new(policy, t0);
+    let mut b = Trigger::new(policy, t0);
+    for (s, at) in [(sig(len, 1), 0), (sig(8_000, 2), 5), (sig(8_000, 2), 25)] {
+        assert_eq!(
+            a.decide(s, tick(t0, at)),
+            b.decide_with_backlog(s, None, tick(t0, at))
+        );
+    }
+}
+
+// R2(d): every way the backlog cannot be read falls back to "unknown" (None), and unknown means
+// the size rule alone, as in round 1. These use plain files, so they run on every platform.
+fn shm_of(db: &Path) -> PathBuf {
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-shm");
+    PathBuf::from(name)
+}
+
+/// A wal-index start: `len` bytes, `isInit` at byte 12, `mxFrame` at 16, `nBackfill` at 96.
+fn write_shm(db: &Path, len: usize, init: u8, mx: u32, backfill: u32) {
+    let mut bytes = vec![0_u8; len];
+    if len > 12 {
+        bytes[12] = init;
+    }
+    if len >= 20 {
+        bytes[16..20].copy_from_slice(&mx.to_ne_bytes());
+    }
+    if len >= 100 {
+        bytes[96..100].copy_from_slice(&backfill.to_ne_bytes());
+    }
+    std::fs::write(shm_of(db), bytes).unwrap();
+}
+
+#[test]
+fn an_unreadable_wal_index_means_an_unknown_backlog_and_the_size_rule_alone() {
+    let dir = TempDir::new("backlog-fallback");
+    let db = dir.path("collection.db");
+    // No -shm file at all.
+    assert_eq!(wal_backlog(&db), None);
+    // Shorter than the bytes needed (header cut off, empty file).
+    write_shm(&db, 99, 1, 5_000, 1_000);
+    assert_eq!(wal_backlog(&db), None);
+    write_shm(&db, 0, 1, 0, 0);
+    assert_eq!(wal_backlog(&db), None);
+    // The header is not initialised yet.
+    write_shm(&db, 136, 0, 5_000, 1_000);
+    assert_eq!(wal_backlog(&db), None);
+    // Torn read: nBackfill ahead of mxFrame is impossible.
+    write_shm(&db, 136, 1, 10, 20);
+    assert_eq!(wal_backlog(&db), None);
+    // A -shm that is a directory cannot be read.
+    std::fs::remove_file(shm_of(&db)).unwrap();
+    std::fs::create_dir(shm_of(&db)).unwrap();
+    assert_eq!(wal_backlog(&db), None);
+    std::fs::remove_dir(shm_of(&db)).unwrap();
+    // Well formed, from exactly the 100 bytes the reader needs and from a full header.
+    write_shm(&db, 100, 1, 5_000, 1_000);
+    assert_eq!(wal_backlog(&db), Some(4_000));
+    write_shm(&db, 136, 1, 7, 7);
+    assert_eq!(wal_backlog(&db), Some(0));
+
+    // And unknown means round 1's rule: a large file fires at once, a small one waits for idle.
+    let t0 = Instant::now();
+    let policy = Policy::default();
+    let mut trigger = Trigger::new(policy, t0);
+    assert!(trigger.decide_with_backlog(sig(big(&policy), 1), wal_backlog(&dir.path("none")), t0));
+}
+
+// R2(d), real thing: on a live database the backlog is mxFrame - nBackfill as SQLite keeps it. A
+// platform that cannot read the wal-index skips this one (the fallback test above covers it).
+#[test]
+fn the_backlog_follows_the_real_wal_index() {
+    let dir = TempDir::new("backlog-real");
     let path = dir.path("collection.db");
     let _off = NoCheckpointer::new();
     let col = open(&path);
-    let checkpointer = idle_checkpointer(&path);
-    let shared = checkpointer.shared_arc();
-    let (waiting_tx, waiting_rx) = std::sync::mpsc::channel();
-    shared.on_pause_waiting(waiting_tx);
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    std::thread::scope(|scope| {
-        // Inside the scope, so a failed assertion drops it before the scope waits for the pause.
-        let guard = checkpointer
-            .register_pass(conn.get_interrupt_handle())
-            .unwrap();
-        let pause = scope.spawn(|| checkpointer.pause_for_backup(FINISH_WAIT));
-        waiting_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert_eq!(
-            shared.interrupts_sent(),
-            0,
-            "the backup interrupted a pass that had time to finish"
-        );
-        drop(guard);
-        let pause = pause.join().unwrap();
-        assert_eq!(shared.interrupts_sent(), 0);
-        let report = pause.report();
-        assert!(
-            report.pass_was_running && !report.deadline_hit,
-            "{report:?}"
-        );
-        assert!(checkpointer.is_paused());
-        drop(pause);
-    });
-    assert!(!checkpointer.is_paused());
-    drop(conn);
+    make_scratch(&col);
+    for _ in 0..30 {
+        scratch_commit(&col);
+    }
+    let Some(frames) = wal_frames(&path) else {
+        return;
+    };
+    assert_eq!(
+        wal_backlog(&path),
+        Some(frames.mx_frame - frames.n_backfill)
+    );
+    assert!(frames.mx_frame - frames.n_backfill > 30);
+    assert!(run_once(&path).unwrap().complete());
+    assert_eq!(wal_backlog(&path), Some(0));
+    scratch_commit(&col);
+    assert!(wal_backlog(&path).is_some_and(|n| n > 0));
     col.close(false).unwrap();
 }
 
-// R2(2): the real thread's pass, held just after it registers, is waited for by the backup and
-// completes: the observer gets a complete `Pass`, the backup's TRUNCATE needs one attempt, and
-// the WAL is empty afterwards.
-#[test]
-fn a_held_real_pass_completes_when_the_backup_pauses() {
-    let dir = TempDir::new("finish-real");
+/// What one huge transaction against a live checkpointer thread did.
+struct HugeCommit {
+    /// Passes the thread had started while the transaction was still open.
+    passes_before_commit: u32,
+    /// Passes the thread had finished before the COMMIT.
+    passes_logged_before_commit: usize,
+    /// The wal-index right after the COMMIT returned.
+    frames: WalFrames,
+}
+
+/// One transaction that writes a few thousand pages through a tiny page cache (so its frames
+/// reach the WAL file before the COMMIT, like an import) while the real thread polls every
+/// millisecond. The backstop is lowered to 500 pages so that a transaction this small crosses it.
+/// `None` when this platform cannot read the wal-index (nothing to check then).
+fn one_huge_transaction(policy: Policy) -> Option<HugeCommit> {
+    let dir = TempDir::new("huge");
     let path = dir.path("collection.db");
     let off = NoCheckpointer::new();
     let mut col = open(&path);
     drop(off);
     make_scratch(&col);
-    let (observed_tx, observed_rx) = std::sync::mpsc::channel();
-    // Only the size trigger can fire (no idle trigger inside this test's time).
-    let policy = Policy {
-        idle: Duration::from_secs(3_600),
-        ..Policy::default()
-    };
-    let absolute = std::path::absolute(&path).unwrap();
-    col.storage.checkpointer = Checkpointer::spawn_observed(absolute, policy, observed_tx);
-    let checkpointer = col.storage.checkpointer.as_ref().unwrap();
-    let shared = checkpointer.shared_arc();
-    let (start_tx, start_rx) = std::sync::mpsc::channel();
-    checkpointer.on_pass_start(start_tx);
-    let (waiting_tx, waiting_rx) = std::sync::mpsc::channel();
-    shared.on_pause_waiting(waiting_tx);
-    let gate = shared.hold_next_pass();
-    let limit = u64::try_from(JOURNAL_SIZE_LIMIT_BYTES).unwrap();
-    grow_wal_to(&col, &path, limit + 3_000 * FRAME);
-    start_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-    let col = std::thread::scope(|scope| {
-        // Inside the scope: a failed assertion opens the gate before the scope waits.
-        let gate = gate;
-        let backup = scope.spawn(move || {
-            let attempts = col.storage.checkpoint_truncate_counted();
-            (col, attempts)
-        });
-        waiting_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert_eq!(
-            shared.interrupts_sent(),
-            0,
-            "the backup interrupted the pass it should have waited for"
-        );
-        gate.send(()).unwrap();
-        let (col, attempts) = backup.join().unwrap();
-        assert_eq!(attempts.unwrap(), 1);
-        col
-    });
-    let pass = observed_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-    assert!(pass.complete(), "{pass:?}");
-    assert_eq!(len(&wal(&path)), 0);
-    col.close(false).unwrap();
-}
-
-// R2(3): the round-1 guarantee stays as the fallback: a pass that outlasts the bound is
-// interrupted after it, and the pause returns.
-#[test]
-fn a_pass_that_outlasts_the_finish_wait_is_interrupted_after_it() {
-    let dir = TempDir::new("finish-bound");
-    let path = dir.path("collection.db");
-    let _off = NoCheckpointer::new();
-    let col = open(&path);
-    let checkpointer = idle_checkpointer(&path);
-    let shared = checkpointer.shared_arc();
-    let (started_tx, started_rx) = std::sync::mpsc::channel();
-    let gave_up = AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        let pass = scope.spawn(|| run_endless_pass(&checkpointer, &path, &started_tx, &gave_up));
-        started_rx.recv().unwrap();
-        let began = Instant::now();
-        let pause = checkpointer.pause_for_backup(Duration::from_millis(1));
-        assert!(
-            began.elapsed() < Duration::from_millis(1_800),
-            "the pause did not interrupt the pass after the bound"
-        );
-        assert!(shared.interrupts_sent() >= 1);
-        assert!(pause.report().pass_was_running);
-        assert!(
-            pass.join().unwrap(),
-            "the endless statement was interrupted"
-        );
-        drop(pause);
-    });
-    assert!(!gave_up.load(Ordering::SeqCst));
-    assert!(!checkpointer.is_paused());
-    col.close(false).unwrap();
-}
-
-// R2(4): through the new entry point, the checkpointer resumes after every outcome and
-// pausing, stopping, closing and dropping in any order cannot deadlock.
-#[test]
-fn pause_for_backup_resumes_on_every_path_and_cannot_deadlock_with_stop_close_drop() {
-    let dir = TempDir::new("finish-resume");
-    let path = dir.path("collection.db");
-    let mut col = open(&path);
-    col.add_deck("One").unwrap();
-    let paused = |col: &Collection| col.storage.checkpointer.as_ref().unwrap().is_paused();
-
-    // `checkpoint_truncate` is the backup's way in: success, refused in a transaction, busy.
-    col.storage.checkpoint_truncate().unwrap();
-    assert!(!paused(&col));
-    col.storage.begin_trx().unwrap();
-    assert!(col.storage.checkpoint_truncate().is_err());
-    col.storage.rollback_trx().unwrap();
-    assert!(!paused(&col));
-    let reader = rusqlite::Connection::open(&path).unwrap();
-    reader.execute_batch("BEGIN").unwrap();
-    let _: i64 = reader
-        .query_row("SELECT count(*) FROM col", [], |r| r.get(0))
-        .unwrap();
-    col.add_deck("Two").unwrap();
-    assert!(col.storage.checkpoint_truncate().is_err());
-    assert!(!paused(&col));
-    reader.execute_batch("COMMIT").unwrap();
-    col.storage.checkpoint_truncate().unwrap();
-    assert!(!paused(&col));
-
-    // The two kinds of pause nest; the last drop resumes.
-    let checkpointer = col.storage.checkpointer.as_ref().unwrap();
-    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
-    let plain = checkpointer.pause();
-    drop(plain);
-    assert!(checkpointer.is_paused());
-    drop(backup);
-    assert!(!checkpointer.is_paused());
-
-    // A pause held across close and across drop (the guard owns its state).
-    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
-    col.close(false).unwrap();
-    drop(backup);
-
-    let col = open(&path);
-    let backup = col
+    // An empty WAL: nothing is committed when the transaction starts.
+    let _: i64 = col
         .storage
-        .checkpointer
-        .as_ref()
-        .unwrap()
-        .pause_for_backup(FINISH_WAIT);
-    drop(col);
-    drop(backup);
+        .db()
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+        .unwrap();
+    wal_backlog(&path)?;
+    col.storage
+        .db()
+        .execute_batch("PRAGMA wal_autocheckpoint = 500; PRAGMA cache_size = 50;")
+        .unwrap();
+    let (observer, _observed) = std::sync::mpsc::channel();
+    let absolute = std::path::absolute(&path).unwrap();
+    col.storage.checkpointer = Checkpointer::spawn_observed(absolute, policy, observer);
+    let shared = col.storage.checkpointer.as_ref().unwrap().shared_arc();
 
-    // A stopped checkpointer can still be paused (a stop wins over a pause).
-    let mut checkpointer = idle_checkpointer(&path);
-    let backup = checkpointer.pause_for_backup(FINISH_WAIT);
-    checkpointer.stop();
-    assert!(!checkpointer.is_running());
-    let again = checkpointer.pause_for_backup(FINISH_WAIT);
-    drop(backup);
-    drop(again);
-    std::fs::remove_dir_all(&dir.0).unwrap();
+    col.storage.db().execute_batch("BEGIN IMMEDIATE").unwrap();
+    let limit = u64::try_from(JOURNAL_SIZE_LIMIT_BYTES).unwrap();
+    let mut rows = 0;
+    while len(&wal(&path)) <= limit + 50 * FRAME {
+        col.storage
+            .db()
+            .execute("INSERT INTO scratch (x) VALUES (zeroblob(3000))", [])
+            .unwrap();
+        rows += 1;
+        assert!(
+            rows < 20_000,
+            "the open transaction never reached the WAL file"
+        );
+    }
+    // The WAL file is big and nothing of it is committed. Two whole polls that began after this
+    // point have looked at it (a poll ends with `note_poll`; a condvar wait, no sleeping).
+    let polled = shared.polls();
+    assert!(
+        shared.wait_for_polls(polled + 2),
+        "the thread stopped polling"
+    );
+    let passes_before_commit = shared.passes_started();
+    let passes_logged_before_commit = shared.pass_log().len();
+    // The thread polls every millisecond here and the COMMIT makes a real backlog visible for an
+    // instant, so a legitimate pass can start right then and skip the backstop (the known limit,
+    // see the module doc). Pausing the thread across the COMMIT keeps this test about the
+    // mechanism it is for: nothing was in the way before the COMMIT.
+    let pause = col.storage.checkpointer.as_ref().map(Checkpointer::pause);
+    col.storage.db().execute_batch("COMMIT").unwrap();
+    let frames = wal_frames(&path).unwrap();
+    drop(pause);
+    col.close(false).unwrap();
+    Some(HugeCommit {
+        passes_before_commit,
+        passes_logged_before_commit,
+        frames,
+    })
 }
 
-// R2(5): the measurement code reads SQLite's own counters. Guards the byte offsets in
-// `wal_frames` against the bundled SQLite.
+fn polling_every_millisecond(min_backlog_frames: u32) -> Policy {
+    Policy {
+        poll: Duration::from_millis(1),
+        // Only the size rule can fire inside this test.
+        idle: Duration::from_secs(3_600),
+        min_backlog_frames,
+        ..Policy::default()
+    }
+}
+
+// R2(e): the mechanism behind the 408-692 ms backup lock. While one huge transaction is open the
+// thread starts no pass (nothing is committed), so the COMMIT's own backstop autocheckpoint runs
+// and leaves nothing for a backup: nBackfill == mxFrame right after the COMMIT.
+#[test]
+fn no_pass_is_in_flight_at_the_commit_of_one_huge_transaction_and_the_commit_flushes_itself() {
+    let Some(done) = one_huge_transaction(polling_every_millisecond(MIN_BACKLOG_FRAMES)) else {
+        return;
+    };
+    assert_eq!(
+        done.passes_before_commit, 0,
+        "a pass started while the transaction had nothing committed"
+    );
+    assert_eq!(done.passes_logged_before_commit, 0);
+    assert!(
+        done.frames.mx_frame > 500,
+        "the transaction was too small to cross the backstop: {:?}",
+        done.frames
+    );
+    assert_eq!(
+        done.frames.n_backfill, done.frames.mx_frame,
+        "the COMMIT's autocheckpoint left frames behind: {:?}",
+        done.frames
+    );
+}
+
+// R2(e), the control: with round 1's rule (no backlog needed) the same transaction does get a
+// pass in the middle of it. This is the mechanism the test above rules out; it also proves the
+// harness can see such a pass.
+#[test]
+fn the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction() {
+    let Some(done) = one_huge_transaction(polling_every_millisecond(0)) else {
+        return;
+    };
+    assert!(
+        done.passes_before_commit >= 1,
+        "the size rule should have fired while the transaction was open"
+    );
+}
+
+// R2: the measurement code reads SQLite's own counters. Guards the byte offsets in `wal_frames`
+// (and so in `wal_backlog`) against the bundled SQLite. A platform that cannot read the wal-index
+// skips it.
 #[test]
 fn wal_frames_reads_the_shm_header() {
     let dir = TempDir::new("frames");
@@ -896,7 +943,9 @@ fn wal_frames_reads_the_shm_header() {
     for _ in 0..40 {
         scratch_commit(&col);
     }
-    let before = wal_frames(&path).unwrap();
+    let Some(before) = wal_frames(&path) else {
+        return;
+    };
     assert!(before.mx_frame > 40, "{before:?}");
     assert_eq!(before.n_backfill, 0, "{before:?}");
     assert!(run_once(&path).unwrap().complete());

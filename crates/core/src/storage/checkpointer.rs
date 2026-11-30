@@ -8,9 +8,20 @@
 //! - It polls `<db>-wal` every [`Policy::poll`] and decides on the file alone (no query on the
 //!   collection connection, so no contention with the collection lock).
 //! - A pass runs when the WAL file is larger than a reset leaves behind (`size_bytes`, the
-//!   `journal_size_limit`), or when it changed and has been quiet for [`Policy::idle`]. An
-//!   unchanged WAL (same length and mtime) is never checkpointed twice. A PASSIVE pass leaves the
-//!   file at its high-water length, so length alone cannot say "there is work"; mtime can.
+//!   `journal_size_limit`) AND at least [`MIN_BACKLOG_FRAMES`] committed frames are waiting, or
+//!   when it changed and has been quiet for [`Policy::idle`]. An unchanged WAL (same length and
+//!   mtime) is never checkpointed twice. A PASSIVE pass leaves the file at its high-water length,
+//!   so length alone cannot say "there is work"; mtime can.
+//! - The backlog test matters for one huge transaction (an import): its frames reach the WAL
+//!   file while it runs, but only a COMMIT makes them count. A pass started in the middle can
+//!   only cover what was committed before (46 frames in the measured case), yet it holds the
+//!   checkpoint lock, and the transaction's own COMMIT then skips its backstop autocheckpoint, so
+//!   the whole WAL is left for a backup's TRUNCATE under the collection lock (PERF-CHECKPOINT R2:
+//!   408-692 ms for 55 MiB). With the test, no pass starts there and the COMMIT flushes itself.
+//!   The backlog is read from the `-shm` header ([`wal_backlog`]); any failure to read it falls
+//!   back to the size rule alone. Known limit: a legitimate pass (a real backlog) running at the
+//!   moment of a huge COMMIT still makes it skip the backstop, and that flush lands under a
+//!   backup's lock again; BACKUP-FLUSH-OUTSIDE-LOCK is the follow-up for that.
 //! - A pass opens its own short-lived connection and runs `wal_checkpoint(PASSIVE)`: it never
 //!   waits for a reader or the writer, and a reader that pins the tail only leaves that part for
 //!   the next pass. Busy results and errors are ignored (retried after [`Policy::retry_pause`]);
@@ -18,7 +29,9 @@
 //! - A backup pauses the thread (see [`Pause`]): `checkpoint_truncate` interrupts a pass in
 //!   flight through its connection's interrupt handle, waits (bounded) for it to return, runs
 //!   its TRUNCATE, and resumes the thread on every path. A multi-second pass after a huge write
-//!   would otherwise make the backup's bounded TRUNCATE fail with `checkpointBusy`.
+//!   would otherwise make the backup's bounded TRUNCATE fail with `checkpointBusy`. An
+//!   interrupted pass keeps nothing: `nBackfill` only advances when a pass finishes (SQLite
+//!   `walCheckpoint`), so the next checkpoint copies those pages again.
 //! - `SqliteStorage::close` and `Drop` stop and join the thread (a `Condvar` wakes it at once)
 //!   before the final `FULL` checkpoint and before the connection closes, so no handle outlives
 //!   the collection (Windows cannot delete a file with an open handle).
@@ -44,6 +57,13 @@ pub(crate) const WAL_AUTOCHECKPOINT_PAGES: i64 = 10_000;
 /// WAL and the file is truncated to this, so one big import does not leave a huge file behind.
 pub(crate) const JOURNAL_SIZE_LIMIT_BYTES: i64 = 4 * 1024 * 1024;
 
+/// Committed frames that must be waiting before the size rule fires. One 4 KiB page is a
+/// 4120-byte WAL frame, so 1000 frames is about the 4 MiB `size_bytes`: less than a reset leaves
+/// behind is not worth a pass. In the R2 traces the pointless mid-transaction pass saw 46
+/// committed frames while the WAL file held 14 129; a real backlog of an outrunning writer is
+/// in the thousands.
+pub(crate) const MIN_BACKLOG_FRAMES: u32 = 1_000;
+
 /// Timing and size rules of the checkpointer thread.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Policy {
@@ -54,6 +74,9 @@ pub(crate) struct Policy {
     /// A WAL file larger than this (a reset keeps at most `journal_size_limit`) is flushed at
     /// once, idle or not.
     pub(crate) size_bytes: u64,
+    /// The size rule also needs this many committed frames waiting ([`MIN_BACKLOG_FRAMES`]); when
+    /// the backlog cannot be read the size rule alone applies. 0 = the round-1 rule.
+    pub(crate) min_backlog_frames: u32,
     /// Minimum wait before trying again after a pass that did not finish (a pinned reader).
     pub(crate) retry_pause: Duration,
 }
@@ -64,6 +87,7 @@ impl Default for Policy {
             poll: Duration::from_millis(500),
             idle: Duration::from_secs(2),
             size_bytes: u64::try_from(JOURNAL_SIZE_LIMIT_BYTES).unwrap_or(4 * 1024 * 1024),
+            min_backlog_frames: MIN_BACKLOG_FRAMES,
             retry_pause: Duration::from_secs(2),
         }
     }
@@ -111,6 +135,51 @@ pub(crate) fn wal_signature(db: &Path) -> Option<WalSig> {
     })
 }
 
+/// Byte offsets in the wal-index (`<db>-shm`) header, SQLite 3.54.1 (`sqlite3.c`, `struct
+/// WalIndexHdr` and `struct WalCkptInfo`): the header is 48 bytes stored twice, then the
+/// checkpoint info at byte 96.
+const SHM_IS_INIT: usize = 12;
+const SHM_MX_FRAME: usize = 16;
+const SHM_N_BACKFILL: usize = 96;
+#[cfg(test)]
+const SHM_N_BACKFILL_ATTEMPTED: usize = 128;
+/// Bytes [`wal_backlog`] reads: everything up to and including `nBackfill` and nothing more. On
+/// Windows SQLite byte-range-locks the `aLock` bytes at 120..128 of this file, and a read that
+/// touches a locked range fails; staying below it keeps the read lock-free.
+const SHM_BACKLOG_BYTES: usize = SHM_N_BACKFILL + 4;
+
+fn shm_word(header: &[u8], at: usize) -> u32 {
+    let mut word = [0_u8; 4];
+    word.copy_from_slice(&header[at..at + 4]);
+    u32::from_ne_bytes(word)
+}
+
+/// `<db>-shm`.
+fn shm_path(db: &Path) -> PathBuf {
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-shm");
+    PathBuf::from(name)
+}
+
+/// Committed frames not yet written back to the main file (`mxFrame - nBackfill`), read from the
+/// start of `<db>-shm` with `std::fs`: no SQLite lock, no disturbance of the WAL, never creates
+/// the file. The byte order is the machine's. `None` (the caller then applies the size rule
+/// alone, as before) when the file is missing or unreadable, shorter than the bytes needed, the
+/// header is not initialised yet, or the two counters are inconsistent (a read torn by a commit
+/// in flight). Only checked on Linux; on Windows any read error lands in the `None` path.
+pub(crate) fn wal_backlog(db: &Path) -> Option<u32> {
+    use std::io::Read;
+    let mut header = [0_u8; SHM_BACKLOG_BYTES];
+    std::fs::File::open(shm_path(db))
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    if header[SHM_IS_INIT] == 0 {
+        return None;
+    }
+    shm_word(&header, SHM_MX_FRAME).checked_sub(shm_word(&header, SHM_N_BACKFILL))
+}
+
 /// When to run a pass: the pure part of the policy, driven by (signature, `Instant`) so it is
 /// testable without a clock or a file.
 #[derive(Debug)]
@@ -134,8 +203,22 @@ impl Trigger {
         }
     }
 
-    /// Whether a pass should run now, given what the WAL file looks like.
+    /// Whether a pass should run now, given what the WAL file looks like (the size rule alone:
+    /// round 1's rule, and what [`Trigger::decide_with_backlog`] does when the backlog is
+    /// unknown).
+    #[cfg(test)]
     pub(crate) fn decide(&mut self, sig: Option<WalSig>, now: Instant) -> bool {
+        self.decide_with_backlog(sig, None, now)
+    }
+
+    /// [`Trigger::decide`] with the committed backlog (`None` = unknown): the size rule needs
+    /// `policy.min_backlog_frames` of it, the idle rule does not.
+    pub(crate) fn decide_with_backlog(
+        &mut self,
+        sig: Option<WalSig>,
+        backlog: Option<u32>,
+        now: Instant,
+    ) -> bool {
         let Some(sig) = sig.filter(|s| s.len > 0) else {
             self.seen = None;
             return false;
@@ -153,7 +236,9 @@ impl Trigger {
         if self.hold_until.is_some_and(|until| now < until) {
             return false;
         }
-        sig.len > self.policy.size_bytes || now.saturating_duration_since(since) >= self.policy.idle
+        let big = sig.len > self.policy.size_bytes
+            && backlog.is_none_or(|frames| frames >= self.policy.min_backlog_frames);
+        big || now.saturating_duration_since(since) >= self.policy.idle
     }
 
     /// Records the outcome of a pass: `after` is the WAL's signature once it ended.
@@ -195,10 +280,6 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
         }
         #[cfg(test)]
         shared.signal_pass_start();
-    }
-    #[cfg(test)]
-    if let Some(shared) = shared {
-        shared.wait_gate();
     }
     #[cfg(test)]
     let started = Instant::now();
@@ -244,7 +325,9 @@ pub(crate) fn poll_once_with(
     if shared.is_some_and(Shared::is_paused) {
         return None;
     }
-    if !trigger.decide(wal_signature(db), now) {
+    let sig = wal_signature(db);
+    let backlog = sig.filter(|s| s.len > 0).and_then(|_| wal_backlog(db));
+    if !trigger.decide_with_backlog(sig, backlog, now) {
         return None;
     }
     let outcome = run_once_with(db, shared);
@@ -260,10 +343,6 @@ pub(crate) fn poll_once_with(
 const PAUSE_WAIT: Duration = Duration::from_secs(2);
 const PAUSE_REINTERRUPT: Duration = Duration::from_millis(5);
 
-/// How long a backup's pause lets a pass already running end by itself (R2). Not used yet: the
-/// stub interrupts at once.
-pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(2);
-
 #[derive(Default)]
 struct State {
     stop: bool,
@@ -274,15 +353,11 @@ struct State {
     /// Tests: told when a pass registers (just before its checkpoint statement).
     #[cfg(test)]
     on_pass_start: Option<Sender<()>>,
-    /// Tests: a pass that has registered waits here until the sender is used or dropped.
-    #[cfg(test)]
-    gate: Option<std::sync::mpsc::Receiver<()>>,
-    /// Tests: told when a pause finds a pass running and is about to deal with it.
-    #[cfg(test)]
-    on_pause_waiting: Option<Sender<()>>,
-    /// Trace: interrupts sent by pauses, passes started, and every finished pass.
+    /// Trace: interrupts sent by pauses, passes started, every finished pass, polls done.
     #[cfg(test)]
     interrupts_sent: u32,
+    #[cfg(test)]
+    polls: u32,
     #[cfg(test)]
     passes_started: u32,
     #[cfg(test)]
@@ -319,6 +394,9 @@ pub(crate) struct Shared {
     wake: Condvar,
     /// Wakes a [`Pause`] waiting for the pass to end.
     pass_done: Condvar,
+    /// Tests: wakes `wait_for_polls`.
+    #[cfg(test)]
+    polled: Condvar,
 }
 
 impl Shared {
@@ -349,14 +427,11 @@ impl Shared {
         }
     }
 
-    /// Tests: a pass that holds a gate waits here (outside the lock) until it opens.
+    /// Tests: the thread finished one poll (decision and, if any, pass).
     #[cfg(test)]
-    fn wait_gate(&self) {
-        let gate = self.lock().gate.take();
-        if let Some(gate) = gate {
-            // A dropped sender opens the gate too, so a failing test cannot hang the thread.
-            let _ = gate.recv();
-        }
+    fn note_poll(&self) {
+        self.lock().polls += 1;
+        self.polled.notify_all();
     }
 
     #[cfg(test)]
@@ -379,18 +454,20 @@ impl Shared {
         self.lock().pass_log.clone()
     }
 
-    /// Tests: `tx` gets a message when a pause finds a pass running.
     #[cfg(test)]
-    pub(crate) fn on_pause_waiting(&self, tx: Sender<()>) {
-        self.lock().on_pause_waiting = Some(tx);
+    pub(crate) fn polls(&self) -> u32 {
+        self.lock().polls
     }
 
-    /// Tests: the next pass that registers waits until the returned sender is used or dropped.
+    /// Tests: waits (on a `Condvar`, no sleeping) until the thread has finished `target` polls.
+    /// `false` after 30 s, so a stuck thread fails the test instead of hanging it.
     #[cfg(test)]
-    pub(crate) fn hold_next_pass(&self) -> Sender<()> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.lock().gate = Some(rx);
-        tx
+    pub(crate) fn wait_for_polls(&self, target: u32) -> bool {
+        let (state, _) = self
+            .polled
+            .wait_timeout_while(self.lock(), Duration::from_secs(30), |s| s.polls < target)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.polls >= target
     }
 }
 
@@ -430,9 +507,7 @@ pub(crate) struct PauseReport {
 }
 
 impl Pause {
-    // STUB (step 1 of PERF-CHECKPOINT R2): `finish_wait` is not used yet; this is round 1's
-    // interrupt-at-once behaviour, so the new tests can be seen red against it.
-    fn new(shared: &Arc<Shared>, _finish_wait: Duration) -> Self {
+    fn new(shared: &Arc<Shared>) -> Self {
         #[cfg(test)]
         let began = Instant::now();
         let deadline = Instant::now() + PAUSE_WAIT;
@@ -440,10 +515,6 @@ impl Pause {
         state.pauses += 1;
         #[cfg(test)]
         let (pass_was_running, interrupts_before) = (state.pass.is_some(), state.interrupts_sent);
-        #[cfg(test)]
-        if pass_was_running && let Some(tx) = &state.on_pause_waiting {
-            let _ = tx.send(());
-        }
         while let Some(handle) = state.pass.as_ref() {
             let now = Instant::now();
             if now >= deadline {
@@ -547,15 +618,8 @@ impl Checkpointer {
 
     /// Pauses the checkpointer until the returned guard drops: interrupts a pass in flight and
     /// waits (bounded) for it to end, so a TRUNCATE checkpoint right after finds the lock free.
-    #[cfg(test)]
     pub(crate) fn pause(&self) -> Pause {
-        Pause::new(&self.shared, Duration::ZERO)
-    }
-
-    /// The backup's pause (PERF-CHECKPOINT R2): no pass starts, and a pass already running gets
-    /// up to `finish_wait` to end by itself before it is interrupted.
-    pub(crate) fn pause_for_backup(&self, finish_wait: Duration) -> Pause {
-        Pause::new(&self.shared, finish_wait)
+        Pause::new(&self.shared)
     }
 
     #[cfg(test)]
@@ -624,6 +688,8 @@ fn run_thread(shared: &Shared, db: &Path, policy: Policy, observer: Option<&Send
         {
             let _ = observer.send(pass);
         }
+        #[cfg(test)]
+        shared.note_poll();
     }
 }
 
@@ -648,20 +714,15 @@ pub(crate) struct WalFrames {
 #[cfg(test)]
 pub(crate) fn wal_frames(db: &Path) -> Option<WalFrames> {
     use std::io::Read;
-    let mut name = db.as_os_str().to_os_string();
-    name.push("-shm");
     let mut header = [0_u8; 136];
-    std::fs::File::open(PathBuf::from(name))
+    std::fs::File::open(shm_path(db))
         .ok()?
         .read_exact(&mut header)
         .ok()?;
-    let word = |at: usize| {
-        u32::from_ne_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
-    };
     Some(WalFrames {
-        mx_frame: word(16),
-        n_backfill: word(96),
-        n_backfill_attempted: word(128),
+        mx_frame: shm_word(&header, SHM_MX_FRAME),
+        n_backfill: shm_word(&header, SHM_N_BACKFILL),
+        n_backfill_attempted: shm_word(&header, SHM_N_BACKFILL_ATTEMPTED),
     })
 }
 

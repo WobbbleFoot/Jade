@@ -12,7 +12,7 @@ use unicase::UniCase;
 
 use super::SqliteStorage;
 use super::checkpointer::{
-    Checkpointer, FINISH_WAIT, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
 };
 use crate::error::{AppError, Result};
 
@@ -198,10 +198,7 @@ impl SqliteStorage {
         // Our own background pass must not hold the checkpoint lock against this one: pause the
         // thread until this function returns, on every path.
         #[cfg_attr(not(test), allow(unused_variables))]
-        let pause = self
-            .checkpointer
-            .as_ref()
-            .map(|checkpointer| checkpointer.pause_for_backup(FINISH_WAIT));
+        let pause = self.checkpointer.as_ref().map(Checkpointer::pause);
         #[cfg(test)]
         self.trace_pause(pause.as_ref(), frames_before, pause_began.elapsed());
         #[cfg(test)]
