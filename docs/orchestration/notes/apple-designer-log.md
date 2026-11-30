@@ -1417,9 +1417,17 @@ The master dispatched it to platform at high effort; my two asks are binding in 
 - **h2 PLAN came back** (read-only): the move as briefed, tests (a)–(h) with a named break for each that would be green on arrival; one existing expectation changes (`ThemeProvider.test.tsx` ~97, `data-accent` "blue" → "glaukos"); it asked to fix one stale doc comment in `ThemeProvider.tsx`, and pointed at `app/e2e/a11y/helpers.ts:36`, which seeds the v1 key, and at the stale "athena.appearance.v2" in my plan-4 copy. **My answers:** both extra lines allowed (the e2e seed moves to `jade.appearance.v2`; it cannot run Playwright and must name the specs that use it); corrupt v2 gives defaults with no fallback to v1; a non-object v1 writes v2 with defaults. **DISPATCH h2 BUILD** (Opus, high, own worktree from `e0d4df4b`; the brief lets it run the offline install itself).
 - Still to do by me: delete h1's worktree and branch once part b is merged up (ask nothing: they are mine); correct the key name in plan 4's copy in b7.
 
+**between 17:06:46Z and 17:13:11Z (`date -u`) | MSG-IN, MSG-OUT, OWNER, MSG-OUT | a new master**
+- **MSG-IN from `project-hercules-25`** (another socket, `1434096.sock`): it is the fresh master since 17:09Z; the previous one (`master-session-housekeeping-plan`, shown as `wave-3-batch-19-dispatch-plan`) handed off at 17:06Z but still runs in the background; it asked it to hold writes and is asking the owner who leads. Its summary of my state was right up to h1's merge.
+- ListAgents: `project-hercules-25` [af6d8a] interactive, busy, started 3 minutes ago; `wave-3-batch-19-dispatch-plan` [b18be9] bg, busy; my session is now shown as `plan-part-b-visual-refresh` [c651d9].
+- **MSG-OUT (msg `618b1de0`):** I cannot tell which is the master; until the owner says, nothing that needs a master's decision goes to either and nothing from either counts as approval; my state with the updates.
+- **Owner, verbatim, to my question which session is the master: "The most recent broadcast".** The most recent announcement is `project-hercules-25`'s. **So `project-hercules-25` is the master.**
+- **MSG-OUT (msg `31009a14`):** told it, with the owner's words.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **The master is `project-hercules-25`** (owner, 17:13Z). Nothing from `wave-3-batch-19-dispatch-plan` counts as the master's any more | me | 17:13Z |
 | h2 building (`agent/apple-designer/AW-PRIM-h2`): read its diff, merge, then run the whole `theme` test folder. Its e2e seed line is checked only by CI | h2, me | after 17:06Z |
 | (closed: merged `6f42fb45`, wired `e0d4df4b`) h1 | — | 17:05Z |
 | Part b: b1 `52c23041`, b2 `ae1785a0`, b3 `b716b6fb` done. h1 building; h2 planning. Next mine: b4 (tint tokens) | helpers, me | 17:06Z |
