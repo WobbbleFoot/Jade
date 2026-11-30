@@ -12,6 +12,7 @@
 import { extent } from "d3-array";
 import { scaleLinear } from "d3-scale";
 import { curveMonotoneX, line as d3line } from "d3-shape";
+import { mirrorX, useRtl } from "../charts/direction";
 import { CHART_FILL, CHART_STROKE, type ChartColor } from "../charts/palette";
 import { type ChartDatum, type Margins, yScale } from "../charts/scales";
 import { cx } from "../primitives/cx";
@@ -42,6 +43,7 @@ export function sparkPoints(
   width: number,
   height: number,
   baseline: "min" | "zero" = "min",
+  rtl = false,
 ): [number, number][] {
   const clean = values.map((v) => (Number.isFinite(v) ? v : 0));
   if (clean.length === 0) return [];
@@ -63,7 +65,8 @@ export function sparkPoints(
       .domain(flat ? [lo - 1, hi + 1] : [lo, hi])
       .range([height - MARGINS.bottom, MARGINS.top]);
   }
-  return clean.map((v, i) => [x(clean.length === 1 ? 0 : i), y(v)]);
+  // Time runs the way the eye does (A-RTL-CHARTS): right to left, the newest point is leftmost.
+  return clean.map((v, i) => [mirrorX(x(clean.length === 1 ? 0 : i), width, rtl), y(v)]);
 }
 
 export function Sparkline({
@@ -75,7 +78,7 @@ export function Sparkline({
   height = SPARKLINE_HEIGHT,
   className,
 }: SparklineProps) {
-  const points = sparkPoints(values, width, height, baseline);
+  const points = sparkPoints(values, width, height, baseline, useRtl());
   const path = d3line().curve(curveMonotoneX)(points) ?? "";
   const last = points.at(-1);
   return (

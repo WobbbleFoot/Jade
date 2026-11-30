@@ -176,10 +176,10 @@ test("direction and language are set before React renders", async ({ page }) => 
   ).toBe("rtl/ar-XB");
 });
 
-test("time charts keep time running left to right", async ({ page }) => {
-  await openLocale(page, LOCALE, SIZES.main.default);
+/** A-RTL-CHARTS: the heatmap's first (oldest) cell against its last, and the plot's direction. */
+async function heatmapOrder(page: Page) {
   await expect(page.getByTestId("heat-cell").first()).toBeVisible();
-  const order = await page.evaluate(() => {
+  return page.evaluate(() => {
     const cells = [...document.querySelectorAll<SVGRectElement>('[data-testid="heat-cell"]')];
     const x = (el: Element) => el.getBoundingClientRect().left;
     const first = cells[0];
@@ -189,7 +189,17 @@ test("time charts keep time running left to right", async ({ page }) => {
       firstBeforeLast: first && last ? x(first) < x(last) : false,
     };
   });
-  expect(order).toEqual({ svgDir: "ltr", firstBeforeLast: true });
+}
+
+test("time charts run right to left in RTL", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  expect(await heatmapOrder(page)).toEqual({ svgDir: "rtl", firstBeforeLast: false });
+});
+
+// Control: left to right keeps the old reading, so the mirror is not applied everywhere.
+test("time charts run left to right in an LTR locale (control)", async ({ page }) => {
+  await openLocale(page, "en", SIZES.main.default);
+  expect(await heatmapOrder(page)).toEqual({ svgDir: "ltr", firstBeforeLast: true });
 });
 
 test("the Today summary keeps each count next to its label", async ({ page }) => {

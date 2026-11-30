@@ -23,6 +23,9 @@ export interface SelectOption<V extends string = string> {
   label: ReactNode;
   icon?: ReactNode | undefined;
   disabled?: boolean | undefined;
+  /** Language and direction of this option's own text (a language picker lists each in its own). */
+  lang?: string | undefined;
+  dir?: "ltr" | "rtl" | undefined;
 }
 
 export type SelectSize = "sm" | "md";
@@ -120,6 +123,8 @@ export function Select<V extends string = string>({
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
+                  lang={option.lang}
+                  dir={option.dir}
                   className={SELECT_ITEM}
                 >
                   <span className="flex w-4 shrink-0 items-center justify-center">

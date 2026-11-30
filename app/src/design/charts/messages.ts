@@ -6,6 +6,7 @@
  * The `summarize*` functions are pure: they reduce chart data to the facts a screen-reader
  * summary needs (`aria-describedby` on every chart).
  */
+import { currentLocale } from "../../i18n";
 import type { ChartDatum } from "./scales";
 
 export interface SeriesSummary {
@@ -46,14 +47,41 @@ export interface ChartMessages {
   heatmapSummary: (title: string, s: HeatmapSummary) => string;
 }
 
-const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const PERCENT = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-const DATE = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
+/**
+ * The one private helper (taken by I18N-LANGS a3, whose shared `fmt` replaces it): Intl formatters
+ * for the active locale with Western digits in every language (A-I18N-DIGITS). Cached per locale
+ * so a language switch is picked up without a reload.
+ */
+const formatters = new Map<
+  string,
+  { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
+>();
+function intl() {
+  const code = currentLocale();
+  let f = formatters.get(code);
+  if (!f) {
+    const make = (tag: string) => ({
+      number: new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }),
+      percent: new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }),
+      date: new Intl.DateTimeFormat(tag, {
+        weekday: "short",
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      }),
+    });
+    try {
+      f = make(`${code}-u-nu-latn`);
+    } catch {
+      f = make("en-u-nu-latn"); // a tag Intl rejects (a development pseudo-locale)
+    }
+    formatters.set(code, f);
+  }
+  return f;
+}
+const NUMBER = { format: (n: number) => intl().number.format(n) };
+const PERCENT = { format: (n: number) => intl().percent.format(n) };
+const DATE = { format: (d: Date) => intl().date.format(d) };
 
 export const DEFAULT_CHART_MESSAGES: ChartMessages = {
   roleDescription: "chart",

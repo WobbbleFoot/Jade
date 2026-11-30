@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { Folder } from "lucide-react";
 import { useState } from "react";
 import { CountPill, MenuItem, Sidebar, type SidebarProps, type TreeNode } from ".";
+import { setLocale } from "../../i18n";
 import { renderThemed } from "../testing";
 
 const NODES: TreeNode[] = [
@@ -104,6 +105,25 @@ describe("Sidebar", () => {
     expect(item("Today")).toHaveFocus();
     await user.keyboard("{End}");
     expect(item("Decks")).toHaveFocus();
+  });
+
+  it("type-ahead lowercases with the active locale (Turkish dotless i)", async () => {
+    const nodes: TreeNode[] = [
+      { id: "z", label: "Zeta" },
+      { id: "i", label: "I\u0307ris" },
+      { id: "dotless", label: "Ilık" },
+    ];
+    try {
+      setLocale("tr");
+      const user = userEvent.setup();
+      renderThemed(<Example nodes={nodes} selectedId={undefined} />);
+      await user.tab();
+      // Shift+I is "I", which Turkish lowercases to the dotless "ı": it finds "Ilık" ("ılık").
+      await user.keyboard("I");
+      expect(item("Ilık")).toHaveFocus();
+    } finally {
+      setLocale("en");
+    }
   });
 
   it("jumps by typeahead and toggles via the chevron without selecting", async () => {

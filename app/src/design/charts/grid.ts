@@ -17,7 +17,8 @@ export interface CursorSteps {
 /**
  * Next cursor position for a key, or `undefined` when the key is not ours (so the event is left
  * alone). `null` = cursor cleared (Escape). From no cursor, any movement key lands on the first
- * (or, for End/ArrowLeft, last) item.
+ * (or, for End and a backward step, last) item. `steps.horizontal` is the forward step: callers
+ * negate it in right-to-left so the arrow keys follow the eye.
  */
 export function moveCursor(
   current: number | null,

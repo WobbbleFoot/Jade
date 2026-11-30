@@ -24,6 +24,7 @@ import {
 } from "react";
 import { cx } from "../primitives/cx";
 import { CHART_BG, type ChartColor } from "./palette";
+import { useRtl } from "./direction";
 import { moveCursor, type CursorSteps } from "./grid";
 import type { ChartMessages } from "./messages";
 
@@ -52,18 +53,29 @@ export function useElementWidth(fallback = DEFAULT_CHART_WIDTH) {
   return { ref, width };
 }
 
-/** The active-datum cursor: keyboard + pointer. */
+/**
+ * The active-datum cursor: keyboard + pointer. In right-to-left the arrows follow the eye, so
+ * ArrowLeft steps to the later datum (the horizontal step is negated); Home and End stay first and
+ * last in time, and a vertical step is unaffected.
+ */
 export function useChartCursor(count: number, steps?: CursorSteps) {
+  const rtl = useRtl();
   const [active, setActive] = useState<number | null>(null);
   const clamped = active !== null && active < count ? active : null;
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const next = moveCursor(clamped, e.key, count, steps);
+      const base = steps ?? { horizontal: 1, vertical: 0 };
+      const next = moveCursor(
+        clamped,
+        e.key,
+        count,
+        rtl ? { ...base, horizontal: -base.horizontal } : base,
+      );
       if (next === undefined) return;
       e.preventDefault();
       setActive(next);
     },
-    [clamped, count, steps],
+    [clamped, count, steps, rtl],
   );
   return { active: clamped, setActive, onKeyDown };
 }
@@ -238,8 +250,8 @@ export function ChartFrame({
           width={width}
           height={height}
           viewBox={`0 0 ${String(width)} ${String(height)}`}
-          // Time runs left to right in every locale (RTL-DS): `dir` is not mapped on <svg>, CSS is.
-          style={{ direction: "ltr" }}
+          // The plot takes the document's direction (A-RTL-CHARTS): the charts mirror their own
+          // geometry, and `text-anchor` start/end follow this inherited `direction`.
           className="block overflow-visible"
         >
           {renderPlot(width, active)}

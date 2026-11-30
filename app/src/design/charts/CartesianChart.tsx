@@ -12,6 +12,7 @@ import { area as d3area, curveMonotoneX, line as d3line } from "d3-shape";
 import { sum } from "d3-array";
 import { cx } from "../primitives/cx";
 import type { SeriesDef } from "./adapters";
+import { mirrorX, useRtl } from "./direction";
 import {
   ChartFrame,
   DEFAULT_CHART_HEIGHT,
@@ -113,6 +114,7 @@ function CartesianChart({
   onActivate,
   className,
 }: CartesianChartProps & { kind: Kind }) {
+  const rtl = useRtl();
   const messages = chartMessages(messagesProp);
   const format = formatValue ?? messages.formatNumber;
   const series = resolveSeries(seriesProp, title);
@@ -153,20 +155,28 @@ function CartesianChart({
       className={className}
       legend={(showLegend ?? multi) ? series : undefined}
       onActivate={onActivate}
-      indexAt={(px, _py, width) => indexAtX(xBand(data, width, padding), px)}
+      indexAt={(px, _py, width) => indexAtX(xBand(data, width, padding), mirrorX(px, width, rtl))}
       tooltipFor={(i, width) => {
         const d = data[i];
         if (!d) return null;
         const x = xBand(data, width, padding);
         const y = yScale(data, stacked, height);
         const top = stacked ? sum(d.values) : Math.max(0, ...d.values);
-        return { content: tooltipContent(d), x: bandCentre(x, d.key), y: y(top) };
+        return {
+          content: tooltipContent(d),
+          x: mirrorX(bandCentre(x, d.key), width, rtl),
+          y: y(top),
+        };
       }}
       renderPlot={(width, active) => {
         const x = xBand(data, width, padding);
         const y = yScale(data, stacked, height);
         const stride = labelStride(data.length, width - MARGINS.left - MARGINS.right, X_LABEL_GAP);
         const baseline = y(0);
+        // Geometry is laid out left to right, then mirrored: the identity left to right.
+        const mx = (v: number) => mirrorX(v, width, rtl);
+        /** Left edge of a rect `w` wide that starts at `left` when laid out left to right. */
+        const ml = (left: number, w: number) => (rtl ? width - left - w : left);
         return (
           <>
             {/* Gridlines and y ticks */}
@@ -175,15 +185,15 @@ function CartesianChart({
                 <g key={t}>
                   {t > 0 && (
                     <line
-                      x1={MARGINS.left}
-                      x2={width - MARGINS.right}
+                      x1={mx(MARGINS.left)}
+                      x2={mx(width - MARGINS.right)}
                       y1={y(t)}
                       y2={y(t)}
                       className="stroke-chart-grid"
                     />
                   )}
                   <text
-                    x={MARGINS.left - TICK_PAD}
+                    x={mx(MARGINS.left - TICK_PAD)}
                     y={y(t)}
                     dy="0.32em"
                     textAnchor="end"
@@ -199,7 +209,7 @@ function CartesianChart({
               data[active] &&
               (stacked ? (
                 <rect
-                  x={(x(data[active].key) ?? 0) - (x.step() * padding) / 2}
+                  x={ml((x(data[active].key) ?? 0) - (x.step() * padding) / 2, x.step())}
                   width={x.step()}
                   y={MARGINS.top}
                   height={baseline - MARGINS.top}
@@ -207,29 +217,31 @@ function CartesianChart({
                 />
               ) : (
                 <line
-                  x1={bandCentre(x, data[active].key)}
-                  x2={bandCentre(x, data[active].key)}
+                  x1={mx(bandCentre(x, data[active].key))}
+                  x2={mx(bandCentre(x, data[active].key))}
                   y1={MARGINS.top}
                   y2={baseline}
                   className="stroke-chart-crosshair"
                 />
               ))}
             {stacked ? (
-              <Bars data={data} series={series} x={x} y={y} active={active} />
+              <Bars data={data} series={series} x={x} y={y} mx={mx} ml={ml} active={active} />
             ) : (
               <Lines
                 data={data}
                 series={series}
                 x={x}
                 y={y}
+                mx={mx}
+                ml={ml}
                 active={active}
                 area={kind === "area"}
               />
             )}
             {/* Baseline and x labels */}
             <line
-              x1={MARGINS.left}
-              x2={width - MARGINS.right}
+              x1={mx(MARGINS.left)}
+              x2={mx(width - MARGINS.right)}
               y1={baseline}
               y2={baseline}
               className="stroke-chart-axis"
@@ -239,7 +251,7 @@ function CartesianChart({
                 i % stride === 0 ? (
                   <text
                     key={d.key}
-                    x={bandCentre(x, d.key)}
+                    x={mx(bandCentre(x, d.key))}
                     y={height - MARGINS.bottom + X_LABEL_PAD}
                     dy="0.71em"
                     textAnchor="middle"
@@ -262,10 +274,14 @@ interface MarksProps {
   series: readonly SeriesDef[];
   x: ReturnType<typeof xBand>;
   y: ReturnType<typeof yScale>;
+  /** Mirrors an x laid out left to right (identity in left-to-right). */
+  mx: (x: number) => number;
+  /** Left edge of a rect (left, width) laid out left to right, mirrored. */
+  ml: (left: number, width: number) => number;
   active: number | null;
 }
 
-function Bars({ data, series, x, y, active }: MarksProps) {
+function Bars({ data, series, x, y, ml, active }: MarksProps) {
   const stacks = stackValues(data);
   return (
     <g>
@@ -284,7 +300,7 @@ function Bars({ data, series, x, y, active }: MarksProps) {
             return (
               <rect
                 key={s.key}
-                x={x(d.key) ?? 0}
+                x={ml(x(d.key) ?? 0, Math.max(1, x.bandwidth()))}
                 width={Math.max(1, x.bandwidth())}
                 y={y(y1)}
                 height={Math.max(0, y(y0) - y(y1))}
@@ -298,12 +314,12 @@ function Bars({ data, series, x, y, active }: MarksProps) {
   );
 }
 
-function Lines({ data, series, x, y, active, area }: MarksProps & { area: boolean }) {
+function Lines({ data, series, x, y, mx, active, area }: MarksProps & { area: boolean }) {
   return (
     <g className="motion-safe:animate-fade-in motion-reduce:animate-fade-in">
       {series.map((s, j) => {
         const value = (d: ChartDatum) => y(d.values[j] ?? 0);
-        const centre = (d: ChartDatum) => bandCentre(x, d.key);
+        const centre = (d: ChartDatum) => mx(bandCentre(x, d.key));
         const path = d3line<ChartDatum>().x(centre).y(value).curve(curveMonotoneX)(data) ?? "";
         const fill = area
           ? (d3area<ChartDatum>().x(centre).y0(y(0)).y1(value).curve(curveMonotoneX)(data) ?? "")

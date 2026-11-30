@@ -19,6 +19,7 @@
  * the caller's context menu. Rows are a flat list (`flattenVisible`), the virtualisation seam.
  */
 import { ChevronRight } from "lucide-react";
+import { currentLocale } from "../../i18n";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -330,11 +331,11 @@ export function Sidebar({
       const buffer = typeahead.current;
       buffer.text = now - buffer.at > TYPEAHEAD_RESET_MS ? event.key : buffer.text + event.key;
       buffer.at = now;
-      const query = buffer.text.toLocaleLowerCase();
+      const query = buffer.text.toLocaleLowerCase(currentLocale());
       // A repeated single letter cycles; a longer prefix stays on the current row if it matches.
       const from = buffer.text.length === 1 ? index + 1 : index;
       const ordered = [...rows.slice(from), ...rows.slice(0, from)];
-      go(ordered.find((r) => r.node.label.toLocaleLowerCase().startsWith(query)));
+      go(ordered.find((r) => r.node.label.toLocaleLowerCase(currentLocale()).startsWith(query)));
     } else handled = false;
     if (handled) {
       event.preventDefault();
