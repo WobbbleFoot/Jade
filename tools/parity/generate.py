@@ -1115,6 +1115,191 @@ def scenario_load_balancer(tmp: str) -> list:
 KINDS.append(("load_balancer", scenario_load_balancer))
 
 
+# ---------------------------------------------------------------------------------------------
+# (12) learning session (LEARN-QUEUE-PARITY): the intraday learning queue under the wall clock.
+#
+# Anki keeps one `current_learning_cutoff` per built queue: set at build, moved to the time of
+# every answer, and to the clock when all counts are zero (rslib/src/scheduler/queue/mod.rs:
+# 189-195, 216-229; learning.rs:33-67, 107-150). Time passing alone does not move it, so the
+# replay has to be given the same seconds. Determinism: the scenario is built first, against a
+# planned whole second T0 in the near future; every operation then runs at T0 + k seconds
+# (+0.05 s) and the scenario is run again from scratch if any operation finished in a different
+# whole second. All dues are written as seconds from T0 and replayed with a fixed clock at T0 + k.
+# Each scenario lasts at most a few seconds of wall time (cards sit just past the window edge
+# instead of waiting minutes).
+
+LS_LEARN = {"type": 1, "queue": 1, "left": 2, "reps": 1}
+
+
+def ls_learn(due: int, reps: int = 1) -> dict:
+    return {**LS_LEARN, "reps": reps, "dueSecs": due}
+
+
+LS_NEW = {"type": 0, "queue": 0}
+
+# Cutoff = build time T0, learn-ahead 1200 s. The answered card x (Again) falls due in 60 s; the
+# next card y is `1200 + off` after T0. Nudge only if y.due + 1 < cutoff (learning.rs:117).
+LS_SCENARIOS = [
+    (
+        f"nudge_next_due_cutoff_{name}",
+        [("x", ls_learn(-30)), ("y", ls_learn(1200 + off))],
+        [("fetch", 0), ("answer", 0, "x", "again"), ("fetch", 0)],
+    )
+    for name, off in (("minus2", -2), ("minus1", -1), ("at", 0), ("plus1", 1))
+] + [
+    # The requeue sees the cutoff as the previous answer left it (build time T0), not the answer
+    # time T0+3: with a cutoff of T0 the nudge window ends at T0+1200, so y (T0+1200) is not
+    # nudged behind (1200 + 1 < 1200 is false); a window moved to T0+3 would nudge.
+    (
+        "requeue_uses_the_cutoff_before_the_answer",
+        [("x", ls_learn(-30)), ("y", ls_learn(1200))],
+        [("fetch", 0), ("answer", 3, "x", "again"), ("fetch", 3)],
+    ),
+    # Counts and presentation hold still without an answer: l (T0+1202) is outside the window
+    # (cutoff T0 + 1200) even at T0+3; the answer moves the cutoff to T0+3 (window T0+1203).
+    (
+        "window_is_anchored_at_the_last_answer",
+        [("n", LS_NEW), ("l", ls_learn(1202))],
+        [("fetch", 0), ("fetch", 3), ("answer", 3, "n", "easy"), ("fetch", 3)],
+    ),
+    # All counts zero: a fetch moves the cutoff to now (T0+3, window T0+1203: l1 in); then the
+    # counts are not zero and the cutoff holds (T0+6 would reach l2 at T0+1204).
+    (
+        "all_zero_refreshes_the_cutoff_once",
+        [("l1", ls_learn(1202)), ("l2", ls_learn(1204))],
+        [("fetch", 0), ("fetch", 3), ("fetch", 6)],
+    ),
+    # A due learning card waits behind the main queue until an answer moves the cutoff.
+    (
+        "due_card_waits_for_the_next_answer",
+        [("n", LS_NEW), ("l", ls_learn(2))],
+        [("fetch", 0), ("fetch", 3), ("answer", 3, "n", "good"), ("fetch", 3)],
+    ),
+    # The window edge is inclusive at build (due <= cutoff + learn-ahead), and does not move.
+    (
+        "window_edge_is_inclusive",
+        [("n", LS_NEW), ("l1", ls_learn(1200)), ("l2", ls_learn(1201))],
+        [("fetch", 0), ("fetch", 3), ("answer", 3, "n", "easy"), ("fetch", 3)],
+    ),
+    # Requeue position is by (reps == 0, due): x (Good -> +600) goes between a (+100, reps 1) and
+    # z (+10, reps 0).
+    (
+        "requeue_orders_by_reps_then_due",
+        [("n", LS_NEW), ("x", ls_learn(-30)), ("a", ls_learn(100)), ("z", ls_learn(10, reps=0))],
+        [("fetch", 0), ("answer", 0, "x", "good"), ("fetch", 0)],
+    ),
+    # "now" and "ahead" filter the whole queue: z (reps 0, due before the cutoff) sorts after a
+    # (due after it) but is shown first.
+    (
+        "now_and_ahead_are_filters",
+        [("n", LS_NEW), ("a", ls_learn(500)), ("z", ls_learn(-10, reps=0))],
+        [("fetch", 0)],
+    ),
+    # A session: answer whatever is on top, fetch after each answer.
+    (
+        "session_follows_the_top_card",
+        [("n1", LS_NEW), ("n2", LS_NEW), ("n3", LS_NEW), ("x", ls_learn(-30)), ("y", ls_learn(700)), ("w", ls_learn(1000))],
+        [("fetch", 0)]
+        + [
+            step
+            for rating in ("again", "again", "good", "again", "hard", "again", "good", "again", "good", "again", "easy", "good")
+            for step in (("answer", 0, "top", rating), ("fetch", 0))
+        ],
+    ),
+]
+
+
+class _Retry(Exception):
+    """An operation straddled a second boundary: run the scenario again."""
+
+
+def _ls_wait_until(moment: float) -> None:
+    delay = moment - time.time()
+    if delay > 0:
+        time.sleep(delay)
+
+
+def _ls_fetch(ctx: Ctx, labels: dict) -> dict:
+    q = ctx.col.sched.get_queued_cards(fetch_limit=100)
+    return {
+        "op": "fetch",
+        "order": [labels[c.card.id] for c in q.cards],
+        "queues": [int(c.queue) for c in q.cards],
+        "counts": {"new": q.new_count, "learning": q.learning_count, "review": q.review_count},
+    }
+
+
+def _ls_run(tmp: str, name: str, cards: list, ops: list, attempt: int) -> dict:
+    ctx = Ctx(tmp, f"ls_{name}_{attempt}")
+    try:
+        for label, _ in cards:
+            ctx.add("Basic", [label, "b"])
+        ctx.renumber()
+        ids = {label: ctx.cid(f"guid{i + 1:04d}") for i, (label, _) in enumerate(cards)}
+        labels = {cid: label for label, cid in ids.items()}
+        # The scenario starts at the next whole second after the (slow) setup.
+        t0 = int(time.time()) + 2
+        for label, st in cards:
+            if st["queue"] != 0:
+                c = ctx.col.get_card(ids[label])
+                c.type, c.queue, c.left, c.reps = st["type"], st["queue"], st["left"], st["reps"]
+                c.due = t0 + st["dueSecs"]
+                ctx.col.update_card(c, skip_undo_entry=True)
+        results = []
+        last = None
+        for op in ops:
+            _ls_wait_until(t0 + op[1] + 0.05)
+            if op[0] == "fetch":
+                last = _ls_fetch(ctx, labels)
+                results.append(last)
+            else:
+                _, at, label, rating = op
+                if label == "top":
+                    label = last["order"][0] if last and last["order"] else None
+                if label is None:
+                    results.append({"op": "answer", "card": None})
+                else:
+                    answer(ctx, ids[label], rating)
+                    c = ctx.col.get_card(ids[label])
+                    out = {"op": "answer", "card": label, "rating": rating, "queue": c.queue}
+                    if c.queue == 1:
+                        out["dueSecsFromT0"] = c.due - t0
+                    results.append(out)
+            if int(time.time()) != t0 + op[1]:
+                raise _Retry
+        return {"cards": [{"label": label, "id": ids[label], "card": st} for label, st in cards], "steps": results}
+    finally:
+        ctx.close()
+
+
+def scenario_learning_session(tmp: str) -> list:
+    out = []
+    for name, cards, ops in LS_SCENARIOS:
+        for attempt in range(30):
+            try:
+                result = _ls_run(tmp, name, cards, ops, attempt)
+                break
+            except _Retry:
+                continue
+        else:
+            raise RuntimeError(f"learning_session/{name}: the clock kept crossing a second boundary")
+        out.append(
+            {
+                "name": name,
+                "input": {
+                    "cards": result["cards"],
+                    "ops": [list(op) for op in ops],
+                    "learnAheadSecs": 1200,
+                },
+                "output": {"steps": result["steps"]},
+            }
+        )
+    return out
+
+
+KINDS.append(("learning_session", scenario_learning_session))
+
+
 def write(out_dir: str, kind: str, scenarios: list) -> None:
     doc = {"kind": kind, "ankiVersion": anki_version, "generator": "tools/parity/generate.py", "scenarios": scenarios}
     with open(os.path.join(out_dir, f"{kind}.json"), "w", encoding="utf-8") as fh:

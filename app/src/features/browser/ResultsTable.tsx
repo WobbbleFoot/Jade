@@ -1,6 +1,9 @@
 /**
- * The Browser's result table. It owns the paged row cache (`useRowCache`), so rows arriving
- * while scrolling re-render only this component, not the sidebar, search bar or inspector.
+ * The Browser's result table. It owns the row-cell cache (`useRowCache`), so rows arriving while
+ * scrolling re-render only this component, not the sidebar, search bar or inspector. Rows are
+ * addressed by index (`getRowKey` is the index): ids come from the generation's `ResultPages`, so
+ * an index only ever means the row the user saw in this result set. Row heights are the Table's
+ * (`--table-row-*` tokens); nothing here knows pixels or rows per screen.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -12,16 +15,17 @@ import {
 } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { type BrowserApi, useRowCache } from "./api";
+import type { ResultPages } from "./pages";
 
 export interface ResultsTableProps {
   api: Pick<BrowserApi, "browserRows">;
   label: string;
-  ids: readonly number[];
+  /** The current result set (null while loading); its total sizes the grid. */
+  pages: ResultPages | null;
   mode: BrowserMode;
   columns: readonly BrowserColumn[];
   tableColumns: readonly TableColumn<BrowserRow>[];
-  /** Changes whenever the result set must be refetched (new search, columns, after an op). */
-  generation: number;
+  /** Selected row indices of `pages`' generation. */
   selection: ReadonlySet<RowKey>;
   onSelectionChange: (selection: ReadonlySet<RowKey>) => void;
   /** The active row and its cells once loaded (inspector, Toggle Suspend). */
@@ -35,20 +39,21 @@ export interface ResultsTableProps {
   emptyState: ReactNode;
 }
 
+const identity = (index: number) => index;
+
 export function ResultsTable({
   api,
   label,
-  ids,
+  pages,
   mode,
   columns,
   tableColumns,
-  generation,
   onActiveChange,
   ...table
 }: ResultsTableProps) {
-  const key = `${String(generation)}|${mode}|${columns.join(",")}`;
-  const { rows, loadRange } = useRowCache(api, ids, columns, mode, key);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const { rows, loadRange } = useRowCache(api, pages, columns, mode);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const activeId = activeIndex === null ? null : (pages?.idAt(activeIndex) ?? null);
   const activeRow = activeId === null ? null : (rows.get(activeId) ?? null);
 
   // Report the active row whenever its cells change: when it becomes active, when its page
@@ -64,15 +69,13 @@ export function ResultsTable({
     <Table<BrowserRow>
       label={label}
       columns={tableColumns}
-      rowCount={ids.length}
+      rowCount={pages?.total ?? 0}
       getRow={(i) => {
-        const id = ids[i];
+        const id = pages?.idAt(i);
         return id === undefined ? undefined : rows.get(id);
       }}
-      getRowKey={(i) => ids[i] ?? -i - 1}
-      onActiveIndexChange={(i) => {
-        setActiveId(ids[i] ?? null);
-      }}
+      getRowKey={identity}
+      onActiveIndexChange={setActiveIndex}
       onVisibleRangeChange={loadRange}
       className="min-h-0 flex-1"
       {...table}

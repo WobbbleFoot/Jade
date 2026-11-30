@@ -1,0 +1,107 @@
+/**
+ * One search generation's ids, a page at a time (WIRE-P15.01b). Core answers `browser_search_page`
+ * with `PAGE_SIZE` ids plus the total, so the grid is sized from page 0 and only the pages near the
+ * window are ever fetched. A `ResultPages` is immutable in meaning: a new search, sort, mode or
+ * refresh makes a new one (new `generation`), and everything tied to the old one (selection,
+ * cached rows) is dropped with it. Rows are addressed by index; this is where an index becomes
+ * a card or note id, so a selection can only ever resolve to the ids the user saw.
+ */
+import type { BrowserColumn, BrowserMode, commands } from "../../ipc/bindings";
+import type { Result } from "../maintenance/api";
+import { PAGE_SIZE } from "./model";
+
+export type PagesApi = Pick<typeof commands, "browserSearchPage" | "browserSearch">;
+
+export interface PageQuery {
+  text: string;
+  mode: BrowserMode;
+  column: BrowserColumn;
+  reverse: boolean;
+}
+
+/** The selection no longer matches the results it was made in. */
+export interface Stale {
+  status: "stale";
+}
+
+export class ResultPages {
+  /** Total matches, known once page 0 has arrived. */
+  total: number | null = null;
+  private readonly pages = new Map<number, readonly number[]>();
+  private readonly inflight = new Map<number, Promise<Result<readonly number[]>>>();
+
+  constructor(
+    private readonly api: PagesApi,
+    readonly query: PageQuery,
+    readonly generation: number,
+  ) {}
+
+  /** The id at `index`, or undefined while its page has not loaded. */
+  idAt(index: number): number | undefined {
+    return this.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE];
+  }
+
+  loaded(page: number): readonly number[] | undefined {
+    return this.pages.get(page);
+  }
+
+  /** Page numbers that exist for the known total. */
+  pageCount(): number {
+    return Math.ceil((this.total ?? 0) / PAGE_SIZE);
+  }
+
+  /** One page of ids; concurrent callers share one request, loaded pages are not refetched. */
+  loadPage(page: number): Promise<Result<readonly number[]>> {
+    const have = this.pages.get(page);
+    if (have) return Promise.resolve({ status: "ok", data: have });
+    const pending = this.inflight.get(page);
+    if (pending) return pending;
+    const q = this.query;
+    const run = this.api
+      .browserSearchPage(q.text, q.mode, q.column, q.reverse, page * PAGE_SIZE, PAGE_SIZE)
+      .then((r): Result<readonly number[]> => {
+        this.inflight.delete(page);
+        if (r.status === "error") return r;
+        this.total = r.data.total;
+        this.pages.set(page, r.data.ids);
+        return { status: "ok", data: r.data.ids };
+      });
+    this.inflight.set(page, run);
+    return run;
+  }
+
+  /** The ids of `indices` (ascending) when every one is on a loaded page, else null. */
+  knownIds(indices: ReadonlySet<number>): number[] | null {
+    const out: number[] = [];
+    for (const i of [...indices].sort((a, b) => a - b)) {
+      const id = this.idAt(i);
+      if (id === undefined) return null;
+      out.push(id);
+    }
+    return out;
+  }
+
+  /**
+   * The ids of the selected indices (ascending). Rows on screen resolve from the loaded pages; a
+   * selection that reaches past them (select all, a long Shift range) asks core once for this
+   * generation's whole unpaged result, and refuses if it no longer has the size the pages
+   * reported, because then an index could point at another card.
+   */
+  async resolve(indices: ReadonlySet<number>): Promise<Result<number[]> | Stale> {
+    const sorted = [...indices].sort((a, b) => a - b);
+    const known = this.knownIds(indices);
+    if (known) return { status: "ok", data: known };
+    const q = this.query;
+    const all = await this.api.browserSearch(q.text, q.mode, q.column, q.reverse);
+    if (all.status === "error") return all;
+    if (all.data.length !== this.total) return { status: "stale" };
+    const out: number[] = [];
+    for (const i of sorted) {
+      const id = all.data[i];
+      // A loaded page that disagrees with the unpaged order means the results moved.
+      if (id === undefined || (this.idAt(i) ?? id) !== id) return { status: "stale" };
+      out.push(id);
+    }
+    return { status: "ok", data: out };
+  }
+}

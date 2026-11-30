@@ -18,8 +18,11 @@ import {
   RepositionDialog,
   TagsDialog,
 } from "./BulkDialogs";
-import { type BulkApi, selectionIds, useBulkOp } from "./bulk";
+import { toast } from "../../design/primitives/toast-store";
+import type { Result } from "../maintenance/api";
+import { type BulkApi, useBulkOp } from "./bulk";
 import { FLAGS } from "./model";
+import type { Stale } from "./pages";
 import { FLAG_NAMES } from "./strings";
 
 type DialogKind =
@@ -38,8 +41,15 @@ type DialogKind =
 export interface BulkActionsProps {
   api: BulkApi;
   mode: BrowserMode;
-  /** Selected row ids (card ids in cards mode, note ids in notes mode). */
-  selected: readonly number[];
+  /** How many rows are selected (the ids are resolved only when an action runs). */
+  selectedCount: number;
+  /** The search generation the selection was made in (and the actions will be run against). */
+  generation: number;
+  /**
+   * The selected ids as cards or notes, resolved against `generation`; `stale` when the results
+   * moved since (the action must then do nothing).
+   */
+  resolve: (generation: number, want: "cards" | "notes") => Promise<Result<number[]> | Stale>;
   /** State of the active row, for Toggle Suspend. */
   activeState: RowState | null;
   /** Re-run the search after a change (or an undo). */
@@ -53,7 +63,9 @@ export interface BulkActionsProps {
 export function useBulkActions({
   api,
   mode,
-  selected,
+  selectedCount,
+  generation,
+  resolve,
   activeState,
   onChanged,
   onSearch,
@@ -62,13 +74,19 @@ export function useBulkActions({
   const op = useBulkOp(api, onChanged);
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [notetype, setNotetype] = useState<Notetype | null>(null);
-  const none = selected.length === 0;
+  const none = selectedCount === 0;
   const close = () => {
     setDialog(null);
   };
 
-  const cards = () => selectionIds(api, mode, selected, "cards");
-  const notes = () => selectionIds(api, mode, selected, "notes");
+  /** Resolves the selection against the generation it was made in; says so when that moved. */
+  const resolveIds = async (want: "cards" | "notes"): Promise<Result<number[]> | Stale> => {
+    const r = await resolve(generation, want);
+    if (r.status === "stale") toast.show({ title: ACTIONS.stale, kind: "error" });
+    return r;
+  };
+  const cards = () => resolveIds("cards");
+  const notes = () => resolveIds("notes");
 
   /** Runs `fn` with converted ids; closes the dialog on success. */
   const withIds = async (
@@ -77,7 +95,8 @@ export function useBulkActions({
     title: (n: number) => string,
   ) => {
     const ids = await (want === "cards" ? cards() : notes());
-    if (ids.status === "error" || ids.data.length === 0) return;
+    if (ids.status === "stale") close();
+    if (ids.status !== "ok" || ids.data.length === 0) return;
     const ok = await op.run(() => fn(ids.data), title);
     if (ok) close();
   };
@@ -86,6 +105,7 @@ export function useBulkActions({
   const loadNotetype = async () => {
     const ids = await notes();
     const first = ids.status === "ok" ? ids.data[0] : undefined;
+    if (ids.status === "stale") close();
     if (first === undefined) {
       setNotetype(null);
       return;
@@ -251,7 +271,9 @@ export function useBulkActions({
         <MenuItem
           disabled={none}
           onSelect={() => {
-            onExport(mode, selected);
+            void resolveIds(mode).then((r) => {
+              if (r.status === "ok") onExport(mode, r.data);
+            });
           }}
         >
           {ACTIONS.exportSelection}
@@ -391,7 +413,7 @@ export function useBulkActions({
         open={dialog === "replace"}
         onClose={close}
         busy={op.busy}
-        noteCount={selected.length}
+        noteCount={selectedCount}
         fieldNames={notetype?.fields.map((f) => f.name) ?? []}
         onConfirm={(r) => {
           void withIds(
@@ -430,7 +452,7 @@ export function useBulkActions({
                 newFields: fields,
                 newTemplates: templates,
               }),
-            () => ACTIONS.done.notetype(selected.length),
+            () => ACTIONS.done.notetype(selectedCount),
           );
         }}
       />
@@ -457,7 +479,7 @@ export function useBulkActions({
           if (!o) close();
         }}
         destructive
-        title={ACTIONS.removeDialog.title(selected.length)}
+        title={ACTIONS.removeDialog.title(selectedCount)}
         message={ACTIONS.removeDialog.body}
         confirmLabel={ACTIONS.removeDialog.confirm}
         cancelLabel={ACTIONS.cancel}
