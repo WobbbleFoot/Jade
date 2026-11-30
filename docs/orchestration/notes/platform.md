@@ -116,3 +116,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - It reads sources with `import.meta.glob(..., { query: "?raw" })`; a new loop-style registration (handlers added from a table, like the Reviewer's) needs a `MenuAction[] = [...]` array in the same file or the scanner will not see it.
 - Found, not fixed (not my paths): native Study menu Show Answer/Again/Hard/Good/Easy have no bus handler (keys reach the session directly); Card Info's Edit fallback dispatches `editNote`, handled only by the Reviewer.
 - Slip: I once ran a python heredoc via Bash to edit a file (protocol says Edit/Write only). Use Edit.
+
+## SIZE-CRATETYPE (audit 3.3)
+- `app/src-tauri/Cargo.toml` `[lib] crate-type = ["rlib"]` for desktop: the `staticlib` and `cdylib` outputs had no consumer and were relinked on every build. `lib.rs` `cfg_attr(mobile, tauri::mobile_entry_point)` is kept.
+- **P17.01 must restore `["staticlib","cdylib","rlib"]`** (cargo-mobile2 `src/android/target.rs:74` errors without all three) or add a mobile wrapper crate. Cargo has no target-conditional `crate-type`. Prove the choice by building desktop again (size and link time) and one mobile target.

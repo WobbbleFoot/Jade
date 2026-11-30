@@ -11,7 +11,12 @@ default-run = "athena-app"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name (cargo#8519 on Windows).
 name = "athena_app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop only needs `rlib` (the bin links it). The default Tauri template's `staticlib` + `cdylib`
+# had no consumer here and cost a ~450 MB archive and a relink of a ~20 MB .so on every build.
+# P17 (mobile) MUST restore ["staticlib", "cdylib", "rlib"] or move the lib into a mobile wrapper
+# crate: cargo-mobile2 refuses to build without all three (`src/android/target.rs:74`). Cargo has no
+# target-conditional crate-type, so prove the choice in P17.01. `lib.rs` keeps `tauri::mobile_entry_point`.
+crate-type = ["rlib"]
 
 [features]
 # Developer-only binaries (`just bindings`). Off by default so installers never ship them (P16.02).
