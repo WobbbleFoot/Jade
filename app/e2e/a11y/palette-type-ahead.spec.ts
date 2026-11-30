@@ -78,9 +78,12 @@ test("Escape pressed straight after the shortcut closes the palette again", asyn
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.keyboard.press("Escape");
-  // A palette that wrongly stayed in the queue appears when its queued frame runs. Wait until every
-  // frame queued so far has run: a probe frame queued after Escape fires after all earlier ones
-  // (they are late by the same second), and nothing is pending. Then the state is final.
+  // A palette that wrongly stayed in the queue appears only after its code has loaded, it has
+  // mounted and its queued frame has run. So wait for each in turn, by state: the network idle (the
+  // palette chunk is in), then a probe frame queued now. Every frame is a second late here, so the
+  // probe fires after the palette has mounted and queued its own frame; wait until the probe has
+  // fired and nothing is pending. Then the state is final (no time window).
+  await page.waitForLoadState("networkidle");
   await page.evaluate(() => {
     const w = window as unknown as { __probeFired: boolean };
     w.__probeFired = false;

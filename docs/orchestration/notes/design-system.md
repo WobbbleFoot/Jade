@@ -222,4 +222,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `data-narrow` on `[data-app-frame]` and html computed font-size 20px at 125 % are what reflow waits on.
 - Browse has no aria-busy; keyboard flow waits on the status line "shown" + the grid + settle.
 - Palette Escape test uses an init-script `__rafPending` counter plus a probe rAF.
-- PARTIAL at first handoff: throttled x10 runs, visual proof (3+1 against baselines, never --update-snapshots) and before/after timing need a quiet machine.
+- Visual proof: 3 normal runs 0 diffs; 6x run had 6 gallery-ready 5 s timeouts (not diffs), pass at workers=1. Mutation of CommandPalette.tsx:117 is not caught by the Escape test (old or new): open item. No throttle hook in e2e; a temporary CDP one in openSection works.
