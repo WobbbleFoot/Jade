@@ -17,7 +17,7 @@
 | Step | Answers to read |
 |---|---|
 | Preact (any step touching the runtime, bundle budget or PREACT-* branches) | A-PREACT-HOLD, A-PREACT-PROOF |
-| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands) |
+| all | A-P16.01 (non-commercial rules), A-Q6 (id range guard, for anything that reads external data), A-ANKI-REF (where Anki's source is; refused commands), A-NAME-JADE (the product is named Jade; Athena is internal) |
 | P04.05 | A-Q14 |
 | P05.05 | A-P05.05 |
 | P05.06 / P15.07 (parity) | A-Q22, A-P12.01, A-Q20, A-Q12 |
@@ -235,3 +235,16 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 **A-CARDINFO-STUDY-TEST — The Study key-guard test may focus a named button.** CARDINFO-BROWSE found and fixed a real bug: while a lazily loaded sheet was still mounting in Study, Space or 1 could reveal or answer the card behind (Reviewer `sheetOpen`, commit a79d044). The existing test `StudyScreen.test.tsx` "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind" focused the sheet's first button, which is now Edit Note, and only passed because of that bug. Owner's answer to the master, verbatim (chosen option, 2026-11-30): "Approve the selector (Recommended)". Option text: "The test focuses the sheet's \"Technical details\" button by name instead of the first button. Every assertion stays unchanged. Listed before/after in the report." Scope: that one selector in that one test, in step CARDINFO-BROWSE.
 
 **A-PREACT-HOLD — Stay on React at least until the redesign is done (amends A-PREACT-PROOF).** The owner asked (through the read-only chat session) which fix the master recommends for Preact's key-loss window (R26). The master recommended staying on React through the AW redesign (AW-PRIM to AW-CLEAN) and revisiting Preact once afterwards, only with a Preact-side effect flush, and only if a measured table shows a startup gain you can feel in the real webview and zero lost keys with the full suites green. Owner's answer to the master, verbatim (2026-11-30): "Stay on react for now at least until the redesign and let chat agent know this too". **Action (master):** no Preact merge before AW-CLEAN (P19.10). `master/PREACT` and the Preact branches stay local and untouched. A-PREACT-PROOF's "merge now" is on hold until the owner reopens it. R19 (total bundle) and AW-PRIM's startup headroom are handled under React, by a budget re-measure if needed (owner's call, as with A-BUNDLE-REBASE).
+
+**A-NAME-JADE — The product is named Jade; Athena stays the internal name (2026-11-30).** Owner's words to the master, verbatim: "BIG DESIGN CHANGE RELAY THIS TO EVERY AGENT YOU CAN COMMUNICATE TO. THE OFFICIAL PRODUCT NAME IS NO LONGER ATHENA IT IS NOW 'Jade' CHANGE EVERY UI/UX LOCAL WORKAROUND. keep the internal name Athena for pushes and stuff thats fine."
+- **User-facing name: Jade.** Every place a user sees the product name says Jade: window titles, menus, About and legal pages, onboarding and help text, i18n catalogues, notifications, the installer and product name (`productName`), desktop entries, user documentation, the website, release notes, and the sync server's user-facing text.
+- **Internal name: Athena, unchanged.** The repository, branches, commit messages, crate and package names (`athena-core`, `athena-cli`, …), code identifiers, the bundle id `io.github.wobbblefoot.athena` (A-Q5; keeping it keeps every profile's data folder where it is), file formats and orchestration docs.
+- **Mechanism:** the name comes from `APP_NAME` (`crates/core/src/brand.rs`) and the app-name variable in the i18n catalogues. Nothing new may write the product name as a literal in user-visible text.
+- **Hard rules unchanged:** never "Anki" in the product name. A-P16.01 still applies: before publishing, check that no other study or flashcard app uses "Jade" where we publish.
+- **Amendment (2026-11-30, owner's answers to the master, chosen options verbatim):**
+  - Copyright holder: "\"The Jade contributors\" (Recommended)". About, the installers, the legal notices and the docs say "Copyright © 2026 The Jade contributors" and publisher "The Jade contributors". This replaces A-P16.01 (3)'s "The Athena contributors".
+  - App id: "Change to ...jade". The bundle identifier becomes `io.github.wobbblefoot.jade` (replacing A-Q5's `…athena`). Every profile's data must move with it, through a **one-time migration so nothing is lost**:
+    - on first start, if the old app-id data folders exist and the new ones don't, copy them across, verify the copy, and only then retire the old ones;
+    - the same for config, local data, the webview's stored preferences and any keychain entries named after the id;
+    - it is data-safety code: tested, never deletes before a verified copy, and safe to interrupt.
+- **Index:** all steps.
