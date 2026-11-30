@@ -620,10 +620,16 @@ STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY and GALLERY-AXE-FAST are on `main`: ev
 - **GALLERY-AXE-FAST**: `window.__gallery` (dev only) has `unmount()` (returns what is left outside `#root`, deletes nothing), `mount(params)`, `restoreHtml()`, `reinstall()`; `gallery-helpers.ts` exports the worker-scoped `galleryWalker` (own context and page, 1280 × 800, fixed clock), `resetGallery()`, an empty `PORTAL_ALLOWLIST`, and `test`; `openSection()` unchanged; `gallery-reuse.spec.ts` has 3 self-tests; 3 cold-boot tests. Contracts: `[data-gallery-ready]` on the single-section `<main>`, exactly one `[data-gallery-section="<id>"]`.
   **A fact that changes my AW-PRIM plan slightly:** "There is no text-size or locale param in the gallery today." My walker's `xlarge` pass (first plan, §3 AW-CLEAN and §1) needs a text-size param in `GalleryParams` first: a small addition in my own lane (`dev-gallery/params.ts`, `main.tsx`), to go into AW-PRIM with a test. Not a design change; noted so it is not a surprise.
 
+**00:38Z (exact) | MSG-IN | master: "quiet please", about 40 min from 00:39Z**
+For E2E-NO-TIMEOUTS' proof runs; the main one is my condition 1 (`gallery.visual` with `PW_VISUAL=1` against the current baselines, 3 normal runs plus 1 at 6× throttle). It reports the rest built: all 8 waits replaced; `openSection` waits for ready, then settled; the `goTo` h1-in-main contract holds for all six screens it is called with (today, decks, browse, stats, notetypes, settings). "done" follows.
+
+**00:38Z | MSG-OUT + HOLD | quiet confirmed** (msg `c0ed0439`). Nothing of mine was running. Hold until "done": no browser, no node script, no build; docs commits only.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| E2E-NO-TIMEOUTS building; merges before AW-PRIM branches (the master tells me); then "one visible h1 inside main on every routed screen" is a contract I keep through AW | master | 00:32Z |
+| Quiet window from 00:39Z, about 40 min: nothing heavy until the master's "done" | master | 00:38Z |
+| E2E-NO-TIMEOUTS in proof runs; merges before AW-PRIM branches (the master tells me); then "one visible h1 inside main on every routed screen" (today, decks, browse, stats, notetypes, settings) is a contract I keep through AW | master | 00:38Z |
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
 | AW-PRIM: add a text-size param to the gallery (`GalleryParams`) for the walker's `xlarge` pass; import `galleryWalker` | me | AW-PRIM |
 | AW-REF: keep the 21 STUDY-ANSWER-MENU tests and the Card Info tests green; their accessible names ("More actions", "Card area", answer names) are the contract | me | AW-REF |
