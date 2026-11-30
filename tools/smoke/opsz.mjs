@@ -14,7 +14,7 @@
 //   headings  every visible h1/h2 on the first screen, as drawn, then with the heading and each
 //             element inside it set to its own size's optical size (!important inline, other axes
 //             kept, restored afterwards). Equal = drawn as intended.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,8 +23,22 @@ import { WebDriver, sleep } from "./webdriver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const targetDir = process.env.CARGO_TARGET_DIR ?? path.join(repo, "target");
+const targetDir = process.env.CARGO_TARGET_DIR ?? cargoTargetDir();
 const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "athena-app"));
+
+/** Cargo's target dir: an agent worktree's .cargo/config.toml may move it (TOOLING-2). */
+function cargoTargetDir() {
+  try {
+    const meta = execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return JSON.parse(meta).target_directory;
+  } catch {
+    return path.join(repo, "target");
+  }
+}
 const DRIVER_PORT = Number(process.env.SMOKE_DRIVER_PORT ?? 4455);
 const expectApplied = process.argv.includes("--expect-applied");
 const SIZES = [22, 26, 44, 72]; // the app's large type today (LOG 2026-11-30) and the protocol size

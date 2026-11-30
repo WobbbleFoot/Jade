@@ -6,7 +6,7 @@
 //
 // Everything runs against a throwaway XDG tree; the owner's profile is never touched.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,8 +18,22 @@ import { WebDriver, sleep } from "./webdriver.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
 const mode = process.env.SMOKE_MODE ?? "dev";
-const targetDir = process.env.CARGO_TARGET_DIR ?? path.join(repo, "target");
+const targetDir = process.env.CARGO_TARGET_DIR ?? cargoTargetDir();
 const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "athena-app"));
+
+/** Cargo's target dir: an agent worktree's .cargo/config.toml may move it (TOOLING-2). */
+function cargoTargetDir() {
+  try {
+    const meta = execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return JSON.parse(meta).target_directory;
+  } catch {
+    return path.join(repo, "target");
+  }
+}
 const fixture = path.join(repo, "crates/testkit/fixtures/parity/packages/latest-noscheduling.apkg");
 const DRIVER_PORT = Number(process.env.SMOKE_DRIVER_PORT ?? 4455);
 const PLACEHOLDER = "This window is coming soon.";
