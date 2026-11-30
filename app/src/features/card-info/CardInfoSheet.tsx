@@ -4,6 +4,7 @@ import { Spinner } from "../../design/primitives/Spinner";
 import type { CardId } from "../../ipc/bindings";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { CardInfo } from "./CardInfo";
+import { cardSearch } from "./search";
 import { STRINGS } from "./strings";
 
 export interface CardInfoSheetProps {
@@ -13,10 +14,18 @@ export interface CardInfoSheetProps {
   cardId: CardId | null;
   /** Called after the note was edited from here (the host refreshes what it shows). */
   onNoteSaved?: (() => void) | undefined;
+  /** Browse this card: gets its `cid:<id>` search. Without it the sheet has no Browse button. */
+  onBrowse?: ((search: string) => void) | undefined;
 }
 
 /** Card Info as a sheet over the current screen (the frame's overlay and the reviewer share it). */
-export function CardInfoSheet({ open, onOpenChange, cardId, onNoteSaved }: CardInfoSheetProps) {
+export function CardInfoSheet({
+  open,
+  onOpenChange,
+  cardId,
+  onNoteSaved,
+  onBrowse,
+}: CardInfoSheetProps) {
   // Edit opens the edit sheet over the host; Card Info steps aside so only one modal is open,
   // and is back (re-fetched) when the edit sheet closes.
   const { open: editNote, sheet, noteId } = useEditNoteSheet({ onSaved: onNoteSaved });
@@ -40,7 +49,17 @@ export function CardInfoSheet({ open, onOpenChange, cardId, onNoteSaved }: CardI
             </p>
           }
         >
-          <CardInfo cardId={cardId} onEdit={editNote} />
+          <CardInfo
+            cardId={cardId}
+            onEdit={editNote}
+            {...(onBrowse
+              ? {
+                  onBrowse: (id: CardId) => {
+                    onBrowse(cardSearch(id));
+                  },
+                }
+              : {})}
+          />
         </Suspense>
       </Sheet>
       {sheet}

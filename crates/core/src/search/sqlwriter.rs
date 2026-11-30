@@ -278,6 +278,9 @@ impl<'a> SqlWriter<'a> {
     fn write_single_field(&mut self, field: &str, text: &str, mode: FieldSearchMode) -> Result<()> {
         let field_re = unicase_glob_regex(field);
         let mut by_notetype: Vec<(i64, Vec<i64>)> = Vec::new();
+        // Field count per note type (the `fields` rows of every type, matching or not).
+        let mut field_counts: std::collections::HashMap<i64, usize> =
+            std::collections::HashMap::new();
         {
             let mut stmt = self
                 .col
@@ -287,6 +290,7 @@ impl<'a> SqlWriter<'a> {
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 let (ntid, ord, name): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+                *field_counts.entry(ntid).or_default() += 1;
                 if field_re.is_match(&name) {
                     match by_notetype.last_mut() {
                         Some((id, ords)) if *id == ntid => ords.push(ord),
@@ -300,6 +304,7 @@ impl<'a> SqlWriter<'a> {
             return Ok(());
         }
         // One bound pattern shared by every field comparison.
+        let mut positional = false;
         let (pattern_sql, pattern_is_regex) = match mode {
             FieldSearchMode::Regex => (self.arg(user_regex(text)?), true),
             FieldSearchMode::Normal | FieldSearchMode::NoCombining => {
@@ -309,7 +314,13 @@ impl<'a> SqlWriter<'a> {
                     text.to_string()
                 };
                 if glob.is_ascii() {
-                    (self.arg(glob_to_like(&glob)), false)
+                    let like = glob_to_like(&glob);
+                    // Anki's positional prefilter (`write_single_field`): ASCII, plain mode,
+                    // not the match-all `%` (kept as an always-true comparison), and no
+                    // separator in the pattern (it could straddle two fields; per-field path).
+                    positional =
+                        mode == FieldSearchMode::Normal && like != "%" && !glob.contains('\x1f');
+                    (self.arg(like), false)
                 } else {
                     (self.arg(format!("(?is)^{}$", glob_to_re(&glob))), true)
                 }
@@ -318,6 +329,7 @@ impl<'a> SqlWriter<'a> {
         let clauses: Vec<String> = by_notetype
             .iter()
             .map(|(ntid, ords)| {
+                let total = field_counts.get(ntid).copied().unwrap_or(0);
                 let fields: Vec<String> = ords
                     .iter()
                     .map(|ord| {
@@ -326,10 +338,28 @@ impl<'a> SqlWriter<'a> {
                             value = format!("strip_combining({value})");
                         }
                         if pattern_is_regex {
-                            format!("regexp({pattern_sql}, {value})")
-                        } else {
-                            format!("{value} LIKE {pattern_sql} ESCAPE '\\'")
+                            return format!("regexp({pattern_sql}, {value})");
                         }
+                        let exact = format!("{value} LIKE {pattern_sql} ESCAPE '\\'");
+                        let ord = usize::try_from(*ord).unwrap_or(usize::MAX);
+                        if !positional || ord >= total {
+                            return exact;
+                        }
+                        // `%` for the other fields, the pattern at this field's position:
+                        // one LIKE over `flds`, no per-row string.
+                        let slots = (0..total)
+                            .map(|i| {
+                                if i == ord {
+                                    format!("' || {pattern_sql} || '")
+                                } else {
+                                    "%".to_string()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\x1f");
+                        // With exactly `total` fields the `total - 1` separators are all spoken
+                        // for, so a wildcard cannot reach across one: exact, as in Anki.
+                        format!("n.flds LIKE '{slots}' ESCAPE '\\'")
                     })
                     .collect();
                 format!("(n.mid = {ntid} AND ({}))", fields.join(" OR "))

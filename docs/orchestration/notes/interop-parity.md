@@ -86,3 +86,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Anki source: fetch raw files at tag 26.09.4 with a Python script using urllib (the wheel has no SQL). Write the script with the Write tool; inline compound git/curl commands trip the sandbox.
 - REAL values in `due`/`odue` used to make the nextPos query error (`Invalid column type Real`); it now CASTs.
 - Gate: `TMPDIR=$PWD/.claude/tmp PW_PORT=1511 tools/gates/run.sh --level merge --paths "..."` takes a long time; redirect to target/ and wait with a background until-loop.
+## PERF-IMPORT-GUID
+- apkg and CSV importers read `Collection::note_guid_map()` (guid -> id/mtime/notetype, `ORDER BY id`, last row wins) once and never refresh it, like Anki (`notes.rs:338,347`, `text/import.rs:205,331`). The apkg update decision uses the map's frozen mtime/notetype, as Anki's `maybe_update_existing_note`.
+- `note_id_by_guid` is now `#[cfg(test)]`; thread-local `apkg::probe` counters pin "1 map, 0 per-note lookups" (apkg and CSV, 200 notes).
+- Real anki 26.09.4 is importable here (`python3 -I -c "import anki"`); `tools/parity/gen_dup_guid.py <out>` writes `packages/dup_guid.{apkg,json}` (apkg scenarios fresh/oneInTarget/twoInTarget, plus `csv`). The CSV Rust test hardcodes the json's csv values.
+- Known divergence left alone: Anki's CSV does no first-field match for a non-empty unknown guid; Athena falls through to it. Also Anki rewrites mtime on an identical-content update; Athena skips (`differs`).
+- Clippy `items_after_test_module`: put `#[cfg(test)] mod` blocks at the end of the file.
+- Under load the fuzz test timings are noisy (tiny inputs); the real proof is the 30k import in a quiet slot.

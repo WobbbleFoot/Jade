@@ -12,6 +12,7 @@ function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
 
 afterEach(() => {
   disarmTypeAhead();
+  vi.useRealTimers();
 });
 
 describe("type-ahead", () => {
@@ -51,11 +52,48 @@ describe("type-ahead", () => {
     expect(drainTypeAhead().text).toBe("");
   });
 
-  it("gives the keys back when nothing claims them", () => {
+  it("stops recording when nothing claims the buffer", () => {
     vi.useFakeTimers();
     armTypeAhead();
-    vi.advanceTimersByTime(2500);
-    vi.useRealTimers();
+    vi.advanceTimersByTime(5000);
     expect(press("q").defaultPrevented).toBe(false);
+  });
+
+  it("still delivers the keys to a palette that mounts 4.9 s after the shortcut", () => {
+    vi.useFakeTimers();
+    const reachedPage = vi.fn();
+    document.addEventListener("keydown", reachedPage);
+    armTypeAhead();
+    press("s");
+    vi.advanceTimersByTime(4900);
+    press("Escape");
+    expect(drainTypeAhead()).toEqual({ text: "s", escape: true });
+    expect(reachedPage).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", reachedPage);
+  });
+
+  it("drops the keys and removes its listener when 5 s pass unclaimed", () => {
+    vi.useFakeTimers();
+    const reachedPage = vi.fn();
+    document.addEventListener("keydown", reachedPage);
+    armTypeAhead();
+    press("s");
+    vi.advanceTimersByTime(5000);
+    expect(drainTypeAhead()).toEqual({ text: "", escape: false });
+    const after = press("q");
+    expect(after.defaultPrevented).toBe(false);
+    expect(reachedPage).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", reachedPage);
+  });
+
+  it("re-arming extends the window instead of starting a second one", () => {
+    vi.useFakeTimers();
+    armTypeAhead();
+    press("a");
+    vi.advanceTimersByTime(3000);
+    armTypeAhead();
+    vi.advanceTimersByTime(3000);
+    expect(press("b").defaultPrevented).toBe(true);
+    expect(drainTypeAhead().text).toBe("ab");
   });
 });

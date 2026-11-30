@@ -20,7 +20,7 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 
 | Module | Owner | Public items (fn: implementing step) |
 |---|---|---|
-| `backup` | interop-parity | `BackupInfo`, `maybe_backup()` P08.05, `list_backups()` P08.05 |
+| `backup` | interop-parity | `BackupInfo`, `maybe_backup()` P08.05, `list_backups()` P08.05, `BackupJob` + `BackupJob::run(self, &JobContext) -> Result<PathBuf>` and `Collection::start_backup()` / `start_backup_with()` (CCR-BACKUP-JOB, PERF-BACKUP: snapshot under the lock, build off it) |
 | `brand` | master | `APP_NAME`, `APP_ID`, `PROJECT_NAME` |
 | `browser` | queues-search | `BrowserMode`, `BrowserColumn`, `BrowserColumnInfo`, `RowState`, `CellValue` (A-P06.03), `BrowserCell`, `BrowserRow`, `FindReplaceRequest`, `browser_columns()` P06.03, `browser_search()` P06.03, `browser_rows()` P06.03, `set_deck()` P06.04, `add_tags_to_notes()` P06.04, `remove_tags_from_notes()` P06.04, `clear_note_tags()` P06.04, `find_and_replace_tag()` P06.04, `toggle_mark_notes()` P06.04, `find_and_replace()` P06.04 |
 | `cardgen` | templates | `CardToGenerate`, `cards_required()` P02.05, `generate_cards_for_note()` P02.05 |

@@ -7,11 +7,17 @@
 //!
 //! On rollover it unburies (core `unbury_if_day_rolled_over`) and emits `day_rolled_over`,
 //! so the UI refetches counts and rebuilds queues (queries.ts invalidates `["study"]`).
-//! It also calls core `maybe_backup` every [`BACKUP_CHECK_SECS`]; core enforces the 30-minute
-//! policy and "only if changed". A not-yet-implemented `maybe_backup` (stub) is ignored.
+//! It also asks core `start_backup` every [`BACKUP_CHECK_SECS`]; core enforces the 30-minute
+//! policy and "only if changed". Under the collection lock that only snapshots the database
+//! file; the tick then runs the returned job on a thread named "backup", so commands are not
+//! blocked while the `.colpkg` is built (PERF-BACKUP). A not-yet-implemented backup (stub) is
+//! ignored.
 
+use std::thread::JoinHandle;
 use std::time::Duration;
 
+use athena_core::backup::BackupJob;
+use athena_core::progress::JobContext;
 use athena_core::{AppError, AppErrorKind};
 use tauri_specta::Event;
 
@@ -28,7 +34,7 @@ pub const BACKUP_CHECK_SECS: i64 = 5 * 60;
 pub struct TickOutcome {
     /// `Some(today)` when the study day advanced since the previous tick.
     pub rolled_over: Option<u32>,
-    /// A backup file was written.
+    /// A backup was started (its file appears when the "backup" thread finishes).
     pub backed_up: bool,
     /// When to tick next.
     pub sleep: Duration,
@@ -40,6 +46,16 @@ pub struct Periodic {
     profile: Option<String>,
     last_day: Option<u32>,
     last_backup_check: Option<i64>,
+    /// The latest "backup" thread. The watcher never drops in the app; tests do, and wait for it.
+    backup: Option<JoinHandle<()>>,
+}
+
+impl Drop for Periodic {
+    fn drop(&mut self) {
+        if let Some(handle) = self.backup.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 impl Periodic {
@@ -47,8 +63,19 @@ impl Periodic {
         Self::default()
     }
 
-    /// One pass. Never panics; errors are logged and the watcher keeps going.
+    /// One pass. Never panics; errors are logged and the watcher keeps going. A due backup is
+    /// snapshotted under the collection lock and built on its own thread afterwards.
     pub fn tick(&mut self, state: &AppState) -> TickOutcome {
+        let (outcome, job) = self.tick_start(state);
+        if let Some(job) = job {
+            self.backup = spawn_backup(job);
+        }
+        outcome
+    }
+
+    /// [`Self::tick`] without running the backup job it started (the caller runs it).
+    fn tick_start(&mut self, state: &AppState) -> (TickOutcome, Option<BackupJob>) {
+        let mut pending: Option<BackupJob> = None;
         let idle = TickOutcome {
             rolled_over: None,
             backed_up: false,
@@ -79,9 +106,16 @@ impl Periodic {
                 .is_none_or(|last| now - last >= BACKUP_CHECK_SECS || now < last);
             if due {
                 self.last_backup_check = Some(now);
-                match col.maybe_backup(backups, false) {
-                    Ok(file) => backed_up = file.is_some(),
+                match col.start_backup(backups, false) {
+                    Ok(job) => {
+                        backed_up = job.is_some();
+                        pending = job;
+                    }
                     Err(err) if err.kind == AppErrorKind::NotImplemented => {}
+                    // No consistent snapshot right now (busy checkpoint): next check retries.
+                    Err(err) if err.kind == AppErrorKind::Conflict => {
+                        eprintln!("automatic backup postponed: {}", err.message);
+                    }
                     Err(err) => eprintln!("automatic backup failed: {}", err.message),
                 }
             }
@@ -93,7 +127,7 @@ impl Periodic {
                 sleep,
             })
         });
-        match result {
+        let outcome = match result {
             Ok(outcome) => outcome,
             Err(err) if err.kind == AppErrorKind::NotFound => {
                 self.profile = None; // nothing open (profile being switched or closed)
@@ -103,6 +137,26 @@ impl Periodic {
                 eprintln!("periodic tasks: {}", err.message);
                 idle
             }
+        };
+        (outcome, pending)
+    }
+}
+
+/// Runs a started backup on a thread named "backup" (the collection is not needed). A job
+/// whose thread cannot start is dropped, which removes its snapshot and frees its folder.
+fn spawn_backup(job: BackupJob) -> Option<JoinHandle<()>> {
+    let spawned = std::thread::Builder::new()
+        .name("backup".into())
+        .spawn(move || {
+            if let Err(err) = job.run(&JobContext::none()) {
+                eprintln!("automatic backup failed: {}", err.message);
+            }
+        });
+    match spawned {
+        Ok(handle) => Some(handle),
+        Err(err) => {
+            eprintln!("could not start the backup thread: {err}");
+            None
         }
     }
 }
@@ -137,6 +191,7 @@ pub fn spawn(app: tauri::AppHandle) {
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
+    use athena_core::backup::list_backups;
     use athena_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
@@ -150,6 +205,49 @@ mod tests {
         let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), clock.clone());
         st.open_on_launch().unwrap();
         (dir, clock, st)
+    }
+
+    // PERF-BACKUP: a due backup is only snapshotted under the lock. While the started job exists
+    // and while it runs, commands complete (the lock is free), and the backup file appears.
+    #[test]
+    fn commands_complete_while_a_periodic_backup_runs() {
+        let (dir, _clock, st) = setup("periodic-backup");
+        let mut p = Periodic::new();
+        let (outcome, job) = p.tick_start(&st);
+        assert!(outcome.backed_up, "the first check starts a backup");
+        let job = job.expect("a job to run");
+        let backups = st
+            .with_profile_blocking(|_, backups, _| Ok(backups.to_path_buf()))
+            .unwrap();
+        assert!(
+            list_backups(&backups).unwrap().is_empty(),
+            "nothing built yet"
+        );
+
+        // The job exists but has not run: the collection answers (lock not held).
+        st.with_col_blocking(|c| Ok(c.timing_today()?.days_elapsed))
+            .unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let runner = std::thread::Builder::new()
+            .name("backup".into())
+            .spawn(move || {
+                started_tx.send(()).unwrap();
+                job.run(&JobContext::none())
+            })
+            .unwrap();
+        started_rx.recv().unwrap();
+        // ... and keeps answering, and takes writes, while the job runs.
+        st.with_col_blocking(|c| Ok(c.timing_today()?.days_elapsed))
+            .unwrap();
+        st.with_col_blocking(|c| c.add_deck("While backing up").map(|_| ()))
+            .unwrap();
+        let file = runner.join().unwrap().unwrap();
+        assert!(file.exists());
+        assert_eq!(list_backups(&backups).unwrap().len(), 1);
+        // The next check (nothing changed, too soon) starts nothing.
+        let (again, none) = p.tick_start(&st);
+        assert!(!again.backed_up && none.is_none());
+        drop(dir);
     }
 
     #[test]

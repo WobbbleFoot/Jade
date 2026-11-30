@@ -19,6 +19,12 @@ pub(crate) const UNICASE_COLLATION: &str = "unicase";
 /// Page cache size: negative = KiB, so 40 MiB (Anki uses the same value).
 const CACHE_SIZE_KIB: i64 = -40 * 1024;
 
+/// `checkpoint_truncate`: busy timeout per attempt, attempts, and pause between them
+/// (worst case about 0.3 s under the collection lock).
+const CHECKPOINT_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
+const CHECKPOINT_ATTEMPTS: u32 = 4;
+const CHECKPOINT_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
 /// Unicode case-folding comparison, identical to Anki's (`UniCase::new(a).cmp(&UniCase::new(b))`):
 /// ASCII is compared case-insensitively, everything else by full Unicode case folding
 /// (`'Ä' == 'ä'`, `"straße" == "STRASSE"`).
@@ -98,6 +104,61 @@ impl SqliteStorage {
                 Err(err)
             }
         }
+    }
+
+    /// Flushes the whole WAL into the main file and truncates it (`TRUNCATE` checkpoint), so
+    /// the main file alone is a complete, consistent collection: safe to copy (Anki's
+    /// `checkpoint`, `rslib/src/storage/sqlite.rs:561-575`; PERF-BACKUP).
+    ///
+    /// Refused inside a transaction. A checkpoint blocked by another connection's reader or
+    /// writer is retried a few times with a short busy timeout (the caller holds the collection
+    /// lock, so this must stay bounded) and then fails with `Conflict`,
+    /// `details.reason = "checkpointBusy"`.
+    pub(crate) fn checkpoint_truncate(&self) -> Result<()> {
+        if !self.db.is_autocommit() {
+            return Err(
+                AppError::conflict("cannot checkpoint while a transaction is open")
+                    .with_details(serde_json::json!({ "reason": "transactionOpen" })),
+            );
+        }
+        let previous: i64 = self
+            .db
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.db.busy_timeout(CHECKPOINT_BUSY_TIMEOUT)?;
+        let mut busy = 1;
+        let mut outcome = Ok(());
+        for attempt in 0..CHECKPOINT_ATTEMPTS {
+            if attempt > 0 {
+                std::thread::sleep(CHECKPOINT_RETRY_PAUSE);
+            }
+            match self
+                .db
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    row.get::<_, i64>(0)
+                }) {
+                Ok(0) => {
+                    busy = 0;
+                    break;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    outcome = Err(AppError::from(err));
+                    break;
+                }
+            }
+        }
+        // Put the session's timeout back before reporting anything.
+        let previous = u64::try_from(previous).unwrap_or(0);
+        self.db
+            .busy_timeout(std::time::Duration::from_millis(previous))?;
+        outcome?;
+        if busy != 0 {
+            return Err(AppError::conflict(
+                "the collection is busy; the WAL could not be checkpointed",
+            )
+            .with_details(serde_json::json!({ "reason": "checkpointBusy" })));
+        }
+        Ok(())
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.

@@ -791,3 +791,164 @@ fn sql_functions() {
         .unwrap();
     assert!(m);
 }
+
+// --- Positional field LIKE (PERF-BROWSE-PAGING-a) -------------------------------------------
+
+fn field_query(f: &Fx, search: &str) -> (String, Vec<String>) {
+    let nodes = super::parser::parse(search).unwrap();
+    super::sqlwriter::build_query(
+        &f.col,
+        &nodes,
+        super::sqlwriter::SearchMode::Cards,
+        &SearchOrder::None,
+    )
+    .unwrap()
+}
+
+/// Anki's `write_single_field` shape: the pattern bound once, `%` for the other fields, the
+/// pattern between separators at the field's position.
+#[test]
+fn single_field_positional_golden_sql() {
+    let f = fixture();
+    // Literal pattern: the prefilter alone is exact.
+    let (sql, args) = field_query(&f, "back:hello");
+    assert_eq!(args, vec!["hello".to_string()]);
+    assert!(
+        sql.contains("n.flds LIKE '%\x1f' || ?1 || '' ESCAPE '\\'"),
+        "{sql}"
+    );
+    assert!(!sql.contains("field_at_index"), "{sql}");
+    // First field: no leading `%`.
+    let (sql, _) = field_query(&f, "front:hello");
+    assert!(
+        sql.contains("n.flds LIKE '' || ?1 || '\x1f%' ESCAPE"),
+        "{sql}"
+    );
+    // Wildcards: same shape, one bound pattern.
+    let (sql, args) = field_query(&f, "back:*explanation*");
+    assert_eq!(args, vec!["%explanation%".to_string()]);
+    assert!(
+        sql.contains("n.flds LIKE '%\x1f' || ?1 || '' ESCAPE '\\'"),
+        "{sql}"
+    );
+    assert!(!sql.contains("field_at_index"), "{sql}");
+    // A separator in the pattern keeps the per-field comparison.
+    let (sql, _) = field_query(&f, "back:\"a\x1fb\"");
+    assert!(sql.contains("field_at_index(n.flds, 1) LIKE ?1"), "{sql}");
+    // Match-all and non-ASCII stay on the unchanged paths.
+    let (sql, _) = field_query(&f, "back:*");
+    assert!(!sql.contains("n.flds LIKE '%"), "{sql}");
+    let (sql, _) = field_query(&f, "back:café");
+    assert!(sql.contains("regexp("), "{sql}");
+}
+
+#[test]
+fn single_field_positional_injection_is_bound() {
+    let mut f = fixture();
+    let attack = r#"back:"x' || (SELECT 1) || '*""#;
+    let (sql, args) = field_query(&f, attack);
+    assert!(!sql.contains("SELECT 1"), "{sql}");
+    assert_eq!(args.len(), 1);
+    assert_eq!(f.cards(attack), Vec::<i64>::new());
+    assert_eq!(f.cards(r#"back:"%' OR 1=1 --""#), Vec::<i64>::new());
+}
+
+/// Old per-row `field_at_index` semantics (a Rust oracle) against the positional SQL, over
+/// wildcards, escapes, separator-adjacent matches, empty fields and same-named fields at
+/// different positions across note types.
+#[test]
+fn single_field_positional_matches_per_row_semantics() {
+    let mut f = fixture();
+    let tri = notetype(&mut f.col, "Tri", &["A", "B", "C"], &["T"]);
+    let shifted = notetype(&mut f.col, "Shifted", &["X", "a"], &["T"]);
+    let solo = notetype(&mut f.col, "Solo", &["A"], &["T"]);
+    let rows: Vec<(NotetypeId, Vec<&str>)> = vec![
+        (tri, vec!["x", "y", "z"]),
+        (tri, vec!["xy", "x", "yx"]),
+        (tri, vec!["", "x", ""]),
+        (tri, vec!["", "", ""]),
+        (tri, vec!["a", "b", "a"]),
+        (tri, vec!["a%b", "a_b", r"a\b"]),
+        (tri, vec!["ab", "a", "b"]),
+        (tri, vec!["Exp", "an EXPLANATION", "z"]),
+        (shifted, vec!["x", "x"]),
+        (shifted, vec!["a", "b"]),
+        (shifted, vec!["", "xx"]),
+        (solo, vec!["x"]),
+        (solo, vec![""]),
+        (solo, vec!["ax"]),
+    ];
+    let card_id = |i: usize| 9_000_000_000_000 + i64::try_from(i).unwrap();
+    for (i, (nt, fields)) in rows.iter().enumerate() {
+        note(
+            &mut f.col,
+            *nt,
+            fields,
+            &["t"],
+            vec![Card {
+                id: CardId(card_id(i)),
+                deck_id: f.spanish,
+                ..Card::default()
+            }],
+        );
+    }
+    let patterns = [
+        "x",
+        "*x*",
+        "x*",
+        "*x",
+        "_",
+        "*",
+        "**",
+        "x_",
+        "_x",
+        "a*b",
+        "a_b",
+        "*a*b*",
+        "a%b",
+        r"a\_b",
+        r"a\\b",
+        "*explanation*",
+        "ab",
+        "a",
+        "b",
+        "*y*",
+        "x*y",
+        "*b",
+        "a*",
+        r"*\\*",
+        "*\x1f*",
+        "x\x1fy",
+        "a\x1f*",
+        "*\x1fx",
+        "EXP",
+        "e*",
+    ];
+    for pat in patterns {
+        let body = super::sqlwriter::glob_to_re(pat);
+        let re = regex::Regex::new(&format!("(?is)^{body}$")).unwrap();
+        let mut expected: Vec<i64> = Vec::new();
+        for (i, (nt, fields)) in rows.iter().enumerate() {
+            let names: &[&str] = if *nt == tri {
+                &["A", "B", "C"]
+            } else if *nt == shifted {
+                &["X", "a"]
+            } else {
+                &["A"]
+            };
+            let hit = names
+                .iter()
+                .zip(fields)
+                .any(|(n, v)| n.eq_ignore_ascii_case("a") && re.is_match(v));
+            if hit {
+                expected.push(card_id(i));
+            }
+        }
+        expected.sort_unstable();
+        assert_eq!(
+            f.cards(&format!("a:\"{pat}\"")),
+            expected,
+            "pattern {pat:?}"
+        );
+    }
+}

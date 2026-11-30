@@ -74,7 +74,7 @@ interface FeatureProps {
   deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
-  study: { deckName: string; onExit?: () => void };
+  study: { deckName: string; onExit?: () => void; onBrowse?: (search: string) => void };
   stats: {
     onBrowse?: (search: string) => void;
     defaultScope?: "collection" | "deck";
@@ -167,7 +167,9 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
-    study: ({ param, onExit }: ScreenContext) => <Study deckName={param ?? ""} onExit={onExit} />,
+    study: ({ param, onExit, onBrowse }: ScreenContext) => (
+      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} />
+    ),
   }),
   // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that
   // deck without touching the collection; the older "deck" means the current deck.
@@ -209,6 +211,8 @@ export interface OverlayProps {
   onStudy?: (() => void) | undefined;
   /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
   cardId?: number | undefined;
+  /** Opens Browse on a search and closes the overlay (Card Info's Browse: `cid:<id>`). */
+  onBrowse?: ((search: string) => void) | undefined;
 }
 export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;

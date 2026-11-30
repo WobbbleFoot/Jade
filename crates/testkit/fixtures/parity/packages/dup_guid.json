@@ -1,0 +1,94 @@
+{
+ "csv": {
+  "thenOneRow": {
+   "duplicate": 0,
+   "new": 0,
+   "notes": [
+    [
+     "dupg",
+     "q1"
+    ],
+    [
+     "dupg",
+     "x"
+    ]
+   ],
+   "updated": 1
+  },
+  "twoNewRows": {
+   "duplicate": 0,
+   "new": 2,
+   "notes": [
+    [
+     "dupg",
+     "q1"
+    ],
+    [
+     "dupg",
+     "q2"
+    ]
+   ],
+   "updated": 0
+  }
+ },
+ "fresh": {
+  "conflicting": 0,
+  "duplicate": 0,
+  "foundNotes": 3,
+  "new": 3,
+  "notes": [
+   [
+    "dupguid",
+    "first"
+   ],
+   [
+    "dupguid",
+    "second"
+   ],
+   [
+    "uniqguid",
+    "other"
+   ]
+  ],
+  "updated": 0
+ },
+ "guid": "dupguid",
+ "oneInTarget": {
+  "conflicting": 0,
+  "duplicate": 0,
+  "foundNotes": 3,
+  "new": 1,
+  "notes": [
+   [
+    "dupguid",
+    "second"
+   ],
+   [
+    "uniqguid",
+    "other"
+   ]
+  ],
+  "updated": 2
+ },
+ "twoInTarget": {
+  "conflicting": 0,
+  "duplicate": 1,
+  "foundNotes": 3,
+  "new": 0,
+  "notes": [
+   [
+    "dupguid",
+    "target1"
+   ],
+   [
+    "dupguid",
+    "second"
+   ],
+   [
+    "uniqguid",
+    "other"
+   ]
+  ],
+  "updated": 2
+ }
+}

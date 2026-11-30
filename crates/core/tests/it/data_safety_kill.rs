@@ -131,8 +131,26 @@ fn data_safety_kill_worker() {
             .unwrap();
             println!("DONE");
         }
+        // PERF-BACKUP: forced backups back to back (snapshot under the lock, build and publish off
+        // it), each acknowledged once its file is published.
+        "backup" => {
+            let folder = backup_folder(&path);
+            println!("READY");
+            let mut n = 0;
+            loop {
+                let job = col.start_backup(&folder, true).unwrap().unwrap();
+                job.run(&JobContext::none()).unwrap();
+                n += 1;
+                println!("ACK {n}");
+            }
+        }
         other => panic!("unknown mode {other}"),
     }
+}
+
+/// Where the `backup` mode writes (beside the collection, one folder per collection file).
+fn backup_folder(path: &Path) -> PathBuf {
+    path.with_extension("backups")
 }
 
 struct Run {
@@ -264,6 +282,75 @@ fn data_safety_kill_during_answer_keeps_revlog_and_cards_consistent() {
             "round {round}: revlog and card reps disagree after the kill"
         );
     }
+}
+
+/// PERF-BACKUP: SIGKILL at varied moments of a backup (snapshot, build, fsync, link, thinning)
+/// never leaves a `backup-*.colpkg` that does not restore, never harms the live collection, and
+/// the next backup still works. The delay of round `i` is a fixed function of `i`, so a reduced
+/// run is a prefix of the full one.
+#[test]
+fn data_safety_kill_during_backup_never_leaves_a_broken_backup() {
+    let dir = scratch("backup");
+    let rounds = crate::heavy::scale(60, 6);
+    let seeded = i64::try_from(SEED_NOTES).unwrap();
+    let mut acknowledged = 0;
+    for round in 0..rounds {
+        let path = dir.join(format!("c{round}.anki2"));
+        {
+            let mut col = open(&path);
+            for i in 0..SEED_NOTES {
+                add_basic_note(&mut col, i);
+            }
+        }
+        let folder = backup_folder(&path);
+        let delay_ms = (round * 53) % 320;
+        let run = run_and_kill("backup", &path, 0, Duration::from_millis(delay_ms));
+        acknowledged += run.acked;
+
+        // The live collection is healthy and complete.
+        assert_healthy(&path);
+        assert_eq!(count(&path, "SELECT count() FROM notes"), seeded);
+
+        // Every published backup is whole: it restores and the restored collection is clean.
+        let published = athena_core::backup::list_backups(&folder).unwrap();
+        assert!(
+            published.len() >= run.acked,
+            "round {round}: {} backups for {} acknowledged",
+            published.len(),
+            run.acked
+        );
+        for (i, backup) in published.iter().enumerate() {
+            let target = dir.join(format!("r{round}-{i}.anki2"));
+            let media = dir.join(format!("r{round}-{i}.media"));
+            let backup_path = Path::new(&backup.path);
+            athena_core::import_export::import_colpkg(
+                backup_path,
+                &target,
+                &media,
+                backup_path,
+                athena_core::time::TimestampSecs(0),
+                &JobContext::none(),
+            )
+            .unwrap_or_else(|e| panic!("round {round}: backup {} unusable: {e:?}", backup.path));
+            assert_healthy(&target);
+            assert_eq!(
+                count(&target, "SELECT count() FROM notes"),
+                seeded,
+                "round {round}: backup {} is incomplete",
+                backup.path
+            );
+        }
+
+        // The next backup (a new process) works and sweeps nothing it should keep.
+        let mut col = open(&path);
+        let next = col.maybe_backup(&folder, true).unwrap().unwrap();
+        assert!(next.exists());
+        assert_eq!(
+            athena_core::backup::list_backups(&folder).unwrap().len(),
+            published.len() + 1
+        );
+    }
+    eprintln!("backup kill: {rounds} rounds, {acknowledged} backups acknowledged before a kill");
 }
 
 #[test]

@@ -61,8 +61,8 @@ const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
 
 /** Literal dispatches whose handler exists only on another screen, and the step that fixes each. */
 const DISPATCH_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
-  // Empty: Card Info's Edit no longer dispatches `editNote` (EDITNOTE-OUTSIDE-STUDY). Browse's
-  // `openBrowse` fallback is handled by the frame; its own gap is CARDINFO-BROWSE.
+  // Empty: Card Info dispatches nothing. Edit calls the host's `onEdit` (EDITNOTE-OUTSIDE-STUDY)
+  // and Browse its `onBrowse` (CARDINFO-BROWSE), and each button is hidden without its host handler.
 };
 
 const stripComments = (source: string) =>

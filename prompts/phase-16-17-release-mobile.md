@@ -50,6 +50,7 @@ _Added 2026-11-26 at the owner's request: anyone must be able to fork the reposi
 
 ### P17.01 — Mobile targets and adaptive layout
 **Do:** `tauri android init` / `tauri ios init`; compact-width layouts for every screen (single column, tab bar: Today · Decks · Browse · Stats · Settings), safe areas, touch targets ≥ 44 px, reviewer with bottom answer bar, tap-to-reveal, optional swipe gestures, haptics plugin on answers, share-sheet/open-in import of `.apkg`, keyboard avoidance in the editor.
+**Crate type (SIZE-CRATETYPE, 2026-11-30):** `app/src-tauri/Cargo.toml` builds the desktop lib as `crate-type = ["rlib"]` only. Mobile needs `["staticlib", "cdylib", "rlib"]` (cargo-mobile2 requires all three; cargo has no target-conditional `crate-type`). This step restores the three types, or adds a small mobile wrapper crate, and proves its choice. Verify the cargo-mobile2 source citation (`src/android/target.rs:74`, unverified offline) when you have it. See `docs/orchestration/notes/platform.md`.
 **Commit:** `feat(mobile): targets and adaptive layout (P17.01)`
 
 ### P17.02 — Mobile platform integration and stores

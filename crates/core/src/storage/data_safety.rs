@@ -1041,3 +1041,77 @@ fn check_database_repairs_survive_reopening_a_file() {
     );
     col.close(false).unwrap();
 }
+
+// PERF-BACKUP: after `checkpoint_truncate` the WAL is empty and the main file alone is a complete
+// collection holding every committed write (what the off-lock backup copies).
+#[test]
+fn checkpoint_truncate_leaves_a_complete_main_file() {
+    let dir = TempDir::new("ckpt-truncate");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    col.add_deck("Lang::Spanish").unwrap();
+    let wal = dir.path("collection.db-wal");
+    assert!(
+        std::fs::metadata(&wal).unwrap().len() > 0,
+        "the write is in the WAL before the checkpoint"
+    );
+    col.storage.checkpoint_truncate().unwrap();
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+
+    // Copy only the main file (no -wal, no -shm): the new deck is in it.
+    let copy = dir.path("copy.db");
+    std::fs::copy(&path, &copy).unwrap();
+    let copied = open(&copy, &FixedClock::at_secs(NOW + 60));
+    assert!(copied.get_deck_by_name("Lang::Spanish").unwrap().is_some());
+    assert_eq!(text(&copied.storage, "PRAGMA integrity_check"), "ok");
+    // Writes after the checkpoint still work and still land in the WAL.
+    col.add_deck("After").unwrap();
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+}
+
+// PERF-BACKUP: a checkpoint inside a transaction is refused, and a checkpoint blocked by another
+// connection's reader fails with Conflict after a bounded wait, leaving the session's busy
+// timeout as it was.
+#[test]
+fn checkpoint_truncate_refuses_unsafe_states() {
+    let dir = TempDir::new("ckpt-unsafe");
+    let path = dir.path("collection.db");
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = open(&path, &clock);
+    col.add_deck("One").unwrap();
+
+    col.storage.begin_trx().unwrap();
+    let err = col.storage.checkpoint_truncate().unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "transactionOpen" }))
+    );
+    col.storage.rollback_trx().unwrap();
+
+    // A reader pinned to an older WAL state blocks the truncate.
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM col", [], |r| r.get(0))
+        .unwrap();
+    col.add_deck("Two").unwrap();
+    let timeout_before = int(&col.storage, "PRAGMA busy_timeout");
+    let started = std::time::Instant::now();
+    let err = col.storage.checkpoint_truncate().unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "checkpointBusy" }))
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "the wait is bounded"
+    );
+    assert_eq!(int(&col.storage, "PRAGMA busy_timeout"), timeout_before);
+
+    // Once the reader is gone the same call succeeds.
+    reader.execute_batch("COMMIT").unwrap();
+    col.storage.checkpoint_truncate().unwrap();
+}

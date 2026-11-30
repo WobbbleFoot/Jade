@@ -22,10 +22,12 @@ const LazyCardInfoSheet = lazy(() => import("../card-info/CardInfoSheet"));
 export interface StudyScreenProps {
   deckName: string;
   onExit?: () => void;
+  /** Card Info's Browse: open Browse on a search (`cid:<id>`). Without it Card Info has no Browse. */
+  onBrowse?: (search: string) => void;
   api?: StudyApi;
 }
 
-export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreenProps) {
+export function StudyScreen({ deckName, onExit, onBrowse, api = ipcStudyApi }: StudyScreenProps) {
   const [{ session, customizer, scope }] = useState(() => {
     const scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
@@ -48,7 +50,7 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
     },
     [customizer],
   );
-  const { open, sheet } = useEditNoteSheet({
+  const { open, sheet, noteId } = useEditNoteSheet({
     onSaved: () => {
       void session.refreshCurrent();
     },
@@ -72,6 +74,7 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
         session={session}
         deckName={scope === "collection" ? STUDY_STRINGS.allDecks : deckName}
         onEditNote={open}
+        sheetOpen={noteId !== null || info?.open === true}
         onCardInfo={(cardId) => {
           setInfo({ cardId, open: true });
         }}
@@ -90,6 +93,7 @@ export function StudyScreen({ deckName, onExit, api = ipcStudyApi }: StudyScreen
           <LazyCardInfoSheet
             open={info.open}
             cardId={info.cardId}
+            {...(onBrowse ? { onBrowse } : {})}
             onNoteSaved={() => void session.refreshCurrent()}
             onOpenChange={(next) => {
               if (!next) setInfo({ cardId: info.cardId, open: false });
