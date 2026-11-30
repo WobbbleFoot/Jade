@@ -1058,7 +1058,12 @@ fn intraday_only_ignores_the_fetch_limit() {
     assert_eq!(ids_of(&limited), wanted, "limit 2 must not truncate");
     let zero = f.col.get_queued_cards(0, true).unwrap();
     assert_eq!(ids_of(&zero), wanted, "limit 0 must not truncate");
-    assert!(limited.cards.iter().all(|c| c.kind == QueueEntryKind::Learning));
+    assert!(
+        limited
+            .cards
+            .iter()
+            .all(|c| c.kind == QueueEntryKind::Learning)
+    );
     assert_eq!(limited.counts, unlimited.counts);
     // Guard (Anki mod.rs:104): the whole-queue path still honours the limit.
     let all = f.col.get_queued_cards(2, false).unwrap();
