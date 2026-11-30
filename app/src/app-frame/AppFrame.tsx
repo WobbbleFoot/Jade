@@ -589,6 +589,10 @@ export function AppFrame({
             onStudy={() => {
               go("study");
             }}
+            onBrowse={(search) => {
+              setOverlay(null);
+              go("browse", search);
+            }}
             onOpenChange={(open) => {
               if (!open) setOverlay(null);
             }}

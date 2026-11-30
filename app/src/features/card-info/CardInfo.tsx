@@ -7,7 +7,6 @@
  */
 import { Pencil, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { LineChart } from "../../design/charts/CartesianChart";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -44,7 +43,7 @@ export interface CardInfoProps {
   /** The card to show; `null` shows the "no card" state. */
   cardId: CardId | null;
   api?: CardInfoApi | undefined;
-  /** Browse this card. Default: dispatch `openBrowse`. */
+  /** Browse this card. Without it there is no Browse button (the bus has no payload for a search). */
   onBrowse?: ((cardId: CardId) => void) | undefined;
   /** Edit its note. Without it there is no Edit button (the bus has no payload for `editNote`). */
   onEdit?: ((noteId: NoteId) => void) | undefined;
@@ -76,7 +75,6 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
 }
 
 export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }: CardInfoProps) {
-  const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "idle" });
   const [attempt, setAttempt] = useState(0);
 
@@ -156,10 +154,13 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
       <Details
         stats={current.stats}
         locale={locale}
-        onBrowse={() => {
-          if (onBrowse) onBrowse(current.stats.cardId);
-          else bus.dispatch("openBrowse", "program");
-        }}
+        {...(onBrowse
+          ? {
+              onBrowse: () => {
+                onBrowse(current.stats.cardId);
+              },
+            }
+          : {})}
         {...(onEdit
           ? {
               onEdit: () => {
@@ -186,7 +187,7 @@ function Details({
 }: {
   stats: CardStats;
   locale: string | undefined;
-  onBrowse: () => void;
+  onBrowse?: () => void;
   onEdit?: () => void;
 }) {
   const fsrs = stats.memoryState !== null;
@@ -209,16 +210,20 @@ function Details({
             {stats.template} · {stats.notetype} · {stats.deck}
           </p>
         </div>
-        <div role="group" aria-label={STRINGS.actions.label} className="flex gap-2">
-          <Button icon={<Search />} onClick={onBrowse}>
-            {STRINGS.actions.browse}
-          </Button>
-          {onEdit && (
-            <Button icon={<Pencil />} onClick={onEdit}>
-              {STRINGS.actions.edit}
-            </Button>
-          )}
-        </div>
+        {(onBrowse !== undefined || onEdit !== undefined) && (
+          <div role="group" aria-label={STRINGS.actions.label} className="flex gap-2">
+            {onBrowse && (
+              <Button icon={<Search />} onClick={onBrowse}>
+                {STRINGS.actions.browse}
+              </Button>
+            )}
+            {onEdit && (
+              <Button icon={<Pencil />} onClick={onEdit}>
+                {STRINGS.actions.edit}
+              </Button>
+            )}
+          </div>
+        )}
       </header>
 
       <section aria-label={STRINGS.facts.label} className={SECTION}>

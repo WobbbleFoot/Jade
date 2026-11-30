@@ -181,3 +181,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `tools/gates/run.sh --paths` takes a comma-separated list, not several args.
 - Do not start a Bash command with `cat > file;` and a heredoc to python in one call: it hung on stdin. Write the script to the scratchpad with a heredoc in its own call, run it in another.
 - Open (native menu): Study menu items carry Space/1-4 accelerators; if the OS menu delivers them as `menu_action` events they bypass the `repeat` guard. To check in a real Tauri build (native-menu policy step).
+
+## CARDINFO-BROWSE
+
+- Card Info hosts pass handlers down; a button with no host handler is hidden (Browse, Edit). Search string only via `features/card-info/search.ts`.
+- Hiding a button changes what `findAllByRole("button")[0]` is in other tests: StudyScreen "key guard" test took the first Card Info button (was Browse, now Edit Note; Space opens the edit sheet). Pick buttons by name in tests. Reported to the master, test left unchanged (owner scope: two tests).
+- Study screen via `DEFAULT_SCREENS.study` has no due cards in the mock store by default (current deck is empty): set `store.currentDeckId` to the review card deck, and `installCommandBus` so `i` works.
+- `tools/gates/run.sh --paths` is comma-separated.
+- A fresh worktree: `pnpm -C app install --offline --frozen-lockfile`.
