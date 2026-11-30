@@ -422,10 +422,12 @@ enum Node {
 
 impl Tree {
     fn totals(&self) -> (u64, u64) {
-        self.entries.values().fold((0, 0), |(files, bytes), node| match node {
-            Node::File(len) => (files + 1, bytes + len),
-            Node::Dir => (files, bytes),
-        })
+        self.entries
+            .values()
+            .fold((0, 0), |(files, bytes), node| match node {
+                Node::File(len) => (files + 1, bytes + len),
+                Node::Dir => (files, bytes),
+            })
     }
 
     fn skip(&mut self, rel: &Path, reason: &str) {
@@ -591,8 +593,15 @@ fn verify(
             _ => return Err(mismatch(&rel_string(rel), "changed kind in the copy")),
         }
     }
-    if let Some(rel) = staged.entries.keys().find(|k| !tree.entries.contains_key(*k)) {
-        return Err(mismatch(&rel_string(rel), "is in the copy but not in the original"));
+    if let Some(rel) = staged
+        .entries
+        .keys()
+        .find(|k| !tree.entries.contains_key(*k))
+    {
+        return Err(mismatch(
+            &rel_string(rel),
+            "is in the copy but not in the original",
+        ));
     }
 
     let mut warnings = Vec::new();
@@ -629,7 +638,10 @@ fn mismatch(path: &str, what: &str) -> AppError {
 /// SQLite databases and their write-ahead logs are compared byte for byte; everything else
 /// (media, backups) by size.
 fn needs_byte_check(path: &Path) -> bool {
-    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
     if name.ends_with("-wal") || name.ends_with("-journal") {
         return true;
     }

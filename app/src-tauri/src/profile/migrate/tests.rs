@@ -60,7 +60,10 @@ impl World {
         put(&one.join("collection.media/a.jpg"), &[1u8; 300]);
         put(&one.join("collection.media/sub/b.mp3"), &[2u8; 17]);
         put(&one.join("backups/backup-1.colpkg"), &[3u8; 999]);
-        put(&data.join("profiles/Bob/collection.db"), &sqlite_bytes(9_000, 2));
+        put(
+            &data.join("profiles/Bob/collection.db"),
+            &sqlite_bytes(9_000, 2),
+        );
         put(&data.join("profiles/Bob/collection.lock"), b"");
         put(&data.join("profiles.json"), br#"{"lastUsed":"User 1"}"#);
         put(&data.join("sync-session.json"), b"secret");
@@ -147,7 +150,10 @@ fn snapshot(root: &Path) -> Snap {
             let mode = mode_of(&meta);
             if ty.is_symlink() {
                 let target = fs::read_link(&path).unwrap();
-                out.insert(path, (format!("-> {}", target.display()).into_bytes(), mode));
+                out.insert(
+                    path,
+                    (format!("-> {}", target.display()).into_bytes(), mode),
+                );
             } else if ty.is_dir() {
                 out.insert(path.clone(), (b"<dir>".to_vec(), mode));
                 walk(&path, out);
@@ -221,7 +227,12 @@ fn migrated(report: &Report, kind: RootKind) -> (&u64, &u64, &Vec<Skipped>, &Vec
 }
 
 fn outcome(report: &Report, kind: RootKind) -> &Outcome {
-    &report.roots.iter().find(|r| r.kind == kind).unwrap().outcome
+    &report
+        .roots
+        .iter()
+        .find(|r| r.kind == kind)
+        .unwrap()
+        .outcome
 }
 
 /// Files and folders under `root`, as relative paths, minus `ignore` names.
@@ -346,7 +357,10 @@ fn t02_the_shared_lock_is_released_afterwards() {
 fn t03_new_present_means_neither_side_is_touched() {
     let world = World::new();
     world.seed_old();
-    put(&world.new_data().join("profiles/Alice/collection.db"), b"mine");
+    put(
+        &world.new_data().join("profiles/Alice/collection.db"),
+        b"mine",
+    );
     let before_new = relative_tree(&world.new_data(), &[]);
 
     let report = migrate_ok(&world);
@@ -407,7 +421,10 @@ fn t04_a_locked_old_profile_aborts_before_anything_is_written() {
 fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
     let world = World::new();
     world.seed_old();
-    put(&world.old_data().join("profiles/User 1/collection.db-shm"), &[9u8; 32768]);
+    put(
+        &world.old_data().join("profiles/User 1/collection.db-shm"),
+        &[9u8; 32768],
+    );
     put(&world.old_data().join("webview/x.shm"), &[9u8; 10]);
     let report = migrate_ok(&world);
     let (_, _, skipped, _) = migrated(&report, RootKind::Data);
@@ -450,7 +467,10 @@ fn t05_symlinks_and_special_files_are_skipped_and_never_followed() {
     assert_eq!(reason_of("a.sock"), "special file");
     let new = world.new_data();
     for name in ["link-to-dir", "link-to-file", "a.sock", "secret.txt"] {
-        assert!(fs::symlink_metadata(new.join(name)).is_err(), "{name} copied");
+        assert!(
+            fs::symlink_metadata(new.join(name)).is_err(),
+            "{name} copied"
+        );
     }
     assert_eq!(fs::read(outside.join("secret.txt")).unwrap(), b"not ours");
 }
@@ -462,7 +482,11 @@ fn t05_copies_are_owner_writable_and_keep_private_modes() {
     let world = World::new();
     world.seed_old();
     let old = world.old_data();
-    fs::set_permissions(old.join("sync-session.json"), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(
+        old.join("sync-session.json"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
     fs::set_permissions(old.join("profiles.json"), fs::Permissions::from_mode(0o444)).unwrap();
 
     migrate_ok(&world);
@@ -489,8 +513,9 @@ fn t06_a_stale_staging_folder_is_wiped_and_never_merged() {
     put(&stale.join("junk.txt"), b"from a crashed run");
     put(&stale.join("profiles/Ghost/collection.db"), b"half");
 
-    let report = with_ok_hooks(|hooks| world.run_roots(&world.roots(), hooks, &[stale.clone()]))
-        .unwrap();
+    let report =
+        with_ok_hooks(|hooks| world.run_roots(&world.roots(), hooks, std::slice::from_ref(&stale)))
+            .unwrap();
 
     migrated(&report, RootKind::Data);
     assert!(!stale.exists());
@@ -555,7 +580,10 @@ fn t07_an_extra_file_fails_verification() {
 #[test]
 fn t07_a_size_difference_fails_verification() {
     let (_w, old, staging, tree) = verified_pair();
-    put(&staging.join("profiles/User 1/backups/backup-1.colpkg"), &[3u8; 998]);
+    put(
+        &staging.join("profiles/User 1/backups/backup-1.colpkg"),
+        &[3u8; 998],
+    );
     let err = verify(&old, &staging, &tree, &ok_integrity).unwrap_err();
     assert!(err.message.contains("backup-1.colpkg"), "{err}");
 }
@@ -589,7 +617,9 @@ fn t09_an_unreadable_source_file_aborts_the_copy_and_leaves_no_trace() {
     use std::os::unix::fs::PermissionsExt;
     let world = World::new();
     world.seed_old();
-    let victim = world.old_data().join("profiles/User 1/collection.media/a.jpg");
+    let victim = world
+        .old_data()
+        .join("profiles/User 1/collection.media/a.jpg");
     fs::set_permissions(&victim, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read(&victim).is_ok() {
         return; // running as root: permissions do not apply, so the fault cannot be injected
@@ -615,7 +645,10 @@ fn t09_an_unreadable_source_file_aborts_the_copy_and_leaves_no_trace() {
 fn t08_integrity_is_checked_on_the_staged_collection_only() {
     let world = World::new();
     world.seed_old();
-    put(&world.old_data().join("webview/Local Storage/ls.sqlite"), &sqlite_bytes(500, 3));
+    put(
+        &world.old_data().join("webview/Local Storage/ls.sqlite"),
+        &sqlite_bytes(500, 3),
+    );
     let seen = RefCell::new(Vec::new());
     let integrity = |path: &Path| {
         seen.borrow_mut().push(path.to_path_buf());
@@ -658,7 +691,12 @@ fn t08_a_failed_integrity_check_on_an_identical_copy_is_a_warning_in_the_marker(
     let marker: serde_json::Value =
         serde_json::from_slice(&fs::read(world.new_data().join(MARKER_FILE)).unwrap()).unwrap();
     assert_eq!(marker["warnings"].as_array().unwrap().len(), 1);
-    assert!(world.new_data().join("profiles/User 1/collection.db").is_file());
+    assert!(
+        world
+            .new_data()
+            .join("profiles/User 1/collection.db")
+            .is_file()
+    );
 }
 
 #[test]
@@ -826,7 +864,11 @@ fn t10_macos_roots_are_application_support_and_the_webkit_store() {
 
 #[test]
 fn t10_windows_roots_are_roaming_and_local() {
-    let base = fake_base("C:/U/AppData/Roaming", "C:/U/AppData/Roaming", "C:/U/AppData/Local");
+    let base = fake_base(
+        "C:/U/AppData/Roaming",
+        "C:/U/AppData/Roaming",
+        "C:/U/AppData/Local",
+    );
     assert_eq!(
         roots(Os::Windows, &base, NEW_ID),
         [
@@ -895,7 +937,9 @@ fn t11_a_failing_best_effort_root_is_reported_and_the_data_root_still_migrates()
     let report = migrate_ok(&world);
 
     migrated(&report, RootKind::Data);
-    assert!(matches!(outcome(&report, RootKind::Config), Outcome::Failed(e) if e.kind == AppErrorKind::InvalidInput));
+    assert!(
+        matches!(outcome(&report, RootKind::Config), Outcome::Failed(e) if e.kind == AppErrorKind::InvalidInput)
+    );
     assert!(!world.new_config().exists());
     assert!(leftover_staging(world.tmp.path()).is_empty());
 }
@@ -910,7 +954,10 @@ fn t11_an_essential_root_that_cannot_be_read_aborts_with_the_old_path() {
     let err = with_ok_hooks(|hooks| world.run(hooks)).unwrap_err();
 
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
-    assert_eq!(err.details.unwrap()["oldPath"], world.old_data().display().to_string());
+    assert_eq!(
+        err.details.unwrap()["oldPath"],
+        world.old_data().display().to_string()
+    );
     assert!(!world.new_data().exists());
     // Nothing is committed, not even the independent config root.
     assert!(!world.new_config().exists());
@@ -988,7 +1035,10 @@ fn t12_core_integrity_check_does_not_pass_a_damaged_file() {
 fn t12_a_real_collection_migrates_through_core_with_no_warnings() {
     let world = World::new();
     real_collection(&world.old_data().join("profiles/User 1/collection.db"));
-    put(&world.old_data().join("profiles/User 1/collection.lock"), b"1");
+    put(
+        &world.old_data().join("profiles/User 1/collection.lock"),
+        b"1",
+    );
 
     let report = world.run(&Hooks::core()).unwrap();
 
@@ -1013,7 +1063,12 @@ fn t12_a_damaged_collection_migrates_with_a_warning_not_a_block() {
     let report = world.run(&Hooks::core()).unwrap();
     let (_, _, _, warnings) = migrated(&report, RootKind::Data);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(world.new_data().join("profiles/User 1/collection.db").is_file());
+    assert!(
+        world
+            .new_data()
+            .join("profiles/User 1/collection.db")
+            .is_file()
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1025,21 +1080,14 @@ fn scan_lists_dirs_and_files_with_sizes_and_collects_locks() {
     let world = World::new();
     world.seed_old();
     let tree = scan(&world.old_data()).unwrap();
+    assert_eq!(tree.entries.get(Path::new("profiles")), Some(&Node::Dir));
     assert_eq!(
-        tree.entries.get(Path::new("profiles")),
-        Some(&Node::Dir)
-    );
-    assert_eq!(
-        tree.entries.get(Path::new("profiles/User 1/collection.media/a.jpg")),
+        tree.entries
+            .get(Path::new("profiles/User 1/collection.media/a.jpg")),
         Some(&Node::File(300))
     );
     assert_eq!(tree.locks.len(), 2);
-    assert!(
-        !tree
-            .entries
-            .keys()
-            .any(|p| p.ends_with("collection.lock"))
-    );
+    assert!(!tree.entries.keys().any(|p| p.ends_with("collection.lock")));
 }
 
 #[test]
