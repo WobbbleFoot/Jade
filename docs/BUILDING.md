@@ -1,4 +1,4 @@
-# Building Athena from source
+# Building Jade from source
 
 Anyone can fork this repository and build the desktop app, the CLI and the sync server. **No secrets, accounts or private services are needed.** Self-built binaries are unsigned, and auto-update is turned off unless you supply your own updater key.
 
@@ -110,10 +110,10 @@ Installers land in `target/release/bundle/`:
 | OS | Files |
 |---|---|
 | Linux | `deb/*.deb`, `rpm/*.rpm`, `appimage/*.AppImage` |
-| macOS | `dmg/*.dmg`, `macos/Athena.app` |
+| macOS | `dmg/*.dmg`, `macos/Jade.app` |
 | Windows | `msi/*.msi`, `nsis/*-setup.exe` |
 
-Unsigned builds work but trigger OS warnings. On macOS, Gatekeeper requires right-click → Open the first time, or `xattr -dr com.apple.quarantine Athena.app`. On Windows, SmartScreen shows "More info → Run anyway".
+Unsigned builds work but trigger OS warnings. On macOS, Gatekeeper requires right-click → Open the first time, or `xattr -dr com.apple.quarantine Jade.app`. On Windows, SmartScreen shows "More info → Run anyway".
 
 ### Optional: signing, notarisation and updates
 

@@ -48,7 +48,7 @@ what you heard next to it, the reader and its version, and the OS.
 
 Steps
 
-1. [ ] Start Athena on a fresh profile.
+1. [ ] Start Jade on a fresh profile.
 2. [ ] Focus moves into the welcome dialog. Announces: dialog, its title, then the first step's
    text.
 3. [ ] Tab to "Next" and press Enter. The new step's title is spoken (not silence).
@@ -151,7 +151,7 @@ Steps
 
 1. [ ] Open Import (palette: "Import"). A dialog or sheet is announced with its title; Tab stays
    inside it.
-2. [ ] The file picker is the operating system's own: it is outside Athena and already accessible.
+2. [ ] The file picker is the operating system's own: it is outside Jade and already accessible.
 3. [ ] During import, progress is announced at sensible intervals (not every percent), and the
    result is spoken when finished ("Imported 120 notes, 3 skipped").
 4. [ ] Escape closes the sheet and returns focus to where you came from.

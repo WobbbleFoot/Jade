@@ -1,6 +1,6 @@
-# Self-hosting the Athena sync server
+# Self-hosting the Jade sync server
 
-Sync is optional. Athena works fully offline; this server is only for people who want their own
+Sync is optional. Jade works fully offline; this server is only for people who want their own
 sync endpoint. There is no telemetry, no analytics and no phone-home: the server talks to nobody
 except Let's Encrypt (Caddy, certificate issuance).
 
@@ -24,7 +24,7 @@ kit yet; they depend on steps P13.02b and P13.05b.
 3. `docker compose up -d --build`. Compose builds the image locally from this repository; nothing
    is pulled from or pushed to a registry except the `caddy`/`alpine` base images.
 4. Check: `curl https://sync.example.com/healthz` prints `ok`.
-5. In Athena: Settings, Sync, endpoint `https://sync.example.com`, create an account.
+5. In Jade: Settings, Sync, endpoint `https://sync.example.com`, create an account.
 6. Once your accounts exist, set `ALLOW_REGISTRATION=false` in `.env` and `docker compose up -d`.
 
 Other hosts (Fly.io, Render, a Raspberry Pi) work the same way: run the image with a persistent
@@ -108,7 +108,7 @@ docker compose start server
 ```
 
 `restore.sh` refuses to touch a non-empty `/data`. Clients that were ahead of the restored state
-will be asked to choose a direction on their next sync (full sync); Athena never picks silently
+will be asked to choose a direction on their next sync (full sync); Jade never picks silently
 when both sides have content.
 
 ## Upgrades
@@ -119,7 +119,7 @@ cd deploy && docker compose up -d --build
 ```
 
 Back up first. The server refuses clients with an incompatible protocol version
-(`426 Please update Athena`), and the account database migrates itself on start. Roll back by
+(`426 Please update Jade`), and the account database migrates itself on start. Roll back by
 checking out the previous version, rebuilding and, if a migration ran, restoring the backup.
 
 ## Security checklist

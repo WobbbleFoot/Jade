@@ -1,7 +1,7 @@
 # Architecture & Decisions
 
 > Read with `ANKI_ANALYSIS.md` (behaviour), `DESIGN_SYSTEM.md` (UI/UX) and `SYNC_PROTOCOL.md` (sync).
-> **Project Hercules** builds the app **Athena**. Every user-visible name comes from one constant (`APP_NAME = "Athena"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
+> **Project Hercules** builds the app **Jade** (product name since 2026-11-30, A-NAME-JADE; **Athena** is the internal name of the code, crates and repository). Every user-visible name comes from one constant (`APP_NAME = "Jade"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
 
 ---
 

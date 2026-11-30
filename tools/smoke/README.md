@@ -24,7 +24,7 @@ deleted at the end, so your profile and collection are never touched. Child proc
 own process group and are killed by group at the end.
 
 ## Caveats
-- **Close Athena first.** The app uses the single-instance plugin: with your own Athena running, the
+- **Close Jade first.** The app uses the single-instance plugin: with your own Jade running, the
   test binary would forward to it and exit, and the test would time out.
 - **Port 1420 must be free** in dev mode (the app's `devUrl` is fixed; Vite runs with
   `--strictPort`). Stop `just dev` first. Dist mode needs no port.

@@ -1,4 +1,6 @@
-# Sync Protocol & Server (Athena Sync v1)
+# Sync Protocol & Server (Jade Sync v1)
+
+_Wire identifiers such as the `X-Athena-Sync-Version` header keep the internal name Athena (A-NAME-JADE)._
 
 > Our own protocol and server. It reuses Anki's proven *concepts* (USN, mtime, graves, schema-change → full sync, separate media sync) but is not wire-compatible with AnkiWeb, and never talks to it.
 
@@ -15,7 +17,7 @@
 ## 2. Transport
 
 - HTTPS only. JSON request/response bodies, `Content-Encoding: zstd` for bodies > 1 KB.
-- Header `X-Athena-Sync-Version: 1`; the server rejects unsupported versions with `426` and a message the client shows ("Please update Athena").
+- Header `X-Athena-Sync-Version: 1`; the server rejects unsupported versions with `426` and a message the client shows ("Please update Jade").
 - Auth: `Authorization: Bearer <access_token>`.
 - Errors: `{ "error": { "kind": "...", "message": "..." } }` with kinds `auth`, `conflict`, `full_sync_required`, `quota`, `invalid`, `server`.
 

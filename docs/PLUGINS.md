@@ -1,4 +1,4 @@
-# Athena plugins
+# Jade plugins
 
 Status: sandbox core (P14.01a) + install, approval, settings tab, hook points (P14.01b).
 Command registration and UI call sites are pending (see the P14.01b report).

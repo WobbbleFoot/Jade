@@ -1,6 +1,6 @@
 # Security policy
 
-Athena is a free, open-source study app. We take the safety of your collection seriously, and we want to hear about problems before they hurt anyone.
+Jade is a free, open-source study app. We take the safety of your collection seriously, and we want to hear about problems before they hurt anyone.
 
 ## How to report a vulnerability
 
@@ -14,7 +14,7 @@ Only the maintainers and you can see the report. We publish no email address for
 
 ## What to include
 
-- What you found and which part of Athena it affects (card display, plugins, sync, import, the updater, and so on).
+- What you found and which part of Jade it affects (card display, plugins, sync, import, the updater, and so on).
 - The version or commit, and your operating system.
 - Steps to reproduce it. A small sample deck, plugin or file that triggers it is ideal.
 - What an attacker could do with it (for example "a shared deck can read another file").
@@ -29,7 +29,7 @@ Please test only against your own data and your own machine. Do not attack the s
 - We aim to fix confirmed problems in a timely way, with the most serious first, and to publish a fix and an advisory. We will credit you unless you prefer not to be named.
 - We ask you to keep the details private until a fix is available, or for 90 days, whichever comes first. If we need longer we will tell you why.
 
-Athena is a volunteer project, so these are goals and not guarantees.
+Jade is a volunteer project, so these are goals and not guarantees.
 
 ## Supported versions
 
