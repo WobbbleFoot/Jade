@@ -58,6 +58,30 @@ export const GALLERY_NOW = new Date("2026-11-25T09:30:00");
  */
 export async function waitForCardFrames(page: Page) {
   await expect(page.locator('iframe[data-ready="false"]')).toHaveCount(0);
+  // The answer reveal fades in inside the frame (120 ms, CARDFRAME-REVEAL). A screenshot is safe
+  // (`animations: "disabled"` finishes it), but axe reads the half-faded text as a contrast
+  // failure: wait until no frame has a running finite animation (state, not a sleep).
+  await expect
+    .poll(async () => {
+      const counts = await Promise.all(
+        page
+          .frames()
+          .filter((f) => f !== page.mainFrame())
+          .map((f) =>
+            f
+              .evaluate(
+                () =>
+                  document
+                    .getAnimations()
+                    .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0))
+                    .filter((a) => a.playState === "running").length,
+              )
+              .catch(() => 0),
+          ),
+      );
+      return counts.reduce((a, b) => a + b, 0);
+    })
+    .toBe(0);
   // The reviewer scrolls a tall card to its answer (smooth scroll, which `animations: "disabled"`
   // does not stop): wait until no card area moves.
   await page.waitForFunction(async () => {
