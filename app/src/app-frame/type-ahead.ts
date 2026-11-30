@@ -15,8 +15,14 @@ export interface TypeAhead {
   escape: boolean;
 }
 
-/** An armed buffer that is never claimed (the palette failed to open) gives the keys back. */
-const GIVE_UP_MS = 2000;
+/**
+ * Backstop for "the palette's code is still loading". An armed buffer that nothing claims within
+ * this time stops recording; the keys typed meanwhile are dropped, not given back. 5 s is about
+ * 1.9x the slowest palette mount seen (2.67 s). If the palette never mounts, printable keys,
+ * Backspace and a bare Escape typed in the window are swallowed (chords, Tab, arrows and Enter
+ * pass through).
+ */
+const GIVE_UP_MS = 5000;
 
 let buffer: TypeAhead = { text: "", escape: false };
 let armed = false;

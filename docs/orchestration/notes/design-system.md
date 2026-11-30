@@ -245,3 +245,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Red proofs: line 117 deleted -> A red ("expected vi.fn() to be called 1 times, but got 0 times"), B green; lines 113-116 deleted -> B red (input value empty), A green. Restored both, green.
 - E2E evidence (09:35:59Z, Chromium, workers=1, line 117 deleted): palette-type-ahead.spec.ts 4/4 PASS. So the Escape spec (:58) is vacuous. Diagnosis (probable, not confirmed): rAF is delayed 1 s per frame, the palette needs several chained frames after the lazy chunk, so the probe frame resolves before the palette mounts and `toHaveCount(0)` passes before the bug can show.
 - Quick gate: G0, G1, G8 PASS.
+
+## PALETTE-GIVEUP
+- Build (2026-11-30): GIVE_UP_MS 2000 -> 5000 plus comment (backstop for the palette code loading, ~1.9x worst mount 2.67 s; keys dropped, not given back). 3 new fake-timer tests (4.9 s claim, 5 s unclaimed, re-arm), existing test 2500 -> 5000 with title "stops recording when nothing claims the buffer" (master-approved). Red at 2000: 2 failed (4.9 s claim, re-arm); the 5 s test and the changed test pin the upper bound and pass at both. The :58 contention re-run is at BATCH-18 merge.
