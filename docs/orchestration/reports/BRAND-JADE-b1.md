@@ -70,3 +70,9 @@ Skills loaded: tauri-v2, red-green-proof, m06-error-handling (all invoked at the
 ## Risks noticed
 - See decisions 6, 7 and 9. The id flip must not merge without the wiring (as planned).
 - `cargo fmt -p athena-app` expanded the engine to ~790 lines; no behaviour concern.
+
+## Revision 1 (master review: macOS SUN_LEN)
+- Finding: `t05_symlinks_and_special_files_are_skipped_and_never_followed` bound a Unix socket under the deep macOS temp dir and panicked ("path must be shorter than SUN_LEN"; `sun_path` is 104 bytes on macOS). The engine was not at fault.
+- Fix (test only): the socket is bound through a short symlink `/tmp/jn<pid>` that points at the old root, so the kernel creates the socket file inside the old root while the bound path stays short. A guard removes only that link. The skip assertion (`reason_of("a.sock") == "special file"`) and the whole-tree snapshot check are unchanged, on every OS.
+- Proof: the test asserts `socket_path.len() < 104` and that `old/a.sock` exists as a non-regular file inside the old root. 43/43 pass locally; no `/tmp/jn*` left behind. The macOS result itself is for your platforms=all re-run.
+- `just check-fast` OK (214/214). Quick gate: `G0 PASS — rust (4s)`, `G1 PASS — rust 214 (5s)`, `G8 PASS — brand clean · Rust licences ok (2s)`, `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (11s)`.
