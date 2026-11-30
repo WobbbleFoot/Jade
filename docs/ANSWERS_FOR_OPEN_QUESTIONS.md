@@ -37,7 +37,7 @@
 | P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
 | DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
-| AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB, A-APPLE-WEB-2 |
+| AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB, A-APPLE-WEB-2, A-APPLE-WEB-3 |
 | CARDINFO-BROWSE | A-CARDINFO-BROWSE-TEST, A-Q24 |
 | P18.05–P18.09 and any Insights step | A-INSIGHTS-COLUMNS, A-INSIGHTS-WRONG-ONLY, A-INSIGHTS-RTL-CHARTS |
 
@@ -216,3 +216,12 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 ## Answers recorded 2026-11-30 (master session master-session-housekeeping-plan)
 
 **A-CARDINFO-BROWSE-TEST — Two existing Card Info tests may change.** The master asked: CARDINFO-BROWSE makes Card Info's Browse open Browse on that card (`cid:<id>`) and hides it where it cannot work; two existing tests in `card-info.test.tsx` pin the old `openBrowse` fallback. Owner's answer, verbatim (chosen option): "Approve the change (Recommended)". Option text: "\"Browse dispatches openBrowse; Edit calls onEdit\" becomes \"Browse calls onBrowse with the card id; Edit calls onEdit\". The \"no onEdit → no Edit button\" test gets an onBrowse prop; its Edit assertions stay. Both are listed before/after in the report." Scope: those two tests only, in step CARDINFO-BROWSE. Nothing is skipped, deleted or weakened.
+
+**A-APPLE-WEB-3 — The chosen direction: Alive's look, Focus's speed, Athena's colours (amends A-APPLE-WEB-2).** The owner chose among apple-designer's prototypes (P19.11 AW-EXPLORE). Owner's words to apple-designer, verbatim: "I really love the fast animation speeds in focus and I love the overall feel of Alive the best so try to incorporate the mixture of the two and if possible, try to use some very light Gradient Diffusion in the bg (Should be barely visible) and make it according to lore accurate colour for Athena the Greek Goddess"; "Appendation to previous prompt: Keep animations fast and yet still feel fluid"; "Make sure the buttons are in a colour that eases viewing pleasure with athena's own colour and black". The owner approved apple-designer's plan 3 (`notes/apple-designer-plan-3-mix.md`, branch `agent/apple-designer/AW-EXPLORE`). The master then asked the owner directly to confirm this summary: "Alive (C) for look and flows; Focus (B) speeds, kept fluid; a faint background glow in Athena's colours; buttons, links and focus outline leave Apple blue for one Athena action colour (Blue stays a choice in Settings); new flows: a Study button on every deck tile, undo offered 5 s after each answer, "Keep going" at session end." Owner's answer to the master, verbatim (chosen option, 2026-11-30): "Confirm as written (Recommended)".
+- **Look and flows:** prototype C (Alive). **Speed:** prototype B (Focus), kept fluid.
+- **Background:** a faint, static glow in Athena's colours on top of the page colour (D3 stands: `#f5f5f7` / black at heart). Tokens only, no blur filter, off under increased contrast.
+- **One action colour:** the filled primary button, links, the focus outline and selection move from Apple blue to one Athena colour that is easy on the eyes next to Athena's colours and on black. The accent picker stays, and Blue stays one of its choices; only the default changes. Contrast tests outrank the chosen value.
+- **Flow changes** (scheduling and Anki compatibility untouched): every deck tile has its own always-visible Study button; undo offers itself for 5 s after each answer; the end of a session offers "Keep going" with the rest of today's cards. Their tests are listed before and after in the AW re-plan, approved by the two leads (A-APPLE-WEB-2).
+- **Data these screens need** (streak in days, session time, cards remembered in the session) comes from core through a CCR (CCR-STUDY-SUMMARY); React computes none of it. Until it lands, the screens keep today's behaviour.
+- **Unchanged:** everything in A-APPLE-WEB's "Unchanged" list and A-Q19.
+- **Index:** the AW steps and every later UI step.
