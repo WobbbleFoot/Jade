@@ -181,3 +181,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `tools/gates/run.sh --paths` takes a comma-separated list, not several args.
 - Do not start a Bash command with `cat > file;` and a heredoc to python in one call: it hung on stdin. Write the script to the scratchpad with a heredoc in its own call, run it in another.
 - Open (native menu): Study menu items carry Space/1-4 accelerators; if the OS menu delivers them as `menu_action` events they bypass the `repeat` guard. To check in a real Tauri build (native-menu policy step).
+
+## CARDFRAME-REVEAL
+
+- Fade lives in `card-frame/runtime.ts` (`startReveal`): runs in `render()` right after `innerHTML` + `runScripts`, only when the previous render was question and the new one is answer, and `#answer` exists. Teardown (`endFade`) on finish, cancel, and at the start of the next render.
+- Bare text is wrapped in `<athena-reveal>` (no attributes); unwrap moves children back, so the original text node survives. Tested.
+- Playwright facts (proved): `animations: "disabled"` DOES reach the sandboxed frame (2 running animations at reveal, none after a screenshot), so screenshots are safe. axe is NOT safe: with the fade paused at 60 ms axe reports `color-contrast` on `.back, .example`. So `waitForCardFrames` now also waits for no running finite animation in any child frame (`expect.poll`, no sleep).
+- Gallery sections that really reveal: `study-reviewer-answer`, `study-reviewer-worst` (`DemoReviewer reveal` calls `session.reveal()` after mount). Also `insights-flow.spec.ts` runs `axeViolations` right after "Show answer" without `waitForCardFrames` (not my path; small race window, see report).
+- Tooling: the Bash guard refuses chained `cmd && cmd` and `cd ... && ...` in worktrees and refuses `just --justfile` flags; use plain `just check-fast` and `pnpm -C <abs>/app exec ...`. A refused compound command runs NOTHING (my first test append silently did not happen: always grep after).
