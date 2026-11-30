@@ -570,11 +570,12 @@ fn a_paused_checkpointer_runs_no_pass_and_pauses_nest() {
     let checkpointer = idle_checkpointer(&path);
     let t0 = Instant::now();
     let mut trigger = Trigger::new(Policy::default(), t0);
+    let shared = Some(checkpointer.shared());
+    // The trigger sees the WAL at t0 (not idle yet), then the pauses start.
+    assert!(poll_once_with(&path, &mut trigger, t0, shared).is_none());
     let first = checkpointer.pause();
     let second = checkpointer.pause();
     assert!(checkpointer.is_paused());
-    let shared = Some(checkpointer.shared());
-    assert!(poll_once_with(&path, &mut trigger, t0, shared).is_none());
     assert!(
         poll_once_with(&path, &mut trigger, tick(t0, 20), shared).is_none(),
         "paused: no pass even when the trigger would fire"

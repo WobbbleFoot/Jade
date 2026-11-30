@@ -151,6 +151,9 @@ impl SqliteStorage {
                     .with_details(serde_json::json!({ "reason": "transactionOpen" })),
             );
         }
+        // Our own background pass must not hold the checkpoint lock against this one: pause the
+        // thread (interrupting a pass in flight) until this function returns, on every path.
+        let _pause = self.checkpointer.as_ref().map(Checkpointer::pause);
         let previous: i64 = self
             .db
             .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
