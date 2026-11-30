@@ -44,8 +44,3 @@ export function normaliseExportPath(path: string): string {
   if (p === "") return "";
   return p.toLowerCase().endsWith(".apkg") ? p : `${p}.apkg`;
 }
-
-/** A job id for progress events; the value is only a correlation token. */
-export function nextJobId(): number {
-  return Math.floor(Math.random() * 2 ** 31);
-}

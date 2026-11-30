@@ -8,13 +8,8 @@ import { Checkbox } from "../../../design/primitives/Checkbox";
 import { Dialog } from "../../../design/primitives/Dialog";
 import { TextField } from "../../../design/primitives/TextField";
 import { type AppError, commands, type Deck } from "../../../ipc/bindings";
-import {
-  DEFAULT_EXPORT,
-  type ExportChoices,
-  exportOptionsFor,
-  nextJobId,
-  normaliseExportPath,
-} from "./logic";
+import { newJobId } from "../../maintenance/api";
+import { DEFAULT_EXPORT, type ExportChoices, exportOptionsFor, normaliseExportPath } from "./logic";
 import { EXTRAS } from "./strings";
 
 export type ExportApi = Pick<typeof commands, "exportApkg">;
@@ -46,7 +41,7 @@ export function ExportDeckDialog({
     setBusy(true);
     setError(null);
     const r = await api
-      .exportApkg(normaliseExportPath(path), exportOptionsFor(deck.id, choices), nextJobId())
+      .exportApkg(normaliseExportPath(path), exportOptionsFor(deck.id, choices), newJobId())
       .catch((x: unknown): { status: "error"; error: AppError } => ({
         status: "error",
         error: { kind: "Internal", message: String(x) },
