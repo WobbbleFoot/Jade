@@ -1,5 +1,73 @@
 # Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
 
+> **Plan change 1 (2026-11-30, for approval): two named themes, "Jade" and "Deep Jade".** Everything below this box is the plan you approved at 10:58Z and stands, with the small corrections listed at the end of the box. Only this box is new.
+>
+> ## Plan change 1 in plain words
+>
+> - The look you approved (white and black, grey-green buttons, faint glow) stays exactly as it is. It gets a name: **Jade**. With your light/dark setting it reads **Jade Light** and **Jade Dark**.
+> - I add a second look, **Deep Jade**: the whole app sits in deep jade green. In dark it is near-black with green in it, with dark green tiles. In light it is a pale jade paper with deep green ink. It reads **Deep Jade Light** and **Deep Jade Dark**.
+> - You choose between them in Settings › Appearance. Jade stays the look a new user gets.
+> - You see Deep Jade on the three real screens at the same check as everything else, light and dark. If the colours are not what you meant, I change them there.
+>
+> **One thing I found:** the app already has two extra looks, Graphite and Paper, but **no way to pick them** in Settings. The new picker shows all four: Jade, Deep Jade, Graphite, Paper.
+>
+> ## What "deep jade" is built from
+>
+> Jade is two stones. Nephrite runs from deep spinach green to near-black; jadeite's prized "imperial" green is bright (about `#00A86B`). A whole app in the bright green would glare and would swallow the green that means "Good" and "to review". So the surfaces take **nephrite**: very dark, low in colour, green in hue. The one bright note, the action colour, takes a **deepened imperial green** pulled toward teal so it stays apart from the "Good" green.
+>
+> Its companions, from the way jade has been set for centuries:
+> - **Gold** (jade is mounted in gold): the warm note in the glow, as in Jade.
+> - **Cinnabar red** (carved lacquer beside jade, and green's opposite on the colour wheel): already the app's "Again" and danger red, so nothing is added; it simply reads well against the green.
+> - **Ivory** in the light look: the tile colour, a warm white against the pale green page.
+>
+> ## Values (starting values; the contrast tests decide, a failing value moves to the nearest passing one)
+>
+> | Token | Deep Jade Light | Deep Jade Dark |
+> |---|---|---|
+> | `--bg-window` (page) | `#eaf1ec` | `#030605` |
+> | `--bg-content` (tile) | `#fbfcf8` | `#0c1612` |
+> | `--bg-elevated` | `#ffffff` | `#13211b` |
+> | `--bg-grouped` / `-row` | `#eaf1ec` / `#fbfcf8` | `#030605` / `#0c1612` |
+> | `--bg-sidebar-opaque` / `-translucent` | `#eaf1ec` / `rgba(234,241,236,.82)` | `#030605` / `rgba(3,6,5,.72)` |
+> | `--fill-1` / `-2` / `-3` | `rgba(60,100,82,.20/.15/.11)` | `rgba(110,150,132,.34/.28/.20)` |
+> | `--label` | `rgba(8,28,20,.92)` | `rgba(238,248,242,.92)` |
+> | `--label-2` / `-3` | `rgba(24,56,42,.86)` / `rgba(24,56,42,.80)` | `rgba(206,228,216,.76)` / `rgba(206,228,216,.70)` |
+> | `--label-disabled` | `rgba(24,56,42,.36)` | `rgba(206,228,216,.30)` |
+> | `--separator` / `-opaque` | `rgba(20,70,50,.16)` / `#cfdcd3` | `rgba(70,104,88,.55)` / `#24352d` |
+> | `--control-border` / `--control-knob` | `rgba(20,60,44,.62)` / `#ffffff` | `rgba(206,228,216,.44)` / `#e6efe9` |
+> | Action colour: `--system-glaukos-fill` / `-on-fill` / `-text` | `#0b6b52` / `#ffffff` / `#085a45` | `#3fbf99` / `#02160f` / `#62d4b0` |
+> | "Good", "to review", success: `--system-green`, `-text`, `-fill` | nudged toward yellow-green only as far as the distance test needs (start: unchanged) | same |
+> | `--tint-glaukos` / `-olive` / `-gold` | `#d5f5e6` / `#e6f3cf` / `#fbf0d2` | `#1f8f6f` / `#4d7a3a` / `#c9a545` |
+> | `--tint-opacity` | `0.5` | `0.14` |
+>
+> Rules it keeps: tiles lighter than the page in light and in dark; black at heart in dark (page `#030605` is 1 % from black); text contrast tested on every surface and at the tint's worst point; the action colour measured against the answer and count colours in normal, protan and deutan vision with the AW-EXPLORE method (`check/colors.cjs`), and it must score at least what Glaukos scores in Jade. If green-on-green cannot pass that, the action colour moves further toward teal and I tell you at the check; "Good" never loses its green.
+>
+> ## How it is built
+>
+> - **Theme ids:** `default` stays the id of the approved look (stored preferences keep working); its shown name becomes the app's name. New built-in id `deep-jade`. `BUILT_IN_THEME_IDS` becomes `default`, `deep-jade`, `graphite`, `paper` (`design/theme/themes.ts`).
+> - **Tokens** (`tokens.css`): `[data-theme="deep-jade"].theme-light` and `.theme-dark` blocks beside Graphite and Paper. `THEMEABLE_TOKENS` gains the Glaukos triple and the four tint tokens, so a theme (built-in or imported) may set its own action colour and glow. Graphite and Paper keep `--tint-opacity: 0`.
+> - **Names** (i18n `settings`): the theme names are "{appName}" and "Deep {appName}", never a literal (BRAND-JADE's lock test); with the scheme they are composed as "{theme} Light" / "{theme} Dark" by one string each, so a translator can reorder them.
+> - **Picker** (`features/settings/AppearancePanel.tsx`): one new row "Theme" above "Appearance" (System / Light / Dark), a `Select` listing the four built-ins and any imported theme; the row's value text shows the composed name ("Deep Jade Dark"). Uses the existing `setPreferences({ theme })`.
+> - **Gallery:** `GalleryParams.palette` accepts `deep-jade` (it reads `BUILT_IN_THEME_IDS` already).
+> - **Tests first:** the built-in theme test in `tokens.test.ts` runs over `deep-jade` by its `it.each`; every existing contrast test runs over it once it is in the list; new: the distance test for the action colour in both themes; the picker sets and restores the theme; the composed names.
+> - **Pictures:** the three reference screens and the Type page in Deep Jade, light and dark, as new baselines (about 16), added in AW-REF as each screen lands. Not the whole gallery twice.
+>
+> ## Where it goes in the steps
+>
+> | Step | Addition |
+> |---|---|
+> | AW-PRIM part b | The `deep-jade` token blocks, the themeable-token additions, the theme id, its tests, the distance test |
+> | AW-PRIM part d | The Theme row in Settings › Appearance (me) and its strings |
+> | AW-REF a–c | Deep Jade baselines of each reference screen, light and dark |
+> | AW-GATE | One more question: is Deep Jade the deep jade you meant? Contact sheet shows Jade and Deep Jade side by side |
+> | `DESIGN_SYSTEM.md` §2.1 | Both themes named and described; in AW-PRIM's docs commit |
+>
+> **Risks added:** (1) green action colour beside green "Good": handled by the distance test, with teal as the way out. (2) A tinted page lowers the contrast of the coloured count text, which passes by a thin margin on plain white today; the light page may have to be paler than `#eaf1ec`. (3) More pictures to keep stable (about 16). (4) Startup size: one more theme block of CSS, about 1 KB before compression, out of 19,906 B of room; G7 decides. (5) The master is told: `themes.ts` and `AppearancePanel.tsx` are my paths; nothing of its queue touches them now.
+>
+> **Corrections to the approved text below, already agreed today:** the reveal fades and does not lift (no `--motion-rise-answer`; plan §4, §7 risk 1); CARDFRAME-REVEAL and CCR-STUDY-SUMMARY part a arrive with BATCH-19, which is AW-PRIM's base; the end screen's headline counts distinct cards and its fact tile reads "remembered of answered answers", time is "studying"; the product name users read is Jade (`{appName}` in every string), Athena stays internal; baselines are 417.
+
+---
+
 ## In plain words
 
 You picked D. This plan builds it in the real app, in this order:
