@@ -18,52 +18,49 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ---
 
-## 1. State right now (rewritten 2026-11-30T11:56Z by master-session-housekeeping-plan, not yet compacted)
-
-- **The product is now Jade** (A-NAME-JADE). Athena is the internal name. Copyright holder: "The Jade contributors". The app id changes to `io.github.wobbblefoot.jade` through a never-delete migration (BRAND-JADE-b1/b2).
-- **main** `f4f7b7a8`. Merged this session:
-  - BATCH-17 (MAINTENANCE-MOUNT, PALETTE-ESC-TEST);
-  - TOOLING-1 (incremental tsc, touched-only lint and format at quick level);
-  - P19.11 AW-EXPLORE (merged by apple-designer, 04e674c);
-  - BATCH-18 (CARDINFO-BROWSE, PALETTE-E2E-VACUOUS, PALETTE-GIVEUP, SIZE-CRATETYPE, PERF-LEARN-QUEUE, PERF-IMPORT-GUID, PERF-BROWSE-PAGING-a, PERF-BACKUP);
-  - the Jade docs rename (9d9690e6).
-- **Progress** 147/168. **metrics:** rust 1385, vitest 1840, e2e 664, ignored.rust 2. The G1 ignore baseline was wrongly 1358; fixed.
-- **Machine:**
-  - The build cache lives on the "Cache" USB stick (`/run/media/wobbblefoot/Cache/sccache`, 26 GiB cap) through `~/.local/lib/athena/sccache`, which the machine-local `.cargo/config.toml` points at. Its file name is sccache so the cc crate caches C compiles too. It falls back to a plain compile without the stick.
-  - Temp files go to `Cache/tmp/`. The "USB first" rule is in §12.
-  - The self-hosted runner `~/actions-runner` is deleted (owner OK). 57 merged worktrees and 495 branches were removed (owner OK). Disk ~45 %.
-- **In flight:**
-  - platform **BRAND-JADE-a** (agent a59a5a94474c74eab, resumed after a PARTIAL; its work sits in its worktree, uncommitted when last checked);
-  - ui-study **CARDFRAME-REVEAL fix round** (acb81a77400e7271f; F1 insights-flow wait via an exported helper, F2 the answer→next pin, F3 the poll proven to see the frame; the gallery-helpers diff goes to apple-designer).
-- **Approved, waiting for BATCH-19:** CCR-STUDY-SUMMARY-a (`agent/queues-search/CCR-STUDY-SUMMARY-a` 46a3b49). At integration: register `stats_study_streak`, `study_session_mark`, `study_session_summary` in `commands/mod.rs`; add the contract lines from its report to ipc.md and core-api.md; update the public-api snapshot; run `just bindings`. Then dispatch part b (bench, 200k perf test, mocks per plans/CCR-STUDY-SUMMARY.md).
+## 1. State right now (rewritten 2026-11-30T17:06Z by master-session-housekeeping-plan, after one compaction: a FRESH master takes over)
+- **The app is Jade, inside the code too** (owner, 2026-11-30, A-NAME-JADE amendment 2). Say Jade everywhere. Existing `athena-*` names stay until JADE-RENAME lands; nobody renames them by hand.
+- **Priority order:** `docs/orchestration/plans/QUEUE.md`, the owner's "priority reset" of 2026-11-30. Follow it.
+- **main:** BATCH-19 a2e21bca (BRAND-JADE-a, CARDFRAME-REVEAL, CCR-STUDY-SUMMARY-a) and TOOLING-2 23029db3 merged. `dirs = "7"` was added for b1 (989bac73).
+- **Integration and CI** (`.claude/integ`, branches pushed):
+  - **BATCH-20a (PR #24)** = SYNC-JOBID + LEARN-QUEUE-PARITY + WIRE-P15.01b + master docs. Local G6 passed 417/417 on the superset branch (same UI code). On green: `--no-ff` merge in the main checkout, push. Then metrics (tests grew), PROGRESS, and LEARN-FETCH-LIMIT unblocked. PR #23 was closed as superseded.
+  - **BATCH-21 (PR #22)** = BRAND-JADE-b1 with revision 1 (macOS socket path). platforms=all re-run 46468379144: merge when it passes on all 3 OSes.
+- **Approved and waiting for BATCH-20b:** CSV-GUID-PARITY (branch agent/interop-parity/CSV-GUID-PARITY f17731d1, round 1 approved). PERF-CHECKPOINT and CCR-STUDY-SUMMARY-b join it when done.
+  - Integration needs: metrics `ignored.rust` 2 → 3 (PERF's ignored probe; CCR-b may add one: approve it if it's a quiet-slot perf test); the ADR-0008 line for PERF-CHECKPOINT (a background PASSIVE checkpointer; wal_autocheckpoint 10000 backstop; journal_size_limit 4 MiB); local G6 if app/ changed.
+- **Running sub-agents** (resume by SendMessage to the id):
+  - **core-storage PERF-CHECKPOINT round 1** a13a194d2ceea4581 (plans/PERF-CHECKPOINT-R1.md: backup pauses and interrupts the checkpointer). It reports PARTIAL "QUIET SLOT NEEDED". Then give "quiet slot: go" for 8/8 backup-lock runs on ext4 plus one answer re-probe. Earlier probe: answers max 343 → 5.8 ms.
+  - **queues-search CCR-STUDY-SUMMARY-b** ada21c1ad01dca716 (bench + 200k perf test + 6 named mocks). It reports PARTIAL "QUIET SLOT NEEDED" (~10 min).
+  - **platform JADE-RENAME plan** acc712f79d80229e9 (read-only).
+    - Review the plan; PLAN-OK; dispatch a fresh BUILD (high) at the freeze point: after BATCH-20a, 20b and 21 merge, before b2.
+    - Approved inputs: the script with a legacy allowlist and `--check`; never-lose-data migrations for persisted names. Those are athenaUiPrefs (a collection config key), athena.locale.v1, the athena.frame.* keys, SplitView and palette recents, `.athena-backup-` files, the athena_users server table, and any data-athena-* stored in notes.
+    - `athena.appearance.v1` is migrated by apple-designer's h2 (to jade.appearance.v2), so it only goes on the allowlist. `"athena-theme"` follows the plan's call.
+    - GitHub secret names stay unchanged unless the owner renames them. The app id belongs to b2. History is not rewritten.
+    - Send apple-designer the rebase steps before the freeze.
+- **apple-designer** (session now named plan-part-b-visual-refresh; equal standing): AW-PRIM part a a58f0951 is proven (416/416 pictures, opsz smoke exit 0). Part b is in progress (owner-approved 16:52Z), with helper h1 building now and h2 later; both Vitest-only. Its gallery.visual stays red from b1 to f by design. It gets the machine first when it says "quiet please". Startup bundle room: 16,894 B.
+- **Waiting on the slot queue** (one heavy local job at a time; tell apple-designer before each): CCR-b bench, then the PERF round-1 proof.
+- **Machine fix:** the Playwright WebKit libjxl.so.0.8 links were repointed to /usr/lib/libjxl.so.0.13 (they break on each libjxl update; logged).
+- **Side sessions:** incremental-tsc-check-fast did the feature-gaps audit (→ plans/FEATURE-GAPS.md). History has read access. The chat agent relays owner answers: always confirm with the owner directly.
 
 ## 2. Next actions, in order
-
-1. **BRAND-JADE-a:** review → integrate (re-run `just bindings`; check the APP_NAME line), G6 visual, PR, merge. Then send apple-designer "BRAND-JADE-a merged <sha>"; AW-PRIM branches from it.
-2. **CARDFRAME-REVEAL round 2** review (apple-designer reads the final gallery-helpers diff), then **BATCH-19** with CCR-STUDY-SUMMARY-a (+ BRAND-JADE-a if ready together).
-3. **BRAND-JADE-b1:** add `dirs = "7"` to `app/src-tauri/Cargo.toml` first (approved), then dispatch the build from plans/BRAND-JADE.md. Then b2 (the id flip with the wiring, never alone) and a user note on the old data folders.
-4. **TOOLING-2** proposal to the owner: persistent per-agent target dirs. sccache shares nothing across worktree paths (keys include the target path); a warm target cuts a core test build by 77 %. Gates must read target_directory from cargo metadata first.
-5. **Follow-ups** (plan-first):
-   - LEARN-QUEUE-PARITY (scheduler, high);
-   - CSV-GUID-PARITY;
-   - DBCHECK-CANCEL-MID and MEDIACHECK-CANCEL-ATOMIC (core-storage);
-   - SYNC-JOBID;
-   - **WIRE-P15.01b** (moved up: the Browser still calls the full browserSearch, ~320 ms at 200k cards);
-   - ZOOM and MENU-UNHANDLED-FEEDBACK;
-   - DECK-BROWSE-SEARCH;
-   - PERF-CHECKPOINT and the next PERF wave.
-6. **CP-06** (R15, long overdue) and **P18.09**.
-7. **History** (session project-hercules-cd, owner's, read-only) writes `docs/history/TECHNICAL_HISTORY.md` and `docs/history/HISTORY.md`. Commit them on the owner's word.
+1. On resume, read the last ~60 LOG entries (from "2026-11-30T17:06Z" back), QUEUE.md and this file. Run `git worktree list`; regenerate BOARD from LOG.
+2. Merge BATCH-20a (PR #24) and BATCH-21 (PR #22) as each goes green. After BATCH-21: dispatch BRAND-JADE-b2 only after JADE-RENAME lands (QUEUE 5b). Carry the b1 review findings into b2's brief: remove_path's guard must be a release-mode check; warn when the old root has profiles and the new root is empty; log best-effort root failures.
+3. As reports arrive: run the CCR-b quiet slot and the PERF proof slot; build BATCH-20b (CSV f17731d1 + PERF + CCR-b); merge.
+4. JADE-RENAME: review the plan, then the freeze, then the build, then a 3-OS batch.
+5. Wave 4 by QUEUE.md (plans can start now; they're read-only):
+   - I18N-LANGS-a (design-system): the owner wants the "top 10 written languages": en, zh-Hans, hi, es, ar, fr, bn, pt, ru, id. apple-designer adds the font fallbacks the plan names.
+   - CARD-WRAP (ui-study; A-CARD-WRAP);
+   - LEARN-FETCH-LIMIT (scheduler, after 20a);
+   - LATEX-GEN (templates);
+   - EXPORT-CARDS-TEXT (interop-parity);
+   - CUSTOM-SCRIPT-UI and JOBID-EXPORT (ui-authoring).
+   Every step is plan-first. Browser and Study items go to apple-designer before PLAN-OK.
+6. Queued follow-ups: BENCH-CID, MIGRATE-BYTE-COMPARE, NOTICES-CHECK, DBCHECK-CANCEL-MID, MEDIACHECK-CANCEL-ATOMIC, ZOOM, MENU-UNHANDLED-FEEDBACK, DECK-BROWSE-SEARCH (see QUEUE.md tier 2).
+7. CP-06 (R15) in a night window agreed with apple-designer. The CI-SPEED nightly cron check after 2026-12-01T03:17Z.
 
 ## 3. Waiting on wobbblefoot
-
-- **P19.11 AW-EXPLORE:** choose prototype A, B or C. When they choose, ask them directly about B-Today's "4 due", which departs from A-Q19. AW-PRIM (P19.03) also waits for the owner's approval of apple-designer's re-plan of P19.03–P19.10; that re-plan includes R31's opsz fix.
-- Long unbroken words in cards: wrap or scroll sideways?
-- The VM move. Preact (§6). The screen-reader walkthrough (P15.04b, after the AW screens). Signing certificates (P16.03+). A real-keychain sign-in.
-- An OK to remove the merged agent worktrees (there are 64 worktrees, and the disk is 91 % full, 19 GB free; R10). PERF-AUDIT removed its own two on the owner's word to it.
-- A `just dev` check by the owner: Add cards, deck Options, Card Info Edit, the Study menu (all fixed on main).
-
----
+- Optional: correct the 10-language list. Custom themes: "decide later" (ask before release).
+- The `just dev` check (after AW output); the screen-reader pass (P15.04b, after AW); signing certificates (P16.03+).
+- Whether to rename the GitHub secrets named ATHENA_* (JADE-RENAME leaves them as they are unless the owner says so).
 
 ## 4. Peers: apple-designer and PERF-AUDIT
 
