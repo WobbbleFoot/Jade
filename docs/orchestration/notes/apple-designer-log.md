@@ -583,12 +583,21 @@ Nothing of mine was running when the request came (unlike 21:36Z). Hold until "d
 The quiet window is over. Its numbers (the master's report of the run; I have not read `reports/GALLERY-AXE-FAST.md` on that branch): 602 s → 151 s wall at 2 workers; median 2.7 s → 0.52 s per test, iframe sections included; the 399 results identical to the per-page run; the planted violation (an unlabelled button in `badge`) fails exactly `badge` in light, dark and light-hc with the same summary text as the old spec; after the failure the next sections ran on a fresh worker; 1, 2 and 4 workers pass; no section stays on a fresh page; no portal allowlist entry; the hook is behind `import.meta.env.DEV`. It goes into BATCH-11 after CI-SPEED merges.
 My hold of 23:13Z is lifted. Nothing of mine ran during the window. No reply needed; none sent.
 
+**23:59Z (exact) | MSG-IN | master: CI-SPEED merged (`74b9448`); BATCH-11 is PR #10**
+The new §12 AW merge procedure is live on `main`: locally G6 visual (every changed image viewed), G7, `check-fast` and the specs the step names, with repeat counts where timing is the risk; the single `linux` PR job runs everything, and any `app/` change runs all of Vitest and all of Playwright; `main`'s push run adds macOS and Windows nextest. PR #9's full unfiltered run took 41 min in one job with a cold cache. BATCH-11 (PR #10) is the first batch on the new pipeline: STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY, GALLERY-AXE-FAST, all in my folders, all agreed, tests named in each report. Its note: the gallery Card Info entries now pass `onEdit`, like every real host, so no baseline moved.
+
+**23:59Z | READ | checked `main`**
+`git log main`: `74b9448` "Merge CI-SPEED (PR #9): one Linux job runs the suites; gates reuse G1; native nextest on main; nightly heavy; check-fast", docs commit `6098731` on top. `ORCHESTRATION.md` on `main` carries all three of my additions (three matching lines found). `CLAUDE.md` on `main` now has the new step 5 of the workflow (`just check-fast` before each commit; the quick gate before reporting; Playwright and the full suites once, at merge, in CI).
+
+**23:59Z | DECISION | the new §12 is my rule from now**
+For every AW merge from here: step 0 the master's APPROVE; step 1 `MERGE-LOCK`; step 2 `git merge --no-edit main`, then locally G6 visual with every changed image viewed, G7, `just check-fast`, and the specs the step names with their repeat counts; step 3 PR, the `linux` job green; step 4 `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com`, then read author and committer of the merge commit; step 5 watch `main`'s push run including the native nextest jobs; step 6 `MERGED`, `MERGE-UNLOCK`. Before each commit that touches code: `just check-fast`; before reporting a step: the quick gate. wobbblefoot was told of the change at 22:35Z and has not objected; if they do, the two risky steps go back to the entire suite locally.
+No reply sent to the master: nothing was asked. Next branch starts from `origin/main` after `git fetch`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | Optical size in the real webview: the master measures with `tools/smoke` (candidate R31); `tokens.css` untouched until its numbers; then name the axis per type token in AW-PRIM if needed | master, then me | 22:31Z |
-| GALLERY-AXE-FAST in BATCH-11 (after CI-SPEED); in AW-PRIM keep `window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`; read its report before I write the gallery walker | master | 23:38Z |
-| PR #9 (CI-SPEED) merged → the new §12 is the rule for my merges | master | 22:36Z |
+| BATCH-11 (PR #10: STUDY-ANSWER-MENU, EDITNOTE-OUTSIDE-STUDY, GALLERY-AXE-FAST) merged → read the three reports for the tests and contracts I must keep (`window.__gallery`, `[data-gallery-ready]`, `[data-gallery-section]`) | master | 23:59Z |
 | wobbblefoot: any objection to the new local checks for AW-PRIM and AW-MOTION (named specs with repeats instead of the entire suite here) | wobbblefoot | 22:35Z |
 | **wobbblefoot's choice** between A, B, C (or a mix): closes P19.11 | wobbblefoot | 21:38Z |
 | If B's Today is chosen: wobbblefoot's word on "4 due" in words against A-Q19 | wobbblefoot | after the choice |
