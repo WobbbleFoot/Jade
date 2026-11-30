@@ -8,7 +8,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | core-storage | PERF-CHECKPOINT round 2, fix P1: the proof | **stopped by the master at 19:26Z to free memory** (a8b5a620786e25bd7; it had merged main: branch agent/core-storage/PERF-CHECKPOINT-r2p @ cbe6f830, clean). Re-dispatch a fresh agent (high) from that tip with briefs/2026-11-30-PERF-CHECKPOINT-r2-proof.md once the LaTeX and CARD-WRAP runs have ended; then the quiet slot (ask both peers). Last round | 2026-11-30T19:26Z | PERF-BACKUP merged |
 | templates | LATEX-GEN-a R1-a (containment), finishing | building (a8214e7eb6cac4b99, high; branch agent/templates/LATEX-GEN-a-r1a2 from -r1a@f023d92c + the saved patch). The old worktree agent-a823aa80fb707996a holds the uncommitted original: keep it | 2026-11-30T19:20Z | TEST-CMD-NOTES2 merged |
 | ui-study | CARD-WRAP round 1, evidence and report | building (a84a2c13beab485a9, high; branch agent/ui-study/CARD-WRAP-r1b from -r1@550c098e). Playwright, three card-frame specs | 2026-11-30T19:20Z | CARDFRAME-REVEAL merged |
-| ui-authoring | CUSTOM-SCRIPT-UI part a | building (abf8dedab68c01e17, medium; branch agent/ui-authoring/CUSTOM-SCRIPT-UI-a from main). Next in this lane: I18N-LANGS a1 build (PLAN-OK, 7 answers; apple-designer: go ahead) | 2026-11-30T19:37Z | JOBID-EXPORT merged (BATCH-22) |
+| ui-authoring | CUSTOM-SCRIPT-UI part a | building (abf8dedab68c01e17, medium; branch agent/ui-authoring/CUSTOM-SCRIPT-UI-a from main). Next in this lane: SEC-S03 (security fix, plan-first; private log), then I18N-LANGS a1 build (PLAN-OK, 7 answers; apple-designer: go ahead) | 2026-11-30T19:37Z | JOBID-EXPORT merged (BATCH-22) |
 | design-system | I18N-LANGS a4 (RTL time-axis charts) | **PLAN-OK** (7 answers, plans/I18N-LANGS-a4.md); build when the machine has room; apple-designer may object to the keyboard direction first; its diff goes to apple-designer before merge | 2026-11-30T19:32Z | PALETTE-* merged |
 | queues-search | STREAK-JOIN | **PLAN-OK** (7 answers, plans/STREAK-JOIN.md); build (high) after the LaTeX compile; will ask for a ~10 min measuring slot | 2026-11-30T19:32Z | CCR-STUDY-SUMMARY-b merged (BATCH-20b) |
 | scheduler | — | idle. Next: QUEUE-MISSING-CARD with queues-search (plan-first) | 2026-11-30T19:05Z | LEARN-FETCH-LIMIT merged (BATCH-22) |
@@ -21,7 +21,7 @@ _Maintained by the master after every event. Regenerated from LOG.md at 2026-11-
 | Project Hercules chat agent (86bf28) | — | relays owner questions | — | — |
 
 ## Security (private until fixed)
-- Two open findings from the security researcher (S-01 and S-02, RISKS R35 and R36). The first puts holds on some dispatches and merges: read `.claude/tmp/SECURITY/LOG-private.md` and `PREAPPROVED-private.md` on this machine before dispatching platform, card-frame, plugin or packaging work, and before any `workflow_dispatch` of ci.yml. Its fix step is planned and approved; the build stays local until the owner has answered the question in the private ledger.
+- Three open findings from the security researcher (S-01, S-02, S-03; RISKS R35 to R37). The first puts holds on some dispatches and merges: read `.claude/tmp/SECURITY/LOG-private.md` and `PREAPPROVED-private.md` on this machine before dispatching platform, card-frame, plugin or packaging work, and before any `workflow_dispatch` of ci.yml. Its fix step is planned and approved; the build stays local until the owner has answered the question in the private ledger.
 - Researcher's slots: C (about 30 min) right after the PERF proof; A and B when it asks.
 
 ## In progress
