@@ -1,0 +1,21 @@
+vitest: 1801/1801 passed, failed 0, files 144
+  slowest test 2.9s; slowest files:
+      13.4s src/features/options/fsrs.test.tsx
+      11.1s src/features/options/options.test.tsx
+       8.5s src/features/browser/bulk.test.tsx
+       7.8s src/features/study/StudyScreen.test.tsx
+       7.7s src/App.test.tsx
+playwright: wall 493s, expected 654, unexpected 0, flaky 0, skipped 0; statuses {'expected': 654}
+  summed test time 943s; slowest files:
+      259.2s 27.5% gallery.a11y.spec.ts
+      134.2s 14.2% a11y/axe.screens.spec.ts
+      113.0s 12.0% a11y/keyboard.flows.spec.ts
+       63.8s  6.8% i18n/pseudo-locale.spec.ts
+       61.7s  6.5% a11y/axe.insights.spec.ts
+       55.4s  5.9% i18n/rtl.spec.ts
+  slowest tests:
+      10.6s every screen: Tab walks the page and never traps
+      10.1s every screen: Tab walks the page and never traps
+      10.1s every screen: Tab walks the page and never traps
+       7.3s Insights: off on a fresh profile; the Settings switch shows and hides the entry
+       6.5s Insights: deck, card, next, previous, Back twice, axe (light-hc)
