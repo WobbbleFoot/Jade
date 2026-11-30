@@ -544,7 +544,7 @@ fn random_fixture(seed: u64) -> (Fx, Vec<DeckId>) {
 
 #[test]
 fn property_tree_node_equals_deck_insights_node() {
-    for seed in 0..25 {
+    for seed in 0..crate::heavy_cases::scale(25, 5) {
         let (f, decks) = random_fixture(seed);
         for period in [Week, Month] {
             let tree = f.tree(period);
@@ -559,7 +559,7 @@ fn property_tree_node_equals_deck_insights_node() {
 
 #[test]
 fn property_parent_equals_the_direct_union_of_its_subtree() {
-    for seed in 0..25 {
+    for seed in 0..crate::heavy_cases::scale(25, 5) {
         let (f, _) = random_fixture(seed);
         let tree = f.tree(Week);
         for node in &tree.nodes {
