@@ -21,7 +21,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 ## 1. State right now (update this line when you take over)
 
 **Written at 2026-11-30T06:42Z (commit time).**
-- main `1920fa9` + docs, with BATCH-14 merged. Progress 146/166 PROGRESS steps.
+- main `720ea32` (BATCH-15 merged at 06:59Z) + docs. Progress 146/166 PROGRESS steps.
 - Open: P19.03–P19.11 (AW, apple-designer), P18.09 (master), P15.04/06, P16.03–07, P17.01–02, P13.02b (deferred).
 
 **In flight when written:**
@@ -29,7 +29,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 | What | Who / id | State |
 |---|---|---|
 | WARMUP-SCREENS build (R33) | design-system `a0585f95298c30285` | Running its proofs in a quiet slot until 07:45Z. Commits on `agent/design-system/WARMUP-SCREENS`: bcee9fb, 3357487. It reports to the previous master's session; see §2 step 1. |
-| BATCH-15 = PR #14 | master | CI-PW-TIMES, the rust-cache prefix bump, the opsz hardening. The linux job was running; its run is cold by design (new cache prefix). |
+| main push run after BATCH-15 | CI | `720ea32`: must save the new `v1-rust` cache (the first run on the new prefix is cold). |
 | PERF wave 1, five plans | see §2 | All **PLAN-OK**. Build phases **not dispatched**. |
 
 ---
@@ -41,11 +41,11 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
      - apple-designer's a, b, c;
      - the mutation that must turn `gallery-focus.spec.ts` red;
      - the `gallery-ready-ms` annotation, with no new await in `openSection`.
-   - Integrate it as BATCH-16. If PR #14 is still open, merge it first, then build on main.
+   - Integrate it as BATCH-16 on current main.
    - The local **G6 visual** run (PW_VISUAL=1, zero differences, no update) is a joint standing rule for any `openSection` change. The agent's full-suite PW_VISUAL=1 pass can count only if it ran on the final commit.
    - Tell apple-designer when it merges.
    - If the agent stopped at PARTIAL in the old session and can't be resumed from yours, dispatch a fresh build agent with the plan and the branch, and log it.
-2. **Merge PR #14 (BATCH-15)** when green. Then watch **main's push run**: it must save the new `v1-rust` cache. Compare the next run's G0/G1 times against PR #13's: G0 238 s and G1 977 s, both cold.
+2. **BATCH-15 is merged** (PR #14 green in 23.7 min, cold). Watch **main's push run** for it: it must save the new `v1-rust` cache. The run after that is the first warm one on the named-list profile. Compare its G0/G1 with PR #14's G0 239 s and G1 934 s, both cold.
 3. **Dispatch the five PERF builds** as fresh agents carrying their approved plans (`PHASE: BUILD`), effort as noted. Every one of them stops at PARTIAL with "QUIET SLOT NEEDED" before timing runs. Book slots one at a time with apple-designer and PERF-AUDIT, sized from the agent's own estimate.
 
    | Step | Agent | Plan | Effort | Notes |
