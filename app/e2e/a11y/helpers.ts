@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect } from "@playwright/test";
-import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS } from "../gallery-helpers";
+import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS, waitUntilSettled } from "../gallery-helpers";
 import { modKey } from "../keys";
 
 /** The three looks every screen is checked in (DESIGN_SYSTEM §7). */
@@ -56,7 +56,10 @@ export async function goTo(page: Page, screen: ScreenKey) {
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(main).toBeVisible();
-  await page.waitForTimeout(400);
+  // Contract: every routed screen has a visible h1 inside its main landmark (a toolbar or visually
+  // hidden h1 is fine). The screen is lazy, so `main` can show before its heading.
+  await expect(main.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await waitUntilSettled(page);
 }
 
 /** axe (WCAG 2.2 AA + best practices) with the same documented exceptions as the gallery. */

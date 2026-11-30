@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForCardFrames, waitUntilSettled } from "./gallery-helpers";
 import { modKey } from "./keys";
 
 /**
@@ -180,11 +181,13 @@ for (const theme of ["light", "dark"] as const) {
     await page.clock.setFixedTime(new Date("2026-11-25T09:30:00"));
     await openReviewer(page);
     await expect.poll(() => maskPixel(page, ...RECT)).toEqual([255, 99, 71, 255]);
-    await page.waitForTimeout(400);
+    await waitForCardFrames(page);
+    await waitUntilSettled(page);
     await expect(page).toHaveScreenshot(`io-question-${theme}.png`);
     await page.keyboard.press("Space");
     await expect.poll(async () => alpha(await maskPixel(page, ...RECT))).toBe(0);
-    await page.waitForTimeout(400);
+    await waitForCardFrames(page);
+    await waitUntilSettled(page);
     await expect(page).toHaveScreenshot(`io-answer-${theme}.png`);
   });
 }

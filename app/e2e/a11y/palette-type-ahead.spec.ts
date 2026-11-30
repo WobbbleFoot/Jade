@@ -56,21 +56,42 @@ test("letters typed straight after the shortcut reach the palette input (late fr
 });
 
 test("Escape pressed straight after the shortcut closes the palette again", async ({ page }) => {
+  // The same late frames, counted: `__rafPending` is the number of callbacks still queued.
   await page.addInitScript(() => {
+    const w = window as unknown as { __rafPending: number };
+    w.__rafPending = 0;
     const frame = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (callback) =>
-      frame(() => {
+    window.requestAnimationFrame = (callback) => {
+      w.__rafPending++;
+      return frame(() => {
         setTimeout(() => {
-          callback(performance.now());
+          try {
+            callback(performance.now());
+          } finally {
+            w.__rafPending--;
+          }
         }, 1000);
       });
+    };
   });
   await openApp(page);
   await page.getByRole("button", { name: "Add" }).focus();
   await page.keyboard.press(`${await modKey(page)}+K`);
   await page.keyboard.press("Escape");
-  // Give a palette that wrongly stayed in the queue time to appear (frames here take a second).
-  await page.waitForTimeout(2500);
+  // A palette that wrongly stayed in the queue appears when its queued frame runs. Wait until every
+  // frame queued so far has run: a probe frame queued after Escape fires after all earlier ones
+  // (they are late by the same second), and nothing is pending. Then the state is final.
+  await page.evaluate(() => {
+    const w = window as unknown as { __probeFired: boolean };
+    w.__probeFired = false;
+    requestAnimationFrame(() => {
+      w.__probeFired = true;
+    });
+  });
+  await page.waitForFunction(() => {
+    const w = window as unknown as { __rafPending: number; __probeFired: boolean };
+    return w.__probeFired && w.__rafPending === 0;
+  });
   await expect(page.locator("[data-command-palette]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add" })).toBeFocused();
 });
