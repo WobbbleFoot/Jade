@@ -3,6 +3,7 @@
 _Hand-off notes for this agent's future runs. Written by the agent at the end of each dispatch; read at the start of the next. Keep under ~150 lines._
 
 ## Conventions
+
 - Study feature lives in `app/src/features/study/`: `session.ts` (StudySession, framework-free store with subscribe/getSnapshot), `Reviewer.tsx` (UI), `StudyScreen.tsx` (route entry, IPC api), `api.ts` (StudyApi over `commands`), `strings.ts` (STUDY_STRINGS, i18n later), `format.ts` (interval labels), `keys.ts`, `perf.ts` (marks), `gallery.tsx` (STUDY_GALLERY_SECTIONS), `test-fixtures.ts` (fakeApi/fakeCard).
 - Three CardFrame slots rotate (active/next/outgoing); iframes stay mounted (BLANK_CARD when empty) so prefetch never reboots a frame.
 - Card frame protocol v1 now has frame→host `key` (forwarded keys outside text fields) → `CardFrame onKey`.
@@ -16,6 +17,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Gallery entries live in `features/<x>/gallery.tsx`; master registers them. For screenshots: temporarily add to registry + section-ids, a temp e2e spec (`PW_PORT=14xx`, `--timeout 120000`), then `git checkout` both and delete the spec.
 
 ## Gotchas
+
 - `tools/gates/run.sh --paths a,b` (comma-separated). It takes >2 min: run in background.
 - G8 flags the word "Anki" even in code comments under app/src.
 - eslint react-hooks/set-state-in-effect: in effects, `fetch().then(setX)` with a `live` flag; don't call a setState-ing async callback directly.
@@ -26,6 +28,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P14.02b: `custom-scheduling/` (srcdoc sandbox iframe + blob Worker per run, ready handshake, 100 ms script limit, 1 s boot limit, host watchdog). Session `customizer` option runs at prepare time; `answerFromFrame` = A-P11.04 guard (frame grades ≥ 250 ms after reveal, one per card).
 
 ## Gotchas
+
 - /tmp quota (shared tmpfs) can fill up: Bash output is then lost. Export `TMPDIR=<worktree>/target/tmp`, redirect output to `target/*.txt` and Read it.
 - The worktree guard refuses heredoc+python edits; use Edit.
 - G8 flags the word "Anki" even in code comments; say "the reference" instead.
@@ -44,6 +47,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Display-only unit conversions live in a `format.ts` with tests; never scheduling maths.
 
 ## Gotchas
+
 - `tools/gates/run.sh --paths a,b` (comma-separated), >2 min: run in background.
 - G8 flags the word "Anki" even in comments under app/src.
 - eslint react-hooks/set-state-in-effect: in effects, `fetch().then(setX)` with a `live` flag.
@@ -56,25 +60,29 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Base mock deck ops only record the op; `scenarios/home.ts` (P11.01) applies them with snapshot undo.
 
 ## IO-FRAME-CHECK
+
 - `?io=1` on the mock (study scenario) adds an "Anatomy" Image Occlusion deck (1 note, 2 cards, data-URI image) and makes it current; e2e `image-occlusion-review.spec.ts` drives it (palette "study now"), injects the production frame CSP via `page.route`, reads canvas pixels through `contentFrame().evaluate`.
 - Active card frame locator: `[data-slot-role="active"] iframe` (the attribute is on the wrapper div).
 - Stock IO answer template has no `hr#answer`: the IO script now detects the answer by `#toggle`.
 - `studyNow` route carries no deck name, so the Reviewer heading was empty (WIRE to app-frame).
 
 ## Ideas for later steps
+
 - P11.03: tsconfig uses noPropertyAccessFromIndexSignature; untrusted-message objects are typed as Partial<Record<known keys, unknown>>. e2e tsconfig has no DOM lib, so use string page.evaluate.
 - P11.02 congrats screen replaces the Reviewer's "done" EmptyState.
 - WIRE for P11.04: pass `collapseSecs` from config collapseTime; 200k perf run.
 - P11.03: tsconfig uses noPropertyAccessFromIndexSignature; untrusted-message objects are typed as Partial<Record<known keys, unknown>>. e2e tsconfig has no DOM lib, so use string page.evaluate. G8 flags the `[anki:play]` marker; an allowlist entry was requested.
 
 ## P11.02 (deck overview)
-- `features/deck/`: `DeckOverview` (props deckId, onStudy, onBack, api, now). Congrats info is about the *current* deck, so opening = `decks_set_current` first.
+
+- `features/deck/`: `DeckOverview` (props deckId, onStudy, onBack, api, now). Congrats info is about the _current_ deck, so opening = `decks_set_current` first.
 - `markdown.tsx` renders markdown as React nodes and legacy HTML as inert plain text; never innerHTML. No markdown dependency.
 - Tests: wrap `commands` and override `studyDeckTree`/`studyCongratsInfo` for done states.
 - Compound commands mixing cd/git/heredocs get refused in the worktree: use Write and separate Bash calls.
 - TODO when `estimatedSecs` (CCR-18) lands: update `home/model.ts` `estimateOf` and callers.
 
 ## P12.02 (filtered decks, Custom Study)
+
 - `features/filtered/`: `FilteredDeckSheet` (deckId 0 = create, `initialSearch`, `onSaved`) and `CustomStudyDialog` (`onApplied(builtDeck)`); both mount only while `open` and keep one `<Sheet>` across loading/error/loaded (a second Sheet would re-mount the dialog and detach test refs: query with `screen`, not a stale `within(dialog)`).
 - Gallery entries for modals are a button that opens them (fixed overlays can't share a page); screenshot spec clicks `/^Open:/`.
 - Under load vitest/RTL needs `configure({ asyncUtilTimeout: 5000 })` for slow first renders; Stepper needs `className="w-44"` or the number truncates.
@@ -83,6 +91,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Card Info window needs a card-id hand-off (P09.05 window params).
 
 ## P18.05a (Insights Dashboard)
+
 - `features/insights/`: `InsightsScreen` (sub-view `SubView`, period, expanded set, scroll/focus restore; `headingLevel` prop for galleries), `Dashboard` (virtualised treegrid, roving tabindex, arrow keys), `columns.tsx` (COLUMNS + container-query drop classes), `useInsightsTree` (api prop + effect, not TanStack: no insights key in `READ_QUERIES`), `model.ts`, `strings.ts` (`insights.*` in en.json, one contiguous block).
 - Row = stretched-link pattern: the open button's `::after` covers the row, chevron is `relative z-10`. Virtualised rows beyond the window are only reachable by arrows (roving tabindex), so keep those keys.
 - Column drop thresholds are `@min-[Nrem]` container queries sized as name 16rem + columns; change widths and thresholds together.
@@ -93,6 +102,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - P18.05b/c: replace the placeholder in `InsightsScreen`; `load.tree` already holds the deck's node (fullName). Add `card` to `SubView`.
 
 ## P18.05b1 (Insights Deck screen)
+
 - Insights data goes through the shared read hooks (`useStatsInsightsTree/Deck/TroubleSpots/DeckMap/CardInsights`, prefix `stats`); the `api` prop seam is gone. Tests: `mockCommands({...})` + `IpcQueryProvider client={createQueryClient()}`; refresh test: `applyChanges(client, {...NO_CHANGES, cards: true})`.
 - Gallery states for hook-based screens: `SeededQueries` in `dev-gallery/sections-insights-deck.tsx` pre-seeds a per-variant cache (data via `setQueryData`; loading = never-settling `client.query`; error = rejects right after mount). Reuse it for the Card Map (P18.05b2).
 - `features/insights/`: `DeckScreen` (header, tiles, trouble, Card Map slot comment), `DeckTiles`, `TroublePanel`, `LoadError` (plain sentence + ErrorDetails + Try again, shared with Dashboard). `LINK_CLASS` is the link style.
@@ -101,6 +111,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - No `node_modules` in a fresh worktree: `pnpm -C app install --offline --frozen-lockfile`.
 
 ## P18.05b2 (Insights Card Map)
+
 - `features/insights/card-map.ts` = pure arrange (filters AND, sorts, stable ties by server order) returning positions into the columnar `DeckMap`; `CardMap.tsx` = controls + `TileGrid` / kit `Table` ("Show as table"); `useDeckMapLoad` hook. Seams: `onOpenCard(cardId, orderedIds)` and `mapTheme` on `InsightsScreen`/`DeckScreen`/`CardMap`; picking a theme on screen overrides the prop for the session.
 - "Wrong only" = last answer wrong (theme-independent); chosen because §8.3 only names it. Confirm with owner if wanted as "ever answered wrong".
 - Table view is the kit `Table` primitive (role=grid, virtualised, Enter/double-click activates), not a role=table.
@@ -109,6 +120,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Heredocs with `cd` and relative paths get refused; Write the script file, then run it.
 
 ## P18.05c (Insights Card Detail)
+
 - `features/insights/CardDetail.tsx` (sandboxed `CardFrame` via `useRenderCard`, stats via `useStatsCardInsights`, memory via `useCommandQuery("statsCard", …, {enabled})`), `card-stat-rows.ts` (`DEFAULT_CARD_STAT_ROWS`, `normalizeCardStatRows` for P18.07), `toLoad` is now exported from `useInsightsTree.ts`.
 - InsightsScreen keeps the Deck screen mounted but `invisible` + `inert` + `aria-hidden` (absolute inset-0 in a relative body) while a card is open: same size, so scroll, filters, sort, view and the opener tile all survive Back with no snapshot code. `display:none` would resize the virtual grid to 0 and unmount the opener.
 - Arrow keys are a document-level listener (inside the root or on body): while the next card loads, the focused button used to unmount and focus fell to body. The loading fragment keeps the same shape (button in the same slot) so focus also stays.
@@ -120,6 +132,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Bash tool in the worktree refuses `python3 - <<EOF` chained with other commands; use Edit.
 
 ## INSIGHTS-POLISH-1
+
 - "Detailed charts": the route param for `stats` is a `deck:"Name"` search (`features/stats/pinned-deck.ts`, import-free so the frame can read it at startup); `StatsScreen` takes `deckSearch`, the "deck" scope option shows that deck's name, and `scopeSearch`/`dueSearch` take the pinned search. The frame reads only the deck name (`decksGet`) and writes nothing. Old param `"deck"` still means the current deck.
 - Settings: the frame mounts `features/insights/InsightsRoute.tsx` (lazy chunk) which calls `useInsightsSettings()` and passes the three values to `InsightsScreen`. `insightsModel.ts` re-exports `normalizeCardStatRows` as `normaliseCardStatRows`. A saved `mapTheme` follows live until the user picks a theme on the map.
 - KpiCard sizes the headline by text length (value + unit) and the tile is an `@container`; value is `whitespace-nowrap`, sparkline wraps below.
@@ -127,7 +140,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `worstCaseDeckMap` LCG: low bits repeat (a 1-in-4 draw never came up); use `seed >>> 8`. Decks of 12+ cards get forced wrong/suspended/buried/unseen at indexes 4-7.
 - Scratch Playwright spec for screenshots: put a throwaway spec in `app/e2e/insights/`, write PNGs to `.claude/tmp/`, do not commit it.
 - Bash tool refuses `python3 -I - <<EOF` and heredoc appends chained with other commands; use Edit/Write.
+
 ## DECK-EMPTY-ADD (empty deck offers Add cards)
+
 - Empty vs done: `isEmptyDeck(node)` = core's `totalCards === 0` (subtree, any queue). Filtered decks never show the empty state (they hold no cards of their own; Rebuild/Empty live in the done view).
 - Add window deck: it starts on the current deck (`curDeck` config, when "add to current deck" is on; otherwise the last deck used for the note type). So "Add cards" = `decksSetCurrent(deckId)` then `dispatch("openAdd")`; same pattern as `current("openBrowse")`. No change to `windows.ts` or the frame was needed.
 - Deck row menu on Today has "Add cards…" (not on filtered decks) via `DeckActions.onAddCards`.
@@ -135,6 +150,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - New gallery id needs a line in `dev-gallery/section-ids.ts` (master-owned file; added `deck-empty`).
 
 ## REVIEWER-SHOT-STABLE (card frame "drawn" signal)
+
 - `data-ready` on the card iframe now means DRAWN: the frame acked the host's latest numbered render (`RenderPayload.seq`, echoed by the new frame->host `drawn {seq,height,answerTop}`). `booted` (frame loaded, `ready` message) is internal. `onDrawn(card)` prop; `sameRenderedCard` (content equality) exported. The iframe is `opacity:0` until it has drawn the current card (never shows a previous card's pixels; a side change keeps the old side visible).
 - Frame runtime: `drawn` waits for images (load/error), `document.fonts` loading and MathJax, capped at 1.5 s; it carries the size so the host swaps placeholder->card in one React update. `measure()` returns null at zero viewport width (hidden/collapsed/dragged shut): no resize/drawn then, because every word wraps and the height is nonsense.
 - Root cause of the reviewer screenshot flake: Playwright `fullPage` screenshots resize the viewport to 1x1 and back; at 1px the card re-wraps (404 px tall), the host followed it and the capture caught the stage mid-return. Fixed by the zero-width rule, not by waiting. Also `data-ready` used to be true before the first resize (frame at height 0).
@@ -144,3 +160,24 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Verifying screenshots without touching committed baselines: scratch config in `app/` with `snapshotPathTemplate` pointing at `.claude/tmp/` (delete it afterwards); `--update-snapshots` on the repo baselines is refused.
 - Edits with `python3 -I - <<EOF` are accepted for a single command but refused when chained (cd, &&, git): split into plain calls.
 - IO-FADE: a fixed time budget racing the card is never a precondition: stretch the palette exit to 3600 s and assert `toHaveCSS("transition-duration","3600s")`. Delay the frame's `main.ts` via `page.route` in a scratch spec to prove it. A page whose `frame.html` is answered by `route.fulfill` needs `grantPermissions(["local-network-access"])` (Chromium LNA) or its scripts never load.
+
+## WIRE-STUDY-ACTIONS (+ DECK-SETCURRENT-TOAST)
+
+- The bus runs only the TOP handler per action. A screen that registers a handler (the reviewer registers `openCardInfo` and `openDeckOptions`) shadows the frame's and the platform's. The screen must supply the real behaviour through its props and must never re-dispatch the same action (recursion).
+- `StudyScreen` now passes `onDeckOptions` (`openWindow("deckOptions")`, toast `study.actions.windowFailed` on rejection) and `onCardInfo` (local state + lazy `CardInfoSheet`, unmounts on close).
+- One Card Info sheet: `features/card-info/CardInfoSheet.tsx` (default + named export, lazy-loadable); `app-frame/CardInfoOverlay.tsx` just renders it. Its loading text is now card-info's "Loading card info…" (was the frame's "Loading…"); the fallback is effectively never shown because `CardInfo` is a static import.
+- Reviewer keydown guard: keys whose target is inside `[role="dialog"], [role="alertdialog"]` are ignored by the reviewer's window handler (covers Card Info and the Edit sheet). It does NOT cover catalogue shortcuts that arrive through `installKeyboardShortcuts` (O, E, flags, bury...): those still reach the bus while a sheet is open. Pre-existing for the Edit sheet; follow-up.
+- Key-guard test: `StudyScreen.test.tsx` > "StudyScreen actions" > "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind". Verified red with the guard neutralised.
+- Toast text is rendered twice (toast + live region): assert with `findAllByText(...).length > 0`.
+- Test pattern for a screen that needs windows + stats: `buildMockHandlers("typical")`, override `windowsOpen` / `statsCard` in `mockCommands`, `installCommandBus(bus, {platform:"linux", tauri:false})` so keys and default handlers are real.
+- Bash tool refuses chained `python3 - <<EOF`; use Edit/Write. No Monitor tool for sub-agents: a backgrounded gate notifies on completion.
+
+## STUDY-ANSWER-MENU (+ CARDINFO-FOCUS-RETURN)
+
+- Bare catalogue keys (Space, 1-4) must never get a bus handler that serves "keyboard": `installKeyboardShortcuts` runs before the reviewer's window listener, `preventDefault`s and bypasses repeat/dialog/limit guards. Pattern: serve only "menu"/"palette" and return `DECLINED` (platform/bus.ts) otherwise; `dispatch` then returns false and the key is untouched.
+- `Reviewer.tsx` registers showAnswer/answerAgain..Easy via `useActionHandlers`; `modalOpen()` = `[role=dialog]:not([data-command-palette]), [role=alertdialog]`. Tests in `ReviewerAnswerMenu.test.tsx` (mount with `withKeys` to install the real keyboard layer).
+- Five answer actions are in `FRAME_FORBIDDEN` (actions.ts): frame keys for Space/1-4 go through `handleStudyKey(..., fromFrame)` only.
+- Card Info sheet in StudyScreen: state `{cardId, open} | null`, stays mounted after close. The `I` key has no focused opener, so `Reviewer` focuses the "Card area" region (`scroller`) before calling `onCardInfo` when `document.activeElement` is body; the Sheet's opener memory then returns there. Opening from the ••• menu already returned to the ••• button.
+- `tools/gates/run.sh --paths` takes a comma-separated list, not several args.
+- Do not start a Bash command with `cat > file;` and a heredoc to python in one call: it hung on stdin. Write the script to the scratchpad with a heredoc in its own call, run it in another.
+- Open (native menu): Study menu items carry Space/1-4 accelerators; if the OS menu delivers them as `menu_action` events they bypass the `repeat` guard. To check in a real Tauri build (native-menu policy step).

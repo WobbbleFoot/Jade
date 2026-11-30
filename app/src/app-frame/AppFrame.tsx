@@ -549,7 +549,11 @@ export function AppFrame({
   const Overlay = overlay ? overlayRegistry[overlay] : undefined;
 
   return (
-    <div data-app-frame="" className="h-dvh w-full overflow-hidden bg-window text-label">
+    <div
+      data-app-frame=""
+      data-narrow={narrow ? "true" : "false"}
+      className="h-dvh w-full overflow-hidden bg-window text-label"
+    >
       <SplitView
         separatorLabel={STRINGS.sidebar.resize}
         fixed="start"

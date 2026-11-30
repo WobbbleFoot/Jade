@@ -192,3 +192,49 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - A failed `@visual` run with no baseline writes the PNG into `e2e/__screenshots__/` as well: delete it.
 - `tools/gates/run.sh --paths` takes a comma-separated list.
 - Dashboard deck-name buttons are not in `<bdi>` (pinned, finding 1 in the report).
+## SIDEBAR-NARROW-RACE (R22)
+- `[data-app-frame]` carries `data-narrow="true|false"`, the media state the frame has COMMITTED. It is a test contract: specs that resize the viewport wait on it (web-first) instead of a matchMedia/rAF probe, because "viewport resized" is not "the app has seen it". Keep it through the AW steps.
+- A peek (narrow sidebar opened by toggle) looks the same as the wide sidebar, so `today` visibility cannot tell them apart; narrowing again before the app saw the wide window is no change and the peek rightly stays open.
+- Linux Chromium never reproduced it (old test and a no-wait back-to-back both 30/30 at 4x, 10x, 20x CDP CPU throttle). Do not claim a measured before/after; macOS CI is the evidence.
+- CDP throttling at 20x makes the whole page slow: 4 workers on a loaded host gave 30 s timeouts on every variant. Use 3 workers and `--timeout=120000`, and never wrap playwright in `timeout N` (it kills the vite webServer, the rest fail ERR_CONNECTION_REFUSED). 90 tests at 20x take about 24 min.
+- Waiting in the shell: `pgrep -f <pattern>` matches your own polling command; poll a log file for the result line instead. Run long Playwright jobs in the background with output to the scratchpad.
+## INSIGHTS-NAV-WAIT (R30)
+- Cause: the first visit to a lazy screen loads its chunk (Insights: about 190 modules) through the dev server inside the 5 s default `expect` window. The click landed; the screen was still "Loading...". Not a lost click, not `useLazyTrigger`.
+- `openInsightsDashboard(page, { name? })` is the one click-and-wait (3 stages: click, `aria-selected`, h1 + treegrid). A failure now names its stage. No retry loop: the click is never repeated. ar-XB passes `{ name: /Insights/ }` (the pseudo-localised h1 matches it).
+- `e2e/global-setup.ts` now also walks Insights > Biology > card map > a card (frame drawn). Add a screen there only when its first visit shows up in a trace.
+- Measured on Linux (2 cores, workers=4, 30 fresh servers each): the failure does not reproduce (0/30 red before and after). Cold click-to-h1 median 2.9 s before, 2.5 s after: the warm-up removes only the server's transform time; the browser still fetches the module waterfall on a fresh context. Do not read the 0.4 s as a precise gain. Worst cold run stayed near 4.1 s, so the margin under 5 s is thin on a slow machine.
+- Mechanism check recipe (throwaway): `page.route("**/InsightsRoute.tsx*", hold 6 s)`, a capture-phase click listener that `stopImmediatePropagation()`s for the click-swallowed case.
+- Timing probe recipe: a throwaway spec clicks Insights, times click-to-h1 with a 120 s timeout, goes to Decks and back for the warm number; run it next to the real spec so the load is the same.
+- Tooling: `until grep ... ; do sleep` loops over 180 s get moved to the background; use `timeout 170 bash -c '...'` per call.
+## GALLERY-AXE-FAST
+- Walker: worker-scoped fixture owns its page (`browser.newContext`), so the test's `page` and `trace` do not apply; a failure discards the worker and the fixture with it.
+- Settle wait must be state-based and deeper than 2 frames: effect -> rAF -> setState -> transition start is 4+ frames (toast). Use 3 quiet frames (MutationObserver + finite running animations).
+- `frame` shows `main "Today"` before its h1: wait for the heading too.
+- e2e (tsconfig.node, no jsx) must not import app modules that reach .tsx, not even type-only. Restate small types.
+- ESLint wants dot notation for `process.env.X`.
+- Heredocs and `git -C ..` are refused; compound `&&` chains with playwright get refused sometimes. Use Write plus a scratchpad python script.
+- No SendMessage tool in this sub-agent: cannot ask the master for a quiet slot; hand back with the proofs pending.
+- Scratch old-spec copy for the equivalence diff: `git show 5fce5f4:app/e2e/gallery.a11y.spec.ts > app/e2e/zz-old-axe.spec.ts` (never commit).
+- Proofs ran in the quiet slot: wall 602 s -> 151 s at 2 workers, median 2.7 s -> 0.52 s; 0 diffs in 399; planted violation (badge) gives the same 3 failures old and new; isolation via workerIndex in the JSON reporter (--reporter=json, grep workerIndex). The Step 0 command is the plain playwright run at --workers=2; an.py/fails.py scratch scripts parse the JSON.
+## E2E-NO-TIMEOUTS
+- `waitUntilSettled` is exported from `e2e/gallery-helpers.ts`; use it after any state wait, never a timeout. Self-test: `e2e/wait-until-settled.spec.ts` (red against a `return` stub: tests 1 and 3).
+- Contract: every routed screen has a visible h1 inside its main landmark (`goTo` asserts it). A toolbar or visually hidden h1 is fine; AW must keep it.
+- `data-narrow` on `[data-app-frame]` and html computed font-size 20px at 125 % are what reflow waits on.
+- Browse has no aria-busy; keyboard flow waits on the status line "shown" + the grid + settle.
+- Palette Escape test uses an init-script `__rafPending` counter plus a probe rAF.
+- Visual proof: 3 normal runs 0 diffs; 6x run had 6 gallery-ready 5 s timeouts (not diffs), pass at workers=1. Mutation of CommandPalette.tsx:117 is not caught by the Escape test (old or new): open item. No throttle hook in e2e; a temporary CDP one in openSection works.
+## WARMUP-SCREENS
+- Setup (2026-11-30): worktree agent-a0585f95298c30285 at d67e4c3, branch agent/design-system/WARMUP-SCREENS created; `pnpm install --offline --frozen-lockfile` in app/ took 0.5 s (store warm). Playwright browsers present (chromium-1255).
+- Order: setup, PARTIAL for the Phase A quiet slot, Phase A, PARTIAL with H1-H4 verdicts, then the fix after the master replies. H2 rule is fixed: CI-like proxy (nice -n 19 taskset -c 0,1, workers=4), longest fresh-context time to [data-gallery-ready]; under 2.5 s accept, else galleryWalker with focus-equivalence proofs.
+- Every Playwright process gets its own PW_PORT and --output dir; never --update-snapshots.
+- Phase A (06:07-06:23Z): H1 server cold compile ~nil (after global-setup 5 modules, ~140 ms total, 67 tests); H2 confirmed (eager gallery graph: 494 script requests, 4.7-5 s long tasks at 6x, one navigation, time to [data-gallery-ready] 8.9-9.4 s at 6x, 2.3-2.7 s even for `toggle` unthrottled); H3 no (1 navigation each); H4 no (load 9 -> 2 while time stayed 9.1 s). CI-like proxy max 12.0 s (132 sections) / 10.3 s (deck-options x10) so the pre-registered rule says (i). Palette: GIVE_UP_MS 2000 -> 0/5 pass at 6x, 10000 -> 5/5 pass; reverted.
+- Recipe: a throwaway wrapper config in app/ (DEBUG=vite:transform DEBUG_COLORS=no, else no ISO timestamps; `exec sh -c '...' > log`) + a globalSetup wrapper that writes start/end ISO to a mark file; compare log timestamps. Transform lines logged within ~10 ms after the mark belong to global-setup (boundary artefact). performance.getEntriesByType("resource") is empty in the gallery (do not rely on it). Scratch copies in the scratchpad `wa/tools/`.
+- Heredocs and compound `git ... &&` chains refused again: use Write/Edit, run git as its own call.
+- Build (2026-11-30): commits bcee9fb (import-all in global-setup + lazy-modules.ts 39 lines + spec, red first against [] and an Insights-only stub) and 3357487 (keyboard "deck options" x3 on galleryWalker, gallery-focus.spec.ts, gallery-ready-ms annotation in openSection's fresh path only, pushed right after the ready wait, no new await).
+- Focus equivalence: green with the current resetGallery AND green with `blur()` removed (the unmount already resets the sequential-focus starting point, tried "focus on last control" and "click on text" leftovers, 3 themes). So no resetGallery fix; the spec stays as a guard. Not forced red.
+- Import-all failure proof: planting a throw in WindowPlaceholder.tsx only when location.pathname === "/" makes global-setup fail with "/src/app-frame/WindowPlaceholder.tsx: Error: planted warmup failure". A throw in a module the gallery also loads (SettingsWindow) fails earlier, at the gallery wait (120 s). Plants reverted.
+- Heredoc into `python3 -I -` works; `git show A:path > file` combined with other commands is refused, run it as its own call. `git diff --stat` chained after other commands is refused too.
+- Proofs (06:36-07:05Z): transform count after global-setup 5 -> 0 (target specs, proxy, full suite); global-setup 13.81 s -> 15.12 s (+1.3 s, 3 runs each); proxy 67/67 both arms (wall 176 s both); full suite 1081 expected / 0 unexpected, 0 screenshot diffs, gallery.a11y 402/402; mutation (focus a middle control on the reused arm) turns gallery-focus 6/6 red.
+- goto-to-ready (the gallery-ready-ms annotation) includes page.goto; the failing 5 s expect starts after the load event. Over 434 fresh loads at workers=2 on 8 cores: median 1583 ms, max 2482 ms.
+- A `test.fail()` test reports status "failed" in the JSON reporter but counts as expected; read stats.unexpected, not per-result status.
+- Proof recipe: scratch wrapper config (PA_GS=old|new picks the global-setup, DEBUG=vite:transform DEBUG_COLORS=no, mark file with start/end ISO) + python parsers in the scratchpad wa/ dir; `rm -rf node_modules/.vite` before each timed arm.

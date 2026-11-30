@@ -9,6 +9,47 @@ LEVEL="${GATE_LEVEL:-quick}"
 PATHS="${GATE_PATHS:-}"   # space-separated changed paths; empty = everything
 LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
 mkdir -p "$LOGDIR"
+RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
+
+# True if G1 ran suite $1 (nextest | playwright) successfully in this run.sh invocation.
+g1_ran() {
+  local f="$LOGDIR/g1-run.env"
+  [ -n "$RUN_ID" ] && [ -f "$f" ] && grep -qx "RUN_ID=$RUN_ID" "$f" && grep -qx "$1=1" "$f"
+}
+
+# Checks, without re-running them, that every test matching the nextest filterset $1 passed in
+# G1's JUnit report of this invocation (owner CI speed policy, 2026-11-29). Prints the count on
+# success; on failure prints what is missing or failed and returns 1. An empty match fails too.
+junit_passed() {
+  local list="$LOGDIR/junit-list-${GATE_ID:-gate}.txt"
+  # --color never: CI sets CARGO_TERM_COLOR=always, and coloured names never match the report.
+  if ! cargo nextest list --workspace -E "$1" --message-format oneline --color never >"$list" 2>"$list.err"; then
+    cat "$list.err"
+    return 1
+  fi
+  python3 -I "$ROOT/tools/gates/junit_check.py" "$LOGDIR/nextest-junit.xml" "$list"
+}
+
+# nextest package arguments for the touched crates: "-p a -p b", or "--workspace" when a
+# workspace-wide file changed or no --paths were given (quick level, `just check-fast`).
+touched_packages() {
+  [ -z "$PATHS" ] && { echo "--workspace"; return; }
+  local p pkgs=()
+  for p in $PATHS; do
+    case "${p%/}" in
+      Cargo.toml | Cargo.lock | rust-toolchain.toml | clippy.toml | rustfmt.toml | deny.toml | .config | .config/*)
+        echo "--workspace"; return ;;
+      crates/core | crates/core/*) pkgs+=(athena-core) ;;
+      crates/testkit | crates/testkit/*) pkgs+=(athena-testkit) ;;
+      crates/sync-types | crates/sync-types/*) pkgs+=(athena-sync-types) ;;
+      crates/sync-server | crates/sync-server/*) pkgs+=(athena-sync-server) ;;
+      crates/cli | crates/cli/*) pkgs+=(athena-cli) ;;
+      app/src-tauri | app/src-tauri/*) pkgs+=(athena-app) ;;
+    esac
+  done
+  [ ${#pkgs[@]} -eq 0 ] && { echo "--workspace"; return; }
+  printf -- '-p %s ' $(printf '%s\n' "${pkgs[@]}" | sort -u)
+}
 
 # True if step $1 is ticked in PROGRESS.md (a gate that depends on it becomes active).
 step_merged() { grep -qE "^\| \[x\] \| $1 \|" "$PROGRESS"; }

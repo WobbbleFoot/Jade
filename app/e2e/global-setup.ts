@@ -1,5 +1,6 @@
 import { chromium, type FullConfig } from "@playwright/test";
 import { GALLERY_PATH } from "./gallery-helpers";
+import { lazyModuleUrls } from "./lazy-modules";
 
 /** How long the first, cold page load may take: the dev server compiles every module on demand. */
 const COLD_START_MS = 120_000;
@@ -25,6 +26,33 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     await page.locator("[data-gallery-ready]").waitFor({ timeout: COLD_START_MS });
     await page.goto(`${baseURL}/`, { timeout: COLD_START_MS });
     await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: COLD_START_MS });
+    // Import every lazy module once (R33): the server compiles each one's whole closure here, not
+    // inside whichever test touches it first. A module that throws fails the setup and is named.
+    const failed = await page.evaluate(async (urls) => {
+      const errors: string[] = [];
+      await Promise.all(
+        urls.map((url) =>
+          import(/* @vite-ignore */ url).catch((error: unknown) => {
+            errors.push(`${url}: ${String(error)}`);
+          }),
+        ),
+      );
+      return errors;
+    }, lazyModuleUrls());
+    if (failed.length > 0) throw new Error(`warm-up import failed:\n${failed.join("\n")}`);
+    // Insights is a lazy screen with a heavy module graph (about 190 modules; the card level pulls
+    // in the Reviewer and CardFrame). Walk it once so the first Insights test is not the one that
+    // pays for the compile (R30): dashboard, a deck's card map, a card with its frame drawn.
+    await page.goto(`${baseURL}/?insights=on`, { timeout: COLD_START_MS });
+    await page.getByRole("treeitem", { name: "Insights" }).click({ timeout: COLD_START_MS });
+    await page.getByRole("treegrid").waitFor({ timeout: COLD_START_MS });
+    await page
+      .getByRole("button", { name: "Open Insights for Biology", exact: true })
+      .click({ timeout: COLD_START_MS });
+    const map = page.getByRole("grid", { name: "Card map" });
+    await map.waitFor({ timeout: COLD_START_MS });
+    await map.getByRole("gridcell").first().click({ timeout: COLD_START_MS });
+    await page.getByTitle("Card, question").waitFor({ timeout: COLD_START_MS });
   } finally {
     await browser.close();
   }

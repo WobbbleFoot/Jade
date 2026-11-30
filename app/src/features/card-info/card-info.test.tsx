@@ -7,6 +7,7 @@ import { type CardStats, commands, type MenuAction } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
 import { CardInfo, type CardInfoApi } from "./CardInfo";
+import { CardInfoSheet } from "./CardInfoSheet";
 
 /** Fixture cards: note i → card 1_790_000_000_000 + i*1000 + 1; every third one is new. */
 const REVIEW_CARD = 1_790_000_001_001;
@@ -99,11 +100,23 @@ describe("Card Info", () => {
     expect(screen.getByRole("columnheader", { name: "Ease" })).toBeInTheDocument();
   });
 
-  it("quick actions dispatch Browse and Edit, or call the given handlers", async () => {
-    const { dispatched, user } = setup();
+  // EDITNOTE-OUTSIDE-STUDY (owner-approved change of the former "dispatch Browse and Edit" test):
+  // Edit used to dispatch `editNote`, which only the Reviewer handles, so outside studying it did
+  // nothing. Edit now calls the host's `onEdit`; Browse still falls back to `openBrowse`.
+  it("Browse dispatches openBrowse; Edit calls onEdit with the note id", async () => {
+    const onEdit = vi.fn();
+    const { dispatched, user } = setup({ onEdit });
     await user.click(await screen.findByRole("button", { name: "Browse" }));
     await user.click(screen.getByRole("button", { name: "Edit Note" }));
-    expect(dispatched).toEqual(["openBrowse", "editNote"]);
+    expect(dispatched).toEqual(["openBrowse"]);
+    expect(onEdit).toHaveBeenCalledWith(REVIEW_CARD - 1);
+  });
+
+  it("with no onEdit there is no Edit button and no editNote dispatch", async () => {
+    const { dispatched, user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    expect(screen.queryByRole("button", { name: "Edit Note" })).not.toBeInTheDocument();
+    expect(dispatched).not.toContain("editNote");
   });
 
   it("passes the card and note ids to handlers", async () => {
@@ -114,6 +127,23 @@ describe("Card Info", () => {
     await user.click(screen.getByRole("button", { name: "Edit Note" }));
     expect(onBrowse).toHaveBeenCalledWith(REVIEW_CARD);
     expect(onEdit).toHaveBeenCalledWith(REVIEW_CARD - 1);
+  });
+
+  it("CardInfoSheet is a titled dialog around Card Info and closes through onOpenChange", async () => {
+    const onOpenChange = vi.fn();
+    const bus = createCommandBus();
+    const user = userEvent.setup();
+    renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <CardInfoSheet open onOpenChange={onOpenChange} cardId={REVIEW_CARD} />
+      </CommandBusContext.Provider>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    expect(
+      await within(dialog).findByRole("table", { name: "Review history" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("shows the no-card state", () => {

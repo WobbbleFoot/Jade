@@ -46,7 +46,10 @@ test.describe("reduced motion", { tag: "@visual" }, () => {
     const ball = page.getByTestId("motion-ball");
     const before = await ball.boundingBox();
     await page.getByRole("button", { name: "Play" }).click();
-    await page.waitForTimeout(400);
+    // The crossfade ends at half opacity with no transform; only then is "did not travel" a claim
+    // about the end state and not about a moment.
+    await expect(ball).toHaveCSS("opacity", "0.5");
+    await expect(ball).toHaveCSS("transform", "none");
     expect(await ball.boundingBox()).toEqual(before);
   });
 });

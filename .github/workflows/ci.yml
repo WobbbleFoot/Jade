@@ -1,19 +1,36 @@
-# Lint + test matrix (P00.03). Master-owned; see docs/orchestration/ORCHESTRATION.md §1.
+# CI (P00.03; restructured by CI-SPEED, owner decision 2026-11-29: "Fix the pipeline, not the
+# test coverage"). Master-owned; see docs/orchestration/ORCHESTRATION.md §1 and §12 "CI speed policy".
+#
+#   linux       PRs, pushes to main, manual runs. The only place the test suites run:
+#               G0, then tools/gates/run.sh --level merge on the changed paths (G1 runs nextest,
+#               Vitest and Playwright once; G2–G6 and G8 reuse G1's results).
+#   native      macOS + Windows: cargo nextest only (the UI suites run against a mock backend in
+#               Chromium, so they are platform-independent). Pushes to main and manual "all" runs.
+#   heavy       Nightly: nextest with ATHENA_HEAVY_CASES=full (fuzz/property loops at full size).
+#   fork-build  Unsigned installers on 3 OSes: manual runs, v* tags and a weekly schedule.
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
     inputs:
       platforms:
-        description: "linux = Linux only; all = Linux, macOS and Windows (all GitHub-hosted; free on the public repo)"
+        description: "linux = the Linux job only; all = also macOS/Windows nextest and fork-build on 3 OSes"
         type: choice
         options: [linux, all]
         default: all
+      heavy:
+        description: "also run the heavy cases at full size (as the nightly job does)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 3 * * *" # nightly: heavy
+    - cron: "41 4 * * 0" # weekly (Sunday): fork-build
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -30,91 +47,29 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
-  check:
-    name: check (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # Public repo (owner, 2026-12-02): every job runs on GitHub-hosted runners, never on a
-        # machine of ours (fork pull requests could run code on it). All three platforms run on
-        # every push and pull request; a manual "linux" dispatch runs Linux only.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'linux' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Free runner disk (Linux)
-        if: runner.environment == 'github-hosted'
-        run: tools/ci/free-disk.sh
-
-      - name: Linux Tauri dependencies
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev
-
-      - name: Rust toolchain (from rust-toolchain.toml)
-        run: rustup show active-toolchain || rustup toolchain install
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: check
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: just,cargo-nextest
-
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: app/package.json
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install app dependencies
-        run: pnpm -C app install --frozen-lockfile
-
-      - name: Playwright browser
-        run: pnpm -C app exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
-
-      - name: just check
-        run: just check
-
-      # A failing e2e test leaves its Playwright trace and page snapshot here. Some failures only
-      # happen on one platform's hosted runner, so the trace is the only evidence there is.
-      - name: Upload Playwright failure traces
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-failures-${{ runner.os }}
-          if-no-files-found: ignore
-          retention-days: 7
-          path: app/test-results/
-
-  gates:
-    name: safety gates (merge level)
+  linux:
+    name: linux (gates)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      - name: Free runner disk (Linux)
-        if: runner.environment == 'github-hosted'
+          fetch-depth: 0 # changed paths, and gitleaks scans the whole history
+      - name: Free runner disk
         run: tools/ci/free-disk.sh
       - name: Linux Tauri dependencies
-        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev
-      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check
+          # v1 (DEPS-OPT-NAMED): the dev profile's opt-levels changed but Cargo.lock did not, so the key
+          # stayed the same and an exact hit is never re-saved. Bump it when [profile.dev] changes.
+          prefix-key: v1-rust
+          key: linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: just,cargo-nextest,cargo-deny
@@ -133,65 +88,125 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
-      - run: pnpm -C app install --frozen-lockfile
-      - run: pnpm -C app exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+      - name: Install app dependencies
+        run: pnpm -C app install --frozen-lockfile
+      - name: Playwright browser
+        run: pnpm -C app exec playwright install --with-deps chromium
       # G2's export check has real Anki import Athena's .apkg exports. It needs the pinned `anki`
       # package where `python3 -I` can see it (system site-packages, not --user).
       - name: Anki for the export check (pinned)
         run: sudo python3 -m pip install --break-system-packages -r tools/parity/requirements.txt
-      - run: tools/gates/run.sh --level merge
+      - name: Changed paths
+        id: changed
         env:
-          GATES_SKIP_VISUAL: "1"
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: tools/ci/changed-paths.sh | tee -a "$GITHUB_OUTPUT"
+      - name: G0 hygiene (fmt, clippy, eslint, tsc, prettier)
+        env:
+          FULL: ${{ steps.changed.outputs.full }}
+          CHANGED: ${{ steps.changed.outputs.paths }}
+        run: |
+          args=(); [ "$FULL" = true ] || args=(--paths "$CHANGED")
+          tools/gates/run.sh --level merge --only G0 "${args[@]}"
+      - name: Tests and gates G1–G8 (the only place the suites run)
+        env:
+          FULL: ${{ steps.changed.outputs.full }}
+          CHANGED: ${{ steps.changed.outputs.paths }}
+          GATES_SKIP_VISUAL: "1" # screenshot baselines are host-specific: the master runs G6 visual locally
           GATES_REQUIRE_EXPORT_CHECK: "1"
+        run: |
+          args=(); [ "$FULL" = true ] || args=(--paths "$CHANGED")
+          tools/gates/run.sh --level merge --only G1,G2,G3,G4,G5,G6,G7,G8 "${args[@]}"
+      # CI-PW-TIMES (R33): per-test times in every run, so the margin to the 5 s readiness waits is
+      # measured, not guessed. G1 writes the JSON report; openSection annotates fresh gallery loads.
+      - name: Playwright slowest tests and gallery ready times
+        if: always()
+        run: |
+          f=target/gates/playwright.json
+          if [ -f "$f" ]; then python3 -I tools/ci/pw-slowest.py "$f" 15; else echo "no Playwright report in this run"; fi
+      - name: Upload Playwright report (per-test times)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-Linux
+          if-no-files-found: ignore
+          retention-days: 14
+          path: target/gates/playwright.json
+      # A failing e2e test leaves its Playwright trace and page snapshot here.
+      - name: Upload Playwright failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures-Linux
+          if-no-files-found: ignore
+          retention-days: 7
+          path: app/test-results/
 
-  deny:
-    name: cargo deny
-    runs-on: ubuntu-latest
+  native:
+    name: native nextest (${{ matrix.os }})
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust
+          key: native-${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
-      - run: cargo deny check
+          tool: cargo-nextest
+      - name: cargo nextest
+        run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
 
-  bindings-drift:
-    name: bindings drift
+  heavy:
+    name: heavy cases (full size)
+    if: (github.event_name == 'schedule' && github.event.schedule == '17 3 * * *') || (github.event_name == 'workflow_dispatch' && inputs.heavy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Free runner disk (Linux)
-        if: runner.environment == 'github-hosted'
+      - name: Free runner disk
         run: tools/ci/free-disk.sh
       - name: Linux Tauri dependencies
-        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev
-      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check
+          prefix-key: v1-rust
+          key: heavy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: just
-      - name: Regenerate bindings
-        run: just bindings
-      - name: Fail on drift
-        run: git diff --exit-code -- app/src/ipc/bindings.ts
+          tool: cargo-nextest
+      - name: cargo nextest (ATHENA_HEAVY_CASES=full)
+        env:
+          ATHENA_HEAVY_CASES: full
+        run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
 
   # P16.08: a fork with no secrets must be able to build installable artifacts.
   # Never reference `secrets.*` in this job; signing/updater are skipped by
   # tools/release-config.mjs when their variables are absent.
   fork-build:
-    # Release-time check: on a manual dispatch and on every push to main (hosted minutes are free).
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Release-time check (CI-SPEED): manual runs, v* tags and a weekly schedule; not every push.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'schedule' && github.event.schedule == '41 4 * * 0')
     name: fork-build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        # Public repo (owner, 2026-12-02): every job runs on GitHub-hosted runners, never on a
-        # machine of ours (fork pull requests could run code on it). All three platforms run on
-        # every push and pull request; a manual "linux" dispatch runs Linux only.
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'linux' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -200,16 +215,22 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # Same settings as [profile.ci-release] in Cargo.toml (thin LTO, 16 codegen units): faster
+      # builds than the real release profile. Tauri's bundler always builds the `release` profile,
+      # so the app build gets them as overrides here; real releases (signed) never set these.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Free runner disk (Linux)
-        if: runner.environment == 'github-hosted'
+        if: runner.os == 'Linux'
         run: tools/ci/free-disk.sh
 
       - name: Linux prerequisites (as in docs/BUILDING.md)
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
@@ -217,6 +238,11 @@ jobs:
 
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fork-build-${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: pnpm/action-setup@v6
         with:
@@ -262,11 +288,11 @@ jobs:
         shell: pwsh
         run: ./packaging/smoke/windows.ps1
 
-      - name: Sync server binary
-        run: cargo build --locked --release -p athena-sync-server
+      - name: Sync server binary ([profile.ci-release])
+        run: cargo build --locked --profile ci-release -p athena-sync-server
 
       - name: Sync server container
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux'
         run: docker build -f packaging/sync-server/Dockerfile -t athena-sync-server:fork-build .
 
       - name: Upload unsigned installers
@@ -281,5 +307,5 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*-setup.exe
-            target/release/athena-sync-server
-            target/release/athena-sync-server.exe
+            target/ci-release/athena-sync-server
+            target/ci-release/athena-sync-server.exe

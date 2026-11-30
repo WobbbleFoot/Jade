@@ -154,14 +154,14 @@ fn data_safety_fuzz_inspect_package_never_panics() {
         "latest.colpkg",
         "legacy.colpkg",
     ] {
-        fuzz_package(name, 400, false);
+        fuzz_package(name, crate::heavy::scale(400, 20), false);
     }
 }
 
 #[test]
 fn data_safety_fuzz_import_apkg_never_panics_and_rejects_atomically() {
-    fuzz_package("latest.apkg", 150, true);
-    fuzz_package("legacy.apkg", 150, true);
+    fuzz_package("latest.apkg", crate::heavy::scale(150, 10), true);
+    fuzz_package("legacy.apkg", crate::heavy::scale(150, 10), true);
 }
 
 /// Valid package, structurally mutated *inside* the collection database (the zip stays valid, so
@@ -180,7 +180,7 @@ fn data_safety_fuzz_import_apkg_with_corrupt_inner_collection() {
         entries.push((String::from_utf8_lossy(f.name_raw()).into_owned(), data));
     }
     let pkg = dir.join("inner.apkg");
-    for seed in 0..120u64 {
+    for seed in 0..crate::heavy::scale(120, 10) {
         let mut rng = StdRng::seed_from_u64(seed);
         let out = std::fs::File::create(&pkg).unwrap();
         let mut w = zip::ZipWriter::new(out);
@@ -255,7 +255,7 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
         "#notetype:Basic",
         "#deck column:2",
     ];
-    for seed in 0..300u64 {
+    for seed in 0..crate::heavy::scale(300, 20) {
         let mut rng = StdRng::seed_from_u64(seed);
         let mut text = String::new();
         for _ in 0..rng.random_range(0..40) {
@@ -349,7 +349,7 @@ fn data_safety_fuzz_template_search_and_cloze_parsers_never_panic() {
         "-(",
         "))",
     ];
-    for seed in 0..2000u64 {
+    for seed in 0..crate::heavy::scale(2000, 100) {
         let mut rng = StdRng::seed_from_u64(seed);
         let pick = |rng: &mut StdRng, set: &[&str]| {
             let mut s = String::new();

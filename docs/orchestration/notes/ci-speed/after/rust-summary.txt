@@ -1,0 +1,49 @@
+CLEAN
+  units=734 cpu_sum=3228.4s total=428.6s (7m 8.6s)
+      122.2s  tauri-utils 2.10.4
+      112.0s  libsqlite3-sys 0.40.0build-script (run)
+       86.3s  zstd-sys 2.1.3+zstd.1.5.7build-script (run)
+       72.1s  gtk 0.18.2
+       58.4s  syn 3.0.10
+       57.4s  syn 2.0.119
+       55.0s  tauri-codegen 2.7.6
+       50.8s  darling_core 0.24.1
+       50.0s  syn 3.0.10
+       49.7s  athena-core 0.1.0
+INCR
+  units=21 cpu_sum=38.0s total=10.9s
+        5.2s  athena-app 0.1.0
+        3.9s  athena-app 0.1.0athena_app_lib "lib" (test)
+        3.8s  athena-core 0.1.0
+        3.6s  athena-core 0.1.0athena_core "lib" (test)
+        2.3s  athena-sync-server 0.1.0athena_sync_server "lib" (test)
+        1.7s  athena-sync-server 0.1.0athena-sync-server "bin"
+        1.7s  athena-testkit 0.1.0parity "test" (test)
+        1.5s  athena-sync-server 0.1.0it "test" (test)
+   0.98s Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+   1.09s Starting 1358 tests across 12 binaries
+  12.73s Summary [  11.634s] 1358 tests run: 1358 passed, 0 skipped
+status: {'PASS': 1358}
+before 'Starting' (compile+list): 1.1s ; Starting->Summary: 11.6s ; log end ~12.7s
+tests=1358 sum=79.2s
+binaries=9  (per binary: n, sum, max)
+    athena-core                                             n= 975 sum=   36.9s max=   2.5s
+    athena-app                                              n= 170 sum=   19.0s max=   0.8s
+    athena-sync-server::it                                  n=  83 sum=   12.5s max=   3.4s
+    athena-core::it                                         n=  19 sum=    7.7s max=   2.6s
+    athena-testkit::parity                                  n=  12 sum=    2.1s max=   0.4s
+    athena-sync-server                                      n=  37 sum=    0.5s max=   0.1s
+    athena-sync-types                                       n=  48 sum=    0.4s max=   0.0s
+    athena-sync-types::it                                   n=  13 sum=    0.1s max=   0.0s
+    athena-cli::bin/athena-cli                              n=   1 sum=    0.0s max=   0.0s
+slowest 10:
+       3.42s athena-sync-server::it reliability::data_safety_client_survives_corrupt_server_replies [PASS]
+       2.62s athena-core::it data_safety_kill::data_safety_kill_during_import_is_all_or_nothing [PASS]
+       2.55s athena-core scheduler::fsrs::history_parity_tests::simulator_request_mapping_matches_anki [PASS]
+       1.80s athena-core::it data_safety_kill::data_safety_abort_at_each_import_step_rolls_everything_back [PASS]
+       1.64s athena-core scheduler::fsrs::history_parity_tests::optimizer_params_match_anki [PASS]
+       1.61s athena-core scheduler::fsrs::params::tests::trains_21_finite_params_on_synthetic_history [PASS]
+       1.22s athena-sync-server::it reliability::data_safety_incremental_sync_survives_a_failure_at_every_request [PASS]
+       1.06s athena-sync-server::it reliability::data_safety_media_sync_failure_at_every_request_converges [PASS]
+       0.91s athena-core::it data_safety_fuzz::data_safety_fuzz_import_apkg_never_panics_and_rejects_atomically [PASS]
+       0.82s athena-app commands::config::fsrs_job_tests::recompute_runs_as_a_job_with_progress_and_cancel_keeps_marker [PASS]

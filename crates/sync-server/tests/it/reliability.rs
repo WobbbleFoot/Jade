@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::heavy::scale;
+use super::support::wait_until;
 use athena_core::Collection;
 use athena_core::collection::CollectionBuilder;
 use athena_core::error::AppError;
@@ -64,7 +66,9 @@ impl Server {
         let dir = scratch();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut config = Config::for_tests(dir.join("server"));
-        config.sync_idle_timeout = Duration::from_secs(2);
+        // Short on purpose: a session a fault leaves behind frees its lock after this long, and
+        // the tests wait for that with `wait_until`, never a fixed sleep.
+        config.sync_idle_timeout = Duration::from_millis(150);
         let state = AppState::with_system_clock(config).unwrap();
         let listener = rt
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
@@ -454,20 +458,22 @@ fn data_safety_client_survives_corrupt_server_replies() {
                 "seed {seed}"
             );
         }
-        // Server session from the failed attempt expires on its own (idle timeout 2 s) or was
-        // aborted; the next clean sync converges.
-        let mut tries = 0;
-        loop {
+        // The server session from the failed attempt expires on its own (idle timeout 150 ms)
+        // or was aborted; the next clean sync converges as soon as the lock is free.
+        let mut last = None;
+        let recovered = wait_until(Duration::from_secs(10), || {
             match a.sync_via(&server.http(), &server) {
-                Ok(_) => break,
-                Err(e) if tries < 20 => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(250));
-                    let _ = e;
+                Ok(_) => true,
+                Err(e) => {
+                    last = Some(e);
+                    false
                 }
-                Err(e) => panic!("seed {seed}: no recovery after corrupt reply: {e:?}"),
             }
-        }
+        });
+        assert!(
+            recovered,
+            "seed {seed}: no recovery after corrupt reply: {last:?}"
+        );
         assert_eq!(
             a.col.sync_sanity_counts().unwrap(),
             server.counts(),
@@ -603,6 +609,8 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
     let bomb = athena_sync_types::codec::compress(&vec![0u8; 64 * 1024 * 1024]).unwrap();
     let skip = [ep::AUTH_LOGOUT, ep::ACCOUNT, ep::SYNC_UPLOAD];
     let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
+    // Seeds are 0..cases, so seed 0 (the zstd bomb) always runs and a reduced run is a prefix.
+    let cases = scale(25, 5);
     for e in athena_sync_types::endpoints::endpoints() {
         if skip.contains(&e.path) && !matches!(e.method, athena_sync_types::endpoints::Method::Get)
         {
@@ -616,7 +624,7 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
             _ => "POST",
         };
         let path = e.path.replace("{", "_").replace("}", "_");
-        for seed in 0..25u64 {
+        for seed in 0..cases as u64 {
             let mut rng = StdRng::seed_from_u64(seed);
             let base = &valid_bodies[rng.random_range(0..valid_bodies.len())];
             let body = if seed == 0 {
@@ -649,7 +657,39 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
     }
     eprintln!("statuses: {statuses:?}");
     // Nothing the garbage did changed the collection, and the server still syncs.
-    std::thread::sleep(Duration::from_secs(3)); // any session the noise opened expires
+    // Any session the noise opened expires (idle timeout 150 ms): wait until a start succeeds
+    // (the lock is free), release it again, then check the collection and a real sync.
+    let auth = Some(server.auth.access_token.as_str());
+    let lock_free = wait_until(Duration::from_secs(5), || {
+        let start = raw(
+            &http,
+            "POST",
+            ep::SYNC_START,
+            br#"{"last_sync_usn":1}"#.to_vec(),
+            "application/json",
+            None,
+            auth,
+        );
+        if start.status != 200 {
+            return false;
+        }
+        let v = serde_json::from_slice::<serde_json::Value>(&start.body).unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"session_id": v["session_id"]}));
+        raw(
+            &http,
+            "POST",
+            ep::SYNC_ABORT,
+            body.unwrap(),
+            "application/json",
+            None,
+            auth,
+        );
+        true
+    });
+    assert!(
+        lock_free,
+        "a session the hostile bodies opened never expired"
+    );
     assert_eq!(
         std::fs::read(server.collection_path()).unwrap().len(),
         before.len()

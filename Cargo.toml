@@ -68,3 +68,70 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# CI-SPEED (owner, 2026-11-29): the dependencies that do real work in tests are optimised in dev
+# and test builds, so tests spend less time in unoptimised library code. Our own crates stay at
+# opt-level 0 for fast rebuilds and full debug behaviour.
+# DEPS-OPT-NAMED (2026-11-30, measured by PERF-AUDIT): a named list, not "*". A "*" override also
+# reaches proc macros, build scripts and their dependencies (it outranks build-override) and made a
+# clean build 2.3x slower (188 → 429 s; this list: 189 s). Add a crate only when its own code is hot
+# in tests: generic code compiles at the level of the crate that instantiates it.
+[profile.dev.package]
+# FSRS simulator and optimiser; rand
+fsrs = { opt-level = 2 }
+ndarray = { opt-level = 2 }
+matrixmultiply = { opt-level = 2 }
+rayon = { opt-level = 2 }
+rayon-core = { opt-level = 2 }
+rand = { opt-level = 2 }
+rand_core = { opt-level = 2 }
+rand_chacha = { opt-level = 2 }
+ppv-lite86 = { opt-level = 2 }
+chacha20 = { opt-level = 2 }
+# SQLite (the bundled C amalgamation compiles at this level) and the collation
+rusqlite = { opt-level = 2 }
+libsqlite3-sys = { opt-level = 2 }
+hashlink = { opt-level = 2 }
+unicase = { opt-level = 2 }
+# Compression: .colpkg/.apkg, backups, sync payloads (zstd-sys is C)
+zstd = { opt-level = 2 }
+zstd-safe = { opt-level = 2 }
+zstd-sys = { opt-level = 2 }
+zip = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+zlib-rs = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+simd-adler32 = { opt-level = 2 }
+# Hashing: media checksums, sync auth
+sha1 = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+blake2 = { opt-level = 2 }
+argon2 = { opt-level = 2 }
+# Text: search and template regexes, NFC
+regex = { opt-level = 2 }
+regex-automata = { opt-level = 2 }
+regex-syntax = { opt-level = 2 }
+aho-corasick = { opt-level = 2 }
+memchr = { opt-level = 2 }
+unicode-normalization = { opt-level = 2 }
+# Data and time
+serde_json = { opt-level = 2 }
+zmij = { opt-level = 2 }
+prost = { opt-level = 2 }
+jiff = { opt-level = 2 }
+# Sync server and client HTTP
+tokio = { opt-level = 2 }
+hyper = { opt-level = 2 }
+httparse = { opt-level = 2 }
+bytes = { opt-level = 2 }
+axum = { opt-level = 2 }
+ureq = { opt-level = 2 }
+ureq-proto = { opt-level = 2 }
+
+# CI-SPEED: CI release-style builds (fork-build). Faster to build than [profile.release]; never
+# used for real releases. Tauri's bundler only builds `release`, so fork-build applies the same
+# two settings to the app through CARGO_PROFILE_RELEASE_LTO / _CODEGEN_UNITS (.github/workflows/ci.yml).
+[profile.ci-release]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

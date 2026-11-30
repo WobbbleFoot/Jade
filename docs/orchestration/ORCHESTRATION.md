@@ -119,6 +119,14 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 | **G8 Brand & legal** | No "Anki" in user-visible strings, bundle ids or icons except allowlisted compatibility phrases; no SF Pro or SF Symbols files; licence check of all dependencies (AGPL-compatible) | ✔ | ✔ | ✔ |
 | **Nightly extras** | `cargo fuzz` targets (10 min each), `cargo mutants` on `scheduler/` and `search/` (survivors reported), full parity regeneration diff | — | — | ✔ |
 
+**Where the gates run (CI speed policy, §12):**
+- In CI, the single `linux` job runs G0, then G1–G8 at merge level on the changed paths. It is the only place the suites run.
+- G2–G6 and G8 reuse what G1 (and G4) already ran in the same `run.sh` invocation: they check their tagged tests in G1's nextest JUnit report and Playwright JSON (`junit_passed`, `g1_ran` in `lib.sh`) instead of running them again.
+- At quick level with `--paths`, G1 runs only the touched crates' tests and `vitest related`.
+- The master (and apple-designer for AW steps) runs only G6 **visual** locally, because screenshot baselines are host-specific.
+- macOS and Windows run `cargo nextest` on pushes to main.
+- A nightly job runs the heavy cases at full size (`ATHENA_HEAVY_CASES=full`), as does checkpoint level.
+
 A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main`** (any merge-level gate failing after a merge) **freezes merges**: the master reverts the offending merge (`git revert -m 1`), logs `FREEZE`/`REVERT`, and sends the step back to its owner.
 
 ---
@@ -266,9 +274,35 @@ Ten concurrent agents use many times the tokens of one. The master never invents
 - **The AW merge procedure (same checks as every batch):**
   0. The master has reviewed the step and logged `REVIEW … APPROVE`.
   1. apple-designer sends `MERGE-LOCK <step>` and waits for the master's `OK`. The master grants it only when no batch of its own is between PR and merge.
-  2. Under the lock, it runs `git merge --no-edit main` into its branch (no rebase, no force-push), so the local run and the PR both test the merge result. Then it runs these checks on that result, on a quiet machine: the entire Playwright suite, full vitest, tsc, eslint, prettier, G6 (every changed image viewed; the AW baseline rule) and G7.
-  3. It opens a PR from its branch. All hosted CI jobs must be green on Linux, Windows and macOS.
-  4. It merges with `--no-ff` into main and pushes; never force-push (A-BRANCH-PROTECT).
-  5. It watches main's push run.
+  2. Under the lock, it runs `git merge --no-edit main` into its branch (no rebase, no force-push), so the local run and the PR both test the merge result. Then it runs these checks locally on that result, on a quiet machine: **G6 visual** (every changed image viewed; the AW baseline rule), G7, `just check-fast`, and any spec the step names, with a repeat count where the risk is timing. For example, AW-PRIM adds `gallery.a11y` locally because its baselines move, and AW-MOTION runs its nav and first-key specs 3× in Chromium and WebKit. The entire suites run once, in CI (CI speed policy, below; owner: "Only G6 visual locally").
+  3. It opens a PR from its branch. The `linux` CI job must be green. It is the only PR job. "On the changed paths" means: **any change under `app/` runs all of Vitest and all of Playwright**, and any Rust change runs all of nextest. Merge level never uses `vitest related` or a Playwright subset; only the quick level and `check-fast` do.
+  4. It merges with `--no-ff` into main and pushes, or merges the PR on GitHub with `gh pr merge <n> --merge --match-head-commit <head> --author-email 178921203+WobbbleFoot@users.noreply.github.com`. The `--author-email` is required: without it GitHub stamps the merge commit with the account's private address (it happened on P19.02, b9a74e9). Never force-push (A-BRANCH-PROTECT).
+  5. It watches main's push run, which includes the macOS and Windows `native` nextest jobs.
   6. It sends the master `MERGED <step> <sha>` with the gate results, then `MERGE-UNLOCK`.
   The master logs GATE and MERGE, ticks PROGRESS and updates BOARD, metrics and RISKS, so the shared files keep one writer. A red main is fixed or reverted at once by whichever of the two merged last.
+
+**CI speed policy (human, 2026-11-29).** Owner, verbatim: "CI and local checks are too slow. Fix the pipeline, not the test coverage. Record this under a new "CI speed policy" entry in docs/orchestration/ORCHESTRATION.md. Don't delete or weaken any test (CLAUDE.md rule still holds). Moving heavy cases to nightly/checkpoint is allowed."
+
+The owner's choices in the planning dialog:
+- "Report, then carry on";
+- "Only G6 visual locally";
+- "Yes, on push to main too" (the Linux job);
+- "Yes, nightly CI job" (heavy cases).
+
+The rules:
+- **PRs run ONE Linux job** (`linux` in `.github/workflows/ci.yml`): G0, then `run.sh --level merge` on the paths changed against the PR base. A change to the pipeline itself (`.github/`, `tools/gates/`, `tools/ci/`, `.config/`, `Cargo.toml`, `Cargo.lock`, the toolchain, the `justfile`) runs every gate unfiltered (`tools/ci/changed-paths.sh`).
+- The same job runs on **every push to main**, against the previous tip. This keeps the Rust cache warm and re-checks main.
+- **No suite runs twice in one invocation.**
+  - G1 keeps nextest's JUnit report (`.config/nextest.toml`) and Playwright's JSON.
+  - G2 (parity replay), G3 (data_safety), G4 (security tests), G5 (bindings, OpChanges) and G6 (CI @a11y) check their tests there.
+  - G8 reuses G4's `cargo deny`.
+  - The separate `deny` and `bindings-drift` jobs are gone. G4 and G5's `bindings_are_up_to_date` cover them.
+- **WebKit (A-APPLE-WEB D8, kept):** once AW-MOTION adds the `webkit` Playwright project, the `linux` job also runs it, for `e2e/nav/` and the motion specs only, with no second baseline set. It catches engine differences, such as the WebKitGTK optical-size finding (R31 candidate).
+- **macOS and Windows** run `cargo nextest run --workspace` only, on pushes to main and on manual dispatch with `platforms=all`; never on PRs. Vitest and Playwright are platform-independent (mock backend, Chromium). For a change with OS-specific code (`app/src-tauri/`, `packaging/`, OS-specific crate code), the master dispatches `platforms=all` on the PR branch by hand.
+- **fork-build** runs only on manual dispatch, `v*` tags and a weekly schedule. `[profile.ci-release]` (thin LTO, 16 codegen units) is used for the sync server; the app build gets the same two settings as `CARGO_PROFILE_RELEASE_*` overrides, because Tauri's bundler only builds `release`.
+- **Rust cache:** each job has its own `rust-cache` key and saves only on main.
+- **Dependencies** build at `opt-level = 2` in dev and test (`[profile.dev.package."*"]`). Our crates stay at 0.
+- **Heavy cases** (fuzz and property loops) read `ATHENA_HEAVY_CASES`: reduced by default, full at checkpoint level and in the nightly `heavy` job.
+- **Locally**, before a commit: `just check-fast` (fmt, clippy and tests for the touched crates, `vitest related`, lint on touched files). Before reporting, an agent runs the quick gate (touched-only G1). Playwright and the full suites run once, in CI. The master and apple-designer run only **G6 visual** locally before a PR (plus any spec a step names), because baselines are host-specific.
+- **Measurements:** `docs/orchestration/notes/ci-speed-baseline.md` (before and after).
+

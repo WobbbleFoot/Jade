@@ -1,0 +1,7 @@
+# nextest configuration (CI-SPEED, owner 2026-11-29). Master-owned.
+# The default profile writes a JUnit report to target/nextest/default/junit.xml on every run.
+# Gate G1 copies it to target/gates/; G2–G5 check their tagged tests there instead of running
+# them a second time in the same `tools/gates/run.sh` invocation.
+
+[profile.default.junit]
+path = "junit.xml"

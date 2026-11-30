@@ -7,6 +7,7 @@ cd "$ROOT"
 notes=()
 run_logged g4-deny cargo deny check || fail "cargo deny"
 notes+=("deny")
+[ -n "$RUN_ID" ] && touch "$LOGDIR/g4-deny-ok-$RUN_ID"   # G8 skips its licence-only deny run
 if run_logged g4-pnpm-audit pnpm -C app audit --prod --audit-level high; then notes+=("pnpm-audit");
 elif grep -qiE 'ENOTFOUND|ECONNREFUSED|network|fetch failed' "$LOGDIR/g4-pnpm-audit.log"; then notes+=("pnpm-audit SKIP(offline)");
 else fail "pnpm audit found high/critical advisories"; fi
@@ -15,8 +16,13 @@ run_logged g4-gitleaks gitleaks git --no-banner --redact --config .gitleaks.toml
 notes+=("gitleaks")
 n=$(cargo nextest list --workspace -E 'test(/security/)' --message-format oneline 2>/dev/null | grep -c . || true)
 if [ "$n" -gt 0 ]; then
-  run_logged g4-security-tests cargo nextest run --workspace -E 'test(/security/)' || fail "security tests"
-  notes+=("$n security tests")
+  if g1_ran nextest; then
+    out=$(junit_passed 'test(/security/)') || { echo "$out"; fail "security tests (in G1's run)"; }
+    notes+=("$out security tests (G1's run)")
+  else
+    run_logged g4-security-tests cargo nextest run --workspace -E 'test(/security/)' || fail "security tests"
+    notes+=("$n security tests")
+  fi
 fi
 if step_merged P09.04; then
   python3 -I -c 'import json,sys;c=json.load(open(sys.argv[1]));csp=c["app"]["security"].get("csp");sys.exit(0 if csp else 1)' app/src-tauri/tauri.conf.json || fail "app CSP missing (ADR-0006)"

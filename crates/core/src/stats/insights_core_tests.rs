@@ -340,13 +340,14 @@ fn map_payload_stays_under_the_d16_byte_budget() {
     let nid = fx.note("", "x");
     let today = fx.today;
     fx.col.storage.db().execute_batch("BEGIN").unwrap();
-    for _ in 0..20_000 {
+    let cards = crate::heavy_cases::scale(20_000, 2_000);
+    for _ in 0..cards {
         fx.raw_card(nid, d, 0, 2, 2, today, 0, 0);
     }
     fx.col.storage.db().execute_batch("COMMIT").unwrap();
     let map = fx.map(d);
     assert_columns_equal(&map);
-    assert_eq!(map.card_ids.len(), 20_000);
+    assert_eq!(map.card_ids.len(), usize::try_from(cards).unwrap());
 }
 
 // ------------------------------------------------------------ trouble spots

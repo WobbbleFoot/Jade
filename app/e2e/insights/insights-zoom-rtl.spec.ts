@@ -2,7 +2,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { waitForCardFrames } from "../gallery-helpers";
 import { openLocale } from "../i18n/helpers";
-import { type InsightsLevel, layoutProblems, openInsightsApp, openInsightsLevel } from "./helpers";
+import {
+  type InsightsLevel,
+  layoutProblems,
+  openInsightsApp,
+  openInsightsDashboard,
+  openInsightsLevel,
+} from "./helpers";
 
 /**
  * P18.08b: Insights at 200 % zoom and in the right-to-left pseudo-locale ar-XB (and the chart
@@ -89,8 +95,7 @@ test.describe("insights at 200 percent", { tag: "@a11y" }, () => {
 async function openRtlLevel(page: Page, level: InsightsLevel) {
   await openLocale(page, "ar-XB", [1280, 800], "insights=on");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await page.getByRole("treeitem", { name: /Insights/ }).click();
-  await expect(page.getByRole("treegrid")).toBeVisible();
+  await openInsightsDashboard(page, { name: /Insights/ });
   if (level === "dashboard") return;
   await page
     .getByRole("button", { name: /Open Insights for Biology/ })

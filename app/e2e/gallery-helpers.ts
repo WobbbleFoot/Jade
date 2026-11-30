@@ -1,4 +1,5 @@
-import { type Page, expect } from "@playwright/test";
+import { type Page, devices, expect, test as base } from "@playwright/test";
+import process from "node:process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -78,13 +79,233 @@ export async function openSection(
   // Screens that read the clock (Today's greeting and 12-week heatmap) must look the same on every
   // run: freeze "now" so baselines don't change at midnight or with the hour. Timers still run.
   await page.clock.setFixedTime(GALLERY_NOW);
+  const navigationStart = Date.now();
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
     await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+    // The screen is lazy: `main` can show before its heading (page-has-heading-one).
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
+    // Only a number for the CI report (tools/ci/pw-slowest.py reads this type); nothing asserts it.
+    base.info().annotations.push({
+      type: "gallery-ready-ms",
+      description: String(Date.now() - navigationStart),
+    });
   }
-  // Fonts and spring animations settle before a screenshot or an axe run.
-  await page.evaluate("document.fonts.ready.then(() => true)");
-  await page.waitForTimeout(600);
+  // The section is ready (above); now fonts and spring animations settle before a screenshot or an
+  // axe run. Order matters: a quiet page can come before its content.
+  await waitUntilSettled(page);
 }
+
+/**
+ * Portalled nodes that may legitimately survive an unmount, as a selector each with the reason.
+ * Empty: every Base UI popup, toast and palette in the gallery cleans up its portal. A node that
+ * is left behind is a component leaking on unmount, so `resetGallery` fails on it rather than
+ * deleting it (GALLERY-AXE-FAST).
+ */
+export const PORTAL_ALLOWLIST: readonly { selector: string; reason: string }[] = [];
+
+const VIEWPORT = { width: 1280, height: 800 } as const;
+const PORT = Number(process.env.PW_PORT ?? "1430");
+
+/** The keys of `GalleryParams` (dev-gallery/params.ts) except `section` and `compare`; restated so e2e does not import app code that needs JSX. */
+export interface GalleryOpenParams {
+  theme?: "light" | "dark" | "light-hc" | "dark-hc";
+  reduceMotion?: boolean;
+  reduceTransparency?: boolean;
+  palette?: "default" | "graphite" | "paper";
+}
+
+/** The hook `dev-gallery/main.tsx` installs (typed there; restated here so e2e does not import the app entry). */
+interface GalleryHook {
+  unmount: () => string[];
+  mount: (params: object) => void;
+  restoreHtml: () => void;
+  reinstall: () => void;
+}
+type HookWindow = Window & { __gallery?: GalleryHook };
+
+/** Selector of anything a user can dismiss with Escape. */
+const OPEN_POPUPS =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-base-ui-popup]';
+
+/** Consecutive animation frames the page must stay still for (about 50 ms at 60 Hz). */
+const QUIET_FRAMES = 3;
+
+/**
+ * Waits until the page is still, from state and not from a clock: fonts loaded, then
+ * `QUIET_FRAMES` animation frames in a row with no DOM mutation and no running document animation
+ * or transition. A section settles over several frames (a toast is added by an effect, then
+ * enters from a frame callback, then its transition starts), so one or two frames is not enough.
+ *
+ * Only animations with a FINITE iteration count count (`iterations !== Infinity`): spinners, the
+ * skeleton pulse and indeterminate progress run forever, and waiting for them would never end on a
+ * `*-loading` section.
+ */
+export async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
+  await page.evaluate("document.fonts.ready.then(() => true)");
+  await page.evaluate(
+    (needed) =>
+      new Promise<void>((resolve) => {
+        let dirty = false;
+        const observer = new MutationObserver(() => {
+          dirty = true;
+        });
+        observer.observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          characterData: true,
+        });
+        let quiet = 0;
+        const tick = () => {
+          const moving = document
+            .getAnimations()
+            .some(
+              (a) =>
+                a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity,
+            );
+          quiet = dirty || moving ? 0 : quiet + 1;
+          dirty = false;
+          if (quiet >= needed) {
+            observer.disconnect();
+            resolve();
+          } else {
+            requestAnimationFrame(tick);
+          }
+        };
+        requestAnimationFrame(tick);
+      }),
+    quietFrames,
+  );
+}
+
+/** Exactly what the new page must show: the requested section alone, and the theme on `<html>`. */
+async function assertGalleryState(page: Page, section: string, params: GalleryOpenParams) {
+  if (section === "frame") {
+    await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+    // The screen is lazy: `main` can show before its heading (page-has-heading-one).
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  } else {
+    await expect(page.locator("[data-gallery-ready]")).toBeVisible();
+    await expect(page.locator("[data-gallery-section]")).toHaveCount(1);
+    await expect(page.locator("[data-gallery-section]")).toHaveAttribute(
+      "data-gallery-section",
+      section,
+    );
+  }
+  const theme = params.theme ?? "light";
+  const expected = [
+    theme.startsWith("dark") ? "theme-dark" : "theme-light",
+    "platform-linux",
+    ...(theme.endsWith("-hc") ? ["contrast-more"] : []),
+    ...(params.reduceMotion ? ["reduce-motion"] : []),
+    ...(params.reduceTransparency ? ["reduce-transparency"] : []),
+  ].sort();
+  const html = await page.evaluate(() => ({
+    classes: [...document.documentElement.classList].sort(),
+    theme: document.documentElement.dataset.theme,
+  }));
+  expect(html).toEqual({ classes: expected, theme: params.palette ?? "default" });
+}
+
+/**
+ * Brings a page that already hosts the gallery to the state a fresh page load would give, then
+ * mounts `section` (GALLERY-AXE-FAST). Everything a new browser context used to reset is reset
+ * here, in this order; none of it uses a fixed wait.
+ */
+export async function resetGallery(page: Page, section: string, params: GalleryOpenParams = {}) {
+  // 1. Close whatever is open the way a user would.
+  for (let i = 0; i < 3 && (await page.locator(OPEN_POPUPS).count()) > 0; i++) {
+    await page.keyboard.press("Escape");
+  }
+  // 2. Unmount, and fail on anything the unmount left outside #root (never delete it).
+  const leftovers = await page.evaluate(
+    () => (window as HookWindow).__gallery?.unmount() ?? ["no hook"],
+  );
+  const allowed = await page.evaluate(
+    (selectors) =>
+      Array.from(document.body.children).filter((n) => selectors.some((s) => n.matches(s))).length,
+    PORTAL_ALLOWLIST.map((p) => p.selector),
+  );
+  if (leftovers.length > allowed) {
+    throw new Error(
+      `gallery reset: ${String(leftovers.length)} node(s) left outside #root after unmount ` +
+        `(a component leaks its portal): ${leftovers.join(", ")}`,
+    );
+  }
+  // 3. What a fresh browser context reset: storage, <html>, focus, scroll, pointer, emulation,
+  //    viewport, and the mock backend with its command bus (always re-installed).
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    (window as HookWindow).__gallery?.restoreHtml();
+    (window as HookWindow).__gallery?.reinstall();
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.scrollTo(0, 0);
+  });
+  await page.setViewportSize(VIEWPORT);
+  await page.emulateMedia({
+    colorScheme: null,
+    reducedMotion: null,
+    forcedColors: null,
+    contrast: null,
+  });
+  await page.mouse.move(0, 0);
+  // 4. Mount the section in a fresh theme provider, then wait for a still page and check it.
+  await page.evaluate(
+    ([id, next]) => {
+      (window as HookWindow).__gallery?.mount({ ...(next as object), section: id });
+    },
+    [section, params] as const,
+  );
+  await assertGalleryState(page, section, params);
+  await waitUntilSettled(page);
+}
+
+export interface GalleryWalker {
+  readonly page: Page;
+  /** Shows `section` as a fresh load of `?section=&theme=...` would. First call boots the page. */
+  open: (section: string, params?: GalleryOpenParams) => Promise<void>;
+}
+
+/**
+ * One page per worker that walks the gallery through `window.__gallery` instead of reloading for
+ * every test. A failing test makes Playwright discard the worker, and this fixture with it, so a
+ * broken page never reaches the next test. Cold boot stays covered by tests that call `openSection`.
+ */
+export const test = base.extend<object, { galleryWalker: GalleryWalker }>({
+  galleryWalker: [
+    async ({ browser }, use) => {
+      const context = await browser.newContext({
+        ...devices["Desktop Chrome"],
+        viewport: VIEWPORT,
+        baseURL: `http://localhost:${String(PORT)}`,
+      });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(GALLERY_NOW);
+      let booted = false;
+      await use({
+        page,
+        async open(section, params = {}) {
+          if (!booted) {
+            const query = new URLSearchParams({ theme: params.theme ?? "light", section });
+            if (params.reduceMotion) query.set("motion", "reduce");
+            if (params.reduceTransparency) query.set("transparency", "reduce");
+            if (params.palette && params.palette !== "default")
+              query.set("palette", params.palette);
+            await page.goto(`${GALLERY_PATH}?${query.toString()}`);
+            booted = true;
+            await assertGalleryState(page, section, params);
+            await waitUntilSettled(page);
+          } else {
+            await resetGallery(page, section, params);
+          }
+        },
+      });
+      await context.close();
+    },
+    { scope: "worker", timeout: 120_000 },
+  ],
+});

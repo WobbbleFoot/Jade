@@ -197,8 +197,7 @@ test.describe("Card map colour theme", () => {
     await group.getByRole("radio", { name: "Ratio" }).click();
     await expect(group.getByRole("radio", { name: "Ratio" })).toBeChecked();
 
-    await page.getByRole("treeitem", { name: "Insights" }).click();
-    await expect(page.getByRole("treegrid")).toBeVisible();
+    await openInsightsDashboard(page);
     await openDeck(page, "Biology");
     await expect(
       page.getByRole("radiogroup", { name: "Colour by" }).getByRole("radio", { name: "Ratio" }),

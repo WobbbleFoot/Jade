@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openSection } from "../gallery-helpers";
+import { openSection, test as walkerTest, waitUntilSettled } from "../gallery-helpers";
 import { modKey } from "../keys";
 import {
   type AppTheme,
@@ -121,15 +121,22 @@ for (const theme of THEMES) {
       await expectFocusVisible(page);
       await page.keyboard.type("dog");
       await page.keyboard.press("Enter");
-      await page.waitForTimeout(400);
+      // No busy marker on the results (aria-busy is not set), so wait on state: the search has
+      // answered when the status line shows a count and the grid is drawn, then the page is quiet.
+      await expect(page.getByRole("status").filter({ hasText: /shown/ })).toBeVisible();
+      await expect(page.getByRole("grid", { name: "Cards" })).toBeVisible();
+      await waitUntilSettled(page);
       await page.keyboard.press("Tab");
       await tabThrough(page, 10);
       const grid = page.getByRole("grid", { name: "Cards" });
       await expect(grid).toBeVisible();
     });
 
-    test("deck options: change a value and save", async ({ page }) => {
-      await openSection(page, "deck-options", { theme });
+    // Walks a reused page (R33): the heavy section is the worst fresh load. gallery-focus.spec.ts
+    // checks that Tab visits the same stops on a reused page as on a fresh one.
+    walkerTest("deck options: change a value and save", async ({ galleryWalker }) => {
+      const { page } = galleryWalker;
+      await galleryWalker.open("deck-options", { theme });
       const stops = await tabThrough(page, 20);
       expect(stops.length).toBeGreaterThan(8);
       const save = page.getByRole("button", { name: /^Save/ });
