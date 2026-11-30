@@ -9,7 +9,7 @@ crates/core/src/backup/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub 
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
-crates/core/src/brand.rs: pub const APP_NAME: &str = "Athena";
+crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 crates/core/src/brand.rs: pub const PROJECT_NAME: &str = "Project Hercules";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
@@ -468,6 +468,7 @@ crates/core/src/stats/insights.rs: #[derive(Debug, Clone, PartialEq, Serialize, 
 crates/core/src/stats/insights.rs: pub fn insights_tree(&self, period: InsightsPeriod) -> Result<InsightsTree>
 crates/core/src/stats/insights.rs: pub fn deck_insights( &self, deck_id: DeckId, period: InsightsPeriod, include_streak: bool, ) -> Result<DeckInsights>
 crates/core/src/stats/mod.rs: pub use insights::*;
+crates/core/src/stats/mod.rs: pub use study_summary::{SessionMark, SessionSummary, StudyStreak};
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TodayStats { pub answer_count: u32, pub answer_millis: u32, pub correct_count: u32, pub mature_correct: u32, pub mature_count: u32, pub learn_count: u32, pub review_count: u32, pub relearn_count: u32, pub early_review_count: u32, }
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DayCount { pub day: i32, pub count: u32, }
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ReviewDay { pub day: i32, pub learn: u32, pub relearn: u32, pub young: u32, pub mature: u32, pub filtered: u32, pub learn_millis: u32, pub relearn_millis: u32, pub young_millis: u32, pub mature_millis: u32, pub filtered_millis: u32, }
@@ -482,6 +483,12 @@ crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deser
 crates/core/src/stats/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardStats { pub card_id: CardId, pub note_id: NoteId, pub deck: String, pub notetype: String, pub template: String, pub added: TimestampSecs, pub first_review: Option<TimestampSecs>, pub latest_review: Option<TimestampSecs>, pub due_date: Option<TimestampSecs>, pub due_position: Option<u32>, pub interval_days: u32, pub ease: u32, pub reviews: u32, pub lapses: u32, pub average_millis: u32, pub total_millis: u32, pub memory_state: Option<FsrsMemoryState>, pub retrievability: Option<f32>, pub desired_retention: Option<f32>, pub custom_data: String, pub revlog: Vec<RevlogEntry>, }
 crates/core/src/stats/mod.rs: pub fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData>
 crates/core/src/stats/mod.rs: pub fn card_stats(&mut self, card_id: CardId) -> Result<CardStats>
+crates/core/src/stats/study_summary.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct StudyStreak { pub days: u32, }
+crates/core/src/stats/study_summary.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SessionMark { pub since_ms: i64, }
+crates/core/src/stats/study_summary.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SessionSummary { pub time_secs: u32, pub answered: u32, pub cards: u32, pub remembered: u32, }
+crates/core/src/stats/study_summary.rs: pub fn study_streak(&self) -> Result<StudyStreak>
+crates/core/src/stats/study_summary.rs: pub fn session_mark(&self) -> Result<SessionMark>
+crates/core/src/stats/study_summary.rs: pub fn session_summary(&self, since_ms: i64) -> Result<SessionSummary>
 crates/core/src/stats/trouble.rs: pub fn trouble_spots(&self, deck_id: DeckId) -> Result<TroubleSpots>
 crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct CollectionInfo { pub schema_version: u8, pub app_schema_version: u32, pub crt: TimestampSecs, pub table_counts: Vec<(String, i64)>, }
 crates/core/src/storage/inspect.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct QueryResult { pub columns: Vec<String>, pub rows: Vec<Vec<String>>, }
@@ -787,10 +794,13 @@ app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_trouble_spots( state: State<'_, AppState>, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::stats::TroubleSpots, AppError>
 app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_deck_map( state: State<'_, AppState>, deck_id: athena_core::ids::DeckId, ) -> Result<athena_core::stats::DeckMap, AppError>
 app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_card_insights( state: State<'_, AppState>, card_id: athena_core::ids::CardId, ) -> Result<athena_core::stats::CardInsights, AppError>
+app/src-tauri/src/commands/stats.rs: #[tauri::command] #[specta::specta] pub async fn stats_study_streak( state: State<'_, AppState>, ) -> Result<athena_core::stats::StudyStreak, AppError>
 app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_queued_cards( state: State<'_, AppState>, scope: athena_core::scheduler::queue::StudyScope, fetch_limit: u32, intraday_learning_only: bool, ) -> Result<athena_core::scheduler::queue::QueuedCards, AppError>
 app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_counts( state: State<'_, AppState>, scope: athena_core::scheduler::queue::StudyScope, ) -> Result<athena_core::scheduler::queue::QueueCounts, AppError>
 app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_deck_tree( state: State<'_, AppState>, ) -> Result<athena_core::scheduler::queue::DeckTreeNodeWithCounts, AppError>
 app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_congrats_info( state: State<'_, AppState>, deck_id: Option<athena_core::ids::DeckId>, ) -> Result<athena_core::scheduler::queue::CongratsInfo, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_session_mark( state: State<'_, AppState>, ) -> Result<athena_core::stats::SessionMark, AppError>
+app/src-tauri/src/commands/study.rs: #[tauri::command] #[specta::specta] pub async fn study_session_summary( state: State<'_, AppState>, since_ms: i64, ) -> Result<athena_core::stats::SessionSummary, AppError>
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_login( state: State<'_, AppState>, endpoint: String, username: String, password: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_logout(window: Window, state: State<'_, AppState>) -> Result<(), AppError>
 app/src-tauri/src/commands/sync.rs: #[tauri::command] #[specta::specta] pub async fn sync_status(state: State<'_, AppState>) -> Result<SyncStatus, AppError>

@@ -18,7 +18,7 @@ pub const LICENSE_SPDX: &str = "AGPL-3.0-or-later";
 pub const SOURCE_URL: &str = "https://github.com/WobbbleFoot/project-hercules";
 
 /// Copyright line shown in About and in the installers.
-pub const COPYRIGHT: &str = "Copyright © 2026 The Athena contributors";
+pub const COPYRIGHT: &str = "Copyright © 2026 The Jade contributors";
 
 /// Factual compatibility statement (allowed by CLAUDE.md: factual text, not branding).
 pub const COMPATIBILITY_NOTE: &str = "Imports and exports Anki .apkg and .colpkg files. Not affiliated with or endorsed by Anki or Ankitects Pty Ltd.";

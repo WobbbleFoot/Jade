@@ -7,6 +7,7 @@
  * English per key. Components keep using their feature `STRINGS` objects, which resolve through
  * `t()`, so existing keys stay stable.
  */
+import { APP_NAME } from "../config/brand";
 import { format, type Params } from "./format";
 import { BIDI_PSEUDO_LOCALE, directionOf, resolveLocale, storedLocale } from "./locales";
 import { bidiMessage, pseudoMessage } from "./pseudo";
@@ -41,6 +42,9 @@ export function registerMessages(messages: Readonly<Record<string, string>>): vo
 /**
  * Looks a message up and formats it. A key that no registered file has (a typo, or a namespace
  * whose module was never imported) shows as the key itself, so it is visible and never throws.
+ *
+ * `{appName}` is always available (A-NAME-JADE): the product name comes from `APP_NAME`, never
+ * from a literal in a catalogue. This default is permanent; an explicit `appName` param wins.
  */
 export function translate(key: string, params: Params = {}): string {
   let message = overrides[key] ?? registry[key];
@@ -53,7 +57,7 @@ export function translate(key: string, params: Params = {}): string {
     pseudoCache.set(english, message);
   }
   // A pseudo-locale formats numbers and dates like English: readable digits, no region data.
-  return format(message, params, pseudo ? "en" : locale);
+  return format(message, { appName: APP_NAME, ...params }, pseudo ? "en" : locale);
 }
 
 /** Sets `lang` and `dir` on the document from the locale code: the one place direction is decided. */

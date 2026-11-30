@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-session-mark"
+description = "Enables the study_session_mark command without any pre-configured scope."
+commands.allow = ["study_session_mark"]
+
+[[permission]]
+identifier = "deny-study-session-mark"
+description = "Denies the study_session_mark command without any pre-configured scope."
+commands.deny = ["study_session_mark"]

@@ -174,6 +174,58 @@ mod tests {
         assert_eq!(conf["app"]["windows"][0]["minHeight"], 600);
     }
 
+    /// Every user-visible string in the bundle metadata and the per-OS overrides carries the
+    /// product name from `APP_NAME` (A-NAME-JADE, amendment: "The <name> contributors").
+    #[test]
+    fn bundle_metadata_and_os_overrides_carry_the_brand() {
+        let name = athena_core::brand::APP_NAME;
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let bundle = &conf["bundle"];
+        assert_eq!(bundle["publisher"], format!("The {name} contributors"));
+        assert_eq!(
+            bundle["copyright"],
+            format!("Copyright © 2026 The {name} contributors")
+        );
+        let long = bundle["longDescription"].as_str().unwrap();
+        assert!(long.starts_with(name), "longDescription: {long}");
+        for (os, text) in [
+            ("macos", include_str!("../tauri.macos.conf.json")),
+            ("windows", include_str!("../tauri.windows.conf.json")),
+        ] {
+            let over: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(over["app"]["windows"][0]["title"], name, "{os} title");
+        }
+    }
+
+    /// The macOS microphone prompt names the product; no other name may appear in it.
+    #[test]
+    fn info_plist_microphone_string_names_the_brand() {
+        let plist = include_str!("../Info.plist");
+        let line = plist
+            .lines()
+            .find(|l| l.contains("microphone"))
+            .expect("the microphone usage string");
+        assert!(
+            line.contains(&format!(
+                "<string>{} uses the microphone",
+                athena_core::brand::APP_NAME
+            )),
+            "{line}"
+        );
+    }
+
+    /// The legal constants shown in About and the installers use the same name.
+    #[test]
+    fn legal_copyright_names_the_brand() {
+        assert_eq!(
+            crate::shell::legal::COPYRIGHT,
+            format!(
+                "Copyright © 2026 The {} contributors",
+                athena_core::brand::APP_NAME
+            )
+        );
+    }
+
     /// The committed bindings must equal a fresh export. Gate G5 checks this test (it replaced the
     /// separate CI "bindings-drift" job: CI speed policy, ORCHESTRATION §12).
     #[test]

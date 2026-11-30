@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
+import { APP_NAME } from "../../../config/brand";
 import { renderThemed } from "../../../design/testing";
 import { OcclusionEditor } from "./OcclusionEditor";
 import { OcclusionNoteEditor, type OcclusionApi } from "./OcclusionNoteEditor";
@@ -48,7 +49,7 @@ describe("OcclusionEditor", () => {
 
   it("shows the image error", () => {
     setup([], { imageSrc: null, imageError: true });
-    expect(screen.getByText(/isn’t an image Athena can show/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`isn’t an image ${APP_NAME} can show`))).toBeInTheDocument();
   });
 
   it("takes a dropped image", () => {

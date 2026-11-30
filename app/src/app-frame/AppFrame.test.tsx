@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { toast } from "../design/primitives/Toast";
+import { APP_NAME } from "../config/brand";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
@@ -317,7 +318,7 @@ describe("command palette (DESIGN_SYSTEM §5.11)", () => {
     await screen.findByRole("dialog");
     const titles = options().map((option) => option.querySelector("span")?.textContent);
     expect(titles).toContain("Toggle Sidebar");
-    expect(titles).not.toContain("About Athena");
+    expect(titles).not.toContain(`About ${APP_NAME}`);
     // No handler for Sync in this window yet, and the palette never lists itself.
     expect(titles.some((text) => text?.startsWith("Sync"))).toBe(false);
     expect(titles.some((text) => text?.startsWith("Command Palette"))).toBe(false);

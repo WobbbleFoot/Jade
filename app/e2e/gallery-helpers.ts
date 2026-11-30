@@ -51,6 +51,44 @@ export const AXE_EXCLUDE = ["[data-base-ui-focus-guard]"] as const;
 export const GALLERY_NOW = new Date("2026-11-25T09:30:00");
 
 /**
+ * How many finite animations are still unfinished (running or paused) inside the page's child
+ * frames. The answer reveal fades in inside the card frame (120 ms, CARDFRAME-REVEAL): a
+ * screenshot is safe (`animations: "disabled"` finishes it), but axe reads the half-faded text as
+ * a contrast failure. A paused fade counts: it is still half-faded.
+ *
+ * Only a frame that went away mid-read (detached, or its execution context destroyed by a
+ * navigation) counts as 0. Any other evaluate error is thrown, so the poll cannot pass on nothing.
+ */
+export async function cardFrameAnimationCount(page: Page): Promise<number> {
+  const counts = await Promise.all(
+    page
+      .frames()
+      .filter((f) => f !== page.mainFrame())
+      .map((f) =>
+        f
+          .evaluate(
+            () =>
+              document
+                .getAnimations()
+                .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0))
+                .filter((a) => a.playState === "running" || a.playState === "paused").length,
+          )
+          .catch((error: unknown) => {
+            const gone = /execution context was destroyed|frame was detached/i.test(String(error));
+            if (gone || f.isDetached()) return 0;
+            throw error;
+          }),
+      ),
+  );
+  return counts.reduce((a, b) => a + b, 0);
+}
+
+/** Waits until no card frame has an unfinished fade: state, not a sleep. */
+export async function waitForCardFrameAnimations(page: Page) {
+  await expect.poll(() => cardFrameAnimationCount(page)).toBe(0);
+}
+
+/**
  * Waits until every card frame (sandboxed iframe) on the page has drawn its card at its final size.
  * The frame's `data-ready` is that signal: it turns true only when the frame acknowledged the
  * latest render (HTML, scripts, fonts and images in, size measured), and the reviewer uses the
@@ -58,6 +96,7 @@ export const GALLERY_NOW = new Date("2026-11-25T09:30:00");
  */
 export async function waitForCardFrames(page: Page) {
   await expect(page.locator('iframe[data-ready="false"]')).toHaveCount(0);
+  await waitForCardFrameAnimations(page);
   // The reviewer scrolls a tall card to its answer (smooth scroll, which `animations: "disabled"`
   // does not stop): wait until no card area moves.
   await page.waitForFunction(async () => {

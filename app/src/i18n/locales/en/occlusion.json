@@ -12,7 +12,7 @@
   "occlusion.header": "Header",
   "occlusion.hideAll": "Hide all, guess one",
   "occlusion.hideOne": "Hide one, guess one",
-  "occlusion.imageFailed": "That file isn’t an image Athena can show. Try a PNG, JPEG, WebP or SVG.",
+  "occlusion.imageFailed": "That file isn’t an image {appName} can show. Try a PNG, JPEG, WebP or SVG.",
   "occlusion.keys": "Arrow keys move a mask; Alt and arrow keys resize it. Space selects, G groups, Shift and G ungroups, Delete removes.",
   "occlusion.kind.ellipse": "Ellipse",
   "occlusion.kind.polygon": "Polygon",

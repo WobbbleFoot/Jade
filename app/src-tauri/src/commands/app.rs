@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn app_info_reports_brand_and_versions() {
         let info = current_app_info();
-        assert_eq!(info.name, "Athena");
+        assert_eq!(info.name, athena_core::brand::APP_NAME);
         assert_eq!(info.core_version, athena_core::CORE_VERSION);
         assert_eq!(info.platform, std::env::consts::OS);
     }
