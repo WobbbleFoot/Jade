@@ -38,7 +38,7 @@
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
 | DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
 | AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB, A-APPLE-WEB-2, A-APPLE-WEB-3 |
-| CARDINFO-BROWSE | A-CARDINFO-BROWSE-TEST, A-Q24 |
+| CARDINFO-BROWSE | A-CARDINFO-BROWSE-TEST, A-CARDINFO-STUDY-TEST, A-Q24 |
 | P18.05–P18.09 and any Insights step | A-INSIGHTS-COLUMNS, A-INSIGHTS-WRONG-ONLY, A-INSIGHTS-RTL-CHARTS |
 
 ---
@@ -225,3 +225,5 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 - **Data these screens need** (streak in days, session time, cards remembered in the session) comes from core through a CCR (CCR-STUDY-SUMMARY); React computes none of it. Until it lands, the screens keep today's behaviour.
 - **Unchanged:** everything in A-APPLE-WEB's "Unchanged" list and A-Q19.
 - **Index:** the AW steps and every later UI step.
+
+**A-CARDINFO-STUDY-TEST — The Study key-guard test may focus a named button.** CARDINFO-BROWSE found and fixed a real bug: while a lazily loaded sheet was still mounting in Study, Space or 1 could reveal or answer the card behind (Reviewer `sheetOpen`, commit a79d044). The existing test `StudyScreen.test.tsx` "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind" focused the sheet's first button, which is now Edit Note, and only passed because of that bug. Owner's answer to the master, verbatim (chosen option, 2026-11-30): "Approve the selector (Recommended)". Option text: "The test focuses the sheet's \"Technical details\" button by name instead of the first button. Every assertion stays unchanged. Listed before/after in the report." Scope: that one selector in that one test, in step CARDINFO-BROWSE.
