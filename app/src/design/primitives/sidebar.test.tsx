@@ -7,7 +7,6 @@ import userEvent from "@testing-library/user-event";
 import { Folder } from "lucide-react";
 import { useState } from "react";
 import { CountPill, MenuItem, Sidebar, type SidebarProps, type TreeNode } from ".";
-import { setLocale } from "../../i18n";
 import { renderThemed } from "../testing";
 
 const NODES: TreeNode[] = [
@@ -107,14 +106,14 @@ describe("Sidebar", () => {
     expect(item("Decks")).toHaveFocus();
   });
 
-  it("type-ahead lowercases with the active locale (Turkish dotless i)", async () => {
+  it("type-ahead lowercases with the document language (Turkish dotless i)", async () => {
     const nodes: TreeNode[] = [
       { id: "z", label: "Zeta" },
       { id: "i", label: "I\u0307ris" },
       { id: "dotless", label: "Ilık" },
     ];
     try {
-      setLocale("tr");
+      document.documentElement.lang = "tr";
       const user = userEvent.setup();
       renderThemed(<Example nodes={nodes} selectedId={undefined} />);
       await user.tab();
@@ -122,7 +121,21 @@ describe("Sidebar", () => {
       await user.keyboard("I");
       expect(item("Ilık")).toHaveFocus();
     } finally {
-      setLocale("en");
+      document.documentElement.removeAttribute("lang");
+    }
+  });
+
+  it("type-ahead survives a malformed document language", async () => {
+    try {
+      document.documentElement.lang = "not a locale!!";
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderThemed(<Example onSelect={onSelect} selectedId={undefined} />);
+      await user.tab();
+      await user.keyboard("bi");
+      expect(item("Biology")).toHaveFocus();
+    } finally {
+      document.documentElement.removeAttribute("lang");
     }
   });
 

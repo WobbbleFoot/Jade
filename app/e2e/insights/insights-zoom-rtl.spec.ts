@@ -293,6 +293,69 @@ test.describe("chart direction in ar-XB", { tag: "@a11y" }, () => {
     expect(items[0] ?? 0, "legend starts at the right").toBeGreaterThan(items.at(-1) ?? 0);
   });
 
+  /**
+   * Review round 1, finding 1: only time-axis charts mirror. The figure is found by its heading
+   * (the pseudo-locale keeps the English letters inside its brackets); the facts are the svg's
+   * direction, whether the x labels increase, and which side of the plot the value axis is on.
+   */
+  const figureFacts = (page: Page, heading: RegExp) =>
+    page.evaluate(
+      ({ source }) => {
+        const re = new RegExp(source, "i");
+        const fig = [...document.querySelectorAll("figure")].find((f) =>
+          re.test(f.querySelector("h2, h3")?.textContent ?? ""),
+        );
+        const svg = fig?.querySelector("svg");
+        if (!fig || !svg) return null;
+        const xs = [...svg.querySelectorAll('text[text-anchor="middle"]')].map(
+          (t) => t.getBoundingClientRect().left,
+        );
+        const box = svg.getBoundingClientRect();
+        const tick = svg.querySelector("g.tabular-nums text")?.getBoundingClientRect();
+        return {
+          dir: getComputedStyle(svg).direction,
+          increasing: xs.length > 2 && xs.every((x, i) => i === 0 || x > (xs[i - 1] ?? 0)),
+          decreasing: xs.length > 2 && xs.every((x, i) => i === 0 || x < (xs[i - 1] ?? 0)),
+          axis: tick
+            ? (tick.left + tick.right) / 2 < (box.left + box.right) / 2
+              ? "left"
+              : "right"
+            : "none",
+        };
+      },
+      { source: heading.source },
+    );
+
+  test("Statistics: a time chart mirrors, a histogram is laid out as in left-to-right", async ({
+    page,
+  }) => {
+    await statsPlot(page);
+    expect(await figureFacts(page, /Coming up/)).toEqual({
+      dir: "rtl",
+      increasing: false,
+      decreasing: true,
+      axis: "right",
+    });
+    expect(await figureFacts(page, /Time between reviews/)).toEqual({
+      dir: "ltr",
+      increasing: true,
+      decreasing: false,
+      axis: "left",
+    });
+  });
+
+  // Control: in a left-to-right locale both charts read the same way.
+  test("control: in an LTR locale the time chart and the histogram agree", async ({ page }) => {
+    await statsPlot(page, "en", "ltr");
+    const both = [
+      await figureFacts(page, /Coming up/),
+      await figureFacts(page, /Time between reviews/),
+    ];
+    for (const f of both) {
+      expect(f).toEqual({ dir: "ltr", increasing: true, decreasing: false, axis: "left" });
+    }
+  });
+
   // Control (inverted): the right-to-left check fails for a plot that is not mirrored, so it is not
   // trivially true. Flipping the svg back with scaleX(-1) undoes the mirror; the check sees it.
   test("control: an unmirrored plot in RTL would be caught", async ({ page }) => {

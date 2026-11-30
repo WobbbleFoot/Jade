@@ -12,7 +12,7 @@
 import { extent } from "d3-array";
 import { scaleLinear } from "d3-scale";
 import { curveMonotoneX, line as d3line } from "d3-shape";
-import { mirrorX, useRtl } from "../charts/direction";
+import { mirrorX, useMirror } from "../charts/direction";
 import { CHART_FILL, CHART_STROKE, type ChartColor } from "../charts/palette";
 import { type ChartDatum, type Margins, yScale } from "../charts/scales";
 import { cx } from "../primitives/cx";
@@ -32,6 +32,12 @@ export interface SparklineProps {
   label: string;
   color?: ChartColor | undefined;
   baseline?: "min" | "zero" | undefined;
+  /**
+   * The values run over time (the usual KPI trend): in right-to-left languages the newest point is
+   * leftmost (A-RTL-CHARTS). Default false: a sparkline over anything else reads the same in both
+   * directions.
+   */
+  timeAxis?: boolean | undefined;
   width?: number | undefined;
   height?: number | undefined;
   className?: string | undefined;
@@ -74,11 +80,12 @@ export function Sparkline({
   label,
   color = "chart-1",
   baseline = "min",
+  timeAxis,
   width = SPARKLINE_WIDTH,
   height = SPARKLINE_HEIGHT,
   className,
 }: SparklineProps) {
-  const points = sparkPoints(values, width, height, baseline, useRtl());
+  const points = sparkPoints(values, width, height, baseline, useMirror(timeAxis));
   const path = d3line().curve(curveMonotoneX)(points) ?? "";
   const last = points.at(-1);
   return (

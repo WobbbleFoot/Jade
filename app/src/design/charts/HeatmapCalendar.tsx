@@ -9,7 +9,7 @@
  */
 import { cx } from "../primitives/cx";
 import { ChartFrame, DEFAULT_CHART_WIDTH } from "./ChartFrame";
-import { mirrorX, useRtl } from "./direction";
+import { mirrorX, useMirror } from "./direction";
 import { chartMessages, summarizeHeatmap, type ChartMessages } from "./messages";
 import { HEAT_BG, HEAT_FILL } from "./palette";
 import { calendarCells, heatLevel, type CalendarCell } from "./grid";
@@ -65,7 +65,7 @@ export function HeatmapCalendar({
   headingLevel,
   className,
 }: HeatmapCalendarProps) {
-  const rtl = useRtl();
+  const rtl = useMirror(true); // a calendar is always a time axis
   const messages = chartMessages(messagesProp);
   const format = formatValue ?? messages.formatNumber;
   const cells = calendarCells(days, today, weeks, weekStart);
@@ -94,6 +94,7 @@ export function HeatmapCalendar({
         messages={messages}
         count={cells.length}
         steps={STEPS}
+        timeAxis
         height={height}
         headingLevel={headingLevel}
         showTable={showTable}

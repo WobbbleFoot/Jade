@@ -2,12 +2,13 @@
  * A-RTL-CHARTS (I18N-LANGS a4): time-axis charts mirror in right-to-left languages. Every
  * right-to-left case has a left-to-right control beside it: the mirror is the identity there.
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n";
-import { sparkPoints } from "../insights/Sparkline";
-import { BarChart } from "./CartesianChart";
+import { Sparkline, sparkPoints } from "../insights/Sparkline";
+import { BarChart, Histogram, LineChart } from "./CartesianChart";
+import { DonutChart } from "./DonutChart";
 import { mirrorX } from "./direction";
 import { HeatmapCalendar } from "./HeatmapCalendar";
 import { calendarCells } from "./grid";
@@ -29,6 +30,7 @@ function setDir(dir: "ltr" | "rtl") {
 afterEach(() => {
   document.documentElement.removeAttribute("dir");
   setLocale("en");
+  vi.restoreAllMocks();
 });
 
 function focusPlot(name: string) {
@@ -56,7 +58,7 @@ describe("keyboard follows the eye", () => {
   it("ArrowLeft reaches the later datum in RTL; ArrowRight the earlier", async () => {
     setDir("rtl");
     const user = userEvent.setup();
-    render(<BarChart title="Reviews" data={DATA} />);
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
     focusPlot("Reviews");
     await user.keyboard("{ArrowLeft}");
     expect(status()).toHaveTextContent("Mon");
@@ -83,7 +85,7 @@ describe("keyboard follows the eye", () => {
     for (const dir of ["rtl", "ltr"] as const) {
       setDir(dir);
       const user = userEvent.setup();
-      const { unmount } = render(<BarChart title="Reviews" data={DATA} />);
+      const { unmount } = render(<BarChart title="Reviews" data={DATA} timeAxis />);
       focusPlot("Reviews");
       await user.keyboard("{Home}");
       expect(status()).toHaveTextContent("Mon");
@@ -142,7 +144,7 @@ describe("bar chart geometry", () => {
 
   it("x of the first datum is greater than the last in RTL", () => {
     setDir("rtl");
-    render(<BarChart title="Reviews" data={DATA} />);
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
     expect(rectX(bars()[0] as Element)).toBeGreaterThan(rectX(bars()[2] as Element));
   });
 
@@ -155,7 +157,7 @@ describe("bar chart geometry", () => {
   it("x tick labels run right to left, digits unchanged", () => {
     setDir("rtl");
     const numeric = DATA.map((d, i) => ({ ...d, label: String(10 + i) }));
-    render(<BarChart title="Reviews" data={numeric} />);
+    render(<BarChart title="Reviews" data={numeric} timeAxis />);
     const l = labels();
     expect(l.map((x) => x.text)).toEqual(["10", "11", "12"]);
     expect(l[0]?.x).toBeGreaterThan(l[1]?.x ?? 0);
@@ -170,15 +172,23 @@ describe("bar chart geometry", () => {
     expect(l[0]?.x).toBeLessThan(l[1]?.x ?? 0);
   });
 
-  it("the plot takes the document's direction instead of forcing one", () => {
+  it("the svg's direction follows the same value as the geometry (finding 5)", () => {
     setDir("rtl");
-    const { container } = render(<BarChart title="Reviews" data={DATA} />);
-    expect(container.querySelector("svg")?.style.direction).toBe("");
+    const mirrored = render(<BarChart title="Reviews" data={DATA} timeAxis />);
+    expect(mirrored.container.querySelector("svg")?.style.direction).toBe("rtl");
+    mirrored.unmount();
+    // A chart that does not mirror reads left to right, even in a right-to-left document.
+    const plain = render(<BarChart title="Reviews" data={DATA} />);
+    expect(plain.container.querySelector("svg")?.style.direction).toBe("ltr");
+    plain.unmount();
+    setDir("ltr");
+    const ltr = render(<BarChart title="Reviews" data={DATA} timeAxis />);
+    expect(ltr.container.querySelector("svg")?.style.direction).toBe("ltr");
   });
 
   it("value axis sits on the right in RTL, its labels on the outer side", () => {
     setDir("rtl");
-    render(<BarChart title="Reviews" data={DATA} />);
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
     // LTR puts the labels at left - pad = 30; mirrored that is 480 - 30. The anchor is logical
     // (`end` follows the svg's direction), so the same attribute reads on the far side.
     expect(Number(tick().getAttribute("x"))).toBe(WIDTH - 30);
@@ -202,7 +212,7 @@ describe("bar chart geometry", () => {
     }));
     const probe = async (dir: "ltr" | "rtl") => {
       setDir(dir);
-      const { unmount } = render(<BarChart title="Reviews" data={wide} />);
+      const { unmount } = render(<BarChart title="Reviews" data={wide} timeAxis />);
       focusPlot("Reviews");
       await user.keyboard("{Home}");
       const tip = screen.getByTestId("chart-tooltip");
@@ -272,6 +282,270 @@ describe("sparkline", () => {
     const ltr = sparkPoints([1, 2, 3, 4], 120, 32);
     expect(ltr).toEqual(sparkPoints([1, 2, 3, 4], 120, 32, "min", false));
     expect(ltr.at(-1)?.[0]).toBeGreaterThan(ltr[0]?.[0] ?? 0);
+  });
+});
+
+// Findings 1 and 2: only charts with a time axis mirror. Every other chart is identical in both
+// directions: the same svg, the same tooltip, the same keys.
+describe("charts without a time axis do not mirror (finding 1)", () => {
+  const WIDE = Array.from({ length: 8 }, (_, i) => ({
+    key: String(i),
+    label: `${String(i * 10)}–${String(i * 10 + 10)}`,
+    values: [i + 1, 2],
+  }));
+  const svgHtml = (container: HTMLElement) => container.querySelector("svg")?.outerHTML ?? "";
+
+  const kinds = {
+    histogram: () => <Histogram title="Intervals" data={WIDE} />,
+    "bar chart": () => <BarChart title="Intervals" data={WIDE} />,
+    "line chart (the FSRS options chart)": () => <LineChart title="Intervals" data={WIDE} area />,
+  };
+  for (const [name, chart] of Object.entries(kinds)) {
+    it(`a ${name} is laid out exactly as in left-to-right`, () => {
+      setDir("ltr");
+      const ltr = render(chart());
+      const expected = svgHtml(ltr.container);
+      ltr.unmount();
+      setDir("rtl");
+      const rtl = render(chart());
+      expect(svgHtml(rtl.container)).toBe(expected);
+    });
+
+    it(`a ${name} keeps the pointer, tooltip and keys of left-to-right`, async () => {
+      const user = userEvent.setup();
+      const probe = async (dir: "ltr" | "rtl") => {
+        setDir(dir);
+        const { unmount } = render(chart());
+        const plot = focusPlot("Intervals");
+        await user.keyboard("{ArrowRight}{ArrowRight}");
+        const tip = screen.getByTestId("chart-tooltip");
+        const out = { left: tip.style.left, flip: tip.className, text: status().textContent };
+        fireEvent.pointerMove(plot, { clientX: 20, clientY: 40 });
+        const pointed = status().textContent;
+        unmount();
+        return { ...out, pointed };
+      };
+      const ltr = await probe("ltr");
+      expect(await probe("rtl")).toEqual(ltr);
+      expect(ltr.text).toContain("10–20");
+    });
+  }
+
+  it("the same data mirrors only when it is a time axis", () => {
+    setDir("rtl");
+    const plain = render(<BarChart title="Reviews" data={DATA} />);
+    const plainBars = screen.getAllByTestId("chart-bar");
+    expect(rectX(plainBars[0] as Element)).toBeLessThan(rectX(plainBars[2] as Element));
+    plain.unmount();
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
+    const bars = screen.getAllByTestId("chart-bar");
+    expect(rectX(bars[0] as Element)).toBeGreaterThan(rectX(bars[2] as Element));
+  });
+
+  it("a chart without a time axis keeps ArrowRight going forward in RTL (finding 2)", async () => {
+    setDir("rtl");
+    const user = userEvent.setup();
+    render(<Histogram title="Intervals" data={DATA} />);
+    focusPlot("Intervals");
+    await user.keyboard("{ArrowRight}");
+    expect(status()).toHaveTextContent("Mon");
+    await user.keyboard("{ArrowRight}");
+    expect(status()).toHaveTextContent("Tue");
+    await user.keyboard("{ArrowLeft}");
+    expect(status()).toHaveTextContent("Mon");
+  });
+
+  it("the donut in RTL: ArrowRight and ArrowDown agree, as in LTR (finding 2)", async () => {
+    const slices = [
+      { key: "a", label: "New", value: 3, color: "chart-new" as const },
+      { key: "b", label: "Young", value: 2, color: "chart-young" as const },
+      { key: "c", label: "Mature", value: 1, color: "chart-mature" as const },
+    ];
+    const user = userEvent.setup();
+    const walk = async (dir: "ltr" | "rtl") => {
+      setDir(dir);
+      const { unmount } = render(<DonutChart title="Cards" slices={slices} />);
+      focusPlot("Cards");
+      const seen: (string | null)[] = [];
+      for (const key of ["{ArrowRight}", "{ArrowDown}", "{ArrowLeft}", "{ArrowUp}"]) {
+        await user.keyboard(key);
+        seen.push(status().textContent);
+      }
+      unmount();
+      return seen;
+    };
+    const ltr = await walk("ltr");
+    expect(ltr[0]).toContain("New");
+    expect(ltr[1]).toContain("Young");
+    expect(await walk("rtl")).toEqual(ltr);
+  });
+});
+
+describe("chart text keeps its own order (finding 4)", () => {
+  it("every label in the plot isolates its own text direction", () => {
+    setDir("rtl");
+    const { container } = render(
+      <BarChart title="Reviews" data={[{ key: "a", label: "28d+", values: [3] }]} timeAxis />,
+    );
+    const texts = [...container.querySelectorAll("svg text")];
+    expect(texts.length).toBeGreaterThan(1);
+    for (const t of texts) expect(t.getAttribute("unicode-bidi")).toBe("plaintext");
+  });
+
+  it("the tooltip isolates its title, labels and values with bdi", async () => {
+    setDir("rtl");
+    const user = userEvent.setup();
+    render(<BarChart title="Reviews" data={[{ key: "a", label: "28d+", values: [3] }]} timeAxis />);
+    focusPlot("Reviews");
+    await user.keyboard("{Home}");
+    const tip = screen.getByTestId("chart-tooltip");
+    const isolated = [...tip.querySelectorAll("bdi")].map((b) => b.textContent);
+    expect(isolated).toEqual(expect.arrayContaining(["28d+", "Reviews", "3"]));
+  });
+});
+
+// Finding 6: the paths the first round left untested.
+describe("mirrored paths (finding 6)", () => {
+  it("the bar chart pointer hit-test maps a bar's mirrored x back to its datum", () => {
+    setDir("rtl");
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
+    const plot = screen.getByRole("group", { name: "Reviews" });
+    const bars = screen.getAllByTestId("chart-bar");
+    bars.forEach((bar, i) => {
+      const rect = bar.querySelector("rect");
+      const x = Number(rect?.getAttribute("x")) + Number(rect?.getAttribute("width")) / 2;
+      fireEvent.pointerMove(plot, { clientX: x, clientY: 40 });
+      expect(status()).toHaveTextContent(DATA[i]?.label ?? "?");
+    });
+  });
+
+  it("the bar chart pointer hit-test is untouched without a time axis", () => {
+    setDir("rtl");
+    render(<BarChart title="Reviews" data={DATA} />);
+    const plot = screen.getByRole("group", { name: "Reviews" });
+    screen.getAllByTestId("chart-bar").forEach((bar, i) => {
+      const rect = bar.querySelector("rect");
+      const x = Number(rect?.getAttribute("x")) + Number(rect?.getAttribute("width")) / 2;
+      fireEvent.pointerMove(plot, { clientX: x, clientY: 40 });
+      expect(status()).toHaveTextContent(DATA[i]?.label ?? "?");
+    });
+  });
+
+  it("the stacked highlight sits on the active bar, mirrored", async () => {
+    const user = userEvent.setup();
+    for (const dir of ["rtl", "ltr"] as const) {
+      setDir(dir);
+      const { container, unmount } = render(<BarChart title="Reviews" data={DATA} timeAxis />);
+      focusPlot("Reviews");
+      await user.keyboard("{Home}");
+      const highlight = container.querySelector("rect.fill-fill-3");
+      const bar = screen.getAllByTestId("chart-bar")[0]?.querySelector("rect");
+      if (!highlight || !bar) throw new Error("no highlight or bar");
+      const centre = (el: Element) =>
+        Number(el.getAttribute("x")) + Number(el.getAttribute("width")) / 2;
+      expect(centre(highlight)).toBeCloseTo(centre(bar), 5);
+      unmount();
+    }
+  });
+
+  it("the heatmap tooltip anchors to the mirrored x", async () => {
+    const user = userEvent.setup();
+    const today = new Date(2026, 10, 18);
+    const probe = async (dir: "ltr" | "rtl") => {
+      setDir(dir);
+      const { unmount } = render(
+        <HeatmapCalendar title="Calendar" days={[]} today={today} weeks={4} messages={fmtDate} />,
+      );
+      focusPlot("Calendar");
+      await user.keyboard("{Home}");
+      const left = Number.parseFloat(screen.getByTestId("chart-tooltip").style.left);
+      unmount();
+      return left;
+    };
+    const ltr = await probe("ltr");
+    expect(await probe("rtl")).toBeCloseTo(WIDTH - ltr, 5);
+  });
+
+  const endDot = (container: HTMLElement) =>
+    Number(container.querySelector("circle")?.getAttribute("cx"));
+
+  it("the sparkline component puts the newest point leftmost in RTL when it is a time axis", () => {
+    setDir("rtl");
+    const mirrored = render(<Sparkline label="x" values={[1, 2, 3, 4]} timeAxis />);
+    expect(endDot(mirrored.container)).toBeLessThan(60);
+    mirrored.unmount();
+    const plain = render(<Sparkline label="x" values={[1, 2, 3, 4]} />);
+    expect(endDot(plain.container)).toBeGreaterThan(60);
+  });
+
+  it("the sparkline component keeps the newest point rightmost in LTR (control)", () => {
+    setDir("ltr");
+    const { container } = render(<Sparkline label="x" values={[1, 2, 3, 4]} timeAxis />);
+    expect(endDot(container)).toBeGreaterThan(60);
+  });
+
+  it("a chart follows a direction change after it mounted", async () => {
+    setDir("ltr");
+    render(<BarChart title="Reviews" data={DATA} timeAxis />);
+    const bars = () => screen.getAllByTestId("chart-bar");
+    expect(rectX(bars()[0] as Element)).toBeLessThan(rectX(bars()[2] as Element));
+    act(() => {
+      setDir("rtl");
+    });
+    await waitFor(() => {
+      expect(rectX(bars()[0] as Element)).toBeGreaterThan(rectX(bars()[2] as Element));
+    });
+  });
+});
+
+// Finding 3: left-to-right users see no change. The system's region survives when its language is
+// the app's; only the digits are forced to Western (A-I18N-DIGITS).
+describe("chart formatting keeps the system region (finding 3)", () => {
+  const SAMPLE = new Date(2026, 10, 18);
+  const DATE_OPTS: Intl.DateTimeFormatOptions = {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  };
+  function system(tag: string) {
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue(tag);
+  }
+
+  it("en-GB system, English app: dates and numbers stay British", () => {
+    system("en-GB");
+    setLocale("en");
+    const british = new Intl.DateTimeFormat("en-GB", DATE_OPTS).format(SAMPLE);
+    expect(british).not.toBe(new Intl.DateTimeFormat("en-US", DATE_OPTS).format(SAMPLE));
+    expect(M.formatDate(SAMPLE)).toBe(british);
+  });
+
+  it("de-CH system, German app: the Swiss separators stay", () => {
+    system("de-CH");
+    setLocale("de");
+    expect(M.formatNumber(1234567.5)).toBe(new Intl.NumberFormat("de-CH").format(1234567.5));
+    expect(M.formatNumber(1234567.5)).not.toBe(new Intl.NumberFormat("de").format(1234567.5));
+  });
+
+  it("a system language that is not the app's gives way to the app language", () => {
+    system("de-CH");
+    setLocale("en");
+    expect(M.formatNumber(1234.5)).toBe("1,234.5");
+  });
+
+  it("a script mismatch is not a match (zh-TW system, Simplified Chinese app)", () => {
+    system("zh-TW");
+    setLocale("zh-Hans");
+    expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("zh-Hans", DATE_OPTS).format(SAMPLE));
+  });
+
+  it("pseudo-locales format as English, whatever ICU knows of them", () => {
+    system("en-US");
+    for (const code of ["ar-XB", "en-XA"]) {
+      setLocale(code, {}, true);
+      expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("en-US", DATE_OPTS).format(SAMPLE));
+      expect(M.formatNumber(1234.5)).toBe("1,234.5");
+    }
   });
 });
 

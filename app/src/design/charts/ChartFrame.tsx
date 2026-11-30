@@ -24,7 +24,7 @@ import {
 } from "react";
 import { cx } from "../primitives/cx";
 import { CHART_BG, type ChartColor } from "./palette";
-import { useRtl } from "./direction";
+import { useMirror } from "./direction";
 import { moveCursor, type CursorSteps } from "./grid";
 import type { ChartMessages } from "./messages";
 
@@ -54,12 +54,13 @@ export function useElementWidth(fallback = DEFAULT_CHART_WIDTH) {
 }
 
 /**
- * The active-datum cursor: keyboard + pointer. In right-to-left the arrows follow the eye, so
- * ArrowLeft steps to the later datum (the horizontal step is negated); Home and End stay first and
- * last in time, and a vertical step is unaffected.
+ * The active-datum cursor: keyboard + pointer. On a time axis in right-to-left the arrows follow
+ * the eye, so ArrowLeft steps to the later datum (the horizontal step is negated); Home and End
+ * stay first and last in time, and a vertical step is unaffected. Any other chart keeps the
+ * left-to-right keys in both directions.
  */
-export function useChartCursor(count: number, steps?: CursorSteps) {
-  const rtl = useRtl();
+export function useChartCursor(count: number, steps?: CursorSteps, timeAxis?: boolean) {
+  const rtl = useMirror(timeAxis);
   const [active, setActive] = useState<number | null>(null);
   const clamped = active !== null && active < count ? active : null;
   const onKeyDown = useCallback(
@@ -141,6 +142,11 @@ export interface ChartFrameProps {
   /** Number of cursor positions. */
   count: number;
   steps?: CursorSteps | undefined;
+  /**
+   * The plot has a time axis, so it mirrors in right-to-left (the svg reads right to left and the
+   * horizontal arrow keys follow). Default false: the plot reads left to right in both directions.
+   */
+  timeAxis?: boolean | undefined;
   height: number;
   /** Plot width → SVG contents, given the active index. */
   renderPlot: (width: number, active: number | null) => ReactNode;
@@ -168,6 +174,7 @@ export function ChartFrame({
   messages,
   count,
   steps,
+  timeAxis,
   height,
   renderPlot,
   tooltipFor,
@@ -180,7 +187,8 @@ export function ChartFrame({
 }: ChartFrameProps) {
   const id = useId();
   const { ref, width } = useElementWidth();
-  const { active, setActive, onKeyDown } = useChartCursor(count, steps);
+  const mirrored = useMirror(timeAxis);
+  const { active, setActive, onKeyDown } = useChartCursor(count, steps, timeAxis);
   const tip = active === null ? null : tooltipFor(active, width);
   const Heading = `h${String(headingLevel)}` as "h3";
 
@@ -250,8 +258,10 @@ export function ChartFrame({
           width={width}
           height={height}
           viewBox={`0 0 ${String(width)} ${String(height)}`}
-          // The plot takes the document's direction (A-RTL-CHARTS): the charts mirror their own
-          // geometry, and `text-anchor` start/end follow this inherited `direction`.
+          // One source of direction (A-RTL-CHARTS): the same value that mirrors the geometry sets
+          // the svg's `direction`, which is what `text-anchor` start/end follow. A chart that does
+          // not mirror reads left to right even in a right-to-left document.
+          style={{ direction: mirrored ? "rtl" : "ltr" }}
           className="block overflow-visible"
         >
           {renderPlot(width, active)}
@@ -266,17 +276,28 @@ export function ChartFrame({
             )}
             style={{ left: tip.x, top: Math.max(0, tip.y - TOOLTIP_GAP) }}
           >
-            <span className="font-semibold">{tip.content.title}</span>
+            {/* <bdi>: each run keeps its own order in a right-to-left page ("28d+", "10–20"). */}
+            <span className="font-semibold">
+              <bdi>{tip.content.title}</bdi>
+            </span>
             {tip.content.rows.map((r) => (
               <span key={r.label} className="flex flex-col">
                 <span className="flex items-center gap-1.5">
                   {r.color && (
                     <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
                   )}
-                  <span className="text-label-2">{r.label}</span>
-                  <span className="ms-auto ps-2 tabular-nums">{r.value}</span>
+                  <span className="text-label-2">
+                    <bdi>{r.label}</bdi>
+                  </span>
+                  <span className="ms-auto ps-2 tabular-nums">
+                    <bdi>{r.value}</bdi>
+                  </span>
                 </span>
-                {r.hint && <span className="text-label-3">{r.hint}</span>}
+                {r.hint && (
+                  <span className="text-label-3">
+                    <bdi>{r.hint}</bdi>
+                  </span>
+                )}
               </span>
             ))}
           </div>

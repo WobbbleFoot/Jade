@@ -19,7 +19,6 @@
  * the caller's context menu. Rows are a flat list (`flattenVisible`), the virtualisation seam.
  */
 import { ChevronRight } from "lucide-react";
-import { currentLocale } from "../../i18n";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -79,6 +78,19 @@ export interface SidebarProps {
 export const DRAG_THRESHOLD = 4;
 /** Typeahead buffer reset delay (ms). */
 export const TYPEAHEAD_RESET_MS = 600;
+
+/**
+ * Lowercases with the document's language (`<html lang>`, set by the app: language lives with the
+ * caller, primitives never import the i18n module); a missing or malformed tag falls back to the
+ * default locale and never throws.
+ */
+function lower(text: string): string {
+  try {
+    return text.toLocaleLowerCase(document.documentElement.lang || undefined);
+  } catch {
+    return text.toLocaleLowerCase();
+  }
+}
 
 export const SIDEBAR = "group/tree flex min-h-0 flex-col p-2 text-body text-label select-none";
 
@@ -331,11 +343,11 @@ export function Sidebar({
       const buffer = typeahead.current;
       buffer.text = now - buffer.at > TYPEAHEAD_RESET_MS ? event.key : buffer.text + event.key;
       buffer.at = now;
-      const query = buffer.text.toLocaleLowerCase(currentLocale());
+      const query = lower(buffer.text);
       // A repeated single letter cycles; a longer prefix stays on the current row if it matches.
       const from = buffer.text.length === 1 ? index + 1 : index;
       const ordered = [...rows.slice(from), ...rows.slice(0, from)];
-      go(ordered.find((r) => r.node.label.toLocaleLowerCase(currentLocale()).startsWith(query)));
+      go(ordered.find((r) => lower(r.node.label).startsWith(query)));
     } else handled = false;
     if (handled) {
       event.preventDefault();

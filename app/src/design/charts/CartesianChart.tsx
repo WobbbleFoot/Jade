@@ -12,7 +12,7 @@ import { area as d3area, curveMonotoneX, line as d3line } from "d3-shape";
 import { sum } from "d3-array";
 import { cx } from "../primitives/cx";
 import type { SeriesDef } from "./adapters";
-import { mirrorX, useRtl } from "./direction";
+import { BIDI_TEXT, mirrorX, useMirror } from "./direction";
 import {
   ChartFrame,
   DEFAULT_CHART_HEIGHT,
@@ -67,6 +67,13 @@ export interface CartesianChartProps {
   headingLevel?: 2 | 3 | 4 | undefined;
   /** Bar or point click, or Enter/Space at the keyboard cursor, with the datum index (CCR-10). */
   onActivate?: ((index: number) => void) | undefined;
+  /**
+   * The x axis is time (review history, forecast, cards added per day): in right-to-left languages
+   * the chart mirrors so time runs right to left, and the arrow keys follow (A-RTL-CHARTS).
+   * Default false: histograms, hour and button charts and curves over a setting read the same in
+   * both directions.
+   */
+  timeAxis?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -112,9 +119,10 @@ function CartesianChart({
   showTable,
   headingLevel,
   onActivate,
+  timeAxis,
   className,
 }: CartesianChartProps & { kind: Kind }) {
-  const rtl = useRtl();
+  const rtl = useMirror(timeAxis);
   const messages = chartMessages(messagesProp);
   const format = formatValue ?? messages.formatNumber;
   const series = resolveSeries(seriesProp, title);
@@ -155,6 +163,7 @@ function CartesianChart({
       className={className}
       legend={(showLegend ?? multi) ? series : undefined}
       onActivate={onActivate}
+      timeAxis={timeAxis}
       indexAt={(px, _py, width) => indexAtX(xBand(data, width, padding), mirrorX(px, width, rtl))}
       tooltipFor={(i, width) => {
         const d = data[i];
@@ -198,6 +207,7 @@ function CartesianChart({
                     dy="0.32em"
                     textAnchor="end"
                     className="fill-chart-label"
+                    {...BIDI_TEXT}
                   >
                     {format(t)}
                   </text>
@@ -225,7 +235,7 @@ function CartesianChart({
                 />
               ))}
             {stacked ? (
-              <Bars data={data} series={series} x={x} y={y} mx={mx} ml={ml} active={active} />
+              <Bars data={data} series={series} x={x} y={y} ml={ml} active={active} />
             ) : (
               <Lines
                 data={data}
@@ -233,7 +243,6 @@ function CartesianChart({
                 x={x}
                 y={y}
                 mx={mx}
-                ml={ml}
                 active={active}
                 area={kind === "area"}
               />
@@ -256,6 +265,7 @@ function CartesianChart({
                     dy="0.71em"
                     textAnchor="middle"
                     className="fill-chart-label"
+                    {...BIDI_TEXT}
                   >
                     {d.label}
                   </text>
@@ -274,14 +284,23 @@ interface MarksProps {
   series: readonly SeriesDef[];
   x: ReturnType<typeof xBand>;
   y: ReturnType<typeof yScale>;
-  /** Mirrors an x laid out left to right (identity in left-to-right). */
-  mx: (x: number) => number;
-  /** Left edge of a rect (left, width) laid out left to right, mirrored. */
-  ml: (left: number, width: number) => number;
   active: number | null;
 }
 
-function Bars({ data, series, x, y, ml, active }: MarksProps) {
+/** Bars place rects, so they take the rect helper only. */
+interface BarsProps extends MarksProps {
+  /** Left edge of a rect (left, width) laid out left to right, mirrored. */
+  ml: (left: number, width: number) => number;
+}
+
+/** Lines place points, so they take the point helper only. */
+interface LinesProps extends MarksProps {
+  /** Mirrors an x laid out left to right (identity in left-to-right). */
+  mx: (x: number) => number;
+  area: boolean;
+}
+
+function Bars({ data, series, x, y, ml, active }: BarsProps) {
   const stacks = stackValues(data);
   return (
     <g>
@@ -314,7 +333,7 @@ function Bars({ data, series, x, y, ml, active }: MarksProps) {
   );
 }
 
-function Lines({ data, series, x, y, mx, active, area }: MarksProps & { area: boolean }) {
+function Lines({ data, series, x, y, mx, active, area }: LinesProps) {
   return (
     <g className="motion-safe:animate-fade-in motion-reduce:animate-fade-in">
       {series.map((s, j) => {

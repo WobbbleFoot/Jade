@@ -6,6 +6,7 @@
  * The `summarize*` functions are pure: they reduce chart data to the facts a screen-reader
  * summary needs (`aria-describedby` on every chart).
  */
+// `design/` reads the i18n module for `currentLocale()` only (accepted, I18N-LANGS a4 review round 1).
 import { currentLocale } from "../../i18n";
 import type { ChartDatum } from "./scales";
 
@@ -47,20 +48,55 @@ export interface ChartMessages {
   heatmapSummary: (title: string, s: HeatmapSummary) => string;
 }
 
+/** The operating system's locale as the webview reports it (what `Intl(undefined)` used to use). */
+function systemLocale(): string {
+  return typeof navigator === "undefined" ? "" : navigator.language;
+}
+
+/** Same language and script (`zh-TW` is `zh-Hant`, so it does not match `zh-Hans`). */
+function sameLanguage(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new Intl.Locale(a).maximize(), new Intl.Locale(b).maximize()];
+    return x.language === y.language && x.script === y.script;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The BCP 47 tag the formatters use. The app's language decides the language; when the system's
+ * language is the same one, the system's tag wins, so an en-GB or de-CH machine keeps its region's
+ * dates and separators, exactly as before the app had a language setting. The only thing added is
+ * Western digits in every language (A-I18N-DIGITS). A development pseudo-locale (`en-XA`, `ar-XB`:
+ * a private-use `-X?` region) formats as English, so a baseline never depends on Arabic ICU data.
+ */
+export function formatTag(app: string, system: string): string {
+  const language = /-X[A-Z]$/i.test(app) ? "en" : app;
+  const base = system !== "" && sameLanguage(language, system) ? system : language;
+  try {
+    return new Intl.Locale(base, { numberingSystem: "latn" }).toString();
+  } catch {
+    return "en-u-nu-latn"; // a tag Intl rejects
+  }
+}
+
 /**
  * The one private helper (taken by I18N-LANGS a3, whose shared `fmt` replaces it): Intl formatters
- * for the active locale with Western digits in every language (A-I18N-DIGITS). Cached per locale
- * so a language switch is picked up without a reload.
+ * for `formatTag`. Cached per (app language, system language) so a language switch is picked up
+ * without a reload.
  */
 const formatters = new Map<
   string,
   { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
 >();
 function intl() {
-  const code = currentLocale();
-  let f = formatters.get(code);
+  const app = currentLocale();
+  const system = systemLocale();
+  const key = `${app}|${system}`;
+  let f = formatters.get(key);
   if (!f) {
-    const make = (tag: string) => ({
+    const tag = formatTag(app, system);
+    f = {
       number: new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }),
       percent: new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }),
       date: new Intl.DateTimeFormat(tag, {
@@ -69,13 +105,8 @@ function intl() {
         month: "short",
         day: "numeric",
       }),
-    });
-    try {
-      f = make(`${code}-u-nu-latn`);
-    } catch {
-      f = make("en-u-nu-latn"); // a tag Intl rejects (a development pseudo-locale)
-    }
-    formatters.set(code, f);
+    };
+    formatters.set(key, f);
   }
   return f;
 }
