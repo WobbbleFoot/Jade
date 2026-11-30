@@ -449,7 +449,33 @@ fn t05_symlinks_and_special_files_are_skipped_and_never_followed() {
     let old = world.old_data();
     std::os::unix::fs::symlink(&outside, old.join("link-to-dir")).unwrap();
     std::os::unix::fs::symlink(outside.join("secret.txt"), old.join("link-to-file")).unwrap();
-    let _socket = UnixListener::bind(old.join("a.sock")).unwrap();
+    // `sun_path` is capped (104 bytes on macOS, 108 on Linux) and macOS temp dirs are deeper than
+    // that. Bind through a short symlink in `/tmp` that points at the old root: the kernel
+    // resolves it, so the socket file is created inside the old root, and the bound path stays
+    // short on every OS. The guard removes the link (never the old root) when the test ends.
+    struct ShortLink(PathBuf);
+    impl Drop for ShortLink {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let short = PathBuf::from(format!("/tmp/jn{}", std::process::id()));
+    let _ = fs::remove_file(&short);
+    std::os::unix::fs::symlink(&old, &short).unwrap();
+    let _link = ShortLink(short.clone());
+    let socket_path = short.join("a.sock");
+    assert!(
+        socket_path.as_os_str().len() < 104,
+        "socket path too long for sun_path: {socket_path:?}"
+    );
+    let _socket = UnixListener::bind(&socket_path).unwrap();
+    assert!(
+        !fs::symlink_metadata(old.join("a.sock"))
+            .unwrap()
+            .file_type()
+            .is_file(),
+        "the socket must be a special file inside the old root"
+    );
 
     let report = migrate_ok(&world);
 
