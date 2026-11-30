@@ -28,7 +28,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 | What | Who / id | State |
 |---|---|---|
-| WARMUP-SCREENS build (R33) | design-system `a0585f95298c30285` | Running its proofs in a quiet slot until 07:45Z. Commits on `agent/design-system/WARMUP-SCREENS`: bcee9fb, 3357487. It reports to the previous master's session; see §2 step 1. |
+| WARMUP-SCREENS (R33) | design-system `a0585f95298c30285` | **DONE and APPROVED** (LOG REPORT/REVIEW ~07:10Z). Integrated as BATCH-16 → **PR #15** in CI. On green: merge, watch main's push run (and CI's new gallery-ready line), tell apple-designer. |
 | main push run after BATCH-15 | CI | `720ea32`: must save the new `v1-rust` cache (the first run on the new prefix is cold). |
 | PERF wave 1, five plans | see §2 | All **PLAN-OK**. Build phases **not dispatched**. |
 
@@ -36,7 +36,7 @@ You are the fresh master of Project Hercules. The previous master (session `3df9
 
 ## 2. Next actions, in order
 
-1. **WARMUP-SCREENS.** If its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
+1. **WARMUP-SCREENS → BATCH-16 (PR #15).** If PR #15 isn't merged yet: merge it on green, update metrics.json tests.e2e (654 + the new specs, from CI's G1 line), and tell apple-designer. The text below is kept for reference. If its final report reached the previous session, it is in LOG (`REPORT design-system WARMUP-SCREENS`). If not, the branch and `docs/orchestration/reports/WARMUP-SCREENS.md` on it are the truth.
    - Review it against `plans/WARMUP-SCREENS.md` items 1–13 and the later asks in LOG:
      - apple-designer's a, b, c;
      - the mutation that must turn `gallery-focus.spec.ts` red;
