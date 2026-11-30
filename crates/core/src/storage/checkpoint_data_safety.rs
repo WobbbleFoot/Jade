@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::checkpointer::{
-    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, NoCheckpointer, Policy, Trigger, WAL_AUTOCHECKPOINT_PAGES,
-    WalSig, poll_once, run_once, wal_signature,
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, NoCheckpointer, Policy, Trigger,
+    WAL_AUTOCHECKPOINT_PAGES, WalSig, poll_once, run_once, wal_signature,
 };
 use crate::collection::{Collection, CollectionBuilder};
 use crate::time::FixedClock;
@@ -180,7 +180,10 @@ fn trigger_fires_at_once_when_the_wal_outgrows_a_reset_file() {
     let t0 = Instant::now();
     let policy = Policy::default();
     let mut trigger = Trigger::new(policy, t0);
-    assert!(!trigger.decide(sig(policy.size_bytes, 1), t0), "at the limit is not past it");
+    assert!(
+        !trigger.decide(sig(policy.size_bytes, 1), t0),
+        "at the limit is not past it"
+    );
     assert!(trigger.decide(sig(policy.size_bytes + 1, 2), t0));
 }
 
@@ -237,7 +240,9 @@ fn poll_once_reads_the_real_wal_and_runs_a_pass_only_when_the_trigger_fires() {
     let t0 = Instant::now();
     let mut trigger = Trigger::new(Policy::default(), t0);
     assert!(poll_once(&path, &mut trigger, t0).is_none(), "not idle yet");
-    let pass = poll_once(&path, &mut trigger, tick(t0, 20)).unwrap().unwrap();
+    let pass = poll_once(&path, &mut trigger, tick(t0, 20))
+        .unwrap()
+        .unwrap();
     assert!(pass.complete(), "{pass:?}");
     assert!(
         poll_once(&path, &mut trigger, tick(t0, 600)).is_none(),
@@ -430,7 +435,10 @@ fn the_thread_runs_a_pass_by_itself_and_stop_is_idempotent() {
     let mut checkpointer = Checkpointer::spawn_observed(path.clone(), fast, tx).unwrap();
     let pass = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert!(pass.complete(), "{pass:?}");
-    assert!(len(&path) > main_before, "the pass moved pages to the main file");
+    assert!(
+        len(&path) > main_before,
+        "the pass moved pages to the main file"
+    );
     checkpointer.stop();
     assert!(!checkpointer.is_running());
     checkpointer.stop();

@@ -189,11 +189,7 @@ pub(crate) fn run_once(db: &Path) -> Result<Pass> {
 }
 
 /// One poll: look at the WAL, and run a pass if the trigger says so. `None` = nothing to do.
-pub(crate) fn poll_once(
-    db: &Path,
-    trigger: &mut Trigger,
-    now: Instant,
-) -> Option<Result<Pass>> {
+pub(crate) fn poll_once(db: &Path, trigger: &mut Trigger, now: Instant) -> Option<Result<Pass>> {
     if !trigger.decide(wal_signature(db), now) {
         return None;
     }
