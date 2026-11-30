@@ -1,34 +1,35 @@
 # Board
 
-_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T09:23Z (master session master-session-housekeeping-plan). Progress 146/166 PROGRESS steps. main `a49ec9b` (BATCH-16 + docs); main CI green._
+_Maintained by the master after every event. Regenerated from LOG.md at 2026-11-30T09:35Z (master session master-session-housekeeping-plan). Progress 146/166 PROGRESS steps. main `2ed76cc` (BATCH-16 + docs); main CI green._
 
 ## Agents
 | Agent | Current step | State | Since | Last result |
 |---|---|---|---|---|
 | core-storage | PERF-BACKUP | building, high (a5a523da3306fedf3); stops at QUIET SLOT | 2026-11-30T09:23Z | CI-SPEED-CORE merged |
 | templates | — | idle (no ready step) | — | TEST-CMD-NOTES2 merged |
-| scheduler | PERF-LEARN-QUEUE | building (a9bb50fd210e9de4d); stops at QUIET SLOT | 2026-11-30T09:23Z | WIRE-CMD-SCHED merged |
-| queues-search | PERF-BROWSE-PAGING-a | building (ad86005f0aa7a88c3); stops at QUIET SLOT | 2026-11-30T09:23Z | P15.01b, P18.03 merged |
-| interop-parity | PERF-IMPORT-GUID | building (ad2315d1db41712c8); stops at QUIET SLOT | 2026-11-30T09:23Z | NEXTPOS-PARITY merged |
-| platform | SIZE-CRATETYPE | building (a58684ff0c64eb070); stops at QUIET SLOT | 2026-11-30T09:23Z | WIRE-DECKOPTIONS merged |
-| design-system | PALETTE-ESC-TEST | PLAN received; PLAN-OK pending apple-designer's read | 2026-11-30T09:23Z | WARMUP-SCREENS merged (BATCH-16) |
-| ui-study | CARDINFO-BROWSE | PLAN received; owner OK'd test change (A-CARDINFO-BROWSE-TEST); PLAN-OK pending apple-designer's read | 2026-11-30T09:23Z | STUDY-ANSWER-MENU merged |
-| ui-authoring | MAINTENANCE-MOUNT | PLAN received; PLAN-OK pending apple-designer's read | 2026-11-30T09:23Z | EDITNOTE-OUTSIDE-STUDY merged |
+| scheduler | PERF-LEARN-QUEUE | PARTIAL, parked for QUIET SLOT (~5 min) (a9bb50fd210e9de4d); next LEARN-QUEUE-PARITY | 2026-11-30T09:35Z | WIRE-CMD-SCHED merged |
+| queues-search | PERF-BROWSE-PAGING-a | PARTIAL, pre-reviewed, parked for QUIET SLOT (~10 min) (ad86005f0aa7a88c3) | 2026-11-30T09:35Z | P15.01b, P18.03 merged |
+| interop-parity | PERF-IMPORT-GUID | PARTIAL, parked for red proof + QUIET SLOT (~5 min) (ad2315d1db41712c8) | 2026-11-30T09:35Z | NEXTPOS-PARITY merged |
+| platform | SIZE-CRATETYPE | PARTIAL, parked for QUIET SLOT (~6 min) (a58684ff0c64eb070); fork-build CI run 46391654793 | 2026-11-30T09:35Z | WIRE-DECKOPTIONS merged |
+| design-system | PALETTE-ESC-TEST | building (a75085bd589017452) | 2026-11-30T09:35Z | WARMUP-SCREENS merged (BATCH-16) |
+| ui-study | CARDINFO-BROWSE | building, high (a295b10f42ad6d6ba) | 2026-11-30T09:35Z | STUDY-ANSWER-MENU merged |
+| ui-authoring | MAINTENANCE-MOUNT | building, high (a084c69afcaa6cdab) | 2026-11-30T09:35Z | EDITNOTE-OUTSIDE-STUDY merged |
 | sync | — | idle | — | CI-SPEED-SYNC merged |
-| apple-designer (owner's session, equal lead; now apple-designer-f7) | P19.11 AW-EXPLORE | waiting on the owner's A/B/C choice; reading the 3 wave-1 plans | 2026-11-30 | P19.02 merged |
+| apple-designer-f7 (owner's session, equal lead) | P19.11 AW-EXPLORE | owner chose (relayed, unconfirmed wording): C's feel + B's speeds + a faint Athena-colour background; resume plan awaiting owner approval | 2026-11-30T09:35Z | P19.02 merged |
 | PERF-AUDIT (research session) | — | idle; re-measures each PERF item on main after merge | — | DEPS-OPT-NAMED measured |
 | ci-speed-pipeline-optimization (= previous master 3df9e55c, by its own account) | — | idle, does nothing, touches no shared file; owner may close it | 2026-11-30 | handed off at 07:28Z |
 
 ## In progress
-- Building (each stops at QUIET SLOT NEEDED before timing): PERF-BACKUP, PERF-IMPORT-GUID, PERF-LEARN-QUEUE, SIZE-CRATETYPE, PERF-BROWSE-PAGING-a.
-- Plans in hand, PLAN-OK pending apple-designer's read: MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST.
+- Building: PERF-BACKUP (core-storage), MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST.
+- Parked for one quiet window (~40 min, booked with apple-designer-f7 + PERF-AUDIT once compiles settle): PERF-LEARN-QUEUE 5 min, PERF-IMPORT-GUID 5 min (after its red proof), SIZE-CRATETYPE 6 min, PERF-BROWSE-PAGING-a 10 min; PERF-BACKUP ~10 min when it parks.
+- CI: SIZE-CRATETYPE fork-build run 46391654793.
 
 ## In review / waiting to merge
 - —
 
 ## Queued next (in order)
 1. Quiet slots for the 5 PERF proofs, one at a time; then review and BATCH-17+.
-2. Builds of MAINTENANCE-MOUNT, CARDINFO-BROWSE, PALETTE-ESC-TEST after PLAN-OK.
+2. New fix steps: LEARN-QUEUE-PARITY (scheduler, high), CSV-GUID-PARITY (interop-parity), DBCHECK-CANCEL-MID (core-storage) — plan-first, after their agents' PERF steps merge.
 3. CI-SPEED finish: watch the nightly heavy cron after 2026-12-01 03:17Z; the G3 red check (handoff §2.6b); the checkpoint run (also CP-05 part 2).
 4. Next PERF waves: PERF-CHECKPOINT, PERF-ROWCACHE+ROWSQL, PERF-EXPORT-BULK, PERF-MEDIA, PERF-STARTUP, SIZE-IPC, SIZE-ZIP/SCHEMARS (master), DEPS-OPT-BISECT (PERF-AUDIT), PERF-BROWSE-PAGING-b (+CCR-BROWSE-TOTAL, WIRE).
 5. P18.09 (master); follow-up queue in the handoff §8.
