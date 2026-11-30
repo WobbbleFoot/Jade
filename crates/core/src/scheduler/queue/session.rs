@@ -61,6 +61,12 @@ impl PartialEq for SchedulerSlot {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Card reads made by `sync_answered_entries` on this thread (tests only).
+    static SYNC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What happened to a queued entry since it was queued.
 enum Fate {
     /// Unchanged: still to be studied.
@@ -152,6 +158,14 @@ impl Collection {
         Ok(())
     }
 
+    /// One card read made to keep the queues in sync (counted in tests: the cost is O(1) per
+    /// fetch, PERF-LEARN-QUEUE).
+    fn read_queue_card(&self, id: crate::ids::CardId) -> Result<Option<Card>> {
+        #[cfg(test)]
+        SYNC_READS.with(|reads| reads.set(reads.get() + 1));
+        self.get_card(id)
+    }
+
     /// What became of a queued card (`reps` when queued).
     fn fate(&self, card: Option<&Card>, queued_reps: u32, next_day_at: i64) -> Fate {
         let Some(card) = card else {
@@ -177,9 +191,9 @@ impl Collection {
         }
     }
 
-    /// Applies answers made since the last call: pops answered entries from the head of the
-    /// main queue and from the learning entries that could have been shown, requeueing cards
-    /// that are now in intraday learning.
+    /// Applies the answers made since the last call (`CardQueues::answered`): pops each
+    /// answered entry and requeues cards that are now in intraday learning. Reads one card per
+    /// answer plus the head of the main queue, never the other learning cards.
     fn sync_answered_entries(&mut self) -> Result<()> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
@@ -187,28 +201,43 @@ impl Collection {
             return Ok(());
         };
         let mut queues = queues;
-        let cutoff = queues.learn_ahead_cutoff(timing.now);
-        let mut requeue = Vec::new();
 
-        // Learning entries in the presentation window.
-        let mut kept = std::collections::VecDeque::with_capacity(queues.intraday_learning.len());
-        for entry in queues.intraday_learning.drain(..) {
-            if entry.due.0 > cutoff {
-                kept.push_back(entry);
-                continue;
-            }
-            let card = self.get_card(entry.id)?;
-            match self.fate(card.as_ref(), entry.reps, next_day_at) {
-                Fate::Keep => kept.push_back(entry),
-                Fate::Drop => {}
-                Fate::Requeue(new_entry) => requeue.push(new_entry),
+        // Answered cards, in answer order, one at a time (Anki `update_queues_after_answering_card`,
+        // rslib/src/scheduler/queue/mod.rs:216): `pop_entry` (mod.rs:164-177) takes the entry out
+        // of the intraday queue wherever it is, or off the main queue if it is the head, then
+        // `maybe_requeue_learning_card` (learning.rs:72) requeues it, seeing the queue as the
+        // previous answer left it.
+        let mut pending = std::mem::take(&mut queues.answered);
+        let mut seen = std::collections::HashSet::with_capacity(pending.len());
+        pending.retain(|id| seen.insert(*id));
+        for id in pending {
+            let (reps, from_main) =
+                if let Some(pos) = queues.intraday_learning.iter().position(|e| e.id == id) {
+                    (queues.intraday_learning[pos].reps, false)
+                } else if let Some(head) = queues.main.front().filter(|e| e.id == id) {
+                    (head.reps, true)
+                } else {
+                    continue; // Not queued here (another deck, or already handled).
+                };
+            let card = self.read_queue_card(id)?;
+            match self.fate(card.as_ref(), reps, next_day_at) {
+                Fate::Keep => {}
+                fate => {
+                    if from_main {
+                        queues.main.pop_front();
+                    } else {
+                        queues.intraday_learning.retain(|e| e.id != id);
+                    }
+                    if let Fate::Requeue(entry) = fate {
+                        queues.requeue_learning_entry(entry, timing.now);
+                    }
+                }
             }
         }
-        queues.intraday_learning = kept;
 
-        // The head of the main queue.
+        // Safety net: the head of the main queue may have changed without an answer.
         while let Some(entry) = queues.main.front().copied() {
-            let card = self.get_card(entry.id)?;
+            let card = self.read_queue_card(entry.id)?;
             match self.fate(card.as_ref(), entry.reps, next_day_at) {
                 Fate::Keep => break,
                 Fate::Drop => {
@@ -216,14 +245,11 @@ impl Collection {
                 }
                 Fate::Requeue(new_entry) => {
                     queues.main.pop_front();
-                    requeue.push(new_entry);
+                    queues.requeue_learning_entry(new_entry, timing.now);
                 }
             }
         }
 
-        for entry in requeue {
-            queues.requeue_learning_entry(entry, timing.now);
-        }
         queues.counts = queues.current_counts(timing.now);
         self.state.card_queues = Some(queues);
         Ok(())
