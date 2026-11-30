@@ -80,6 +80,14 @@ impl SqliteStorage {
         })
     }
 
+    /// Stops the checkpointer thread (the perf probe's "before" baseline).
+    #[cfg(test)]
+    pub(crate) fn stop_checkpointer_for_bench(&mut self) {
+        if let Some(mut checkpointer) = self.checkpointer.take() {
+            checkpointer.stop();
+        }
+    }
+
     /// The raw connection, for the table files in `storage/`. Writes must go through the row
     /// helpers in `rows.rs` (undo recording, P01.10).
     pub(crate) fn db(&self) -> &Connection {
