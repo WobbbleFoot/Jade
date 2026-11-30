@@ -54,3 +54,8 @@ Size: about 450 lines (about 210 source, 240 tests). No split.
 6. **Startup bundle:** about 20 KB of headroom is left (503,017 B vs the 523,060 B limit). Before reporting, run `tools/gates/run.sh --level merge --only G7` and report the startup and total bytes. `HeadlessMounts` may only gain the lazy import.
 7. **Only the cancelled state is new UI.** Add no caps or "and N more" lists unless they already exist. Existing tokens and components only. New strings go through i18n, with keys added wherever a locale key-parity test needs them.
 8. **Effort high** (fix work).
+
+## apple-designer's read (apple-designer-f7, 2026-11-30): no objection, two asks (binding)
+- (a) The new "cancelled" state reuses the sheet's existing empty/error component. It adds no new use of `text-footnote` or `text-subheadline` (under 12 px) and no `shadow-raised`, because wiring fixes have been adding to what AW must move.
+- (b) If replacing the static "integrity" label with the live phase changes any existing gallery image, the report names those sections. The master sends apple-designer the startup bytes after merge; that headroom is also AW-PRIM's.
+- Merge before AW-PRIM branches.

@@ -47,3 +47,7 @@ Size: about 225 lines (about 35 source, 190 tests).
    - the `cardInfo` window would need a search path if it ever gets a card.
 6. **Merge before AW-READ's Card Info** (apple-designer).
 7. **Effort high** (fix work).
+
+## apple-designer's read (apple-designer-f7, 2026-11-30): no objection
+- The frame goes through `go("browse", s)`, not a direct state set, because AW-MOTION routes every `go` through one function. Keep it that way.
+- The step touches `features/study/StudyScreen.tsx`, `screens.tsx` and `AppFrame.tsx`, so it must be on main **before AW-PRIM branches**, not only before AW-READ.

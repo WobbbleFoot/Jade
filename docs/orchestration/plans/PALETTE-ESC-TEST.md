@@ -25,3 +25,7 @@ Red proofs: delete the lines locally, run (red), restore, run (green), for both 
    - Don't edit `app/e2e/`: it is shared with apple-designer, and the fix would be a joint follow-up.
 3. **No production change.** If you find a real bug, stop and report.
 4. **Effort medium.**
+
+## apple-designer's read (apple-designer-f7, 2026-11-30): no objection
+- If the e2e spec is vacuous, the report carries the diagnosis, and the master forwards it to apple-designer, whose AW-MOTION names the first-key specs.
+- Merge before AW-PRIM branches.
