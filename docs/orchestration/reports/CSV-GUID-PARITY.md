@@ -42,3 +42,15 @@ Type: behavioural, against real-Anki data.
 - `tools/agent-target.sh` (named in the TOOLING-2 preamble) is not on this base; I built with the default `target/` and never set CARGO_TARGET_DIR.
 - The fixture was not regenerated with other kinds; `generate.py` is untouched. The fixture is 1055 lines (indent 1); readable, not compacted.
 - Not touched: the `packages` parity kind, apkg code, CCRs (none needed).
+
+## Review round 1 (G2: "no parity summary for: csv_guid")
+Finding accepted: G2 requires a testkit replay per `fixtures/parity/*.json`.
+- New `crates/testkit/tests/parity/csv_guid.rs`, registered in `main.rs` as test `csv_guid`; replays the same 18 combinations through the public API (`get_csv_metadata`, `import_csv`, `CsvDupeResolution`) with `support::{load, diff, Report}`; writes `target/parity/summary/csv_guid.txt` (`csv_guid REPLAYED 18/18`).
+- The fixture got `"kind": "csv_guid"` (generator updated, fixture regenerated: one added line; `support::load` asserts the kind).
+- Duplicate or shared? A small duplicate (target builder, snapshot): core unit tests cannot depend on testkit (testkit depends on core), and moving the helpers into testkit would only help the replay. The core test `csv_guid_matches_real_anki` is kept. Difference: the testkit replay proves "importer wrote the note" by advancing the FixedClock 1000 s after the target is built (mtime != time added); the core test sets `mod = 1` through SQL.
+- Revert-red (base `text/mod.rs` restored): `csv_guid: 8 of 18 scenarios differ from Anki 26.09.4`, summary line `csv_guid MISMATCH 10/18 (unnoted)`. Fix restored: `csv_guid REPLAYED 18/18`.
+- `just parity`: 13 tests run, 13 passed (csv_guid listed).
+- `tools/gates/run.sh --level merge --only G2`: `G2 PASS — parity: 12 kinds replayed, 0 pending; export check OK (latest+legacy, scratch deck) (18s)`.
+- `just check-fast`: 1034 passed, 2 skipped, OK (10 changed files).
+- `tools/agent-target.sh` still absent on this branch (base 4368144a); default `target/` used, no CARGO_TARGET_DIR.
+- Quick gate (`--paths` the 6 touched files): G0 PASS — rust (15s); G1 PASS — rust 13 (2s) (the testkit parity binary; the core text tests ran in `check-fast` and in round 0's G1 1033); G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (2s); `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (19s)`.

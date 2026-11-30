@@ -104,7 +104,7 @@ def run_case(tmp: str, row: tuple, option: int) -> dict:
 
 
 def main(out_path: str) -> None:
-    out = {"ankiVersion": "26.09.4", "oldMod": OLD_MOD, "header": HEADER, "cases": {}}
+    out = {"kind": "csv_guid", "ankiVersion": "26.09.4", "oldMod": OLD_MOD, "header": HEADER, "cases": {}}
     with tempfile.TemporaryDirectory() as tmp:
         for name, (what, row) in CASES.items():
             out["cases"][name] = {

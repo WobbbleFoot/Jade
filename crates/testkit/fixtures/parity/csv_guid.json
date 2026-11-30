@@ -1051,5 +1051,6 @@
   }
  },
  "header": "#separator:tab\n#html:false\n#guid column:1\n#notetype:Basic\n#deck:Default\n",
+ "kind": "csv_guid",
  "oldMod": 1
 }
