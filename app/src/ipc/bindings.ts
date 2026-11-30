@@ -340,7 +340,7 @@ export const events = {
 /* Constants */
 export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
-export const APP_NAME = "Athena" as const;
+export const APP_NAME = "Jade" as const;
 
 /* Types */
 /**  Auto-advance action after the answer timeout. */

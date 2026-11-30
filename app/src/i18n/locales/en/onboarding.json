@@ -20,6 +20,6 @@
   "onboarding.slides.numbers.title": "What the numbers mean",
   "onboarding.slides.remember.body": "Spaced repetition shows you a card just before you would forget it. Easy cards come back rarely, hard ones more often.",
   "onboarding.slides.remember.title": "Remember more, review less",
-  "onboarding.title": "Welcome to Athena",
+  "onboarding.title": "Welcome to {appName}",
   "onboarding.toast.sampleReady": "Sample decks added"
 }

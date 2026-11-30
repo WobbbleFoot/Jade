@@ -26,6 +26,7 @@ import type {
   RenderedCard,
   Value,
 } from "../bindings";
+import { APP_NAME } from "../../config/brand";
 import {
   type Dataset,
   type DatasetName,
@@ -359,7 +360,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
   const newId = () => ++store.nextId;
 
   return {
-    appInfo: () => ({ name: "Athena", version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+    appInfo: () => ({ name: APP_NAME, version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
     // Deep links (platform, P09.06): the browser mock never has queued file opens.
     appTakeDeepLinks: () => [],
     // Plugins (platform, CCR-26): the browser mock has no plugin store or file dialog, so no
@@ -373,9 +374,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     appLegal: () => ({
       licenseSpdx: "AGPL-3.0-or-later",
       sourceOffer:
-        "Athena is free software under the GNU Affero General Public License v3.0 or later.",
+        `${APP_NAME} is free software under the GNU Affero General Public License v3.0 or later.`,
       sourceUrl: "https://example.invalid/source",
-      copyright: "Copyright © 2026 The Athena contributors",
+      copyright: `Copyright © 2026 The ${APP_NAME} contributors`,
       compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",
       credits: [
         {

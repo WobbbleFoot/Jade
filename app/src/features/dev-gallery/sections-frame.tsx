@@ -1,5 +1,6 @@
 import { AboutView } from "../../app-frame/AboutWindow";
 import { AppFrame } from "../../app-frame/AppFrame";
+import { APP_NAME } from "../../config/brand";
 import { type GallerySection } from "./layout";
 import { galleryHref, parseGalleryParams } from "./params";
 
@@ -27,9 +28,9 @@ export const FRAME_SECTIONS: GallerySection[] = [
         legal={{
           licenseSpdx: "AGPL-3.0-or-later",
           sourceOffer:
-            "Athena is free software under the GNU Affero General Public License v3.0 or later. The source code is available to everyone who uses it.",
+            `${APP_NAME} is free software under the GNU Affero General Public License v3.0 or later. The source code is available to everyone who uses it.`,
           sourceUrl: "https://github.com/WobbbleFoot/project-hercules",
-          copyright: "Copyright © 2026 The Athena contributors",
+          copyright: `Copyright © 2026 The ${APP_NAME} contributors`,
           compatibilityNote: "Imports and exports Anki .apkg and .colpkg files.",
           credits: [
             {

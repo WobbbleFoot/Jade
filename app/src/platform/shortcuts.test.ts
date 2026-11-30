@@ -1,3 +1,4 @@
+import { APP_NAME } from "../config/brand";
 import {
   MENU_ACTIONS,
   actionShortcut,
@@ -100,8 +101,8 @@ describe("the action table", () => {
   });
 
   it("titles expand the app name", () => {
-    expect(actionTitle("about")).toBe("About Athena");
-    expect(windowTitle("main")).toBe("Athena");
+    expect(actionTitle("about")).toBe(`About ${APP_NAME}`);
+    expect(windowTitle("main")).toBe(APP_NAME);
     expect(windowTitle("noteTypes")).toBe("Note Types");
   });
 
