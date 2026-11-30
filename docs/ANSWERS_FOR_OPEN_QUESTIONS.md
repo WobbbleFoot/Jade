@@ -38,6 +38,7 @@
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
 | DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
 | AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB, A-APPLE-WEB-2 |
+| CARDINFO-BROWSE | A-CARDINFO-BROWSE-TEST, A-Q24 |
 | P18.05–P18.09 and any Insights step | A-INSIGHTS-COLUMNS, A-INSIGHTS-WRONG-ONLY, A-INSIGHTS-RTL-CHARTS |
 
 ---
@@ -211,3 +212,7 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 - **Flows:** apple-designer may move things, remove steps, change what each screen shows first, and add shortcuts. Each change to how something works is shown to the owner before it is built. Scheduling and Anki compatibility (RULE sections, .apkg both ways) are never touched. A flow change that needs new core data or a command comes to the master as a request or CCR.
 - **Choice first:** new step AW-EXPLORE (P19.11). It produces three stand-alone clickable prototypes (A Calm, B Focus, C Alive) of Today, a deck page and Study with its end of session, in light and dark, under `docs/orchestration/reports/assets/AW-EXPLORE/`, with nothing under `app/` changed. The owner then chooses one or mixes parts. After that, apple-designer amends `DESIGN_SYSTEM.md` and re-plans P19.03–P19.10 for the owner's approval. AW-PRIM (P19.03) starts only after the choice. AW-REF keeps its own owner gate.
 - **Tests for changed flows:** owner's answer to the master, verbatim (chosen option): "You two approve them". Option text: "If I approved the flow change, the tests that described the old flow may be updated by apple-designer with my (master's) review. Still nothing skipped, deleted or weakened." Each such test change is listed before and after in the step's report, and the master reviews each one.
+
+## Answers recorded 2026-11-30 (master session master-session-housekeeping-plan)
+
+**A-CARDINFO-BROWSE-TEST — Two existing Card Info tests may change.** The master asked: CARDINFO-BROWSE makes Card Info's Browse open Browse on that card (`cid:<id>`) and hides it where it cannot work; two existing tests in `card-info.test.tsx` pin the old `openBrowse` fallback. Owner's answer, verbatim (chosen option): "Approve the change (Recommended)". Option text: "\"Browse dispatches openBrowse; Edit calls onEdit\" becomes \"Browse calls onBrowse with the card id; Edit calls onEdit\". The \"no onEdit → no Edit button\" test gets an onBrowse prop; its Edit assertions stay. Both are listed before/after in the report." Scope: those two tests only, in step CARDINFO-BROWSE. Nothing is skipped, deleted or weakened.
