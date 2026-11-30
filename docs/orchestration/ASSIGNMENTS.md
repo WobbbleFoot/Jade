@@ -226,12 +226,14 @@ Owner's own session (A-APPLE-WEB); not dispatched by the master. Steps alias AW 
 |---|---|---|---|---|
 | P19.01 | AW-SPEC: design spec and skills | — | 0 | 13 |
 | P19.02 | AW-TOKENS: new type, size, width and curve tokens | P19.01 | 1 | 12 |
-| P19.03 | AW-PRIM: primitives, frame chrome and value flips | P19.02, P18.08, P19.11 | 2 | 11 |
-| P19.04 | AW-REF: the three reference screens | P19.03 | 3 | 10 |
-| P19.05 | AW-GATE: owner approves the three reference screens | P19.04 | 4 | 9 |
-| P19.06 | AW-MOTION: screen change and navigation motion | P19.04 | 4 | 6 |
-| P19.07 | AW-READ: reading screens | P19.05 | 5 | 6 |
-| P19.08 | AW-WORK: tool screens | P19.05 | 5 | 6 |
-| P19.09 | AW-REST: everything else | P19.05 | 5 | 6 |
-| P19.10 | AW-CLEAN: remove the old look | P19.06, P19.07, P19.08, P19.09 | 6 | 5 |
+| P19.03 | AW-PRIM: primitives, frame chrome and value flips (parts a–f, one PR; plan 4) | P19.02, P18.08, P19.11, BATCH-17, BATCH-18 | 2 | 11 |
+| P19.04a | AW-REF a: Today + new Decks screen | P19.03, CCR-STUDY-SUMMARY | 3 | 10 |
+| P19.04b | AW-REF b: Deck page | P19.03 | 3 | 9 |
+| P19.04c | AW-REF c: Study and the end screen | P19.03, CCR-STUDY-SUMMARY | 3 | 9 |
+| P19.05 | AW-GATE: owner approves the three reference screens (when complete) | P19.04a, P19.04b, P19.04c, P19.06, CCR-STUDY-SUMMARY | 5 | 8 |
+| P19.06 | AW-MOTION: screen change and navigation motion (before AW-GATE, plan 4) | P19.04a, P19.04b, P19.04c | 4 | 9 |
+| P19.07 | AW-READ: reading screens | P19.05 | 6 | 6 |
+| P19.08 | AW-WORK: tool screens | P19.05 | 6 | 6 |
+| P19.09 | AW-REST: everything else | P19.05 | 6 | 6 |
+| P19.10 | AW-CLEAN: remove the old look | P19.07, P19.08, P19.09 | 7 | 5 |
 | P19.11 | AW-EXPLORE: three prototypes and the owner's choice | P19.02 | 2 | 12 |
