@@ -506,10 +506,18 @@ fn import_30k_notes_timing() {
     let mut dst = col_in(&tmp, 0);
     let start = std::time::Instant::now();
     let log = dst
-        .import_apkg(&pkg, ImportAnkiPackageOptions::default(), &JobContext::none())
+        .import_apkg(
+            &pkg,
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
         .unwrap()
         .output;
-    eprintln!("IMPORT_30K secs={:.2} new={}", start.elapsed().as_secs_f64(), log.new.len());
+    eprintln!(
+        "IMPORT_30K secs={:.2} new={}",
+        start.elapsed().as_secs_f64(),
+        log.new.len()
+    );
     assert_eq!(log.new.len(), 30_000);
 }
 
