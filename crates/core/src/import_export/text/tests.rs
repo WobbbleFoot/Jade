@@ -328,6 +328,42 @@ fn notetype_deck_and_guid_columns() {
 }
 
 #[test]
+fn duplicate_guids_follow_anki_frozen_map() {
+    // anki `text/import.rs:205,331`: the guid map is read once before the first row, so two rows
+    // with a new guid are both added; with a guid held twice by the target the last id wins.
+    let mut col = col();
+    let log = import(
+        &mut col,
+        "#separator:tab\n#html:false\n#guid column:1\ndupg\tq1\ta1\ndupg\tq2\ta2\n",
+        |_| {},
+    );
+    assert_eq!(log.new.len(), 2);
+    assert_eq!(fields(&col), vec![s(&["q1", "a1"]), s(&["q2", "a2"])]);
+
+    let log = import(
+        &mut col,
+        "#separator:tab\n#html:false\n#guid column:1\ndupg\tx\tz\n",
+        |_| {},
+    );
+    assert_eq!(log.updated.len(), 1);
+    assert_eq!(fields(&col), vec![s(&["q1", "a1"]), s(&["x", "z"])]);
+}
+
+#[test]
+fn guid_map_is_built_once_per_csv_import() {
+    let mut col = col();
+    let mut csv = String::from("#separator:tab\n#html:false\n#guid column:1\n");
+    for i in 0..200 {
+        csv.push_str(&format!("g{i}\tq{i}\ta{i}\n"));
+    }
+    super::super::apkg::probe::reset();
+    let log = import(&mut col, &csv, |_| {});
+    assert_eq!(log.new.len(), 200);
+    assert_eq!(super::super::apkg::probe::maps_built(), 1);
+    assert_eq!(super::super::apkg::probe::point_lookups(), 0);
+}
+
+#[test]
 fn dupe_resolution_modes() {
     // anki: Update → unchanged row `duplicate`, changed row `first_field_match` (updated).
     let mut col = col();

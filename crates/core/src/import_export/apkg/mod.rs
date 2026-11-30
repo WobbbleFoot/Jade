@@ -389,6 +389,7 @@ impl<'a> Merger<'a> {
     fn import_notes(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
         let total = u32::try_from(self.set.notes.len()).unwrap_or(u32::MAX);
         let mut position = 0i32;
+        let existing_guids = col.note_guid_map()?;
         for (i, foreign) in self.set.notes.iter().enumerate() {
             job.check_cancelled()?;
             job.report(
@@ -424,12 +425,19 @@ impl<'a> Merger<'a> {
                 }
                 note.fields.resize(wanted, String::new());
             }
-            match col.note_id_by_guid(&note.guid)? {
-                Some(existing_id) => {
+            match existing_guids.get(&note.guid) {
+                Some(&GuidMeta {
+                    id: existing_id,
+                    mtime: existing_mtime,
+                    notetype_id: existing_notetype,
+                }) => {
                     let existing = col.get_note(existing_id)?.ok_or_else(|| {
                         AppError::not_found(format!("note {existing_id} not found"))
                     })?;
-                    if existing.notetype_id != notetype_id {
+                    // Anki decides from the frozen map's notetype and mtime
+                    // (`maybe_update_existing_note`, `notes.rs:422-433`), not from the note as
+                    // an earlier row of this same package left it.
+                    if existing_notetype != notetype_id {
                         self.log
                             .conflicting
                             .push(log_note(existing.id, &note.fields));
@@ -437,7 +445,7 @@ impl<'a> Merger<'a> {
                     }
                     self.notes.insert(foreign.id, existing.id);
                     let differs = existing.fields != note.fields || existing.tags != note.tags;
-                    if differs && is_newer(self.options.update_notes, note.mtime, existing.mtime) {
+                    if differs && is_newer(self.options.update_notes, note.mtime, existing_mtime) {
                         note.id = existing.id;
                         note.tags = col.register_tags(&note.tags)?;
                         note.usn = Usn::PENDING;
@@ -568,8 +576,54 @@ fn reset_to_new(card: &mut Card, position: i32) {
     card.data = CardData::default();
 }
 
+/// What the import needs of a note already in the collection, read once up front.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GuidMeta {
+    pub id: NoteId,
+    pub mtime: TimestampSecs,
+    pub notetype_id: NotetypeId,
+}
+
 impl Collection {
+    /// Guid -> note, read once before an import's row loop, like Anki's `note_guid_map()`
+    /// (`rslib/src/storage/note/mod.rs:358-363`, used at
+    /// `rslib/src/import_export/package/apkg/import/notes.rs:338,347`; the CSV importer's
+    /// `all_notes_by_guid()` is the same idea, `text/import.rs:205,331`). The map is NOT updated
+    /// while the import runs: two incoming notes with one new guid are both added, and two
+    /// incoming notes with a guid the collection holds both match the same target note.
+    ///
+    /// Anki collects `SELECT ... FROM notes` into a HashMap in rowid order, so a guid that the
+    /// collection holds more than once resolves to the row scanned last. `ORDER BY id` makes
+    /// that order explicit; later rows overwrite earlier ones on insert.
+    pub(super) fn note_guid_map(&self) -> Result<HashMap<String, GuidMeta>> {
+        #[cfg(test)]
+        probe::map_built();
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT guid, id, mod, mid FROM notes ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                GuidMeta {
+                    id: NoteId(row.get(1)?),
+                    mtime: TimestampSecs(row.get(2)?),
+                    notetype_id: NotetypeId(row.get(3)?),
+                },
+            ))
+        })?;
+        let mut map = HashMap::new();
+        for row in rows {
+            let (guid, meta) = row?;
+            map.insert(guid, meta);
+        }
+        Ok(map)
+    }
+
+    /// One query per call: tests only (imports use [`Self::note_guid_map`]).
+    #[cfg(test)]
     pub(super) fn note_id_by_guid(&self, guid: &str) -> Result<Option<NoteId>> {
+        probe::point_lookup();
         Ok(
             rusqlite::OptionalExtension::optional(self.storage.db().query_row(
                 "SELECT id FROM notes WHERE guid = ?1",
@@ -578,5 +632,33 @@ impl Collection {
             ))?
             .map(NoteId),
         )
+    }
+}
+
+/// Test-only counters pinning that imports build the guid map once and never query per note.
+#[cfg(test)]
+pub(super) mod probe {
+    use std::cell::Cell;
+
+    thread_local! {
+        static MAPS: Cell<u32> = const { Cell::new(0) };
+        static POINT: Cell<u32> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn reset() {
+        MAPS.set(0);
+        POINT.set(0);
+    }
+    pub(super) fn map_built() {
+        MAPS.set(MAPS.get() + 1);
+    }
+    pub(super) fn point_lookup() {
+        POINT.set(POINT.get() + 1);
+    }
+    pub(crate) fn maps_built() -> u32 {
+        MAPS.get()
+    }
+    pub(crate) fn point_lookups() -> u32 {
+        POINT.get()
     }
 }

@@ -348,3 +348,206 @@ fn media_reference_rewrite_handles_sound_and_escaped_names() {
     );
     assert_eq!(rewrite_media_refs("<img src=\"x.png\">", &renamed), None);
 }
+
+// --- PERF-IMPORT-GUID: the guid map is built once, like Anki (`notes.rs:338`) ---
+
+/// `(guid, first field)` of every note in id order (the shape of `dup_guid.json`).
+fn guid_snapshot(col: &Collection) -> Vec<(String, String)> {
+    let ids: Vec<i64> = col
+        .storage
+        .db()
+        .prepare("SELECT id FROM notes ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    ids.into_iter()
+        .map(|id| {
+            let note = col.get_note(NoteId(id)).unwrap().unwrap();
+            (note.guid, note.fields[0].clone())
+        })
+        .collect()
+}
+
+/// Compares with what real Anki 26.09.4 reported (`tools/parity/gen_dup_guid.py`).
+fn expect_dup_guid(col: &Collection, log: &ImportLog, expected: &serde_json::Value) {
+    let count = |k: &str| usize::try_from(expected[k].as_u64().unwrap()).unwrap();
+    assert_eq!(log.new.len(), count("new"), "new");
+    assert_eq!(log.updated.len(), count("updated"), "updated");
+    assert_eq!(log.duplicate.len(), count("duplicate"), "duplicate");
+    assert_eq!(log.conflicting.len(), count("conflicting"), "conflicting");
+    assert_eq!(log.found_notes as usize, count("foundNotes"));
+    let want: Vec<(String, String)> = expected["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n[0].as_str().unwrap().to_owned(),
+                n[1].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(guid_snapshot(col), want);
+}
+
+fn dup_guid_expected() -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(fixture("dup_guid.json")).unwrap()).unwrap()
+}
+
+fn dup_guid_ids(col: &Collection) -> Vec<i64> {
+    col.storage
+        .db()
+        .prepare("SELECT id FROM notes WHERE guid = 'dupguid' ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn set_note(col: &Collection, id: i64, front: &str, mtime: i64) {
+    col.storage
+        .db()
+        .execute(
+            "UPDATE notes SET flds = ?1, mod = ?2 WHERE id = ?3",
+            rusqlite::params![format!("{front}\u{1f}"), mtime, id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn two_package_notes_with_one_new_guid_are_both_added_like_anki() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    let log = import(
+        &mut col,
+        "dup_guid.apkg",
+        ImportAnkiPackageOptions::default(),
+    );
+    expect_dup_guid(&col, &log, &dup_guid_expected()["fresh"]);
+}
+
+#[test]
+fn one_target_note_with_the_guid_takes_both_package_notes_like_anki() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import(
+        &mut col,
+        "dup_guid.apkg",
+        ImportAnkiPackageOptions::default(),
+    );
+    let ids = dup_guid_ids(&col);
+    col.remove_notes(&[NoteId(ids[1])]).unwrap();
+    let other = col.note_id_by_guid("uniqguid").unwrap().unwrap();
+    col.remove_notes(&[other]).unwrap();
+    set_note(&col, ids[0], "target", 1);
+    let log = import(
+        &mut col,
+        "dup_guid.apkg",
+        ImportAnkiPackageOptions::default(),
+    );
+    expect_dup_guid(&col, &log, &dup_guid_expected()["oneInTarget"]);
+}
+
+#[test]
+fn guid_duplicated_in_the_target_resolves_to_the_highest_id_like_anki() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import(
+        &mut col,
+        "dup_guid.apkg",
+        ImportAnkiPackageOptions::default(),
+    );
+    let ids = dup_guid_ids(&col);
+    set_note(&col, ids[0], "target1", 1);
+    set_note(&col, ids[1], "target2", 1);
+    let log = import(
+        &mut col,
+        "dup_guid.apkg",
+        ImportAnkiPackageOptions::default(),
+    );
+    expect_dup_guid(&col, &log, &dup_guid_expected()["twoInTarget"]);
+}
+
+/// Timing run for PERF-IMPORT-GUID, not part of the suite:
+/// `ATHENA_IMPORT_30K=<dir> cargo nextest run -p athena-core --run-ignored only import_30k`.
+/// The package (30 000 notes) is written once into `<dir>`; only the import is timed.
+#[test]
+#[ignore = "timing run, needs a quiet machine"]
+fn import_30k_notes_timing() {
+    let dir = std::path::PathBuf::from(std::env::var("ATHENA_IMPORT_30K").unwrap());
+    let pkg = dir.join("30k.apkg");
+    if !pkg.exists() {
+        let tmp = TestDir::new();
+        let mut src = col_in(&tmp, 0);
+        let basic = src.get_notetype_by_name("Basic").unwrap().unwrap();
+        for i in 0..30_000 {
+            let mut note = src.new_note(basic.id).unwrap();
+            note.fields = vec![format!("front {i}"), format!("back {i}")];
+            src.add_note(&mut note, DeckId(1)).unwrap();
+        }
+        src.export_apkg(
+            &pkg,
+            crate::import_export::ExportAnkiPackageOptions {
+                scope: crate::import_export::ExportScope::WholeCollection,
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy: false,
+            },
+            &JobContext::none(),
+        )
+        .unwrap();
+        return;
+    }
+    let tmp = TestDir::new();
+    let mut dst = col_in(&tmp, 0);
+    let start = std::time::Instant::now();
+    let log = dst
+        .import_apkg(&pkg, ImportAnkiPackageOptions::default(), &JobContext::none())
+        .unwrap()
+        .output;
+    eprintln!("IMPORT_30K secs={:.2} new={}", start.elapsed().as_secs_f64(), log.new.len());
+    assert_eq!(log.new.len(), 30_000);
+}
+
+#[test]
+fn guid_map_is_built_once_and_notes_are_never_looked_up_one_by_one() {
+    let dir = TestDir::new();
+    let mut src = col_in(&dir, 0);
+    let basic = src.get_notetype_by_name("Basic").unwrap().unwrap();
+    for i in 0..200 {
+        let mut note = src.new_note(basic.id).unwrap();
+        note.fields = vec![format!("front {i}"), format!("back {i}")];
+        src.add_note(&mut note, DeckId(1)).unwrap();
+    }
+    let pkg = dir.file("many.apkg");
+    src.export_apkg(
+        &pkg,
+        crate::import_export::ExportAnkiPackageOptions {
+            scope: crate::import_export::ExportScope::WholeCollection,
+            with_scheduling: true,
+            with_deck_configs: true,
+            with_media: true,
+            legacy: false,
+        },
+        &JobContext::none(),
+    )
+    .unwrap();
+    let dst_dir = TestDir::new();
+    let mut dst = col_in(&dst_dir, 0);
+    probe::reset();
+    let log = dst
+        .import_apkg(
+            &pkg,
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap()
+        .output;
+    assert_eq!(log.new.len(), 200);
+    assert_eq!(probe::maps_built(), 1);
+    assert_eq!(probe::point_lookups(), 0);
+}
