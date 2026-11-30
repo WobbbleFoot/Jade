@@ -17,6 +17,10 @@
 | 5b | **JADE-RENAME** (owner: Jade everywhere, code too): the script-driven rename plus persisted-name migrations, at a freeze point | platform (plan now) | After 1–5 merge, so in-flight branches don't all conflict; before b2 so b2 is written once under the new names. |
 | 6 | BRAND-JADE-b2 (wiring + id flip + review fixes) → BATCH-22, 3-OS | platform | Last wave-3 step. Data-safety critical, so after b1 is on main. |
 
+## Tier 0.5: fixes found in review (2026-11-30, master project-hercules-25)
+- **JOBID-CROSS-WINDOW** (platform, high, plan-first): job ids unique across windows (R34). Before JADE-RENAME's freeze if it is small; otherwise right after.
+- **JOBID-FSRS-SIM** (ui-authoring, small, high): FsrsOptions' literal job id 0; the export dialog's Enter-while-busy; the two JOBID-EXPORT test nits; the stale notes clause. After JOBID-CROSS-WINDOW's design is known.
+
 ## Tier 1: wave 4 starts as lanes free up (plans start during tier 0; they're read-only)
 | # | Job | Owner | Why here |
 |---|---|---|---|
