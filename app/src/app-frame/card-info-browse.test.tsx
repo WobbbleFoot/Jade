@@ -29,7 +29,12 @@ afterEach(() => {
   clearMocks();
 });
 
-describe("Card Info Browse in the app frame", () => {
+describe("Card Info Browse in the app frame", { timeout: 30_000 }, () => {
+  // The overlay and its sheet are lazy chunks; load them up front so a loaded machine cannot race.
+  beforeAll(async () => {
+    await import("./CardInfoOverlay");
+  });
+
   const screens: ScreenRegistry = {
     insights: ({ onOpenCardInfo }: ScreenContext) => (
       <div>
@@ -65,7 +70,7 @@ describe("Card Info Browse in the app frame", () => {
     );
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "card info" }));
-    await user.click(await screen.findByRole("button", { name: "Browse" }));
+    await user.click(await screen.findByRole("button", { name: "Browse" }, { timeout: 10_000 }));
     expect(await screen.findByRole("heading", { name: `browse cid:${REVIEW_CARD}` })).toBeVisible();
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Card Info" })).not.toBeInTheDocument();

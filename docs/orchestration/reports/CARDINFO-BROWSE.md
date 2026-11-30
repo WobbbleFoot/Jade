@@ -74,3 +74,20 @@ Fix (12 source lines): `Reviewer` takes `sheetOpen`; the window key handler, the
 **The original test still fails, now every time and alone.** Its flow relied on that bug: it activates "Edit Note" with Space, then expects Card Info to be gone and the next Space to reveal the card. With the fix the edit sheet is rightly open, so the Space does nothing. So the selector change is still needed (assertions unchanged). Evidence: a throwaway probe of the same flow with `findByRole("button", { name: "Technical details" })` as the target passed with the fix (deleted afterwards). I could not edit the protected test (an edit by `sed` was refused, and I did not work around it).
 
 Gates after the fix, `--paths` comma-separated: G0 PASS (132 s); G1 PASS (vitest 12 tests, 6 s: the gate picked only 12); G8 PASS. `GATES quick: PASS G0 G1 G8`. G1 did not include the key-guard test. The direct run of `src/features/{study,card-info}`, `src/app-frame` and `src/platform`: 325 passed, 1 failed (the key-guard test).
+
+## Round 3: the selector change (A-CARDINFO-STUDY-TEST) and final results
+Owner approved the selector change. All three owner-approved test edits, before and after:
+1. `StudyScreen.test.tsx`, "key guard: Space and 1 inside the Card Info sheet do not reveal or answer the card behind" (A-CARDINFO-STUDY-TEST)
+   - Before: `const inner = await within(dialog).findAllByRole("button"); const target = inner[0]; if (!target) throw new Error("no button in the sheet");`
+   - After: `const target = await within(dialog).findByRole("button", { name: "Technical details" });`
+   - Every assertion and the rest of the flow are unchanged.
+2. and 3. `card-info.test.tsx` (A-CARDINFO-BROWSE-TEST), as listed above:
+   - "Browse dispatches openBrowse; Edit calls onEdit with the note id" became "Browse calls onBrowse with the card id; Edit calls onEdit with the note id" (`setup({ onBrowse, onEdit })`, expects `onBrowse(REVIEW_CARD)` and `dispatched` equal to `[]`).
+   - "with no onEdit there is no Edit button and no editNote dispatch" uses `setup({ onBrowse: vi.fn() })`; assertions unchanged.
+
+Results:
+- `StudyScreen.test.tsx` and `StudyScreen.pending-sheet.test.tsx` alone: 20 passed.
+- The `check-fast` file set under load, 3 runs of `vitest related`: 227 of 227 passed each time. `just check-fast`: pass (twice).
+- Quick gate, comma-separated `--paths`: `GATES quick: PASS G0 G1 G8`. G0 PASS (147 s), G1 PASS (vitest 12 tests, 5 s), G8 PASS. **G1's path filter skipped `StudyScreen.test.tsx`** (its JSON report holds 12 tests and no StudyScreen file), so I also ran the directories directly: `pnpm -C app exec vitest run src/features/study src/features/card-info src/app-frame src/platform`.
+  - First run: 325 of 326; one flake in my own new `app-frame/card-info-browse.test.tsx` "opens Browse on that card and closes the overlay" (the lazy overlay chunk raced under the full-directory load). I hardened that test: preload `./CardInfoOverlay`, 30 s timeout, 10 s on the Browse lookup. No assertion was changed.
+  - After that: 3 runs, 39 files, **326 of 326 passed** each time.

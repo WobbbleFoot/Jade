@@ -176,9 +176,7 @@ describe("StudyScreen actions", () => {
     await settled();
     await t.user.keyboard("i");
     const dialog = await screen.findByRole("dialog", { name: "Card Info" });
-    const inner = await within(dialog).findAllByRole("button");
-    const target = inner[0];
-    if (!target) throw new Error("no button in the sheet");
+    const target = await within(dialog).findByRole("button", { name: "Technical details" });
     act(() => {
       target.focus();
     });
