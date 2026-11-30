@@ -93,3 +93,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Known divergence left alone: Anki's CSV does no first-field match for a non-empty unknown guid; Athena falls through to it. Also Anki rewrites mtime on an identical-content update; Athena skips (`differs`).
 - Clippy `items_after_test_module`: put `#[cfg(test)] mod` blocks at the end of the file.
 - Under load the fuzz test timings are noisy (tiny inputs); the real proof is the 30k import in a quiet slot.
+## CSV-GUID-PARITY
+- Anki's CSV importer picks the key by the guid cell: non-empty guid = guid lookup only (unknown guid -> new with that guid); empty guid = first-field checksum (`text/import.rs:318-335`). Athena's `import_record` now does the same (early return in the `Some(guid)` branch).
+- Log rules copied from Anki: known guid + other note type is `conflicting` only for Update (Preserve -> `first_field_match`, Duplicate -> `duplicate`); every log entry shows the EXISTING note (pre-update).
+- Fixture: `tools/parity/gen_csv_guid.py <out.json>` (run with `ANKI_TEST_MODE=1 python3 -I`), 6 rows x 3 options, `modChanged` via target mtime = 1. Replay: `csv_guid_matches_real_anki` (`text/tests.rs`) reads it with `include_str!` and reports all differences at once.
+- mtime result: Anki's CSV writes nothing for an identical row (`modChanged:false`), same as Athena. The "Anki rewrites mtime" claim only holds for `.apkg` (`update_note` with the incoming mtime, logged `updated`), not fixture-verified.
+- NOT fixed (recorded in ANKI_ANALYSIS §20.2 + OPEN_QUESTIONS): several first-field matches (Anki updates all); Anki's `identical` ignores global tags (no tag added, logged `duplicate`).
+- `tools/agent-target.sh` did not exist on this base; built with the default `target/`.
+- Review round 1: G2 needs a testkit replay for every fixture json (`target/parity/summary/<kind>.txt`, `Report::finish`). `crates/testkit/tests/parity/csv_guid.rs` replays the 18 combinations (fixture got `"kind":"csv_guid"`; `support::load` asserts it). Target builder + snapshot are duplicated from the core unit test (core cannot use testkit); mtime proof there is "advance the FixedClock, compare mtime" instead of SQL `mod = 1`. A new parity fixture json always needs its replay module registered in `main.rs`, or G2 prints "NO SUMMARY".

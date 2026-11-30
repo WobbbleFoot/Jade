@@ -52,6 +52,10 @@ name = "session_answer"
 harness = false
 
 [[bench]]
+name = "study_summary"
+harness = false
+
+[[bench]]
 name = "deck_map"
 path = "benches/pending/deck_map.rs"
 harness = false

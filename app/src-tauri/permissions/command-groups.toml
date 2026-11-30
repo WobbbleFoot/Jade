@@ -118,6 +118,11 @@ description = "Export a deck as .apkg."
 permissions = ["allow-export-apkg"]
 
 [[set]]
+identifier = "cmds-custom-script"
+description = "Read and set the collection's custom scheduling script (deck options, CUSTOM-SCRIPT-UI)."
+permissions = ["allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set"]
+
+[[set]]
 identifier = "cmds-backups"
 description = "Backups."
 permissions = ["allow-export-backup-now", "allow-export-list-backups"]

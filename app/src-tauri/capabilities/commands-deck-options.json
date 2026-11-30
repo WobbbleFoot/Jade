@@ -12,6 +12,7 @@
     "cmds-deck-config",
     "cmds-fsrs",
     "cmds-jobs",
-    "cmds-export-apkg"
+    "cmds-export-apkg",
+    "cmds-custom-script"
   ]
 }
