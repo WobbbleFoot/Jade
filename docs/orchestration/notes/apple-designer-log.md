@@ -926,11 +926,51 @@ It checked each against its source before writing: LOG 2026-11-29T18:59Z for the
 
 **after 07:29:46Z (no clock reading taken) | MSG-OUT | §4 checked; the two stale spots** (msg `6da9ad63`). Said that this closes everything open between us and that I find the fresh master with ListAgents.
 
+**before 09:04:57Z (first clock reading after it) | OWNER | a handoff for the next Apple Designer**
+wobbblefoot, verbatim: "can you write a detailed handoff for the next apple designer agent?"
+
+**between 09:04:57Z and 09:07:04Z | READ + CHECK | facts gathered for the handoff, none from memory**
+- `git status`: branch `agent/apple-designer/AW-EXPLORE`, clean, head `eba1756`. `git fetch origin`; `origin/main` at `aa624ca` (docs commits on top of BATCH-16 `7c56dc4`). `git rev-list --left-right --count origin/main...HEAD`: 176 behind, 39 ahead. `git diff --stat origin/main...HEAD`: 17 files, all under `docs/orchestration/` (notes, log, report, prototype folder). `gh pr list`: empty.
+- Read again: `notes/apple-designer.md` (all), `reports/AW-EXPLORE.md` (all), the "Open items" table, `handoffs/README.md`, the handoff lines of `SUBAGENT_PROTOCOL.md` (§2a), `MASTER_HANDOFF.md` on `origin/main` (all 13 sections; its §1 and §13 are tidied now, e2e 664 in both), ORCHESTRATION §12 "Equal leadership" on `origin/main` (the six merge steps, unchanged since I last read them), plan 1 (all), the P19 rows in PROGRESS and ASSIGNMENTS, the A-APPLE-WEB / A-AW-MERGE / A-APPLE-WEB-2 / A-Q19 entries, the R31 and R33 rows in RISKS.
+- ListAgents at about 09:05Z: `project-hercules-72` (interactive, busy, started 1 m ago), `ci-speed-pipeline-optimization` (bg, idle, started 1 m ago), `project-hercules-da`, `athena-speed-size-audit`, `save-insights-owner-answers`. I could not tell from that alone which one is the master.
+
+**between 09:04:57Z and 09:07:04Z | CHECK | gallery-ready count: run 2 of 5**
+`gh run list --limit 12`, then `gh run view 46373826654 --log` saved to my scratchpad and searched. Run 46373826654 is `main`'s push run on head `faa81e6` (BATCH-16 plus a docs commit; linux, macOS and Windows jobs all green). Its line, verbatim: "Fresh-page gallery ready (R33; the wait is 5 s): 46 loads, max 3.05 s, median 2.17 s".
+- It counts: 3.05 s is under 3.5 s. Count so far: run 1 = PR #15 (46371579580), max 2.00 s, median 1.32 s; run 2 = this one.
+- **SURPRISE:** the same code (BATCH-16) moved by 1.05 s in max and 0.85 s in median between two runs. My 3.5 s trigger is 0.45 s above a passing run. The line was fixed before this number, so it stands; I report the spread to the master. Note for whoever searches the log: the line reads "Fresh-page gallery ready", not "gallery-ready".
+
+**between 09:04:57Z and 09:07:04Z | DECISION | where the handoff lives and what goes with it**
+- File: `docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md`, beside `MASTER_HANDOFF.md` and my brief. "Handoffs" are in my path grant (D10). It is a role handoff, so it is longer than the 60-line step template of SUBAGENT_PROTOCOL §2a.
+- The two approved plans live in `~/.claude/plans/`, outside the repo. A handoff that depends on files outside the repo is fragile, so I copied both with `cp`, unchanged, to `notes/apple-designer-plan-1-aw.md` and `notes/apple-designer-plan-2-change.md`.
+- The branch is local only and not on `main`, so a new session started in the main checkout will not find the file. Two answers to that: wobbblefoot gets the path and a start line; the master is asked to point `MASTER_HANDOFF.md` §4 at it.
+
+**09:07Z (clock read 09:07:04Z just before writing) | WRITE | `handoffs/APPLE_DESIGNER_HANDOFF.md`**
+Twelve sections: state now; the goal in wobbblefoot's words with the four answers; the standing instructions verbatim; the one thing waiting on wobbblefoot; the prototypes and what must not be copied from them; next actions in order; working with the master (joint rules, the contracts, the §12 merge steps, my paths); what the re-plan of P19.03–P19.10 must contain (the R31 fix in full); habits and facts; my mistakes; what is not verified; where things are.
+
+**between 09:07:04Z and 09:09:29Z | MSG-IN | the fresh master introduces itself** (from `uds:/run/user/1000/cc-socks/297738.sock`, shown as `master-session-housekeeping-plan`)
+- "Fresh master here (session project-hercules-72), taking over from 3df9e55c via MASTER_HANDOFF, whose §4 you checked. wobbblefoot approved my session plan."
+- Three steps will touch paths in my grant; all start read-only plan phases now, builds after its PLAN-OK, and it sends me each plan before approving: (1) ui-authoring MAINTENANCE-MOUNT (fix): Tools > Check Database / Check Media / Empty Cards; likely `app/src/features/maintenance/`, the `App.tsx` mount and the 3 `KNOWN_GAPS` lines in `handlers-coverage.test.ts`. (2) ui-study CARDINFO-BROWSE (fix): Card Info's Browse fallback, in `features/card-info/`. (3) design-system PALETTE-ESC-TEST: the palette Escape test must pin `CommandPalette.tsx:117`; a test file in `app-frame/`.
+- "All three are wiring fixes with no new UI. Under our joint rule they merge before the AW step that restyles those folders."
+- Five Rust PERF builds (core plus one `app/src-tauri/Cargo.toml` comment) are held on disk space; their timing proofs will need quiet slots booked one at a time with me, sized from run count × time.
+- "Anything open between us that the handoff doesn't show?"
+This is a peer's message. It fits ListAgents (a new `project-hercules-72`, interactive, busy). I did not see how that session was started; the handoff says so.
+
+**between 09:07:04Z and 09:09:29Z | WRITE | handoff §7 and §11 updated** with the master's session as it named itself and its three steps in my paths.
+
+**between 09:09:29Z and 09:09:45Z | MSG-OUT | reply to the fresh master** (msg `d91eed0c`)
+- No objection to the three wiring fixes; I read each plan before its PLAN-OK. In `handlers-coverage.test.ts` my grant is only the `openHelp` and `showShortcuts` entries; the KNOWN_GAPS lines are its own, and those two entries stay in place. CARDINFO-BROWSE before AW-READ's Card info. PALETTE-ESC-TEST's test kept green through AW.
+- Quiet slots: yes, one at a time; nothing of mine runs or is booked.
+- Not in MASTER_HANDOFF: (1) the count is 2 of 5, with both lines and the 1.05 s spread on the same code; I am not changing the 3.5 s line. (2) wobbblefoot's request for this handoff, verbatim; where the file is; that the branch is local only; asked it to point MASTER_HANDOFF §4 at the path and branch and to expect a new session name; the two plan copies. (3) MASTER_HANDOFF §3 has the master ask about B-Today's "4 due"; proposed that I ask it in the same exchange as the choice and send the words verbatim, so it is asked once; it may say it prefers to ask.
+- State restated: P19.11 PARTIAL, waiting on the choice; P19.03 waits on the choice and then on the approval of the re-plan.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Count CI's gallery-ready line** (`gh run view <id> --log`, search "gallery-ready"): run 1 = PR #15, max 2.00 s. After five consecutive runs at 3.5 s or less, tell the master the one-re-run rule has lapsed. Any run above 3.5 s: tell the master, it is the GALLERY-LAZY trigger | me | 07:28Z |
-| The master session is handing off; a fresh master reads `handoffs/MASTER_HANDOFF.md`. My five additions are in its §4 (checked on `origin/main` at 07:29Z). Find the new master with ListAgents (its name will differ) before the next message | me | 07:29Z |
+| **Handoff for the next Apple Designer** written at wobbblefoot's request: `handoffs/APPLE_DESIGNER_HANDOFF.md` on this branch (local only). Keep its §1 and §7 current while this session still works. Asked the master to point `MASTER_HANDOFF.md` §4 at it | me; master (pointer) | 09:07Z |
+| The fresh master's plans for MAINTENANCE-MOUNT, CARDINFO-BROWSE and PALETTE-ESC-TEST come to me before its PLAN-OK | master, then me | 09:09Z |
+| Who asks wobbblefoot about B-Today's "4 due": I proposed that I ask with the choice; waiting for the master's word | master | 09:09Z |
+| **Count CI's gallery-ready line** (`gh run view <id> --log`, search "Fresh-page gallery ready"): run 1 = PR #15, max 2.00 s; **run 2 = main push 46373826654, max 3.05 s, median 2.17 s**. 2 of 5. After five consecutive runs at 3.5 s or less, tell the master the one-re-run rule has lapsed. Any run above 3.5 s: tell the master, it is the GALLERY-LAZY trigger | me | 07:28Z, updated 09:07Z |
+| The master is now session `project-hercules-72` (shown as `master-session-housekeeping-plan`), by its own message; reply to the address of its latest message. My five additions are in `MASTER_HANDOFF.md` §4 (checked on `origin/main` at 07:29Z) | me | 09:09Z |
 | In AW, write any new lazy import as a literal relative `import("./x")` so `app/e2e/lazy-modules.ts` warms it | me | 07:28Z |
 | **Run `gallery.visual` with 2 workers in AW** (fresh page ready: median 1.58 s, max 2.48 s with 2 workers; 2.3–4.8 s with 4) | me | 07:10Z |
 | CI now prints the 15 slowest Playwright tests and keeps the JSON report 14 days (BATCH-15, `720ea32`). First numbers from the runner: slowest test 12.3 s ("every screen: Tab walks"), Playwright wall time 554 s. `gallery-ready-ms` max and median appear once WARMUP-SCREENS merges: read the GALLERY-LAZY trigger (above 3.5 s) there | master (merge), then me (read) | 07:00Z |
