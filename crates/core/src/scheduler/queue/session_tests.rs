@@ -512,3 +512,312 @@ fn collection_session_updates_incrementally() {
         .unwrap();
     assert_ne!(next.cards[0].card.id, first.card.id);
 }
+
+// --- Incremental learning sync (PERF-LEARN-QUEUE) ----------------------------------------
+//
+// Anki never re-reads other learning cards after an answer: `update_queues_after_answering_card`
+// (rslib/src/scheduler/queue/mod.rs:216) pops the answered entry (`pop_entry`, mod.rs:164-177),
+// requeues it if it is still intraday learning (`maybe_requeue_learning_card`, learning.rs:72 ->
+// `requeue_learning_entry`, learning.rs:107) and updates the learning cutoff/count
+// (learning.rs:51). Athena remembers the answered ids and handles only those.
+
+/// Adds one learning card per entry of `dues` (seconds relative to `NOW`), one note each, with
+/// `left` steps state (2002 = two steps left) and reps 1. Returns the card ids in order.
+fn add_learning_cards(col: &mut Collection, deck: DeckId, dues: &[i64], left: u32) -> Vec<CardId> {
+    let mut nt = Notetype {
+        name: format!("L{}", dues.len() + usize::try_from(left).unwrap()),
+        fields: vec![NoteField {
+            name: "F".into(),
+            ..NoteField::default()
+        }],
+        templates: vec![CardTemplate {
+            name: "C".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    let mut ids = Vec::new();
+    for (i, due) in dues.iter().enumerate() {
+        let mut note = Note {
+            notetype_id: nt.id,
+            fields: vec![format!("l{i}")],
+            ..Note::default()
+        };
+        col.transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            let mut card = Card {
+                note_id: note.id,
+                deck_id: deck,
+                ctype: CardType::Learn,
+                queue: CardQueue::Learn,
+                due: i32::try_from(NOW + due).unwrap(),
+                remaining_steps: left,
+                reps: 1,
+                ..Card::default()
+            };
+            col.add_card(&mut card)?;
+            ids.push(card.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+    ids
+}
+
+fn sync_reads() -> usize {
+    SYNC_READS.with(std::cell::Cell::get)
+}
+
+fn reset_sync_reads() {
+    SYNC_READS.with(|reads| reads.set(0));
+}
+
+impl Collection {
+    /// The algorithm before PERF-LEARN-QUEUE: re-reads every intraday learning card due within
+    /// learn-ahead on each call. Kept as the oracle for the incremental sync.
+    fn old_sync_answered_entries(&mut self) -> Result<()> {
+        let timing = self.timing_today()?;
+        let next_day_at = timing.next_day_at.0;
+        let Some(mut queues) = self.state.card_queues.take() else {
+            return Ok(());
+        };
+        let cutoff = queues.learn_ahead_cutoff(timing.now);
+        let mut requeue = Vec::new();
+        let mut kept = std::collections::VecDeque::new();
+        for entry in queues.intraday_learning.drain(..) {
+            if entry.due.0 > cutoff {
+                kept.push_back(entry);
+                continue;
+            }
+            let card = self.read_queue_card(entry.id)?;
+            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+                Fate::Keep => kept.push_back(entry),
+                Fate::Drop => {}
+                Fate::Requeue(new_entry) => requeue.push(new_entry),
+            }
+        }
+        queues.intraday_learning = kept;
+        while let Some(entry) = queues.main.front().copied() {
+            let card = self.read_queue_card(entry.id)?;
+            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+                Fate::Keep => break,
+                Fate::Drop => {
+                    queues.main.pop_front();
+                }
+                Fate::Requeue(new_entry) => {
+                    queues.main.pop_front();
+                    requeue.push(new_entry);
+                }
+            }
+        }
+        for entry in requeue {
+            queues.requeue_learning_entry(entry, timing.now);
+        }
+        queues.counts = queues.current_counts(timing.now);
+        self.state.card_queues = Some(queues);
+        Ok(())
+    }
+}
+
+/// A learning-heavy fixture: new and review cards plus learning cards due around now.
+fn learning_fx() -> (Fx, Vec<CardId>) {
+    let mut f = Fx::new(14, 6);
+    let dues: Vec<i64> = (0..12).map(|i| -300 + i * 75).collect();
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &dues, 2002);
+    (f, ids)
+}
+
+/// Master's oracle rule: with one answer per fetch (what the UI does) the incremental sync and
+/// the old full scan agree exactly after every answer: queue order, entries and counts.
+#[test]
+fn oracle_one_answer_per_fetch_matches_the_full_scan() {
+    let (mut new_fx, ids_a) = learning_fx();
+    let (mut old_fx, ids_b) = learning_fx();
+    assert_eq!(ids_a, ids_b);
+    let mut seed = 0x9E37_79B9_u64;
+    let mut rnd = move || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        seed >> 33
+    };
+    let mut answered = 0;
+    for step in 0..400 {
+        let queued = new_fx.next();
+        old_fx.col.ensure_queues(StudyScope::CurrentDeck).unwrap();
+        old_fx.col.old_sync_answered_entries().unwrap();
+        let (qa, qb) = (
+            new_fx.col.state.card_queues.as_ref().unwrap(),
+            old_fx.col.state.card_queues.as_ref().unwrap(),
+        );
+        assert_eq!(qa.main, qb.main, "main differs at step {step}");
+        assert_eq!(
+            qa.intraday_learning, qb.intraday_learning,
+            "intraday learning differs at step {step}"
+        );
+        assert_eq!(qa.counts, qb.counts, "counts differ at step {step}");
+        let secs = i64::try_from(rnd() % 100).unwrap();
+        new_fx.clock.advance_secs(secs);
+        old_fx.clock.advance_secs(secs);
+        let Some(card) = queued else {
+            new_fx.clock.advance_secs(150);
+            old_fx.clock.advance_secs(150);
+            continue;
+        };
+        let rating = match rnd() % 7 {
+            0..=2 => Rating::Again,
+            3 => Rating::Hard,
+            4 | 5 => Rating::Good,
+            _ => Rating::Easy,
+        };
+        new_fx.answer(&card, rating);
+        old_fx.answer(&card, rating);
+        answered += 1;
+    }
+    assert!(
+        answered > 150,
+        "the script must keep answering ({answered})"
+    );
+}
+
+/// A fetch after one answer reads O(1) cards, not every due learning card (audit §4.6).
+#[test]
+fn fetch_after_an_answer_reads_a_constant_number_of_cards() {
+    let mut f = Fx::new(0, 0);
+    let dues: Vec<i64> = (0..500).map(|i| -600 + i).collect();
+    let deck = f.deck;
+    add_learning_cards(&mut f.col, deck, &dues, 2002);
+    let first = f.next().unwrap();
+    f.answer(&first, Rating::Good);
+    reset_sync_reads();
+    let next = f.next().unwrap();
+    let reads = sync_reads();
+    assert_ne!(next.card.id, first.card.id);
+    assert!(reads <= 2, "sync read {reads} cards for one answer");
+    // And again with nothing new to sync.
+    reset_sync_reads();
+    f.next().unwrap();
+    assert!(
+        sync_reads() <= 1,
+        "an idle fetch read {} cards",
+        sync_reads()
+    );
+}
+
+/// Several answers before the next fetch are applied in answer order, one at a time, as Anki's
+/// `update_queues_after_answering_card` does (mod.rs:216; the nudge in learning.rs:107 sees the
+/// queue as the previous answer left it).
+#[test]
+fn several_answers_between_fetches_follow_anki_answer_order() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    // x is due now, y in 300 s (within learn-ahead); main is empty.
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, 300], 2002);
+    let (x, y) = (ids[0], ids[1]);
+    let first = f.next().unwrap();
+    assert_eq!(first.card.id, x);
+    f.answer(&first, Rating::Again);
+    // Answered without a fetch in between: y was not shown but may be answered by id.
+    let queued_y = QueuedCard {
+        card: f.col.get_card(y).unwrap().unwrap(),
+        kind: QueueEntryKind::Learning,
+        button_intervals_secs: [0; 4],
+        states: f.col.get_scheduling_states(y).unwrap(),
+    };
+    f.answer(&queued_y, Rating::Again);
+    f.col.queue_counts().unwrap();
+    let queues = f.col.state.card_queues.as_ref().unwrap();
+    let got: Vec<(CardId, i64)> = queues
+        .intraday_learning
+        .iter()
+        .map(|e| (e.id, e.due.0))
+        .collect();
+    // x: due +60 but y (+300) is next -> nudged to y+1 = +301. Then y: due +60, x (+301) is
+    // next -> nudged to +302. The old full scan requeued both from an empty queue (+60, +61).
+    assert_eq!(got, vec![(x, NOW + 301), (y, NOW + 302)]);
+}
+
+/// A pending id whose card did not change (an answer that was rolled back, or never applied)
+/// leaves the queues exactly as they were.
+#[test]
+fn a_rolled_back_answer_leaves_the_queues_alone() {
+    let (mut f, ids) = learning_fx();
+    let card = f.next().unwrap();
+    let before = f.col.state.card_queues.clone().unwrap();
+    f.col
+        .state
+        .card_queues
+        .as_mut()
+        .unwrap()
+        .answered
+        .extend([card.card.id, ids[3], CardId(42)]);
+    let again = f.next().unwrap();
+    assert_eq!(again.card.id, card.card.id);
+    let after = f.col.state.card_queues.as_ref().unwrap();
+    assert_eq!(after.main, before.main);
+    assert_eq!(after.intraday_learning, before.intraday_learning);
+    assert_eq!(after.counts, before.counts);
+    assert!(after.answered.is_empty(), "pending ids are consumed");
+}
+
+/// A conflicting answer is rejected before anything is written; the queues stay as they were.
+#[test]
+fn a_rejected_answer_changes_nothing() {
+    let (mut f, _) = learning_fx();
+    let card = f.next().unwrap();
+    let before = f.col.state.card_queues.clone().unwrap();
+    let now = f.col.now_millis();
+    assert!(
+        f.col
+            .answer_card(&CardAnswer {
+                card_id: card.card.id,
+                current_state: card.states.good,
+                new_state: card.states.again,
+                rating: Rating::Again,
+                answered_at: now,
+                milliseconds_taken: 1000,
+                custom_data: None,
+            })
+            .is_err()
+    );
+    assert_eq!(f.next().unwrap().card.id, card.card.id);
+    let after = f.col.state.card_queues.as_ref().unwrap();
+    assert_eq!(after.intraday_learning, before.intraday_learning);
+    assert_eq!(after.counts, before.counts);
+}
+
+/// Learn-ahead window edges (learning.rs:107, `due <= cutoff`): a card due exactly at the
+/// cutoff counts, one second later does not.
+#[test]
+fn learn_ahead_edge_is_inclusive_to_the_second() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    add_learning_cards(&mut f.col, deck, &[1200, 1201], 2002);
+    assert_eq!(f.counts(), (0, 1, 0));
+    f.clock.advance_secs(1);
+    assert_eq!(f.counts(), (0, 2, 0));
+}
+
+/// A learning card that graduates leaves the learning queue and the count (`fate` -> Drop).
+#[test]
+fn a_graduating_learning_card_leaves_the_queue() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    // One step left: Good graduates.
+    add_learning_cards(&mut f.col, deck, &[-10], 1001);
+    let queued = f.next().unwrap();
+    f.answer(&queued, Rating::Good);
+    assert_eq!(f.counts(), (0, 0, 0));
+    assert!(
+        f.col
+            .state
+            .card_queues
+            .as_ref()
+            .unwrap()
+            .intraday_learning
+            .is_empty()
+    );
+}

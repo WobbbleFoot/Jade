@@ -139,6 +139,12 @@ impl Collection {
         self.update_card(&card)?;
         // Anki keeps the session load balancer current after each answer (P04.05).
         self.update_load_balancer_after_answer(&card)?;
+        // Tell the cached queues which card to re-read on the next fetch (PERF-LEARN-QUEUE; Anki
+        // `update_queues_after_answering_card`). A rolled-back answer leaves the card unchanged,
+        // so its stale id is harmless.
+        if let Some(queues) = self.session_queues_mut() {
+            queues.answered.push(card.id);
+        }
         let leeched = answer.new_state.leeched();
         if leeched {
             self.add_leech_tag(card.note_id)?;

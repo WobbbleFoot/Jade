@@ -122,3 +122,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - r4/r5: counting = exact Anki due-range SQL (no queue/type/odid filter). Session balancer = Mutex<SessionLoadBalancer> in CardQueues.scheduler_slot (P05.04), built on first use, updated after each answer; testkit load_balancer REPLAYED 13/13 via get_queued_cards.
 ## Deck-options queries (CCR-8/9)
 - `scheduler/preview.rs`: `scheduler_today`, `steps_preview` (SM-2 state machine, fuzz off), `interval_label` = Anki answer_button_time_collapsible (structured; UI does i18n). Command stubs in commands/scheduler.rs need registering in commands/mod.rs (master).
+
+## PERF-LEARN-QUEUE (answered-ids sync)
+- `CardQueues.answered` (answer order) is pushed by `answer_card_inner` after `update_card`; `sync_answered_entries` handles only those ids (one card read each, via `read_queue_card`, counted in tests) plus the 1-card main-head safety check. Requeue is per answer, in answer order (Anki mod.rs:216).
+- Oracle test keeps the old full scan as `old_sync_answered_entries` in session_tests.rs; one answer per fetch is identical to it.
+- Lazy `take(limit)` DROPPED: the order vec is ids only (no SQL), so it is not measurable next to the per-card reads; not parity-relevant.
+- Findings vs Anki (NOT fixed): (1) nudge bound: Anki `next.due+1 < cutoff` (learning.rs:107), Athena `next.due <= cutoff`, so Athena nudges when next.due+1 >= cutoff. (2) Anki counts.learning moves only with `current_learning_cutoff` (updated at answers / when counts are zero); Athena recomputes counts from the clock on every fetch. (3) Anki pop_entry errors if the card is not top of queue; Athena ignores unknown ids.

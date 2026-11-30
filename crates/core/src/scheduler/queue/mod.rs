@@ -74,6 +74,9 @@ pub struct CardQueues {
     pub(crate) selected_deck: DeckId,
     /// Preset/config modification stamp when built; a change rebuilds (session.rs).
     pub(crate) settings_stamp: (i64, i64),
+    /// Cards answered since the queues last synced, in answer order (PERF-LEARN-QUEUE). The
+    /// next fetch handles exactly these, as Anki's `update_queues_after_answering_card` does.
+    pub(crate) answered: Vec<crate::ids::CardId>,
     /// Scheduler-owned per-session data (e.g. the load balancer, P04.05).
     pub(crate) scheduler_slot: session::SchedulerSlot,
 }
