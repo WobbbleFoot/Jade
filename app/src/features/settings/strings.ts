@@ -116,6 +116,17 @@ export const STRINGS = {
       green: t("settings.appearance.accents.green"),
       graphite: t("settings.appearance.accents.graphite"),
     },
+    theme: t("settings.appearance.theme"),
+    /** Built-in theme names; "default" is the product's own name (`{appName}`). */
+    themes: {
+      default: t("settings.appearance.themes.default"),
+      "deep-jade": t("settings.appearance.themes.deep-jade"),
+      graphite: t("settings.appearance.themes.graphite"),
+      paper: t("settings.appearance.themes.paper"),
+    },
+    /** "Jade Light", "Deep Jade Dark": one string per scheme so a translator can reorder. */
+    themeLight: (theme: string) => t("settings.appearance.themeLight", { theme }),
+    themeDark: (theme: string) => t("settings.appearance.themeDark", { theme }),
     textSize: t("settings.appearance.textSize"),
     sizes: {
       small: t("settings.appearance.sizes.small"),
