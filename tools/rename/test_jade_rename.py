@@ -312,6 +312,13 @@ class HandEdits(ModuleCase):
                 again = self.jr.rename_text(path, new, hand_edits=[(path, old, new)])
                 self.assertEqual(again.text, new)
 
+    def test_the_real_table_reports_no_miss_on_its_own_output(self):
+        # a second --apply must not list an edit the first run made as "text not found"
+        for path, old, new in self.jr.HAND_EDITS:
+            with self.subTest(path=path, old=old[:40]):
+                again = self.jr.rename_text(path, new, hand_edits=[(path, old, new)])
+                self.assertEqual(again.hand_edits_missed, [])
+
     def test_an_edit_made_by_an_earlier_run_is_not_a_miss(self):
         table = [("a.md", "old sentence Athena", "new sentence")]
         r = self.rn("new sentence", path="a.md", hand_edits=table)
@@ -328,6 +335,8 @@ class HandEdits(ModuleCase):
         for path, old, new in self.jr.HAND_EDITS:
             with self.subTest(path=path, old=old[:40]):
                 self.assertNotEqual(old, new)
+                # an empty `new` can't show a later run that it was applied: keep some context
+                self.assertTrue(new, "a deletion must keep context around it")
                 self.assertFalse(self.jr.is_skipped(path))
                 # the edited text must pass --check as it is (no stray old name)
                 r = self.jr.rename_text(path, new, hand_edits=[])

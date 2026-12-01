@@ -163,6 +163,7 @@ PROTECTED: tuple[Protect, ...] = (
 
 # --- Rule 2: hand edits (path, old, new) ---------------------------------------------------------
 # Each `new` must pass --check as written (tested): no stray old name outside a protected phrase.
+# A `new` is never empty (tested): a deletion keeps context, so a later run sees it was applied.
 HAND_EDITS: tuple[tuple[str, str, str], ...] = (
     (
         "CLAUDE.md",
@@ -215,8 +216,9 @@ HAND_EDITS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "docs/orchestration/handoffs/SECURITY_RESEARCHER_HANDOFF.md",
-        " (existing crate and path names still read `athena-*` until step JADE-RENAME lands)",
-        "",
+        "inside the code too since 2026-11-30 (existing crate and path names still read `athena-*` "
+        "until step JADE-RENAME lands):",
+        "inside the code too since 2026-11-30:",
     ),
     (
         "docs/orchestration/notes/platform.md",
