@@ -1,6 +1,7 @@
 /**
  * Calendar heatmap (P10.06): one square per day for the last `weeks` weeks, columns = weeks,
- * rows = weekdays. Arrow keys move by day (up/down) and week (left/right).
+ * rows = weekdays. Arrow keys move by day (up/down) and week (left/right). In right-to-left the
+ * oldest week is the rightmost column and ArrowLeft goes forward in time (A-RTL-CHARTS).
  *
  *   <HeatmapCalendar title={t("stats.calendar")} days={dayCounts} today={today} />
  *
@@ -8,6 +9,7 @@
  */
 import { cx } from "../primitives/cx";
 import { ChartFrame, DEFAULT_CHART_WIDTH } from "./ChartFrame";
+import { mirrorX, useMirror } from "./direction";
 import { chartMessages, summarizeHeatmap, type ChartMessages } from "./messages";
 import { HEAT_BG, HEAT_FILL } from "./palette";
 import { calendarCells, heatLevel, type CalendarCell } from "./grid";
@@ -63,6 +65,7 @@ export function HeatmapCalendar({
   headingLevel,
   className,
 }: HeatmapCalendarProps) {
+  const rtl = useMirror(true); // a calendar is always a time axis
   const messages = chartMessages(messagesProp);
   const format = formatValue ?? messages.formatNumber;
   const cells = calendarCells(days, today, weeks, weekStart);
@@ -91,12 +94,13 @@ export function HeatmapCalendar({
         messages={messages}
         count={cells.length}
         steps={STEPS}
+        timeAxis
         height={height}
         headingLevel={headingLevel}
         showTable={showTable}
         indexAt={(px, py, width) => {
           const s = size(width) + CELL_GAP;
-          const col = Math.floor(px / s);
+          const col = Math.floor(mirrorX(px, width, rtl) / s);
           const row = Math.floor(py / s);
           const i = cells.findIndex((c) => c.col === col && c.row === row);
           return i < 0 ? null : i;
@@ -110,7 +114,7 @@ export function HeatmapCalendar({
               title: label(c),
               rows: [{ label: unit ?? messages.total, value: format(c.count) }],
             },
-            x: c.col * s + s / 2,
+            x: mirrorX(c.col * s + s / 2, width, rtl),
             y: c.row * s,
           };
         }}
@@ -123,7 +127,7 @@ export function HeatmapCalendar({
                   key={c.day}
                   data-testid="heat-cell"
                   data-level={heatLevel(c.count, busiest)}
-                  x={c.col * (s + CELL_GAP)}
+                  x={rtl ? width - c.col * (s + CELL_GAP) - s : c.col * (s + CELL_GAP)}
                   y={c.row * (s + CELL_GAP)}
                   width={s}
                   height={s}

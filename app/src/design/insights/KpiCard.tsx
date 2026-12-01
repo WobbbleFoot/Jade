@@ -6,7 +6,7 @@
  *   <KpiCard
  *     label={t("trueRetention")}  help={t("trueRetention.help")}
  *     value="92.4%"  status="Above target"  delta={<DeltaBadge delta={1.2} unit="pts" />}
- *     sparkline={<Sparkline label="…" values={daily} />}
+ *     sparkline={<Sparkline label="…" values={daily} timeAxis />}
  *     footer="Target 90%" />
  *
  * Slots are ReactNodes so the screens own formatting and i18n. `loading` shows skeletons (shown

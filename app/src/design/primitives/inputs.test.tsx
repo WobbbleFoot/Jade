@@ -221,6 +221,29 @@ describe("Select", () => {
     { value: "dark", label: "Dark", disabled: true },
   ] as const;
 
+  it("option lang/dir attributes are set when given", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <FormField label="Language">
+        <Select
+          options={[
+            { value: "en", label: "English" },
+            { value: "ar", label: "العربية", lang: "ar", dir: "rtl" },
+          ]}
+          defaultValue="en"
+        />
+      </FormField>,
+    );
+    await user.click(screen.getByRole("combobox", { name: /Language/ }));
+    const listbox = await screen.findByRole("listbox");
+    const ar = within(listbox).getByRole("option", { name: "العربية" });
+    expect(ar).toHaveAttribute("lang", "ar");
+    expect(ar).toHaveAttribute("dir", "rtl");
+    const en = within(listbox).getByRole("option", { name: "English" });
+    expect(en).not.toHaveAttribute("lang");
+    expect(en).not.toHaveAttribute("dir");
+  });
+
   it("is labelled by its field, shows the value, and picks with the keyboard", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

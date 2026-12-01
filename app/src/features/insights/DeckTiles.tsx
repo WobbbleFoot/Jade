@@ -52,6 +52,7 @@ function Trend({
     <Sparkline
       values={values}
       baseline={baseline}
+      timeAxis
       label={STRINGS.trend(name, series.values.length, format(first), format(last))}
     />
   );

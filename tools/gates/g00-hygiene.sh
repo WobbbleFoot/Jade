@@ -47,7 +47,7 @@ fi
 if paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
   # per-agent target dir slots (TOOLING-2).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh' || fail "gate self-tests"
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh' || fail "gate self-tests"
   did+=(gates)
 fi
 [ ${#did[@]} -eq 0 ] && skip "no Rust or app paths changed"
