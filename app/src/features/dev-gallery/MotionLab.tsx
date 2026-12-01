@@ -75,7 +75,7 @@ export function MotionLab() {
         >
           Play
         </Button>
-        <span className="text-callout text-label-2">
+        <span className="text-ui text-label-2">
           Settles in {springSettleMs(spec)} ms{reduced ? " (Reduce Motion: crossfade)" : ""}
         </span>
       </div>
@@ -98,7 +98,7 @@ export function MotionLab() {
           }
         />
       </div>
-      <code className="font-mono text-footnote break-all text-label-2">
+      <code className="font-mono text-fine break-all text-label-2">
         {`{ stiffness: ${String(spec.stiffness)}, damping: ${String(spec.damping)}, mass: ${String(spec.mass)} }`}
         <br />
         {`transition-timing-function: ${css.easing}; duration: ${String(css.durationMs)}ms`}

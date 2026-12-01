@@ -39,6 +39,7 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
     title: "KpiCard, Sparkline and DeltaBadge",
     group: "Insights",
     covers: ["KpiCard", "Sparkline", "DeltaBadge"],
+    onPage: true,
     render: () => (
       <>
         <Variant label="KPI tiles: value, status, delta, sparkline, footer">

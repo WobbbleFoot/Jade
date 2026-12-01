@@ -359,6 +359,7 @@ export const CONTROL_SECTIONS: GallerySection[] = [
     title: "Tile",
     group: "Controls",
     covers: ["Tile"],
+    onPage: true,
     render: () => (
       <>
         <Variant label="default (24 px)">
