@@ -85,7 +85,7 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        "inline-flex cursor-default items-center gap-2 text-body text-label",
+        "inline-flex cursor-default items-center gap-2 text-ui text-label",
         disabled && "text-label-disabled",
         className,
       )}

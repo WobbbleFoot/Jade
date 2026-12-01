@@ -14,6 +14,7 @@
 import { Field } from "@base-ui/react/field";
 import { CircleX } from "lucide-react";
 import {
+  type CSSProperties,
   type FocusEventHandler,
   type KeyboardEventHandler,
   type ReactNode,
@@ -53,7 +54,7 @@ interface TextInputCommon {
 
 export interface TextFieldProps extends TextInputCommon {
   type?: TextFieldType | undefined;
-  /** `sm` 24 px (toolbars) · `md` 28 px (default). */
+  /** One look (§3): both are at least 36 px with `reading` text. `sm` only pads less inline. */
   size?: TextFieldSize | undefined;
   /** Accessible label of the clear button; giving one turns the button on. */
   clearLabel?: string | undefined;
@@ -72,8 +73,8 @@ export const INPUT_FRAME =
   "focus-ring-within relative flex min-w-0 items-center gap-1.5 rounded-sm bg-content text-label ring-1 ring-control-border ring-inset has-[[aria-invalid=true]]:ring-2 has-[[aria-invalid=true]]:ring-danger-text has-[:is(input,textarea):disabled]:bg-fill-3 has-[:is(input,textarea):disabled]:text-label-disabled has-[:is(input,textarea):disabled]:ring-separator [&_svg]:size-4 [&_svg]:shrink-0";
 
 export const INPUT_SIZES: Readonly<Record<TextFieldSize, string>> = {
-  sm: "min-h-6 px-1.5 text-subheadline",
-  md: "min-h-7 px-2 text-body",
+  sm: "min-h-(--control-field) px-2 text-reading",
+  md: "min-h-(--control-field) px-3 text-reading",
 };
 
 /** The bare input inside a frame. */
@@ -158,10 +159,26 @@ export interface TextAreaProps extends TextInputCommon {
   /** Grow with the content (CSS `field-sizing: content`); cap it with a max-height class. */
   autoGrow?: boolean | undefined;
   textAreaRef?: Ref<HTMLTextAreaElement> | undefined;
+  /** `reading` (default) for prose; `ui` for dense or technical text such as a script. */
+  text?: TextAreaText | undefined;
+  wrap?: "soft" | "hard" | "off" | undefined;
+  autoCapitalize?: string | undefined;
+  autoCorrect?: string | undefined;
 }
 
+export type TextAreaText = "reading" | "ui";
+
+export const TEXT_AREA_TEXT: Readonly<Record<TextAreaText, string>> = {
+  reading: "text-reading",
+  ui: "text-ui",
+};
+
+/**
+ * At least a field tall, and at least `rows` lines plus the block padding (py-1.5 twice): with
+ * `autoGrow` the browser ignores the `rows` attribute, so the minimum comes from `--rows`.
+ */
 export const TEXT_AREA =
-  "block w-full min-w-0 resize-y rounded-sm bg-content px-2 py-1 text-body text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
+  "block min-h-[max(var(--control-field),calc(var(--rows)*1lh+--spacing(3)))] w-full min-w-0 resize-y rounded-sm bg-content px-3 py-1.5 text-label ring-1 ring-control-border ring-inset placeholder:text-label-3 aria-invalid:ring-2 aria-invalid:ring-danger-text disabled:bg-fill-3 disabled:text-label-disabled disabled:ring-separator";
 
 export function TextArea({
   value,
@@ -171,19 +188,36 @@ export function TextArea({
   autoGrow = false,
   invalid,
   textAreaRef,
+  text = "reading",
   className,
+  "aria-describedby": describedBy,
   ...rest
 }: TextAreaProps) {
   const [current, setCurrent] = useControllableState(value, defaultValue ?? "", onValueChange);
   return (
     <Field.Control
+      // On the control, not on the rendered textarea: Base UI then adds the field's own help
+      // and error ids to the caller's instead of losing them.
+      aria-describedby={describedBy}
       {...invalidProp(invalid)}
       value={current}
       onValueChange={(next) => {
         setCurrent(next);
       }}
-      className={cx(TEXT_AREA, autoGrow && "field-sizing-content resize-none", className)}
-      render={<textarea {...rest} ref={textAreaRef} rows={rows} />}
+      className={cx(
+        TEXT_AREA,
+        TEXT_AREA_TEXT[text],
+        autoGrow && "field-sizing-content resize-none",
+        className,
+      )}
+      render={
+        <textarea
+          {...rest}
+          ref={textAreaRef}
+          rows={rows}
+          style={{ "--rows": rows } as CSSProperties}
+        />
+      }
     />
   );
 }

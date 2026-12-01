@@ -4,6 +4,7 @@ import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { TILE } from "../../design/primitives/Tile";
 import { useAsync } from "../maintenance/api";
 import type { SettingsApi } from "./api";
 import { LIMITS } from "./model";
@@ -111,7 +112,8 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable list must be keyboard reachable (axe scrollable-region-focusable)
             tabIndex={0}
             aria-label={s.sectionList}
-            className="flex max-h-72 flex-col divide-y divide-separator overflow-y-auto rounded-md bg-grouped-row shadow-raised"
+            data-tile=""
+            className={`${TILE} flex max-h-72 flex-col divide-y divide-separator overflow-y-auto px-3`}
           >
             {list.data.map((backup) => (
               <li

@@ -174,7 +174,6 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
             unit={S.unit(form.kind, form.amount)}
             decrementLabel={S.decrement}
             incrementLabel={S.increment}
-            className="w-44"
             aria-label={S.amount[form.kind]}
             onValueChange={(v) => {
               setForm((f) => (f ? { ...f, amount: v ?? Number.NaN } : f));

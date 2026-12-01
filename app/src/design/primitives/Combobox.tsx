@@ -66,19 +66,20 @@ export interface ComboboxProps<V extends string = string> {
 
 /** Above this many options the list is windowed. */
 export const COMBOBOX_VIRTUALIZE_AT = 100;
-/** Row height used before the first row is measured (28 px rows, §7 hit target). */
-export const COMBOBOX_ROW_FALLBACK = 28;
+/** Row height used before the first row is measured (`--row-chrome` at text scale 1). */
+export const COMBOBOX_ROW_FALLBACK = 32;
 
 export const COMBOBOX_POPUP =
   // eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
-  "material w-(--anchor-width) min-w-48 max-w-(--available-width) overflow-hidden rounded-md bg-material-popover p-1 text-body text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:scale-100";
+  "material w-(--anchor-width) min-w-48 max-w-(--available-width) overflow-hidden rounded-lg bg-material-popover p-1 text-ui text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:scale-100";
 export const COMBOBOX_SCROLL =
   "max-h-[min(--spacing(80),var(--available-height))] overflow-y-auto overscroll-contain";
-export const COMBOBOX_ITEM = cx(MENU_ITEM, "h-7 ps-1");
+/** A fixed height, not a minimum: the windowed list needs equal rows. */
+export const COMBOBOX_ITEM = cx(MENU_ITEM, "h-(--row-chrome) ps-1");
 /** Secondary text in a row; follows the highlight so it stays legible on the accent. */
 export const OPTION_DETAIL =
-  "max-w-1/2 shrink-0 truncate text-callout text-label-2 in-data-highlighted:text-accent-fg";
-export const COMBOBOX_EMPTY = "px-2 py-1.5 text-body text-label-2 empty:hidden";
+  "max-w-1/2 shrink-0 truncate text-ui text-label-2 in-data-highlighted:text-accent-fg";
+export const COMBOBOX_EMPTY = "px-2 py-1.5 text-ui text-label-2 empty:hidden";
 export const COMBOBOX_TRIGGER =
   "relative -me-1 flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-label-2 before:absolute before:-inset-1 before:content-[''] data-disabled:text-label-disabled";
 

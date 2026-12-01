@@ -313,6 +313,7 @@ export const INPUT_SECTIONS: GallerySection[] = [
     title: "Form, FormSection, FormRow, FormField",
     group: "Inputs",
     covers: ["Form", "FormSection", "FormRow", "FormField"],
+    onPage: true,
     render: () => (
       <Column wide>
         <Form aria-label="Deck options">

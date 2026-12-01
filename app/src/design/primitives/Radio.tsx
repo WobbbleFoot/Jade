@@ -59,7 +59,7 @@ export function RadioGroup<V extends string = string>({
       className={cx("flex flex-col gap-2", className)}
     >
       {label && (
-        <div id={labelId} className="text-body text-label">
+        <div id={labelId} className="text-ui text-label">
           {label}
         </div>
       )}
@@ -98,7 +98,7 @@ export function Radio<V extends string = string>({
   return (
     <label
       className={cx(
-        "inline-flex cursor-default items-center gap-2 text-body",
+        "inline-flex cursor-default items-center gap-2 text-ui",
         disabled ? "text-label-disabled" : "text-label",
         className,
       )}

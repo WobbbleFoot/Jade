@@ -13,6 +13,11 @@ export interface GallerySection {
     "Controls" | "Inputs" | "Overlays" | "Structure" | "Charts" | "Insights" | "Frame" | "Motion";
   covers: readonly string[];
   isolated?: boolean;
+  /**
+   * Draw the section on the page, not in a tile of its own: for content that is itself a tile
+   * (Tile, form groups, KPI cards), which must never sit in another tile (DESIGN_SYSTEM §3).
+   */
+  onPage?: true;
   render: () => ReactNode;
 }
 
@@ -21,7 +26,7 @@ export function Variant({ label, children }: { label: string; children: ReactNod
   const id = useId();
   return (
     <div role="group" aria-labelledby={id} className="flex flex-col gap-2">
-      <h3 id={id} className="text-footnote text-label-2">
+      <h3 id={id} className="text-fine text-label-2">
         {label}
       </h3>
       <div className="flex flex-wrap items-center gap-3">{children}</div>

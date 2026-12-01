@@ -72,7 +72,21 @@ export const durationMs = {
   long: 450,
   /** Reduce Motion: every movement becomes this crossfade. */
   crossfade: 150,
+  // Budget by frequency (§2.5).
+  /** Done hundreds of times a day (the next card's content): a fade, never movement. */
+  card: 100,
+  /** A small confirmation landing (the session bar's leading end). */
+  land: 160,
+  /** One step of entering a screen. */
+  enter: 240,
+  /** A rare, authored moment (the end of a session). */
+  moment: 400,
 } as const;
+
+/** Delay between the steps of entering a screen, at most three (CSS: `--motion-stagger`). */
+export const staggerMs = 30;
+/** How far an entering block rises, in px (CSS: `--motion-rise`). */
+export const risePx = 8;
 
 /** The Reduce Motion replacement for any movement. */
 export const crossfade: Transition = { duration: durationMs.crossfade / 1000, ease: "linear" };

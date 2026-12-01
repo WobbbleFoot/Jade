@@ -15,6 +15,8 @@ import {
   Dialog,
   DialogClose,
   Menu,
+  MENU_GROUP_LABEL,
+  MENU_ITEM,
   MENU_POPUP,
   MenuCheckboxItem,
   MenuGroup,
@@ -22,11 +24,17 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MODAL_DESCRIPTION,
+  MODAL_FOOTER,
   MODAL_POPUP,
+  MODAL_TITLE,
   Popover,
   POPOVER_POPUP,
+  POPOVER_TITLE,
   Sheet,
   Submenu,
+  TOAST,
+  TOOLTIP_POPUP,
 } from ".";
 
 describe("Menu", () => {
@@ -413,5 +421,65 @@ describe("motion invariants", () => {
       const movesAlways = /(^|\s)data-(starting|ending)-style:(scale|-?translate)/.test(classes);
       if (movesAlways) expect(classes).toContain("motion-reduce:scale-100");
     }
+  });
+});
+
+describe("visual language (DESIGN_SYSTEM §3)", () => {
+  const tokens = (classes: string) => classes.split(/\s+/);
+  const OLD_TYPE =
+    /(^|\s)text-(large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)(\s|$)/;
+
+  it.each(
+    Object.entries({
+      MENU_POPUP,
+      MENU_ITEM,
+      MENU_GROUP_LABEL,
+      POPOVER_POPUP,
+      POPOVER_TITLE,
+      "MODAL_POPUP.centered": MODAL_POPUP.centered,
+      "MODAL_POPUP.attached": MODAL_POPUP.attached,
+      ALERT_POPUP,
+      MODAL_TITLE,
+      MODAL_DESCRIPTION,
+      TOOLTIP_POPUP,
+      TOAST,
+    }),
+  )("%s uses the new type scale only and no resting shadow", (_, classes) => {
+    expect(classes).not.toMatch(OLD_TYPE);
+    expect(tokens(classes)).not.toContain("shadow-raised");
+  });
+
+  it("menus: rows take their height from the token; items sit inside the popup's radius", () => {
+    expect(tokens(MENU_ITEM)).toEqual(
+      expect.arrayContaining(["min-h-(--row-chrome)", "rounded-md"]),
+    );
+    expect(tokens(MENU_POPUP)).toEqual(
+      expect.arrayContaining(["rounded-lg", "shadow-popover", "text-ui"]),
+    );
+    expect(tokens(MENU_GROUP_LABEL)).toEqual(
+      expect.arrayContaining(["text-fine", "font-semibold"]),
+    );
+  });
+
+  it("popovers and tooltips are set in ui type and keep the popover shadow", () => {
+    expect(tokens(POPOVER_POPUP)).toEqual(
+      expect.arrayContaining(["rounded-lg", "shadow-popover", "text-ui"]),
+    );
+    expect(tokens(POPOVER_TITLE)).toEqual(expect.arrayContaining(["text-ui", "font-semibold"]));
+    expect(tokens(TOOLTIP_POPUP)).toEqual(expect.arrayContaining(["shadow-popover", "text-ui"]));
+  });
+
+  it("dialogs, sheets and alerts: section title, reading text, the sheet shadow, buttons that wrap", () => {
+    for (const classes of [MODAL_POPUP.centered, ALERT_POPUP]) {
+      expect(tokens(classes)).toEqual(
+        expect.arrayContaining(["rounded-lg", "shadow-sheet", "text-reading"]),
+      );
+    }
+    expect(tokens(MODAL_POPUP.attached)).toEqual(
+      expect.arrayContaining(["rounded-b-lg", "shadow-sheet", "text-reading"]),
+    );
+    expect(tokens(MODAL_TITLE)).toContain("text-section-title");
+    expect(tokens(MODAL_DESCRIPTION)).toContain("text-reading");
+    expect(tokens(MODAL_FOOTER)).toContain("flex-wrap");
   });
 });

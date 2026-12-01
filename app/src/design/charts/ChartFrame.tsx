@@ -120,7 +120,7 @@ export function Legend({
   className?: string | undefined;
 }) {
   return (
-    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-footnote text-label-2", className)}>
+    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-ui text-label-2", className)}>
       {items.map((item) => (
         <li key={item.key} className="flex items-center gap-1.5">
           <span aria-hidden className={cx("size-2 shrink-0 rounded-full", CHART_BG[item.color])} />
@@ -214,7 +214,7 @@ export function ChartFrame({
       aria-describedby={`${id}-summary`}
       className={cx("flex min-w-0 flex-col gap-2", className)}
     >
-      <Heading id={`${id}-title`} className="text-headline text-label">
+      <Heading id={`${id}-title`} className="text-tile-title font-semibold text-label">
         {title}
       </Heading>
       <p id={`${id}-summary`} className="sr-only">
@@ -272,7 +272,7 @@ export function ChartFrame({
             aria-hidden
             data-testid="chart-tooltip"
             className={cx(
-              "pointer-events-none absolute z-10 flex -translate-y-full animate-fade-in flex-col gap-0.5 whitespace-nowrap rounded-sm bg-elevated px-2 py-1 text-footnote text-label shadow-popover",
+              "pointer-events-none absolute z-10 flex -translate-y-full animate-fade-in flex-col gap-0.5 whitespace-nowrap rounded-sm bg-elevated px-2 py-1 text-ui text-label shadow-popover",
               align,
             )}
             style={{ left: tip.x, top: Math.max(0, tip.y - TOOLTIP_GAP) }}
@@ -304,7 +304,7 @@ export function ChartFrame({
       </div>
       {/* sr-only on the wrapper: a table ignores height and would stretch the page. */}
       <div className={showTable ? "overflow-x-auto" : "sr-only"}>
-        <table className="w-full text-footnote text-label tabular-nums">
+        <table className="w-full text-ui text-label tabular-nums">
           <caption className="sr-only">{title}</caption>
           <thead>
             <tr>
