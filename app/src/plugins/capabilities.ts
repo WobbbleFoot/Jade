@@ -24,7 +24,7 @@ export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && (PERMISSIONS as readonly string[]).includes(value);
 }
 
-/** API methods a plugin may call (`athena.call(method, params)`), with the permission each needs. */
+/** API methods a plugin may call (`jade.call(method, params)`), with the permission each needs. */
 export const METHOD_PERMISSIONS = {
   "search.notes": "search:read",
   "search.cards": "search:read",

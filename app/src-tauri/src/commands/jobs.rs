@@ -2,7 +2,7 @@
 //! (P09.03); the managed state parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::JobRegistry;

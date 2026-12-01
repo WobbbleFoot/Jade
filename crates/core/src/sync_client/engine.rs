@@ -6,8 +6,8 @@
 //! transaction and rolls it back on any failure before `finish`). Applying never bumps a usn by
 //! itself: the caller says which usn to stamp ([`ApplyContext::stamp`]).
 
-use athena_sync_types::conflict::{ExistingRow, Side, incoming_wins};
-use athena_sync_types::{
+use jade_sync_types::conflict::{ExistingRow, Side, incoming_wins};
+use jade_sync_types::{
     Chunk, Graves, MAX_CHUNK_ROWS, NoteRow, NotetypeRow, QueueCounts, SanityCounts, SmallChanges,
 };
 use rusqlite::types::Value;
@@ -294,7 +294,7 @@ impl Collection {
         })
     }
 
-    /// Applies the other side's small objects with the conflict rule of `athena-sync-types`.
+    /// Applies the other side's small objects with the conflict rule of `jade-sync-types`.
     pub fn sync_apply_small(&mut self, changes: &SmallChanges, ctx: &ApplyContext) -> Result<()> {
         super::session::check_small(changes)?;
         self.transact_no_undo(|col| {

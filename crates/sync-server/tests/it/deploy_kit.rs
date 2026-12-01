@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use athena_sync_server::clock::ManualClock;
-use athena_sync_server::{AppState, Config, serve};
+use jade_sync_server::clock::ManualClock;
+use jade_sync_server::{AppState, Config, serve};
 
 fn deploy() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy")
@@ -206,7 +206,7 @@ fn backup_keeps_only_the_newest_archives() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&out).unwrap();
     for i in 0..3 {
-        std::fs::write(out.join(format!("athena-2020010{i}T000000Z.tar.gz")), b"x").unwrap();
+        std::fs::write(out.join(format!("jade-2020010{i}T000000Z.tar.gz")), b"x").unwrap();
     }
     let o = Command::new("sh")
         .arg(deploy().join("scripts/backup.sh"))
@@ -234,7 +234,7 @@ async fn healthcheck_flag_reports_server_state() {
         let _ = stopped.await;
     }));
     let check = |port: u16| {
-        Command::new(env!("CARGO_BIN_EXE_athena-sync-server"))
+        Command::new(env!("CARGO_BIN_EXE_jade-sync-server"))
             .arg("--healthcheck")
             .env("BIND_ADDR", format!("0.0.0.0:{port}"))
             .status()

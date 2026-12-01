@@ -1,6 +1,6 @@
 //! 200k-card performance test for the study streak and session summary (CCR-STUDY-SUMMARY b).
 //! Ignored by default (needs a quiet machine); run:
-//! `cargo test -p athena-core --release study_summary_200k -- --ignored --nocapture`.
+//! `cargo test -p jade-core --release study_summary_200k -- --ignored --nocapture`.
 //! Budget (plan, "a few ms at 200k cards"): median of 20 runs under 10 ms for each query.
 //! Data: 2,000,000 revlog rows over 365 study days for 200,000 distinct cards, so the streak
 //! walks 365 days. Revlog-only: neither query reads `cards`.

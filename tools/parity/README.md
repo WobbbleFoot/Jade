@@ -24,7 +24,7 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 
 | File | What Anki computed |
 |---|---|
-| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 11 crafted card states x 5 presets (3 SM-2, 2 FSRS); the two `*_answered_in_future` states have negative elapsed time, where Anki's `elapsedSecs` wraps and Athena clamps (A-Q22, ANKI_ANALYSIS §18.1) |
+| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 11 crafted card states x 5 presets (3 SM-2, 2 FSRS); the two `*_answered_in_future` states have negative elapsed time, where Anki's `elapsedSecs` wraps and Jade clamps (A-Q22, ANKI_ANALYSIS §18.1) |
 | `answer_sequences.json` | card after every answer + revlog rows, with explicit elapsed days/secs between answers (SM-2 and FSRS) |
 | `queue_order.json` | `get_queued_cards` order and counts for each gather/sort/mix/review-order option |
 | `deck_counts.json` | `deck_due_tree` with parent/child limits |

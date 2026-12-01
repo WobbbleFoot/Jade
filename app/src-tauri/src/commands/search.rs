@@ -1,8 +1,8 @@
-//! `search_*` commands. Owner: queues-search. Thin adapters over `athena-core`
+//! `search_*` commands. Owner: queues-search. Thin adapters over `jade-core`
 //! (ARCHITECTURE §5); the managed `State` parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
@@ -12,17 +12,17 @@ use crate::profile::{AppState, with_col};
 #[specta::specta]
 pub async fn search_normalize(text: String) -> Result<String, AppError> {
     // Pure: needs no open collection.
-    athena_core::search::normalize_search(&text)
+    jade_core::search::normalize_search(&text)
 }
 
 /// Builds search text from structured terms. (core step P06.01)
 #[tauri::command]
 #[specta::specta]
 pub async fn search_build(
-    terms: Vec<athena_core::search::SearchTerm>,
-    joiner: athena_core::search::SearchJoiner,
+    terms: Vec<jade_core::search::SearchTerm>,
+    joiner: jade_core::search::SearchJoiner,
 ) -> Result<String, AppError> {
-    athena_core::search::build_search(&terms, joiner)
+    jade_core::search::build_search(&terms, joiner)
 }
 
 /// Matching card ids. (core step P06.02)
@@ -31,8 +31,8 @@ pub async fn search_build(
 pub async fn search_cards(
     state: State<'_, AppState>,
     text: String,
-    order: athena_core::search::SearchOrder,
-) -> Result<Vec<athena_core::ids::CardId>, AppError> {
+    order: jade_core::search::SearchOrder,
+) -> Result<Vec<jade_core::ids::CardId>, AppError> {
     with_col(&state, move |col| col.search_cards(&text, order)).await
 }
 
@@ -42,8 +42,8 @@ pub async fn search_cards(
 pub async fn search_notes(
     state: State<'_, AppState>,
     text: String,
-    order: athena_core::search::SearchOrder,
-) -> Result<Vec<athena_core::ids::NoteId>, AppError> {
+    order: jade_core::search::SearchOrder,
+) -> Result<Vec<jade_core::ids::NoteId>, AppError> {
     with_col(&state, move |col| col.search_notes(&text, order)).await
 }
 
@@ -51,7 +51,7 @@ pub async fn search_notes(
 mod tests {
     use super::*;
     use crate::commands::browser::test_support::{open_state, seed};
-    use athena_core::search::SearchOrder;
+    use jade_core::search::SearchOrder;
 
     #[test]
     fn pure_commands_need_no_collection() {

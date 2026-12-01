@@ -1,7 +1,7 @@
 //! `windows_*` commands (owner: platform, P09.05, CCR-1). The window manager itself lives in
 //! `crate::shell::windows`; this is the thin IPC adapter.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 

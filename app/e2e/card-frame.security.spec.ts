@@ -21,7 +21,7 @@ const PROBE = `
 </script>`;
 
 test("card scripts cannot reach the parent window or IPC @security", async ({ page }) => {
-  // The opaque-origin frame loads its module scripts with CORS. Until athena-card:// (P09.04)
+  // The opaque-origin frame loads its module scripts with CORS. Until jade-card:// (P09.04)
   // serves the frame, stand in for it by allowing the "null" origin on dev-server responses.
   await page.route("**/*", async (route) => {
     if (route.request().headers().origin !== "null") return route.continue();

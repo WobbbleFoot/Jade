@@ -41,7 +41,7 @@ All were checked on 2026-11-30 to exist and to be loadable by an agent.
 
 ## Conflicts (project rules win)
 - **Tauri skill examples** use `.unwrap()` and `webview.eval(...)`. Hard rules: no `unwrap()`/`expect()` in non-test code; card HTML/JS runs only in the sandboxed iframe (ADR-0006).
-- **`apple-design`** is assigned to Apple Designer and the UI agents since A-APPLE-WEB. Its JavaScript spring examples translate to the CSS spring tokens (no animation library), and its gesture sections apply only where Athena has a gesture. `apple-hig` is a review reference. A-Q17 still rules out macOS private API, SF Pro and SF Symbols.
+- **`apple-design`** is assigned to Apple Designer and the UI agents since A-APPLE-WEB. Its JavaScript spring examples translate to the CSS spring tokens (no animation library), and its gesture sections apply only where Jade has a gesture. `apple-hig` is a review reference. A-Q17 still rules out macOS private API, SF Pro and SF Symbols.
 - **`page-transition-animation`:** use its View Transitions API sections; its Framer Motion sections conflict with the no-library rule.
 - **`taste-skill`** is scoped by its own description to company websites: it is for P16.06 (the website), not for app screens.
 - **`liquid-glass`** (SwiftUI only), **`glassmorphism`** (large blurred surfaces on integrated graphics), **`epic-design`** and **`gsap-*`** (animation libraries) stay out of AW steps and app UI. **`react-view-transitions`** is a React component that Preact rules out: screen changes call the DOM API (`DESIGN_SYSTEM.md` §2.5).

@@ -1,25 +1,25 @@
 //! `csv_guid` (CSV-GUID-PARITY): one CSV row with a guid imported into the same target collection
-//! with each duplicate option, through athena-core's public CSV import API, compared with what
+//! with each duplicate option, through jade-core's public CSV import API, compared with what
 //! the official `anki` 26.09.4 logged and left behind (`tools/parity/gen_csv_guid.py`).
 //!
 //! Anki picks the matching key by the guid cell: a non-empty guid is looked up by guid only (an
 //! unknown one is added as new), the first field is used only for an empty guid
 //! (`rslib/src/import_export/text/import.rs:318-335`). The same fixture is also replayed by the
-//! unit test `csv_guid_matches_real_anki` in athena-core (`import_export/text/tests.rs`); the
+//! unit test `csv_guid_matches_real_anki` in jade-core (`import_export/text/tests.rs`); the
 //! target builder and snapshot are duplicated there on purpose (core tests cannot use testkit).
 
 use std::path::PathBuf;
 
-use athena_core::collection::Collection;
-use athena_core::ids::DeckId;
-use athena_core::import_export::CsvDupeResolution;
-use athena_core::notetype::{
+use jade_core::collection::Collection;
+use jade_core::ids::DeckId;
+use jade_core::import_export::CsvDupeResolution;
+use jade_core::notetype::{
     CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
 };
-use athena_core::ops::Op;
-use athena_core::progress::JobContext;
-use athena_core::search::SearchOrder;
-use athena_core::time::FixedClock;
+use jade_core::ops::Op;
+use jade_core::progress::JobContext;
+use jade_core::search::SearchOrder;
+use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::support::{NOW, Report, basic_notetype, collection, diff, load};
@@ -76,7 +76,7 @@ fn target(clock: &FixedClock) -> Collection {
     col
 }
 
-fn previews(log: &[athena_core::import_export::LogNote]) -> Value {
+fn previews(log: &[jade_core::import_export::LogNote]) -> Value {
     Value::Array(log.iter().map(|n| json!(n.preview)).collect())
 }
 
@@ -126,7 +126,7 @@ pub fn csv_guid() {
             let mut col = target(&clock);
             clock.advance_secs(LATER_SECS);
             let path: PathBuf = std::env::temp_dir().join(format!(
-                "athena-parity-csv-guid-{}-{name}-{option}.tsv",
+                "jade-parity-csv-guid-{}-{name}-{option}.tsv",
                 std::process::id()
             ));
             std::fs::write(&path, format!("{header}{}\n", row.join("\t"))).unwrap();

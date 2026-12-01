@@ -29,7 +29,7 @@ if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; th
     notes+=("benches SKIP(load ${load} > 16; rerun at checkpoint)")
   elif [ "$LEVEL" = checkpoint ]; then
     # Benches run only at checkpoints on a quiet machine (owner, 2026-11-28): merge-time timings were load noise.
-    run_logged g7-bench cargo bench -p athena-core $(for b in crates/core/benches/*.rs; do printf -- "--bench %s " "$(basename "$b" .rs)"; done) -- --baseline main --noplot || fail "benches (no baseline? master: cargo bench -p athena-core --bench <name> -- --save-baseline main)"
+    run_logged g7-bench cargo bench -p jade-core $(for b in crates/core/benches/*.rs; do printf -- "--bench %s " "$(basename "$b" .rs)"; done) -- --baseline main --noplot || fail "benches (no baseline? master: cargo bench -p jade-core --bench <name> -- --save-baseline main)"
     grep -q 'Performance has regressed' "$LOGDIR/g7-bench.log" && fail "benchmark regression (see target/gates/g7-bench.log)"
     notes+=("benches")
   fi

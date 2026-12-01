@@ -71,8 +71,8 @@ export default defineConfig(
     // WCAG 2.4.7: never remove the outline without a focus-visible ring (see the rule).
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/**/*.test.{ts,tsx}"],
-    plugins: { athena: focusRing },
-    rules: { "athena/no-bare-outline-none": "error" },
+    plugins: { jade: focusRing },
+    rules: { "jade/no-bare-outline-none": "error" },
   },
   {
     // Plain-JS config files: untyped third-party plugins, so skip type-aware rules.

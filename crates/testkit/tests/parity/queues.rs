@@ -2,19 +2,19 @@
 //! queues-search unit tests (`builder_tests.rs::parity_collection`, `counts_tests.rs::Fixture`),
 //! but every value comes from the fixture input.
 
-use athena_core::cards::CardQueue;
-use athena_core::collection::Collection;
-use athena_core::deckconfig::{
+use jade_core::cards::CardQueue;
+use jade_core::collection::Collection;
+use jade_core::deckconfig::{
     DeckConfigInner, NewCardGatherPriority, NewCardSortOrder, ReviewCardOrder, ReviewMix,
 };
-use athena_core::decks::DeckKind;
-use athena_core::ids::{CardId, DeckId, NoteId};
-use athena_core::notes::Note;
-use athena_core::notetype::{CardTemplate, NoteField, Notetype};
-use athena_core::ops::Op;
-use athena_core::scheduler::queue::{DeckTreeNodeWithCounts, QueueEntryKind};
-use athena_core::scheduler::states::Rating;
-use athena_core::time::FixedClock;
+use jade_core::decks::DeckKind;
+use jade_core::ids::{CardId, DeckId, NoteId};
+use jade_core::notes::Note;
+use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+use jade_core::ops::Op;
+use jade_core::scheduler::queue::{DeckTreeNodeWithCounts, QueueEntryKind};
+use jade_core::scheduler::states::Rating;
+use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::support::{Report, collection, craft, diff, int, load, scenarios};
@@ -116,13 +116,13 @@ pub fn add_note(col: &mut Collection, nt: &Notetype, nid: i64, deck: DeckId, pos
     col.transact(Op::AddNote, |col| {
         col.add_note_only(&mut note)?;
         for ord in 0..nt.templates.len() {
-            col.add_card(&mut athena_core::cards::Card {
+            col.add_card(&mut jade_core::cards::Card {
                 id: CardId(nid * 100 + i64::try_from(ord).unwrap()),
                 note_id: note.id,
                 deck_id: deck,
                 template_idx: u16::try_from(ord).unwrap(),
                 due: position,
-                ..athena_core::cards::Card::default()
+                ..jade_core::cards::Card::default()
             })?;
         }
         Ok(())

@@ -1,4 +1,4 @@
-//! `athena-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
+//! `jade-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
 //!
 //! Serves only the frame document and Vite's hashed `/assets/*` files from the app's embedded
 //! assets. The document carries the strict card CSP; every response allows any origin because
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn frame_document_carries_the_card_csp() {
-        for base in ["athena-card://localhost", "http://athena-card.localhost"] {
+        for base in ["jade-card://localhost", "http://jade-card.localhost"] {
             let res = get(&format!("{base}/frame.html"));
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn frame_scripts_load_cross_origin() {
-        let res = get("athena-card://localhost/assets/cardFrame-abc.js");
+        let res = get("jade-card://localhost/assets/cardFrame-abc.js");
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()["content-type"], "text/javascript");
         assert_eq!(res.headers()["access-control-allow-origin"], "*");
@@ -135,7 +135,7 @@ mod tests {
             "/assets/",
             "/frame.html/../index.html",
         ] {
-            let res = get(&format!("athena-card://localhost{path}"));
+            let res = get(&format!("jade-card://localhost{path}"));
             assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
         }
     }
@@ -144,7 +144,7 @@ mod tests {
     fn rejects_writes() {
         let req = Request::builder()
             .method("POST")
-            .uri("athena-card://localhost/frame.html")
+            .uri("jade-card://localhost/frame.html")
             .body(Vec::new())
             .unwrap();
         assert_eq!(serve(&req, lookup).status(), StatusCode::METHOD_NOT_ALLOWED);

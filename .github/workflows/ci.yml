@@ -6,7 +6,7 @@
 #               Vitest and Playwright once; G2–G6 and G8 reuse G1's results).
 #   native      macOS + Windows: cargo nextest only (the UI suites run against a mock backend in
 #               Chromium, so they are platform-independent). Pushes to main and manual "all" runs.
-#   heavy       Nightly: nextest with ATHENA_HEAVY_CASES=full (fuzz/property loops at full size).
+#   heavy       Nightly: nextest with JADE_HEAVY_CASES=full (fuzz/property loops at full size).
 #   fork-build  Unsigned installers on 3 OSes: manual runs, v* tags and a weekly schedule.
 name: CI
 
@@ -101,7 +101,7 @@ jobs:
         run: pnpm -C app install --frozen-lockfile
       - name: Playwright browser
         run: pnpm -C app exec playwright install --with-deps chromium
-      # G2's export check has real Anki import Athena's .apkg exports. It needs the pinned `anki`
+      # G2's export check has real Anki import Jade's .apkg exports. It needs the pinned `anki`
       # package where `python3 -I` can see it (system site-packages, not --user).
       - name: Anki for the export check (pinned)
         run: sudo python3 -m pip install --break-system-packages -r tools/parity/requirements.txt
@@ -210,9 +210,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - name: cargo nextest (ATHENA_HEAVY_CASES=full)
+      - name: cargo nextest (JADE_HEAVY_CASES=full)
         env:
-          ATHENA_HEAVY_CASES: full
+          JADE_HEAVY_CASES: full
         run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
 
   # P16.08: a fork with no secrets must be able to build installable artifacts.
@@ -307,11 +307,11 @@ jobs:
         run: ./packaging/smoke/windows.ps1
 
       - name: Sync server binary ([profile.ci-release])
-        run: cargo build --locked --profile ci-release -p athena-sync-server
+        run: cargo build --locked --profile ci-release -p jade-sync-server
 
       - name: Sync server container
         if: runner.os == 'Linux'
-        run: docker build -f packaging/sync-server/Dockerfile -t athena-sync-server:fork-build .
+        run: docker build -f packaging/sync-server/Dockerfile -t jade-sync-server:fork-build .
 
       - name: Upload unsigned installers
         # The unsigned Windows installer is not uploaded for now (master, 2026-11-30). The Windows
@@ -319,7 +319,7 @@ jobs:
         if: runner.os != 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: athena-unsigned-${{ runner.os }}
+          name: jade-unsigned-${{ runner.os }}
           if-no-files-found: error
           path: |
             target/release/bundle/deb/*.deb
@@ -328,5 +328,5 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*-setup.exe
-            target/ci-release/athena-sync-server
-            target/ci-release/athena-sync-server.exe
+            target/ci-release/jade-sync-server
+            target/ci-release/jade-sync-server.exe

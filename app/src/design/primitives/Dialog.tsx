@@ -57,7 +57,7 @@ export const MODAL_VIEWPORT_CENTERED =
 export const MODAL_VIEWPORT_ATTACHED = "fixed inset-x-0 top-0 z-50 flex justify-center px-6";
 
 const POPUP_BASE =
-  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: focus moves to a control inside
+  // eslint-disable-next-line jade/no-bare-outline-none -- popup surface: focus moves to a control inside
   "flex w-full flex-col gap-4 bg-elevated p-5 text-body text-label shadow-sheet outline-none transition-[opacity,scale,translate] data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 export const MODAL_POPUP: Readonly<Record<"centered" | "attached", string>> = {

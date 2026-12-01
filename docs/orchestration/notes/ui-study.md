@@ -7,7 +7,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Study feature lives in `app/src/features/study/`: `session.ts` (StudySession, framework-free store with subscribe/getSnapshot), `Reviewer.tsx` (UI), `StudyScreen.tsx` (route entry, IPC api), `api.ts` (StudyApi over `commands`), `strings.ts` (STUDY_STRINGS, i18n later), `format.ts` (interval labels), `keys.ts`, `perf.ts` (marks), `gallery.tsx` (STUDY_GALLERY_SECTIONS), `test-fixtures.ts` (fakeApi/fakeCard).
 - Three CardFrame slots rotate (active/next/outgoing); iframes stay mounted (BLANK_CARD when empty) so prefetch never reboots a frame.
 - Card frame protocol v1 now has frame→host `key` (forwarded keys outside text fields) → `CardFrame onKey`.
-- Perf measure name: `athena:study:answer-to-next` (markAnswer in session default onAnswer, markNextShown in Reviewer layout effect).
+- Perf measure name: `jade:study:answer-to-next` (markAnswer in session default onAnswer, markNextShown in Reviewer layout effect).
 - P11.05a: actions are bus `MenuAction`s in reviewer scope (`ReviewerActions.tsx` useReviewerActions); frame keys map via `reviewerActionForKey` (catalogue + Z/F5). After an action: `session.idle()` → command → `session.start()` + toast with Undo. P11.05b done: `modes.ts` + `ReviewerModes.tsx` (auto-advance, two-button, time limit sheet, full screen edge reveal, leech via `StudyApi.answer` → `{ leeched }`).
 - React Compiler memoises components: tests that rely on re-render with the same props need state changes (fake timers).
 - Handoff rule (§2a): `docs/orchestration/handoffs/<STEP>.md` every ~40 calls; delete in final commit.
@@ -193,7 +193,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## CARDFRAME-REVEAL
 
 - Fade lives in `card-frame/runtime.ts` (`startReveal`): runs in `render()` right after `innerHTML` + `runScripts`, only when the previous render was question and the new one is answer, and `#answer` exists. Teardown (`endFade`) on finish, cancel, and at the start of the next render.
-- Bare text is wrapped in `<athena-reveal>` (no attributes); unwrap moves children back, so the original text node survives. Tested.
+- Bare text is wrapped in `<jade-reveal>` (no attributes); unwrap moves children back, so the original text node survives. Tested.
 - Playwright facts (proved): `animations: "disabled"` DOES reach the sandboxed frame (2 running animations at reveal, none after a screenshot), so screenshots are safe. axe is NOT safe: with the fade paused at 60 ms axe reports `color-contrast` on `.back, .example`. So `waitForCardFrames` now also waits for no running finite animation in any child frame (`expect.poll`, no sleep).
 - Gallery sections that really reveal: `study-reviewer-answer`, `study-reviewer-worst` (`DemoReviewer reveal` calls `session.reveal()` after mount). Also `insights-flow.spec.ts` runs `axeViolations` right after "Show answer" without `waitForCardFrames` (not my path; small race window, see report).
 - Tooling: the Bash guard refuses chained `cmd && cmd` and `cd ... && ...` in worktrees and refuses `just --justfile` flags; use plain `just check-fast` and `pnpm -C <abs>/app exec ...`. A refused compound command runs NOTHING (my first test append silently did not happen: always grep after).

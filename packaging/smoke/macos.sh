@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # macOS packaging smoke test (P16.02): the .app's Info.plist declares the .apkg/.colpkg
-# document types and the athena:// URL scheme, the icon and legal files are inside the
+# document types and the jade:// URL scheme, the icon and legal files are inside the
 # bundle, and the .dmg verifies.
 #
 #   packaging/smoke/macos.sh [bundle dir, default ${CARGO_TARGET_DIR:-target}/release/bundle]
@@ -28,10 +28,10 @@ for ext in apkg colpkg; do
 done
 
 url_types="$(json CFBundleURLTypes)"
-if python3 -c 'import json,sys; t=json.loads(sys.argv[1] or "[]"); sys.exit(0 if any("athena" in d.get("CFBundleURLSchemes",[]) for d in t) else 1)' "$url_types"; then
-  pass "URL scheme athena://"
+if python3 -c 'import json,sys; t=json.loads(sys.argv[1] or "[]"); sys.exit(0 if any("jade" in d.get("CFBundleURLSchemes",[]) for d in t) else 1)' "$url_types"; then
+  pass "URL scheme jade://"
 else
-  fail "CFBundleURLTypes lacks athena"
+  fail "CFBundleURLTypes lacks jade"
 fi
 
 icon="$(plutil -extract CFBundleIconFile raw -o - "$plist" 2>/dev/null)"

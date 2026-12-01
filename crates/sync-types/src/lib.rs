@@ -1,8 +1,8 @@
-//! Wire types shared by the Athena sync client and server (`docs/SYNC_PROTOCOL.md`, "Athena Sync
+//! Wire types shared by the Jade sync client and server (`docs/SYNC_PROTOCOL.md`, "Jade Sync
 //! v1").
 //!
 //! This crate is the single definition of the protocol's JSON shapes. The client engine
-//! (`athena-core::sync_client`, P13.06) and the server (`athena-sync-server`, P13.02+) both use
+//! (`jade-core::sync_client`, P13.06) and the server (`jade-sync-server`, P13.02+) both use
 //! these types, and `tests/schema_snapshot.rs` compares their JSON Schema against the committed
 //! `schema/sync-v1.schema.json`, so neither side can change the wire format by accident.
 //!
@@ -39,7 +39,7 @@ pub use rows::*;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Request header carrying [`PROTOCOL_VERSION`]. Unsupported or missing → `426`.
-pub const VERSION_HEADER: &str = "X-Athena-Sync-Version";
+pub const VERSION_HEADER: &str = "X-Jade-Sync-Version";
 
 /// Auth scheme for `Authorization: Bearer <access_token>`.
 pub const AUTH_SCHEME: &str = "Bearer";

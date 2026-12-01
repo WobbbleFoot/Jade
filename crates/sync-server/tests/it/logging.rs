@@ -10,11 +10,11 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use athena_sync_server::app::AppState;
-use athena_sync_server::{Config, router};
-use athena_sync_types::VERSION_HEADER;
-use athena_sync_types::account::TokenResponse;
-use athena_sync_types::endpoints as ep;
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, router};
+use jade_sync_types::VERSION_HEADER;
+use jade_sync_types::account::TokenResponse;
+use jade_sync_types::endpoints as ep;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;

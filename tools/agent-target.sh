@@ -14,8 +14,8 @@
 # parked PARTIAL plus a fix agent). Two worktrees never share a target dir, so neither replaces
 # test binaries the other is running or overwrites its nextest JUnit report. A slot is free once
 # its owner worktree is gone. With no free slot the worktree keeps its own target/.
-# Disk: a slot over ATHENA_TARGET_MAX_GB (default 8) starts empty; while all slots together exceed
-# ATHENA_TARGET_TOTAL_GB (default 40), free slots are deleted, least recently claimed first.
+# Disk: a slot over JADE_TARGET_MAX_GB (default 8) starts empty; while all slots together exceed
+# JADE_TARGET_TOTAL_GB (default 40), free slots are deleted, least recently claimed first.
 set -euo pipefail
 
 agent=${1:-}
@@ -34,9 +34,9 @@ if [ -e "$cfg" ] && ! grep -qF "$marker" "$cfg"; then
   exit 3
 fi
 
-base=${ATHENA_TARGET_BASE:-$HOME/.cache/athena-target}
-max_kb=$((${ATHENA_TARGET_MAX_GB:-8} * 1024 * 1024))
-total_kb=$((${ATHENA_TARGET_TOTAL_GB:-40} * 1024 * 1024))
+base=${JADE_TARGET_BASE:-$HOME/.cache/jade-target}
+max_kb=$((${JADE_TARGET_MAX_GB:-8} * 1024 * 1024))
+total_kb=$((${JADE_TARGET_TOTAL_GB:-40} * 1024 * 1024))
 mkdir -p "$base"
 exec 9>"$base/.lock"
 flock 9 # one claim at a time
@@ -56,7 +56,7 @@ fi
 echo "$root" >"$slot.owner"
 
 if [ -d "$slot" ] && [ "$(du -sk "$slot" | cut -f1)" -gt "$max_kb" ]; then
-  echo "agent-target: $slot is over ${ATHENA_TARGET_MAX_GB:-8} GB; starting it empty"
+  echo "agent-target: $slot is over ${JADE_TARGET_MAX_GB:-8} GB; starting it empty"
   rm -rf "$slot"
 fi
 while [ "$(du -sk "$base" | cut -f1)" -gt "$total_kb" ]; do
@@ -67,7 +67,7 @@ while [ "$(du -sk "$base" | cut -f1)" -gt "$total_kb" ]; do
     if unused "$d"; then victim=$d; fi
   done < <(ls -t "$base"/*.owner 2>/dev/null)
   [ -n "$victim" ] || break
-  echo "agent-target: all slots over ${ATHENA_TARGET_TOTAL_GB:-40} GB; deleting unused $victim"
+  echo "agent-target: all slots over ${JADE_TARGET_TOTAL_GB:-40} GB; deleting unused $victim"
   rm -rf "$victim" "$victim.owner"
 done
 

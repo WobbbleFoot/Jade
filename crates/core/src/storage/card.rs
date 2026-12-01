@@ -114,7 +114,7 @@ impl SqliteStorage {
     /// Deletes a card, its revlog rows and writes its grave. Returns its note id (`None` if it
     /// did not exist).
     ///
-    /// Athena departs from Anki here (owner, 2026-11-29): a card's statistics live and die with
+    /// Jade departs from Anki here (owner, 2026-11-29): a card's statistics live and die with
     /// the card. The revlog rows go through `delete_row`, so they are recorded and one undo brings
     /// them back. Revlog has no graves: sync inserts revlog by id and never deletes it.
     pub(crate) fn remove_card_with_grave(&self, card: CardId, usn: Usn) -> Result<Option<NoteId>> {

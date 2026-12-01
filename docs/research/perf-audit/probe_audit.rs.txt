@@ -1,5 +1,5 @@
 //! PERF-AUDIT throwaway probes (research worktree only, never committed).
-//! Run: cargo test --release -p athena-core --lib probe_audit -- --ignored --nocapture --test-threads=1
+//! Run: cargo test --release -p jade-core --lib probe_audit -- --ignored --nocapture --test-threads=1
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr, dead_code)]
 
 use std::collections::BTreeMap;
@@ -247,7 +247,7 @@ fn fresh_copy(src: &Path, name: &str) -> PathBuf {
         let _ = std::fs::remove_file(format!("{}{ext}", dst.display()));
     }
     std::fs::copy(src, &dst).unwrap();
-    if std::env::var_os("ATHENA_PROBE_SYNC_COPY").is_some() {
+    if std::env::var_os("JADE_PROBE_SYNC_COPY").is_some() {
         std::fs::File::open(&dst).unwrap().sync_all().unwrap();
     }
     dst
@@ -281,7 +281,7 @@ fn probe_audit_study_loop() {
     open_stat.times.push(t.elapsed());
     open_stat.calls = 1;
     open_stat.report(0);
-    if std::env::var_os("ATHENA_PROBE_NOCKPT").is_some() {
+    if std::env::var_os("JADE_PROBE_NOCKPT").is_some() {
         col.storage.db().pragma_update(None, "wal_autocheckpoint", 0).unwrap();
     }
     let log = trace(&mut col);
@@ -484,7 +484,7 @@ fn probe_audit_import_30k() {
     let dir = probe_dir();
     let apkg = dir.join("n30k.apkg");
     assert!(apkg.exists(), "run probe_audit_export_30k first");
-    let target = if std::env::var_os("ATHENA_PROBE_INTO_BIG").is_some() {
+    let target = if std::env::var_os("JADE_PROBE_INTO_BIG").is_some() {
         fresh_copy(&big(), "import-target.db")
     } else {
         let t = dir.join("import-target.db");
@@ -521,7 +521,7 @@ fn probe_audit_long_jobs() {
     let path = fresh_copy(&src, "jobs.db");
     let mut col = open(&path);
     let log = trace(&mut col);
-    eprintln!("PROBE flags={:?}", std::env::var("ATHENA_PROTO").unwrap_or_default());
+    eprintln!("PROBE flags={:?}", std::env::var("JADE_PROTO").unwrap_or_default());
 
     let mut b = Stat::new("maybe_backup(force) 200k cards");
     let before = rss_kib();

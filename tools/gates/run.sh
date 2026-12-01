@@ -33,7 +33,7 @@ export GATE_LEVEL="$LEVEL" GATE_PATHS="$PATHS" GATE_CCR="$CCR"
 # One id per invocation: G2–G6 and G8 reuse what G1 (and G4) already ran in it (CI-SPEED).
 export GATE_RUN_ID="${GATE_RUN_ID:-$(date +%s)-$$}"
 # Heavy property/fuzz loops run at full size only here and in the nightly CI job (owner, 2026-11-29).
-[ "$LEVEL" = checkpoint ] && export ATHENA_HEAVY_CASES=full
+[ "$LEVEL" = checkpoint ] && export JADE_HEAVY_CASES=full
 start=$(date +%s); failed=(); passed=(); skipped=()
 for id in G0 G1 G2 G3 G4 G5 G6 G7 G8 GN; do
   [[ " ${AT[$id]} " == *" $LEVEL "* ]] || continue

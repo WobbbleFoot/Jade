@@ -176,12 +176,12 @@ fn other_blobs_over_64_kib_are_dropped_and_reported() {
     );
 }
 
-/// With `ATHENA_OTHER_DIR` set: imports `anki-addon-{latest,legacy}.apkg` (written by
-/// `tools/parity/check_other.py make`) and writes our re-exports `athena-addon-*.apkg` there,
+/// With `JADE_OTHER_DIR` set: imports `anki-addon-{latest,legacy}.apkg` (written by
+/// `tools/parity/check_other.py make`) and writes our re-exports `jade-addon-*.apkg` there,
 /// for `check_other.py check` to import into real Anki and look for the add-on keys.
 #[test]
 fn other_blobs_for_the_anki_cross_check() {
-    let Some(base) = std::env::var_os("ATHENA_OTHER_DIR") else {
+    let Some(base) = std::env::var_os("JADE_OTHER_DIR") else {
         return;
     };
     let base = std::path::PathBuf::from(base);
@@ -194,7 +194,7 @@ fn other_blobs_for_the_anki_cross_check() {
             let out = export(&mut col, &dir, legacy);
             std::fs::copy(
                 out,
-                base.join(format!("athena-addon-{source}-to-{format}.apkg")),
+                base.join(format!("jade-addon-{source}-to-{format}.apkg")),
             )
             .unwrap();
         }

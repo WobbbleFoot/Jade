@@ -1,5 +1,5 @@
 # Windows packaging smoke test (P16.02).
-#  - NSIS: silent per-user install, then check the .apkg/.colpkg associations and the athena://
+#  - NSIS: silent per-user install, then check the .apkg/.colpkg associations and the jade://
 #    URL protocol in the registry, the installed exe and legal files; then silent uninstall.
 #  - MSI: administrative extract (no install), then check the exe and legal files are in the
 #    package and the Extension/Registry tables declare the associations and the scheme.
@@ -39,8 +39,8 @@ if ($setup) {
   foreach ($ext in '.apkg', '.colpkg') {
     Check (Test-Path "Registry::HKEY_CLASSES_ROOT\$ext") "association $ext registered"
   }
-  $proto = "Registry::HKEY_CLASSES_ROOT\athena"
-  Check ((Test-Path $proto) -and ($null -ne (Get-ItemProperty $proto -Name 'URL Protocol' -ErrorAction SilentlyContinue))) 'athena:// URL protocol registered'
+  $proto = "Registry::HKEY_CLASSES_ROOT\jade"
+  Check ((Test-Path $proto) -and ($null -ne (Get-ItemProperty $proto -Name 'URL Protocol' -ErrorAction SilentlyContinue))) 'jade:// URL protocol registered'
   $uninstaller = Get-ChildItem $installDir -Filter 'uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($uninstaller) { Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait | Out-Null }
 } else { Fail 'no NSIS installer found' }
@@ -49,8 +49,8 @@ if ($setup) {
 $msi = Get-ChildItem (Join-Path $Bundle 'msi') -Filter '*.msi' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($msi) {
   Write-Host "msi: $($msi.Name)"
-  $extract = Join-Path $env:RUNNER_TEMP 'athena-msi'
-  if (-not $env:RUNNER_TEMP) { $extract = Join-Path ([IO.Path]::GetTempPath()) 'athena-msi' }
+  $extract = Join-Path $env:RUNNER_TEMP 'jade-msi'
+  if (-not $env:RUNNER_TEMP) { $extract = Join-Path ([IO.Path]::GetTempPath()) 'jade-msi' }
   $p = Start-Process msiexec.exe -ArgumentList '/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$extract`"" -Wait -PassThru
   Check ($p.ExitCode -eq 0) "administrative extract exit code ($($p.ExitCode))"
   Check ([bool](Get-ChildItem $extract -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue)) 'app exe in package'
@@ -74,7 +74,7 @@ if ($msi) {
   foreach ($ext in 'apkg', 'colpkg') {
     Check (($exts -contains $ext) -or ($keys | Where-Object { $_ -like "*.$ext*" })) "msi declares .$ext"
   }
-  Check ([bool]($keys | Where-Object { $_ -match '(^|\\)athena($|\\)' })) 'msi registers athena://'
+  Check ([bool]($keys | Where-Object { $_ -match '(^|\\)jade($|\\)' })) 'msi registers jade://'
 } else { Fail 'no MSI found' }
 
 Write-Host ''

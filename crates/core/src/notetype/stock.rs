@@ -1,6 +1,6 @@
 //! Stock note types (P02.06, ANALYSIS §11.4).
 //!
-//! Field and template structure follow Anki's `notetype/stock.rs` (RULE). The CSS is Athena's
+//! Field and template structure follow Anki's `notetype/stock.rs` (RULE). The CSS is Jade's
 //! (DESIGN_SYSTEM §2.2). It runs inside the sandboxed card frame and keeps selectors to a single
 //! class, id or element, so user `cardCss` (P14.03) injected after it wins without `!important`.
 

@@ -1,8 +1,8 @@
 # Speed and size audit (PERF-AUDIT)
 
-_Research session `athena-speed-size-audit`, 2026-11-29, on `main` at `2411bc8`._
+_Research session `jade-speed-size-audit`, 2026-11-29, on `main` at `2411bc8`._
 
-**Brief (owner):** make Athena as fast as possible first, then smaller (less source and a smaller shipped app), ranked by payoff. **Scope:** `crates/core`, `app/src-tauri` and the IPC layer, `crates/sync-server`, `crates/sync-types`, dependencies, build and the Rust tests. **Out of scope:** the frontend (`app/src`; it was read only to see which commands it calls) and the CI pipeline itself (master's CI-SPEED owns it; overlaps are marked **[CI-SPEED]**).
+**Brief (owner):** make Jade as fast as possible first, then smaller (less source and a smaller shipped app), ranked by payoff. **Scope:** `crates/core`, `app/src-tauri` and the IPC layer, `crates/sync-server`, `crates/sync-types`, dependencies, build and the Rust tests. **Out of scope:** the frontend (`app/src`; it was read only to see which commands it calls) and the CI pipeline itself (master's CI-SPEED owns it; overlaps are marked **[CI-SPEED]**).
 
 No product code was changed. Every number below comes from builds and throwaway probes in a separate worktree (Appendix A). Each prototype was switched by an environment flag inside one release binary, so "before" and "after" ran on the same build, data and machine minutes. The machine is the §7 reference class: an i5-8350U (ThinkPad T480), 8 threads, 15 GB, NVMe. The probe matrix ran in a quiet slot from master (load 2–3). The probe collection has 200k cards, 100k notes, 51 decks and 560k revlog rows.
 
@@ -56,7 +56,7 @@ Speed first, then size. "Measured" means before/after on the same binary; "est."
 | empty | **52.2 s** (41.3 s in guid queries) | **9.4 s** | **4.6 s** |
 | 100k notes (re-import) | **47.9 s** (43.2 s in guid queries) | **3.5 s** | — |
 
-**Anki** loads `note_guid_map()` once per import (`rslib/src/import_export/package/apkg/import/notes.rs:338-351`) and does not add notes created during the import to it. **Parity note:** today Athena finds a note added earlier in the same package, so a package with duplicate guids imports differently from Anki. The map fixes speed and parity at once. **interop-parity** should add a test with two notes sharing one guid.
+**Anki** loads `note_guid_map()` once per import (`rslib/src/import_export/package/apkg/import/notes.rs:338-351`) and does not add notes created during the import to it. **Parity note:** today Jade finds a note added earlier in the same package, so a package with duplicate guids imports differently from Anki. The map fixes speed and parity at once. **interop-parity** should add a test with two notes sharing one guid.
 
 **Also:** peak RSS is 410 MB for a 4 MB package (undo recording plus the in-memory `ImportSet`). Worth a follow-up once the time is fixed.
 
@@ -71,7 +71,7 @@ Speed first, then size. "Measured" means before/after on the same binary; "est."
 
 That's about one answer in 65 over the 50 ms budget on a fast NVMe. On eMMC, a spinning disk, or Windows with an antivirus scanner it will be much worse.
 
-**Anki** sets no `synchronous` pragma, so it uses SQLite's default FULL: one fsync per commit (per answer) plus the same checkpoint stall (`rslib/src/storage/sqlite.rs:52-73`). Athena's NORMAL is already better on average, so this is not a parity question.
+**Anki** sets no `synchronous` pragma, so it uses SQLite's default FULL: one fsync per commit (per answer) plus the same checkpoint stall (`rslib/src/storage/sqlite.rs:52-73`). Jade's NORMAL is already better on average, so this is not a parity question.
 
 **Recommendation.** Take checkpoints off the answer path:
 - Set `wal_autocheckpoint=0` on the collection connection.
@@ -123,7 +123,7 @@ With a large intraday-learning queue (stress dataset, ~4,000 due learning cards 
 
 ### 2.6 Media protocol (#6)
 
-- `app/src-tauri/src/protocols/mod.rs:21-31` resolves each `athena-media://` request through `with_col_blocking`, i.e. the collection mutex. Core only needs the media folder path (`crates/core/src/media/mod.rs:52-55`, validate plus join). **Recommendation:** keep the open profile's media folder in `AppState` outside the mutex, so media never waits for a job.
+- `app/src-tauri/src/protocols/mod.rs:21-31` resolves each `jade-media://` request through `with_col_blocking`, i.e. the collection mutex. Core only needs the media folder path (`crates/core/src/media/mod.rs:52-55`, validate plus join). **Recommendation:** keep the open profile's media folder in `AppState` outside the mutex, so media never waits for a job.
 - `protocols/http_util.rs:63-64` turns `bytes=N-` into "until end of file", and `media.rs:94-97` reads the whole range into a `Vec`. Browsers open audio and video with `Range: bytes=0-`, so a 100 MB video is read and copied whole on first play. **Recommendation:** cap open-ended ranges, e.g. to 4 MiB, and answer 206 with the real end (RFC 9110 allows this).
 - `media.rs:105` sends `Cache-Control: no-cache` with no `ETag` or `Last-Modified`, so revalidation can never return 304. Add `ETag` = mtime+size and honour `If-None-Match`. Whether WebKitGTK and WebView2 cache custom-scheme responses at all should be checked in the real app; this is the one item here I could not measure.
 
@@ -154,7 +154,7 @@ The `setup` hook runs on the main thread before the event loop serves the window
 - **Recommendations:**
   - Keyset paging on Anki's order `(sfld COLLATE NOCASE, ord, id)`, so the order is unchanged and any page costs as much as the first.
   - Compute the total once per search and reuse it for later pages until the next `OpChanges`.
-  - For `field:*x*`, port Anki's SQL. Anki writes one positional `n.flds LIKE '%\x1f…\x1f%'` per note type (`rslib/src/search/sqlwriter.rs:690-725`), so SQLite runs one native LIKE per row. Athena calls the Rust function `field_at_index(n.flds, ord)` on every row and then runs LIKE on its result (`crates/core/src/search/sqlwriter.rs:324-331`), which allocates a string per row. Porting Anki's form also aligns the SQL with Anki's; the search parity fixtures must stay green.
+  - For `field:*x*`, port Anki's SQL. Anki writes one positional `n.flds LIKE '%\x1f…\x1f%'` per note type (`rslib/src/search/sqlwriter.rs:690-725`), so SQLite runs one native LIKE per row. Jade calls the Rust function `field_at_index(n.flds, ord)` on every row and then runs LIKE on its result (`crates/core/src/search/sqlwriter.rs:324-331`), which allocates a string per row. Porting Anki's form also aligns the SQL with Anki's; the search parity fixtures must stay green.
 - The UI still calls the unpaged `browser_search` (200k ids, about 2.8 MB of JSON, est.); WIRE-P15.01b is already queued.
 
 ### 2.9 Measured and not worth doing now
@@ -167,7 +167,7 @@ The `setup` hook runs on the main thread before the event loop serves the window
 
 - **Load balancer:** `SELECT id, nid, did, due FROM cards WHERE due >= ?1 AND due < ?2` scans all cards once per study session (25 ms of the 33 ms queue build). The query is Anki's exactly, quirks included (`scheduler/load_balancer.rs:285-301`). An index on `due` would help, but it changes the schema and write cost for 25 ms once per session. Not recommended.
 - **Templates are parsed on every render,** as in Anki. 66 µs per render with caches.
-- **Revlog id on collision (parity note, not a speed item):** when an explicit id (the answer time in ms) is taken, Athena bumps it by 1 ms and checks again until free (`crates/core/src/revlog/mod.rs:89-93`; its comment says this matches Anki). Anki instead takes `max(id) + 1` inside the same INSERT (`rslib/src/storage/revlog/add.sql:14-25`). Collisions need two answers in the same millisecond, so this almost never happens in real use, but the chosen ids differ when it does. My fixed-clock probe hit it: 151 lookups per answer, which is why §2.4's answer counts include revlog-id lookups. interop-parity should record this in OPEN_QUESTIONS.
+- **Revlog id on collision (parity note, not a speed item):** when an explicit id (the answer time in ms) is taken, Jade bumps it by 1 ms and checks again until free (`crates/core/src/revlog/mod.rs:89-93`; its comment says this matches Anki). Anki instead takes `max(id) + 1` inside the same INSERT (`rslib/src/storage/revlog/add.sql:14-25`). Collisions need two answers in the same millisecond, so this almost never happens in real use, but the chosen ids differ when it does. My fixed-clock probe hit it: 151 lookups per answer, which is why §2.4's answer counts include revlog-id lookups. interop-parity should record this in OPEN_QUESTIONS.
 
 ---
 
@@ -175,16 +175,16 @@ The `setup` hook runs on the main thread before the event loop serves the window
 
 ### 3.1 Shipped binary
 
-Release `athena-app` (Linux, LTO fat, `codegen-units=1`, built with a placeholder frontend): **24.5 MB stripped**, of which `.text` is 19.2 MB. The real frontend adds its brotli-compressed bundle on top; G7 tracks that. The sync server is **8.3 MB** stripped.
+Release `jade-app` (Linux, LTO fat, `codegen-units=1`, built with a placeholder frontend): **24.5 MB stripped**, of which `.text` is 19.2 MB. The real frontend adds its brotli-compressed bundle on top; G7 tracks that. The sync server is **8.3 MB** stripped.
 
 Where the code goes (`cargo bloat --crates`, then exclusive symbol categories via `nm`):
 
 | Bucket | MiB | Note |
 |---|---|---|
 | tauri::ipc per-command glue (`respond_async_serialized_inner::<closure>`) | 2.56 | ~10–16 KiB per command, 150 commands |
-| athena_core (logic) | 2.11 | excluding specta impls |
+| jade_core (logic) | 2.11 | excluding specta impls |
 | specta type metadata | 1.22 | 867 `<T as specta::Type>::definition` impls in core alone = 1.06 MB |
-| athena_app_lib other | 1.12 | the invoke-handler closure alone is 570 KiB |
+| jade_app_lib other | 1.12 | the invoke-handler closure alone is 570 KiB |
 | tokio `BlockingTask<closure>` per command | 1.02 | 956 instantiations; each inlines its command body |
 | serde (other) | 0.79 | |
 | sqlite (C) | 0.76 | |
@@ -202,7 +202,7 @@ Every command goes through one funnel, `AppState::run_blocking` (`app/src-tauri/
 ### 3.3 Build products and dependencies
 
 - **#10 crate-type:** `app/src-tauri/Cargo.toml:14`. Desktop needs only `rlib` (plus the bin). The staticlib is ~500 MB per debug build; across this machine's 19 targets that's 8.6 GB of `.a` and 867 MB of `.so`. Measured on a clean worktree: the app lib's dev outputs drop from 658 MB to 133 MB per build (`.a` + `.so` + `.rlib`). CPU time for an incremental core edit was 30.4 s vs 27.5 s (mean of two each, user+sys). That run was at load 9–26 from other agents, so the time effect is within noise: re-measure on a quiet machine as part of the step. Master has queued a platform step.
-- **#11 zopfli:** `Cargo.toml:43` uses `zip` with `features = ["deflate"]`, which is `deflate-zopfli` plus `deflate-flate2-zlib-rs` (`zip-9.7.2/Cargo.toml:109-112`). Zopfli is only used for compression levels above 9; Athena uses the default (`export/mod.rs:234-235`). Use `features = ["deflate-flate2-zlib-rs"]`.
+- **#11 zopfli:** `Cargo.toml:43` uses `zip` with `features = ["deflate"]`, which is `deflate-zopfli` plus `deflate-flate2-zlib-rs` (`zip-9.7.2/Cargo.toml:109-112`). Zopfli is only used for compression levels above 9; Jade uses the default (`export/mod.rs:234-235`). Use `features = ["deflate-flate2-zlib-rs"]`.
 - **#12 schemars:** `crates/sync-types/Cargo.toml:14` is a normal dependency, but only `src/schema.rs` and `tests/schema_snapshot.rs` use it. Put the derives behind a `schema` feature (`#[cfg_attr(feature = "schema", derive(JsonSchema))]`) and enable it for that test only.
 - **Dependencies:**
   - **Counts:** 402 crates for the app on Linux, 164 for the sync server, 118 for core; 474 for the whole workspace and 656 in the lockfile.
@@ -248,7 +248,7 @@ Ordered by payoff. Every step keeps the hard rules (core owns the logic, `transa
 G7 skips the core benches above load 16 (`tools/gates/g07-performance.sh:25-37`), and this machine often runs at 10–15 with agents. Two checks don't depend on load:
 
 - **Query budgets:** a test enables rusqlite's `trace` feature (dev-dependency only) and asserts the SQL statement count for fixed scenarios: one answer→next cycle, one `render_card`, one 50-row browser page, a 1k-note import. Use a clock that advances between answers. Measured today on the realistic dataset: answer ≈ 34, queue fetch 111, render 6, 50-row browser page 416. After PERF-ROWCACHE the budget locks at the new numbers. Counts are deterministic, so they can run in G1.
-- **Rust binary budget:** add the stripped `athena-app` size to G7 next to the JS budgets (today 24.5 MB with a placeholder frontend), +5 %.
+- **Rust binary budget:** add the stripped `jade-app` size to G7 next to the JS budgets (today 24.5 MB with a placeholder frontend), +5 %.
 
 ### 5.1 CI-SPEED local half (sent to master, 2026-11-29)
 
@@ -258,9 +258,9 @@ These ran on a clean detached worktree at `2411bc8` with a fresh target dir, no 
 |---|---|---|
 | `cargo build --workspace --all-targets` (clean) | **188 s** | 743 units, 1177 s CPU |
 | `cargo nextest run --workspace` | 89 s (47.9 s of tests) | 1322/1322 passed; 254.5 s of test time summed (corrected 2026-11-30: 164 s was a parse error that dropped tests 1–999) |
-| incremental: one line added to `crates/core/src/time.rs`, rebuild all targets | **28 s** | `athena-app` lib 20.4 s + its tests 11.1 s; core only 3.9 s + 8.9 s |
+| incremental: one line added to `crates/core/src/time.rs`, rebuild all targets | **28 s** | `jade-app` lib 20.4 s + its tests 11.1 s; core only 3.9 s + 8.9 s |
 
-- **Slowest units (clean):** athena-core 56.1 s, athena-core tests 46.6 s, gtk 43.3 s, athena-app 33.6 s, athena-app tests 29.5 s, gio 23.9 s, zbus 21.6 s, zstd-sys build script 20.1 s.
+- **Slowest units (clean):** jade-core 56.1 s, jade-core tests 46.6 s, gtk 43.3 s, jade-app 33.6 s, jade-app tests 29.5 s, gio 23.9 s, zbus 21.6 s, zstd-sys build script 20.1 s.
 - **Slowest tests:**
   - sync-server `data_safety_client_survives_corrupt_server_replies`: 28.1 s
   - core `data_safety_fuzz_import_apkg_never_panics_and_rejects_atomically`: 23.5 s
@@ -287,14 +287,14 @@ These ran on a clean detached worktree at `2411bc8` with a fresh target dir, no 
 - `.claude/worktrees/research-perf` (branch `agent/research/PERF-AUDIT`, from `2411bc8`) held the probes and prototypes. None of them are committed: the branch contains only this file.
 - `.claude/worktrees/research-ci` (detached, unmodified `2411bc8`) held the build and test timings.
 
-**Probe harness.** A throwaway `#[cfg(test)]` module in `crates/core` was built with `cargo test --release -p athena-core --lib --features rusqlite/trace --no-run`. It uses the release profile: fat LTO, `codegen-units=1`. Each probe counts every SQL statement and its duration through `Connection::trace_v2(SQLITE_TRACE_PROFILE)`, and times each call with `Instant`. Tables show the median (p50) unless noted.
+**Probe harness.** A throwaway `#[cfg(test)]` module in `crates/core` was built with `cargo test --release -p jade-core --lib --features rusqlite/trace --no-run`. It uses the release profile: fat LTO, `codegen-units=1`. Each probe counts every SQL statement and its duration through `Connection::trace_v2(SQLITE_TRACE_PROFILE)`, and times each call with `Instant`. Tables show the median (p50) unless noted.
 
 **Data.**
 - **Realistic** (used for §2 unless noted): 100k "Basic (and reversed)" notes with stock note type and CSS, so 200k cards. 51 decks (10 top-level × 4 subdecks), 560k revlog rows, 30 % new, 70 % review spread from 30 days overdue to a year ahead, ~1 % intraday learning. The study deck `Top0` covers about 40k cards.
 - **Stress:** the same, but with 10 % intraday learning (~4k due learning cards in the study deck).
 - **Import:** a 30k-note package exported from the same generator (4.1 MB, no media).
 
-**Prototypes.** These are runtime switches inside one binary (`ATHENA_PROTO=stmtcache,rowsql,rowcache,gatherstream,guidmap`):
+**Prototypes.** These are runtime switches inside one binary (`JADE_PROTO=stmtcache,rowsql,rowcache,gatherstream,guidmap`):
 - `stmtcache`: `set_prepared_statement_cache_capacity(128)`.
 - `rowsql`: SQL text per table built once in a `LazyLock`.
 - `rowcache`: read-through `get_row` and child-row cache with write, rollback and sync invalidation.
@@ -302,9 +302,9 @@ These ran on a clean detached worktree at `2411bc8` with a fresh target dir, no 
 - `guidmap`: Anki's `note_guid_map` in `.apkg` import.
 
 Probe-only switches:
-- `ATHENA_PROBE_SYNC_COPY` fsyncs the copied database before a run.
-- `ATHENA_PROBE_NOCKPT` sets `wal_autocheckpoint=0`.
-- `ATHENA_PROBE_INTO_BIG` imports into the 200k-card collection.
+- `JADE_PROBE_SYNC_COPY` fsyncs the copied database before a run.
+- `JADE_PROBE_NOCKPT` sets `wal_autocheckpoint=0`.
+- `JADE_PROBE_INTO_BIG` imports into the 200k-card collection.
 
 **Machine and load.**
 - **Machine:** Intel i5-8350U (T480 class), 8 threads, 15 GB, NVMe, Arch Linux 7.3.4, Rust 1.100.0.
@@ -312,7 +312,7 @@ Probe-only switches:
 - **Under load:** the binary-size builds and the `xdg-mime` timing ran under load 10–15. Sizes do not depend on load; `xdg-mime` is given as a range.
 
 **Size.**
-- **Release:** built with `cargo bloat --release -p athena-app --bin athena-app --crates` and `CARGO_PROFILE_RELEASE_STRIP=false`, with a placeholder `app/dist/index.html`. The real bundle is tracked by G7.
+- **Release:** built with `cargo bloat --release -p jade-app --bin jade-app --crates` and `CARGO_PROFILE_RELEASE_STRIP=false`, with a placeholder `app/dist/index.html`. The real bundle is tracked by G7.
 - **Attribution:** exclusive symbol categories from `nm -C --size-sort -S`, then `strip -o` for the shipped size.
 - **Source:** production vs test lines exclude blank lines and `//` comments. Test code is files named `*test*`, `tests/`, `benches/` and inline `#[cfg(test)] mod … {}` blocks.
 - **Duplication:** an 8-line normalised window scan.
@@ -323,7 +323,7 @@ Probe-only switches:
 ```sh
 git worktree add --detach ../perf-repro 2411bc8 && cd ../perf-repro
 python3 -I docs/research/perf-audit/protos.py crates/core/src harness flags stmtcache rowsql rowcache guidmap gatherstream
-cargo test --release -p athena-core --lib --features rusqlite/trace --no-run   # prints the test binary path
+cargo test --release -p jade-core --lib --features rusqlite/trace --no-run   # prints the test binary path
 W=$PWD BIN=<that path> docs/research/perf-audit/run_probes.sh real study search jobs import
 ```
 

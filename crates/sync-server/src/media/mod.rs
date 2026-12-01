@@ -14,8 +14,8 @@ use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use athena_sync_types::codec::CONTENT_TYPE_ZIP;
-use athena_sync_types::{
+use jade_sync_types::codec::CONTENT_TYPE_ZIP;
+use jade_sync_types::{
     ErrorKind, MAX_MEDIA_FILES_PER_ZIP, MAX_MEDIA_ZIP_BYTES, MEDIA_MANIFEST_NAME,
     MediaBeginResponse, MediaChange, MediaChangesQuery, MediaChangesResponse, MediaDownloadRequest,
     MediaManifest, MediaManifestEntry, MediaSanityRequest, MediaSanityResponse,

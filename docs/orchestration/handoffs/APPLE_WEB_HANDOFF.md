@@ -1,4 +1,4 @@
-# Handoff to Apple Designer: Apple-web redesign of Athena's UI (AW)
+# Handoff to Apple Designer: Apple-web redesign of Jade's UI (AW)
 
 > **For:** Apple Designer (`.claude/agents/apple-designer.md`: Fable 5.2, high effort, may spawn sub-agents), run as its own main session with `claude --agent apple-designer`. The master should read §1 and §2 too, because they change who does what.
 > **From:** wobbblefoot's side session (Claude Code, not the master), written 2026-11-29 (real clock) at wobbblefoot's request.
@@ -27,7 +27,7 @@ This file is long because wobbblefoot asked for every detail. §1 is the whole t
 
 ## 1. Prompt
 
-You are Apple Designer. You own this redesign from the spec to the last screen. wobbblefoot finds Athena's UI clunky and wants it to look like Apple's website (apple.com) while staying smooth, seamless and readable. Do steps 1–8 in order.
+You are Apple Designer. You own this redesign from the spec to the last screen. wobbblefoot finds Jade's UI clunky and wants it to look like Apple's website (apple.com) while staying smooth, seamless and readable. Do steps 1–8 in order.
 
 **Plan first.** You start in plan mode. Step 1 and a deep plan for steps 2–8 come before any edit: read the code this file cites, check its evidence against the current `main`, ask wobbblefoot D1–D10, and present a plan that covers every AW step, the full token and motion design, the risks and where you disagree with this file. Your agent file lists what the plan must contain. Writing starts when wobbblefoot approves the plan.
 
@@ -72,7 +72,7 @@ Ask for "agree" to take D1–D7 and D10 as written, and a yes or no each for D8 
 
 | # | Decision | What it changes | If wobbblefoot says no |
 |---|---|---|---|
-| D1 | Athena takes its visual language from apple.com, app-wide. | Supersedes `DESIGN_SYSTEM.md` §2.2 (type table), §2.3 (radii, resting shadows), §3 Button shapes, §6 body sizes, and the "no strict Apple emulation" half of A-Q17 for visual language. | The work is a polish pass inside the present spec: do only the 12 px floor, the flat surfaces and the motion. |
+| D1 | Jade takes its visual language from apple.com, app-wide. | Supersedes `DESIGN_SYSTEM.md` §2.2 (type table), §2.3 (radii, resting shadows), §3 Button shapes, §6 body sizes, and the "no strict Apple emulation" half of A-Q17 for visual language. | The work is a polish pass inside the present spec: do only the 12 px floor, the flat surfaces and the motion. |
 | D2 | Two kinds of screen (§4.1): reading screens get the full look at 17 px; working screens (Browse, editors, options, Settings) keep their density at 14 px. | A 200k-row table stays dense. | One kind: every screen at 17 px. Expect Browse and the editors to lose about a third of their rows. |
 | D3 | Dark mode uses a black page with `#1d1d1f` tiles (§4.3). | `--bg-window` and `--bg-content` in dark; the two built-in themes are retuned. | Keep today's dark surfaces (`#1c1c1e` / `#232325`). |
 | D4 | Tests that pin superseded values are updated to the new spec: `tokens.test.ts` ("body text is 13/18 on macOS and 14/20 elsewhere", "the spacing, radius and type scales match the spec"), primitive snapshot tests, and the 400 visual baselines. No other test is changed to pass. | This is the owner approval the master's merge rule 7 asks for, limited to those tests. | Stop: the redesign cannot land without it. |
@@ -86,7 +86,7 @@ Ask for "agree" to take D1–D7 and D10 as written, and a yes or no each for D8 
 
 ### 2.3 Entry for the master to transcribe (step 2)
 
-> **A-APPLE-WEB — Athena takes its visual language from apple.com.** wobbblefoot found the UI clunky and asked a side session how to make it look like Apple's website. Owner's request, verbatim: "The UI for Athena is so clunky. […] make the UI look like Apple's websites? While also being smooth and seamless and readable". Confirmed to Apple Designer on *<date>*: "*<wobbblefoot's words>*".
+> **A-APPLE-WEB — Jade takes its visual language from apple.com.** wobbblefoot found the UI clunky and asked a side session how to make it look like Apple's website. Owner's request, verbatim: "The UI for Athena is so clunky. […] make the UI look like Apple's websites? While also being smooth and seamless and readable". Confirmed to Apple Designer on *<date>*: "*<wobbblefoot's words>*".
 > - **Supersedes:** `DESIGN_SYSTEM.md` §2.2 type table, §2.3 radii and resting shadows, §3 Button shapes, §6 body sizes (13/14 px), and the "no strict Apple emulation" part of A-Q17 as far as visual language goes.
 > - **Unchanged:** no macOS private API (A-Q17); no SF Pro or SF Symbols files; no Apple logos, product imagery or copy; no faked macOS chrome on Windows or Linux; tokens only; Base UI; CSS-only motion with no animation library; bundle and startup budgets; WCAG 2.2 AA; i18n; RTL; the accent picker; the text-size preference; built-in and user themes; plain coloured count numbers (A-Q19); every Hard rule in `CLAUDE.md`. Card content inside the iframe keeps its note-type styling (parity).
 > - **Contrast tests outrank Apple's values.** Where a measured value fails a test, take the nearest passing value.
@@ -188,7 +188,7 @@ Sizes and line heights are *measured* and scale with `--text-scale` as today.
 
 - Each dark colour is *measured*; pairing them as page and tile is this handoff's mapping, and D3 asks wobbblefoot about it.
 - Colour token **names stay as they are**, so user themes (P14.03) keep working. The built-in Graphite and Paper themes are retuned so the page is darker than the tile in dark and the tile is lighter than the page in light. The first-paint background at `tokens.css:746` follows the new page colour.
-- **Text colours stay.** apple.com uses `#1d1d1f` for text, `#6e6e73` for secondary text (about 5.1:1 on white, 4.7:1 on `#f5f5f7`) and `#86868b` for tertiary text (about 3.6:1 on white, below AA). Athena's `--label`, `--label-2` and `--label-3` are already darker and pass the contrast tests; keep them.
+- **Text colours stay.** apple.com uses `#1d1d1f` for text, `#6e6e73` for secondary text (about 5.1:1 on white, 4.7:1 on `#f5f5f7`) and `#86868b` for tertiary text (about 3.6:1 on white, below AA). Jade's `--label`, `--label-2` and `--label-3` are already darker and pass the contrast tests; keep them.
 - **The accent marks actions only:** the one filled primary pill, links, the focus ring and selection. It leaves sidebar icons, headings and decoration.
 - **Data colours** (new, learning, to review; again, hard, good, easy; flags; chart series) appear as small dots, thin bars, chart marks, and numerals up to `ui` size. A-Q19 stands: deck-list counts are plain coloured numbers. Numerals at `lead` size and above take the label colour, with a data-colour dot beside their label.
 - **Materials.** The toolbar and answer bar keep `--material-blur` (`saturate(180%) blur(20px)`) over a translucent surface, which already equals apple.com's navigation bar (*measured*: `saturate(1.8) blur(20px)` over an 80 % surface). Blur stays on those two bars and on popovers. Reduce Transparency and the Linux sidebar rules are unchanged.
@@ -425,7 +425,7 @@ The line under the table becomes: UI agents run `/impeccable audit` and `polish`
 
 **`SKILLS.md`, Conflicts:**
 
-- Replace the "Apple design skills" line with: `apple-design` is assigned to Apple Designer and the UI agents since A-APPLE-WEB. Its JavaScript spring examples translate to the CSS spring tokens, and its gesture sections apply only where Athena has a gesture. `apple-hig` is a review reference. A-Q17 still rules out macOS private API, SF Pro and SF Symbols.
+- Replace the "Apple design skills" line with: `apple-design` is assigned to Apple Designer and the UI agents since A-APPLE-WEB. Its JavaScript spring examples translate to the CSS spring tokens, and its gesture sections apply only where Jade has a gesture. `apple-hig` is a review reference. A-Q17 still rules out macOS private API, SF Pro and SF Symbols.
 - `page-transition-animation`: use its View Transitions API sections; its Framer Motion sections conflict with the no-library rule.
 - `taste-skill` is scoped by its own description to company websites: it moves from the UI-step pairing to P16.06.
 - `liquid-glass` (SwiftUI only), `glassmorphism` (large blurred surfaces on integrated graphics), `epic-design` and `gsap-*` (animation libraries) stay out of AW steps.
@@ -513,7 +513,7 @@ Their comments go into tokens and primitives first, then the reference screens, 
 | Long strings at 125 % in pills (German, RTL). | §4.6; the existing 125 % and RTL gates. |
 | User and built-in themes. | Colour token names stay; Graphite and Paper are retuned (§4.3). |
 | Reviewer speed. | Card-to-card motion and the iframe are untouched; the 50 ms budget is check 9. |
-| Looking like Apple versus copying Apple. | The app takes a visual language: type scale, spacing, flat tiles, pills, curves. It ships no Apple font, icon, logo, image or copy, and does not reproduce an apple.com page. P16.06 (the public website) needs the most care here: it must read as Athena's own site. |
+| Looking like Apple versus copying Apple. | The app takes a visual language: type scale, spacing, flat tiles, pills, curves. It ships no Apple font, icon, logo, image or copy, and does not reproduce an apple.com page. P16.06 (the public website) needs the most care here: it must read as Jade's own site. |
 
 **Left alone on purpose:** the card iframe and note-type styling; native menus and window chrome; `font-feature-settings`; chart palettes; copy casing (buttons and group headers are Title Case today while §8 of the spec says sentence case; raise it with wobbblefoot if you want it settled).
 

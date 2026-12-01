@@ -1,27 +1,27 @@
 //! Browser first-page budget (ARCHITECTURE §7, P06.03/P15.01): 200k cards, search sorted by sort
-//! field plus the first 50 rows < 150 ms. Run with `cargo bench -p athena-core --bench
+//! field plus the first 50 rows < 150 ms. Run with `cargo bench -p jade-core --bench
 //! browser_first_page`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
 
-use athena_core::browser::{BrowserColumn, BrowserMode};
-use athena_core::collection::Collection;
-use athena_core::notetype::{CardTemplate, NoteField, Notetype};
-use athena_core::time::FixedClock;
+use jade_core::browser::{BrowserColumn, BrowserMode};
+use jade_core::collection::Collection;
+use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+use jade_core::time::FixedClock;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const DEFAULT_N: i64 = 200_000;
 
 fn browser_first_page(c: &mut Criterion) {
-    // `ATHENA_BENCH_N=50000` shrinks the collection for the 50k-card numbers.
-    let n: i64 = std::env::var("ATHENA_BENCH_N")
+    // `JADE_BENCH_N=50000` shrinks the collection for the 50k-card numbers.
+    let n: i64 = std::env::var("JADE_BENCH_N")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_N);
-    let path = std::env::temp_dir().join(format!("athena-bench-browser-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-bench-browser-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let mut template = CardTemplate {
@@ -79,8 +79,8 @@ fn browser_first_page(c: &mut Criterion) {
         }
     }
     db.execute_batch("COMMIT").unwrap();
-    // `ATHENA_BENCH_NO_INDEX=1` drops the migration-0002 index: the "before" side of P15.01b.
-    if std::env::var_os("ATHENA_BENCH_NO_INDEX").is_some() {
+    // `JADE_BENCH_NO_INDEX=1` drops the migration-0002 index: the "before" side of P15.01b.
+    if std::env::var_os("JADE_BENCH_NO_INDEX").is_some() {
         db.execute_batch("DROP INDEX ix_notes_sfld_nocase").unwrap();
     }
     drop(db);
@@ -145,7 +145,7 @@ fn browser_first_page(c: &mut Criterion) {
         });
     });
     col.close(false).unwrap();
-    if std::env::var_os("ATHENA_BENCH_KEEP").is_none() {
+    if std::env::var_os("JADE_BENCH_KEEP").is_none() {
         let _ = std::fs::remove_file(&path);
     } else {
         eprintln!("kept {}", path.display());

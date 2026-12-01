@@ -11,14 +11,14 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
-use athena_core::{AppError, AppErrorKind};
+use jade_core::{AppError, AppErrorKind};
 use serde::{Deserialize, Serialize};
 
 use super::plugin_manifest::{
     EntryMeta, Manifest, ManifestError, PackageLimits, Permission, parse_manifest, valid_id,
 };
 
-/// Largest `.athenaplugin` file the installer will read into memory.
+/// Largest `.jadeplugin` file the installer will read into memory.
 pub const MAX_PACKAGE_BYTES: u64 = 25 * 1024 * 1024;
 /// Per-profile approval file name.
 pub const STATE_FILE: &str = "plugins.json";
@@ -469,7 +469,7 @@ mod tests {
     impl Tmp {
         fn new(tag: &str) -> Self {
             let base = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
-            let p = base.join(format!("athena-plugin-{tag}-{}", new_stamp()));
+            let p = base.join(format!("jade-plugin-{tag}-{}", new_stamp()));
             std::fs::create_dir_all(&p).unwrap();
             Self(p)
         }

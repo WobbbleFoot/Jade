@@ -5,11 +5,11 @@
 //! both forms are always covered.
 
 /// Media files of the open profile.
-pub const MEDIA_SCHEME: &str = "athena-media";
+pub const MEDIA_SCHEME: &str = "jade-media";
 /// The sandboxed card-frame bundle.
-pub const CARD_SCHEME: &str = "athena-card";
+pub const CARD_SCHEME: &str = "jade-card";
 /// Installed plugins' files and their generated sandbox frame (P14.01).
-pub const PLUGIN_SCHEME: &str = "athena-plugin";
+pub const PLUGIN_SCHEME: &str = "jade-plugin";
 
 /// Whether this build's webview uses the `http://<scheme>.localhost` form.
 pub const fn uses_http_localhost_form() -> bool {
@@ -242,11 +242,11 @@ mod tests {
     #[test]
     fn sources_cover_both_webview_forms() {
         assert_eq!(
-            sources("athena-media"),
-            "athena-media: http://athena-media.localhost"
+            sources("jade-media"),
+            "jade-media: http://jade-media.localhost"
         );
         let base = base_url(MEDIA_SCHEME);
-        assert!(base == "athena-media://localhost/" || base == "http://athena-media.localhost/");
+        assert!(base == "jade-media://localhost/" || base == "http://jade-media.localhost/");
     }
 
     #[test]
@@ -256,7 +256,7 @@ mod tests {
         assert_eq!(directive(&csp, "connect-src"), "connect-src 'none'");
         assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
         let script = directive(&csp, "script-src");
-        assert!(script.contains("athena-card:") && script.contains("http://athena-card.localhost"));
+        assert!(script.contains("jade-card:") && script.contains("http://jade-card.localhost"));
         assert!(!csp.contains("ipc:"), "the card frame must never reach IPC");
         assert!(!csp.contains("'self'"));
         // P15.03: opaque origin even when loaded as a top-level document; no plugins.
@@ -273,14 +273,14 @@ mod tests {
         assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
         let script = directive(&csp, "script-src");
         assert!(
-            script.contains("athena-plugin:") && script.contains("http://athena-plugin.localhost")
+            script.contains("jade-plugin:") && script.contains("http://jade-plugin.localhost")
         );
         assert!(!script.contains("unsafe") && !script.contains("'self'"));
         for forbidden in [
             "ipc:",
             "http://ipc.localhost",
-            "athena-media",
-            "athena-card",
+            "jade-media",
+            "jade-card",
             "https:",
             "*",
         ] {
@@ -295,7 +295,7 @@ mod tests {
         assert!(!csp.contains("unsafe-eval"));
         assert_eq!(
             directive(&csp, "frame-src"),
-            "frame-src athena-card: http://athena-card.localhost athena-plugin: http://athena-plugin.localhost"
+            "frame-src jade-card: http://jade-card.localhost jade-plugin: http://jade-plugin.localhost"
         );
         assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
     }

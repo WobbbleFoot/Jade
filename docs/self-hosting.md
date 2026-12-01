@@ -10,7 +10,7 @@ except Let's Encrypt (Caddy, certificate issuance).
 
 | Service | Purpose |
 |---|---|
-| `server` | `athena-sync-server`, non-root, read-only root filesystem, data in the `athena-data` volume (`/data`: `accounts.db`, `users/<id>/collection.db`, `media/`, all SQLite in WAL mode). Not published to the host. |
+| `server` | `jade-sync-server`, non-root, read-only root filesystem, data in the `jade-data` volume (`/data`: `accounts.db`, `users/<id>/collection.db`, `media/`, all SQLite in WAL mode). Not published to the host. |
 | `caddy` | TLS termination with automatic HTTPS, the only thing listening on 80/443. Blocks `/metrics`. |
 
 A third service, `backup`, is a one-shot job (below). Postgres and S3/MinIO are not part of this
@@ -58,13 +58,13 @@ All configuration is environment variables.
 Media blobs are stored on the data volume by default. To keep them in MinIO (or any S3-compatible
 service reachable over plain HTTP) instead:
 
-1. Set `MEDIA_STORE=s3`, `S3_ENDPOINT=http://minio:9000`, `S3_BUCKET=athena`, `S3_ACCESS_KEY`,
+1. Set `MEDIA_STORE=s3`, `S3_ENDPOINT=http://minio:9000`, `S3_BUCKET=jade`, `S3_ACCESS_KEY`,
    `S3_SECRET_KEY` in `.env`.
 2. `docker compose --profile minio up -d`, then create the bucket (MinIO console or `mc mb`).
 
 Reference counts stay in `DATA_DIR/media/refs.db`, so back up the data volume as usual and back up
 the bucket separately. Existing blobs are not migrated when you switch stores. HTTPS endpoints are
-not supported yet. Developers: set `ATHENA_TEST_MINIO_ENDPOINT` to run the MinIO test.
+not supported yet. Developers: set `JADE_TEST_MINIO_ENDPOINT` to run the MinIO test.
 
 ### Proxy trust and per-IP limits
 
@@ -78,7 +78,7 @@ Never put `0.0.0.0/0` there.
 
 ## Health and monitoring
 
-* `GET /healthz` returns `ok`; the image's `HEALTHCHECK` runs `athena-sync-server --healthcheck`
+* `GET /healthz` returns `ok`; the image's `HEALTHCHECK` runs `jade-sync-server --healthcheck`
   (no shell or curl in the image). Caddy starts only once the server is healthy.
 * `GET /metrics` (Prometheus) is reachable inside the compose network only. Scrape it from a
   container on the `internal` network.
@@ -92,9 +92,9 @@ runs. Use the bundled job, which uses SQLite's online backup API:
 docker compose --profile backup run --rm backup
 ```
 
-It writes `athena-<UTC timestamp>.tar.gz` to `BACKUP_DIR` (default `deploy/backups`) and keeps the
+It writes `jade-<UTC timestamp>.tar.gz` to `BACKUP_DIR` (default `deploy/backups`) and keeps the
 newest `BACKUP_KEEP` (default 14). Run it from cron, for example
-`15 3 * * * cd /srv/athena/deploy && docker compose --profile backup run --rm backup`.
+`15 3 * * * cd /srv/jade/deploy && docker compose --profile backup run --rm backup`.
 Copy the archives off the machine; a backup on the same disk is not a backup. Backups contain
 user collections: protect them like the data itself.
 
@@ -102,14 +102,26 @@ user collections: protect them like the data itself.
 
 ```sh
 docker compose stop server
-docker run --rm -v deploy_athena-data:/data -v "$PWD/backups":/backups \
-  -v "$PWD/scripts":/scripts alpine sh /scripts/restore.sh /backups/athena-<stamp>.tar.gz
+docker run --rm -v deploy_jade-data:/data -v "$PWD/backups":/backups \
+  -v "$PWD/scripts":/scripts alpine sh /scripts/restore.sh /backups/jade-<stamp>.tar.gz
 docker compose start server
 ```
 
 `restore.sh` refuses to touch a non-empty `/data`. Clients that were ahead of the restored state
 will be asked to choose a direction on their next sync (full sync); Jade never picks silently
 when both sides have content.
+
+### Volumes made before the rename
+
+Installs from before the product was named Jade kept their data in a volume called `deploy_athena-data`. <!-- jade-rename: legacy -->
+The stack now uses `deploy_jade-data`. Copy the data across once, with the server stopped, and keep the old volume until you have checked the new one:
+
+```sh
+docker compose stop server
+docker volume create deploy_jade-data
+docker run --rm -v deploy_athena-data:/from -v deploy_jade-data:/to alpine cp -a /from/. /to/  # jade-rename: legacy
+docker compose start server
+```
 
 ## Upgrades
 

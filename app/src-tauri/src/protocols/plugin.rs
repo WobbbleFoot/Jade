@@ -1,4 +1,4 @@
-//! `athena-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
+//! `jade-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
 //! docs/PLUGINS.md). Plugins run in `<iframe sandbox="allow-scripts">` (opaque origin, no
 //! `allow-same-origin`) loaded from `/<id>/__frame.html`, a document the host generates; its CSP
 //! has `connect-src 'none'`, no IPC source and a `sandbox` directive, so even a hostile bundle
@@ -12,7 +12,7 @@ use super::csp::plugin_frame_csp;
 use super::http_util::{mime_for, percent_decode, status};
 use super::plugin_manifest::{Manifest, parse_manifest, safe_rel_path, valid_id};
 
-/// The host-generated SDK every plugin frame loads (`window.athena`).
+/// The host-generated SDK every plugin frame loads (`window.jade`).
 pub const SDK_JS: &str = include_str!("plugin_sdk.js");
 pub const SDK_PATH: &str = "/__sdk.js";
 pub const FRAME_FILE: &str = "__frame.html";
@@ -176,8 +176,8 @@ mod tests {
     #[test]
     fn frame_carries_the_sandboxing_csp_in_both_url_forms() {
         for base in [
-            "athena-plugin://localhost",
-            "http://athena-plugin.localhost",
+            "jade-plugin://localhost",
+            "http://jade-plugin.localhost",
         ] {
             let res = get(&format!("{base}/demo.plugin/__frame.html"));
             assert_eq!(res.status(), StatusCode::OK);
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn serves_entry_and_sdk_as_javascript() {
-        let res = get("athena-plugin://localhost/demo.plugin/main.js");
+        let res = get("jade-plugin://localhost/demo.plugin/main.js");
         assert_eq!(res.status(), StatusCode::OK);
         assert!(
             res.headers()["content-type"]
@@ -201,7 +201,7 @@ mod tests {
                 .unwrap()
                 .starts_with("text/javascript")
         );
-        let sdk = get("athena-plugin://localhost/__sdk.js");
+        let sdk = get("jade-plugin://localhost/__sdk.js");
         assert_eq!(sdk.body().as_slice(), SDK_JS.as_bytes());
     }
 
@@ -225,7 +225,7 @@ mod tests {
             "/demo.plugin/",
         ] {
             assert_eq!(
-                get(&format!("athena-plugin://localhost{path}")).status(),
+                get(&format!("jade-plugin://localhost{path}")).status(),
                 StatusCode::NOT_FOUND,
                 "{path}"
             );
@@ -236,7 +236,7 @@ mod tests {
     fn rejects_writes() {
         let req = Request::builder()
             .method("PUT")
-            .uri("athena-plugin://localhost/demo.plugin/main.js")
+            .uri("jade-plugin://localhost/demo.plugin/main.js")
             .body(Vec::new())
             .unwrap();
         assert_eq!(serve(&req, open).status(), StatusCode::METHOD_NOT_ALLOWED);
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn disk_lookup_stays_inside_the_plugin_folder() {
-        let tmp = std::env::temp_dir().join(format!("athena-plugin-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("jade-plugin-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let p = tmp.join("demo.plugin");
         std::fs::create_dir_all(&p).unwrap();

@@ -1,13 +1,13 @@
 """Cross-check (P08.07, A-P08.04): add-on keys on note types, decks and presets survive
-real Anki -> Athena -> real Anki.
+real Anki -> Jade -> real Anki.
 
   python3 -I tools/parity/check_other.py make  target/p0807
-  ATHENA_OTHER_DIR=$PWD/target/p0807 cargo nextest run -p athena-core other_blobs_for_the_anki_cross_check
+  JADE_OTHER_DIR=$PWD/target/p0807 cargo nextest run -p jade-core other_blobs_for_the_anki_cross_check
   python3 -I tools/parity/check_other.py check target/p0807
 
 `make` builds an Anki 26.09.4 collection whose "Basic" note type, deck "AddonDeck" and its
 preset carry add-on keys, and exports it as anki-addon-latest.apkg / anki-addon-legacy.apkg.
-`check` imports every athena-addon-*.apkg into a fresh Anki collection and checks the keys.
+`check` imports every jade-addon-*.apkg into a fresh Anki collection and checks the keys.
 """
 
 import os
@@ -60,9 +60,9 @@ def make(out_dir: str) -> None:
 
 def check(out_dir: str) -> None:
     failed = False
-    files = sorted(f for f in os.listdir(out_dir) if f.startswith("athena-addon-"))
+    files = sorted(f for f in os.listdir(out_dir) if f.startswith("jade-addon-"))
     if not files:
-        sys.exit("no athena-addon-*.apkg (run the Rust test with ATHENA_OTHER_DIR first)")
+        sys.exit("no jade-addon-*.apkg (run the Rust test with JADE_OTHER_DIR first)")
     for name in files:
         tmp = tempfile.mkdtemp()
         col = Collection(os.path.join(tmp, "dst.anki2"))

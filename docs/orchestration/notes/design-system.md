@@ -118,7 +118,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Evidence logs now go under docs/orchestration/reports/assets/<step>/ (target/ gets cleaned).
 ## Themes (P14.03)
 - Built-ins `graphite`, `paper` in tokens.css as `[data-theme="x"].theme-light|dark`, placed BEFORE contrast-more (same specificity, order wins). tokens.test runs every contrast check × BUILT_IN_THEME_IDS. Theme light surfaces must not be darker than stock or `*-text` fails AA.
-- User themes: `design/theme/themes.ts` (parseTheme/serializeTheme/themeCss/themeContrastWarnings, storage `athena.themes.v1`); ThemeProvider injects `<style id="athena-user-theme">` with `.theme-x:where([data-theme=id])`. Context: userThemes, activeUserTheme, cardCss, importTheme, exportTheme, removeTheme. Preference `theme`.
+- User themes: `design/theme/themes.ts` (parseTheme/serializeTheme/themeCss/themeContrastWarnings, storage `athena.themes.v1`); ThemeProvider injects `<style id="jade-user-theme">` with `.theme-x:where([data-theme=id])`. Context: userThemes, activeUserTheme, cardCss, importTheme, exportTheme, removeTheme. Preference `theme`.
 - Gallery `?palette=graphite|paper`. Screenshot script pattern: node script copied into app/ (needs @playwright/test resolution), vite on a free port; first load is slow (dep optimisation) — warm up first.
 ## FRAME-WIRE-1
 - Screens load via import.meta.glob + lazy in app-frame/screens.tsx (missing file => placeholder). Frame tests pass screens={} so feature IPC never runs in them.
@@ -140,7 +140,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Mock app has no onboarding, Add or Deck options mounted; test those on gallery sections (onboarding is now one).
 - Known gaps: F1 sideways scroll at 200 percent on Settings and Note Types (SIDEWAYS_AT_200 in reflow.spec.ts). P15.04b walkthrough doc still to write.
 ## A11Y-FOLLOWUPS
-- Lint: `athena/no-bare-outline-none` (app/eslint-rules/focus-ring.js + .d.ts, test src/design/focus-ring-rule.test.ts). `outline-none`/`outline-0` needs `focus-visible:` in the same string, else an `eslint-disable-next-line athena/no-bare-outline-none -- <why>` (popup surfaces, roving items, framed inputs).
+- Lint: `jade/no-bare-outline-none` (app/eslint-rules/focus-ring.js + .d.ts, test src/design/focus-ring-rule.test.ts). `outline-none`/`outline-0` needs `focus-visible:` in the same string, else an `eslint-disable-next-line jade/no-bare-outline-none -- <why>` (popup surfaces, roving items, framed inputs).
 - Sidebar: `useNarrowWindow` (matchMedia max-width 699px). Narrow = a peek (`narrowOpen`, not saved, closes after a choice); `savedCollapsed` is the wide-window choice. `SIDEWAYS_AT_200` is now empty (kept as the mechanism).
 - Study route: `study()` in AppFrame resolves the viewed deck (or curDeck) to its full name via `commands.decksGet`, then `go("study", name)`; no deck known => immediate `go("study")`.
 - Menu "Enter doesn't open": not reproducible (also with MenuPopup delayed); specs in e2e/a11y/menu-keyboard.spec.ts need a Windows userAgent to show the button.
