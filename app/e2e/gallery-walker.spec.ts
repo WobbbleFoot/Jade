@@ -132,12 +132,50 @@ for (const look of LOOKS) {
  * "20 min" showed as "2C min"). Number fields only: a long name may scroll inside a text field.
  */
 function clippedNumbers(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLInputElement>("input[inputmode]")]
-      .filter((i) => ["numeric", "decimal"].includes(i.inputMode) && i.value !== "")
-      .filter((i) => i.getBoundingClientRect().width > 0 && i.scrollWidth > i.clientWidth + 1)
-      .map((i) => `"${i.value}" in ${String(i.clientWidth)} px (needs ${String(i.scrollWidth)})`),
-  );
+  return page.evaluate(() => {
+    // The value drawn in a hidden copy with the field's own font and digit style, against the
+    // room inside the field. (`scrollWidth` misses it: a right-aligned field hides its overflow at
+    // the start, which it does not report.)
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;left:-9999px";
+    document.body.append(probe);
+    const out: string[] = [];
+    for (const i of document.querySelectorAll<HTMLInputElement>("input[inputmode]")) {
+      if (!["numeric", "decimal"].includes(i.inputMode) || i.value === "") continue;
+      if (i.getBoundingClientRect().width === 0) continue;
+      const cs = getComputedStyle(i);
+      // Property by property: the `font` shorthand reads back empty here.
+      for (const p of [
+        "fontFamily",
+        "fontSize",
+        "fontWeight",
+        "fontStyle",
+        "fontStretch",
+        "fontVariantNumeric",
+        "fontFeatureSettings",
+        "fontVariationSettings",
+        "letterSpacing",
+      ] as const) {
+        probe.style[p] = cs[p];
+      }
+      probe.textContent = i.value;
+      const need = probe.getBoundingClientRect().width;
+      const room =
+        i.clientWidth - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+      if (need > room + 0.5) {
+        out.push(`"${i.value}" needs ${need.toFixed(1)} px, has ${room.toFixed(1)}`);
+      }
+      // The field's frame (a stepper's group) shows all it holds: value, unit and buttons.
+      const frame = i.parentElement;
+      if (frame && frame.scrollWidth > frame.clientWidth + 1) {
+        out.push(
+          `the frame of "${i.value}" hides ${String(frame.scrollWidth - frame.clientWidth)} px`,
+        );
+      }
+    }
+    probe.remove();
+    return out;
+  });
 }
 
 const NUMBER_LOOKS = LOOKS.filter((l) => l.name === "Jade light" || l.name === "Extra Large");

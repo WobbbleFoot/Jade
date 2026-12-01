@@ -69,7 +69,7 @@ function fieldChars(
   locale: string | undefined,
 ): number {
   const formatter = new Intl.NumberFormat(locale, format);
-  const ends = [min, max === undefined ? 99_999 : max].filter(
+  const ends = [min, max ?? 99_999].filter(
     (n): n is number => n !== undefined && Number.isFinite(n),
   );
   return Math.max(...ends.map((n) => formatter.format(n).length)) + 1;
