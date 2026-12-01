@@ -735,52 +735,79 @@
    toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). Its tint
    sets plum and violet beside the jade. */
 [data-theme="deep-jade"].theme-light {
-  --bg-window: #edf3ee;
-  --bg-content: #fbfcf8;
+  /* A sage page under near-white tiles (owner, 2026-12-01: "Sage"), clearly darker and moodier
+     than Jade's near-white page. */
+  --bg-window: #d5e2d8;
+  --bg-content: #f8faf5;
   --bg-elevated: #ffffff;
-  --bg-grouped: #edf3ee;
-  --bg-grouped-row: #fbfcf8;
-  --bg-sidebar-translucent: rgba(237, 243, 238, 0.82);
-  --bg-sidebar-opaque: #edf3ee;
-  /* Jade, with pale plum (the -gold slot) and pale violet (the -olive slot); each as bright as
-     the page, so the tint changes the hue and never the contrast. */
-  --tint-glaukos: #e0f8ec;
-  --tint-olive: #f3f1fe;
-  --tint-gold: #faf0fa;
+  --bg-grouped: #d5e2d8;
+  --bg-grouped-row: #f8faf5;
+  --bg-sidebar-translucent: rgba(213, 226, 216, 0.82);
+  --bg-sidebar-opaque: #d5e2d8;
+  /* Jade, with plum (the -gold slot) and violet (the -olive slot); each as bright as the page,
+     so the tint changes the hue and never the contrast. */
+  --tint-glaukos: #c9f2dc;
+  --tint-olive: #e6ddfb;
+  --tint-gold: #f3d8ef;
 
-  --fill-1: rgba(60, 100, 82, 0.17);
-  --fill-2: rgba(60, 100, 82, 0.14);
-  --fill-3: rgba(60, 100, 82, 0.11);
+  --fill-1: rgba(40, 84, 64, 0.17);
+  --fill-2: rgba(40, 84, 64, 0.14);
+  --fill-3: rgba(40, 84, 64, 0.11);
 
-  --label: rgba(8, 28, 20, 0.92);
-  --label-2: rgba(24, 56, 42, 0.86);
-  --label-3: rgba(24, 56, 42, 0.8);
-  --label-disabled: rgba(24, 56, 42, 0.36);
-  --separator: rgba(20, 70, 50, 0.16);
-  --separator-opaque: #cfdcd3;
-  --control-border: rgba(20, 60, 44, 0.62);
+  --label: rgba(6, 24, 17, 0.94);
+  --label-2: rgba(18, 46, 34, 0.88);
+  --label-3: rgba(18, 46, 34, 0.84);
+  --label-disabled: rgba(18, 46, 34, 0.38);
+  --separator: rgba(16, 60, 42, 0.18);
+  --separator-opaque: #bccdc1;
+  --control-border: rgba(16, 52, 38, 0.66);
 
-  --system-glaukos: #0b6b52;
-  --system-glaukos-text: #085a45;
-  --system-glaukos-fill: #0b6b52;
+  /* A bold, deep jade: as saturated as this lightness allows while white on it stays above
+     5 : 1. */
+  --system-glaukos: #00785a;
+  --system-glaukos-text: #00513c;
+  --system-glaukos-fill: #00785a;
   --system-glaukos-on-fill: #ffffff;
+  /* A shade deeper red, so red chart marks keep 3 : 1 on the sage page. */
+  --system-red: #e5352b;
+  /* Coloured text a shade deeper than Jade's: on the darker page it still reads at 4.5 : 1. */
+  --system-blue-text: #0055b3;
+  --system-purple-text: #7f39a3;
+  --system-pink-text: #ad1d39;
+  --system-red-text: #ab2720;
+  --system-orange-text: #804a00;
+  --system-yellow-text: #6b5500;
+  --system-green-text: #1a6a2f;
+  --system-graphite-text: #56565a;
+}
+
+/* Increased contrast puts reading first: text at 7 : 1 cannot be had on the sage page, so the
+   page goes pale again (the tint is off here anyway). */
+[data-theme="deep-jade"].theme-light.contrast-more {
+  --bg-window: #eef3ef;
+  --bg-grouped: #eef3ef;
+  --bg-sidebar-translucent: rgba(238, 243, 239, 0.82);
+  --bg-sidebar-opaque: #eef3ef;
+  --label-2: rgba(18, 46, 34, 0.94);
+  --label-3: rgba(18, 46, 34, 0.9);
 }
 
 [data-theme="deep-jade"].theme-dark {
-  /* A rich deep green, not a green-tinged black (owner, 2026-11-30: "much deeper"). */
-  --bg-window: #051a13;
-  --bg-content: #0a2a1f;
-  --bg-elevated: #0c2f23;
-  --bg-grouped: #051a13;
-  --bg-grouped-row: #0a2a1f;
-  --bg-sidebar-translucent: rgba(5, 26, 19, 0.72);
-  --bg-sidebar-opaque: #051a13;
+  /* An almost-black green page under bold green tiles (owner, 2026-12-01: "bolder more striking
+     dark … moodier than regular jade"). */
+  --bg-window: #03110c;
+  --bg-content: #06291c;
+  --bg-elevated: #083223;
+  --bg-grouped: #03110c;
+  --bg-grouped-row: #06291c;
+  --bg-sidebar-translucent: rgba(3, 17, 12, 0.72);
+  --bg-sidebar-opaque: #03110c;
   /* The tint: jade, with plum (the -gold slot) and violet (the -olive slot) as its
      complements (owner, 2026-11-30: "Plum and violet"). */
-  --tint-glaukos: #1fa37c;
-  --tint-olive: #6a4fb0;
-  --tint-gold: #8a3f7c;
-  --tint-opacity: 0.14;
+  --tint-glaukos: #10b585;
+  --tint-olive: #6b45c4;
+  --tint-gold: #9c3889;
+  --tint-opacity: 0.2;
 
   --fill-1: rgba(110, 150, 132, 0.26);
   --fill-2: rgba(110, 150, 132, 0.22);
@@ -788,17 +815,18 @@
 
   --label: rgba(238, 248, 242, 0.92);
   --label-2: rgba(206, 228, 216, 0.76);
-  --label-3: rgba(206, 228, 216, 0.7);
+  --label-3: rgba(206, 228, 216, 0.74);
   --label-disabled: rgba(206, 228, 216, 0.3);
   --separator: rgba(70, 104, 88, 0.55);
   --separator-opaque: #24352d;
   --control-border: rgba(206, 228, 216, 0.44);
   --control-knob: #e6efe9;
 
-  --system-glaukos: #36b3a6;
-  --system-glaukos-text: #5fd0c0;
-  --system-glaukos-fill: #36b3a6;
-  --system-glaukos-on-fill: #02160f;
+  /* A bright, striking jade, toward teal so it stays apart from the green of "Good". */
+  --system-glaukos: #00bdb8;
+  --system-glaukos-text: #47dcd4;
+  --system-glaukos-fill: #00bdb8;
+  --system-glaukos-on-fill: #01140d;
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */

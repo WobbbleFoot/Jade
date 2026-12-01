@@ -6,6 +6,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
+import { toOklch } from "./oklab";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
 import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN } from "./theme/themes";
 import {
@@ -560,15 +561,38 @@ describe("tokens.css page and tile (§2.1)", () => {
     },
   );
 
-  // Owner, 2026-11-30: Deep Jade dark "much deeper": a rich deep green, not a green-tinged black.
-  it("Deep Jade dark is clearly green: page and tile are deep jade, not near-black", () => {
+  // Owner, 2026-12-01 (replacing "much deeper" of 2026-11-30): "the greens to be bolder more
+  // striking dark and also the background to be darker … much more different and moodier than
+  // regular jade". The page goes almost black; the tiles carry a bold green.
+  it("Deep Jade dark: an almost-black green page under bold green tiles", () => {
     const { color } = themeFor(["theme-dark"], "glaukos", "deep-jade");
-    for (const token of ["--bg-window", "--bg-content", "--bg-elevated"]) {
+    const page = color("--bg-window");
+    expect(relativeLuminance(page), "page is almost black").toBeLessThan(0.006);
+    expect(page.g, "page green over red").toBeGreaterThanOrEqual(3 * page.r);
+    expect(page.g, "page green over blue").toBeGreaterThan(page.b);
+    for (const token of ["--bg-content", "--bg-elevated"]) {
       const c = color(token);
-      expect(c.g, `${token} green`).toBeGreaterThanOrEqual(24);
+      expect(c.g, `${token} green`).toBeGreaterThanOrEqual(36);
       expect(c.g, `${token} green over red`).toBeGreaterThanOrEqual(3 * c.r);
       expect(c.g, `${token} green over blue`).toBeGreaterThan(c.b);
     }
+  });
+
+  it.each(["theme-light", "theme-dark"])("Deep Jade %s is moodier than Jade", (s) => {
+    const jade = themeFor([s], "glaukos");
+    const deep = themeFor([s], "glaukos", "deep-jade");
+    const lum = (t: typeof jade, token: string) => relativeLuminance(t.color(token));
+    if (s === "theme-light") {
+      // Owner's choice "Sage": a clearly darker page, at least 15 % darker than Jade's.
+      expect(lum(deep, "--bg-window")).toBeLessThan(0.85 * lum(jade, "--bg-window"));
+    } else {
+      expect(lum(deep, "--bg-window")).toBeLessThan(lum(jade, "--bg-content"));
+    }
+    // A bolder, more striking jade than Jade's grey-green. 1.3×: at the light action colour's
+    // lightness sRGB holds little more chroma while white on it stays above 5 : 1; the move of
+    // hue from Jade's grey-blue to a true jade does the rest.
+    const chroma = (t: typeof jade) => toOklch(t.color("--accent")).C;
+    expect(chroma(deep)).toBeGreaterThan(chroma(jade) * 1.3);
   });
 
   // Owner, 2026-11-30: its glow adds "Plum and violet" beside the jade green.
