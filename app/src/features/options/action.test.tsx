@@ -66,4 +66,20 @@ describe("useAction", () => {
     expect(h.result.current.busy).toBeNull();
     expect(h.result.current.error).toEqual(ERR);
   });
+
+  it("a new action clears the earlier error; a keepError run leaves it (round 2, item 1)", async () => {
+    const h = renderHook(() => useAction<"saving" | "reloading">());
+    const ok = () => Promise.resolve(null);
+    await act(async () => {
+      await h.result.current.run("saving", () => Promise.resolve(ERR));
+    });
+    await act(async () => {
+      await h.result.current.run("reloading", ok, undefined, { keepError: true });
+    });
+    expect(h.result.current.error).toEqual(ERR);
+    await act(async () => {
+      await h.result.current.run("saving", ok);
+    });
+    expect(h.result.current.error).toBeNull();
+  });
 });
