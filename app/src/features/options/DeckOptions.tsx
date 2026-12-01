@@ -65,6 +65,9 @@ function PresetBar({
   };
 
   const all = presets.map((p) => p.config);
+  // Actions that change the preset list wait for a running action, and for a fresh list after a
+  // re-read failed (a second Add would duplicate the one that landed).
+  const locked = c.busy !== null || c.stale;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -99,6 +102,7 @@ function PresetBar({
         }
       >
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             setDialog({ kind: "add", value: uniquePresetName(s.newName, all) });
           }}
@@ -106,6 +110,7 @@ function PresetBar({
           {s.add}
         </MenuItem>
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             setDialog({ kind: "clone", value: uniquePresetName(s.copyOf(preset.name), all) });
           }}
@@ -120,7 +125,7 @@ function PresetBar({
           {s.rename}
         </MenuItem>
         <MenuItem
-          disabled={preset.id === 1}
+          disabled={preset.id === 1 || locked}
           destructive
           onSelect={() => {
             setConfirmRemove(true);
@@ -130,6 +135,7 @@ function PresetBar({
         </MenuItem>
         <MenuSeparator />
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             void c.save(true);
           }}
@@ -246,6 +252,7 @@ function PresetBar({
               </Button>
               <Button
                 variant="primary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   void c.save().then((ok) => {
                     setGuard(false);
@@ -328,13 +335,26 @@ export function DeckOptions({
     >
       <h1 className="sr-only">{w.title(c.deck.name)}</h1>
       <PresetBar c={c} onClose={onClose} />
-      {c.error && (
-        <p
-          role="alert"
-          className="border-b border-separator px-5 py-2 text-callout text-danger-text"
-        >
-          {w.saveFailed}
-        </p>
+      {(c.error !== null || c.stale) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator px-5 py-2">
+          {/* The first error of an action wins; a failed re-read after a landed write says so. */}
+          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+            {c.error ? w.saveFailed : w.reloadFailed}
+          </p>
+          {c.stale && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={c.busy === "reloading"}
+              disabled={c.busy !== null}
+              onClick={() => {
+                void c.retryRefresh();
+              }}
+            >
+              {w.reload}
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
         {/* Remount sections when the preset changes so step editors reset their text. */}
