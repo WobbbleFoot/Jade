@@ -1623,10 +1623,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **`e2e/gallery-walker.spec.ts`** (handoff §9 check 3, tag `@walker`, non-visual): a `MIGRATED` list of 33 sections; looks: Jade light and dark, Deep Jade light and dark, Extra Large (Jade light); per section: smallest visible text ≥ 12 px, no box-shadow at rest on `[data-tile]`, buttons and `[role=button]`, no `[data-tile] [data-tile]`, and at Extra Large no sideways scroll. Measures as in the scratch script. The "one filled primary per reading screen" part of check 3 joins with the screens in AW-REF. ESLint caught one needless `??`; fixed. **`check-fast` exit 0, 2,114 tests. Commit `0d7f70d2`.** **Not run yet** (Playwright): asked the master for a window.
 - **MSG-OUT (msg `42243854`): "quiet please"** for about 5 minutes. Waiting for the go.
 
+**01:31Z to 01:32Z on 2026-12-01 (`date -u` 01:32Z) | MSG-IN, RUN, MSG-OUT | the walker passes**
+- **MSG-IN (master):** go (only two read-only review agents running).
+- **RUN:** `pnpm -C app exec playwright test e2e/gallery-walker.spec.ts --workers=2 --reporter=line`: **exit 0, 165 passed** (33 sections × 5 looks), 35.2 s. **MSG-OUT (msg `84cd6626`): "done"**, with a note that the spec is `@walker`, not `@visual`, so hosted CI runs it.
+- **How far it is proven:** the font check is the same code that flagged the Today screen's 10 px text in the scratch run (so it can fail); **the shadow and nesting checks have not been seen red** (no section in the list has a shadow or a nested tile any more). A deliberate red run would need a code change and another browser window; left for the report as "not proven red".
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Run `e2e/gallery-walker.spec.ts`** (2 workers) on the master's go; fix what it finds | master's go | 01:31Z |
+| (closed 01:32Z: 165 passed) Run `e2e/gallery-walker.spec.ts` | — | 01:31Z |
 | (closed 01:25Z: "its perfect") The owner looks at the new Deep Jade | — | 01:23Z |
 | **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:11Z |
 | **MISTAKE 01:11Z:** a third guessed time (01:17Z) written before reading the clock, corrected at once. Rule, stricter: run `date -u` **first**, then write the entry | me | 01:11Z |

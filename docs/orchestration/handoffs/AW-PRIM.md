@@ -11,11 +11,12 @@
 - **Part f, first pictures** (`<scratch>/sheet-prims.mjs`, not baselines): 34 sections × Jade and Deep Jade × light and dark; the walker's checks measured in the page all pass (min text 12 px, no resting shadow, no nested tile). Gallery fixes: its captions in the new type; `onPage` sections (`tile`, `form`, `insights-kpi`) no longer sit tile on tile (`60bf0898`).
 - **Plan change 3, a moodier Deep Jade** (`7277a908`): a sage light page `#d5e2d8`, an almost-black green dark page `#03110c` under bold green tiles, bolder action colours (`#00785a` light, `#00bdb8` dark), Deep Jade's own deeper coloured text in light, a pale page under Increase contrast. **Owner, 01:25Z: "its perfect".** Sheet: `reports/assets/AW-PRIM/plan-change-3-deep-jade.png`.
 
+- **The gallery walker** `e2e/gallery-walker.spec.ts` (`@walker`, `MIGRATED` list, 5 looks incl. Extra Large via the gallery's new `?size=`): **165 passed** at 0d7f70d2. Font check proven able to fail; shadow and nesting checks not yet seen red.
+
 ## In progress (exact next action)
-- NEXT: the gallery walker spec (`e2e/gallery-walker.spec.ts`, non-visual): the three checks already prototyped in `<scratch>/sheet-prims.mjs` (`measure()`), a `MIGRATED` list of section ids, and a `textSize` gallery param. Then the charts' text sizes and SELECT-TRIGGER-LANG once BATCH-23 is on main.
+- NEXT: wait for BATCH-23 (I18N-LANGS a4) and JADE-RENAME part a on main; then merge main in, the charts' text sizes (tick labels `fine`, legends `ui`; add the chart sections to `MIGRATED`), SELECT-TRIGGER-LANG (test first). Meanwhile, if useful: look one by one at the sections seen only on four-up sheets; the THEME-BOOT measurement owed to the master.
 
 ## Not started
-- The gallery walker spec (`MIGRATED` list, `textSize` gallery param; handoff §9 check 3).
 - `design/charts/` text sizes (tick labels `fine`, legends `ui`): after BATCH-23 (I18N-LANGS a4) is on main.
 - SELECT-TRIGGER-LANG (the closed Select trigger takes the option's `lang`/`dir`): mine, after BATCH-23 is merged in.
 - JADE-RENAME: when the master announces the freeze, apply its script on this branch by the plan's in-flight recipe (never rename by hand), then merge main.
