@@ -206,6 +206,26 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toBeInTheDocument();
   });
 
+  it("Add keeps the form and selects nothing when the reload fails", async () => {
+    const g = gate();
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAll: g.decksConfigAll })} />);
+    const field = await screen.findByRole("textbox", { name: STEPS });
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+    g.arm();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(g.waiting).toBe(true);
+    });
+    await g.release("fail");
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    expect(document.querySelector("[data-error-kind]")).toBeNull();
+    expect(screen.getByRole("textbox", { name: STEPS })).toBe(field);
+    expect(unsaved()).toHaveLength(0);
+  });
+
   async function addExam(api: OptionsApi, deck: Deck) {
     renderThemed(<DeckOptions deckId={deck.id} api={api} />);
     await screen.findByRole("textbox", { name: STEPS });
