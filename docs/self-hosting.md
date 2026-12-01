@@ -111,18 +111,6 @@ docker compose start server
 will be asked to choose a direction on their next sync (full sync); Jade never picks silently
 when both sides have content.
 
-### Volumes made before the rename
-
-Installs from before the product was named Jade kept their data in a volume called `deploy_athena-data`. <!-- jade-rename: legacy -->
-The stack now uses `deploy_jade-data`. Copy the data across once, with the server stopped, and keep the old volume until you have checked the new one:
-
-```sh
-docker compose stop server
-docker volume create deploy_jade-data
-docker run --rm -v deploy_athena-data:/from -v deploy_jade-data:/to alpine cp -a /from/. /to/  # jade-rename: legacy
-docker compose start server
-```
-
 ## Upgrades
 
 ```sh
@@ -133,6 +121,39 @@ cd deploy && docker compose up -d --build
 Back up first. The server refuses clients with an incompatible protocol version
 (`426 Please update Jade`), and the account database migrates itself on start. Roll back by
 checking out the previous version, rebuilding and, if a migration ran, restoring the backup.
+
+### Upgrading from before the rename
+
+Installs from before the product was named Jade keep their data in the volume
+`deploy_athena-data`; the stack now uses `deploy_jade-data`. <!-- jade-rename: legacy -->
+The first upgrade after the rename replaces the plain upgrade above. Run it from `deploy/`. It
+backs up with the old version, stops the server, copies the data into a fresh volume (refusing a
+volume that already holds data, as `restore.sh` does) and only then starts the new server:
+
+```sh
+docker compose --profile backup run --rm backup   # before git pull: backs up the old volume
+docker compose stop server
+git pull
+docker compose up --no-start --build server       # builds; creates the empty new volume
+OLD=deploy_athena-data  # jade-rename: legacy
+docker run --rm -v "$OLD":/from:ro -v deploy_jade-data:/to alpine sh -c \
+  '[ -z "$(ls -A /to)" ] || { echo "refusing: /to is not empty" >&2; exit 1; }; cp -a /from/. /to/'
+docker compose up -d server
+docker compose ps server                          # wait for healthy, then sync a client
+```
+
+If the copy refuses, a server has already run on `deploy_jade-data`: stop and find out which
+volume holds your accounts before you change either. Keep the old volume until your clients have
+synced, then remove it: `docker volume rm deploy_athena-data`. <!-- jade-rename: legacy -->
+
+The rename also changes, for operators:
+
+* Backups: the rotation keeps `jade-*.tar.gz` and never prunes the old `athena-*.tar.gz`; <!-- jade-rename: legacy -->
+  delete those by hand once a `jade-*` backup exists.
+* Metrics: the Prometheus names changed from `athena_*` to `jade_*`; update your alerts. <!-- jade-rename: legacy -->
+* Sync: the protocol header is now `X-Jade-Sync-Version`. Upgrade the server and every client
+  together: a client and a server from either side of the rename refuse each other with `426`
+  ("Please update").
 
 ## Security checklist
 
