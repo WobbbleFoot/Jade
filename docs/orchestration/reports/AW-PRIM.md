@@ -1,22 +1,28 @@
 # Report AW-PRIM — the primitives in the new look (P19.03a–f)
-**Agent:** apple-designer · **Branch:** agent/apple-designer/AW-PRIM · **Head:** see the final commit · **Base:** main@41b65f65 (merged in at 4ce55c0f)
-**Status:** PARTIAL (DRAFT): everything below is built and checked with Vitest and the walker; the one-time baseline remake, the whole Playwright suite, G7 and the 3-OS CI are NOT RUN yet. This draft is finished after the master's quiet window.
+**Agent:** apple-designer · **Branch:** agent/apple-designer/AW-PRIM · **Head:** see the final commit · **Base:** main@29034383 (BATCH-23; merged in at dab61daa)
+**Status:** DONE, for the master's review. Merge by ORCHESTRATION's AW merge procedure under A-SHIP-FAST (quick gate, review, local G6; the 3-OS checks on main after merge).
 
 ## Summary
 - **Part a, optical size (R31):** every type token names its optical size on Windows and Linux (`--type-<token>-opsz`, applied by each `text-*` utility); the two fluid titles compute theirs with `tan(atan2(size, 1px))`. Proven before any other change: 416 pictures with 0 differences; `node tools/smoke/opsz.mjs --expect-applied` exit 0 in the real WebKitGTK window.
 - **Part b, the token flips:** radii 8/28 and `--r-tall` 22; 44/32 px table rows; one root text size on every platform; Jade surfaces (black dark page, `#1d1d1f` tiles; `#f5f5f7`/white light); Glaukos, the grey-green action colour, as the default accent (a saved Blue moves once to `jade.appearance.v2`); the page tint (three radial gradients, whisper strength, off under Increase contrast and in Graphite/Paper); motion tokens by frequency (card 100 ms, land 160, enter 240, moment 400, stagger 30, rise 8 px); **Deep Jade**, a second built-in theme, made moodier on the owner's word of 2026-12-01 (a sage light page; an almost-black green dark page under bold green tiles; plum and violet in its glow).
 - **Part c, surfaces and the main controls:** `PageTint` behind the main and secondary windows; the `Tile` primitive (`data-tile`, flat, a hairline only under Increase contrast); pill `Button`s, circular `IconButton`s, a pill `SegmentedControl` with a flat thumb; the progress ring's arc in the darker success green; `motion-rules.test.ts` (motion only moves and fades; the study card's height no longer animates).
 - **Parts d and e, everything else** (four helpers, each diff read by me and merged one at a time): text inputs (36 px, 17 px text) and the grouped form (a tile); choice controls (flat thumbs, token heights); overlays (14 px radius, 28 px dialog titles, 32 px menu rows); table, counts, key hints and the KPI card. Then by me: `Sidebar` sizes (`chrome` 32 px, `list` 44 px; grey icons), `Toolbar`, `EmptyState`, the frame title, the "Colour theme" row in Settings › Appearance, and requests R5/R6 from CUSTOM-SCRIPT-UI (a TextArea bug: a caller's `aria-describedby` replaced the field's own help and error ids).
-- **Part f, the check:** `e2e/gallery-walker.spec.ts`: 33 sections × Jade and Deep Jade × light and dark, plus Extra Large text: **165 passed** (text ≥ 12 px, flat tiles and buttons, no tile in a tile, no sideways scroll). No old type utility or `shadow-raised` is left in `design/primitives` or `design/insights`.
-- Quick gates: `just check-fast` exit 0 on each commit (last full line: 158 files, 2,114 tests). `tools/gates/run.sh --level quick`, G7, the whole Playwright suite and G6: **NOT RUN yet.**
+- **Part f, the check and the pictures:** `e2e/gallery-walker.spec.ts`: 38 sections (all primitives, the charts, the KPI cards) × Jade and Deep Jade × light and dark, plus Extra Large text: **190 passed** (text ≥ 12 px, flat tiles and buttons, no tile in a tile, no sideways scroll). The gallery takes `?size=`. The **baselines were remade once**: 416 gallery pictures (413 changed, 3 new) and the 4 image-occlusion review pictures. No old type utility or `shadow-raised` is left in `design/primitives`, `design/insights`, `design/charts` or the gallery's own files.
+- Also in the window: **SELECT-TRIGGER-LANG** (the closed Select reads its option in that option's `lang`/`dir`) and the **chart text** in the new type; the whole Playwright run found one real fault my change caused (the retention table's scroll box, now keyboard reachable).
+- **Gates, all at the final code commit, on a quiet machine:**
+  - `tools/gates/run.sh --level quick --paths <529 changed paths>`: **GATES quick: PASS G0 G1 G8** (G1 vitest 2,182).
+  - `tools/gates/run.sh --level merge --only G7`: **G7 PASS — bundle total 2,317,923 B (baseline 2,263,753) bundle startup 512,459 B (baseline 475,509)**: startup has 10,600 B of room under its +10 % limit (523,059 B).
+  - Whole Playwright suite once with `PW_VISUAL=1`, 2 workers: **1,282 passed, 5 failed** → the 3 axe failures fixed (`retention-table`, rerun 3 passed) and the 2 image-occlusion pictures remade (they keep their own baselines).
+  - G6 pictures, no-update pass after the remake: **427 passed** (gallery and image-occlusion).
+  - `just check-fast`: exit 0, 160 files, 2,182 tests.
 
 **Done-when (APPLE_WEB_HANDOFF §9) as it applies to AW-PRIM**
 | Check | State | Evidence |
 |---|---|---|
-| 3 walker: text ≥ 12 px, no resting shadow, no nested tile | ✔ for the 33 migrated sections | `gallery-walker.spec.ts` 165 passed; the font check was seen to fail on the Today screen's 10 px text (scratch run); the shadow and nesting checks **not yet seen red** |
+| 3 walker: text ≥ 12 px, no resting shadow, no nested tile | ✔ for the 38 migrated sections | `gallery-walker.spec.ts` 190 passed; the font check **seen red** (4 failures on the gallery's own 10 px sample line, fixed); the shadow and nesting checks not yet seen red |
 | 3 walker: one filled primary per reading screen | with the screens (AW-REF) | — |
-| 9 every gate green (G0–G8, axe 0, contrast, tokens only, i18n, RTL, 125 % text, G7, 50 ms) | partly | contrast and token tests green (all built-in themes × modes × accents); axe, RTL, G6, G7, the 50 ms budget: NOT RUN since part b |
-| 10 before/after contact sheet | partly | `assets/AW-PRIM/`: part b, the glow, plan change 3; the full sheet after the remake |
+| 9 every gate green | ✔ | G0, G1, G8 (quick), G7, G6 (427), axe (inside the whole run, after the fix), contrast and token tests over all themes × modes × accents; RTL and the 50 ms budget are specs inside the whole Playwright run (passed) |
+| 10 before/after contact sheet | ✔ | `assets/AW-PRIM/`: part b, the glow, plan change 3; before/after of every picture is in git (`dcebd8a9` against its parent) |
 | 1, 2 (from AW-CLEAN) | not in this step | — |
 
 ## Tests added
@@ -31,6 +37,8 @@
 | new tests in `inputs`, `controls`, `overlays`, `feedback`, `table`, `structure`, `sidebar`, `insights`, `settings` tests | each primitive's new type, heights, shapes; the TextArea `aria-describedby` merge; the theme picker | §3, §7 |
 | `gallery.test.tsx` `?size=` | the gallery can show any text size | — |
 | `e2e/gallery-walker.spec.ts` | handoff §9 check 3 over the migrated sections | §2.2, §2.3, §3 |
+| `inputs.test.tsx` closed-trigger lang/dir (2) | SELECT-TRIGGER-LANG | §7 |
+| `charts.test.tsx` chart text guard (5) and the retention table's focusable scroll box | the charts in the new type; keyboard access when the table scrolls | §3, §7 |
 
 **Tests that changed because the owner's decisions changed the look (D4; nothing skipped or deleted):**
 - `tokens.test.ts`: body 13/18 on macOS → 14/20 everywhere; radii 6/20 → 8/28; dark sidebar `#1e1e20` → `#000000`.
@@ -52,7 +60,8 @@ Skills loaded: apple-design, impeccable, emil-design-eng, accessibility-complian
 ## Requests to master
 - Dependencies: none. CCRs: none.
 - Cross-path: none outside D10.
-- Follow-ups: SELECT-TRIGGER-LANG and the charts' text sizes (after BATCH-23); the 2 RTL insights baselines after a4; the table's stripes stop at the last column (older than AW-PRIM; for the Browse step); PAGED-TEST-SORT (a flaky test, queued); THEME-BOOT (the start-up flash; my measurement owed).
+- **A trap in the baseline procedure (please put it where the update command is documented):** the screenshot gate's self-test "fails when a light-theme row disappears" writes its row-removed page over `segmented-light.png` in any `--update-snapshots` run. Always add `--grep-invert "gate itself"` to an update run. Caught by eye here and remade.
+- Follow-ups: the table's stripes stop at the last column (older than AW-PRIM; for the Browse step); PAGED-TEST-SORT (a flaky test, queued); THEME-BOOT (the start-up flash; my measurement owed).
 
 ## Risks noticed
 - **The half-new look on main** between this step and each screen's own step (owner: fine).
@@ -68,4 +77,4 @@ Skills loaded: apple-design, impeccable, emil-design-eng, accessibility-complian
 | 1, 2, 3, 6–13, 15–23 | frames, latency, layout shift, interruptions, flashes, scroll, focus, start-up, engines | **not measured**: they belong to AW-REF and AW-MOTION | — |
 
 ## Screenshots (UI steps)
-`docs/orchestration/reports/assets/AW-PRIM/`: `part-b-jade.png`, `part-b-deep-jade.png`, `part-c-glow.png`, `part-c-glow-deep-jade-dark.png`, `plan-change-3-deep-jade.png`. The full before/after sheet comes with the baseline remake.
+`docs/orchestration/reports/assets/AW-PRIM/`: `part-b-jade.png`, `part-b-deep-jade.png`, `part-c-glow.png`, `part-c-glow-deep-jade-dark.png`, `plan-change-3-deep-jade.png`. Every gallery picture before and after is in git (`dcebd8a9`). **How far I looked:** all 145 light pictures on overview sheets, 24 of 136 dark and 24 of 135 high-contrast pictures, the 4 image-occlusion pictures one by one, and the primitives full size in Jade and Deep Jade (light and dark) earlier in part f. The other 112 dark and 111 high-contrast pictures were not looked at; they share the light layouts and pass the contrast tests, axe and the walker.

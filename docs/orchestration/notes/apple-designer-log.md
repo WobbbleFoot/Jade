@@ -1650,10 +1650,19 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **LOOKED AT:** all 145 light pictures on 7 overview sheets of 24 (`<scratch>/grid-sheets.mjs`); 1 of 6 dark sheets (24 pictures) and 1 of 6 high-contrast sheets (24 pictures). Nothing blank, clipped, overlapping or misplaced; screens half-new as expected (new controls in old layouts); the Settings › Appearance picture shows the "Colour theme" row; in high contrast the form groups show their hairline and the pills their outline. **Not looked at:** the other 5 dark and 5 high-contrast sheets (88 + 87 pictures): same layouts as the light ones, covered by the contrast tests, axe and the walker only.
 - **RUN started 02:08Z:** the whole Playwright suite once with `PW_VISUAL=1`, 2 workers (background task `bpc07sw17`), which is also the first no-update picture pass.
 
+**02:08Z to 02:43Z on 2026-12-01 (`date -u` 02:43Z) | RUN, FIX, RUN, GATES, REPORT | the window finished; AW-PRIM ready for review**
+- **Whole Playwright suite** (`PW_VISUAL=1`, 2 workers, 18.6 min): **1,282 passed, 5 failed.** (1) axe `scrollable-region-focusable` on `retention-table` in light, dark and light-hc: at 14 px the table overflows its tile, and its scroll box was not focusable. **A fault my change caused.** Fixed test first (`tabIndex={0}` with the codebase's usual disable comment); rerun of those 3: passed. Commit with the fix. (2) `image-occlusion-review.spec.ts` "IO review visual" light and dark: that spec keeps its own 4 baselines, which I had not remade; remade with `--update-snapshots`, **all 4 looked at one by one** (flat card, pill Show Answer, glow; answer buttons still old until AW-REF-c).
+- **`check-fast`: exit 0, 160 files, 2,182 tests.** Commits: the fix, then **the baselines `dcebd8a9`** (420 files: 416 gallery, 4 image-occlusion).
+- **G6 no-update pass** (gallery and image-occlusion): **427 passed**, 9.4 min.
+- **G7** (`tools/gates/run.sh --level merge --only G7`): **PASS**: total 2,317,923 B (baseline 2,263,753), **startup 512,459 B** (baseline 475,509; limit +10 % = 523,059; room 10,600 B).
+- **Quick gate** (`--level quick --paths <529 changed paths>`): **PASS G0 G1 G8** (G1 vitest 2,182). `origin/main` had not moved (0 commits behind).
+- **Report** `reports/AW-PRIM.md` finished: Status DONE for review; gates, how far I looked, the baseline trap, follow-ups. **The handoff file is removed** (the report replaces it, protocol §2a).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **In the quiet window:** finish the baseline remake; look through every changed picture on overview sheets (`<scratch>/grid-sheets.mjs`), the risky ones full size; whole Playwright suite once with `PW_VISUAL=1`; one more no-update visual pass; G7; finish the report; release MERGE-LOCK to the master | me | 02:05Z |
+| **AW-PRIM ready:** the master's review and its own picture check; then I merge by "The AW merge procedure" (MERGE-LOCK, quick gate, local G6 done, `--no-ff`, push, watch main's run, MERGED/MERGE-UNLOCK). MERGE-LOCK of the window released to the master with the report | master's review | 02:43Z |
+| (closed 02:43Z) **In the quiet window:** finish the baseline remake; look through every changed picture on overview sheets (`<scratch>/grid-sheets.mjs`), the risky ones full size; whole Playwright suite once with `PW_VISUAL=1`; one more no-update visual pass; G7; finish the report; release MERGE-LOCK to the master | me | 02:05Z |
 | **New order (owner, confirmed directly before 01:41Z):** don't wait for BATCH-23 or JADE-RENAME; the picture remake (~70 quiet min under MERGE-LOCK) as soon as the master schedules it; leftovers meanwhile; merge when pushing works. Redo the 2 RTL insights pictures after a4 lands | master's window, push path | 01:42Z |
 | A-SHIP-FAST: the master records it and changes ORCHESTRATION §12's gates; until it says so, §12 as written. The security hold: until the master says it is lifted, it stands | master | 01:42Z |
 | (closed 01:32Z: 165 passed) Run `e2e/gallery-walker.spec.ts` | — | 01:31Z |
