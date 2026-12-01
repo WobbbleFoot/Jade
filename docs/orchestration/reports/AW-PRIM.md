@@ -63,6 +63,27 @@ Skills loaded: apple-design, impeccable, emil-design-eng, accessibility-complian
 - **A trap in the baseline procedure (please put it where the update command is documented):** the screenshot gate's self-test "fails when a light-theme row disappears" writes its row-removed page over `segmented-light.png` in any `--update-snapshots` run. Always add `--grep-invert "gate itself"` to an update run. Caught by eye here and remade.
 - Follow-ups: the table's stripes stop at the last column (older than AW-PRIM; for the Browse step); PAGED-TEST-SORT (a flaky test, queued); THEME-BOOT (the start-up flash; my measurement owed).
 
+## Review round 1 (master, CHANGES_REQUESTED) and what was done
+**Required, fixed:**
+1. **Stepper clipped its value** ("2C min", "99,99"): the fixed `w-32` is gone; the field is as wide as its widest value in `ch` (formatted min/max, else 99,999, plus one for the caret), so it grows with the text size; the three `w-44` overrides (FilteredDeckSheet ×2, CustomStudyDialog) removed. Unit test red first (4 cases); a new walker check over **every** gallery section (Jade light and Extra Large): no number field whose value overflows it.
+2. **Motion rule:** back to transform and opacity only (CLAUDE.md). The test also had a blind spot: it never flagged `transition-colors`; closed, with a self-check seen red. Tabs and SplitView lose their two colour transitions (colours change at once). DESIGN_SYSTEM §2.5's `ease.fade` line no longer says "colour changes".
+3. **Storage key** back to `athena.appearance.v2` (a test pins it); the e2e seed too. JADE-RENAME's script renames it at the freeze.
+
+**Follow-ups, each with the step that takes it:**
+| Item | Step |
+|---|---|
+| Settings' theme picker reads imported themes from the stubbed `useThemeAdapter()`; use `useAppearance().userThemes` | P14.03 (custom themes), or AW-WORK (Settings) if earlier |
+| Imported theme names have no Light/Dark suffix | P14.03 |
+| Resting `shadow-raised` on Reviewer.tsx (3), TodayScreen.tsx, DeckOverview.tsx | AW-REF-a (Today), AW-REF-b (deck page), AW-REF-c (Study) |
+| DeckScreen.tsx loading skeleton: no `data-tile`, old bar heights (layout jumps) | AW-READ (Insights) |
+| About 7 hand-built tiles should use `<Tile>` | each screen's own step (AW-REF/READ/WORK) |
+| `themes.ts` duplicates `ACCENT_COLORS` | AW-CLEAN |
+| Stats "Answer buttons" x-axis labels overlap in the worst case | AW-READ (Stats) |
+| The empty progress ring's track is faint (today-worst, light-hc) | AW-REF-a (Today), with the hero ring |
+| 112 dark and 111 high-contrast baselines mostly unviewed | each screen's step looks at its own pictures; AW-CLEAN looks at all |
+| Table stripes stop at the last column (older than AW-PRIM) | AW-WORK (Browse) |
+**Done in round 1 as well:** the progress ring's spec line says the sweep comes in AW-REF-c; the `tokens.css` header lists `glaukos` and `deep-jade`; the retention table's scroll box is one named region (`role="region"`, the table's title); `handoffs/README.md` no longer lists the removed handoff.
+
 ## Risks noticed
 - **The half-new look on main** between this step and each screen's own step (owner: fine).
 - `browser/paged.test.tsx` fails now and then inside whole runs, never alone; it renders the Table, which this step changed.
