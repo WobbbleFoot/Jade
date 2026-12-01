@@ -190,6 +190,7 @@ export function ChartFrame({
   const mirrored = useMirror(timeAxis);
   const { active, setActive, onKeyDown } = useChartCursor(count, steps, timeAxis);
   const tip = active === null ? null : tooltipFor(active, width);
+  const isolate = (text: ReactNode) => (mirrored ? <bdi>{text}</bdi> : text);
   const Heading = `h${String(headingLevel)}` as "h3";
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -276,28 +277,19 @@ export function ChartFrame({
             )}
             style={{ left: tip.x, top: Math.max(0, tip.y - TOOLTIP_GAP) }}
           >
-            {/* <bdi>: each run keeps its own order in a right-to-left page ("28d+", "10–20"). */}
-            <span className="font-semibold">
-              <bdi>{tip.content.title}</bdi>
-            </span>
+            {/* <bdi> in a mirrored plot only: each run keeps its own order in a right-to-left page
+                ("28d+", "10–20"); a left-to-right tooltip stays exactly as before a4. */}
+            <span className="font-semibold">{isolate(tip.content.title)}</span>
             {tip.content.rows.map((r) => (
               <span key={r.label} className="flex flex-col">
                 <span className="flex items-center gap-1.5">
                   {r.color && (
                     <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
                   )}
-                  <span className="text-label-2">
-                    <bdi>{r.label}</bdi>
-                  </span>
-                  <span className="ms-auto ps-2 tabular-nums">
-                    <bdi>{r.value}</bdi>
-                  </span>
+                  <span className="text-label-2">{isolate(r.label)}</span>
+                  <span className="ms-auto ps-2 tabular-nums">{isolate(r.value)}</span>
                 </span>
-                {r.hint && (
-                  <span className="text-label-3">
-                    <bdi>{r.hint}</bdi>
-                  </span>
-                )}
+                {r.hint && <span className="text-label-3">{isolate(r.hint)}</span>}
               </span>
             ))}
           </div>

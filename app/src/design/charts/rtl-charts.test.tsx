@@ -458,6 +458,19 @@ describe("chart text isolation (round 2, findings 3 and 4)", () => {
     const isolated = [...tip.querySelectorAll("bdi")].map((b) => b.textContent);
     expect(isolated).toEqual(expect.arrayContaining(["28d+", "Reviews", "3"]));
   });
+
+  it("a left-to-right tooltip adds no bdi, even for a label starting with a Hebrew letter", async () => {
+    setDir("ltr");
+    const user = userEvent.setup();
+    render(
+      <BarChart title="Reviews" data={[{ key: "a", label: "עברית 12", values: [3] }]} timeAxis />,
+    );
+    focusPlot("Reviews");
+    await user.keyboard("{Home}");
+    const tip = screen.getByTestId("chart-tooltip");
+    expect(tip.querySelectorAll("bdi")).toHaveLength(0);
+    expect(tip).toHaveTextContent("עברית 12");
+  });
 });
 
 // Finding 6: the paths the first round left untested.
