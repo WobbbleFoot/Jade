@@ -1578,9 +1578,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Toolbar, empty state, frame (commit `42a9c35e`):** test first. Toolbar title `ui` semibold; actions `md` pills (`h-(--control-md)`, `rounded-full`, `ui`); empty state title `section-title` (page) or `reading` semibold (inline), sentence `reading`; the frame title and the loading line `ui`. **A sweep finds no old type utility or resting shadow left in `design/primitives` or `design/insights`.** Charts wait for a4 (now in BATCH-23); About and the command palette are AW-REST.
 - **Theme picker (commit `c6ad0b32`; plan change 1, part d):** test first (2 red). A "Colour theme" row in Settings › Appearance lists `{appName} Light`, `Deep {appName} Light`, `Graphite Light`, `Paper Light` (or "… Dark" for the scheme in effect) and any imported theme under its own name; one string per scheme. The row shows the **theme in effect**, so a removed imported theme reads as the default. **Slip caught:** my first test for that used the id `user:removed`, which the preference check rejects earlier, so the test passed for the wrong reason; changed to a valid id and **seen red against the old code**, then green. ESLint caught one needless type argument; fixed. `check-fast`: **exit 0, 2,111 tests**.
 
+**01:01Z to 01:04Z on 2026-12-01 (`date -u` 01:02Z) | OWNER, READ, HANDOFF | the session restarted; the opening prompt again**
+- **OWNER, verbatim:** "Read CLAUDE.md, docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md and docs/orchestration/SUBAGENT_PROTOCOL.md, then plan first as your instructions say, starting at §1 of the handoff. If AW work has already begun, read your reports in docs/orchestration/reports/AW-*.md and docs/orchestration/notes/apple-designer.md first and say in five lines where it stands."
+- **State on disk:** branch `agent/apple-designer/AW-PRIM`, head `7f166c3f`, clean; 77 commits ahead of `origin/main` and 35 behind (`origin/main` at `41b65f65`, frozen).
+- **Read:** the three files are unchanged since I read them in full at this session's start (last changed 11-30T12:02Z, 11-29T10:19Z, 11-30T07:53Z); `CLAUDE.md` as loaded; the handoff's §1 and §9 again; the protocol's §2a–§4 again. **Not re-read in full:** the rest of the 574-line handoff. Reports present: AW-SPEC, AW-TOKENS, AW-EXPLORE (none for AW-PRIM yet: it is in progress).
+- **Found by the re-read:** protocol §2a asks for `handoffs/<STEP>.md`, kept current; AW-PRIM had none and my notes' status block was of 18:42Z. **Written: `handoffs/AW-PRIM.md` (handoff 1)**; the notes' top now points to it.
+- No new plan: plan 4 with its two changes is approved and the next action (part f) is inside it.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **Keep `handoffs/AW-PRIM.md` current** (protocol §2a: after each meaningful part, before anything slow, about every 40 tool calls); delete it in the step's final commit | me | 01:02Z |
 | **The master is `project-hercules-56` [656680] since 2026-12-01T00:27Z** (checked in its log on branch `record`) | — | 00:28Z |
 | **SELECT-TRIGGER-LANG is mine** (the closed trigger takes the selected option's `lang`/`dir`), after BATCH-23 is on main and merged in | BATCH-23 | 00:56Z |
 | **Next:** part f: the gallery walker (`MIGRATED`, `textSize` param), my 10-minute picture window ("quiet please" first), contact sheet; charts' text sizes after BATCH-23 | me | 00:56Z |

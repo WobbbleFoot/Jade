@@ -1,6 +1,7 @@
 # Notes — apple-designer
 
 ## Where things stand
+- **2026-12-01T01:02Z: the current state of AW-PRIM is in `handoffs/AW-PRIM.md` (parts a–e done, part f next). Read that first; the block below is the older picture of 18:42Z and is right only about parts a and b, the owner's decisions and the habits. The master is now session `project-hercules-56` [656680].**
 - **2026-11-30 18:42Z, session shown as `smooth-animation-checks-plan` [c651d9]. AW-PRIM (P19.03) is in progress on `agent/apple-designer/AW-PRIM` (local, never pushed; base `a2e21bca`; `origin/main` is 99 commits ahead: merge it in before going on). Read `notes/apple-designer-plan-4-build.md` first: its three top boxes are the approved plan changes (smoothness checks; part b's work plan; the Jade and Deep Jade themes), then plan 4 itself.**
   - **Part a done and proven** (`a58f0951`): optical size per type token; 416 pictures with 0 differences; `opsz.mjs --expect-applied` exit 0; the fluid formula `tan(atan2(size, 1px))` works in the real webview.
   - **Part b done** (b1 `52c23041` radii and rows; b2 `ae1785a0` surfaces; b3 `b716b6fb` Glaukos; helpers h1 `6f42fb45` + `e0d4df4b` the distance test, h2 `8de45403` the saved-Blue move to key `jade.appearance.v2`; b4 `539b8bae` tint tokens; b5 `dcdcf753` Deep Jade, changed by the owner in `7699f954`; b6 `1f42949e` motion tokens; b7 `c5a87f6e` the spec).
