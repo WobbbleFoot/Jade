@@ -142,6 +142,8 @@ pub struct CongratsInfo {
 impl Collection {
     /// The next `fetch_limit` cards of the current deck's session, building the queues if
     /// needed (ANALYSIS §9.5 order: learning now → main → learn-ahead).
+    /// `fetch_limit` is ignored when `intraday_learning_only` (all now and ahead entries are
+    /// returned, no main entries; Anki `queue/mod.rs:97-102`).
     pub fn get_queued_cards(
         &mut self,
         fetch_limit: u32,
@@ -156,6 +158,7 @@ impl Collection {
     }
 
     /// Like `get_queued_cards` for a scope; `StudyScope::Collection` is "Study All" (P06.06).
+    /// `fetch_limit` is ignored when `intraday_learning_only`, as there.
     pub fn get_queued_cards_in(
         &mut self,
         scope: StudyScope,

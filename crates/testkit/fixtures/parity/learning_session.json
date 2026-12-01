@@ -1615,6 +1615,157 @@
      }
     ]
    }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "queue": 0,
+       "type": 0
+      },
+      "id": 100100,
+      "label": "n"
+     },
+     {
+      "card": {
+       "dueSecs": -30,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100200,
+      "label": "l1"
+     },
+     {
+      "card": {
+       "dueSecs": -20,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100300,
+      "label": "l2"
+     },
+     {
+      "card": {
+       "dueSecs": -10,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100400,
+      "label": "l3"
+     },
+     {
+      "card": {
+       "dueSecs": 500,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100500,
+      "label": "a"
+     },
+     {
+      "card": {
+       "dueSecs": 2000,
+       "left": 2,
+       "queue": 1,
+       "reps": 1,
+       "type": 1
+      },
+      "id": 100600,
+      "label": "far"
+     }
+    ],
+    "learnAheadSecs": 1200,
+    "ops": [
+     [
+      "fetch",
+      0,
+      2,
+      true
+     ],
+     [
+      "fetch",
+      0,
+      0,
+      true
+     ],
+     [
+      "fetch",
+      0,
+      2,
+      false
+     ]
+    ]
+   },
+   "name": "intraday_only_ignores_fetch_limit",
+   "output": {
+    "steps": [
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2",
+       "l3",
+       "a"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2",
+       "l3",
+       "a"
+      ],
+      "queues": [
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "counts": {
+       "learning": 4,
+       "new": 1,
+       "review": 0
+      },
+      "op": "fetch",
+      "order": [
+       "l1",
+       "l2"
+      ],
+      "queues": [
+       1,
+       1
+      ]
+     }
+    ]
+   }
   }
  ]
 }

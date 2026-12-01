@@ -297,7 +297,6 @@ impl Collection {
             });
         };
         let (cutoff, ahead_cutoff) = (queues.learning_cutoff.0, queues.learn_ahead_cutoff());
-        let limit = usize::try_from(fetch_limit).unwrap_or(usize::MAX);
         // now → main → ahead (Anki `intraday_now_iter`, `intraday_ahead_iter`, learning.rs:33-47:
         // filters over the whole queue, relative to the learning cutoff).
         let mut order: Vec<(crate::ids::CardId, QueueEntryKind)> = queues
@@ -316,7 +315,11 @@ impl Collection {
                 .filter(|e| e.due.0 > cutoff && e.due.0 <= ahead_cutoff)
                 .map(|e| (e.id, QueueEntryKind::Learning)),
         );
-        order.truncate(limit);
+        // Anki limits only the whole-queue path (`queues.iter().take(fetch_limit)`,
+        // queue/mod.rs:104); the intraday-only branch (97-102) has no `take`: LEARN-FETCH-LIMIT.
+        if !intraday_learning_only {
+            order.truncate(usize::try_from(fetch_limit).unwrap_or(usize::MAX));
+        }
         let counts = queues.counts;
 
         let mut cards = Vec::with_capacity(order.len());
