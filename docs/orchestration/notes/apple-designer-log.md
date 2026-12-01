@@ -1685,11 +1685,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN:** release MERGE-LOCK now (CI is post-merge under A-SHIP-FAST); watch the run; no merge or push until it unfreezes after JADE-RENAME. **MSG-OUT (msg `5e937b54`): MERGE-UNLOCK**; main's CI run `46571645696`, in progress, watched in the background.
 - **REFUSED:** a command that switched back to my branch and deleted the local `aw-prim-merge` branch was refused (deleting a branch). **Not worked around:** I only switched back; the local branch stays (its commit is on main). Deleting it is for the owner to allow, if wanted.
 
+**03:53Z to 03:55Z on 2026-12-01 (`date -u` 03:55Z) | CI, MSG | the merge's CI run cancelled; the freeze**
+- **CI run `46571645696` (`146324dc`): CANCELLED**, every job at once: `ci.yml` has `concurrency … cancel-in-progress: true`, and the master's BATCH-24 push started run **`46571837027` on `7ef90515`**, which contains `146324dc` (checked with `merge-base --is-ancestor`). That run tests AW-PRIM on the three systems; watched in the background.
+- **MSG-IN (master): freeze notice.** JADE-RENAME part a is being applied; main at `7ef90515`. Until it unfreezes: no merges, no pushes, no new code edits to carry across the rename (docs and plans are fine). After: merge main into my branch, or re-run `python3 -B -I tools/rename/jade_rename.py --apply` then `--check`. About an hour.
+- **MSG-OUT (msg `0a8fc961`):** the freeze noted; the cancellation and why; watching `46571837027`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Main's CI run `46571645696` for `146324dc`:** tell the master its result; fix forward anything red | CI | 03:53Z |
-| **No merge or push until the master unfreezes after JADE-RENAME**; then apply its script by the in-flight recipe | master | 03:53Z |
+| **Main's CI run `46571837027` on `7ef90515` (contains AW-PRIM):** tell the master its result; fix forward anything red (after the unfreeze) | CI | 03:55Z |
+| **FROZEN (JADE-RENAME part a):** no merge, no push, no code edits until the master unfreezes; then merge main or re-run the script (`--apply`, `--check`) | master | 03:55Z |
 | Next step after AW-PRIM: AW-REF-a (Today and the Decks page), plan 4 §5 | me | 03:53Z |
 | (closed 03:51Z: merged as `146324dc`) **AW-PRIM review round 2** | — | 03:38Z |
 | (closed 03:38Z) **Round 1** | — | 03:22Z |
