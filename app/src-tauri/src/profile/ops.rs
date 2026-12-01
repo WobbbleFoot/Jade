@@ -23,7 +23,7 @@
 //! `State` and `Window` parameters are invisible to the generated TS bindings, so adding them
 //! does not change the TS signature.
 
-use athena_core::{AppError, OpOutput, collection::Collection};
+use jade_core::{AppError, OpOutput, collection::Collection};
 use tauri_specta::Event;
 
 use super::state::{AppState, with_col};
@@ -66,14 +66,14 @@ where
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::{AppErrorKind, time::FixedClock};
+    use jade_core::{AppErrorKind, time::FixedClock};
     use std::sync::Arc;
 
     fn open_state(dir: &TempDir) -> AppState {
         let store = ProfileStore::new(dir.path()).unwrap();
         let st = AppState::new(
             store,
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -100,8 +100,8 @@ mod tests {
     fn empty_changes_do_not_broadcast() {
         let out = OpOutput {
             output: (),
-            changes: athena_core::OpChanges::none(),
-            op: athena_core::Op::AddDeck,
+            changes: jade_core::OpChanges::none(),
+            op: jade_core::Op::AddDeck,
         };
         assert!(op_changes_event(&out, "main").is_none());
     }

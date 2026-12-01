@@ -4,8 +4,8 @@
 use super::*;
 use crate::profile::lock::CollectionLock;
 use crate::profile::store::tests::TempDir;
-use athena_core::AppErrorKind;
-use athena_core::time::{FixedClock, TimestampMillis};
+use jade_core::AppErrorKind;
+use jade_core::time::{FixedClock, TimestampMillis};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
@@ -118,7 +118,7 @@ fn sqlite_bytes(len: usize, seed: u8) -> Vec<u8> {
 fn real_collection(path: &Path) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
-    let col = athena_core::Collection::open(path, std::sync::Arc::new(clock)).unwrap();
+    let col = jade_core::Collection::open(path, std::sync::Arc::new(clock)).unwrap();
     col.close(false).unwrap();
 }
 
@@ -1071,7 +1071,7 @@ fn t12_a_real_collection_migrates_through_core_with_no_warnings() {
     let (_, _, _, warnings) = migrated(&report, RootKind::Data);
     assert!(warnings.is_empty(), "{warnings:?}");
     // The new collection opens.
-    let col = athena_core::Collection::open(
+    let col = jade_core::Collection::open(
         world.new_data().join("profiles/User 1/collection.db"),
         std::sync::Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
     )

@@ -43,7 +43,7 @@ impl FullSyncReason {
 /// `POST /v1/sync/meta` (SYNC_PROTOCOL §4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MetaRequest {
-    /// Free-form client identifier for logs, e.g. `"athena/0.1.0 (macos)"`.
+    /// Free-form client identifier for logs, e.g. `"jade/0.1.0 (macos)"`.
     pub client_version: String,
     /// Schema modified time, Unix ms.
     pub scm: i64,
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn meta_uses_mod_on_the_wire() {
         let request = MetaRequest {
-            client_version: "athena/0.1.0".into(),
+            client_version: "jade/0.1.0".into(),
             scm: 1,
             modified: 2,
             last_sync_usn: 3,
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&request).unwrap(),
             json!({
-                "client_version": "athena/0.1.0",
+                "client_version": "jade/0.1.0",
                 "scm": 1,
                 "mod": 2,
                 "last_sync_usn": 3,

@@ -13,7 +13,7 @@
   "plugins.cancel": "Cancel",
   "plugins.details": "Details",
   "plugins.disabledToast": "A plugin was switched off: {reason}",
-  "plugins.emptyBody": "Install a .athenaplugin file to add features. Only install plugins you trust.",
+  "plugins.emptyBody": "Install a .jadeplugin file to add features. Only install plugins you trust.",
   "plugins.emptyTitle": "No plugins installed",
   "plugins.enabledLabel": "Turn on {name}",
   "plugins.errorBody": "The plugin could not be installed or changed. Nothing was changed.",

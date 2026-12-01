@@ -5,7 +5,7 @@
 //! is then checked:
 //! - it is SQLite with a `col` table;
 //! - `PRAGMA integrity_check` is `ok`;
-//! - `athena-core` opens it (schema/version check).
+//! - `jade-core` opens it (schema/version check).
 //!
 //! It is then prepared:
 //! - rows still pending (`usn = -1`) are stamped with `U = max(col.usn, 1)`;
@@ -15,7 +15,7 @@
 //! Finally it atomically replaces `collection.db`, keeping the old file as `collection.prev.db`,
 //! and clears the sanity-failed marker. Any running session is aborted (rolled back) first.
 //!
-//! **Download:** the collection is checkpointed (opened and closed through `athena-core`) and
+//! **Download:** the collection is checkpointed (opened and closed through `jade-core`) and
 //! sent zstd-compressed. The compressed copy is built in memory.
 
 use std::fs::{self, File};
@@ -23,16 +23,16 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use athena_core::collection::CollectionBuilder;
-use athena_core::{AppError, Op};
-use athena_sync_types::codec::{CONTENT_TYPE_ZSTD, ZSTD_LEVEL};
-use athena_sync_types::{ErrorKind, FullUploadResponse};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
+use jade_core::collection::CollectionBuilder;
+use jade_core::{AppError, Op};
+use jade_sync_types::codec::{CONTENT_TYPE_ZSTD, ZSTD_LEVEL};
+use jade_sync_types::{ErrorKind, FullUploadResponse};
 
 use crate::accounts::COLLECTION_FILE;
 use crate::app::{AppState, AuthUser};
@@ -117,7 +117,7 @@ fn verify_and_prepare(path: &Path) -> std::result::Result<FullUploadResponse, Se
     if !col.sync_integrity_ok().unwrap_or(false) {
         return Err(invalid("integrity check failed"));
     }
-    let prepare = |col: &mut athena_core::Collection| -> std::result::Result<_, AppError> {
+    let prepare = |col: &mut jade_core::Collection| -> std::result::Result<_, AppError> {
         let usn = col.sync_meta()?.usn.max(1);
         col.sync_stamp_pending(usn)?;
         col.transact(Op::SkipUndo, |col| col.set_schema_modified())?;

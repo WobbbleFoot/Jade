@@ -10,8 +10,8 @@ export interface AppearanceStorage {
   save(preferences: AppearancePreferences): void;
 }
 
-/** The athena prefix stays until JADE-RENAME's script renames it (CLAUDE.md: never by hand). */
-export const APPEARANCE_STORAGE_KEY = "athena.appearance.v2";
+/** The jade prefix stays until JADE-RENAME's script renames it (CLAUDE.md: never by hand). */
+export const APPEARANCE_STORAGE_KEY = "jade.appearance.v2";
 /** The previous key: read once to move its preferences, never written or removed. */
 export const LEGACY_APPEARANCE_STORAGE_KEY = "athena.appearance.v1";
 

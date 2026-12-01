@@ -1,7 +1,7 @@
 /**
  * Host side of one plugin sandbox (P14.01, ADR-0006 principles). A hidden
  * `<iframe sandbox="allow-scripts">` (no `allow-same-origin`) loaded from the CSP-protected
- * `athena-plugin` protocol; it has no Tauri access and no network. Messages are accepted only
+ * `jade-plugin` protocol; it has no Tauri access and no network. Messages are accepted only
  * from this frame's window and then handed to a `PluginSession`.
  */
 import { useEffect, useRef } from "react";

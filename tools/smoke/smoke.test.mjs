@@ -1,4 +1,4 @@
-// Real-webview smoke test (REAL-WEBVIEW-SMOKE): drives the real athena-app binary in WebKitGTK
+// Real-webview smoke test (REAL-WEBVIEW-SMOKE): drives the real jade-app binary in WebKitGTK
 // through WebKitWebDriver. Run with `just smoke` (see tools/smoke/README.md).
 //
 //   SMOKE_MODE=dev   (default) debug binary + Vite dev server on :1420, like `just dev`  (R23)
@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
 const mode = process.env.SMOKE_MODE ?? "dev";
 const targetDir = process.env.CARGO_TARGET_DIR ?? cargoTargetDir();
-const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "athena-app"));
+const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "jade-app"));
 
 /** Cargo's target dir: an agent worktree's .cargo/config.toml may move it (TOOLING-2). */
 function cargoTargetDir() {
@@ -107,7 +107,7 @@ const bodyText = () => wd.exec("return document.body ? document.body.innerText :
 
 before(async () => {
   assert.ok(existsSync(binary), `${binary} not built (run \`just smoke\`)`);
-  root = mkdtempSync(path.join(tmpdir(), "athena-smoke-"));
+  root = mkdtempSync(path.join(tmpdir(), "jade-smoke-"));
   const env = {
     ...process.env,
     XDG_DATA_HOME: path.join(root, "data"),
@@ -175,12 +175,12 @@ describe(`real webview (${mode})`, () => {
     }, 30_000);
     assert.match(text, /\w/);
     if (mode === "dist") {
-      // Packaged build: the frame is served by the `athena-card` protocol (`http://athena-card.localhost` on
+      // Packaged build: the frame is served by the `jade-card` protocol (`http://jade-card.localhost` on
       // WebView2), not by a dev server.
       const srcs = await Promise.all((await wd.find("iframe[data-ready]")).map((id) => wd.attr(id, "src")));
       assert.ok(
-        srcs.some((s) => /^(athena-card:|http:\/\/athena-card\.localhost)/.test(s ?? "")),
-        `no frame served by athena-card: ${JSON.stringify(srcs)}`,
+        srcs.some((s) => /^(jade-card:|http:\/\/jade-card\.localhost)/.test(s ?? "")),
+        `no frame served by jade-card: ${JSON.stringify(srcs)}`,
       );
     }
     // Card HTML never enters the app's own document (ADR-0006).

@@ -1,7 +1,7 @@
 //! Conversions between storage rows (schema 18, `storage::Table` column order) and the wire rows
-//! of `athena-sync-types` (SYNC_PROTOCOL §4.4). Pure functions; no SQL.
+//! of `jade-sync-types` (SYNC_PROTOCOL §4.4). Pure functions; no SQL.
 
-use athena_sync_types::{
+use jade_sync_types::{
     CardRow, ConfigRow, DeckConfigRow, DeckRow, NoteRow, NotetypeFieldRow, NotetypeTemplateRow,
     RevlogRow,
 };

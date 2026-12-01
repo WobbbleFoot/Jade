@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use athena_core::AppError;
+use jade_core::AppError;
 use serde::{Deserialize, Serialize};
 
 use crate::commands::profiles::ProfileInfo;
@@ -264,7 +264,7 @@ pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use athena_core::AppErrorKind;
+    use jade_core::AppErrorKind;
     use std::path::Path;
 
     /// A self-deleting temp dir (no extra dev-dependency).
@@ -275,7 +275,7 @@ pub(crate) mod tests {
             use std::sync::atomic::{AtomicU32, Ordering};
             static N: AtomicU32 = AtomicU32::new(0);
             let path = std::env::temp_dir().join(format!(
-                "athena-{tag}-{}-{}",
+                "jade-{tag}-{}-{}",
                 std::process::id(),
                 N.fetch_add(1, Ordering::Relaxed)
             ));

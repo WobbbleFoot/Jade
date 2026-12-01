@@ -1,16 +1,16 @@
 [package]
-name = "athena-app"
-description = "Athena desktop shell (Tauri 2). Thin adapters over athena-core."
+name = "jade-app"
+description = "Jade desktop shell (Tauri 2). Thin adapters over jade-core."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-default-run = "athena-app"
+default-run = "jade-app"
 
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name (cargo#8519 on Windows).
-name = "athena_app_lib"
+name = "jade_app_lib"
 # Desktop only needs `rlib` (the bin links it). The default Tauri template's `staticlib` + `cdylib`
 # had no consumer here and cost a ~450 MB archive and a relink of a ~20 MB .so on every build.
 # P17 (mobile) MUST restore ["staticlib", "cdylib", "rlib"] or move the lib into a mobile wrapper
@@ -23,7 +23,7 @@ crate-type = ["rlib"]
 dev-tools = []
 
 [[bin]]
-name = "athena-app"
+name = "jade-app"
 path = "src/main.rs"
 
 [[bin]]
@@ -36,17 +36,17 @@ tauri-build = { version = "2.5", features = [] }
 
 [dependencies]
 tauri = { version = "2.12", features = [] }
-athena-core = { workspace = true, features = ["specta"] }
+jade-core = { workspace = true, features = ["specta"] }
 tauri-plugin-opener = "2.7"
 tauri-plugin-dialog = "2.8"
-# Registers the `athena://` scheme with the OS and delivers opened URLs (P09.06).
+# Registers the `jade://` scheme with the OS and delivers opened URLs (P09.06).
 tauri-plugin-deep-link = "=2.6.3"
 specta.workspace = true
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 serde.workspace = true
 serde_json.workspace = true
-# .athenaplugin packages are zips (P14.01b); already in the workspace for .apkg import/export
+# .jadeplugin packages are zips (P14.01b); already in the workspace for .apkg import/export
 zip.workspace = true
 # The old and new per-OS app data folders for the app-id migration (BRAND-JADE-b1, A-NAME-JADE).
 # Already in the tree through tauri (same 7.0.0), so nothing new is built; MIT OR Apache-2.0.

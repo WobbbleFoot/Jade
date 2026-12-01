@@ -9,6 +9,9 @@ app/src-tauri/gen/
 playwright-report/
 test-results/
 
+# Python bytecode (tools/*)
+__pycache__/
+
 # Secrets (never commit)
 .env
 .env.*

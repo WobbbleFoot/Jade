@@ -1,4 +1,4 @@
-//! `sync_*` commands. Owner: sync. Bodies are thin adapters over `athena-core`
+//! `sync_*` commands. Owner: sync. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5) through the P09.02/P09.03 helpers. Signatures are contract
 //! (`docs/contracts/ipc.md`); the injected `State`/`Window` parameters are not part of it.
 //!
@@ -7,12 +7,12 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use athena_core::sync_client::reason::{self, reason_of, with_reason};
-use athena_core::sync_client::{
+use jade_core::sync_client::reason::{self, reason_of, with_reason};
+use jade_core::sync_client::{
     FullSyncDirection, FullSyncSummary, SyncAuth, SyncAuthStore, SyncIdentity, SyncOutcome,
     SyncStatus, account,
 };
-use athena_core::{AppError, Collection};
+use jade_core::{AppError, Collection};
 use tauri::{State, Window};
 use tauri_specta::Event;
 
@@ -82,11 +82,7 @@ async fn run_sync<T, F>(
 ) -> Result<T, AppError>
 where
     T: Send + 'static,
-    F: FnOnce(
-            &mut Collection,
-            &SyncAuth,
-            &athena_core::progress::JobContext,
-        ) -> Result<T, AppError>
+    F: FnOnce(&mut Collection, &SyncAuth, &jade_core::progress::JobContext) -> Result<T, AppError>
         + Send
         + 'static,
 {
@@ -264,10 +260,10 @@ mod tests {
     fn signed_out_is_a_typed_auth_error() {
         struct Empty;
         impl SyncAuthStore for Empty {
-            fn load(&self) -> Result<Option<athena_core::sync_client::StoredSyncAuth>, AppError> {
+            fn load(&self) -> Result<Option<jade_core::sync_client::StoredSyncAuth>, AppError> {
                 Ok(None)
             }
-            fn save(&self, _: &athena_core::sync_client::StoredSyncAuth) -> Result<(), AppError> {
+            fn save(&self, _: &jade_core::sync_client::StoredSyncAuth) -> Result<(), AppError> {
                 Ok(())
             }
             fn clear(&self) -> Result<(), AppError> {

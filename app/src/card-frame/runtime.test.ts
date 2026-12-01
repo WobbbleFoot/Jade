@@ -85,7 +85,7 @@ describe("frame runtime", () => {
     render({ theme: "dark" });
     expect(qa()?.innerHTML).toBe("<p>Front</p>");
     expect(qa()?.className).toBe("card card2 mac nightMode night_mode");
-    expect(document.getElementById("athena-notetype-css")?.textContent).toBe(base.css);
+    expect(document.getElementById("jade-notetype-css")?.textContent).toBe(base.css);
     expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 1, answerTop: null });
   });
 
@@ -113,7 +113,7 @@ describe("frame runtime", () => {
   });
 
   it("turns play markers into labelled replay buttons and plays the referenced item", () => {
-    expect(withReplayButtons("a [anki:play:q:0] b")).toContain('data-athena-play="q:0"');
+    expect(withReplayButtons("a [anki:play:q:0] b")).toContain('data-jade-play="q:0"');
     const { render, audio } = setup();
     render({
       html: "[anki:play:q:0][anki:play:q:1]",
@@ -122,7 +122,7 @@ describe("frame runtime", () => {
         { kind: "sound", filename: "two.mp3" },
       ],
     });
-    const buttons = document.querySelectorAll<HTMLButtonElement>("button[data-athena-play]");
+    const buttons = document.querySelectorAll<HTMLButtonElement>("button[data-jade-play]");
     expect(buttons).toHaveLength(2);
     expect(buttons[1]?.getAttribute("aria-label")).toBe("Replay audio");
     buttons[1]?.click();
@@ -447,12 +447,12 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     const html = "Front<hr id=answer>Back text";
     render({ html });
     render({ html, side: "answer", seq: 2 });
-    const wrapper = qa()?.querySelector("athena-reveal");
+    const wrapper = qa()?.querySelector("jade-reveal");
     expect(wrapper?.attributes.length).toBe(0);
     const text = wrapper?.firstChild;
     expect(anims).toHaveLength(1);
     anims[0]?.finish();
-    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(qa()?.querySelector("jade-reveal")).toBeNull();
     expect(qa()?.innerHTML).toBe('Front<hr id="answer">Back text');
     expect(qa()?.lastChild).toBe(text);
   });
@@ -462,7 +462,7 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     const html = "<p>Q</p><hr id=answer>\n  <p>A</p>\n";
     render({ html });
     render({ html, side: "answer", seq: 2 });
-    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(qa()?.querySelector("jade-reveal")).toBeNull();
     expect(anims).toHaveLength(1);
   });
 
@@ -471,9 +471,9 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     const html = "Front<hr id=answer>Back";
     render({ html });
     render({ html, side: "answer", seq: 2 });
-    expect(qa()?.querySelector("athena-reveal")).not.toBeNull();
+    expect(qa()?.querySelector("jade-reveal")).not.toBeNull();
     render({ html, side: "answer", seq: 3 });
-    expect(qa()?.querySelector("athena-reveal")).toBeNull();
+    expect(qa()?.querySelector("jade-reveal")).toBeNull();
     expect(anims.every((a) => a.cancelled)).toBe(true);
     expect(anims).toHaveLength(1);
   });

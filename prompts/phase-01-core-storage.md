@@ -1,6 +1,6 @@
 # Phase 01 — Core: storage & domain model
 
-**Outcome:** `athena-core` can create/open a collection whose SQLite layout mirrors Anki schema 18 (ADR-0002), with typed models for every object, transactional operations, undo/redo and change sets.
+**Outcome:** `jade-core` can create/open a collection whose SQLite layout mirrors Anki schema 18 (ADR-0002), with typed models for every object, transactional operations, undo/redo and change sets.
 
 ---
 
@@ -12,7 +12,7 @@
 - `IdGenerator`: ms-timestamp ids, strictly increasing, +1 ms on collision (also checks the table).
 - `AppError { kind, message, details }` with kinds from ARCHITECTURE §5; `thiserror`; `Result<T>` alias.
 **Tests:** id monotonicity under a fixed clock; error serialisation.
-**Done when:** `cargo nextest run -p athena-core` green.
+**Done when:** `cargo nextest run -p jade-core` green.
 **Commit:** `feat(core): primitives, clock, errors (P01.01)`
 
 ### P01.02 — Database schema, collation, migrations
@@ -85,6 +85,6 @@
 **Commit:** `feat(core): transactional ops with undo and change sets (P01.10)`
 
 ### P01.11 — Developer CLI
-**Do:** `athena-cli` subcommands: `new <path>`, `info <path>` (counts per table, schema version, crt), `dump <path> <table> [--limit]`, `sql <path> "<query>"` (read-only). Uses `athena-core` only.
+**Do:** `jade-cli` subcommands: `new <path>`, `info <path>` (counts per table, schema version, crt), `dump <path> <table> [--limit]`, `sql <path> "<query>"` (read-only). Uses `jade-core` only.
 **Done when:** you can create and inspect a collection from the terminal.
 **Commit:** `feat(cli): developer CLI (P01.11)`

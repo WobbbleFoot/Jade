@@ -9,7 +9,7 @@
 //! - `cloze` / `cloze-only` delegate to the cloze engine.
 //! - An empty filter name (`{{text::F}}`) does nothing.
 //! - The first unknown filter stops processing: it and every later filter are left unapplied
-//!   and the text so far is output (Anki hands those to add-ons; Athena has none).
+//!   and the text so far is output (Anki hands those to add-ons; Jade has none).
 //!
 //! `type` is special: it emits the `[[type:…]]` placeholder that card rendering (P02.09)
 //! replaces with the input box. Filters applied before it are ignored, except the modifiers

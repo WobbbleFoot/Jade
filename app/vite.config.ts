@@ -18,7 +18,7 @@ const DEFAULT_SCREEN = "/src/features/home/TodayScreen.tsx";
  */
 function preloadDefaultScreen(): Plugin {
   return {
-    name: "athena:preload-default-screen",
+    name: "jade:preload-default-screen",
     apply: "build",
     transformIndexHtml: {
       order: "post",
@@ -107,7 +107,7 @@ export default defineConfig(() => ({
     // The card frame is a sandboxed iframe (ADR-0006), so its origin is opaque and its module
     // scripts are requested with `Origin: null`. Vite answers only localhost origins by default,
     // which left the frame without scripts and every card stuck on its placeholder in `just dev`.
-    // Dev server only: packaged builds serve the frame from the athena-card protocol.
+    // Dev server only: packaged builds serve the frame from the jade-card protocol.
     cors: { origin: [defaultAllowedOrigins, "null"] },
   },
 }));

@@ -65,7 +65,7 @@ export const defaultApi: PluginsApi = {
     const picked = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: t("plugins.packageFilter"), extensions: ["athenaplugin"] }],
+      filters: [{ name: t("plugins.packageFilter"), extensions: ["jadeplugin"] }],
     });
     return typeof picked === "string" ? picked : null;
   },

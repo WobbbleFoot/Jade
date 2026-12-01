@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::{AppHandle, Manager, State};
 
 use super::plugin_manifest::Permission;
@@ -29,10 +29,10 @@ fn read_package_file(path: &str) -> Result<Vec<u8>, AppError> {
     let ext_ok = p
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("athenaplugin"));
+        .is_some_and(|e| e.eq_ignore_ascii_case("jadeplugin"));
     if !ext_ok {
         return Err(AppError::invalid_input(
-            "choose a .athenaplugin file to install",
+            "choose a .jadeplugin file to install",
         ));
     }
     let meta = std::fs::metadata(p)?;

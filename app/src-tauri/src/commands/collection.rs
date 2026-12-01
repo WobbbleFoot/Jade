@@ -1,9 +1,9 @@
-//! `collection_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `collection_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, mutate, with_col};
@@ -14,7 +14,7 @@ use crate::profile::{AppState, mutate, with_col};
 pub async fn collection_undo(
     window: tauri::Window,
     state: State<'_, AppState>,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.undo()).await
 }
 
@@ -24,7 +24,7 @@ pub async fn collection_undo(
 pub async fn collection_redo(
     window: tauri::Window,
     state: State<'_, AppState>,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.redo()).await
 }
 
@@ -33,7 +33,7 @@ pub async fn collection_redo(
 #[specta::specta]
 pub async fn collection_undo_status(
     state: State<'_, AppState>,
-) -> Result<athena_core::ops::UndoStatus, AppError> {
+) -> Result<jade_core::ops::UndoStatus, AppError> {
     with_col(&state, move |col| Ok(col.undo_status())).await
 }
 
@@ -41,7 +41,7 @@ pub async fn collection_undo_status(
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::Arc;
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -51,7 +51,7 @@ mod tests {
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn undo_redo_status_follow_the_stack() {
-        use athena_core::AppErrorKind;
+        use jade_core::AppErrorKind;
         let dir = TempDir::new("cmd-collection");
         let st = open_state(&dir);
         let s = block(with_col(&st, |col| Ok(col.undo_status()))).expect("status");

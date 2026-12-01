@@ -2,8 +2,8 @@
 //!
 //! - `FsStore`: always.
 //! - `S3Store` against an in-process fake S3 (checks the request is SigV4-signed): always.
-//! - `S3Store` against a real MinIO: only when `ATHENA_TEST_MINIO_ENDPOINT` (plus
-//!   `ATHENA_TEST_MINIO_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`) is set; otherwise skipped with a
+//! - `S3Store` against a real MinIO: only when `JADE_TEST_MINIO_ENDPOINT` (plus
+//!   `JADE_TEST_MINIO_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`) is set; otherwise skipped with a
 //!   logged reason.
 
 #![allow(clippy::unwrap_used)]
@@ -14,9 +14,9 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use athena_sync_server::Config;
-use athena_sync_server::config::MediaStoreConfig;
-use athena_sync_server::media::{FsStore, MediaStore, S3Config, S3Store, StoreError};
+use jade_sync_server::Config;
+use jade_sync_server::config::MediaStoreConfig;
+use jade_sync_server::media::{FsStore, MediaStore, S3Config, S3Store, StoreError};
 
 const A: &str = "a9993e364706816aba3e25717850c26c9cd0d89d"; // sha1("abc")
 const B: &str = "da39a3ee5e6b4b0d3255bfef95601890afd80709"; // sha1("")
@@ -160,15 +160,15 @@ fn s3_store_surfaces_auth_failures() {
 
 #[test]
 fn s3_store_meets_the_contract_against_minio() {
-    let var = |n: &str| std::env::var(format!("ATHENA_TEST_MINIO_{n}")).ok();
+    let var = |n: &str| std::env::var(format!("JADE_TEST_MINIO_{n}")).ok();
     let Some(endpoint) = var("ENDPOINT") else {
-        eprintln!("SKIP: ATHENA_TEST_MINIO_ENDPOINT not set (no MinIO available)");
+        eprintln!("SKIP: JADE_TEST_MINIO_ENDPOINT not set (no MinIO available)");
         return;
     };
     let s = S3Store::open(
         S3Config {
             endpoint,
-            bucket: var("BUCKET").unwrap_or_else(|| "athena-test".into()),
+            bucket: var("BUCKET").unwrap_or_else(|| "jade-test".into()),
             region: "us-east-1".into(),
             access_key: var("ACCESS_KEY").unwrap_or_else(|| "minioadmin".into()),
             secret_key: var("SECRET_KEY").unwrap_or_else(|| "minioadmin".into()),
@@ -179,7 +179,7 @@ fn s3_store_meets_the_contract_against_minio() {
     contract(&s);
 }
 
-fn lookup(vars: &[(&str, &str)]) -> Result<Config, athena_sync_server::config::ConfigError> {
+fn lookup(vars: &[(&str, &str)]) -> Result<Config, jade_sync_server::config::ConfigError> {
     let m: HashMap<String, String> = vars
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -205,7 +205,7 @@ fn media_store_selection_from_env() {
     let full = [
         ("MEDIA_STORE", "s3"),
         ("S3_ENDPOINT", "http://minio:9000"),
-        ("S3_BUCKET", "athena"),
+        ("S3_BUCKET", "jade"),
         ("S3_ACCESS_KEY", "k"),
         ("S3_SECRET_KEY", "s"),
     ];
@@ -215,7 +215,7 @@ fn media_store_selection_from_env() {
     };
     assert_eq!(
         (s3.bucket.as_str(), s3.region.as_str()),
-        ("athena", "us-east-1")
+        ("jade", "us-east-1")
     );
     let mut https = full.to_vec();
     https[1] = ("S3_ENDPOINT", "https://s3.example");

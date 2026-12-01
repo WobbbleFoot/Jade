@@ -1,8 +1,8 @@
-//! `study_*` commands. Owner: queues-search. Thin adapters over `athena-core`
+//! `study_*` commands. Owner: queues-search. Thin adapters over `jade-core`
 //! (ARCHITECTURE §5); the managed `State` parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
@@ -13,10 +13,10 @@ use crate::profile::{AppState, with_col};
 #[specta::specta]
 pub async fn study_queued_cards(
     state: State<'_, AppState>,
-    scope: athena_core::scheduler::queue::StudyScope,
+    scope: jade_core::scheduler::queue::StudyScope,
     fetch_limit: u32,
     intraday_learning_only: bool,
-) -> Result<athena_core::scheduler::queue::QueuedCards, AppError> {
+) -> Result<jade_core::scheduler::queue::QueuedCards, AppError> {
     with_col(&state, move |col| {
         col.get_queued_cards_in(scope, fetch_limit, intraday_learning_only)
     })
@@ -28,8 +28,8 @@ pub async fn study_queued_cards(
 #[specta::specta]
 pub async fn study_counts(
     state: State<'_, AppState>,
-    scope: athena_core::scheduler::queue::StudyScope,
-) -> Result<athena_core::scheduler::queue::QueueCounts, AppError> {
+    scope: jade_core::scheduler::queue::StudyScope,
+) -> Result<jade_core::scheduler::queue::QueueCounts, AppError> {
     with_col(&state, move |col| col.queue_counts_in(scope)).await
 }
 
@@ -38,7 +38,7 @@ pub async fn study_counts(
 #[specta::specta]
 pub async fn study_deck_tree(
     state: State<'_, AppState>,
-) -> Result<athena_core::scheduler::queue::DeckTreeNodeWithCounts, AppError> {
+) -> Result<jade_core::scheduler::queue::DeckTreeNodeWithCounts, AppError> {
     with_col(&state, |col| col.deck_tree_with_counts()).await
 }
 
@@ -47,8 +47,8 @@ pub async fn study_deck_tree(
 #[specta::specta]
 pub async fn study_congrats_info(
     state: State<'_, AppState>,
-    deck_id: Option<athena_core::ids::DeckId>,
-) -> Result<athena_core::scheduler::queue::CongratsInfo, AppError> {
+    deck_id: Option<jade_core::ids::DeckId>,
+) -> Result<jade_core::scheduler::queue::CongratsInfo, AppError> {
     with_col(&state, move |col| col.congrats_info(deck_id)).await
 }
 
@@ -57,7 +57,7 @@ pub async fn study_congrats_info(
 #[specta::specta]
 pub async fn study_session_mark(
     state: State<'_, AppState>,
-) -> Result<athena_core::stats::SessionMark, AppError> {
+) -> Result<jade_core::stats::SessionMark, AppError> {
     with_col(&state, |col| col.session_mark()).await
 }
 
@@ -68,14 +68,14 @@ pub async fn study_session_mark(
 pub async fn study_session_summary(
     state: State<'_, AppState>,
     since_ms: i64,
-) -> Result<athena_core::stats::SessionSummary, AppError> {
+) -> Result<jade_core::stats::SessionSummary, AppError> {
     with_col(&state, move |col| col.session_summary(since_ms)).await
 }
 
 #[cfg(test)]
 mod tests {
     use crate::commands::browser::test_support::{open_state, seed};
-    use athena_core::scheduler::queue::StudyScope;
+    use jade_core::scheduler::queue::StudyScope;
 
     #[test]
     fn counts_queue_and_tree_reflect_new_cards() {

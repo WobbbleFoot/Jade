@@ -1,9 +1,9 @@
 // URLs of the custom protocols (P09.04, ADR-0006). Mirrors app/src-tauri/src/protocols/csp.rs:
 // WebView2 (Windows) and Android use `http://<scheme>.localhost/`, WebKit uses `<scheme>://localhost/`.
 
-export const MEDIA_SCHEME = "athena-media";
-export const CARD_SCHEME = "athena-card";
-export const PLUGIN_SCHEME = "athena-plugin";
+export const MEDIA_SCHEME = "jade-media";
+export const CARD_SCHEME = "jade-card";
+export const PLUGIN_SCHEME = "jade-plugin";
 
 /** Dev-server fallbacks (Vite serves the frame; media is mocked). */
 export const DEV_CARD_FRAME_URL = "/src/card-frame/frame.html";

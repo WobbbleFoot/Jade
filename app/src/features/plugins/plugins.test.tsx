@@ -29,7 +29,7 @@ function info(over: Partial<PluginInfo> = {}): PluginInfo {
 
 function fakeApi(plugins: PluginInfo[], over: Partial<PluginsApi> = {}): PluginsApi {
   return {
-    pickPackage: vi.fn(() => Promise.resolve("/x/hello.athenaplugin")),
+    pickPackage: vi.fn(() => Promise.resolve("/x/hello.jadeplugin")),
     list: vi.fn(() => ok(plugins)),
     inspect: vi.fn(() => ok<InstallPlan>(plan())),
     install: vi.fn(() => ok(info())),
@@ -107,7 +107,7 @@ describe("PluginsSettings (P14.01b)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Install from file…" }));
     await userEvent.click(await screen.findByRole("button", { name: "Allow and install" }));
     await waitFor(() => {
-      expect(api.install).toHaveBeenCalledWith("/x/hello.athenaplugin", [
+      expect(api.install).toHaveBeenCalledWith("/x/hello.jadeplugin", [
         "search:read",
         "notes:write",
       ]);

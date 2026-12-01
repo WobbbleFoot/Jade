@@ -1,6 +1,6 @@
 [package]
-name = "athena-sync-types"
-description = "Serde types shared by the Athena sync client and server."
+name = "jade-sync-types"
+description = "Serde types shared by the Jade sync client and server."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

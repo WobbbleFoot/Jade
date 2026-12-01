@@ -49,7 +49,7 @@ function escapeAttr(s: string): string {
 export function withReplayButtons(html: string): string {
   return html.replace(PLAY_MARKER, (_m, side: string, idx: string) => {
     const label = escapeAttr(FRAME_STRINGS.replay);
-    return `<button type="button" class="replay-button soundLink" data-athena-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
+    return `<button type="button" class="replay-button soundLink" data-jade-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
   });
 }
 
@@ -89,7 +89,7 @@ function imageSettled(img: HTMLImageElement): Promise<void> {
 /** Reveal fade (CARDFRAME-REVEAL): opacity only, the same under Reduce Motion. */
 const REVEAL_MS = 120;
 /** Unknown hyphenated element: wraps a bare text run during the fade; no class, id or style. */
-const REVEAL_WRAPPER = "athena-reveal";
+const REVEAL_WRAPPER = "jade-reveal";
 
 /** The nodes that appear below `#answer`: later siblings of it and of each ancestor up to `#qa`. */
 function revealTargets(qa: Element, marker: Element): Node[] {
@@ -123,7 +123,7 @@ export function createFrameRuntime({
   let awaiting: RenderPayload | null = null;
 
   const style = doc.createElement("style");
-  style.id = "athena-notetype-css";
+  style.id = "jade-notetype-css";
   doc.head.appendChild(style);
   const base = doc.createElement("base");
   doc.head.prepend(base);
@@ -269,10 +269,10 @@ export function createFrameRuntime({
 
   function onClick(event: MouseEvent): void {
     const target = event.target instanceof Element ? event.target : null;
-    const play = target?.closest<HTMLElement>("[data-athena-play]");
+    const play = target?.closest<HTMLElement>("[data-jade-play]");
     if (play) {
       event.preventDefault();
-      const item = itemFor(play.dataset["athenaPlay"] ?? "");
+      const item = itemFor(play.dataset["jadePlay"] ?? "");
       if (item) queue.play([item]);
       return;
     }

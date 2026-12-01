@@ -7,7 +7,7 @@
 //! The third-party notices are generated from real dependency data by
 //! `packaging/legal/generate_notices.py` and bundled as a resource (`tauri.conf.json`).
 
-use athena_core::brand::APP_NAME;
+use jade_core::brand::APP_NAME;
 
 /// SPDX expression of the app's own licence (top-level `LICENSE`).
 pub const LICENSE_SPDX: &str = "AGPL-3.0-or-later";
@@ -110,7 +110,7 @@ mod tests {
             assert!(n.contains(needle), "notices miss {needle}");
         }
         // Our own crates are covered by LICENSE, not listed as third-party.
-        assert!(!n.contains("| Rust | athena-core |"));
+        assert!(!n.contains("| Rust | jade-core |"));
         assert!(n.contains("## Licence texts"));
     }
 
@@ -121,7 +121,7 @@ mod tests {
         let bundle = &conf["bundle"];
         assert_eq!(bundle["license"], LICENSE_SPDX);
         assert_eq!(bundle["copyright"], COPYRIGHT);
-        assert_eq!(conf["identifier"], athena_core::brand::APP_ID);
+        assert_eq!(conf["identifier"], jade_core::brand::APP_ID);
         assert_eq!(conf["productName"], APP_NAME);
         let resources = bundle["resources"].as_object().unwrap();
         assert!(

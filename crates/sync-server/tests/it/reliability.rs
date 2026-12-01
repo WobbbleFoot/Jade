@@ -14,24 +14,24 @@ use std::time::Duration;
 
 use super::heavy::scale;
 use super::support::wait_until;
-use athena_core::Collection;
-use athena_core::collection::CollectionBuilder;
-use athena_core::error::AppError;
-use athena_core::ids::{DeckId, NoteId, NotetypeId};
-use athena_core::notetype::{
+use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
+use jade_core::error::AppError;
+use jade_core::ids::{DeckId, NoteId, NotetypeId};
+use jade_core::notetype::{
     CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
 };
-use athena_core::progress::JobContext;
-use athena_core::sync_client::{
+use jade_core::progress::JobContext;
+use jade_core::sync_client::{
     FullSyncDirection, HttpTransport, SyncAuth, SyncOutcome, SyncRequest, SyncResponse,
     SyncTransport,
 };
-use athena_core::time::FixedClock;
-use athena_sync_server::app::AppState;
-use athena_sync_server::{Config, serve};
-use athena_sync_types::TokenResponse;
-use athena_sync_types::codec::CONTENT_TYPE_JSON;
-use athena_sync_types::endpoints as ep;
+use jade_core::time::FixedClock;
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, serve};
+use jade_sync_types::TokenResponse;
+use jade_sync_types::codec::CONTENT_TYPE_JSON;
+use jade_sync_types::endpoints as ep;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -50,8 +50,8 @@ fn scratch() -> PathBuf {
 }
 
 fn now_secs() -> i64 {
-    use athena_core::time::Clock;
-    athena_core::time::SystemClock.now_secs().0
+    use jade_core::time::Clock;
+    jade_core::time::SystemClock.now_secs().0
 }
 
 struct Server {
@@ -120,7 +120,7 @@ impl Server {
         HttpTransport::new(&self.auth.endpoint).unwrap()
     }
 
-    fn counts(&self) -> athena_sync_types::collection::SanityCounts {
+    fn counts(&self) -> jade_sync_types::collection::SanityCounts {
         self.open().sync_sanity_counts().unwrap()
     }
 }
@@ -606,21 +606,20 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
         Vec::new(),
     ];
     // A zstd bomb: ~64 MiB of zeros in a few KiB. Must be refused, not expanded.
-    let bomb = athena_sync_types::codec::compress(&vec![0u8; 64 * 1024 * 1024]).unwrap();
+    let bomb = jade_sync_types::codec::compress(&vec![0u8; 64 * 1024 * 1024]).unwrap();
     let skip = [ep::AUTH_LOGOUT, ep::ACCOUNT, ep::SYNC_UPLOAD];
     let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
     // Seeds are 0..cases, so seed 0 (the zstd bomb) always runs and a reduced run is a prefix.
     let cases = scale(25, 5);
-    for e in athena_sync_types::endpoints::endpoints() {
-        if skip.contains(&e.path) && !matches!(e.method, athena_sync_types::endpoints::Method::Get)
-        {
+    for e in jade_sync_types::endpoints::endpoints() {
+        if skip.contains(&e.path) && !matches!(e.method, jade_sync_types::endpoints::Method::Get) {
             continue;
         }
-        if matches!(e.method, athena_sync_types::endpoints::Method::Delete) {
+        if matches!(e.method, jade_sync_types::endpoints::Method::Delete) {
             continue;
         }
         let method = match e.method {
-            athena_sync_types::endpoints::Method::Get => "GET",
+            jade_sync_types::endpoints::Method::Get => "GET",
             _ => "POST",
         };
         let path = e.path.replace("{", "_").replace("}", "_");
@@ -742,7 +741,7 @@ fn data_safety_server_rejects_out_of_range_ids_mtimes_and_usns() {
     add_note(&mut a.col, nt, "bad ids");
     let ids = a
         .col
-        .sync_changed_ids(athena_core::sync_client::engine::Changed::Pending)
+        .sync_changed_ids(jade_core::sync_client::engine::Changed::Pending)
         .unwrap();
     let chunk = serde_json::to_value(a.col.sync_chunk(&ids, 0).unwrap()).unwrap();
     let http = server.http();

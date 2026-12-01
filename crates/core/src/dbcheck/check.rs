@@ -624,7 +624,7 @@ impl Collection {
             due_fixed += u32::from(due);
             ivl_fixed += u32::from(ivl);
             other_fixed += u32::from(other);
-            // Each fixing statement sets `mod`/`usn` (Athena also does so for the `mod` cast).
+            // Each fixing statement sets `mod`/`usn` (Jade also does so for the `mod` cast).
             row[C_MOD] = Value::Integer(self.now_secs().0);
             row[C_USN] = Value::Integer(i64::from(Usn::PENDING.0));
             self.storage.put_row(Table::Cards, &row)?;
@@ -770,7 +770,7 @@ impl Collection {
                 None => {
                     row[C_TYPE] = Value::Integer(CardType::New as i64);
                     row[C_QUEUE] = Value::Integer(CardQueue::New as i64);
-                    // Athena-only: Anki cannot even load such a card. Put it at the end of
+                    // Jade-only: Anki cannot even load such a card. Put it at the end of
                     // the new queue.
                     row[C_DUE] = Value::Integer(i64::from(self.next_new_card_position()?));
                     tally.add(keys::INVALID_CARD_TYPE, 1);

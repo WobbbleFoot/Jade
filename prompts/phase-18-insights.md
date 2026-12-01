@@ -5,7 +5,7 @@ _Added 2026-11-28 at the owner's request (confirmed to the master directly). Sou
 ## Specification
 ## 0. How to read and use this document
 
-**Audience:** the master agent of Project Hercules (the Athena app). Read the whole document before dispatching anything.
+**Audience:** the master agent of Project Hercules (the Jade app). Read the whole document before dispatching anything.
 
 **Status:** specification only. Nothing in it has been implemented. The owner has approved the direction; every decision in section 4 is FINAL.
 
@@ -243,7 +243,7 @@ Defined in `app/src-tauri/src/commands/stats.rs` (function bodies are owned by t
 | `stats_deck_map` | `deck_id: i64` | `DeckMap` |
 | `stats_card_insights` | `card_id: i64` | `CardInsights` |
 
-Each is `#[tauri::command]` plus `#[specta::specta]`, runs through the collection helper from P09.02 (`AppState::run_blocking` / `with_col`, which uses `spawn_blocking`), and contains no business logic. Master then runs `just bindings` and commits the regenerated `app/src/ipc/bindings.ts` (CI job `bindings-drift` fails otherwise). Each command needs a mock in `app/src/ipc/mock/scenarios/stats.ts` (the mock handler type is checked, so a missing mock breaks the build). Document all five in `docs/contracts/ipc.md`. Verified fact: the existing `stats_graphs` and `stats_card` commands are currently stubs (`athena_core::stub!("P06.05")`) waiting for P09.02. Insights UI work that needs live data is blocked on P09.02 (section 11).
+Each is `#[tauri::command]` plus `#[specta::specta]`, runs through the collection helper from P09.02 (`AppState::run_blocking` / `with_col`, which uses `spawn_blocking`), and contains no business logic. Master then runs `just bindings` and commits the regenerated `app/src/ipc/bindings.ts` (CI job `bindings-drift` fails otherwise). Each command needs a mock in `app/src/ipc/mock/scenarios/stats.ts` (the mock handler type is checked, so a missing mock breaks the build). Document all five in `docs/contracts/ipc.md`. Verified fact: the existing `stats_graphs` and `stats_card` commands are currently stubs (`jade_core::stub!("P06.05")`) waiting for P09.02. Insights UI work that needs live data is blocked on P09.02 (section 11).
 
 Frontend data access MUST use the query/invalidation hooks that P09.02 provides (VERIFY-6). Do NOT add TanStack Query or any other dependency, and do NOT create parallel hooks. The Insights screens refresh on `OpChanges` and on window focus; they never poll.
 
@@ -338,7 +338,7 @@ Frontend: component and interaction tests for every new component; keyboard navi
 - VERIFY-1 RESOLVED → D11. Always use undoable `set_config_json`. `Op::SkipUndo` clears the undo stack.
 - VERIFY-3 RESOLVED in part. The parser supports `cid:` and `nid:` (`crates/core/src/search/parser.rs:647-648`), as well as `deck:`, `tag:`, `prop:lapses>N`, `is:suspended` and `is:buried`. The wildcard escaping helper is `escape_wildcards` in `crates/core/src/search/builder.rs:64`. Hardest-card links use `cid:<id>`. Still to check at implementation: whether `builder.rs` exposes a public builder for whole `deck:"…"` and `tag:…` terms. If it does, use it. If not, wrap names in double quotes after `escape_wildcards`, and prove every generated string parses in a unit test that calls the real parser.
 - VERIFY-4 RESOLVED. P02.09 (core render pipeline) is merged (f01134f). The Tauri `render_card` command (`app/src-tauri/src/commands/render.rs:10`) is still a stub until P09.02. So the Card Detail render is blocked only on P09.02 and the `render_card` wiring that follows it.
-- VERIFY-5 RESOLVED. `bindings.ts` types `CardId`, `DeckId` and `NoteId` as `number`. Use the `CardId` and `DeckId` newtypes (`athena_core::ids`) in all Rust Insights types instead of raw `i64`, so they bind to these existing TS types.
+- VERIFY-5 RESOLVED. `bindings.ts` types `CardId`, `DeckId` and `NoteId` as `number`. Use the `CardId` and `DeckId` newtypes (`jade_core::ids`) in all Rust Insights types instead of raw `i64`, so they bind to these existing TS types.
 - VERIFY-8 RESOLVED. `decks/tree.rs` has no rule that hides the Default deck. Insights applies its own rule: hide deck id 1 when its subtree has zero cards and it has no children. Filtered decks are flagged by `deck.is_filtered()` (`decks/tree.rs:34`). Exclude them.
 - VERIFY-9 RESOLVED. "FSRS enabled" means `prefs.fsrs` (the collection Preferences), exactly as `graphs.rs:147` reads it.
 - P18 RESOLVED → P18 (section 0).

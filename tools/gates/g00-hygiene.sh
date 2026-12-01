@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # G0 Hygiene: fmt, clippy -D warnings (covers unwrap/expect/todo/unimplemented/dbg via workspace
-# lints), ESLint (no console.log), tsc, Prettier.
+# lints), ESLint (no console.log), tsc, Prettier, and the JADE-RENAME --check.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 did=()
@@ -50,5 +50,11 @@ if paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
   run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh' || fail "gate self-tests"
   did+=(gates)
 fi
-[ ${#did[@]} -eq 0 ] && skip "no Rust or app paths changed"
+# JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
+# whole tree at every level (a few seconds). The script's own unit tests run when it changes.
+run_logged g0-rename-check python3 -B -I tools/rename/jade_rename.py --check || fail "jade_rename --check"
+if paths_match '^tools/rename/' '^tools/gates/'; then
+  run_logged g0-rename-tests python3 -B -I -m unittest discover -s tools/rename -p 'test_*.py' || fail "rename unit tests"
+fi
+did+=(rename)
 pass "${did[*]}"

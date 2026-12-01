@@ -9,7 +9,7 @@ if g1_ran nextest; then
   out=$(junit_passed 'test(bindings_are_up_to_date)') || { echo "$out"; fail "bindings.ts is stale — master runs \`just bindings\`"; }
   notes+=("bindings (G1's run)")
 else
-  run_logged g5-bindings cargo nextest run -p athena-app -E 'test(bindings_are_up_to_date)' || fail "bindings.ts is stale — master runs \`just bindings\`"
+  run_logged g5-bindings cargo nextest run -p jade-app -E 'test(bindings_are_up_to_date)' || fail "bindings.ts is stale — master runs \`just bindings\`"
   notes+=("bindings")
 fi
 python3 -I tools/gates/public_api.py >"$LOGDIR/public-api.txt"

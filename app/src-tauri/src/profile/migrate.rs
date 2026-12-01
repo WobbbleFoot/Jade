@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use athena_core::AppError;
-use athena_core::time::Clock;
+use jade_core::AppError;
+use jade_core::time::Clock;
 use serde::{Deserialize, Serialize};
 
 use super::lock::LOCK_FILE;
@@ -706,7 +706,7 @@ fn check_in_scratch(db: &Path, scratch: &Path) -> Result<bool, AppError> {
         let to = PathBuf::from(format!("{}-wal", copy.display()));
         fs::copy(&wal, &to).map_err(|e| io_err("could not copy", &wal, e))?;
     }
-    let col = athena_core::Collection::open(&copy, Arc::new(athena_core::time::SystemClock))?;
+    let col = jade_core::Collection::open(&copy, Arc::new(jade_core::time::SystemClock))?;
     let ok = col.sync_integrity_ok();
     let _ = col.close(false);
     ok

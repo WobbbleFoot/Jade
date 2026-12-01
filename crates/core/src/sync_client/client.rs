@@ -2,10 +2,8 @@
 //! token, and mapping server errors to `AppError` kinds. Error messages never include tokens or
 //! bodies.
 
-use athena_sync_types::codec::{
-    CONTENT_TYPE_JSON, DEFAULT_MAX_JSON_BYTES, decode_json, encode_json,
-};
-use athena_sync_types::{ErrorKind, ErrorResponse, FullSyncReason as WireReason};
+use jade_sync_types::codec::{CONTENT_TYPE_JSON, DEFAULT_MAX_JSON_BYTES, decode_json, encode_json};
+use jade_sync_types::{ErrorKind, ErrorResponse, FullSyncReason as WireReason};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

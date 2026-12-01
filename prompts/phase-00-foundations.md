@@ -7,7 +7,7 @@
 ### P00.01 — Initialise the monorepo
 **Read:** ARCHITECTURE §2, §3.
 **Do:**
-- `git init` (repository name: `project-hercules`); root `Cargo.toml` workspace with members `crates/core` (`athena-core`), `crates/testkit`, `crates/sync-types`, `crates/sync-server`, `crates/cli` (`athena-cli`), `app/src-tauri`.
+- `git init` (repository name: `project-hercules`); root `Cargo.toml` workspace with members `crates/core` (`jade-core`), `crates/testkit`, `crates/sync-types`, `crates/sync-server`, `crates/cli` (`jade-cli`), `app/src-tauri`.
 - `rust-toolchain.toml` (stable, components rustfmt + clippy). Workspace lints: `unsafe_code = "forbid"`, `clippy::unwrap_used = "warn"`.
 - Scaffold `app/` with `pnpm create tauri-app` (React + TypeScript + Vite, pnpm), then move it into the layout above.
 - Add `LICENSE` (AGPL-3.0-or-later), `README.md` (one paragraph + dev commands), `.editorconfig`, `.gitignore` (target, node_modules, `tests/corpus/*.apkg`).
@@ -41,7 +41,7 @@
 ### P00.05 — Brand constant, window config and typed IPC
 **Read:** ARCHITECTURE §5, DESIGN_SYSTEM §6.
 **Do:**
-- `crates/core/src/brand.rs` (`APP_NAME = "Athena"`, `APP_ID`, `PROJECT_NAME = "Project Hercules"` for internal use only — never shown in the shipped UI) and `app/src/config/brand.ts`; a test asserting the two match (read the Rust constant via a generated JSON at build time).
+- `crates/core/src/brand.rs` (`APP_NAME = "Jade"`, `APP_ID`, `PROJECT_NAME = "Project Hercules"` for internal use only — never shown in the shipped UI) and `app/src/config/brand.ts`; a test asserting the two match (read the Rust constant via a generated JSON at build time).
 - `tauri.conf.json`: product name from brand, min size 900×600, default 1200×800; macOS `titleBarStyle: "Overlay"` + `hiddenTitle`; plugins: single-instance, window-state, dialog, fs (scoped), opener.
 - Wire `tauri-specta`: command `app_info() -> AppInfo { name, version, core_version, platform }`; generate `app/src/ipc/bindings.ts` with `just bindings`; CI job "bindings-drift" fails if regeneration changes the file.
 - React page shows the AppInfo.

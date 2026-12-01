@@ -15,6 +15,8 @@ export const EXTRAS = {
     revert: t("options.extras.description.revert"),
     saved: t("options.extras.description.saved"),
     saveFailed: t("options.extras.description.saveFailed"),
+    reloadFailed: t("options.extras.description.reloadFailed"),
+    reload: t("options.extras.description.reload"),
     loading: t("options.extras.description.loading"),
     errorTitle: t("options.extras.description.errorTitle"),
     retry: t("options.extras.description.retry"),

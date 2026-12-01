@@ -1,4 +1,4 @@
-//! `ATHENA_HEAVY_CASES`: how many cases a heavy loop runs. Canonical copy of the helper; the
+//! `JADE_HEAVY_CASES`: how many cases a heavy loop runs. Canonical copy of the helper; the
 //! sync crates keep ~12-line copies (docs/orchestration/plans/HEAVY-CASES.md).
 //!
 //! | value | count |
@@ -12,7 +12,7 @@
 //! heavy loop run only when `is_full(full)` (no scaling of the budget).
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
-pub const VAR: &str = "ATHENA_HEAVY_CASES";
+pub const VAR: &str = "JADE_HEAVY_CASES";
 
 /// Pure form of [`scale`]; `raw` is the variable's value (`None` = unset).
 pub fn scale_from(raw: Option<&str>, full: u64, floor: u64) -> u64 {
@@ -67,25 +67,25 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "ATHENA_HEAVY_CASES")]
+    #[should_panic(expected = "JADE_HEAVY_CASES")]
     fn zero_panics() {
         scale_from(Some("0"), 400, 20);
     }
 
     #[test]
-    #[should_panic(expected = "ATHENA_HEAVY_CASES")]
+    #[should_panic(expected = "JADE_HEAVY_CASES")]
     fn empty_panics() {
         scale_from(Some(""), 400, 20);
     }
 
     #[test]
-    #[should_panic(expected = "ATHENA_HEAVY_CASES")]
+    #[should_panic(expected = "JADE_HEAVY_CASES")]
     fn garbage_panics() {
         scale_from(Some("Full"), 400, 20);
     }
 
     #[test]
-    #[should_panic(expected = "ATHENA_HEAVY_CASES")]
+    #[should_panic(expected = "JADE_HEAVY_CASES")]
     fn negative_panics() {
         scale_from(Some("-3"), 400, 20);
     }

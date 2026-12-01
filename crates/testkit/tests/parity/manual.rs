@@ -1,10 +1,10 @@
 //! `manual_ops`: set due date, forget, suspend/bury/unbury, reposition (P03.08).
 
-use athena_core::collection::Collection;
-use athena_core::config::ConfigKey;
-use athena_core::ids::CardId;
-use athena_core::scheduler::manual::{BuryOrSuspendMode, ForgetOptions, RepositionOptions};
-use athena_core::time::FixedClock;
+use jade_core::collection::Collection;
+use jade_core::config::ConfigKey;
+use jade_core::ids::CardId;
+use jade_core::scheduler::manual::{BuryOrSuspendMode, ForgetOptions, RepositionOptions};
+use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::support::{

@@ -8,16 +8,16 @@ function lint(code: string): string[] {
       {
         files: ["**/*.js"],
         languageOptions: { ecmaVersion: "latest", sourceType: "module" },
-        plugins: { athena: focusRing },
-        rules: { "athena/no-bare-outline-none": "error" },
+        plugins: { jade: focusRing },
+        rules: { "jade/no-bare-outline-none": "error" },
       },
     ])
     .map((message) => message.ruleId ?? message.message);
 }
 
-const HIT = ["athena/no-bare-outline-none"];
+const HIT = ["jade/no-bare-outline-none"];
 
-describe("athena/no-bare-outline-none", () => {
+describe("jade/no-bare-outline-none", () => {
   it("rejects outline-none and outline-0 on their own", () => {
     expect(lint(`const a = "rounded p-2 outline-none";`)).toEqual(HIT);
     expect(lint(`const a = "outline-0 p-2";`)).toEqual(HIT);
@@ -39,7 +39,7 @@ describe("athena/no-bare-outline-none", () => {
   it("can be switched off for one line with a reason", () => {
     expect(
       lint(
-        `// eslint-disable-next-line athena/no-bare-outline-none -- popup\nconst a = "outline-none";`,
+        `// eslint-disable-next-line jade/no-bare-outline-none -- popup\nconst a = "outline-none";`,
       ),
     ).toEqual([]);
   });

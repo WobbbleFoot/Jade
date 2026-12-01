@@ -4,9 +4,9 @@ Status: sandbox core (P14.01a) + install, approval, settings tab, hook points (P
 Command registration and UI call sites are pending (see the P14.01b report).
 
 ## 1. Model
-A plugin is a `.athenaplugin` zip: `manifest.json` plus JS/CSS/image files. It runs in its own
+A plugin is a `.jadeplugin` zip: `manifest.json` plus JS/CSS/image files. It runs in its own
 `<iframe sandbox="allow-scripts">` (opaque origin, no `allow-same-origin`) loaded from
-`athena-plugin://localhost/<id>/__frame.html` (`http://athena-plugin.localhost/...` on WebView2).
+`jade-plugin://localhost/<id>/__frame.html` (`http://jade-plugin.localhost/...` on WebView2).
 It has **no** Tauri/IPC access, **no** network, **no** filesystem. Its only channel is a versioned
 `postMessage` protocol to the host, which checks every call against the permissions the user
 approved. Same principles as ADR-0006.
@@ -34,8 +34,8 @@ of `[A-Za-z0-9._-]`, no leading `.`, no `__` prefix (reserved for host-generated
 No network or filesystem permission exists in API v1.
 
 ## 4. API
-Plugin side (`window.athena`, frozen): `athena.call(method, params) -> Promise`,
-`athena.on(hook, fn)`. Mutations run through the normal ops (`col.transact`), so they are
+Plugin side (`window.jade`, frozen): `jade.call(method, params) -> Promise`,
+`jade.on(hook, fn)`. Mutations run through the normal ops (`col.transact`), so they are
 undoable and emit `OpChanges`. Hooks time out after 2 s; a hook that errors, times out, floods
 (> 50 calls/s) or sends malformed messages 3 times is disabled with a notice (crash isolation).
 
@@ -43,7 +43,7 @@ undoable and emit `OpChanges`. Hooks time out after 2 s; a hook that errors, tim
 Code: `app/src-tauri/src/protocols/plugin_store.rs` (pure, tested), adapters in `plugin_commands.rs`
 (`plugins_list/inspect/install/approve/set_enabled/uninstall`), UI in `app/src/features/plugins/`.
 
-1. **Inspect** (`plugins_inspect`): reads the file chosen in the user's own file dialog (`.athenaplugin`,
+1. **Inspect** (`plugins_inspect`): reads the file chosen in the user's own file dialog (`.jadeplugin`,
    max 25 MiB), validates it, writes nothing, returns the prompt data (permissions, which are new, which
    are high risk, installed version).
 2. **Prompt**: the user sees every permission in plain language (high risk flagged). Cancel installs nothing.
@@ -79,7 +79,7 @@ buries or suspends a card. All ids must be positive safe integers (A-Q6); string
 ## 6. Threat model (each row has a test; see the P14.01 report)
 | Threat | Mitigation |
 |---|---|
-| Plugin calls Tauri IPC / plugins | sandbox without same-origin; CSP has no `ipc:`; SDK exposes only `athena`; method-name charset + allowlist |
+| Plugin calls Tauri IPC / plugins | sandbox without same-origin; CSP has no `ipc:`; SDK exposes only `jade`; method-name charset + allowlist |
 | Plugin phones home / exfiltrates | CSP `connect-src 'none'`, `default-src 'none'`, no `frame-src` |
 | Plugin eval / inline script | `script-src` limited to the plugin scheme, no `unsafe-inline/eval` |
 | Mutation without permission | `PluginSession` denies before the handler runs |

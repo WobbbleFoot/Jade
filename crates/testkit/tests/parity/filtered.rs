@@ -1,13 +1,13 @@
 //! `filtered_custom_study` (P12.01 / P15.07): filtered deck build and empty, the save-with-empty-
 //! search error, the defaults of a new filtered deck and Custom Study (limit bump and cram).
 
-use athena_core::collection::Collection;
-use athena_core::decks::{FilteredDeck, FilteredSearchOrder, FilteredSearchTerm};
-use athena_core::ids::{CardId, DeckId};
-use athena_core::scheduler::filtered::{
+use jade_core::collection::Collection;
+use jade_core::decks::{FilteredDeck, FilteredSearchOrder, FilteredSearchTerm};
+use jade_core::ids::{CardId, DeckId};
+use jade_core::scheduler::filtered::{
     CramKind, CustomStudyCram, CustomStudyRequest, FilteredDeckForUpdate,
 };
-use athena_core::time::FixedClock;
+use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::queues::{add_note, deck_id, deck_preset, notetype, tree_json};
@@ -38,7 +38,7 @@ fn order_name(o: FilteredSearchOrder) -> &'static str {
 
 fn all_cards(col: &mut Collection) -> Value {
     let ids = col
-        .search_cards("", athena_core::search::SearchOrder::None)
+        .search_cards("", jade_core::search::SearchOrder::None)
         .unwrap();
     let mut ids: Vec<i64> = ids.iter().map(|c| c.0).collect();
     ids.sort_unstable();
@@ -110,7 +110,7 @@ pub fn filtered_custom_study() {
                 .output;
             col.empty_filtered_deck(did).unwrap();
             let mut deck = col.get_deck(did).unwrap().unwrap();
-            deck.kind = athena_core::decks::DeckKind::Filtered(config(input));
+            deck.kind = jade_core::decks::DeckKind::Filtered(config(input));
             col.update_deck(deck).unwrap();
             // Re-craft: the helper build above moved a card and emptying restored it.
             let mut ours = serde_json::Map::new();
@@ -211,7 +211,7 @@ pub fn filtered_custom_study() {
             let mut expected = anki.clone();
             // Intentional departure (ANKI_ANALYSIS "Parity departures"): Anki reports the deck's
             // own cards (`availableNew`) and its subdecks' (`availableNewInChildren`) apart;
-            // Athena's `available_new` is the whole tree, the number a custom study reaches.
+            // Jade's `available_new` is the whole tree, the number a custom study reaches.
             expected["defaults"] = json!({"availableNew":
                 int(&anki["defaults"], "availableNew") + int(&anki["defaults"], "availableNewInChildren")});
             report.scenario(name, diff(&ours, &expected, 0.0));
@@ -234,13 +234,13 @@ pub fn filtered_custom_study() {
                 .unwrap()
                 .unwrap();
             let filtered = match &cs.kind {
-                athena_core::decks::DeckKind::Filtered(f) => f.clone(),
+                jade_core::decks::DeckKind::Filtered(f) => f.clone(),
                 other => panic!("{other:?}"),
             };
             let mut cards: Vec<i64> = col
                 .search_cards(
                     "deck:\"Custom Study Session\"",
-                    athena_core::search::SearchOrder::None,
+                    jade_core::search::SearchOrder::None,
                 )
                 .unwrap()
                 .iter()
@@ -280,10 +280,10 @@ fn order_n(o: FilteredSearchOrder) -> i64 {
 /// Notes 1..6 alternate `D` / `D::Sub` with tags a / a b / a b c repeating; the three `D` cards
 /// are reviews with one ease-1 revlog row; then every request in order on one collection.
 fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
-    use athena_core::cards::{Card, CardQueue, CardType};
-    use athena_core::ids::{NoteId, RevlogId};
-    use athena_core::notes::Note;
-    use athena_core::revlog::{RevlogEntry, RevlogReviewKind};
+    use jade_core::cards::{Card, CardQueue, CardType};
+    use jade_core::ids::{NoteId, RevlogId};
+    use jade_core::notes::Note;
+    use jade_core::revlog::{RevlogEntry, RevlogReviewKind};
 
     let mut col = collection(clock, false);
     let d = deck_id(&mut col, "D");
@@ -303,7 +303,7 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
                 .collect(),
             ..Note::default()
         };
-        col.transact(athena_core::ops::Op::AddNote, |col| {
+        col.transact(jade_core::ops::Op::AddNote, |col| {
             col.add_note_only(&mut note)?;
             col.add_card(&mut Card {
                 id: CardId(nid * 100),
@@ -324,11 +324,11 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
             cid,
             &json!({"type": 2, "queue": 2, "ivl": 5, "factor": 2500, "reps": 1, "daysOverdue": -2}),
         );
-        col.transact(athena_core::ops::Op::SkipUndo, |col| {
+        col.transact(jade_core::ops::Op::SkipUndo, |col| {
             col.add_revlog_entry(&mut RevlogEntry {
                 id: RevlogId(now_ms - 1000 - i64::try_from(n).unwrap()),
                 card_id: cid,
-                usn: athena_core::ids::Usn(-1),
+                usn: jade_core::ids::Usn(-1),
                 button_chosen: 1,
                 interval: 5,
                 last_interval: 1,
@@ -377,7 +377,7 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
             .get_deck_by_name("Custom Study Session")
             .unwrap()
             .unwrap();
-        let athena_core::decks::DeckKind::Filtered(f) = &cs.kind else {
+        let jade_core::decks::DeckKind::Filtered(f) = &cs.kind else {
             panic!("not filtered")
         };
         results.push(json!({

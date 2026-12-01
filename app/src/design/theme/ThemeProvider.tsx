@@ -92,7 +92,7 @@ export interface ThemeProviderProps {
 }
 
 /** Id of the <style> element that carries the active user theme. */
-export const USER_THEME_STYLE_ID = "athena-user-theme";
+export const USER_THEME_STYLE_ID = "jade-user-theme";
 
 export function ThemeProvider({
   children,

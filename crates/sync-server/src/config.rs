@@ -4,7 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use athena_sync_types::codec::DEFAULT_MAX_JSON_BYTES;
+use jade_sync_types::codec::DEFAULT_MAX_JSON_BYTES;
 
 use crate::password::HashCost;
 
