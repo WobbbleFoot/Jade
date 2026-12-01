@@ -38,7 +38,8 @@ import {
 } from "./sections";
 import { STRINGS } from "./strings";
 
-type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string };
+/** `failed`: an Add from this dialog failed (its error shows in the dialog until the next try). */
+type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string; failed?: boolean };
 
 function PresetBar({
   c,
@@ -59,10 +60,18 @@ function PresetBar({
     if (!dialog) return;
     const name = dialog.value.trim();
     if (name === "") return;
-    if (dialog.kind === "rename") c.rename(name);
-    else await c.add(name, dialog.kind === "clone" ? preset : undefined);
-    setDialog(null);
+    if (dialog.kind === "rename") {
+      c.rename(name);
+      setDialog(null);
+      return;
+    }
+    // Closes only once the Add landed: a refused second Enter (an Add already runs) or a failed
+    // Add keeps the dialog and the name.
+    if (await c.add(name, dialog.kind === "clone" ? preset : undefined)) setDialog(null);
+    else setDialog((d) => (d ? { ...d, failed: true } : d));
   };
+  // Shown once this dialog's Add has ended with an error (a refused Enter while it runs is not one).
+  const addFailed = dialog?.failed === true && c.busy === null && c.error !== null;
 
   const all = presets.map((p) => p.config);
   // Actions that change the preset list wait for a running action, and for a fresh list after a
@@ -208,6 +217,12 @@ function PresetBar({
             }}
           />
         </label>
+        {/* The page behind the dialog is inert, so an Add's error is shown here. */}
+        {addFailed && (
+          <p role="alert" className="text-callout text-danger-text">
+            {STRINGS.window.saveFailed}
+          </p>
+        )}
       </Dialog>
 
       <Alert
@@ -232,8 +247,11 @@ function PresetBar({
           description={STRINGS.guard.body}
           footer={
             <>
+              {/* While a save runs it still lands, so "your changes will be lost" is false, and
+                  a guard Save closes the window when it ends: both wait for it. */}
               <Button
                 variant="secondary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   c.discard();
                   setGuard(false);
@@ -244,6 +262,7 @@ function PresetBar({
               </Button>
               <Button
                 variant="secondary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   setGuard(false);
                 }}

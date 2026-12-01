@@ -277,7 +277,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toHaveValue("1m 10m");
   });
 
-  it("Delete still drops the edits when the reload fails, and says so", async () => {
+  it("Delete still drops the edits when the reload fails, and a full re-read removes the preset", async () => {
     const g = gate();
     const deck = await firstDeck();
     await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
@@ -684,6 +684,164 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       const after = frames.filter((f) => !f.preset.includes("Exam"));
       expect(after.length).toBeGreaterThan(0);
       expect(after.filter((f) => f.unsaved)).toEqual([]);
+    });
+  });
+
+  describe("review round 2", () => {
+    it("Reload keeps a reschedule error: the due dates were never updated (item 1)", async () => {
+      const g = gate();
+      const deck = await firstDeck();
+      renderThemed(
+        <DeckOptions
+          deckId={deck.id}
+          today={() => Promise.resolve(400)}
+          api={withApi({ decksConfigAll: g.decksConfigAll, schedulerFsrsReschedule: fail })}
+        />,
+      );
+      await userEvent.click(
+        await screen.findByRole("switch", { name: "Update due dates to match" }),
+      );
+      const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+      slider.focus();
+      await userEvent.keyboard("{ArrowRight}");
+      g.arm();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(g.waiting).toBe(true);
+      });
+      await g.release("fail");
+      await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
+      // The re-read works, so the stale note and its Reload go; the reschedule error stays.
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Reload" })).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("couldn’t be saved");
+    });
+
+    it("disables Don't Save and Cancel in the guard while its save runs (item 2)", async () => {
+      const g = gate();
+      const onClose = vi.fn();
+      const deck = await firstDeck();
+      renderThemed(
+        <DeckOptions
+          deckId={deck.id}
+          api={withApi({ decksConfigAll: g.decksConfigAll })}
+          onClose={onClose}
+        />,
+      );
+      const field = await screen.findByRole("textbox", { name: STEPS });
+      await userEvent.clear(field);
+      await userEvent.type(field, "2m 1h{Enter}");
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      const guard = await screen.findByRole("dialog", { name: "Save changes to these options?" });
+      g.arm();
+      await userEvent.click(within(guard).getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(g.waiting).toBe(true);
+      });
+      // The running save still lands, so "your changes will be lost" would be false.
+      const dontSave = within(guard).getByRole("button", { name: "Don’t Save" });
+      const cancel = within(guard).getByRole("button", { name: "Cancel" });
+      expect(dontSave).toBeDisabled();
+      expect(cancel).toBeDisabled();
+      await userEvent.click(dontSave);
+      await userEvent.click(cancel);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "Save changes to these options?" })).toBe(guard);
+      await g.release();
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledOnce();
+      });
+    });
+
+    it("a refused second Enter keeps the Add dialog open until the first Add ends (item 3)", async () => {
+      const add = holdable(commands.decksConfigAdd, { status: "error", error: ERR });
+      const deck = await firstDeck();
+      renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAdd: add.fn })} />);
+      await screen.findByRole("textbox", { name: STEPS });
+      await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+      const name = within(dialog).getByRole("textbox", { name: "Preset name" });
+      add.arm();
+      await userEvent.type(name, "{Enter}");
+      await waitFor(() => {
+        expect(add.waiting).toBe(true);
+      });
+      await userEvent.type(name, "{Enter}");
+      expect(screen.getByRole("dialog", { name: "Add Preset" })).toBe(dialog);
+      expect(dialog).not.toHaveAttribute("data-ending-style");
+      expect(dialog).not.toHaveAttribute("data-closed");
+      await add.release();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog", { name: "Add Preset" })).not.toBeInTheDocument();
+      });
+    });
+
+    it("a failed Add keeps the dialog and the name, and says so inside it (item 3)", async () => {
+      const deck = await firstDeck();
+      renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAdd: fail })} />);
+      await screen.findByRole("textbox", { name: STEPS });
+      await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+      const name = within(dialog).getByRole("textbox", { name: "Preset name" });
+      await userEvent.clear(name);
+      await userEvent.type(name, "Exam{Enter}");
+      // The page behind a modal is inert, so the error has to be in the dialog to be seen.
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("couldn’t be saved");
+      expect(screen.getByRole("dialog", { name: "Add Preset" })).toBe(dialog);
+      expect(name).toHaveValue("Exam");
+    });
+
+    it("never shows the deleted preset once a Delete whose refresh fails has landed (item 4)", async () => {
+      const g = gate();
+      const deck = await firstDeck();
+      await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
+      // Save, so the deck itself uses Exam; then one more edit, so a draft is pending.
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(unsaved()).toHaveLength(0);
+      });
+      const field = screen.getByRole("textbox", { name: STEPS });
+      await userEvent.clear(field);
+      await userEvent.type(field, "4m{Enter}");
+      expect(unsaved()).toHaveLength(1);
+      // Until the Delete lands, Exam shows with its draft; a frame with Exam and no draft is one
+      // where the Delete had landed and the removed preset was still on screen.
+      const frames: { preset: string; unsaved: boolean }[] = [];
+      const observer = new MutationObserver(() => {
+        frames.push({
+          preset: presetName(),
+          unsaved: [...document.querySelectorAll('[role="status"]')].some(
+            (el) => el.textContent === "Unsaved changes",
+          ),
+        });
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+      g.arm();
+      await deleteExam();
+      await waitFor(() => {
+        expect(g.waiting).toBe(true);
+      });
+      g.arm();
+      await g.release("fail");
+      expect(await screen.findByText("Loading options…")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(g.waiting).toBe(true);
+      });
+      await g.release();
+      await waitFor(() => {
+        expect(presetName()).not.toBe("");
+      });
+      observer.disconnect();
+      expect(presetName()).not.toContain("Exam");
+      expect(frames.filter((f) => f.preset.includes("Exam") && !f.unsaved)).toEqual([]);
     });
   });
 });

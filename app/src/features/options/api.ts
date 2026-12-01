@@ -124,11 +124,18 @@ export function useAction<K extends string>() {
    * true when `fn` succeeded, which is when its writes landed. Only then does `after` run (busy
    * stays on until it finishes); it reports its own errors, and a throw from it is reported too,
    * so a failed follow-up (the reload) never turns a landed write into a failed action.
+   * A new action clears the error on screen; with `keepError` (a plain re-read, which fixes
+   * nothing an earlier action failed to do) it stays.
    */
-  const run = async (kind: K, fn: () => Promise<AppError | null>, after?: () => Promise<void>) => {
+  const run = async (
+    kind: K,
+    fn: () => Promise<AppError | null>,
+    after?: () => Promise<void>,
+    { keepError = false }: { keepError?: boolean } = {},
+  ) => {
     if (busyRef.current !== null) return false;
     setBusy(kind);
-    setError(null);
+    if (!keepError) setError(null);
     try {
       const e = await attempt(fn);
       if (e) {
@@ -279,14 +286,22 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     );
   };
 
-  /** Re-reads after a failed one (the Reload action next to the "couldn't be reloaded" note). */
+  /**
+   * Re-reads after a failed one (the Reload action next to the "couldn't be reloaded" note). An
+   * error from the action before it stays: a re-read does not redo a failed reschedule.
+   */
   const retryRefresh = () =>
-    run("reloading", async () => {
-      await refresh((r) => {
-        if (r.status === "ok") setStale(false);
-      });
-      return null;
-    });
+    run(
+      "reloading",
+      async () => {
+        await refresh((r) => {
+          if (r.status === "ok") setStale(false);
+        });
+        return null;
+      },
+      undefined,
+      { keepError: true },
+    );
 
   /** Adds a preset (backend defaults, or a copy of the current one) and selects it. */
   const add = async (name: string, cloneFrom?: DeckConfig) => {
@@ -346,14 +361,16 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           });
           setDeckDraft(null);
         };
-        const r = await refresh(drop);
-        if (r.status === "superseded") drop();
-        if (r.status === "error") {
-          // The list on screen still has the removed preset: re-read in full (loading view,
-          // then the form or the error view with Try Again) rather than leave it editable.
+        const r = await refresh((landed) => {
+          drop();
+          // The list on screen still has the removed preset: switch to the loading view in this
+          // same commit, so it never shows, then re-read in full (the form, or the error view
+          // with Try Again) rather than leave it editable.
+          if (landed.status === "error") setState({ state: "loading" });
           setStale(false);
-          await reload();
-        } else if (r.status === "ok") setStale(false);
+        });
+        if (r.status === "superseded") drop();
+        if (r.status === "error") await reload();
       },
     );
   };
