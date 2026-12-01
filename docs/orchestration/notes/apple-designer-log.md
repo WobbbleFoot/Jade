@@ -1690,11 +1690,19 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN (master): freeze notice.** JADE-RENAME part a is being applied; main at `7ef90515`. Until it unfreezes: no merges, no pushes, no new code edits to carry across the rename (docs and plans are fine). After: merge main into my branch, or re-run `python3 -B -I tools/rename/jade_rename.py --apply` then `--check`. About an hour.
 - **MSG-OUT (msg `0a8fc961`):** the freeze noted; the cancellation and why; watching `46571837027`.
 
+**03:55Z to 04:14Z on 2026-12-01 (`date -u` 04:14Z) | MSG-IN, MERGE, RENAME, CI, MSG-OUT | the unfreeze**
+- **MSG-IN (master): UNFREEZE.** JADE-RENAME-a on main at `3be3e771` (athena → jade in 305 files; persisted names kept; `--check` clean). Merge main; run the script if my new code still says athena. The 3-OS result for AW-PRIM now comes from the run on `3be3e771`. A fresh master session is about to take over (handoff on `record`).
+- **MERGE `origin/main` into AW-PRIM:** one conflict, my log. **Found:** because main got a code-only merge, a plain merge from it would have deleted my report, plan copy and pictures and rolled back my notes on my branch. My first fix restored the whole `docs/orchestration` folder from my branch, **which also dropped the rename's edits to the master's files there**; corrected before committing: the master's files (18) take main's version, mine (11) keep my branch's. Checked: nothing outside my files differs from main; no code differs from main. **Merge commit `4a10e0f9`.**
+- **RENAME:** `jade_rename.py --check`: 1 old name (my notes: `cargo build -p athena-app`). `--apply`: 1 file, 1 replacement, exactly that line. `--check`: **clean**. Committed.
+- **CI:** `46571837027` (`7ef90515`) **cancelled** by the `3be3e771` push (concurrency). Run **`46574018635` on `3be3e771`** is the one that tests AW-PRIM on three systems; watched in the background.
+- **MSG-OUT (msg `c8073ec3`):** the unfreeze handled, the docs trap, the rename check, the CI run.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Main's CI run `46571837027` on `7ef90515` (contains AW-PRIM):** tell the master its result; fix forward anything red (after the unfreeze) | CI | 03:55Z |
-| **FROZEN (JADE-RENAME part a):** no merge, no push, no code edits until the master unfreezes; then merge main or re-run the script (`--apply`, `--check`) | master | 03:55Z |
+| **Main's CI run `46574018635` on `3be3e771` (contains AW-PRIM):** tell the master its result; fix forward anything red | CI | 04:14Z |
+| **A fresh master session takes over from `project-hercules-56`**: check its announcement against the record (its handoff on branch `record`) before trusting it | master | 04:14Z |
+| (closed 04:13Z: unfrozen, merged, renamed) **FROZEN (JADE-RENAME part a)** | — | 03:55Z |
 | Next step after AW-PRIM: AW-REF-a (Today and the Decks page), plan 4 §5 | me | 03:53Z |
 | (closed 03:51Z: merged as `146324dc`) **AW-PRIM review round 2** | — | 03:38Z |
 | (closed 03:38Z) **Round 1** | — | 03:22Z |
