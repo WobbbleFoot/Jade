@@ -356,17 +356,12 @@ def rename_text(
 
 
 def rename_path(path: str) -> str | None:
-    """The new repo-relative path, or None when it has no old name. Raises on a mixed-case token."""
-    if not OLD.search(path):
-        return None
-
-    def sub(m: re.Match[str]) -> str:
-        form = _form(m.group(0))
-        if form is None:
-            raise ValueError(f"mixed-case token {m.group(0)!r} in path {path}")
-        return _NEW[form]
-
-    return OLD.sub(sub, path)
+    """The new repo-relative path, or None when it has nothing to rename. Raises on a mixed-case
+    token. The path is renamed like a line of text, so protected names and the pragma hold."""
+    res = rename_text(path, path, hand_edits=())
+    if res.errors:
+        raise ValueError(f"mixed-case token {res.errors[0][1]!r} in path {path}")
+    return None if res.text == path else res.text
 
 
 # --- Repository access ---------------------------------------------------------------------------

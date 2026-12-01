@@ -246,6 +246,22 @@ class Protected(ModuleCase):
         self.assertEqual(r.text, "legacy athena here // jade-rename: legacy\nnext jade line")
         self.assertEqual(r.pragma_lines, [1])
 
+    def test_paths_keep_protected_names_and_the_pragma(self):
+        for path in [
+            "themes/default.athena-theme",
+            "fixtures/io.github.wobbblefoot.athena/settings.json",
+            "x/athena old jade-rename: legacy.txt",
+        ]:
+            with self.subTest(path=path):
+                self.assertIsNone(self.jr.rename_path(path))
+        with self.assertRaises(ValueError):
+            self.jr.rename_path("x/AThena.rs")
+        # the rest of the path is still renamed
+        self.assertEqual(
+            self.jr.rename_path("athena-ui/io.github.wobbblefoot.athena.json"),
+            "jade-ui/io.github.wobbblefoot.athena.json",
+        )
+
     def test_protected_hits_are_counted_by_name(self):
         r = self.rn('"athena.locale.v1" "athena.themes.v1" ".athena-tmp"')
         self.assertEqual(sum(r.protected.values()), 3)
@@ -488,6 +504,13 @@ class Cli(unittest.TestCase):
         status = git(r.root, "status", "--porcelain")
         self.assertIn("jade-icon.svg", status)
         self.assertNotIn("??", status)  # a git mv, so the new path is already known to git
+
+    def test_a_file_named_after_a_persisted_name_keeps_its_name(self):
+        r = self.repo({"themes/ocean.athena-theme": '{"format": "athena-theme"}\n'})
+        code, out = r.run("--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(r.read("themes/ocean.athena-theme"), '{"format": "athena-theme"}\n')
+        self.assertEqual(r.run("--check")[0], 0)
 
     def test_untracked_file_is_renamed_and_rewritten_too(self):
         r = self.repo({"a.rs": "ok\n"}, untracked={"x/athena-new.txt": "athena\n"})
