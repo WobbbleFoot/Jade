@@ -15,7 +15,7 @@ function run(opts: { framed: boolean; entry?: string | null; currentScript?: boo
   const appended: Appended[] = [];
   const sandbox: Record<string, unknown> = {
     parent: { postMessage: (m: unknown) => posted.push(m) },
-    addEventListener: () => {},
+    addEventListener: () => undefined,
     Promise,
     Error,
     String,
@@ -32,7 +32,10 @@ function run(opts: { framed: boolean; entry?: string | null; currentScript?: boo
   };
   sandbox["globalThis"] = sandbox;
   sandbox["top"] = opts.framed ? {} : sandbox;
-  runInContext(readFileSync("src-tauri/src/protocols/plugin_sdk.js", "utf8"), createContext(sandbox));
+  runInContext(
+    readFileSync("src-tauri/src/protocols/plugin_sdk.js", "utf8"),
+    createContext(sandbox),
+  );
   return { posted, appended, sandbox };
 }
 
