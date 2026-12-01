@@ -135,3 +135,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+## JADE-RENAME-a (the rename script)
+- `tools/rename/jade_rename.py` (`--apply [--dry-run] [--allow-dirty]`, `--check`, `--report`, `--root`); tests `python3 -B -I -m unittest discover -s tools/rename -p 'test_*.py'` (`-B`: `__pycache__` is not in `.gitignore` and `--apply` refuses a dirty tree).
+- Tables to edit in the script: `SKIP_PATHS`, `PROTECTED` (regex + optional path globs), `HAND_EDITS` (exact path, old, new; a miss is a no-op and is listed; a `new` must pass `--check`, tested). Part b removes its protected groups as it migrates them; BRAND-JADE-b2 removes the app id and keychain ones.
+- Protected persisted names are global, not per-file: a per-file list silently renames the literal in the next test file someone adds. `--report` ends with a review list of quoted names that look stored (today only the performance marks `<old name>:*` and one dataset key).
+- Trap found by G1, not by reading: a test helper that matches a temp file by the bare prefix `".athena-"` (backup `data_safety.rs`). A bare-prefix literal is as persisted as the full name; the pattern now covers `".athena-"`. Part b moves writers, sweepers and that helper together.
+- Plain-directory mode: `--root <dir without .git>` renames an exported tree (`git archive`), which is how the determinism proof runs without a second repo. The in-flight recipe still runs the script from a copy outside the repo.
+- Cargo re-sorts `Cargo.lock` on `cargo metadata --offline`; it also re-sorted `crates/core/fuzz/Cargo.lock` before failing to download there. Both diffs are reorders only (sorted line sets equal).
+- A rename shortens names, so run `cargo fmt --all` (import order, line joins) and prettier on the touched TS afterwards (one file moved).
+- The worktree guard refused `git reset --hard`; I renamed the draft branch (`git branch -m`) and rebuilt the commit chain on a fresh branch from the base instead.
