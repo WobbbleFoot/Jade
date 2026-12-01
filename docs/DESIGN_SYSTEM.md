@@ -255,7 +255,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 - **Progress ring.** The value arc is `--success-text` (plain `--success` is about 2:1 on white, under the 3:1 a graphic needs) on a `--fill-3` track with round ends; it moves by transform only (§2.5).
 - **Undo chip** (Study). A secondary pill with its key hint that offers itself for 5 seconds after each answer, then fades out and cannot be clicked. It only fades; it never moves.
 - **Toolbar.** 48 px with the bar material. Its hairline and material appear once content scrolls beneath it (§2.5). Title in `ui` semibold; its buttons are `md`.
-- **Sidebar.** As app chrome: rows 32 px, `ui` labels, icons in `--label-2`, the selected row a `--fill-3` row with radius `--r-sm`, group headers `fine` semibold in `--label-2`. As a content list (the deck list): rows 44 px with `reading` names.
+- **Sidebar.** As app chrome: rows 32 px, `ui` labels, icons in `--label-2`, the selected row a `--fill-2` row with radius `--r-sm` (`--fill-1` while the sidebar has focus, as on macOS; `--fill-3` is too faint to mark a selection), group headers `fine` semibold in `--label-2`. As a content list (the deck list): rows 44 px with `reading` names.
 - **Segmented control.** A `--fill-3` pill track with a pill thumb; labels `ui`.
 - **Table.** Regular rows 44 px in `reading`; compact rows 32 px in `ui`; header `ui` semibold in `--label-2`. Virtualisation reads the row tokens.
 - **Inputs.** `reading` text, radius `--r-sm`, `--control-border` kept, at least 36 px tall. A label above a field is `ui` in `--label-2`.

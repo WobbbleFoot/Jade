@@ -275,3 +275,29 @@ describe("Sidebar", () => {
     expect(onRename).toHaveBeenCalledWith("bio");
   });
 });
+
+describe("Sidebar look (DESIGN_SYSTEM §3)", () => {
+  const OLD =
+    /\b(text-(body|callout|subheadline|footnote|headline)|shadow-raised|text-accent-text)\b/;
+
+  it("as app chrome (default): 32 px rows in `ui`, icons in the secondary label colour", () => {
+    renderThemed(<Example />);
+    const tree = screen.getByRole("tree", { name: "Library" });
+    expect(tree).toHaveClass("text-ui");
+    expect(item("Today")).toHaveClass("min-h-(--row-chrome)");
+    const icon = item("Today").querySelector("[aria-hidden] > svg")?.parentElement;
+    expect(icon).toHaveClass("text-label-2");
+    // Group headers: `fine` semibold in the secondary label colour.
+    expect(item("Decks")).toHaveClass("text-fine", "font-semibold", "text-label-2");
+    for (const el of tree.querySelectorAll("[class]")) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(OLD);
+    }
+  });
+
+  it("as a content list: 44 px rows with `reading` names", () => {
+    renderThemed(<Example size="list" />);
+    expect(screen.getByRole("tree", { name: "Library" })).toHaveClass("text-reading");
+    expect(item("Today")).toHaveClass("min-h-(--row-list)");
+    expect(item("Today")).not.toHaveClass("min-h-(--row-chrome)");
+  });
+});
