@@ -96,18 +96,29 @@ export function useAsync<T>(fn: () => Promise<Result<T>>, auto: boolean) {
     await settle(id);
   }, [settle]);
 
-  const refresh = useCallback(async (): Promise<Refreshed<T>> => {
-    const id = ++run.current;
-    const r = await call();
-    if (id !== run.current) return { status: "superseded" };
-    // Committed before the promise resolves, so a caller's follow-up (clearing drafts) never
-    // renders against the old data.
-    flushSync(() => {
-      if (r.status === "ok") setValue({ state: "ok", data: r.data });
-      else setValue((prev) => (prev.state === "ok" ? prev : { state: "error", error: r.error }));
-    });
-    return r;
-  }, [call]);
+  /**
+   * Re-reads without the loading state. `onLanded` runs with the outcome (ok or error, never when
+   * superseded) inside the same commit as the new value, so state the caller sets there (clearing
+   * drafts, selecting a new preset) never renders one frame apart from the data it belongs to.
+   *
+   * Why `flushSync`: the new data has landed by the time the promise resolves, so code after
+   * `await refresh()` reads it, not the old value. It is safe because a refresh is only started
+   * from an event or an async follow-up, never during render (React forbids flushSync there).
+   */
+  const refresh = useCallback(
+    async (onLanded?: (r: Result<T>) => void): Promise<Refreshed<T>> => {
+      const id = ++run.current;
+      const r = await call();
+      if (id !== run.current) return { status: "superseded" };
+      flushSync(() => {
+        if (r.status === "ok") setValue({ state: "ok", data: r.data });
+        else setValue((prev) => (prev.state === "ok" ? prev : { state: "error", error: r.error }));
+        onLanded?.(r);
+      });
+      return r;
+    },
+    [call],
+  );
 
   useEffect(() => {
     const counter = run;

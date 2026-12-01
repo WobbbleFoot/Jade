@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { useState } from "react";
 import type { AppError } from "../../ipc/bindings";
 import { type Refreshed, type Result, useAsync } from "./api";
 
@@ -167,6 +168,57 @@ describe("useAsync refresh", () => {
       await after;
     });
     expect(atResolve).toEqual({ state: "ok", data: "b" });
+  });
+
+  it("onLanded's updates commit together with the new data (no render in between)", async () => {
+    const d = deferred<string>();
+    const fn = vi.fn().mockResolvedValueOnce(ok("a")).mockReturnValueOnce(d.promise);
+    const seen: string[] = [];
+    const h = renderHook(() => {
+      const r = useAsync<string>(fn as () => Promise<Result<string>>, true);
+      const [cleared, setCleared] = useState(false);
+      seen.push(`${r[0].state === "ok" ? r[0].data : r[0].state}/${String(cleared)}`);
+      return { r, setCleared };
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    let p!: Promise<Refreshed<string>>;
+    const landed = vi.fn((res: Result<string>) => {
+      if (res.status === "ok") h.result.current.setCleared(true);
+    });
+    act(() => {
+      p = h.result.current.r[3](landed);
+    });
+    await act(async () => {
+      d.resolve(ok("b"));
+      await p;
+    });
+    expect(landed).toHaveBeenCalledExactlyOnceWith({ status: "ok", data: "b" });
+    expect(seen).toContain("b/true");
+    expect(seen).not.toContain("b/false");
+  });
+
+  it("onLanded gets a failed result, and is not called when superseded", async () => {
+    const d1 = deferred<string>();
+    const d2 = deferred<string>();
+    const h = await loaded([d1.promise, d2.promise]);
+    const first = vi.fn();
+    const second = vi.fn();
+    let p1!: Promise<Refreshed<string>>;
+    let p2!: Promise<Refreshed<string>>;
+    act(() => {
+      p1 = h.result.current[3](first);
+      p2 = h.result.current[3](second);
+    });
+    await act(async () => {
+      d2.resolve(err());
+      await p2;
+      d1.resolve(ok("old"));
+      await p1;
+    });
+    expect(second).toHaveBeenCalledExactlyOnceWith({ status: "error", error: ERR });
+    expect(first).not.toHaveBeenCalled();
   });
 
   it("a newer refresh wins; the older one is superseded and cannot overwrite", async () => {
