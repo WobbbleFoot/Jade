@@ -6,9 +6,10 @@ import { useId, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
 import { EmptyState } from "../../../design/primitives/EmptyState";
 import { SegmentedControl } from "../../../design/primitives/SegmentedControl";
-import { type AppError, commands, type Deck, type DeckId } from "../../../ipc/bindings";
+import { commands, type Deck, type DeckId } from "../../../ipc/bindings";
 import { type Result, useAsync } from "../../maintenance/api";
 import { Loading } from "../../maintenance/shared";
+import { useAction } from "../api";
 import { normalOf } from "../logic";
 import { descriptionOf, type DescriptionDraft, sameDescription, withDescription } from "./logic";
 import { EXTRAS } from "./strings";
@@ -32,11 +33,12 @@ export function DeckDescription({
   api?: DescriptionApi;
 }) {
   const s = EXTRAS.description;
-  const [state, reload, , refresh] = useAsync(() => load(api, deckId), true);
+  const [state, reload, setState, refresh] = useAsync(() => load(api, deckId), true);
   const [draft, setDraft] = useState<DescriptionDraft | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AppError | null>(null);
+  const { busy, error, run } = useAction<"saving" | "reloading">();
   const [saved, setSaved] = useState(false);
+  /** Written, but the re-read after it failed: the editor shows what was written. */
+  const [stale, setStale] = useState(false);
   const labelId = useId();
 
   if (state.state === "error") {
@@ -62,28 +64,42 @@ export function DeckDescription({
   const value = draft ?? server;
   const dirty = !sameDescription(value, server);
 
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    const r: Result<unknown> = await api
-      .decksUpdate(withDescription(state.data, value))
-      .catch((x: unknown): Result<never> => ({
-        status: "error",
-        error: { kind: "Internal", message: String(x) },
-      }));
-    if (r.status === "error") {
-      setBusy(false);
-      setError(r.error);
-      return;
-    }
-    // Written. Keep the editor (and the draft) on screen until the saved deck has landed.
-    const fresh = await refresh();
-    setBusy(false);
-    if (fresh.status === "ok") {
-      setDraft(null);
-      setSaved(true);
-    } else if (fresh.status === "error") setError(fresh.error);
+  const save = () => {
+    const deck = state.data;
+    // What this Save sends. Text typed while it runs is a new draft and survives it.
+    const sent = draft;
+    return run(
+      "saving",
+      async () => {
+        const r = await api.decksUpdate(withDescription(deck, value));
+        return r.status === "error" ? r.error : null;
+      },
+      async () => {
+        // The editor (and the draft) stay on screen until the saved deck has landed.
+        await refresh((r) => {
+          setDraft((d) => (d === sent ? null : d));
+          if (r.status === "ok") {
+            setStale(false);
+            setSaved(true);
+            return;
+          }
+          // Show what was written as saved, so Save has nothing to resend.
+          setState((st) =>
+            st.state === "ok" ? { state: "ok", data: withDescription(st.data, value) } : st,
+          );
+          setStale(true);
+        });
+      },
+    );
   };
+
+  const retryRefresh = () =>
+    run("reloading", async () => {
+      await refresh((r) => {
+        if (r.status === "ok") setStale(false);
+      });
+      return null;
+    });
 
   return (
     <section aria-labelledby={labelId} className="flex flex-col gap-3">
@@ -120,10 +136,25 @@ export function DeckDescription({
       <p id={`${labelId}-hint`} className="text-footnote text-label-2">
         {s.hint} {value.markdown ? s.markdownNote : s.htmlNote} {s.charCount(value.text.length)}
       </p>
-      {error && (
-        <p role="alert" className="text-callout text-danger-text">
-          {s.saveFailed}
-        </p>
+      {(error !== null || stale) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+            {error ? s.saveFailed : s.reloadFailed}
+          </p>
+          {stale && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy === "reloading"}
+              disabled={busy !== null}
+              onClick={() => {
+                void retryRefresh();
+              }}
+            >
+              {s.reload}
+            </Button>
+          )}
+        </div>
       )}
       {saved && !dirty && (
         <p role="status" className="text-footnote text-label-2">
@@ -133,7 +164,7 @@ export function DeckDescription({
       <div className="flex justify-end gap-2">
         <Button
           variant="secondary"
-          disabled={!dirty || busy}
+          disabled={!dirty || busy !== null}
           onClick={() => {
             setDraft(null);
           }}
@@ -142,8 +173,8 @@ export function DeckDescription({
         </Button>
         <Button
           variant="primary"
-          loading={busy}
-          disabled={!dirty || busy}
+          loading={busy === "saving"}
+          disabled={!dirty || busy !== null}
           onClick={() => {
             void save();
           }}

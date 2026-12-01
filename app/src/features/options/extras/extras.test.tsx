@@ -138,8 +138,61 @@ describe("DeckDescription", () => {
       expect(g.waiting).toBe(true);
     });
     await g.release(deck.id, true);
-    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    // Review round 1, finding 4: the write landed, so the copy says saved but not reloaded.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved, but the description couldn’t be reloaded.",
+    );
     expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Deck description" })).toBe(box);
+    expect(box).toHaveValue("hello");
+  });
+
+  it("keeps text typed while the saved description reloads (finding 1)", async () => {
+    const deck = await firstDeck();
+    const g = gatedGet();
+    renderThemed(<DeckDescription deckId={deck.id} api={{ ...commands, decksGet: g.decksGet }} />);
+    const box = await screen.findByRole("textbox", { name: "Deck description" });
+    await userEvent.type(box, "hello");
+    g.arm();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(g.waiting).toBe(true);
+    });
+    await userEvent.type(box, " world");
+    await g.release(deck.id);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+    expect(box).toHaveValue("hello world");
+    expect(screen.getByRole("button", { name: "Revert" })).toBeEnabled();
+  });
+
+  it("says the description was saved but not reloaded; Save does not resend; Reload recovers (finding 4)", async () => {
+    const deck = await firstDeck();
+    const g = gatedGet();
+    const decksUpdate = vi.fn(commands.decksUpdate);
+    renderThemed(
+      <DeckDescription deckId={deck.id} api={{ ...commands, decksGet: g.decksGet, decksUpdate }} />,
+    );
+    const box = await screen.findByRole("textbox", { name: "Deck description" });
+    await userEvent.type(box, "hello");
+    g.arm();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(g.waiting).toBe(true);
+    });
+    await g.release(deck.id, true);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved, but the description couldn’t be reloaded.",
+    );
+    expect(box).toHaveValue("hello");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(decksUpdate).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
     expect(screen.getByRole("textbox", { name: "Deck description" })).toBe(box);
     expect(box).toHaveValue("hello");
   });
