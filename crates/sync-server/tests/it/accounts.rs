@@ -10,6 +10,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
 use jade_sync_server::app::AppState;
 use jade_sync_server::clock::ManualClock;
 use jade_sync_server::{Config, router};
@@ -17,11 +22,6 @@ use jade_sync_types::account::{AccountInfo, TokenResponse};
 use jade_sync_types::codec::compress;
 use jade_sync_types::endpoints as ep;
 use jade_sync_types::{ErrorResponse, VERSION_HEADER};
-use axum::Router;
-use axum::body::Body;
-use axum::extract::ConnectInfo;
-use axum::http::{Request, StatusCode};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 

@@ -175,10 +175,7 @@ mod tests {
 
     #[test]
     fn frame_carries_the_sandboxing_csp_in_both_url_forms() {
-        for base in [
-            "jade-plugin://localhost",
-            "http://jade-plugin.localhost",
-        ] {
+        for base in ["jade-plugin://localhost", "http://jade-plugin.localhost"] {
             let res = get(&format!("{base}/demo.plugin/__frame.html"));
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(

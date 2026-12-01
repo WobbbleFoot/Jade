@@ -10,16 +10,16 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use jade_sync_server::app::AppState;
-use jade_sync_server::{Config, router};
-use jade_sync_types::VERSION_HEADER;
-use jade_sync_types::account::TokenResponse;
-use jade_sync_types::endpoints as ep;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::Request;
 use http_body_util::BodyExt;
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, router};
+use jade_sync_types::VERSION_HEADER;
+use jade_sync_types::account::TokenResponse;
+use jade_sync_types::endpoints as ep;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 

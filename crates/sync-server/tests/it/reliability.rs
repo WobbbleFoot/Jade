@@ -612,8 +612,7 @@ fn data_safety_server_survives_hostile_bodies_on_every_endpoint() {
     // Seeds are 0..cases, so seed 0 (the zstd bomb) always runs and a reduced run is a prefix.
     let cases = scale(25, 5);
     for e in jade_sync_types::endpoints::endpoints() {
-        if skip.contains(&e.path) && !matches!(e.method, jade_sync_types::endpoints::Method::Get)
-        {
+        if skip.contains(&e.path) && !matches!(e.method, jade_sync_types::endpoints::Method::Get) {
             continue;
         }
         if matches!(e.method, jade_sync_types::endpoints::Method::Delete) {

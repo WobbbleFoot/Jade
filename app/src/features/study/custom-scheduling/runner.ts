@@ -237,10 +237,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
-        f.contentWindow?.postMessage(
-          { type: "jade-sched-run", id, script, input, timeoutMs },
-          "*",
-        );
+        f.contentWindow?.postMessage({ type: "jade-sched-run", id, script, input, timeoutMs }, "*");
       });
     },
     reset() {

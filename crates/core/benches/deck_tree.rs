@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::notes::Note;
 use jade_core::notetype::{CardTemplate, NoteField, Notetype};
 use jade_core::time::FixedClock;
-use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const CARDS: i64 = 200_000;
@@ -86,8 +86,7 @@ fn build(path: &PathBuf) -> Vec<i64> {
 }
 
 fn deck_tree(c: &mut Criterion) {
-    let path =
-        std::env::temp_dir().join(format!("jade-bench-deck-tree-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-bench-deck-tree-{}.db", std::process::id()));
     build(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     c.bench_function("deck_tree_with_counts 500 decks / 200k cards", |b| {

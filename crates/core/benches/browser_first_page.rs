@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
+use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::browser::{BrowserColumn, BrowserMode};
 use jade_core::collection::Collection;
 use jade_core::notetype::{CardTemplate, NoteField, Notetype};
 use jade_core::time::FixedClock;
-use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const DEFAULT_N: i64 = 200_000;

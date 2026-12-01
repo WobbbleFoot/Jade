@@ -272,9 +272,7 @@ mod tests {
         assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
         assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
         let script = directive(&csp, "script-src");
-        assert!(
-            script.contains("jade-plugin:") && script.contains("http://jade-plugin.localhost")
-        );
+        assert!(script.contains("jade-plugin:") && script.contains("http://jade-plugin.localhost"));
         assert!(!script.contains("unsafe") && !script.contains("'self'"));
         for forbidden in [
             "ipc:",

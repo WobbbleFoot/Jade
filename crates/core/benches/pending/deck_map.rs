@@ -8,10 +8,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::ids::CardId;
 use jade_core::time::FixedClock;
-use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const DAY: i64 = 86_400;

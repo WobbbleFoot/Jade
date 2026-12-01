@@ -82,11 +82,7 @@ async fn run_sync<T, F>(
 ) -> Result<T, AppError>
 where
     T: Send + 'static,
-    F: FnOnce(
-            &mut Collection,
-            &SyncAuth,
-            &jade_core::progress::JobContext,
-        ) -> Result<T, AppError>
+    F: FnOnce(&mut Collection, &SyncAuth, &jade_core::progress::JobContext) -> Result<T, AppError>
         + Send
         + 'static,
 {

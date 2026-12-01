@@ -24,48 +24,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
-name = "jade-core"
-version = "0.1.0"
-dependencies = [
- "jade-sync-types",
- "fsrs",
- "jiff",
- "nom",
- "prost",
- "rand 0.9.4",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha1",
- "thiserror",
- "unicase",
- "unicode-normalization",
- "ureq",
- "zip",
- "zstd",
-]
-
-[[package]]
-name = "jade-core-fuzz"
-version = "0.0.0"
-dependencies = [
- "jade-core",
- "jade-sync-types",
- "libfuzzer-sys",
-]
-
-[[package]]
-name = "jade-sync-types"
-version = "0.1.0"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "zstd",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -399,6 +357,48 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jade-core"
+version = "0.1.0"
+dependencies = [
+ "fsrs",
+ "jade-sync-types",
+ "jiff",
+ "nom",
+ "prost",
+ "rand 0.9.4",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "unicase",
+ "unicode-normalization",
+ "ureq",
+ "zip",
+ "zstd",
+]
+
+[[package]]
+name = "jade-core-fuzz"
+version = "0.0.0"
+dependencies = [
+ "jade-core",
+ "jade-sync-types",
+ "libfuzzer-sys",
+]
+
+[[package]]
+name = "jade-sync-types"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "zstd",
+]
 
 [[package]]
 name = "jiff"
