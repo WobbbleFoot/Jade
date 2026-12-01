@@ -49,9 +49,9 @@ export function RetentionTable({
 
   return (
     <section aria-label={title} className={cx("flex min-w-0 flex-col gap-2", className)}>
-      <Heading className="text-headline text-label">{title}</Heading>
+      <Heading className="text-tile-title font-semibold text-label">{title}</Heading>
       <div className="overflow-x-auto">
-        <table className="w-full text-footnote text-label">
+        <table className="w-full text-ui text-label">
           <caption className="sr-only">{title}</caption>
           <thead className="text-label-2">
             <tr>

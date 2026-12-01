@@ -298,6 +298,36 @@ describe("Select", () => {
     expect(en).not.toHaveAttribute("dir");
   });
 
+  // SELECT-TRIGGER-LANG: closed, the trigger reads the chosen option in its own language, so a
+  // screen reader uses the right voice and the text runs the right way.
+  it("the closed trigger shows the chosen option with its lang and dir", () => {
+    renderThemed(
+      <FormField label="Language">
+        <Select
+          options={[
+            { value: "en", label: "English" },
+            { value: "ar", label: "العربية", lang: "ar", dir: "rtl" },
+          ]}
+          defaultValue="ar"
+        />
+      </FormField>,
+    );
+    const shown = screen.getByText("العربية");
+    expect(shown.closest("[lang]")).toHaveAttribute("lang", "ar");
+    expect(shown.closest("[dir]")).toHaveAttribute("dir", "rtl");
+  });
+
+  it("the closed trigger adds no lang or dir for an option without them", () => {
+    renderThemed(
+      <FormField label="Language">
+        <Select options={[{ value: "en", label: "English" }]} defaultValue="en" />
+      </FormField>,
+    );
+    const trigger = screen.getByRole("combobox", { name: /Language/ });
+    expect(trigger.querySelector("[lang]")).toBeNull();
+    expect(trigger.querySelector("[dir]")).toBeNull();
+  });
+
   it("is labelled by its field, shows the value, and picks with the keyboard", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

@@ -107,7 +107,20 @@ export function Select<V extends string = string>({
         <BaseSelect.Value
           placeholder={placeholder}
           className="truncate data-placeholder:text-label-3"
-        />
+        >
+          {(selected: V | null) => {
+            const option = options.find((o) => o.value === selected);
+            if (option === undefined) return placeholder;
+            // In the option's own language and direction, as in the open list (SELECT-TRIGGER-LANG).
+            return option.lang === undefined && option.dir === undefined ? (
+              option.label
+            ) : (
+              <span lang={option.lang} dir={option.dir}>
+                {option.label}
+              </span>
+            );
+          }}
+        </BaseSelect.Value>
         <BaseSelect.Icon className={SELECT_ICON}>
           <ChevronsUpDown aria-hidden="true" />
         </BaseSelect.Icon>

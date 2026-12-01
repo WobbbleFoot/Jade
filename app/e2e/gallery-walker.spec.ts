@@ -46,6 +46,11 @@ export const MIGRATED = [
   "sidebar",
   "split-view",
   "table",
+  "bar-chart",
+  "line-chart",
+  "donut-chart",
+  "heatmap",
+  "retention-table",
   "insights-kpi",
 ] as const;
 
