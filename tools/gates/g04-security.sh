@@ -9,7 +9,9 @@ run_logged g4-deny cargo deny check || fail "cargo deny"
 notes+=("deny")
 [ -n "$RUN_ID" ] && touch "$LOGDIR/g4-deny-ok-$RUN_ID"   # G8 skips its licence-only deny run
 if run_logged g4-pnpm-audit pnpm -C app audit --prod --audit-level high; then notes+=("pnpm-audit");
-elif grep -qiE 'ENOTFOUND|ECONNREFUSED|network|fetch failed' "$LOGDIR/g4-pnpm-audit.log"; then notes+=("pnpm-audit SKIP(offline)");
+elif audit_offline "$LOGDIR/g4-pnpm-audit.log"; then
+  [ -n "${CI:-}" ] && fail "pnpm audit could not reach the registry (CI must not skip it)"
+  notes+=("pnpm-audit SKIP(offline)");
 else fail "pnpm audit found high/critical advisories"; fi
 command -v gitleaks >/dev/null || fail "gitleaks not installed (see README)"
 run_logged g4-gitleaks gitleaks git --no-banner --redact --config .gitleaks.toml . || fail "gitleaks found secrets"

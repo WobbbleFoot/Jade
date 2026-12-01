@@ -7,10 +7,10 @@ A copy of Anki's Rust library source and protocol definitions, kept here so that
 | Upstream | https://github.com/ankitects/anki |
 | Tag | `26.09.4` |
 | Commit | `c06370ff4d87cb48d825f90cc83e02b9a4e84ecd` |
-| Copied | `rslib/src/` (446 files), `proto/anki/` (25 files), `LICENSE`, `CONTRIBUTORS` |
+| Copied | `rslib/src/` (446 files), `proto/anki/` (25 files), `ts/` (562 files: the web reviewer, editor and shared styles; Anki keeps its sass under `ts/lib/sass/`), `LICENSE`, `CONTRIBUTORS` |
 | Licence | AGPL-3.0-or-later, with portions under BSD-3 (see `LICENSE` and `CONTRIBUTORS` in this folder) |
 
-Owner decision: `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, A-ANKI-REF.
+Owner decision: `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`, A-ANKI-REF; `ts/` added under A-OWNER-0030 (for CARD-ANKI-FEEL).
 
 ## Rules
 

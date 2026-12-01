@@ -22,7 +22,7 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 2. Write a 3–6 line plan in your reply. If the step is bigger than ~500 changed lines, split it into sub-steps (`P03.05a`, `P03.05b`) and note that in `PROGRESS.md`.
 3. **Core logic: tests first** (unit, golden/snapshot, property). UI: component + interaction tests, plus a gallery entry for new components.
 4. Implement the minimum that satisfies "Done when".
-5. Run the checks before each commit: `just check-fast` (fmt, clippy and the tests for the crates and app files you touched, plus lint and `tsc`). In team mode, also run the quick gate before reporting (`tools/gates/run.sh --level quick --paths <changed>`, touched-only). All must pass. Playwright and the full suites run once, at merge, in CI; `just check` still runs everything when you need it (CI speed policy, owner 2026-11-29).
+5. Run the checks before each commit: `just check-fast` (fmt, clippy and the tests for the crates and app files you touched, plus lint and `tsc`). In team mode, also run the quick gate before reporting (`tools/gates/run.sh --level quick --paths <changed>`, touched-only). All must pass. Playwright, the full suites and the Windows/macOS/Linux checks run once, in CI on `main` after merge (A-SHIP-FAST, owner 2026-12-01); `just check` still runs everything when you need it (CI speed policy, owner 2026-11-29).
 6. Tick the step in `docs/PROGRESS.md` with a one-line note; record any assumption in `docs/OPEN_QUESTIONS.md` (never in the answers file: only the owner answers).
 7. Commit with Conventional Commits: `feat(scheduler): learning steps (P03.03)`. One step ≈ one commit.
 8. Stop and report: what changed, test results, follow-ups. Don't start the next step unless told to continue.

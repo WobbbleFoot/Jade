@@ -6,6 +6,7 @@
 # A change to the pipeline itself (workflow, gates, CI scripts, nextest or Cargo config, the
 # toolchain or the justfile) runs everything: otherwise a CI change would test nothing.
 set -euo pipefail
+export LC_ALL=C # the safe-name check below is byte-wise
 
 range=""
 case "${EVENT:-}" in
@@ -22,13 +23,18 @@ if [ -z "$range" ]; then
   exit 0
 fi
 
-mapfile -t files < <(git diff --name-only "$range")
+# -z and quotePath=false: a non-ASCII name must come out as its real path, not "na\303\257ve.rs".
+# --no-renames: a file moved out of crates/ or app/ lists its old path too.
+mapfile -d "" -t files < <(git -c core.quotePath=false diff --name-only --no-renames -z "$range")
 full=false
 for f in "${files[@]}"; do
   case "$f" in
     .github/* | tools/gates/* | tools/ci/* | .config/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | justfile) full=true ;;
   esac
+  # A name outside a safe set (newline, space, quote...) could break the space-separated list or
+  # inject a line into $GITHUB_OUTPUT: run everything instead and print no paths.
+  [[ "$f" =~ ^[A-Za-z0-9._/@+=-]+$ ]] || full=true
 done
 [ ${#files[@]} -eq 0 ] && full=true
 echo "full=$full"
-echo "paths=${files[*]}"
+if [ "$full" = true ]; then echo "paths="; else echo "paths=${files[*]}"; fi
