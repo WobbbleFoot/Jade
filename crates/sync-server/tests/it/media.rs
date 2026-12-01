@@ -6,11 +6,11 @@ use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use athena_sync_server::app::AppState;
-use athena_sync_server::{Config, router};
-use athena_sync_types::account::AccountInfo;
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, router};
+use jade_sync_types::account::AccountInfo;
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{
     ErrorResponse, MediaBeginResponse, MediaChangesResponse, MediaManifest, MediaManifestEntry,
     MediaSanityResponse, MediaUploadResponse, VERSION_HEADER,
 };

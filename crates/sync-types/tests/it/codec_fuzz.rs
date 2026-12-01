@@ -2,8 +2,8 @@
 //! failure names its seed. Valid messages are checked to still round-trip first.
 #![allow(clippy::unwrap_used)]
 
-use athena_sync_types::codec::{decode_json, decompress_bounded, encode_json};
-use athena_sync_types::{Chunk, ChunkUpload, MetaRequest, SmallChanges, StartRequest};
+use jade_sync_types::codec::{decode_json, decompress_bounded, encode_json};
+use jade_sync_types::{Chunk, ChunkUpload, MetaRequest, SmallChanges, StartRequest};
 
 /// Tiny seeded xorshift (this crate has no `rand` dependency).
 struct StdRng(u64);
@@ -83,7 +83,7 @@ fn data_safety_codec_valid_round_trips_and_hostile_input_never_panics() {
 
 #[test]
 fn data_safety_codec_zstd_bomb_is_bounded() {
-    let bomb = athena_sync_types::codec::compress(&vec![0u8; 32 * 1024 * 1024]).unwrap();
+    let bomb = jade_sync_types::codec::compress(&vec![0u8; 32 * 1024 * 1024]).unwrap();
     assert!(bomb.len() < 64 * 1024);
     assert!(decompress_bounded(&bomb, 1 << 20).is_err());
     assert!(decode_json::<serde_json::Value>(&bomb, Some("zstd"), 1 << 20).is_err());

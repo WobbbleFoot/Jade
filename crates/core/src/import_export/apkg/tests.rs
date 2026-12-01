@@ -472,12 +472,12 @@ fn guid_duplicated_in_the_target_resolves_to_the_highest_id_like_anki() {
 }
 
 /// Timing run for PERF-IMPORT-GUID, not part of the suite:
-/// `ATHENA_IMPORT_30K=<dir> cargo nextest run -p athena-core --run-ignored only import_30k`.
+/// `JADE_IMPORT_30K=<dir> cargo nextest run -p jade-core --run-ignored only import_30k`.
 /// The package (30 000 notes) is written once into `<dir>`; only the import is timed.
 #[test]
 #[ignore = "timing run, needs a quiet machine"]
 fn import_30k_notes_timing() {
-    let dir = std::path::PathBuf::from(std::env::var("ATHENA_IMPORT_30K").unwrap());
+    let dir = std::path::PathBuf::from(std::env::var("JADE_IMPORT_30K").unwrap());
     let pkg = dir.join("30k.apkg");
     if !pkg.exists() {
         let tmp = TestDir::new();

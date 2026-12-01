@@ -28,7 +28,7 @@ fn next_pos(col: &Collection) -> i64 {
 
 #[test]
 fn home_new_card_with_real_due_is_rounded_not_replaced() {
-    // fix_due_other.sql: round(5.5) = 6. Athena used to treat a REAL due as invalid.
+    // fix_due_other.sql: round(5.5) = 6. Jade used to treat a REAL due as invalid.
     let mut col = home_card("type = 0, queue = 0, due = 5.5, odue = 0");
     let out = check(&mut col);
     assert_eq!(card_row(&col, "due"), 6);
@@ -323,7 +323,7 @@ fn last_review_time_repair_keeps_the_other_data_keys() {
 #[test]
 fn interval_follows_fix_ivl_sql() {
     // fix_ivl.sql: ivl = min(max(round(ivl), 0), 2147483647) for every card, any type.
-    // A review card with ivl 0 is left alone (Athena used to raise it to 1).
+    // A review card with ivl 0 is left alone (Jade used to raise it to 1).
     let mut col = home_card("type = 2, queue = 2, due = 10, ivl = 0");
     let out = check(&mut col);
     assert_eq!(card_row(&col, "ivl"), 0);
@@ -346,7 +346,7 @@ fn interval_follows_fix_ivl_sql() {
 #[test]
 fn ord_is_clamped_and_real_mod_is_cast_like_fix_ordinal_and_fix_mod() {
     // fix_ordinal.sql: ord = max(0, min(30000, ord)). The cloze note type keeps such a card
-    // only up to ord 499 in Athena, so only the mod cast is checked on a surviving card.
+    // only up to ord 499 in Jade, so only the mod cast is checked on a surviving card.
     let mut col = home_card("mod = 1710000000.7");
     check(&mut col);
     assert_eq!(

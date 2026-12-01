@@ -1,5 +1,5 @@
 /*
- * Athena design tokens (DESIGN_SYSTEM §2). The ONLY file in the app allowed to contain raw
+ * Jade design tokens (DESIGN_SYSTEM §2). The ONLY file in the app allowed to contain raw
  * colours and pixel values. Everything else uses these variables, directly or through the
  * Tailwind theme in `theme.css`.
  *

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every prerequisite for building Athena from source and prints the exact fix for
+# Checks every prerequisite for building Jade from source and prints the exact fix for
 # anything missing (P16.08, docs/BUILDING.md). Windows: tools/doctor.ps1.
 #
 #   tools/doctor.sh            build prerequisites (required) + dev-check tools (optional)
@@ -51,7 +51,7 @@ linux_fix() {
   esac
 }
 
-echo "Athena build doctor ($os${distro:+, $distro})"
+echo "Jade build doctor ($os${distro:+, $distro})"
 echo
 echo "Toolchains"
 if have rustup; then
@@ -73,7 +73,7 @@ else bad "pnpm $PNPM_VERSION" "npm install -g corepack && corepack enable"; fi
 
 echo
 echo "Disk space"
-min_gb="${ATHENA_MIN_FREE_GB:-15}"
+min_gb="${JADE_MIN_FREE_GB:-15}"
 free_kb="$(df -Pk "$root" 2>/dev/null | awk 'NR==2 {print $4}')"
 if [ -z "$free_kb" ]; then
   opt "free disk space (could not read df)" "make sure at least ${min_gb} GB are free"

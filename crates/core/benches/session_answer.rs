@@ -1,18 +1,18 @@
 //! Answer-to-next budget (ARCHITECTURE §7, P15.01): answering a card on a 200k-card collection
 //! (states + write + revlog + counters) < 50 ms. The queue fetch joins in once P05.04 lands.
-//! Run with `cargo bench -p athena-core --bench session_answer`.
+//! Run with `cargo bench -p jade-core --bench session_answer`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
 
-use athena_core::collection::Collection;
-use athena_core::ids::CardId;
-use athena_core::notes::Note;
-use athena_core::notetype::{CardTemplate, NoteField, Notetype};
-use athena_core::scheduler::answering::CardAnswer;
-use athena_core::scheduler::states::Rating;
-use athena_core::time::{FixedClock, TimestampMillis};
+use jade_core::collection::Collection;
+use jade_core::ids::CardId;
+use jade_core::notes::Note;
+use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+use jade_core::scheduler::answering::CardAnswer;
+use jade_core::scheduler::states::Rating;
+use jade_core::time::{FixedClock, TimestampMillis};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
@@ -20,7 +20,7 @@ const CARDS: i64 = 200_000;
 const FIRST_ID: i64 = 1_000_000_000;
 
 fn session_answer(c: &mut Criterion) {
-    let path = std::env::temp_dir().join(format!("athena-bench-answer-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-bench-answer-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let nt = Notetype {
@@ -42,7 +42,7 @@ fn session_answer(c: &mut Criterion) {
         ..Note::default()
     };
     let nid = col
-        .add_note(&mut note, athena_core::ids::DeckId(1))
+        .add_note(&mut note, jade_core::ids::DeckId(1))
         .unwrap()
         .output;
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
@@ -99,7 +99,7 @@ fn session_answer(c: &mut Criterion) {
 fn session_learning(c: &mut Criterion) {
     const LEARNING: i64 = 4_000;
     let path =
-        std::env::temp_dir().join(format!("athena-bench-learning-{}.db", std::process::id()));
+        std::env::temp_dir().join(format!("jade-bench-learning-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let nt = Notetype {
@@ -121,7 +121,7 @@ fn session_learning(c: &mut Criterion) {
         ..Note::default()
     };
     let nid = col
-        .add_note(&mut note, athena_core::ids::DeckId(1))
+        .add_note(&mut note, jade_core::ids::DeckId(1))
         .unwrap()
         .output;
     let today = i64::from(col.timing_today().unwrap().days_elapsed);

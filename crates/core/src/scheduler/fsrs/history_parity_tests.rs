@@ -526,7 +526,7 @@ fn workload_matches_anki() {
             i["new_cards_ignore_review_limit"].as_bool().unwrap(),
         )
         .unwrap();
-        // Athena's deck size is the preset's card count.
+        // Jade's deck size is the preset's card count.
         add_cards(&mut col, usize::try_from(int(i, "deck_size")).unwrap());
         let out = col
             .simulate_workload(

@@ -1,17 +1,17 @@
 //! `packages`: the `.apkg` / `.colpkg` files the official Anki wrote (latest and legacy formats,
-//! with and without scheduling) imported or restored through athena-core's public import API and
+//! with and without scheduling) imported or restored through jade-core's public import API and
 //! compared with what Anki reported for the source collection (P08.02-P08.05 referee).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use athena_core::collection::{Collection, CollectionBuilder};
-use athena_core::decks::DeckKind;
-use athena_core::import_export::{ImportAnkiPackageOptions, import_colpkg};
-use athena_core::notetype::NotetypeKind;
-use athena_core::progress::JobContext;
-use athena_core::search::SearchOrder;
-use athena_core::time::{FixedClock, TimestampSecs};
+use jade_core::collection::{Collection, CollectionBuilder};
+use jade_core::decks::DeckKind;
+use jade_core::import_export::{ImportAnkiPackageOptions, import_colpkg};
+use jade_core::notetype::NotetypeKind;
+use jade_core::progress::JobContext;
+use jade_core::search::SearchOrder;
+use jade_core::time::{FixedClock, TimestampSecs};
 use serde_json::{Value, json};
 
 use crate::support::{Report, card_state, diff, load, scenarios};
@@ -27,7 +27,7 @@ pub(super) struct Scratch(PathBuf);
 impl Scratch {
     pub(super) fn new(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "athena-parity-{label}-{}-{:?}",
+            "jade-parity-{label}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));

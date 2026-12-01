@@ -1,15 +1,15 @@
 //! Study summary budget (CCR-STUDY-SUMMARY b, plan: "a few ms at 200k cards"):
 //! `study_streak` (365-day streak) and `session_summary` (30-minute session window) over
 //! 2,000,000 revlog rows for 200,000 distinct cards. Run with
-//! `cargo bench -p athena-core --bench study_summary`.
+//! `cargo bench -p jade-core --bench study_summary`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use athena_core::collection::Collection;
-use athena_core::time::FixedClock;
+use jade_core::collection::Collection;
+use jade_core::time::FixedClock;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600; // 15:30 UTC, today started 04:00 UTC
@@ -46,7 +46,7 @@ fn build(path: &PathBuf) {
 
 fn study_summary(c: &mut Criterion) {
     let path = std::env::temp_dir().join(format!(
-        "athena-bench-study-summary-{}.db",
+        "jade-bench-study-summary-{}.db",
         std::process::id()
     ));
     build(&path);

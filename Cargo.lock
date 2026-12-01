@@ -229,10 +229,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "athena-app"
+name = "jade-app"
 version = "0.1.0"
 dependencies = [
- "athena-core",
+ "jade-core",
  "dirs",
  "keyring",
  "serde",
@@ -252,17 +252,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "athena-cli"
+name = "jade-cli"
 version = "0.1.0"
 dependencies = [
- "athena-core",
+ "jade-core",
 ]
 
 [[package]]
-name = "athena-core"
+name = "jade-core"
 version = "0.1.0"
 dependencies = [
- "athena-sync-types",
+ "jade-sync-types",
  "criterion",
  "fsrs",
  "jiff 1.0.1",
@@ -285,12 +285,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "athena-sync-server"
+name = "jade-sync-server"
 version = "0.1.0"
 dependencies = [
  "argon2",
- "athena-core",
- "athena-sync-types",
+ "jade-core",
+ "jade-sync-types",
  "axum",
  "hex",
  "http-body-util",
@@ -310,7 +310,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "athena-sync-types"
+name = "jade-sync-types"
 version = "0.1.0"
 dependencies = [
  "schemars 1.2.3",
@@ -320,10 +320,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "athena-testkit"
+name = "jade-testkit"
 version = "0.1.0"
 dependencies = [
- "athena-core",
+ "jade-core",
  "serde",
  "serde_json",
 ]

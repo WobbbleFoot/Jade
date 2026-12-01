@@ -138,7 +138,7 @@ const DRAG_THRESHOLD = 4;
 const PAGE_FALLBACK_ROWS = 10;
 
 export const TABLE =
-  // eslint-disable-next-line athena/no-bare-outline-none -- draws its own focus ring on the active row
+  // eslint-disable-next-line jade/no-bare-outline-none -- draws its own focus ring on the active row
   "group/table relative min-h-0 overflow-auto bg-content text-label outline-none select-none";
 
 /** The rows' text follows the density (§3, §5.5). It sits on the grid, so rows inherit it. */

@@ -1,7 +1,7 @@
 // Deep links, file opens and drops (P09.06). Rust validates every link before it is emitted
 // (app/src-tauri/src/shell/open.rs); this parses the two allowed forms for the UI:
-//   athena://import?file=<encoded path>  → open the Import sheet for a local package
-//   athena://study/<encoded deck name>   → study that deck
+//   jade://import?file=<encoded path>  → open the Import sheet for a local package
+//   jade://study/<encoded deck name>   → study that deck
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { commands, events } from "../ipc/bindings";
 
@@ -9,8 +9,8 @@ export type DeepLink = { kind: "import"; file: string } | { kind: "study"; deck:
 
 /** Parses a validated link; anything else (or malformed encoding) is `null`. */
 export function parseDeepLink(url: string): DeepLink | null {
-  const importPrefix = "athena://import?file=";
-  const studyPrefix = "athena://study/";
+  const importPrefix = "jade://import?file=";
+  const studyPrefix = "jade://study/";
   try {
     if (url.startsWith(importPrefix)) {
       const file = decodeURIComponent(url.slice(importPrefix.length));

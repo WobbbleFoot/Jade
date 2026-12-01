@@ -1,9 +1,9 @@
-//! PARITY-EXPORT: a deck built from scratch in Athena (no fixture) must export to `.apkg`
+//! PARITY-EXPORT: a deck built from scratch in Jade (no fixture) must export to `.apkg`
 //! (latest and legacy) that real Anki 26.09.4 imports unchanged. The literal expectations below
 //! are asserted here against the source collection, then written (with the source's scheduling
 //! state) to `scratch-expected.json` for `tools/parity/check_export.py`.
 //!
-//! `ATHENA_EXPORT_DIR=$PWD/target/export cargo nextest run -p athena-core scratch_deck_exports`
+//! `JADE_EXPORT_DIR=$PWD/target/export cargo nextest run -p jade-core scratch_deck_exports`
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,9 +21,9 @@ use crate::scheduler::states::{CardState, Rating};
 use crate::time::FixedClock;
 
 const START: i64 = 1_800_000_000;
-const DECK: &str = "Athena Scratch::Spanish";
+const DECK: &str = "Jade Scratch::Spanish";
 const MEDIA_NAME: &str = "scratch-pic.png";
-const MEDIA_BYTES: &[u8] = b"\x89PNG\r\n\x1a\nathena-scratch-media-bytes";
+const MEDIA_BYTES: &[u8] = b"\x89PNG\r\n\x1a\njade-scratch-media-bytes";
 
 fn answer(col: &mut Collection, id: CardId, rating: Rating) {
     let s = col.get_scheduling_states(id).unwrap();
@@ -176,8 +176,8 @@ fn scratch_deck_exports() {
     let expected = describe(&mut col, crt);
 
     for (legacy, name) in [
-        (false, "athena-scratch-latest.apkg"),
-        (true, "athena-scratch-legacy.apkg"),
+        (false, "jade-scratch-latest.apkg"),
+        (true, "jade-scratch-legacy.apkg"),
     ] {
         let out = dir.file(name);
         let exported = col
@@ -195,13 +195,13 @@ fn scratch_deck_exports() {
             .unwrap();
         assert_eq!(exported, 4, "four notes exported");
         assert!(Collection::inspect_package(&out).is_ok());
-        if let Some(keep) = std::env::var_os("ATHENA_EXPORT_DIR") {
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
             let keep = PathBuf::from(keep);
             std::fs::create_dir_all(&keep).unwrap();
             std::fs::copy(&out, keep.join(name)).unwrap();
         }
     }
-    if let Some(keep) = std::env::var_os("ATHENA_EXPORT_DIR") {
+    if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
         std::fs::write(
             PathBuf::from(keep).join("scratch-expected.json"),
             serde_json::to_string_pretty(&expected).unwrap(),

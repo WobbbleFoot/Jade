@@ -1,5 +1,5 @@
 /**
- * Full-sync choice (DESIGN_SYSTEM §5.11, SYNC_PROTOCOL §4.3). Both sides have content, so Athena
+ * Full-sync choice (DESIGN_SYSTEM §5.11, SYNC_PROTOCOL §4.3). Both sides have content, so Jade
  * never picks for the user: choose a side, then confirm an explicit destructive Alert that says
  * what will be lost. Nothing is selected by default.
  */

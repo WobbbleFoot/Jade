@@ -14,7 +14,7 @@ WHAT THE STEP MUST COVER (every item is in the plan, or the plan names the open 
    (2) a test resets the page URL only on its last line: use afterEach;
    (3) the perf test asserts only a 365-day streak and a 120-row window at a 10 ms budget where the plan said "a few ms": add a 1,234-day streak and a long window, and propose the tighter budget with the measurement behind it;
    (4) the perf fixture has no cards rows (this step needs them anyway);
-   (5) the bench's temp file cleanup and its athena- name;
+   (5) the bench's temp file cleanup and its jade- name;
    (6) stale lines in the CCR-STUDY-SUMMARY report.
 3. Cost: the join must not make Today slower than the budget in docs/ARCHITECTURE.md. Say how you will measure it on the 2M-row fixture, and what the fallback is if the join is too slow.
 

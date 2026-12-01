@@ -1,5 +1,5 @@
 //! Insights budgets (D16, P18.01): `insights_tree` on 200k cards / 500k revlog rows must take
-//! < 150 ms. Run with `cargo bench -p athena-core --bench insights` once the manifest entry
+//! < 150 ms. Run with `cargo bench -p jade-core --bench insights` once the manifest entry
 //! `[[bench]] name = "insights", path = "benches/pending/insights.rs", harness = false` exists.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -7,9 +7,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use athena_core::collection::Collection;
-use athena_core::stats::InsightsPeriod;
-use athena_core::time::FixedClock;
+use jade_core::collection::Collection;
+use jade_core::stats::InsightsPeriod;
+use jade_core::time::FixedClock;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
@@ -86,7 +86,7 @@ fn build(path: &PathBuf) -> Vec<i64> {
 
 fn insights(c: &mut Criterion) {
     let path =
-        std::env::temp_dir().join(format!("athena-bench-insights-{}.db", std::process::id()));
+        std::env::temp_dir().join(format!("jade-bench-insights-{}.db", std::process::id()));
     let decks = build(&path);
     let col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     c.bench_function(
@@ -98,7 +98,7 @@ fn insights(c: &mut Criterion) {
     c.bench_function("deck_insights top deck", |b| {
         b.iter(|| {
             col.deck_insights(
-                athena_core::ids::DeckId(decks[0]),
+                jade_core::ids::DeckId(decks[0]),
                 InsightsPeriod::Month,
                 true,
             )

@@ -1,5 +1,5 @@
-//! Secure custom protocols (P09.04, ADR-0006): `athena-media://` (open profile's media folder,
-//! read-only) and `athena-card://` (the sandboxed card-frame bundle). URL forms and CSPs come
+//! Secure custom protocols (P09.04, ADR-0006): `jade-media://` (open profile's media folder,
+//! read-only) and `jade-card://` (the sandboxed card-frame bundle). URL forms and CSPs come
 //! from [`csp`]; request handling is pure and unit-tested in [`media`] and [`card`].
 
 pub mod card;

@@ -1,5 +1,5 @@
 /**
- * `athena/no-bare-outline-none` (WCAG 2.4.7): a class string that removes the outline
+ * `jade/no-bare-outline-none` (WCAG 2.4.7): a class string that removes the outline
  * (`outline-none`, `outline-0`) must also draw a `focus-visible:` ring, else a keyboard user loses
  * the focus indicator. Popup surfaces and composite items whose focus is shown another way
  * (roving highlight, programmatic focus) opt out with an eslint-disable comment that says why.

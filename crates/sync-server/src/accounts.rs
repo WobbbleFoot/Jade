@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use athena_sync_types::account::{
+use jade_sync_types::account::{
     ACCESS_TOKEN_TTL_SECS, AccountInfo, AccountUsage, DeleteAccountRequest, LoginRequest,
     LogoutRequest, REFRESH_TOKEN_TTL_SECS, RefreshRequest, RegisterRequest, TokenResponse,
     password_meets_policy,
 };
-use athena_sync_types::{Empty, ErrorKind};
+use jade_sync_types::{Empty, ErrorKind};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};

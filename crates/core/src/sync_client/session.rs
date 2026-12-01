@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
-use athena_sync_types::codec::{CONTENT_TYPE_ZSTD, compress, decompress_bounded};
-use athena_sync_types::conflict::Side;
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{
+use jade_sync_types::codec::{CONTENT_TYPE_ZSTD, compress, decompress_bounded};
+use jade_sync_types::conflict::Side;
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{
     AbortRequest, ChunkUpload, FinishRequest, FinishResponse, FullSyncReason as WireReason,
     FullUploadResponse, Graves, GravesRequest, MAX_CHUNK_ROWS, MAX_CLOCK_SKEW_SECS, MetaRequest,
     MetaResponse, SanityRequest, SanityResponse, SmallRequest, SmallResponse, StartRequest,
@@ -113,7 +113,7 @@ pub(super) fn check_graves(graves: &Graves) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn check_small(small: &athena_sync_types::SmallChanges) -> Result<()> {
+pub(super) fn check_small(small: &jade_sync_types::SmallChanges) -> Result<()> {
     for d in &small.decks {
         check_safe("deck", "id", d.id)?;
         check_safe("deck", "mtime", d.mtime)?;
@@ -135,7 +135,7 @@ pub(super) fn check_small(small: &athena_sync_types::SmallChanges) -> Result<()>
     Ok(())
 }
 
-pub(super) fn check_chunk(chunk: &athena_sync_types::Chunk) -> Result<()> {
+pub(super) fn check_chunk(chunk: &jade_sync_types::Chunk) -> Result<()> {
     for c in &chunk.cards {
         for (field, v) in [
             ("id", c.id),
@@ -319,7 +319,7 @@ impl Collection {
         loop {
             job.check_cancelled()?;
             job.report(label::DOWNLOAD_CHUNK, seq, None);
-            let chunk: athena_sync_types::Chunk =
+            let chunk: jade_sync_types::Chunk =
                 client.get(&format!("{}?session_id={sid}&seq={seq}", ep::SYNC_CHUNK))?;
             check_chunk(&chunk)?;
             self.sync_apply_chunk(&chunk, &ctx)?;
@@ -547,9 +547,9 @@ mod tests {
     #[test]
     fn out_of_js_range_values_are_rejected() {
         // Owner answer A-Q6.
-        let mut chunk = athena_sync_types::Chunk::default();
+        let mut chunk = jade_sync_types::Chunk::default();
         assert!(check_chunk(&chunk).is_ok());
-        chunk.notes.push(athena_sync_types::NoteRow {
+        chunk.notes.push(jade_sync_types::NoteRow {
             id: JS_SAFE + 1,
             guid: "g".into(),
             notetype_id: 1,

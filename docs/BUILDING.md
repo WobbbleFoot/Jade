@@ -5,7 +5,7 @@ Anyone can fork this repository and build the desktop app, the CLI and the sync 
 Quick path on Linux and macOS:
 
 ```sh
-git clone <your fork> athena && cd athena
+git clone <your fork> jade && cd jade
 tools/doctor.sh                     # checks everything below and prints the exact fix commands
 pnpm -C app install --frozen-lockfile
 tools/build-release.sh              # unsigned installers → target/release/bundle/
@@ -95,7 +95,7 @@ tools/build-release.sh --bundles deb,appimage  # extra args go to `tauri build`
 
 Plain `pnpm -C app tauri build` also works and is unsigned too.
 
-**Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `ATHENA_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk. The bundlers stage packages in the temp directory; if `/tmp` is a small tmpfs and bundling fails with "Disk quota exceeded" or "No space left", run with `TMPDIR=$PWD/target/tmp` (create it first).
+**Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `JADE_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk. The bundlers stage packages in the temp directory; if `/tmp` is a small tmpfs and bundling fails with "Disk quota exceeded" or "No space left", run with `TMPDIR=$PWD/target/tmp` (create it first).
 
 **Network.** `pnpm install` and the first `cargo` build download dependencies from the npm registry and crates.io. On Linux, **AppImage** bundling also downloads `linuxdeploy`, its AppImage plugin and `AppRun` from their public GitHub releases at build time. Tauri does not let you pin those tool versions, and it reuses the copies cached under `~/.cache/tauri/` on later builds. For an offline or reproducible build, skip the AppImage:
 
@@ -123,30 +123,30 @@ Unsigned builds work but trigger OS warnings. On macOS, Gatekeeper requires righ
 |---|---|
 | macOS signing | `APPLE_SIGNING_IDENTITY` (CI: also `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`) |
 | macOS notarisation | signing, plus `APPLE_ID` + `APPLE_PASSWORD` + `APPLE_TEAM_ID`, or `APPLE_API_KEY` + `APPLE_API_ISSUER` + `APPLE_API_KEY_PATH` |
-| Windows signing | `ATHENA_WINDOWS_SIGN_COMMAND` (e.g. a signtool or Trusted Signing command with `%1` for the file) |
-| Auto-update | `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD` if set), `ATHENA_UPDATER_PUBKEY`, `ATHENA_UPDATER_ENDPOINT` |
+| Windows signing | `JADE_WINDOWS_SIGN_COMMAND` (e.g. a signtool or Trusted Signing command with `%1` for the file) |
+| Auto-update | `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD` if set), `JADE_UPDATER_PUBKEY`, `JADE_UPDATER_ENDPOINT` |
 
-To publish updates for your fork, generate **your own** key pair with `pnpm -C app tauri signer generate`, keep the private key secret, and point `ATHENA_UPDATER_ENDPOINT` at your own `latest.json`. Without these, your builds never contact any update server.
+To publish updates for your fork, generate **your own** key pair with `pnpm -C app tauri signer generate`, keep the private key secret, and point `JADE_UPDATER_ENDPOINT` at your own `latest.json`. Without these, your builds never contact any update server.
 
 ## 6. CLI
 
 ```sh
-cargo run -p athena-cli -- --help
-cargo build --release -p athena-cli     # → target/release/athena-cli
+cargo run -p jade-cli -- --help
+cargo build --release -p jade-cli     # → target/release/jade-cli
 ```
 
 ## 7. Sync server
 
 Binary:
 ```sh
-cargo build --release -p athena-sync-server
-BIND_ADDR=127.0.0.1:8080 DATA_DIR=./data target/release/athena-sync-server
+cargo build --release -p jade-sync-server
+BIND_ADDR=127.0.0.1:8080 DATA_DIR=./data target/release/jade-sync-server
 ```
 
 Container (from the repository root):
 ```sh
-docker build -f packaging/sync-server/Dockerfile -t athena-sync-server .
-docker run -p 8080:8080 -v athena-sync:/data athena-sync-server
+docker build -f packaging/sync-server/Dockerfile -t jade-sync-server .
+docker run -p 8080:8080 -v jade-sync:/data jade-sync-server
 ```
 
 All configuration comes from environment variables (`BIND_ADDR`, `DATA_DIR`, `DATABASE_URL`, `ALLOW_REGISTRATION`, `QUOTA_BYTES`, …; see `docs/SYNC_PROTOCOL.md` §1). Put a TLS proxy in front of it.
@@ -156,7 +156,7 @@ All configuration comes from environment variables (`BIND_ADDR`, `DATA_DIR`, `DA
 Forks may change the name, identifier and icon. The licence and its notices must stay.
 
 1. **Name and id.** Change `APP_NAME` and `APP_ID` in `crates/core/src/brand.rs` and the mirrored `app/src/config/brand.ts`, then run `just bindings`. Change `productName`, `identifier` and the window `title` in `app/src-tauri/tauri.conf.json`, `tauri.macos.conf.json` and `tauri.windows.conf.json`. Tests (`tauri_conf_matches_brand`, `brand.test.ts`, the window-title test) fail until every copy agrees. Use a reverse-DNS id you control, e.g. `io.github.<you>.<app>`.
-2. **Icon.** Replace `packaging/icon/athena-icon.svg` and run `packaging/icon/render.sh` (needs `rsvg-convert`).
+2. **Icon.** Replace `packaging/icon/jade-icon.svg` and run `packaging/icon/render.sh` (needs `rsvg-convert`).
 3. **Source offer.** Point `SOURCE_URL` in `app/src-tauri/src/shell/legal.rs` at **your fork's public source**. The AGPL requires that users of your build can get your modified source. Update `COPYRIGHT` and the `bundle.publisher`/`copyright` fields to add your name, but don't remove existing copyright lines.
 4. **Do not touch** `LICENSE`, the licence header and notices, `packaging/legal/THIRD_PARTY_NOTICES.md` (regenerate it with `packaging/legal/generate_notices.py` after dependency changes; never hand-edit it) or the credits in `legal.rs`.
 5. Don't use "Anki" in your product name, ids or icons. Factual compatibility text such as "imports Anki .apkg files" is fine.

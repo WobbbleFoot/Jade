@@ -9,7 +9,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use athena_core::AppError;
+use jade_core::AppError;
 
 /// File name of the lock inside a profile folder.
 pub const LOCK_FILE: &str = "collection.lock";
@@ -72,7 +72,7 @@ mod tests {
         let dir = TempDir::new("lock");
         let first = CollectionLock::acquire(dir.path()).unwrap();
         let err = CollectionLock::acquire(dir.path()).unwrap_err();
-        assert_eq!(err.kind, athena_core::AppErrorKind::Conflict);
+        assert_eq!(err.kind, jade_core::AppErrorKind::Conflict);
         assert!(first.path().ends_with(LOCK_FILE));
         drop(first);
         let again = CollectionLock::acquire(dir.path()).unwrap();

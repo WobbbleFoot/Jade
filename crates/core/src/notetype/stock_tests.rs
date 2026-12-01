@@ -142,7 +142,7 @@ fn css_has_required_rules_and_low_specificity() {
 
 #[test]
 fn reopening_a_collection_does_not_duplicate_stock_types() {
-    let dir = std::env::temp_dir().join(format!("athena-stock-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jade-stock-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("collection.anki2");
     let _ = std::fs::remove_file(&path);

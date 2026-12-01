@@ -432,7 +432,7 @@ fn timing_today_works_on_a_new_collection() {
 /// unchanged from the collection file after it was closed and opened again.
 #[test]
 fn config_survives_reopen() {
-    let dir = std::env::temp_dir().join(format!("athena-config-reopen-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jade-config-reopen-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("collection.db");
     let _ = std::fs::remove_file(&path);

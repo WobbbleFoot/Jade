@@ -27,26 +27,26 @@ impl Metrics {
     /// Renders the Prometheus text exposition format. `users` is the current account count.
     pub fn render(&self, users: i64) -> String {
         let mut out = String::new();
-        let _ = writeln!(out, "# TYPE athena_http_responses_total counter");
+        let _ = writeln!(out, "# TYPE jade_http_responses_total counter");
         for (i, counter) in self.responses.iter().enumerate() {
             let _ = writeln!(
                 out,
-                "athena_http_responses_total{{class=\"{}xx\"}} {}",
+                "jade_http_responses_total{{class=\"{}xx\"}} {}",
                 i + 1,
                 counter.load(Ordering::Relaxed)
             );
         }
         for (name, counter) in [
-            ("athena_registrations_total", &self.registrations),
-            ("athena_logins_total", &self.logins),
-            ("athena_login_failures_total", &self.login_failures),
-            ("athena_rate_limited_total", &self.rate_limited),
+            ("jade_registrations_total", &self.registrations),
+            ("jade_logins_total", &self.logins),
+            ("jade_login_failures_total", &self.login_failures),
+            ("jade_rate_limited_total", &self.rate_limited),
         ] {
             let _ = writeln!(out, "# TYPE {name} counter");
             let _ = writeln!(out, "{name} {}", counter.load(Ordering::Relaxed));
         }
-        let _ = writeln!(out, "# TYPE athena_users gauge");
-        let _ = writeln!(out, "athena_users {users}");
+        let _ = writeln!(out, "# TYPE jade_users gauge");
+        let _ = writeln!(out, "jade_users {users}");
         out
     }
 }
@@ -63,9 +63,9 @@ mod tests {
         m.record_status(429);
         Metrics::inc(&m.logins);
         let text = m.render(3);
-        assert!(text.contains("athena_http_responses_total{class=\"2xx\"} 2"));
-        assert!(text.contains("athena_http_responses_total{class=\"4xx\"} 1"));
-        assert!(text.contains("athena_logins_total 1"));
-        assert!(text.contains("athena_users 3"));
+        assert!(text.contains("jade_http_responses_total{class=\"2xx\"} 2"));
+        assert!(text.contains("jade_http_responses_total{class=\"4xx\"} 1"));
+        assert!(text.contains("jade_logins_total 1"));
+        assert!(text.contains("jade_users 3"));
     }
 }

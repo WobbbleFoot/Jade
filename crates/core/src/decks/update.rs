@@ -221,7 +221,7 @@ impl Collection {
         Ok(moved)
     }
 
-    /// Anki's `remove_decks_and_child_cards`, plus Athena's "move cards" choice.
+    /// Anki's `remove_decks_and_child_cards`, plus Jade's "move cards" choice.
     /// Returns the number of cards deleted or moved, and the change set.
     pub(super) fn remove_decks_inner(
         &mut self,

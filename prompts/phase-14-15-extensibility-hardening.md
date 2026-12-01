@@ -5,7 +5,7 @@
 ## Phase 14 — Extensibility
 
 ### P14.01 — Plugin system
-**Do:** Write `docs/PLUGINS.md` first (API surface, permissions, lifecycle), then implement: plugins are zip packages (`.athenaplugin`) with `manifest.json` (id, name, version, permissions, entry points) and JS bundles. Each plugin runs in its own sandboxed iframe/worker with **no** Tauri access; it talks to the app through a capability-checked message API: hooks (`reviewer.didShowQuestion/Answer`, `reviewer.willAnswer`, `editor.toolbarButtons`, `deckList.menuItems`, `cardFrame.injectCss/Js`), read-only queries (search, card, note) and permissioned mutations (add tags, edit fields) that go through normal ops (undoable). Install from file, enable/disable, uninstall; a Plugins settings tab; crash isolation (a throwing plugin is disabled with a notice).
+**Do:** Write `docs/PLUGINS.md` first (API surface, permissions, lifecycle), then implement: plugins are zip packages (`.jadeplugin`) with `manifest.json` (id, name, version, permissions, entry points) and JS bundles. Each plugin runs in its own sandboxed iframe/worker with **no** Tauri access; it talks to the app through a capability-checked message API: hooks (`reviewer.didShowQuestion/Answer`, `reviewer.willAnswer`, `editor.toolbarButtons`, `deckList.menuItems`, `cardFrame.injectCss/Js`), read-only queries (search, card, note) and permissioned mutations (add tags, edit fields) that go through normal ops (undoable). Install from file, enable/disable, uninstall; a Plugins settings tab; crash isolation (a throwing plugin is disabled with a notice).
 **Tests:** a plugin without a permission can't mutate; a malicious plugin can't reach IPC.
 **Commit:** `feat: sandboxed plugin system (P14.01)`
 
@@ -24,7 +24,7 @@
 
 ### P15.01 — Performance
 **Read:** ARCHITECTURE §7.
-**Do:** `athena-cli synth --notes 100000 --reviews 2000000` generating a realistic collection; criterion benchmarks (deck counts, queue build, search, browser page, answer); index tuning; frontend profiling (React Profiler, long-task observer in dev); fix every budget miss. CI runs benchmarks on Linux and fails on > 20 % regressions.
+**Do:** `jade-cli synth --notes 100000 --reviews 2000000` generating a realistic collection; criterion benchmarks (deck counts, queue build, search, browser page, answer); index tuning; frontend profiling (React Profiler, long-task observer in dev); fix every budget miss. CI runs benchmarks on Linux and fails on > 20 % regressions.
 **Commit:** `perf: budgets met on large collections (P15.01)`
 
 ### P15.02 — Reliability and fuzzing
@@ -55,7 +55,7 @@
 
 ### P14.01b — Plugin install, permissions, settings, hooks
 **Read:** docs/PLUGINS.md
-**Do:** Split from P14.01: .athenaplugin install with byte caps, permission prompt, Plugins settings tab, hook wiring, real method handlers.
+**Do:** Split from P14.01: .jadeplugin install with byte caps, permission prompt, Plugins settings tab, hook wiring, real method handlers.
 **Tests:** Threat-model tests incl. extraction caps.
 **Commit:** `feat(plugins): install and permissions (P14.01b)`
 

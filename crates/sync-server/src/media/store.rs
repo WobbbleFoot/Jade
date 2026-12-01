@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use athena_sync_types::is_valid_sha1_hex;
+use jade_sync_types::is_valid_sha1_hex;
 use rusqlite::{Connection, OptionalExtension};
 
 /// Storage failure.

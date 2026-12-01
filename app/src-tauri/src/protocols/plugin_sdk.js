@@ -41,6 +41,6 @@
       post({ v: V, type: "hook:register", hook: String(hook) });
     },
   };
-  Object.defineProperty(globalThis, "athena", { value: Object.freeze(api), configurable: false });
+  Object.defineProperty(globalThis, "jade", { value: Object.freeze(api), configurable: false });
   post({ v: V, type: "hello" });
 })();

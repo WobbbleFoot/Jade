@@ -1,6 +1,6 @@
 //! Incremental sync against a real server on 127.0.0.1:0 (P13.03, SYNC_PROTOCOL §4.1–§4.2).
 //!
-//! Clients are `athena-core` collections driven through the protocol by a small test driver
+//! Clients are `jade-core` collections driven through the protocol by a small test driver
 //! (the real client engine is P13.06). The server collection is seeded the way a full sync
 //! would leave it: built on the server, then copied to each device.
 
@@ -12,19 +12,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use super::support::wait_until_async;
-use athena_core::Collection;
-use athena_core::collection::CollectionBuilder;
-use athena_core::ids::{DeckId, NoteId, NotetypeId};
-use athena_core::notetype::{
+use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
+use jade_core::ids::{DeckId, NoteId, NotetypeId};
+use jade_core::notetype::{
     CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
 };
-use athena_core::sync_client::engine::Changed;
-use athena_core::time::FixedClock;
-use athena_sync_server::app::AppState;
-use athena_sync_server::{Config, serve};
-use athena_sync_types::codec::{DEFAULT_MAX_JSON_BYTES, decode_json};
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{
+use jade_core::sync_client::engine::Changed;
+use jade_core::time::FixedClock;
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, serve};
+use jade_sync_types::codec::{DEFAULT_MAX_JSON_BYTES, decode_json};
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{
     Chunk, ErrorResponse, FinishResponse, FullSyncReason, MetaResponse, SanityResponse,
     SmallResponse, StartResponse, SyncDecision, VERSION_HEADER,
 };
@@ -260,8 +260,8 @@ async fn sync(dev: &mut Device, http: &Http) -> SanityResponse {
         .await
         .parse();
     let sid = start.session_id.clone();
-    let cli = athena_core::sync_client::engine::ApplyContext {
-        side: athena_sync_types::conflict::Side::Client,
+    let cli = jade_core::sync_client::engine::ApplyContext {
+        side: jade_sync_types::conflict::Side::Client,
         last_sync_usn: dev.last_sync_usn,
         stamp: None,
     };
@@ -580,7 +580,7 @@ fn client_upload(dir: &std::path::Path, front_text: &str) -> (Vec<u8>, NoteId) {
     let nt = add_basic(&mut col);
     let note = add_note(&mut col, nt, front_text);
     col.close(false).unwrap();
-    let bytes = athena_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
+    let bytes = jade_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
     (bytes, note)
 }
 
@@ -599,7 +599,7 @@ async fn upload_replaces_the_collection_and_download_round_trips() {
     std::fs::write(server.data_dir.join("users/1/full_sync_required"), b"x").unwrap();
 
     let (bytes, note) = client_upload(&server.data_dir, "uploaded");
-    let resp: athena_sync_types::FullUploadResponse = upload(&http, &bytes).await.parse();
+    let resp: jade_sync_types::FullUploadResponse = upload(&http, &bytes).await.parse();
     let col = server.open();
     assert_eq!(front(&col, note).as_deref(), Some("uploaded"));
     assert!(
@@ -656,7 +656,7 @@ async fn bad_uploads_are_rejected_and_change_nothing() {
         (not_zstd.status, not_zstd.error().error.kind.as_str()),
         (400, "invalid")
     );
-    let not_sqlite = athena_sync_types::codec::compress(b"definitely not sqlite").unwrap();
+    let not_sqlite = jade_sync_types::codec::compress(b"definitely not sqlite").unwrap();
     assert_eq!(upload(&http, &not_sqlite).await.status, 400);
     // A valid SQLite file that isn't a collection.
     let path = server.data_dir.join("other.db");
@@ -664,12 +664,12 @@ async fn bad_uploads_are_rejected_and_change_nothing() {
         .unwrap()
         .execute_batch("CREATE TABLE t (x)")
         .unwrap();
-    let other = athena_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
+    let other = jade_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(upload(&http, &other).await.status, 400);
     // A truncated collection.
     let (bytes, _) = client_upload(&server.data_dir, "cut");
     let raw = zstd::stream::decode_all(&bytes[..]).unwrap();
-    let cut = athena_sync_types::codec::compress(&raw[..raw.len() / 2]).unwrap();
+    let cut = jade_sync_types::codec::compress(&raw[..raw.len() / 2]).unwrap();
     assert_eq!(upload(&http, &cut).await.status, 400);
 
     assert_eq!(std::fs::read(server.collection_path()).unwrap(), before);
@@ -721,17 +721,17 @@ async fn account_deletion_aborts_a_running_session() {
 
 // ---- SYNC-GRAVES: deleting a deck deletes its review history on every device -------------
 
-fn review(col: &mut Collection, card: athena_core::ids::CardId, id: i64) {
-    let mut entry = athena_core::revlog::RevlogEntry {
-        id: athena_core::ids::RevlogId(id),
+fn review(col: &mut Collection, card: jade_core::ids::CardId, id: i64) {
+    let mut entry = jade_core::revlog::RevlogEntry {
+        id: jade_core::ids::RevlogId(id),
         card_id: card,
         button_chosen: 3,
         interval: 1,
         ease_factor: 2500,
         taken_millis: 1000,
-        ..athena_core::revlog::RevlogEntry::default()
+        ..jade_core::revlog::RevlogEntry::default()
     };
-    col.transact(athena_core::Op::AnswerCard, |col| {
+    col.transact(jade_core::Op::AnswerCard, |col| {
         col.add_revlog_entry(&mut entry)
     })
     .unwrap();
@@ -771,7 +771,7 @@ async fn deck_delete_round(deleter_is_a: bool) {
     deleter.clock.advance_secs(10);
     deleter
         .col
-        .remove_decks(&[deck], athena_core::decks::RemoveDeckCards::Delete)
+        .remove_decks(&[deck], jade_core::decks::RemoveDeckCards::Delete)
         .unwrap();
     assert_eq!(sync(deleter, &http).await, SanityResponse::Ok);
     assert_eq!(sync(other, &http).await, SanityResponse::Ok);

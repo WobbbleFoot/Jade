@@ -1,10 +1,10 @@
 //! HTTP plumbing shared by every handler: error responses (SYNC_PROTOCOL §2) and JSON bodies
 //! with optional zstd.
 
-use athena_sync_types::codec::{
+use jade_sync_types::codec::{
     CONTENT_ENCODING_ZSTD, CONTENT_TYPE_JSON, CodecError, decode_json, encode_json,
 };
-use athena_sync_types::{ApiError, ErrorKind, ErrorResponse};
+use jade_sync_types::{ApiError, ErrorKind, ErrorResponse};
 use axum::body::Bytes;
 use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};

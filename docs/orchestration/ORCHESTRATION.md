@@ -77,7 +77,7 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 
 ## 4. Contracts and ownership rules
 
-- **Contract-first.** P00.07 creates the full public API skeleton of `athena-core` (types + signatures returning `NotImplemented("Pxx.yy")`) and `docs/contracts/ipc.md`. Agents fill in bodies; they do **not** change public signatures on their own.
+- **Contract-first.** P00.07 creates the full public API skeleton of `jade-core` (types + signatures returning `NotImplemented("Pxx.yy")`) and `docs/contracts/ipc.md`. Agents fill in bodies; they do **not** change public signatures on their own.
 - **Contract change request (CCR).** If a step needs a different signature or a new shared type, the agent stops and puts a CCR in its report (what, why, who is affected). The master decides, applies the change to `main` itself (it owns contract files), logs `DECISION`, and tells the affected agents in their next dispatch. CCRs touching ≥ 3 agents are escalated to the human.
 - **Feature commands.** Each feature owner fills in its own `app/src-tauri/src/commands/<feature>.rs` bodies. Only `platform` changes the command framework. Only the master regenerates `bindings.ts`.
 - **Mock scenarios.** UI agents keep `app/src/ipc/mock/scenarios/<feature>.ts` in sync with the contract so UI work never waits for the backend. When the real command merges, the master opens a `WIRE-<step>` follow-up for the UI owner if the screen still uses the mock.
@@ -125,7 +125,7 @@ For a **retry**, the master resumes the same agent (SendMessage to its id) with 
 - At quick level with `--paths`, G1 runs only the touched crates' tests and `vitest related`.
 - The master (and apple-designer for AW steps) runs only G6 **visual** locally, because screenshot baselines are host-specific.
 - macOS and Windows run `cargo nextest` on pushes to main.
-- A nightly job runs the heavy cases at full size (`ATHENA_HEAVY_CASES=full`), as does checkpoint level.
+- A nightly job runs the heavy cases at full size (`JADE_HEAVY_CASES=full`), as does checkpoint level.
 
 A gate that isn't available yet prints `SKIP (not yet available)`. A **red `main`** (any merge-level gate failing after a merge) **freezes merges**: the master reverts the offending merge (`git revert -m 1`), logs `FREEZE`/`REVERT`, and sends the step back to its owner.
 
@@ -320,7 +320,7 @@ The rules:
 - **fork-build** runs only on manual dispatch, `v*` tags and a weekly schedule. `[profile.ci-release]` (thin LTO, 16 codegen units) is used for the sync server; the app build gets the same two settings as `CARGO_PROFILE_RELEASE_*` overrides, because Tauri's bundler only builds `release`.
 - **Rust cache:** each job has its own `rust-cache` key and saves only on main.
 - **Dependencies** build at `opt-level = 2` in dev and test (`[profile.dev.package."*"]`). Our crates stay at 0.
-- **Heavy cases** (fuzz and property loops) read `ATHENA_HEAVY_CASES`: reduced by default, full at checkpoint level and in the nightly `heavy` job.
+- **Heavy cases** (fuzz and property loops) read `JADE_HEAVY_CASES`: reduced by default, full at checkpoint level and in the nightly `heavy` job.
 - **Locally**, before a commit: `just check-fast` (fmt, clippy and tests for the touched crates, `vitest related`, lint on touched files). Before reporting, an agent runs the quick gate (touched-only G1). Playwright and the full suites run once, in CI. The master and apple-designer run only **G6 visual** locally before a PR (plus any spec a step names), because baselines are host-specific.
 - **Measurements:** `docs/orchestration/notes/ci-speed-baseline.md` (before and after).
 

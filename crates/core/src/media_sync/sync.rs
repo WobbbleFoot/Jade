@@ -11,9 +11,9 @@
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use athena_sync_types::codec::CONTENT_TYPE_ZIP;
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{
+use jade_sync_types::codec::CONTENT_TYPE_ZIP;
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{
     MAX_MEDIA_FILES_PER_ZIP, MAX_MEDIA_ZIP_BYTES, MEDIA_MANIFEST_NAME, MediaBeginResponse,
     MediaChange, MediaChangesResponse, MediaDownloadRequest, MediaManifest, MediaManifestEntry,
     MediaSanityRequest, MediaSanityResponse, MediaUploadResponse, is_safe_media_filename,
@@ -201,7 +201,7 @@ impl Collection {
                     fnames: batch.to_vec(),
                 })
                 .map_err(|_| AppError::internal("request encoding"))?,
-                Some(athena_sync_types::codec::CONTENT_TYPE_JSON),
+                Some(jade_sync_types::codec::CONTENT_TYPE_JSON),
                 None,
             )?;
             if response.body.len() > MAX_DOWNLOAD_ZIP {

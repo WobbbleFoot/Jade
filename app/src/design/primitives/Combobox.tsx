@@ -70,7 +70,7 @@ export const COMBOBOX_VIRTUALIZE_AT = 100;
 export const COMBOBOX_ROW_FALLBACK = 32;
 
 export const COMBOBOX_POPUP =
-  // eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
+  // eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
   "material w-(--anchor-width) min-w-48 max-w-(--available-width) overflow-hidden rounded-lg bg-material-popover p-1 text-ui text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:scale-100";
 export const COMBOBOX_SCROLL =
   "max-h-[min(--spacing(80),var(--available-height))] overflow-y-auto overscroll-contain";
@@ -227,11 +227,11 @@ export function Combobox<V extends string = string>({
         </BaseCombobox.Trigger>
       </BaseCombobox.InputGroup>
       <BaseCombobox.Portal>
-        {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
+        {/* eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
         <BaseCombobox.Positioner sideOffset={MENU_OFFSET} className="z-50 outline-none">
           <BaseCombobox.Popup className={COMBOBOX_POPUP}>
             <BaseCombobox.Empty className={COMBOBOX_EMPTY}>{emptyLabel}</BaseCombobox.Empty>
-            {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
+            {/* eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
             <BaseCombobox.List className={cx("outline-none", !virtualized && COMBOBOX_SCROLL)}>
               {virtualized ? (
                 <VirtualOptions scrollToRef={scrollTo} />

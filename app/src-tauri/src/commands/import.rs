@@ -1,9 +1,9 @@
-//! `import_*` commands. Owner: interop-parity. Bodies are thin adapters over `athena-core`
+//! `import_*` commands. Owner: interop-parity. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5) through the P09.02/P09.03 helpers. The managed-state parameters are
 //! invisible to the TS bindings. Signatures are contract (`docs/contracts/ipc.md`); changing
 //! one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::{Manager, State};
 use tauri_specta::Event;
 
@@ -19,10 +19,10 @@ const MEDIA_FOLDER: &str = "collection.media";
 #[specta::specta]
 pub async fn import_inspect_package(
     path: String,
-) -> Result<athena_core::import_export::PackageVersion, AppError> {
+) -> Result<jade_core::import_export::PackageVersion, AppError> {
     // No collection needed; file I/O runs off the async runtime (ADR-0007).
     tauri::async_runtime::spawn_blocking(move || {
-        athena_core::Collection::inspect_package(std::path::Path::new(&path))
+        jade_core::Collection::inspect_package(std::path::Path::new(&path))
     })
     .await
     .map_err(|err| AppError::internal(format!("inspect task failed: {err}")))?
@@ -37,9 +37,9 @@ pub async fn import_apkg(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     path: String,
-    options: athena_core::import_export::ImportAnkiPackageOptions,
+    options: jade_core::import_export::ImportAnkiPackageOptions,
     job_id: u32,
-) -> Result<athena_core::ops::OpOutput<athena_core::import_export::ImportLog>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::import_export::ImportLog>, AppError> {
     mutate_job(&window, &state, &jobs, job_id, move |col, job| {
         col.import_apkg(std::path::Path::new(&path), options, job)
     })
@@ -52,9 +52,9 @@ pub async fn import_apkg(
 pub async fn import_csv_metadata(
     state: State<'_, AppState>,
     path: String,
-    delimiter: Option<athena_core::import_export::CsvDelimiter>,
-    notetype_id: Option<athena_core::ids::NotetypeId>,
-) -> Result<athena_core::import_export::CsvMetadata, AppError> {
+    delimiter: Option<jade_core::import_export::CsvDelimiter>,
+    notetype_id: Option<jade_core::ids::NotetypeId>,
+) -> Result<jade_core::import_export::CsvMetadata, AppError> {
     with_col(&state, move |col| {
         col.get_csv_metadata(std::path::Path::new(&path), delimiter, notetype_id)
     })
@@ -69,9 +69,9 @@ pub async fn import_csv(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     path: String,
-    metadata: athena_core::import_export::CsvMetadata,
+    metadata: jade_core::import_export::CsvMetadata,
     job_id: u32,
-) -> Result<athena_core::ops::OpOutput<athena_core::import_export::ImportLog>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::import_export::ImportLog>, AppError> {
     mutate_job(&window, &state, &jobs, job_id, move |col, job| {
         col.import_csv(std::path::Path::new(&path), metadata, job)
     })
@@ -121,10 +121,10 @@ pub async fn import_colpkg(
 fn restore_colpkg(
     state: &AppState,
     colpkg: &std::path::Path,
-    job: &athena_core::progress::JobContext,
+    job: &jade_core::progress::JobContext,
 ) -> Result<u32, AppError> {
     // Reject a bad package before touching anything.
-    athena_core::Collection::inspect_package(colpkg)?;
+    jade_core::Collection::inspect_package(colpkg)?;
     let name = state
         .current()?
         .ok_or_else(|| AppError::not_found("no profile is open"))?;
@@ -132,8 +132,8 @@ fn restore_colpkg(
     // Forced safety backup, then close (which backs up again only if due).
     // A-FIX-IMPORT-1: the restore may only replace the collection once this very backup is verified.
     let not_before = {
-        use athena_core::time::Clock;
-        athena_core::time::SystemClock.now_secs()
+        use jade_core::time::Clock;
+        jade_core::time::SystemClock.now_secs()
     };
     let backup = state.with_profile_blocking(|_, backups, col| {
         std::fs::create_dir_all(backups)?;
@@ -142,7 +142,7 @@ fn restore_colpkg(
             .unwrap_or_else(|| backups.join("no-backup-was-written")))
     })?;
     state.close()?;
-    let restored = athena_core::import_export::import_colpkg(
+    let restored = jade_core::import_export::import_colpkg(
         colpkg,
         &dir.join(COLLECTION_FILE),
         &dir.join(MEDIA_FOLDER),

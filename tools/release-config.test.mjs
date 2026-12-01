@@ -16,7 +16,7 @@ test("empty strings count as absent (GitHub sets missing secrets to '')", () => 
   const { overlay, unset } = releaseConfig({
     APPLE_SIGNING_IDENTITY: "",
     TAURI_SIGNING_PRIVATE_KEY: "  ",
-    ATHENA_WINDOWS_SIGN_COMMAND: "",
+    JADE_WINDOWS_SIGN_COMMAND: "",
   });
   assert.deepEqual(overlay, {});
   assert.deepEqual(unset, []);
@@ -29,8 +29,8 @@ test("updater needs key, pubkey and endpoint; a lone private key is unset", () =
 
   const full = releaseConfig({
     TAURI_SIGNING_PRIVATE_KEY: "k",
-    ATHENA_UPDATER_PUBKEY: "pub",
-    ATHENA_UPDATER_ENDPOINT: "https://example.invalid/latest.json",
+    JADE_UPDATER_PUBKEY: "pub",
+    JADE_UPDATER_ENDPOINT: "https://example.invalid/latest.json",
   });
   assert.equal(full.overlay.bundle.createUpdaterArtifacts, true);
   assert.deepEqual(full.overlay.plugins.updater, {
@@ -60,6 +60,6 @@ test("half a certificate pair is ignored", () => {
 });
 
 test("Windows signing only with a sign command", () => {
-  const { overlay } = releaseConfig({ ATHENA_WINDOWS_SIGN_COMMAND: "trusted-signing-cli %1" });
+  const { overlay } = releaseConfig({ JADE_WINDOWS_SIGN_COMMAND: "trusted-signing-cli %1" });
   assert.equal(overlay.bundle.windows.signCommand, "trusted-signing-cli %1");
 });

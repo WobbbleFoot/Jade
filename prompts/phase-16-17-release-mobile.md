@@ -5,7 +5,7 @@
 ## Phase 16 — Public release
 
 ### P16.01 — Identity and legal
-**Do:** The name **Athena** lives only in `APP_NAME`/`APP_ID` (bundle id e.g. `app.athena.desktop` — the owner must confirm the bundle id and run a trademark and domain check for "Athena" — log it in `OPEN_QUESTIONS.md`; no "Anki" in the name); bundle identifiers; original app icon (1024 master → all platform sizes via `tauri icon`); About window (version, licenses, credits incl. FSRS and "compatible with Anki files" wording); generated third-party notices (`cargo about` + `license-checker`); AGPL source-offer link.
+**Do:** The name **Jade** lives only in `APP_NAME`/`APP_ID` (bundle id e.g. `app.jade.desktop` — the owner must confirm the bundle id and run a trademark and domain check for "Jade" — log it in `OPEN_QUESTIONS.md`; no "Anki" in the name); bundle identifiers; original app icon (1024 master → all platform sizes via `tauri icon`); About window (version, licenses, credits incl. FSRS and "compatible with Anki files" wording); generated third-party notices (`cargo about` + `license-checker`); AGPL source-offer link.
 **Commit:** `chore(release): identity and legal (P16.01)`
 
 ### P16.02 — Packaging

@@ -24,7 +24,7 @@ TREAT THE PATCH AS A COLLEAGUE'S UNREVIEWED DRAFT. You own what you commit, so r
 
 ORDER OF WORK
 1. Branch, apply the patch, read it in full against the plan. List in your report anything in it you changed or removed, and why.
-2. `cargo fmt --all`, clippy clean for athena-core (`-D warnings`), tests 1–22 green, the existing latex tests green.
+2. `cargo fmt --all`, clippy clean for jade-core (`-D warnings`), tests 1–22 green, the existing latex tests green.
 3. Redo the revert-red check yourself (remove the recipe requirement locally, see tests 5, 6 and 19 fail by name, restore) and record the output. The dead agent's run is hearsay.
 4. `cargo deny check` and keep its output for the report (the rustix line's licence).
 5. `just check-fast`, then commit the implementation. Then `git merge --no-edit main` (main moved: BATCH-22 landed; keep both sides if the notes file conflicts) and run `just check-fast` again.
