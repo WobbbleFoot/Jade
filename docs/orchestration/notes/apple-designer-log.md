@@ -1658,6 +1658,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Quick gate** (`--level quick --paths <529 changed paths>`): **PASS G0 G1 G8** (G1 vitest 2,182). `origin/main` had not moved (0 commits behind).
 - **Report** `reports/AW-PRIM.md` finished: Status DONE for review; gates, how far I looked, the baseline trap, follow-ups. **The handoff file is removed** (the report replaces it, protocol §2a).
 
+**02:43Z to 02:44Z on 2026-12-01 (`date -u` 02:44Z) | MSG-OUT, MSG-IN | review started; code-only merge**
+- **MSG-OUT (msg `e583050e`):** AW-PRIM done for review (head `2965b3cb`), MERGE-LOCK released, the baseline trap, and the docs question.
+- **MSG-IN (master):** in review (a read-only helper runs mp-code-review and code-review, and samples the dark and high-contrast pictures I did not look at). **Docs:** keep `docs/orchestration` out of main; the merge to main is code-only; the docs commits stay on my branch and the master brings them into the private record itself; push them nowhere. The trap goes into the baseline procedure. **Push nothing until its APPROVE.**
+- **Prepared, not run:** the 10 orchestration paths that differ from main (my log, notes, plan copy, report and its 5 pictures, the removed `APPLE_DESIGNER_HANDOFF.md`). Recipe after APPROVE, in my worktree: `git fetch origin main`; `git switch -c aw-prim-merge origin/main`; `git merge --no-ff --no-commit agent/apple-designer/AW-PRIM`; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; check `git diff --cached --name-only origin/main -- docs/orchestration` is empty; commit; quick gate; MERGE-LOCK; push `HEAD:main`; watch main's run; MERGED/MERGE-UNLOCK. `docs/DESIGN_SYSTEM.md` goes to main (the public spec).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
