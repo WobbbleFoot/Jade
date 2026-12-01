@@ -38,7 +38,8 @@ import {
 } from "./sections";
 import { STRINGS } from "./strings";
 
-type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string };
+/** `failed`: an Add from this dialog failed (its error shows in the dialog until the next try). */
+type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string; failed?: boolean };
 
 function PresetBar({
   c,
@@ -59,12 +60,24 @@ function PresetBar({
     if (!dialog) return;
     const name = dialog.value.trim();
     if (name === "") return;
-    if (dialog.kind === "rename") c.rename(name);
-    else await c.add(name, dialog.kind === "clone" ? preset : undefined);
-    setDialog(null);
+    if (dialog.kind === "rename") {
+      c.rename(name);
+      setDialog(null);
+      return;
+    }
+    // Closes only once the Add landed: a refused second Enter (an Add already runs) or a failed
+    // Add keeps the dialog and the name.
+    if (await c.add(name, dialog.kind === "clone" ? preset : undefined)) setDialog(null);
+    else setDialog((d) => (d ? { ...d, failed: true } : d));
   };
+  // This dialog's Add failed. A refused Enter also sets `failed`, but the running Add has cleared
+  // the error, so nothing shows unless that Add fails too; a retry clears it again.
+  const addFailed = dialog?.failed === true && c.error !== null;
 
   const all = presets.map((p) => p.config);
+  // Actions that change the preset list wait for a running action, and for a fresh list after a
+  // re-read failed (a second Add would duplicate the one that landed).
+  const locked = c.busy !== null || c.stale;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -99,6 +112,7 @@ function PresetBar({
         }
       >
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             setDialog({ kind: "add", value: uniquePresetName(s.newName, all) });
           }}
@@ -106,6 +120,7 @@ function PresetBar({
           {s.add}
         </MenuItem>
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             setDialog({ kind: "clone", value: uniquePresetName(s.copyOf(preset.name), all) });
           }}
@@ -120,7 +135,7 @@ function PresetBar({
           {s.rename}
         </MenuItem>
         <MenuItem
-          disabled={preset.id === 1}
+          disabled={preset.id === 1 || locked}
           destructive
           onSelect={() => {
             setConfirmRemove(true);
@@ -130,6 +145,7 @@ function PresetBar({
         </MenuItem>
         <MenuSeparator />
         <MenuItem
+          disabled={locked}
           onSelect={() => {
             void c.save(true);
           }}
@@ -202,6 +218,12 @@ function PresetBar({
             }}
           />
         </label>
+        {/* The page behind the dialog is inert, so an Add's error is shown here. */}
+        {addFailed && (
+          <p role="alert" className="text-callout text-danger-text">
+            {STRINGS.window.saveFailed}
+          </p>
+        )}
       </Dialog>
 
       <Alert
@@ -226,8 +248,11 @@ function PresetBar({
           description={STRINGS.guard.body}
           footer={
             <>
+              {/* While a save runs it still lands, so "your changes will be lost" is false, and
+                  a guard Save closes the window when it ends: both wait for it. */}
               <Button
                 variant="secondary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   c.discard();
                   setGuard(false);
@@ -238,6 +263,7 @@ function PresetBar({
               </Button>
               <Button
                 variant="secondary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   setGuard(false);
                 }}
@@ -246,6 +272,7 @@ function PresetBar({
               </Button>
               <Button
                 variant="primary"
+                disabled={c.busy !== null}
                 onClick={() => {
                   void c.save().then((ok) => {
                     setGuard(false);
@@ -328,13 +355,26 @@ export function DeckOptions({
     >
       <h1 className="sr-only">{w.title(c.deck.name)}</h1>
       <PresetBar c={c} onClose={onClose} />
-      {c.error && (
-        <p
-          role="alert"
-          className="border-b border-separator px-5 py-2 text-callout text-danger-text"
-        >
-          {w.saveFailed}
-        </p>
+      {(c.error !== null || c.stale) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator px-5 py-2">
+          {/* The first error of an action wins; a failed re-read after a landed write says so. */}
+          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+            {c.error ? w.saveFailed : w.reloadFailed}
+          </p>
+          {c.stale && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={c.busy === "reloading"}
+              disabled={c.busy !== null}
+              onClick={() => {
+                void c.retryRefresh();
+              }}
+            >
+              {w.reload}
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
         {/* Remount sections when the preset changes so step editors reset their text. */}

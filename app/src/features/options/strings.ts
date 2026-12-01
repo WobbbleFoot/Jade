@@ -19,6 +19,8 @@ export const STRINGS = {
     errorBody: t("options.window.errorBody"),
     retry: t("options.window.retry"),
     saveFailed: t("options.window.saveFailed"),
+    reloadFailed: t("options.window.reloadFailed"),
+    reload: t("options.window.reload"),
     sections: t("options.window.sections"),
   },
   preset: {
