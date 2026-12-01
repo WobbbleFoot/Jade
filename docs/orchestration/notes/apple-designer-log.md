@@ -1644,6 +1644,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Walker on 38 sections: 4 failed** (10 px "Nothing activated yet.", the gallery's own sample line under the bar chart): **the font check proven able to fail.** Gallery sample texts moved to the new type (charts, overlays, structure sections). **Rerun: 190 passed. Commit `d82bf6f6`.**
 - **RUN started 01:55Z:** `PW_VISUAL=1 … gallery.visual.spec.ts --update-snapshots --workers=2` (413 baselines before); passed my 10-minute command limit, running as background task `bnpms6mk6`.
 
+**02:05Z to 02:08Z on 2026-12-01 (`date -u` 02:08Z) | RUN, MISTAKE (procedure trap), LOOK | the remake done and reviewed**
+- **The remake ended** (11.2 min): 418 passed, **1 "failed": the screenshot gate's self-test** ("fails when a light-theme row disappears", `test.fail()`), which cannot fail in an update run. 413 baselines modified, 3 new (`tile-light`, `tile-dark`, `tile-light-hc`); 416 in all.
+- **TRAP found (not mine, but I fell into it):** in an `--update-snapshots` run that self-test writes its row-removed page over **`segmented-light.png`**. Seen by looking: the "disabled, full width" row was missing. **Fixed:** `-g "segmented" --grep-invert "gate itself" --update-snapshots`: 3 pictures remade; looked at again, the row is back. To tell the master: any baseline update must leave that self-test out.
+- **LOOKED AT:** all 145 light pictures on 7 overview sheets of 24 (`<scratch>/grid-sheets.mjs`); 1 of 6 dark sheets (24 pictures) and 1 of 6 high-contrast sheets (24 pictures). Nothing blank, clipped, overlapping or misplaced; screens half-new as expected (new controls in old layouts); the Settings › Appearance picture shows the "Colour theme" row; in high contrast the form groups show their hairline and the pills their outline. **Not looked at:** the other 5 dark and 5 high-contrast sheets (88 + 87 pictures): same layouts as the light ones, covered by the contrast tests, axe and the walker only.
+- **RUN started 02:08Z:** the whole Playwright suite once with `PW_VISUAL=1`, 2 workers (background task `bpc07sw17`), which is also the first no-update picture pass.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
