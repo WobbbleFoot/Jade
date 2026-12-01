@@ -496,7 +496,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.read("x/jade-new.txt"), "jade\n")
         self.assertFalse((r.root / "x/athena-new.txt").exists())
 
-    def test_binary_and_undecodable_files_are_skipped(self):
+    def test_binary_and_undecodable_files_are_left_alone_but_check_reports_them(self):
         png = b"\x89PNG\r\n\x1a\n\x00\x00athena\x00binary"
         latin = b"caf\xe9 athena\n"
         r = self.repo({"i/a.png": png, "i/b.txt": latin, "t.rs": "athena\n"})
@@ -505,7 +505,26 @@ class Cli(unittest.TestCase):
         self.assertEqual((r.root / "i/a.png").read_bytes(), png)
         self.assertEqual((r.root / "i/b.txt").read_bytes(), latin)
         self.assertEqual(r.read("t.rs"), "jade\n")
-        self.assertEqual(r.run("--check")[0], 0)
+        code, out = r.run("--check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("i/a.png", out)
+        self.assertIn("i/b.txt", out)
+
+    def test_check_scans_binary_bytes_in_any_case_with_an_explicit_allowlist(self):
+        r = self.repo(
+            {
+                "i/upper.bin": b"\x00\x01ATHENA\x00",
+                "i/clean.bin": b"\x00\x01jade\x00",
+                "crates/core/src/sync_client/testdata/ca.der": b"\x30\x00Athena test CA",
+                "crates/core/src/sync_client/testdata/leaf.der": b"\x30\x00athena leaf",
+                "docs/orchestration/reports/assets/x.bin": b"\x00athena",  # a skip path
+            }
+        )
+        code, out = r.run("--check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("i/upper.bin", out)
+        for quiet in ("clean.bin", ".der", "reports/"):
+            self.assertNotIn(quiet, out)
 
     def test_skip_paths_are_untouched_by_apply(self):
         files = {

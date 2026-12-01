@@ -3,7 +3,8 @@
 
 Standard library only; run it as `python3 -I tools/rename/jade_rename.py <mode>` from anywhere
 inside the repository (or pass --root). It works on `git ls-files -co --exclude-standard`, so
-tracked and new, not-ignored files are both covered, and it skips binary and non-UTF-8 files.
+tracked and new, not-ignored files are both covered. --apply never rewrites binary or non-UTF-8
+files; --check reports those that hold the old name, apart from BINARY_ALLOWED.
 
 Modes
   --apply [--dry-run] [--allow-dirty]   rewrite the files and `git mv` the paths. Refuses a dirty
@@ -44,6 +45,7 @@ from pathlib import Path
 
 PRAGMA = "jade-rename: legacy"
 OLD = re.compile(r"athena", re.IGNORECASE)
+OLD_BYTES = re.compile(rb"athena", re.IGNORECASE)
 _ARTICLE = re.compile(r"(?<![\w])([Aa])n([ \t]+)\Z")
 _BINARY_SNIFF = 8192
 
@@ -66,6 +68,13 @@ SKIP_PATHS: tuple[str, ...] = (
 
 def is_skipped(path: str) -> bool:
     return any(path.startswith(p) for p in SKIP_PATHS)
+
+
+# Binary or non-UTF-8 files --check may find the old name in; --apply never rewrites such files.
+BINARY_ALLOWED: dict[str, str] = {
+    "crates/core/src/sync_client/testdata/ca.der": "a test certificate: the name is in its signed fields",
+    "crates/core/src/sync_client/testdata/leaf.der": "a test certificate: the name is in its signed fields",
+}
 
 
 # --- Rule 3: protected spans ---------------------------------------------------------------------
@@ -414,6 +423,7 @@ class Scan:
     skipped_hits: Counter = field(default_factory=Counter)  # skip rule -> old-name occurrences
     binary: list[str] = field(default_factory=list)
     undecodable: list[str] = field(default_factory=list)
+    binary_hits: list[str] = field(default_factory=list)  # binary/undecodable with the old name
     renames: dict[str, str] = field(default_factory=dict)
     path_errors: list[str] = field(default_factory=list)
     scanned: int = 0
@@ -440,6 +450,8 @@ def scan(root: Path, *, hand_edits: bool) -> Scan:
             sc.renames[path] = new_path
         if text is None:
             (sc.binary if kind == "binary" else sc.undecodable).append(path)
+            if path not in BINARY_ALLOWED and OLD_BYTES.search((root / path).read_bytes()):
+                sc.binary_hits.append(path)
             continue
         sc.results[path] = rename_text(path, text, hand_edits=table)
     return sc
@@ -454,6 +466,7 @@ def mode_check(root: Path) -> int:
         bad += [f"{path}:{n}" for n in lines]
     bad += [f"{p}: path holds the old name" for p in sc.renames]
     bad += sc.path_errors
+    bad += [f"{p}: binary or non-UTF-8 file holds the old name" for p in sc.binary_hits]
     for line in sorted(bad):
         print(line)
     if bad:
