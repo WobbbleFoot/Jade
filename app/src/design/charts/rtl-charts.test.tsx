@@ -399,8 +399,8 @@ describe("chart text isolation (round 2, findings 3 and 4)", () => {
     const texts = plotTexts(container);
     expect(texts.length).toBeGreaterThan(1);
     for (const t of texts) {
-      expect(t.textContent?.startsWith(FSI), t.textContent ?? "").toBe(true);
-      expect(t.textContent?.endsWith(PDI), t.textContent ?? "").toBe(true);
+      expect(t.textContent.startsWith(FSI), t.textContent).toBe(true);
+      expect(t.textContent.endsWith(PDI), t.textContent).toBe(true);
     }
     expect(texts.map((t) => t.textContent)).toContain(`${FSI}28d+${PDI}`);
   });
@@ -432,7 +432,7 @@ describe("chart text isolation (round 2, findings 3 and 4)", () => {
     const { container } = render(
       <DonutChart title="Cards" slices={slices} centreLabel="עברית 12" />,
     );
-    const shown = plotTexts(container).find((t) => t.textContent?.includes("עברית"));
+    const shown = plotTexts(container).find((t) => t.textContent.includes("עברית"));
     expect(shown?.textContent).toBe("עברית 12");
     expect(shown?.hasAttribute("unicode-bidi")).toBe(false);
     expect(container.querySelector("svg")?.style.direction).toBe("ltr");
@@ -568,6 +568,7 @@ describe("chart formatting keeps the system's formats (review rounds 1 and 2)", 
   /** What `new Intl.DateTimeFormat()` resolves to: ICU's default, which follows the region. */
   function system(tag: string) {
     vi.restoreAllMocks(); // a second call must wrap the real method, not the first spy
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with `this` below
     const real = Intl.DateTimeFormat.prototype.resolvedOptions;
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
       this: Intl.DateTimeFormat,

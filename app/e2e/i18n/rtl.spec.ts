@@ -241,7 +241,7 @@ async function charOrder(
       if (!svg || !label) return null;
       const dir = getComputedStyle(svg).direction;
       // The isolation marks the real label carries: FSI first, PDI last, or none.
-      const real = label.textContent ?? "";
+      const real = label.textContent;
       const marked = real.startsWith("\u2068") && real.endsWith("\u2069");
       const open = wrap && marked ? "\u2068" : "";
       const close = wrap && marked ? "\u2069" : "";
