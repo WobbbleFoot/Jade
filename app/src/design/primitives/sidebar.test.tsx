@@ -52,6 +52,14 @@ function Example(props: Partial<SidebarProps>) {
 const item = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
 
 describe("Sidebar", () => {
+  // The app sets `<html lang>` on start; the language tests below must hand it back unchanged.
+  beforeEach(() => {
+    document.documentElement.setAttribute("lang", "en");
+  });
+  afterEach(() => {
+    expect(document.documentElement.getAttribute("lang"), "<html lang> as found").toBe("en");
+  });
+
   it("exposes a tree with levels, positions, expansion and selection", () => {
     renderThemed(<Example />);
     expect(screen.getByRole("tree", { name: "Library" })).toBeInTheDocument();
@@ -112,6 +120,7 @@ describe("Sidebar", () => {
       { id: "i", label: "I\u0307ris" },
       { id: "dotless", label: "Ilık" },
     ];
+    const previousLang = document.documentElement.getAttribute("lang");
     try {
       document.documentElement.lang = "tr";
       const user = userEvent.setup();
@@ -121,11 +130,14 @@ describe("Sidebar", () => {
       await user.keyboard("I");
       expect(item("Ilık")).toHaveFocus();
     } finally {
-      document.documentElement.removeAttribute("lang");
+      // Back to what it was (the app sets `lang` on import), not removed.
+      if (previousLang === null) document.documentElement.removeAttribute("lang");
+      else document.documentElement.setAttribute("lang", previousLang);
     }
   });
 
   it("type-ahead survives a malformed document language", async () => {
+    const previousLang = document.documentElement.getAttribute("lang");
     try {
       document.documentElement.lang = "not a locale!!";
       const user = userEvent.setup();
@@ -135,7 +147,8 @@ describe("Sidebar", () => {
       await user.keyboard("bi");
       expect(item("Biology")).toHaveFocus();
     } finally {
-      document.documentElement.removeAttribute("lang");
+      if (previousLang === null) document.documentElement.removeAttribute("lang");
+      else document.documentElement.setAttribute("lang", previousLang);
     }
   });
 

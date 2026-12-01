@@ -12,7 +12,7 @@ import { area as d3area, curveMonotoneX, line as d3line } from "d3-shape";
 import { sum } from "d3-array";
 import { cx } from "../primitives/cx";
 import type { SeriesDef } from "./adapters";
-import { BIDI_TEXT, mirrorX, useMirror } from "./direction";
+import { bidiText, isolate, mirrorX, useMirror } from "./direction";
 import {
   ChartFrame,
   DEFAULT_CHART_HEIGHT,
@@ -207,9 +207,9 @@ function CartesianChart({
                     dy="0.32em"
                     textAnchor="end"
                     className="fill-chart-label"
-                    {...BIDI_TEXT}
+                    {...bidiText(rtl)}
                   >
-                    {format(t)}
+                    {isolate(format(t), rtl)}
                   </text>
                 </g>
               ))}
@@ -265,9 +265,9 @@ function CartesianChart({
                     dy="0.71em"
                     textAnchor="middle"
                     className="fill-chart-label"
-                    {...BIDI_TEXT}
+                    {...bidiText(rtl)}
                   >
-                    {d.label}
+                    {isolate(d.label, rtl)}
                   </text>
                 ) : null,
               )}

@@ -159,7 +159,10 @@ describe("bar chart geometry", () => {
     const numeric = DATA.map((d, i) => ({ ...d, label: String(10 + i) }));
     render(<BarChart title="Reviews" data={numeric} timeAxis />);
     const l = labels();
-    expect(l.map((x) => x.text)).toEqual(["10", "11", "12"]);
+    // Round 2, finding 3. BEFORE: `expect(l.map((x) => x.text)).toEqual(["10", "11", "12"])`.
+    // AFTER: the same digits, read without the FSI/PDI isolation marks a mirrored label now
+    // carries (they are zero-width; the test's point, that the digits are unchanged, is kept).
+    expect(l.map((x) => x.text.replace(/[⁦-⁩]/g, ""))).toEqual(["10", "11", "12"]);
     expect(l[0]?.x).toBeGreaterThan(l[1]?.x ?? 0);
     expect(l[1]?.x).toBeGreaterThan(l[2]?.x ?? 0);
   });
@@ -381,7 +384,60 @@ describe("charts without a time axis do not mirror (finding 1)", () => {
   });
 });
 
-describe("chart text keeps its own order (finding 4)", () => {
+// Round 2, findings 3 and 4. Label order must hold in any engine (not only through the SVG-1.1-
+// undefined `unicode-bidi: plaintext`): in a mirrored plot every label is wrapped in FSI ... PDI.
+// Everywhere else the plot reads left to right exactly as before a4, so nothing is added.
+describe("chart text isolation (round 2, findings 3 and 4)", () => {
+  const FSI = "⁨";
+  const PDI = "⁩";
+  const plotTexts = (c: HTMLElement) => [...c.querySelectorAll("svg text")];
+  const LABELS = [{ key: "a", label: "28d+", values: [3] }];
+
+  it("a mirrored plot wraps every label in FSI ... PDI, around the label as given (finding 3)", () => {
+    setDir("rtl");
+    const { container } = render(<BarChart title="Reviews" data={LABELS} timeAxis />);
+    const texts = plotTexts(container);
+    expect(texts.length).toBeGreaterThan(1);
+    for (const t of texts) {
+      expect(t.textContent?.startsWith(FSI), t.textContent ?? "").toBe(true);
+      expect(t.textContent?.endsWith(PDI), t.textContent ?? "").toBe(true);
+    }
+    expect(texts.map((t) => t.textContent)).toContain(`${FSI}28d+${PDI}`);
+  });
+
+  it("a left-to-right plot has no isolation marks and no unicode-bidi (finding 4)", () => {
+    setDir("ltr");
+    const { container } = render(<BarChart title="Reviews" data={LABELS} timeAxis />);
+    for (const t of plotTexts(container)) {
+      expect(t.textContent).not.toMatch(/[⁦-⁩]/);
+      expect(t.hasAttribute("unicode-bidi")).toBe(false);
+    }
+  });
+
+  it("a chart without a time axis in an RTL document is plain too (finding 4)", () => {
+    setDir("rtl");
+    const { container } = render(<Histogram title="Intervals" data={LABELS} />);
+    for (const t of plotTexts(container)) {
+      expect(t.textContent).not.toMatch(/[⁦-⁩]/);
+      expect(t.hasAttribute("unicode-bidi")).toBe(false);
+    }
+  });
+
+  // A donut label that starts with a Hebrew letter in an English UI reads as it did before a4:
+  // nothing is added to the text and no bidi property sits on it, so the left-to-right base
+  // direction of the svg decides, as it always did.
+  it("a donut label starting with a Hebrew letter is untouched in an English UI (finding 4)", () => {
+    setDir("ltr");
+    const slices = [{ key: "a", label: "New", value: 3, color: "chart-new" as const }];
+    const { container } = render(
+      <DonutChart title="Cards" slices={slices} centreLabel="עברית 12" />,
+    );
+    const shown = plotTexts(container).find((t) => t.textContent?.includes("עברית"));
+    expect(shown?.textContent).toBe("עברית 12");
+    expect(shown?.hasAttribute("unicode-bidi")).toBe(false);
+    expect(container.querySelector("svg")?.style.direction).toBe("ltr");
+  });
+
   it("every label in the plot isolates its own text direction", () => {
     setDir("rtl");
     const { container } = render(

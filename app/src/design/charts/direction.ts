@@ -47,9 +47,27 @@ export function useMirror(timeAxis: boolean | undefined): boolean {
 }
 
 /**
- * Spread on every `<text>` in a plot. `unicode-bidi: plaintext` gives each label its own base
- * direction from its first strong letter, so `28d+` and `10–20` keep their order while an Arabic
- * label still reads right to left; the svg's own `direction` then only decides where an anchor
- * sits, never the order of the characters inside a label. (Not inherited, so it goes on each.)
+ * Label order in a mirrored plot, in any engine. The svg reads right to left there, so a bare
+ * `28d+` would lay out as `+28d`. The label is wrapped in FSI ... PDI (U+2068 ... U+2069, the
+ * first-strong isolate): it takes its own direction from its first strong letter (Latin and
+ * digits left to right, Arabic right to left) and cannot be reordered by what is around it. That
+ * is plain Unicode text, so it holds in Chromium, WebKit and Gecko alike; it does not rest on
+ * `unicode-bidi`, which SVG 1.1 leaves undefined for `<text>`.
+ *
+ * Only a mirrored plot is touched: a left-to-right plot (and every chart that does not mirror)
+ * keeps its text exactly as before, so a label that starts with a Hebrew letter in an English UI
+ * lays out as it always did.
  */
-export const BIDI_TEXT = { unicodeBidi: "plaintext" } as const;
+export function isolate(text: string, mirrored: boolean): string {
+  return mirrored ? `⁨${text}⁩` : text;
+}
+
+/**
+ * Spread on a mirrored plot's `<text>` as well (it sets the label's own base direction from its
+ * first strong letter where the engine supports it; the isolation above does not depend on it).
+ * `undefined` when the plot is not mirrored, so nothing is added there. Not inherited, so it goes
+ * on each `<text>`.
+ */
+export function bidiText(mirrored: boolean): { unicodeBidi: "plaintext" } | undefined {
+  return mirrored ? { unicodeBidi: "plaintext" } : undefined;
+}

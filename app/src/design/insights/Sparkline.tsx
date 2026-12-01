@@ -3,7 +3,7 @@
  * out; the accessible name carries the facts, so a screen reader hears the summary instead of a
  * picture.
  *
- *   <Sparkline label={t("retention.trend", { from: 88, to: 92 })} values={retentionDaily} />
+ *   <Sparkline label={t("retention.trend", { from: 88, to: 92 })} values={retentionDaily} timeAxis />
  *
  * `baseline="min"` (default) stretches the series over the height so a trend between 88 % and
  * 92 % is visible; `"zero"` anchors at 0 for counts and time (the charts kit's `yScale`).

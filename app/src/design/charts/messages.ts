@@ -6,8 +6,10 @@
  * The `summarize*` functions are pure: they reduce chart data to the facts a screen-reader
  * summary needs (`aria-describedby` on every chart).
  */
-// `design/` reads the i18n module for `currentLocale()` only (accepted, I18N-LANGS a4 review round 1).
+// `design/` reads the i18n module for `currentLocale()` and the locale constants only (accepted,
+// I18N-LANGS a4 review rounds 1 and 2).
 import { currentLocale } from "../../i18n";
+import { isPseudoLocale, SOURCE_LOCALE } from "../../i18n/locales";
 import type { ChartDatum } from "./scales";
 
 export interface SeriesSummary {
@@ -48,9 +50,16 @@ export interface ChartMessages {
   heatmapSummary: (title: string, s: HeatmapSummary) => string;
 }
 
-/** The operating system's locale as the webview reports it (what `Intl(undefined)` used to use). */
+/**
+ * The locale `Intl` resolves with no argument: ICU's default, which follows the system's region
+ * (macOS Region, Linux LC_*), not `navigator.language` (the UI-language preference). This is what
+ * every formatter here used before the app had a language. Resolved once: it costs ~60 µs and
+ * cannot change while the app runs.
+ */
+let resolvedSystem: string | undefined;
 function systemLocale(): string {
-  return typeof navigator === "undefined" ? "" : navigator.language;
+  resolvedSystem ??= new Intl.DateTimeFormat().resolvedOptions().locale;
+  return resolvedSystem;
 }
 
 /** Same language and script (`zh-TW` is `zh-Hant`, so it does not match `zh-Hans`). */
@@ -64,15 +73,24 @@ function sameLanguage(a: string, b: string): boolean {
 }
 
 /**
- * The BCP 47 tag the formatters use. The app's language decides the language; when the system's
- * language is the same one, the system's tag wins, so an en-GB or de-CH machine keeps its region's
- * dates and separators, exactly as before the app had a language setting. The only thing added is
- * Western digits in every language (A-I18N-DIGITS). A development pseudo-locale (`en-XA`, `ar-XB`:
- * a private-use `-X?` region) formats as English, so a baseline never depends on Arabic ICU data.
+ * The BCP 47 tag the formatters use. Left-to-right users see no change (review round 2):
+ * - A development pseudo-locale (`en-XA`, `ar-XB`) formats as English, so a baseline never
+ *   depends on Arabic ICU data.
+ * - While the English source is the app language (no translation catalogue is active: none ships
+ *   yet), the system's own locale decides, exactly as before the app had a language setting, so
+ *   a de-DE or en-GB machine keeps "30. Nov." and "1.234,5".
+ * - When a translated language is active it decides the language, and the system's tag still wins
+ *   when it is the same language (a de-CH machine keeps its separators in the German app).
+ * The only thing added to the system's tag is Western digits (A-I18N-DIGITS).
  */
 export function formatTag(app: string, system: string): string {
-  const language = /-X[A-Z]$/i.test(app) ? "en" : app;
-  const base = system !== "" && sameLanguage(language, system) ? system : language;
+  if (isPseudoLocale(app)) return "en-u-nu-latn";
+  const base =
+    app === SOURCE_LOCALE
+      ? system || app
+      : system !== "" && sameLanguage(app, system)
+        ? system
+        : app;
   try {
     return new Intl.Locale(base, { numberingSystem: "latn" }).toString();
   } catch {
@@ -89,9 +107,10 @@ const formatters = new Map<
   string,
   { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
 >();
-/** Test hook: forgets the cached formatters (and, later, the system locale). */
+/** Test hook: forgets the cached formatters and the resolved system locale. */
 export function resetFormatCache(): void {
   formatters.clear();
+  resolvedSystem = undefined;
 }
 function intl() {
   const app = currentLocale();

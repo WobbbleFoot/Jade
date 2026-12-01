@@ -210,7 +210,18 @@ test("time charts run left to right in an LTR locale (control)", async ({ page }
  * chart's own attributes and classes) and gives the clone the mixed strings a real catalogue would
  * produce. Chromium only: WebKit (the shipped webview) was not checked here.
  */
-async function charOrder(page: Page, samples: readonly string[], bidi?: string) {
+/**
+ * Review round 2, finding 3: the order must hold in any engine, so a mirrored label is wrapped in
+ * FSI ... PDI (plain Unicode), not only styled with `unicode-bidi: plaintext` (undefined for SVG
+ * `<text>` in SVG 1.1 and unchecked in WebKit). `wrap` gives the probe the same marks the real
+ * label carries (read from it, so the probe follows the app), and `bidi` overrides the clone's
+ * `unicode-bidi`: `"normal"` leaves the isolation marks as the only thing that can keep the order.
+ */
+async function charOrder(
+  page: Page,
+  samples: readonly string[],
+  { bidi, wrap = false }: { bidi?: string; wrap?: boolean } = {},
+) {
   await goToScreen(page, "stats");
   await expect(page.getByTestId("chart-bar").first()).toBeAttached();
   await expect
@@ -224,26 +235,31 @@ async function charOrder(page: Page, samples: readonly string[], bidi?: string) 
     )
     .toBeGreaterThan(2);
   return page.evaluate(
-    ({ samples, bidi }) => {
+    ({ samples, bidi, wrap }) => {
       const svg = document.querySelector<SVGGElement>('[data-testid="chart-bar"]')?.ownerSVGElement;
       const label = svg?.querySelector<SVGTextElement>('text[text-anchor="middle"]');
       if (!svg || !label) return null;
       const dir = getComputedStyle(svg).direction;
+      // The isolation marks the real label carries: FSI first, PDI last, or none.
+      const real = label.textContent ?? "";
+      const marked = real.startsWith("⁨") && real.endsWith("⁩");
+      const open = wrap && marked ? "⁨" : "";
+      const close = wrap && marked ? "⁩" : "";
       const runs = samples.map((sample) => {
         const probe = label.cloneNode(false) as SVGTextElement;
-        probe.textContent = sample;
+        probe.textContent = `${open}${sample}${close}`;
         if (bidi) probe.setAttribute("unicode-bidi", bidi);
         svg.append(probe);
         const xs = Array.from(
           { length: sample.length },
-          (_, i) => probe.getStartPositionOfChar(i).x,
+          (_, i) => probe.getStartPositionOfChar(i + open.length).x,
         );
         probe.remove();
         return { sample, xs };
       });
-      return { dir, runs };
+      return { dir, marked, runs };
     },
-    { samples, bidi },
+    { samples, bidi, wrap },
   );
 }
 const inOrder = (xs: readonly number[]) => xs.every((x, i) => i === 0 || x > (xs[i - 1] ?? 0));
@@ -251,28 +267,44 @@ const SAMPLES = ["28d+", "10–20", "+3d"] as const;
 
 test("chart labels keep their character order in a mirrored plot", async ({ page }) => {
   await openLocale(page, LOCALE, SIZES.main.default);
-  const r = await charOrder(page, SAMPLES);
+  const r = await charOrder(page, SAMPLES, { wrap: true });
   expect(r?.dir, "the plot is mirrored").toBe("rtl");
+  expect(r?.marked, "the real label carries the isolation marks").toBe(true);
   for (const run of r?.runs ?? []) {
     expect(inOrder(run.xs), `${run.sample} reads in order: ${run.xs.join(",")}`).toBe(true);
   }
 });
 
-// Control: the same probe without the isolation does reorder, so the check above can fail.
-test("control: without unicode-bidi a mixed label is reordered in a mirrored plot", async ({
+// Round 2, finding 3: the isolation marks alone keep the order, with `unicode-bidi` switched off,
+// so the order does not depend on an engine honouring `unicode-bidi` on SVG text (WebKit).
+test("isolation marks alone keep a label's order in a mirrored plot", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  const r = await charOrder(page, SAMPLES, { bidi: "normal", wrap: true });
+  expect(r?.dir).toBe("rtl");
+  expect(r?.marked).toBe(true);
+  for (const run of r?.runs ?? []) {
+    expect(inOrder(run.xs), `${run.sample} reads in order: ${run.xs.join(",")}`).toBe(true);
+  }
+});
+
+// Control: the same probe without the isolation does reorder, so the checks above can fail.
+test("control: without isolation a mixed label is reordered in a mirrored plot", async ({
   page,
 }) => {
   await openLocale(page, LOCALE, SIZES.main.default);
-  const r = await charOrder(page, ["28d+"], "normal");
+  const r = await charOrder(page, ["28d+"], { bidi: "normal" });
   expect(r?.dir).toBe("rtl");
   const xs = r?.runs[0]?.xs ?? [];
   expect(inOrder(xs), `reordered: ${xs.join(",")}`).toBe(false);
 });
 
-test("control: labels keep their order in a left-to-right locale", async ({ page }) => {
+test("control: labels keep their order, and carry no marks, in a left-to-right locale", async ({
+  page,
+}) => {
   await openLocale(page, "en", SIZES.main.default);
-  const r = await charOrder(page, SAMPLES);
+  const r = await charOrder(page, SAMPLES, { wrap: true });
   expect(r?.dir).toBe("ltr");
+  expect(r?.marked, "left to right adds nothing to the label").toBe(false);
   for (const run of r?.runs ?? []) expect(inOrder(run.xs), run.sample).toBe(true);
 });
 
