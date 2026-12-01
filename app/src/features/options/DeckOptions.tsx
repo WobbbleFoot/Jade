@@ -70,8 +70,9 @@ function PresetBar({
     if (await c.add(name, dialog.kind === "clone" ? preset : undefined)) setDialog(null);
     else setDialog((d) => (d ? { ...d, failed: true } : d));
   };
-  // Shown once this dialog's Add has ended with an error (a refused Enter while it runs is not one).
-  const addFailed = dialog?.failed === true && c.busy === null && c.error !== null;
+  // This dialog's Add failed. A refused Enter also sets `failed`, but the running Add has cleared
+  // the error, so nothing shows unless that Add fails too; a retry clears it again.
+  const addFailed = dialog?.failed === true && c.error !== null;
 
   const all = presets.map((p) => p.config);
   // Actions that change the preset list wait for a running action, and for a fresh list after a
