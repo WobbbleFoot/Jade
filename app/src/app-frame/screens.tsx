@@ -293,7 +293,7 @@ function Loading() {
   return (
     <p
       aria-busy="true"
-      className="flex min-h-full items-center justify-center gap-2 p-8 text-body text-label-2"
+      className="flex min-h-full items-center justify-center gap-2 p-8 text-ui text-label-2"
     >
       <Spinner />
       {STRINGS.loading}

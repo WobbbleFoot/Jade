@@ -324,3 +324,47 @@ describe("SplitView", () => {
     });
   });
 });
+
+describe("chrome and empty state look (DESIGN_SYSTEM §3)", () => {
+  const OLD =
+    /\b(text-(body|callout|subheadline|footnote|headline|title-[123]|large-title)|shadow-raised)\b/;
+  const classesIn = (root: Element) =>
+    [root, ...root.querySelectorAll("[class]")].map((el) => el.getAttribute("class") ?? "");
+
+  it("the toolbar is 48 px, its title `ui` semibold, its buttons 32 px pills", () => {
+    renderThemed(
+      <Toolbar
+        label="Browse"
+        overflowLabel="More"
+        title="Browse"
+        showLabels
+        actions={[{ id: "add", label: "Add", icon: <Plus />, onSelect: vi.fn() }]}
+      />,
+    );
+    const toolbar = screen.getByRole("toolbar", { name: "Browse" });
+    expect(toolbar).toHaveClass("min-h-12");
+    expect(screen.getByText("Browse", { selector: "div,span,h1,h2,p" })).toHaveClass(
+      "text-ui",
+      "font-semibold",
+    );
+    expect(screen.getByRole("button", { name: "Add" })).toHaveClass(
+      "h-(--control-md)",
+      "rounded-full",
+      "text-ui",
+    );
+    expect(classesIn(toolbar).filter((c) => OLD.test(c))).toEqual([]);
+  });
+
+  it("an empty state has a `section-title` heading and a `reading` sentence; inline is smaller", () => {
+    const { unmount } = renderThemed(
+      <EmptyState title="No decks yet" description="Create a deck to start." />,
+    );
+    expect(screen.getByRole("heading", { name: "No decks yet" })).toHaveClass("text-section-title");
+    expect(screen.getByText("Create a deck to start.")).toHaveClass("text-reading", "text-label-2");
+    unmount();
+    renderThemed(<EmptyState size="inline" title="No matching cards" />);
+    const inline = screen.getByRole("heading", { name: "No matching cards" });
+    expect(inline).toHaveClass("text-reading", "font-semibold");
+    expect(classesIn(inline.parentElement ?? inline).filter((c) => OLD.test(c))).toEqual([]);
+  });
+});
