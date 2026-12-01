@@ -67,6 +67,7 @@ function ActivatableBars() {
         data={data}
         series={REVIEW_SERIES}
         xLabel="Day"
+        timeAxis
         onActivate={(i) => {
           setPicked(data[i]?.label ?? null);
         }}
@@ -90,7 +91,7 @@ export const CHART_SECTIONS: GallerySection[] = [
       <>
         <Variant label="stacked reviews, 30 days">
           <Column wide>
-            <BarChart title="Reviews" data={REVIEWS} series={REVIEW_SERIES} xLabel="Day" />
+            <BarChart title="Reviews" data={REVIEWS} series={REVIEW_SERIES} xLabel="Day" timeAxis />
           </Column>
         </Variant>
         <Variant label="histogram; empty chart">

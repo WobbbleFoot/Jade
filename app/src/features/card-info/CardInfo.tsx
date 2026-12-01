@@ -328,6 +328,7 @@ function Details({
             formatValue={(days) => formatSpan(days * DAY)}
             headingLevel={2}
             area
+            timeAxis
           />
         ) : (
           <EmptyState

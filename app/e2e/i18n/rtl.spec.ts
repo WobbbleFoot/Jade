@@ -176,10 +176,10 @@ test("direction and language are set before React renders", async ({ page }) => 
   ).toBe("rtl/ar-XB");
 });
 
-test("time charts keep time running left to right", async ({ page }) => {
-  await openLocale(page, LOCALE, SIZES.main.default);
+/** A-RTL-CHARTS: the heatmap's first (oldest) cell against its last, and the plot's direction. */
+async function heatmapOrder(page: Page) {
   await expect(page.getByTestId("heat-cell").first()).toBeVisible();
-  const order = await page.evaluate(() => {
+  return page.evaluate(() => {
     const cells = [...document.querySelectorAll<SVGRectElement>('[data-testid="heat-cell"]')];
     const x = (el: Element) => el.getBoundingClientRect().left;
     const first = cells[0];
@@ -189,7 +189,123 @@ test("time charts keep time running left to right", async ({ page }) => {
       firstBeforeLast: first && last ? x(first) < x(last) : false,
     };
   });
-  expect(order).toEqual({ svgDir: "ltr", firstBeforeLast: true });
+}
+
+test("time charts run right to left in RTL", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  expect(await heatmapOrder(page)).toEqual({ svgDir: "rtl", firstBeforeLast: false });
+});
+
+// Control: left to right keeps the old reading, so the mirror is not applied everywhere.
+test("time charts run left to right in an LTR locale (control)", async ({ page }) => {
+  await openLocale(page, "en", SIZES.main.default);
+  expect(await heatmapOrder(page)).toEqual({ svgDir: "ltr", firstBeforeLast: true });
+});
+
+/**
+ * Review round 1, finding 4: text in a mirrored plot keeps its character order. jsdom cannot see
+ * bidi, so this reads the rendered x of each character. The data labels of the mock are
+ * pseudo-localised (the embedding marks of `ar-XB` decide their order), so the probe clones a real
+ * axis `<text>` of the first chart on Statistics (a mirrored time chart: svg `direction: rtl`, the
+ * chart's own attributes and classes) and gives the clone the mixed strings a real catalogue would
+ * produce. Chromium only: WebKit (the shipped webview) was not checked here.
+ */
+/**
+ * Review round 2, finding 3: the order must hold in any engine, so a mirrored label is wrapped in
+ * FSI ... PDI (plain Unicode), not only styled with `unicode-bidi: plaintext` (undefined for SVG
+ * `<text>` in SVG 1.1 and unchecked in WebKit). `wrap` gives the probe the same marks the real
+ * label carries (read from it, so the probe follows the app), and `bidi` overrides the clone's
+ * `unicode-bidi`: `"normal"` leaves the isolation marks as the only thing that can keep the order.
+ */
+async function charOrder(
+  page: Page,
+  samples: readonly string[],
+  { bidi, wrap = false }: { bidi?: string; wrap?: boolean } = {},
+) {
+  await goToScreen(page, "stats");
+  await expect(page.getByTestId("chart-bar").first()).toBeAttached();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .querySelector<SVGGElement>('[data-testid="chart-bar"]')
+            ?.ownerSVGElement?.querySelectorAll('text[text-anchor="middle"]').length ?? 0,
+      ),
+    )
+    .toBeGreaterThan(2);
+  return page.evaluate(
+    ({ samples, bidi, wrap }) => {
+      const svg = document.querySelector<SVGGElement>('[data-testid="chart-bar"]')?.ownerSVGElement;
+      const label = svg?.querySelector<SVGTextElement>('text[text-anchor="middle"]');
+      if (!svg || !label) return null;
+      const dir = getComputedStyle(svg).direction;
+      // The isolation marks the real label carries: FSI first, PDI last, or none.
+      const real = label.textContent;
+      const marked = real.startsWith("\u2068") && real.endsWith("\u2069");
+      const open = wrap && marked ? "\u2068" : "";
+      const close = wrap && marked ? "\u2069" : "";
+      const runs = samples.map((sample) => {
+        const probe = label.cloneNode(false) as SVGTextElement;
+        probe.textContent = `${open}${sample}${close}`;
+        if (bidi) probe.setAttribute("unicode-bidi", bidi);
+        svg.append(probe);
+        const xs = Array.from(
+          { length: sample.length },
+          (_, i) => probe.getStartPositionOfChar(i + open.length).x,
+        );
+        probe.remove();
+        return { sample, xs };
+      });
+      return { dir, marked, runs };
+    },
+    { samples, bidi, wrap },
+  );
+}
+const inOrder = (xs: readonly number[]) => xs.every((x, i) => i === 0 || x > (xs[i - 1] ?? 0));
+const SAMPLES = ["28d+", "10–20", "+3d"] as const;
+
+test("chart labels keep their character order in a mirrored plot", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  const r = await charOrder(page, SAMPLES, { wrap: true });
+  expect(r?.dir, "the plot is mirrored").toBe("rtl");
+  expect(r?.marked, "the real label carries the isolation marks").toBe(true);
+  for (const run of r?.runs ?? []) {
+    expect(inOrder(run.xs), `${run.sample} reads in order: ${run.xs.join(",")}`).toBe(true);
+  }
+});
+
+// Round 2, finding 3: the isolation marks alone keep the order, with `unicode-bidi` switched off,
+// so the order does not depend on an engine honouring `unicode-bidi` on SVG text (WebKit).
+test("isolation marks alone keep a label's order in a mirrored plot", async ({ page }) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  const r = await charOrder(page, SAMPLES, { bidi: "normal", wrap: true });
+  expect(r?.dir).toBe("rtl");
+  expect(r?.marked).toBe(true);
+  for (const run of r?.runs ?? []) {
+    expect(inOrder(run.xs), `${run.sample} reads in order: ${run.xs.join(",")}`).toBe(true);
+  }
+});
+
+// Control: the same probe without the isolation does reorder, so the checks above can fail.
+test("control: without isolation a mixed label is reordered in a mirrored plot", async ({
+  page,
+}) => {
+  await openLocale(page, LOCALE, SIZES.main.default);
+  const r = await charOrder(page, ["28d+"], { bidi: "normal" });
+  expect(r?.dir).toBe("rtl");
+  const xs = r?.runs[0]?.xs ?? [];
+  expect(inOrder(xs), `reordered: ${xs.join(",")}`).toBe(false);
+});
+
+test("control: labels keep their order, and carry no marks, in a left-to-right locale", async ({
+  page,
+}) => {
+  await openLocale(page, "en", SIZES.main.default);
+  const r = await charOrder(page, SAMPLES, { wrap: true });
+  expect(r?.dir).toBe("ltr");
+  expect(r?.marked, "left to right adds nothing to the label").toBe(false);
+  for (const run of r?.runs ?? []) expect(inOrder(run.xs), run.sample).toBe(true);
 });
 
 test("the Today summary keeps each count next to its label", async ({ page }) => {
