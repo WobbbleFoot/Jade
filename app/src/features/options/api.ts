@@ -74,7 +74,7 @@ async function load(api: OptionsApi, deckId: DeckId, today: TodaySource): Promis
 export type Busy = null | "saving" | "adding" | "removing" | "rescheduling";
 
 export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySource) {
-  const [state, reload] = useAsync(() => load(api, deckId, today), true);
+  const [state, reload, , refresh] = useAsync(() => load(api, deckId, today), true);
   /** Edited presets by id (only those the user touched). */
   const [drafts, setDrafts] = useState<ReadonlyMap<DeckConfigId, DeckConfig>>(new Map());
   const [deckDraft, setDeckDraft] = useState<Deck | null>(null);
@@ -107,18 +107,30 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     setDeckDraft(null);
   };
 
-  const run = async (kind: Busy, fn: () => Promise<AppError | null>) => {
+  /** Shows an error without hiding an earlier one from the same action. */
+  const report = (e: AppError) => {
+    setError((prev) => prev ?? e);
+  };
+
+  const attempt = (fn: () => Promise<AppError | null>) =>
+    fn().catch((x: unknown): AppError => ({ kind: "Internal", message: String(x) }));
+
+  /**
+   * Runs `fn` with `kind` busy. Returns true when `fn` succeeded, which is when its writes landed.
+   * Only then does `after` run (busy stays on until it finishes); it reports its own errors, so a
+   * failed follow-up (the reload) never turns a landed write into a failed action.
+   */
+  const run = async (kind: Busy, fn: () => Promise<AppError | null>, after?: () => Promise<void>) => {
     setBusy(kind);
     setError(null);
-    const e = await fn().catch((x: unknown): AppError => ({
-      kind: "Internal",
-      message: String(x),
-    }));
-    setBusy(null);
+    const e = await attempt(fn);
     if (e) {
+      setBusy(null);
       setError(e);
       return false;
     }
+    if (after) await after();
+    setBusy(null);
     return true;
   };
 
@@ -145,90 +157,106 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   /** Saves dirty presets and the deck; with `subdecks`, also links every subdeck to the preset. */
   const save = async (subdecks = false) => {
     if (!loaded || !deck) return false;
-    const ok = await run("saving", async () => {
-      for (const p of dirtyPresets) {
-        const r = await api.decksConfigUpdate(p);
-        if (r.status === "error") return r.error;
-      }
-      if (deckDirty) {
-        const r = await api.decksUpdate(deck);
-        if (r.status === "error") return r.error;
-      }
-      if (subdecks) {
-        for (const d of subdecksOf(deck, loaded.decks)) {
-          if (normalOf(d)?.configId === selectedId) continue;
-          const r = await api.decksUpdate(withNormal(d, { configId: selectedId }));
+    const fsrsChanged = dirtyPresets.some((d) => {
+      const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
+      return (
+        old !== undefined &&
+        (old.desiredRetention !== d.inner.desiredRetention ||
+          JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
+      );
+    });
+    // Returns true once the writes landed, even if the reschedule or the reload then failed.
+    return run(
+      "saving",
+      async () => {
+        for (const p of dirtyPresets) {
+          const r = await api.decksConfigUpdate(p);
           if (r.status === "error") return r.error;
         }
-      }
-      return null;
-    });
-    if (ok) {
-      const fsrsChanged = dirtyPresets.some((d) => {
-        const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
-        return (
-          old !== undefined &&
-          (old.desiredRetention !== d.inner.desiredRetention ||
-            JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
-        );
-      });
-      reset();
-      if (rescheduleOnSave && fsrsChanged) {
-        // Already saved; a failed reschedule is reported but keeps the saved options.
-        await run("rescheduling", async () => {
-          const r = await api.schedulerFsrsReschedule(selectedId, newJobId());
-          return r.status === "error" ? r.error : null;
-        });
-      }
-      await reload();
-    }
-    return ok;
+        if (deckDirty) {
+          const r = await api.decksUpdate(deck);
+          if (r.status === "error") return r.error;
+        }
+        if (subdecks) {
+          for (const d of subdecksOf(deck, loaded.decks)) {
+            if (normalOf(d)?.configId === selectedId) continue;
+            const r = await api.decksUpdate(withNormal(d, { configId: selectedId }));
+            if (r.status === "error") return r.error;
+          }
+        }
+        return null;
+      },
+      async () => {
+        if (rescheduleOnSave && fsrsChanged) {
+          // Already saved; a failed reschedule is reported but keeps the saved options.
+          setBusy("rescheduling");
+          const e = await attempt(async () => {
+            const r = await api.schedulerFsrsReschedule(selectedId, newJobId());
+            return r.status === "error" ? r.error : null;
+          });
+          if (e) report(e);
+          setBusy("saving");
+        }
+        // The edits stay (and the form stays mounted) until the saved options have landed.
+        const r = await refresh();
+        if (r.status === "ok") reset();
+        else if (r.status === "error") report(r.error);
+      },
+    );
   };
 
   /** Adds a preset (backend defaults, or a copy of the current one) and selects it. */
   const add = async (name: string, cloneFrom?: DeckConfig) => {
     const created: { id: DeckConfigId | null } = { id: null };
-    const ok = await run("adding", async () => {
-      const r = await api.decksConfigAdd(name);
-      if (r.status === "error") return r.error;
-      created.id = r.data.output;
-      if (cloneFrom) {
-        const fresh = await api.decksConfigAll();
-        if (fresh.status === "error") return fresh.error;
-        const base = fresh.data.find((p) => p.config.id === created.id)?.config;
-        if (base) {
-          const u = await api.decksConfigUpdate({ ...base, inner: cloneFrom.inner });
-          if (u.status === "error") return u.error;
+    return run(
+      "adding",
+      async () => {
+        const r = await api.decksConfigAdd(name);
+        if (r.status === "error") return r.error;
+        created.id = r.data.output;
+        if (cloneFrom) {
+          const fresh = await api.decksConfigAll();
+          if (fresh.status === "error") return fresh.error;
+          const base = fresh.data.find((p) => p.config.id === created.id)?.config;
+          if (base) {
+            const u = await api.decksConfigUpdate({ ...base, inner: cloneFrom.inner });
+            if (u.status === "error") return u.error;
+          }
         }
-      }
-      return null;
-    });
-    const id = created.id;
-    if (ok && id !== null) {
-      await reload();
-      if (deck) setDeckDraft(withNormal(deck, { configId: id }));
-    }
-    return ok;
+        return null;
+      },
+      async () => {
+        const r = await refresh();
+        // The new preset can only be selected once the list that contains it has landed.
+        if (r.status === "ok" && created.id !== null && deck) {
+          setDeckDraft(withNormal(deck, { configId: created.id }));
+        } else if (r.status === "error") report(r.error);
+      },
+    );
   };
 
   /** Removes the selected preset; decks using it fall back to Default (backend rule). */
   const remove = async () => {
     if (!preset || preset.id === 1) return false;
     const id = preset.id;
-    const ok = await run("removing", async () => {
-      const r = await api.decksConfigRemove(id);
-      return r.status === "error" ? r.error : null;
-    });
-    if (ok) {
-      setDrafts((m) => {
-        const n = new Map(m);
-        n.delete(id);
-        return n;
-      });
-      setDeckDraft(null);
-      await reload();
-    }
-    return ok;
+    return run(
+      "removing",
+      async () => {
+        const r = await api.decksConfigRemove(id);
+        return r.status === "error" ? r.error : null;
+      },
+      async () => {
+        const r = await refresh();
+        if (r.status === "error") report(r.error);
+        // The preset is gone either way, so its edits and the selection of it go too.
+        setDrafts((m) => {
+          const n = new Map(m);
+          n.delete(id);
+          return n;
+        });
+        setDeckDraft(null);
+      },
+    );
   };
 
   return {
