@@ -1612,10 +1612,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-OUT (msg `8d14355a`):** "quiet please" (one garbled sentence in it about the "before" pictures; the meaning was clear: none needed). **MSG-IN:** go. **RUN 01:22Z–01:23Z:** `frame`, `button`, `form`, `insights-kpi`, `tile` × 4 looks: exit 0, no page errors; every primitive section again min 12 px, 0 resting shadows, 0 nested tiles. **MSG-OUT (msg `e8fc0bb5`): "done".**
 - **LOOKED AT:** the owner sheet (Today and buttons; Jade | Deep Jade before | Deep Jade now; light and dark). Light: the page clearly sage, near-white tiles stand out, buttons a deeper green. Dark: an almost-black green page, bolder green tiles, the plum and violet glow visible at the bottom. **Caught by eye:** the dark action colour reads turquoise rather than green, because the distance test pushed it toward teal; told to the owner with the options. Kept: `reports/assets/AW-PRIM/plan-change-3-deep-jade.png` (411 KB).
 
+**01:25Z on 2026-12-01 (`date -u`) | OWNER, DOCS, MSG-OUT | the owner approves the moodier Deep Jade**
+- **OWNER, verbatim:** **"its perfect do the needful documentation and letting master know"** (after seeing `reports/assets/AW-PRIM/plan-change-3-deep-jade.png`). So the values of `7277a908` stand, the turquoise-leaning dark action colour included; my offer (a more yellow-green "Good" so the action could be truly green) is not taken.
+- **DOCS:** this entry; plan change 3's box marked approved and seen in the plan file and its repo copy; `handoffs/AW-PRIM.md` updated; the spec already describes the values (`7277a908`).
+- **MSG-OUT:** to the master, for its log and for A-… entries if it keeps one for Deep Jade: the owner's words, the commit, what changed, the D4 test change.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **The owner looks at the new Deep Jade** (`reports/assets/AW-PRIM/plan-change-3-deep-jade.png`); open question for them: the dark button colour reads turquoise (forced by the distance from "Good" green) | owner | 01:23Z |
+| (closed 01:25Z: "its perfect") The owner looks at the new Deep Jade | — | 01:23Z |
 | **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:11Z |
 | **MISTAKE 01:11Z:** a third guessed time (01:17Z) written before reading the clock, corrected at once. Rule, stricter: run `date -u` **first**, then write the entry | me | 01:11Z |
 | **Keep `handoffs/AW-PRIM.md` current** (protocol §2a: after each meaningful part, before anything slow, about every 40 tool calls); delete it in the step's final commit | me | 01:02Z |

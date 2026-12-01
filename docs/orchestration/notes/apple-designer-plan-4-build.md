@@ -1,6 +1,6 @@
 # Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
 
-> **Plan change 3 (2026-12-01, for approval): a moodier Deep Jade.** You asked: "For the deep jade themes I want the greens to be bolder more striking dark and also the background to be darker in both light and dark mode of deep jade. It should be much more different and moodier than regular jade". You chose **"Sage (Recommended)"** for light mode. Only Deep Jade changes; Jade, Graphite and Paper stay exactly as they are. Everything below this box stands.
+> **Plan change 3 (2026-12-01; approved, built in `7277a908`, seen and approved by the owner at 01:25Z: "its perfect"): a moodier Deep Jade.** Final values differ from the starting values below where the tests moved them (dark action `#00bdb8`/`#47dcd4`, light action `#00785a`, light red `#e5352b`, a pale page under Increase contrast); see the log of 01:17Z–01:23Z. You asked: "For the deep jade themes I want the greens to be bolder more striking dark and also the background to be darker in both light and dark mode of deep jade. It should be much more different and moodier than regular jade". You chose **"Sage (Recommended)"** for light mode. Only Deep Jade changes; Jade, Graphite and Paper stay exactly as they are. Everything below this box stands.
 >
 > ## In plain words
 >

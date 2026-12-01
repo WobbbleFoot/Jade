@@ -1,6 +1,6 @@
-# Handoff AW-PRIM — the primitives in the new look (P19.03)    (handoff 1, 2026-12-01T01:02Z)
-**Agent:** apple-designer · **Branch:** agent/apple-designer/AW-PRIM (local, never pushed) · **Head:** 7f166c3f · **Base:** main@b14fdece (merged in at f108597d; `origin/main` is 35 commits further, frozen at 41b65f65)
-**Dispatch:** plan 4 (`notes/apple-designer-plan-4-build.md`) with plan changes 1 (Jade and Deep Jade themes) and 2 (smoothness checks) and the part-b work plan, all approved by the owner. The full record is `notes/apple-designer-log.md`; its "Open items" table is current.
+# Handoff AW-PRIM — the primitives in the new look (P19.03)    (handoff 2, 2026-12-01T01:25Z)
+**Agent:** apple-designer · **Branch:** agent/apple-designer/AW-PRIM (local, never pushed) · **Head:** see `git log -1` (after 216b625a) · **Base:** main@b14fdece (merged in at f108597d; `origin/main` is further, frozen at 41b65f65)
+**Dispatch:** plan 4 (`notes/apple-designer-plan-4-build.md`) with plan changes 1 (Jade and Deep Jade themes), 2 (smoothness checks) and 3 (a moodier Deep Jade) and the part-b work plan, all approved by the owner. The full record is `notes/apple-designer-log.md`; its "Open items" table is current.
 
 ## Done (committed)
 - **Part a** optical size per type token (R31), proven in the real webview.
@@ -8,9 +8,11 @@
 - **Part c** `PageTint` in `AppFrame` and `SecondaryWindow`; `Tile` (`TILE`, `data-tile`, gallery section `tile`); pill `Button`, circular `IconButton`, pill `SegmentedControl` (`pills.test.tsx`); `ProgressRing` arc in `--success-text` on `--fill-3`; `motion-rules.test.ts`.
 - **Parts d, e** by four helpers, each diff read by me and merged one at a time: text inputs and the grouped form (p1), choice controls (p2), overlays (p3), table, counts, key hints, KPI card (p4). Then mine: TextArea `aria-describedby` merge and `rows`/`text`/pass-through props (R5, R6); form group `px-3` + row `px-3`; four hand-made group lists as tiles; Sidebar `size` (`chrome` | `list`); Toolbar; EmptyState; the frame title; the "Colour theme" row in Settings › Appearance.
 - No old type utility or `shadow-raised` is left in `design/primitives` or `design/insights`.
+- **Part f, first pictures** (`<scratch>/sheet-prims.mjs`, not baselines): 34 sections × Jade and Deep Jade × light and dark; the walker's checks measured in the page all pass (min text 12 px, no resting shadow, no nested tile). Gallery fixes: its captions in the new type; `onPage` sections (`tile`, `form`, `insights-kpi`) no longer sit tile on tile (`60bf0898`).
+- **Plan change 3, a moodier Deep Jade** (`7277a908`): a sage light page `#d5e2d8`, an almost-black green dark page `#03110c` under bold green tiles, bolder action colours (`#00785a` light, `#00bdb8` dark), Deep Jade's own deeper coloured text in light, a pale page under Increase contrast. **Owner, 01:25Z: "its perfect".** Sheet: `reports/assets/AW-PRIM/plan-change-3-deep-jade.png`.
 
 ## In progress (exact next action)
-- NEXT: part f. Tell the master "quiet please", then take the first pictures of the gallery's primitive sections in Jade and Deep Jade, light and dark (a scratch script like `<scratch>/sheet-frame.mjs`; Vite dev server; not saved as baselines), look at every one, keep a sheet under `reports/assets/AW-PRIM/`, and show the owner.
+- NEXT: the gallery walker spec (`e2e/gallery-walker.spec.ts`, non-visual): the three checks already prototyped in `<scratch>/sheet-prims.mjs` (`measure()`), a `MIGRATED` list of section ids, and a `textSize` gallery param. Then the charts' text sizes and SELECT-TRIGGER-LANG once BATCH-23 is on main.
 
 ## Not started
 - The gallery walker spec (`MIGRATED` list, `textSize` gallery param; handoff §9 check 3).
@@ -21,10 +23,11 @@
 - THEME-BOOT measurement owed to the master (colour and duration of the blank first frame).
 
 ## Verified state (be honest: say what you didn't run)
-- Last gate run: `just check-fast` → exit 0, 158 test files, 2,111 tests, at c6ad0b32 (the two commits after it are log entries only).
+- Last gate run: `just check-fast` → exit 0, 158 test files, 2,113 tests, at 7277a908 (the commits after it are docs and a picture only).
 - NOT RUN since part b: `tools/gates/run.sh --level quick`, G7 (startup size; 13,358 B of room at last measure, before parts c–e), any Playwright spec, `opsz.mjs`.
 - `gallery.visual` is red on this branch by design since b1: baselines are remade once, in part f. The new `tile` section has no baseline.
-- Nothing from parts c–e has been seen in a browser yet. Listed for the first pictures: the flat switch and segmented thumbs, the flat Select trigger, 28 px dialog titles in the alert width, the Stepper's fixed `w-32` with 17 px digits, `pe-0` over `px-*` on the Stepper, the slider bubble in right-to-left, KPI numerals at narrow widths, group hairlines stopping 12 px from the tile's edges.
+- Seen in the browser (Chromium, gallery): buttons, switch, segmented, select, stepper and slider, form, alert, table, KPI cards, sidebar, menu, text fields, toolbar, frame. **Not yet looked at one by one:** badge, kbd, tooltip, progress, empty state, search field, tag input, colour picker, open dialog and sheet, popover, toast, tabs, disclosure, split view; right-to-left; text size Extra Large; the real WebKitGTK window.
+- For the Browse step (AW-WORK), older than AW-PRIM: the table's row stripes and selection stop at the last column.
 - Known flaky, not mine to change: `features/browser/paged.test.tsx` fails now and then inside whole runs, never alone (the master queued PAGED-TEST-SORT).
 
 ## Decisions made / things learned
