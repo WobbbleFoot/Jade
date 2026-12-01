@@ -32,7 +32,7 @@ export function DeckDescription({
   api?: DescriptionApi;
 }) {
   const s = EXTRAS.description;
-  const [state, reload] = useAsync(() => load(api, deckId), true);
+  const [state, reload, , refresh] = useAsync(() => load(api, deckId), true);
   const [draft, setDraft] = useState<DescriptionDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
@@ -71,14 +71,18 @@ export function DeckDescription({
         status: "error",
         error: { kind: "Internal", message: String(x) },
       }));
-    setBusy(false);
     if (r.status === "error") {
+      setBusy(false);
       setError(r.error);
       return;
     }
-    setDraft(null);
-    setSaved(true);
-    await reload();
+    // Written. Keep the editor (and the draft) on screen until the saved deck has landed.
+    const fresh = await refresh();
+    setBusy(false);
+    if (fresh.status === "ok") {
+      setDraft(null);
+      setSaved(true);
+    } else if (fresh.status === "error") setError(fresh.error);
   };
 
   return (
