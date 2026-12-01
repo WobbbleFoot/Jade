@@ -15,7 +15,7 @@
 ## Commits (branch from 41b65f65)
 1. `dfe3199b` feat(rename): the script and its tests.
 2. `838f48e3` chore: apply the Jade rename (JADE-RENAME script): pure script output (`git archive` of it equals the script run on an export of main, byte for byte, apart from `tools/rename/`).
-3. `e09fe541`, the next one: two small fixes to hand-edit idempotence (a second `--apply` inserted the self-hosting recipe twice; found by my own rerun).
+3. `e09fe541` and `249ab7c8`: two small fixes to hand-edit idempotence (a second `--apply` inserted the self-hosting recipe twice; my own rerun found it; an earlier run's edit is no longer listed as a miss).
 4. `22efca7c` chore: regenerate after the rename (locks, fmt, prettier).
 5. `211e5882` fix(rename): keep the bare temp-file prefix (the G1 finding): script pattern plus the one line in `crates/core/src/backup/data_safety.rs`.
 6. The notes and this report.
