@@ -1677,10 +1677,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **TRAP 2:** plain `--update-snapshots` rewrote only the 9 beyond the threshold; the light "2C min" pictures stayed. **Forced with `--update-snapshots=all`: 48 files changed.** (The first remake was not affected: it rewrote all 413 existing pictures.) Looked at `settings-study-light-hc` ("20 min") and `custom-study-worst-dark` ("99,999 cards"). **No-update pass over the 81: passed.** Commit **`5865eea9`**.
 - **MSG-OUT (msg `7c9d9343`):** done, the machine back; round 1 fixed and checked; both baseline traps for its procedure.
 
+**03:38Z to 03:53Z on 2026-12-01 (`date -u` 03:53Z) | REVIEW, MERGE, PUSH, MSG, REFUSED | AW-PRIM is on main**
+- **MSG-IN (master): APPROVED at round 2** (head `5865eea9`; it read the round-1 delta itself). MERGE-LOCK granted; code-only `--no-ff` merge; my G6; push main; tell it the merge commit; main's CI after the push, fixed forward. The owner looks afterwards (A-OWNER-0205 point 4). After my merge: BATCH-24, then the JADE-RENAME freeze with notice to me.
+- **MERGE:** `git switch -c aw-prim-merge origin/main` (`29034383`, unmoved); `git merge --no-ff --no-commit agent/apple-designer/AW-PRIM`: clean; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; checked: no orchestration path differs from main, and `app/` is identical to the reviewed branch. **Merge commit `146324dc`**, author the noreply address, parents `29034383` and my head `f7d9fd24`.
+- **On the merge commit:** gallery + image-occlusion pictures and the walker: **885 passed** (10.4 min); quick gate **PASS G0 G1 G8** (vitest 2,187).
+- **PUSH:** `git push origin HEAD:main`: **`29034383..146324dc`**, about 03:51Z. **MSG-OUT (msg `1e57a4dd`): MERGED** with the commit and the checks.
+- **MSG-IN:** release MERGE-LOCK now (CI is post-merge under A-SHIP-FAST); watch the run; no merge or push until it unfreezes after JADE-RENAME. **MSG-OUT (msg `5e937b54`): MERGE-UNLOCK**; main's CI run `46571645696`, in progress, watched in the background.
+- **REFUSED:** a command that switched back to my branch and deleted the local `aw-prim-merge` branch was refused (deleting a branch). **Not worked around:** I only switched back; the local branch stays (its commit is on main). Deleting it is for the owner to allow, if wanted.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **AW-PRIM review round 2** (head `5865eea9`) | master | 03:38Z |
+| **Main's CI run `46571645696` for `146324dc`:** tell the master its result; fix forward anything red | CI | 03:53Z |
+| **No merge or push until the master unfreezes after JADE-RENAME**; then apply its script by the in-flight recipe | master | 03:53Z |
+| Next step after AW-PRIM: AW-REF-a (Today and the Decks page), plan 4 §5 | me | 03:53Z |
+| (closed 03:51Z: merged as `146324dc`) **AW-PRIM review round 2** | — | 03:38Z |
 | (closed 03:38Z) **Round 1** | — | 03:22Z |
 | **AW-PRIM ready:** the master's review and its own picture check; then I merge by "The AW merge procedure" (MERGE-LOCK, quick gate, local G6 done, `--no-ff`, push, watch main's run, MERGED/MERGE-UNLOCK). MERGE-LOCK of the window released to the master with the report | master's review | 02:43Z |
 | (closed 02:43Z) **In the quiet window:** finish the baseline remake; look through every changed picture on overview sheets (`<scratch>/grid-sheets.mjs`), the risky ones full size; whole Playwright suite once with `PW_VISUAL=1`; one more no-update visual pass; G7; finish the report; release MERGE-LOCK to the master | me | 02:05Z |
