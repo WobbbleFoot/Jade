@@ -1697,10 +1697,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **CI:** `46571837027` (`7ef90515`) **cancelled** by the `3be3e771` push (concurrency). Run **`46574018635` on `3be3e771`** is the one that tests AW-PRIM on three systems; watched in the background.
 - **MSG-OUT (msg `c8073ec3`):** the unfreeze handled, the docs trap, the rename check, the CI run.
 
+**04:14Z to 04:30Z on 2026-12-01 (`date -u` 04:30Z) | CI, MSG-OUT | AW-PRIM green on three systems**
+- **CI run `46574018635` on `3be3e771` (contains AW-PRIM `146324dc` and JADE-RENAME-a): SUCCESS**: linux (gates) success; native nextest windows-latest success; native nextest macos-latest success; heavy cases and fork-build skipped (as normal on main).
+- **MSG-OUT:** the result to the master; next from me AW-REF-a, plan first, with notice before its branch and any quiet slot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Main's CI run `46574018635` on `3be3e771` (contains AW-PRIM):** tell the master its result; fix forward anything red | CI | 04:14Z |
+| **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
+| (closed 04:30Z: SUCCESS on three systems) Main's CI run `46574018635` | — | 04:14Z |
 | **A fresh master session takes over from `project-hercules-56`**: check its announcement against the record (its handoff on branch `record`) before trusting it | master | 04:14Z |
 | (closed 04:13Z: unfrozen, merged, renamed) **FROZEN (JADE-RENAME part a)** | — | 03:55Z |
 | Next step after AW-PRIM: AW-REF-a (Today and the Decks page), plan 4 §5 | me | 03:53Z |
