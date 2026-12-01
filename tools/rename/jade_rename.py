@@ -245,20 +245,40 @@ HAND_EDITS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "docs/self-hosting.md",
-        "\n## Upgrades\n",
-        "\n### Volumes made before the rename\n\n"
-        "Installs from before the product was named Jade kept their data in a volume called "
-        "`deploy_athena-data`. <!-- jade-rename: legacy -->\n"
-        "The stack now uses `deploy_jade-data`. Copy the data across once, with the server stopped, "
-        "and keep the old volume until you have checked the new one:\n\n"
+        "\n## Security checklist\n",
+        "\n### Upgrading from before the rename\n\n"
+        "Installs from before the product was named Jade keep their data in the volume\n"
+        "`deploy_athena-data`; the stack now uses `deploy_jade-data`. <!-- jade-rename: legacy -->\n"
+        "The first upgrade after the rename replaces the plain upgrade above. Run it from `deploy/`. "
+        "It\nbacks up with the old version, stops the server, copies the data into a fresh volume "
+        "(refusing a\nvolume that already holds data, as `restore.sh` does) and only then starts "
+        "the new server:\n\n"
         "```sh\n"
+        "docker compose --profile backup run --rm backup   # before git pull: backs up the old volume\n"
         "docker compose stop server\n"
-        "docker volume create deploy_jade-data\n"
-        "docker run --rm -v deploy_athena-data:/from -v deploy_jade-data:/to alpine cp -a /from/. "
-        "/to/  # jade-rename: legacy\n"
-        "docker compose start server\n"
+        "git pull\n"
+        "docker compose up --no-start --build server       # builds; creates the empty new volume\n"
+        "OLD=deploy_athena-data  # jade-rename: legacy\n"
+        'docker run --rm -v "$OLD":/from:ro -v deploy_jade-data:/to alpine sh -c \\\n'
+        "  '[ -z \"$(ls -A /to)\" ] || { echo \"refusing: /to is not empty\" >&2; exit 1; }; "
+        "cp -a /from/. /to/'\n"
+        "docker compose up -d server\n"
+        "docker compose ps server                          # wait for healthy, then sync a client\n"
         "```\n\n"
-        "## Upgrades\n",
+        "If the copy refuses, a server has already run on `deploy_jade-data`: stop and find out "
+        "which\nvolume holds your accounts before you change either. Keep the old volume until "
+        "your clients have\nsynced, then remove it: `docker volume rm deploy_athena-data`. "
+        "<!-- jade-rename: legacy -->\n\n"
+        "The rename also changes, for operators:\n\n"
+        "* Backups: the rotation keeps `jade-*.tar.gz` and never prunes the old `athena-*.tar.gz`; "
+        "<!-- jade-rename: legacy -->\n"
+        "  delete those by hand once a `jade-*` backup exists.\n"
+        "* Metrics: the Prometheus names changed from `athena_*` to `jade_*`; update your alerts. "
+        "<!-- jade-rename: legacy -->\n"
+        "* Sync: the protocol header is now `X-Jade-Sync-Version`. Upgrade the server and every "
+        "client\n  together: a client and a server from either side of the rename refuse each "
+        "other with `426`\n  (\"Please update\").\n\n"
+        "## Security checklist\n",
     ),
 )
 
