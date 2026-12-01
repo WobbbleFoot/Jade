@@ -1671,10 +1671,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MISTAKE (mine), caught by trying to see the new check fail:** my first walker check (`scrollWidth > clientWidth`) **passed on the old Stepper**: a right-aligned field hides its overflow at the start, which `scrollWidth` does not report. My first "red" attempt was also wrong (I restored only `w-32`, but the new field width kept the value visible) and two `-g` filters matched no test (titles join with spaces, not "›"). A probe (`<scratch>/probe-number.mjs`) showed the numbers and that `getComputedStyle().font` reads back empty. **Fixed:** the value is drawn in a hidden copy with the field's font properties one by one and compared with the field's room; and the field's frame must hide nothing. **Seen red on the whole pre-fix Stepper (`git restore --source=7b6a3017`): "\"20\" needs 21.6 px, has 19.0"**; restored from HEAD and the lint fix re-applied. Commit `ea7b313a`.
 - **RUN: whole walker 458 passed** (190 look checks; the number-field check on 134 sections × Jade light and Extra Large), 1.4 min. **RUN started 03:22Z:** the gallery and image-occlusion picture comparison without rewriting, to find the pictures the stepper moved (background task `bnrr4vdo2`).
 
+**03:22Z to 03:38Z on 2026-12-01 (`date -u` 03:38Z) | RUN, TRAP, RUN, COMMIT, MSG-OUT | round 1 pictures**
+- **Comparison without rewriting** (gallery + image-occlusion): 418 passed, **9 failed**, all stepper sections: `stepper-slider` ×3, and custom-study, custom-study-empty, custom-study-worst, filtered-create, filtered-edit-preview, filtered-worst in dark.
+- **Two `-g` patterns matched nothing** before the right one (titles join with spaces; `--list` needs `PW_VISUAL=1` to see visual tests). Pattern used: `(stepper-slider|custom-study|filtered-|settings|deck-options|notetypes| form)`: 81 tests.
+- **TRAP 2:** plain `--update-snapshots` rewrote only the 9 beyond the threshold; the light "2C min" pictures stayed. **Forced with `--update-snapshots=all`: 48 files changed.** (The first remake was not affected: it rewrote all 413 existing pictures.) Looked at `settings-study-light-hc` ("20 min") and `custom-study-worst-dark` ("99,999 cards"). **No-update pass over the 81: passed.** Commit **`5865eea9`**.
+- **MSG-OUT (msg `7c9d9343`):** done, the machine back; round 1 fixed and checked; both baseline traps for its procedure.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Round 1:** from the comparison, re-shoot exactly the moved pictures (`--grep-invert "gate itself"`), look at each, compare again; then "done" to the master and round 2 | the comparison run | 03:22Z |
+| **AW-PRIM review round 2** (head `5865eea9`) | master | 03:38Z |
+| (closed 03:38Z) **Round 1** | — | 03:22Z |
 | **AW-PRIM ready:** the master's review and its own picture check; then I merge by "The AW merge procedure" (MERGE-LOCK, quick gate, local G6 done, `--no-ff`, push, watch main's run, MERGED/MERGE-UNLOCK). MERGE-LOCK of the window released to the master with the report | master's review | 02:43Z |
 | (closed 02:43Z) **In the quiet window:** finish the baseline remake; look through every changed picture on overview sheets (`<scratch>/grid-sheets.mjs`), the risky ones full size; whole Playwright suite once with `PW_VISUAL=1`; one more no-update visual pass; G7; finish the report; release MERGE-LOCK to the master | me | 02:05Z |
 | **New order (owner, confirmed directly before 01:41Z):** don't wait for BATCH-23 or JADE-RENAME; the picture remake (~70 quiet min under MERGE-LOCK) as soon as the master schedules it; leftovers meanwhile; merge when pushing works. Redo the 2 RTL insights pictures after a4 lands | master's window, push path | 01:42Z |
