@@ -159,13 +159,11 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
         today={() => Promise.resolve(400)}
         api={withApi({
           decksConfigAll: g.decksConfigAll,
-          schedulerFsrsReschedule: reschedule as never,
+          schedulerFsrsReschedule: reschedule,
         })}
       />,
     );
-    await userEvent.click(
-      await screen.findByRole("switch", { name: "Update due dates to match" }),
-    );
+    await userEvent.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
     const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
     slider.focus();
     await userEvent.keyboard("{ArrowRight}");
@@ -184,7 +182,9 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
   it("Add keeps the form mounted and selects the new preset once it lands", async () => {
     const g = gate();
     const deck = await firstDeck();
-    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAll: g.decksConfigAll })} />);
+    renderThemed(
+      <DeckOptions deckId={deck.id} api={withApi({ decksConfigAll: g.decksConfigAll })} />,
+    );
     const field = await screen.findByRole("textbox", { name: STEPS });
     await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
@@ -209,7 +209,9 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
   it("Add keeps the form and selects nothing when the reload fails", async () => {
     const g = gate();
     const deck = await firstDeck();
-    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAll: g.decksConfigAll })} />);
+    renderThemed(
+      <DeckOptions deckId={deck.id} api={withApi({ decksConfigAll: g.decksConfigAll })} />,
+    );
     const field = await screen.findByRole("textbox", { name: STEPS });
     await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));

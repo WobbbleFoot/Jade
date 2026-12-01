@@ -120,7 +120,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
    * Only then does `after` run (busy stays on until it finishes); it reports its own errors, so a
    * failed follow-up (the reload) never turns a landed write into a failed action.
    */
-  const run = async (kind: Busy, fn: () => Promise<AppError | null>, after?: () => Promise<void>) => {
+  const run = async (
+    kind: Busy,
+    fn: () => Promise<AppError | null>,
+    after?: () => Promise<void>,
+  ) => {
     setBusy(kind);
     setError(null);
     const e = await attempt(fn);

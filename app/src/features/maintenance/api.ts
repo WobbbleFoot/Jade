@@ -51,9 +51,7 @@ export type Async<T> =
 
 /** What a `refresh` reports: its own outcome, or that a newer call took over and nothing was stored. */
 export type Refreshed<T> =
-  | { status: "ok"; data: T }
-  | { status: "error"; error: AppError }
-  | { status: "superseded" };
+  { status: "ok"; data: T } | { status: "error"; error: AppError } | { status: "superseded" };
 
 /**
  * Runs `fn` on demand (or on mount with `auto`) and tracks loading/ok/error; ignores stale runs.
