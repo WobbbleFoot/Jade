@@ -35,7 +35,8 @@
 ## Gates and tests
 - Vitest, the charts, insights and Sidebar folders: 10 files, 206 tests passed. Single files before: `rtl-charts.test.tsx` 53 passed, `sidebar.test.tsx` 11, `time-axis-call-sites.test.tsx` 2.
 - Playwright `e2e/i18n/rtl.spec.ts`, `--workers=1`, Chromium: 38 passed, 0 failed (includes the two order tests and both controls).
-- Quick gate: see the line at the bottom (filled in after the run).
+- Quick gate, the 12 changed code files: `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL —` (G0 app 30 s, G1 vitest 728 in 91 s, G8 brand clean and Rust licences ok). A first run failed G0: 7 eslint errors (`no-unnecessary-condition` on `textContent`, `unbound-method` in the spy helper) and one prettier warning (DonutChart text tags), all from the WIP code; fixed in `style(design)` (commit after `c6b17ffa`), then green. `DonutChart.tsx` now equals its pre-a4 version (`git diff e8de04fe~1 -- DonutChart.tsx` is empty).
+- Playwright re-run after the lint edit to `rtl.spec.ts`: the order tests and the three controls, 5 passed.
 
 ## Files changed (round 2, on top of round 1 `86d6f283`)
 `app/src/design/charts/CartesianChart.tsx`, `DonutChart.tsx`, `direction.ts`, `messages.ts`, `rtl-charts.test.tsx`, `time-axis-call-sites.test.tsx` (new); `app/src/design/insights/KpiCard.tsx`, `Sparkline.tsx`; `app/src/design/primitives/Sidebar.tsx`, `sidebar.test.tsx`; `app/src/features/card-info/CardInfo.tsx` (one line, granted); `app/e2e/i18n/rtl.spec.ts`; notes and this report.
