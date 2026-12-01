@@ -1701,9 +1701,14 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **CI run `46574018635` on `3be3e771` (contains AW-PRIM `146324dc` and JADE-RENAME-a): SUCCESS**: linux (gates) success; native nextest windows-latest success; native nextest macos-latest success; heavy cases and fork-build skipped (as normal on main).
 - **MSG-OUT:** the result to the master; next from me AW-REF-a, plan first, with notice before its branch and any quiet slot.
 
+**05:48Z on 2026-12-01 (`date -u`) | MSG-IN, HANDOFF | the owner closes every session**
+- **MSG-IN (master):** the owner is closing every session shortly (their plan is ending). Write a handoff for a fresh apple-designer session (plan mode, Opus, high effort, from a startup script) to `docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md` on this branch; commit, do not push; reply "handoff done <commit>".
+- **HANDOFF written** (58 lines): what to read first, where things stand (AW-PRIM merged; AW-REF-a next, not started), plan 4 and its three changes and where they live, the AW-PRIM follow-ups with their steps, the two baseline traps, the AW merge procedure under A-SHIP-FAST and how to merge main back without losing my docs, the session's working rules. `handoffs/README.md` lists it again.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
 | (closed 04:30Z: SUCCESS on three systems) Main's CI run `46574018635` | — | 04:14Z |
 | **A fresh master session takes over from `project-hercules-56`**: check its announcement against the record (its handoff on branch `record`) before trusting it | master | 04:14Z |
