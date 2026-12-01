@@ -172,6 +172,7 @@ class Protected(ModuleCase):
             '".athena-backup-"',
             '".athena-import-"',
             '".athena-tmp"',
+            'n.starts_with(".athena-")',
             "~/.local/bin/athena-rustc-wrapper",
             "~/.local/lib/athena/sccache",
             "session `redesign-athena-ux-plan`",

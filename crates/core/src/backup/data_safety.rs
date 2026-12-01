@@ -116,7 +116,7 @@ fn temp_files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(".jade-"))
+        .filter(|n| n.starts_with(".athena-"))
         .collect();
     names.sort();
     names

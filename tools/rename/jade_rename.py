@@ -110,7 +110,7 @@ PROTECTED: tuple[Protect, ...] = (
     ),
     _p(
         "persisted: temp-file prefixes",
-        r"\.athena-(?:backup-|import-|tmp(?![\w-]))",
+        r"\.athena-(?:backup-|import-|tmp(?![\w-])|(?=[\"']))",  # the last: a bare `".athena-"` prefix test
         "stale-file sweepers must still recognise them; part b adds the new prefix",
     ),
     _p(
