@@ -395,6 +395,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       });
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       const guard = await screen.findByRole("dialog", { name: "Save changes to these options?" });
+      expect(within(guard).getByRole("button", { name: "Save" })).toBeDisabled();
       await userEvent.click(within(guard).getByRole("button", { name: "Save" }));
       expect(update).toHaveBeenCalledOnce();
       await g.release();
