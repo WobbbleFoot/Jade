@@ -4,7 +4,9 @@
 Standard library only; run it as `python3 -I tools/rename/jade_rename.py <mode>` from anywhere
 inside the repository (or pass --root). It works on `git ls-files -co --exclude-standard`, so
 tracked and new, not-ignored files are both covered. --apply never rewrites binary or non-UTF-8
-files; --check reports those that hold the old name, apart from BINARY_ALLOWED.
+files; --check searches their raw bytes for the old name in any case, as ASCII/UTF-8, UTF-16LE or
+UTF-16BE, and reports the hits apart from BINARY_ALLOWED. Compressed contents (zip, gzip, PNG text
+chunks) are not unpacked, so a name inside them is not found.
 
 Modes
   --apply [--dry-run] [--allow-dirty]   rewrite the files and `git mv` the paths. Refuses a dirty
@@ -45,7 +47,11 @@ from pathlib import Path
 
 PRAGMA = "jade-rename: legacy"
 OLD = re.compile(r"athena", re.IGNORECASE)
-OLD_BYTES = re.compile(rb"athena", re.IGNORECASE)
+# The old name in the raw bytes of a binary or non-UTF-8 file: ASCII/UTF-8, UTF-16LE, UTF-16BE.
+OLD_BYTES = re.compile(
+    b"|".join(re.escape("athena".encode(enc)) for enc in ("ascii", "utf-16-le", "utf-16-be")),
+    re.IGNORECASE,
+)
 _ARTICLE = re.compile(r"(?<![\w])([Aa])n([ \t]+)\Z")
 _BINARY_SNIFF = 8192
 
@@ -245,29 +251,68 @@ HAND_EDITS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "docs/self-hosting.md",
+        "\n## Upgrades\n\n",
+        "\n## Upgrades\n\n"
+        "Upgrading an install from before the product was named Jade? Skip the two commands below "
+        "and\nfollow [Upgrading from before the rename](#upgrading-from-before-the-rename) "
+        "instead, once.\n\n",
+    ),
+    (
+        "docs/self-hosting.md",
         "\n## Security checklist\n",
         "\n### Upgrading from before the rename\n\n"
         "Installs from before the product was named Jade keep their data in the volume\n"
         "`deploy_athena-data`; the stack now uses `deploy_jade-data`. <!-- jade-rename: legacy -->\n"
-        "The first upgrade after the rename replaces the plain upgrade above. Run it from `deploy/`. "
-        "It\nbacks up with the old version, stops the server, copies the data into a fresh volume "
-        "(refusing a\nvolume that already holds data, as `restore.sh` does) and only then starts "
-        "the new server:\n\n"
+        "The first upgrade after the rename replaces the plain upgrade above. Run it once, from "
+        "`deploy/`,\nwhether or not you have already run `git pull`. Paste the whole block: it "
+        "stops at the first\nfailure. It checks that the old volume exists, builds the new image "
+        "while the server still runs,\nbacks up the old volume, stops the server, copies the data "
+        "into the new volume and only then\nstarts the new server. The copy refuses an empty old "
+        "volume, and a new volume that already holds\ndata (as `restore.sh` does).\n\n"
         "```sh\n"
-        "docker compose --profile backup run --rm backup   # before git pull: backs up the old volume\n"
-        "docker compose stop server\n"
-        "git pull\n"
-        "docker compose up --no-start --build server       # builds; creates the empty new volume\n"
-        "OLD=deploy_athena-data  # jade-rename: legacy\n"
-        'docker run --rm -v "$OLD":/from:ro -v deploy_jade-data:/to alpine sh -c \\\n'
-        "  '[ -z \"$(ls -A /to)\" ] || { echo \"refusing: /to is not empty\" >&2; exit 1; }; "
-        "cp -a /from/. /to/'\n"
-        "docker compose up -d server\n"
-        "docker compose ps server                          # wait for healthy, then sync a client\n"
+        "(\n"
+        "  set -eu\n"
+        "  OLD=deploy_athena-data  # jade-rename: legacy\n"
+        "  NEW=deploy_jade-data\n"
+        '  docker volume inspect "$OLD" >/dev/null || {\n'
+        '    echo "no volume $OLD: find the old volume with docker volume ls" >&2; exit 1; }\n'
+        "  git pull\n"
+        "  docker compose build server                       # the server keeps running\n"
+        '  docker run --rm -v "$OLD":/data -v "$PWD/backups":/backups \\\n'
+        '    -v "$PWD/scripts/backup.sh":/backup.sh:ro alpine:3 sh /backup.sh\n'
+        "  docker compose stop server\n"
+        "  docker compose up --no-start server               # creates the new, empty volume\n"
+        '  docker volume inspect "$NEW" >/dev/null || {\n'
+        '    echo "no volume $NEW: find the new volume with docker volume ls" >&2; exit 1; }\n'
+        '  docker run --rm -v "$OLD":/from:ro -v "$NEW":/to alpine:3 sh -c \'\n'
+        '    [ -n "$(ls -A /from)" ] || { echo "refusing: the old volume is empty" >&2; exit 1; }\n'
+        '    [ -z "$(ls -A /to)" ] || { echo "refusing: the new volume is not empty" >&2; exit 1; }\n'
+        "    cp -a /from/. /to/'\n"
+        "  docker compose up -d server\n"
+        "  docker compose ps server                          # wait for healthy, then sync a client\n"
+        ")\n"
         "```\n\n"
-        "If the copy refuses, a server has already run on `deploy_jade-data`: stop and find out "
-        "which\nvolume holds your accounts before you change either. Keep the old volume until "
-        "your clients have\nsynced, then remove it: `docker volume rm deploy_athena-data`. "
+        "Compose names volumes after the project: `deploy`, unless you use `-p` or "
+        "`COMPOSE_PROJECT_NAME`.\nIf the first check fails, set `OLD` and `NEW` to the names "
+        "`docker volume ls` shows, and pass the\nsame `-p` to every `docker compose` command. "
+        "The backup goes to `deploy/backups`. It mounts the old\nvolume writable, as the backup "
+        "job does, because SQLite cannot back up a WAL database from a\nread-only mount.\n\n"
+        "If the copy refuses, the server stays stopped. An empty old volume means `OLD` names the "
+        "wrong\nvolume. If the new volume is not empty and an earlier run of this block "
+        "succeeded, you are done:\nyour data is in the new volume, so start it with "
+        "`docker compose up -d server`. If the plain\nupgrade ran first instead, the new server "
+        "started on an empty volume, which holds only what was\ncreated since. Back it up and "
+        "remove it, then run the block above again:\n\n"
+        "```sh\n"
+        "(\n"
+        "  set -eu\n"
+        "  docker compose --profile backup run --rm backup   # keeps a copy of the new volume\n"
+        "  docker compose rm -s -f server                    # the container that uses it\n"
+        "  docker volume rm deploy_jade-data\n"
+        ")\n"
+        "```\n\n"
+        "Keep the old volume until your clients have synced. Then remove it and the old image:\n"
+        "`docker volume rm deploy_athena-data` and `docker image rm athena-sync-server:local`. "
         "<!-- jade-rename: legacy -->\n\n"
         "The rename also changes, for operators:\n\n"
         "* Backups: the rotation keeps `jade-*.tar.gz` and never prunes the old `athena-*.tar.gz`; "

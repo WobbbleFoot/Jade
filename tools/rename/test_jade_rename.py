@@ -9,6 +9,8 @@ The fixtures in here spell the old name on purpose; tools/rename/ is a skip path
 
 import importlib.util
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -360,6 +362,225 @@ class HandEdits(ModuleCase):
                 self.assertEqual(r.errors, [])
 
 
+class BinaryAllowlist(ModuleCase):
+    # Structural: checks the table against this repository's files, so a stale entry (a file
+    # deleted, or regenerated without the old name) fails here instead of silently allowing a
+    # future file at that path (JADE-RENAME-a R2 item 4).
+    def test_each_entry_exists_is_binary_and_still_holds_the_old_name(self):
+        root = SCRIPT.resolve().parents[2]
+        self.assertTrue(self.jr.BINARY_ALLOWED)
+        for path, reason in self.jr.BINARY_ALLOWED.items():
+            with self.subTest(path=path):
+                self.assertTrue(reason)
+                self.assertTrue((root / path).is_file(), f"stale entry, the file is gone: {path}")
+                _, kind = self.jr.read_text(root, path)
+                self.assertNotEqual(kind, "text", f"a text file needs no entry: {path}")
+                data = (root / path).read_bytes()
+                self.assertIsNotNone(
+                    self.jr.OLD_BYTES.search(data),
+                    f"stale entry, the file no longer holds the old name: {path}",
+                )
+
+
+# A stand-in for docker: volumes are directories under $FAKE_VOLS. Like docker, `run -v name:...`
+# creates a missing volume. `run ... sh -c SCRIPT` runs SCRIPT in plain sh with the mount points
+# replaced by the stand-in directories; any other `run` (the backup job) is only logged. Compose
+# `up` creates the project's volume, and `up -d` starts a server that creates its empty account
+# database when there is none, as the real server does.
+FAKE_DOCKER = r"""
+import os, shlex, shutil, subprocess, sys
+from pathlib import Path
+
+vols = Path(os.environ["FAKE_VOLS"])
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write("docker " + shlex.join(args) + "\n")
+
+
+def vol(name):
+    (vols / name).mkdir(parents=True, exist_ok=True)
+    return vols / name
+
+
+if args[:2] == ["volume", "inspect"]:
+    if (vols / args[2]).is_dir():
+        sys.exit(0)
+    print("Error: No such volume: " + args[2], file=sys.stderr)
+    sys.exit(1)
+if args[:2] == ["volume", "rm"]:
+    if not (vols / args[2]).is_dir():
+        sys.exit(1)
+    shutil.rmtree(vols / args[2])
+    sys.exit(0)
+if args[0] == "compose":
+    if "up" in args:
+        new = vol(os.environ["FAKE_NEW"])
+        if "-d" in args and not (new / "accounts.db").exists():
+            (new / "accounts.db").write_bytes(b"created on start, no accounts")
+    sys.exit(0)
+if args[0] == "run":
+    rest, mounts, i = args[1:], {}, 0
+    while rest[i].startswith("-"):
+        if rest[i] == "-v":
+            src, dst = rest[i + 1].split(":")[:2]
+            mounts[dst] = src if src.startswith("/") else str(vol(src))
+            i += 2
+        else:
+            i += 1
+    cmd = rest[i + 1 :]
+    if cmd[:2] == ["sh", "-c"]:
+        script = cmd[2]
+        for dst in sorted(mounts, key=len, reverse=True):
+            script = script.replace(dst, mounts[dst])
+        sys.exit(subprocess.run(["sh", "-c", script]).returncode)
+    sys.exit(0)
+sys.exit(2)
+"""
+
+
+@unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+class SelfHostingRecipe(ModuleCase):
+    """The upgrade recipe the hand-edit table writes into docs/self-hosting.md, run whole in plain
+    sh with docker and git replaced by stand-ins (JADE-RENAME-a R2 items 1 and 2)."""
+
+    OLD = "deploy_athena-data"
+    NEW = "deploy_jade-data"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        t = Path(self._tmp.name)
+        self.vols, self.deploy, self.log = t / "volumes", t / "deploy", t / "calls.log"
+        bin_ = t / "bin"
+        for d in (self.vols, self.deploy / "scripts", bin_):
+            d.mkdir(parents=True)
+        (self.deploy / "scripts/backup.sh").write_text("# stand-in\n")
+        docker = bin_ / "docker"
+        docker.write_text(f"#!{sys.executable} -I\n{FAKE_DOCKER}")
+        git_ = bin_ / "git"
+        git_.write_text('#!/bin/sh\necho "git $*" >> "$FAKE_LOG"\n')
+        for f in (docker, git_):
+            f.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}",
+            "PWD": str(self.deploy),
+            "FAKE_VOLS": str(self.vols),
+            "FAKE_LOG": str(self.log),
+            "FAKE_NEW": self.NEW,
+        }
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def block(self, marker):
+        """The one ```sh block of the recipe that contains `marker`."""
+        edits = [new for p, _, new in self.jr.HAND_EDITS if "### Upgrading from before the rename" in new]
+        self.assertEqual(len(edits), 1, "the recipe hand edit is missing")
+        found = [b for b in re.findall(r"```sh\n(.*?)```", edits[0], re.DOTALL) if marker in b]
+        self.assertEqual(len(found), 1, f"expected one recipe block with {marker!r}")
+        return found[0]
+
+    def migrate(self):
+        return self.block("cp -a")
+
+    def recover(self):
+        return self.block("docker volume rm")
+
+    def volume(self, name, files):
+        d = self.vols / name
+        d.mkdir()
+        for rel, data in files.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_bytes(data)
+
+    def contents(self, name):
+        d = self.vols / name
+        if not d.is_dir():
+            return None
+        return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file()}
+
+    def run_block(self, block):
+        self.log.write_text("")
+        r = subprocess.run(
+            ["sh", "-c", block], cwd=self.deploy, env=self.env, capture_output=True, text=True
+        )
+        return r.returncode, r.stdout + r.stderr, self.log.read_text().splitlines()
+
+    def assertNotStarted(self, calls):
+        self.assertFalse([c for c in calls if c.startswith("docker compose up -d")], calls)
+
+    DATA = {"accounts.db": b"real accounts", "media/ab/cd": b"blob"}
+
+    def test_good_case_copies_then_starts_the_new_server(self):
+        self.volume(self.OLD, self.DATA)
+        migrate = self.migrate()
+        code, out, calls = self.run_block(migrate)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.contents(self.NEW), self.DATA)
+        self.assertEqual(self.contents(self.OLD), self.DATA)
+        self.assertEqual(calls[0], f"docker volume inspect {self.OLD}")
+        at = {c: n for n, c in enumerate(calls)}
+        backup = next(n for n, c in enumerate(calls) if "/backup.sh" in c)
+        self.assertLess(at["docker compose build server"], at["docker compose stop server"])
+        self.assertIn(f"-v {self.OLD}:/data", calls[backup])
+        self.assertLess(backup, at["docker compose stop server"])
+        self.assertLess(at["docker compose stop server"], at["docker compose up -d server"])
+
+    def test_a_missing_old_volume_stops_before_anything_runs(self):
+        # e.g. a `-p` or COMPOSE_PROJECT_NAME install, whose volume has another prefix
+        self.volume("other_athena-data", self.DATA)
+        migrate = self.migrate()
+        code, out, calls = self.run_block(migrate)
+        self.assertNotEqual(code, 0)
+        self.assertIn("docker volume ls", out)
+        self.assertEqual(calls, [f"docker volume inspect {self.OLD}"])
+        self.assertIsNone(self.contents(self.OLD), "the recipe created an empty old volume")
+        self.assertIsNone(self.contents(self.NEW))
+
+    def test_an_empty_old_volume_is_refused_and_the_server_not_started(self):
+        self.volume(self.OLD, {})
+        migrate = self.migrate()
+        code, out, calls = self.run_block(migrate)
+        self.assertNotEqual(code, 0)
+        self.assertIn("refusing", out)
+        self.assertNotStarted(calls)
+        self.assertEqual(self.contents(self.NEW), {})
+
+    def test_a_new_volume_with_data_is_refused_and_kept(self):
+        # the plain upgrade ran first: a new server started on an empty volume
+        self.volume(self.OLD, self.DATA)
+        fresh = {"accounts.db": b"created on start, no accounts"}
+        self.volume(self.NEW, fresh)
+        migrate = self.migrate()
+        code, out, calls = self.run_block(migrate)
+        self.assertNotEqual(code, 0)
+        self.assertIn("refusing", out)
+        self.assertNotStarted(calls)
+        self.assertEqual(self.contents(self.NEW), fresh)
+        self.assertEqual(self.contents(self.OLD), self.DATA)
+
+    def test_recovery_after_the_plain_upgrade_backs_up_then_the_copy_succeeds(self):
+        self.volume(self.OLD, self.DATA)
+        self.volume(self.NEW, {"accounts.db": b"created on start, no accounts"})
+        migrate, recover = self.migrate(), self.recover()
+        code, out, calls = self.run_block(recover)
+        self.assertEqual(code, 0, out)
+        backup = next(n for n, c in enumerate(calls) if "--profile backup run" in c)
+        self.assertLess(backup, calls.index(f"docker volume rm {self.NEW}"))
+        self.assertIsNone(self.contents(self.NEW))
+        code, out, _ = self.run_block(migrate)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.contents(self.NEW), self.DATA)
+
+    def test_the_upgrades_section_points_to_the_recipe_before_the_plain_steps(self):
+        text = "intro\n\n## Upgrades\n\n```sh\ngit pull\n```\n\n## Security checklist\n"
+        out = self.jr.rename_text("docs/self-hosting.md", text).text
+        pointer = out.index("(#upgrading-from-before-the-rename)")
+        self.assertLess(out.index("## Upgrades"), pointer)
+        self.assertLess(pointer, out.index("git pull"))
+        self.assertLess(out.index("git pull"), out.index("### Upgrading from before the rename"))
+
+
 class Cli(unittest.TestCase):
     def setUp(self):
         self.repos = []
@@ -548,6 +769,23 @@ class Cli(unittest.TestCase):
         self.assertIn("i/upper.bin", out)
         for quiet in ("clean.bin", ".der", "reports/"):
             self.assertNotIn(quiet, out)
+
+    def test_check_finds_the_old_name_in_utf16_files_in_any_case(self):
+        # Windows resource and registry exports are often UTF-16, which a byte search for the
+        # ASCII name misses (JADE-RENAME-a R2 item 3).
+        r = self.repo(
+            {
+                "w/le.reg": "﻿Name=ATHENA\r\n".encode("utf-16-le"),
+                "w/be.txt": "﻿Name=Athena\r\n".encode("utf-16-be"),
+                "w/le-no-bom.bin": "x athena y".encode("utf-16-le"),
+                "w/clean16.txt": "﻿Name=Jade\r\n".encode("utf-16-le"),
+            }
+        )
+        code, out = r.run("--check")
+        self.assertEqual(code, 1, out)
+        for hit in ("w/le.reg", "w/be.txt", "w/le-no-bom.bin"):
+            self.assertIn(hit, out)
+        self.assertNotIn("clean16", out)
 
     def test_skip_paths_are_untouched_by_apply(self):
         files = {
