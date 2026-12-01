@@ -22,7 +22,8 @@ if [ -z "$range" ]; then
   exit 0
 fi
 
-mapfile -t files < <(git diff --name-only "$range")
+# -z and quotePath=false: a non-ASCII name must come out as its real path, not "na\303\257ve.rs".
+mapfile -d "" -t files < <(git -c core.quotePath=false diff --name-only -z "$range")
 full=false
 for f in "${files[@]}"; do
   case "$f" in

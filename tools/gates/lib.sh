@@ -130,3 +130,13 @@ pw_workers() {
   local load; load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
   python3 -I -c 'import sys; print("--workers=1" if float(sys.argv[1]) > 16 else "")' "$load"
 }
+
+# True when a failed `pnpm audit` log shows only a network failure: a network error code and no
+# advisory. An advisory's own text may say "network" or "fetch failed", so the bare words never
+# count, and any severity line or advisory table row means the audit ran (fails closed).
+audit_offline() { # log file
+  local log="$1"
+  grep -qE 'ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN' "$log" || return 1
+  grep -qiE '(^|[^a-z])(low|moderate|high|critical)([^a-z]|$).*│|vulnerabilit(y|ies) found|^Severity:' "$log" && return 1
+  return 0
+}
