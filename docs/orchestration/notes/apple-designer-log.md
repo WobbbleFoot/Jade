@@ -1571,7 +1571,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-OUT (msg `934a097f`):** acknowledged; where AW-PRIM stands; what I need and what I owe.
 - **MISTAKE (mine):** in that message I gave the head as "c4c10f80", an id that does not exist; the id I had just printed was `88686c48`. **Corrected in a second message (same turn).** Rule: copy ids from the output, never from memory.
 
-**00:31Z to about 01:2xZ on 2026-12-01 | MSG-IN, WORK, MSG-OUT | the ring, sidebar, toolbar, empty state, frame title, theme picker**
+**00:31Z to 00:56Z on 2026-12-01 (`date -u`) | MSG-IN, WORK, MSG-OUT | the ring, sidebar, toolbar, empty state, frame title, theme picker**
 - **MSG-IN (master):** JADE-RENAME part a is building (not the freeze; notice before it; the in-flight recipe for my branch). I18N a4 round 2 re-dispatched with my Sidebar ask. Later: **a4 approved and merged into BATCH-23** (Sidebar takes the locale from `<html lang>`, no i18n import); the two RTL insights baselines are mine in the remake; and **SELECT-TRIGGER-LANG**: the closed Select trigger shows the label without the option's `lang`/`dir`. **MSG-OUT (msg `d7f841bd`):** I take it in AW-PRIM, test first, after BATCH-23 is on main and merged into my branch.
 - **Progress ring (commit `6f79aea7`):** test first. **Finding:** a new contrast test showed plain `--success` at 1.97–2.22 : 1 on the tile and page in all eight light theme modes, under the 3 : 1 of a graphic; the arc takes `--success-text` (passes everywhere); the spec line says so. Track `--fill-3`. **Departure from plan 4 part c, recorded:** the "two half rings by transform" construction moves to AW-REF-c with the end screen's sweep, because sweeping across 50 % needs the two halves sequenced and that is the end screen's authored moment; until then the ring jumps to a new value, as it does today. ProgressBar unchanged (plan: reviewed in AW-WORK).
 - **Sidebar (commit `0a11c164`):** test first. `size` prop: `chrome` (default, 32 px rows, `ui`) and `list` (44 px, `reading`); icons `--label-2` (not the accent); group headers `fine` semibold; the rename field flat, inheriting the row's size. **Spec corrected:** the selected row keeps `--fill-2` (`--fill-1` while focused); the spec had said `--fill-3`, which is too faint to mark a selection (0.12 against 0.16 alpha in Jade light). The deck list takes `size="list"` in AW-REF-a.
@@ -1582,8 +1582,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 | Item | Waiting on | Since |
 |---|---|---|
 | **The master is `project-hercules-56` [656680] since 2026-12-01T00:27Z** (checked in its log on branch `record`) | — | 00:28Z |
-| **SELECT-TRIGGER-LANG is mine** (the closed trigger takes the selected option's `lang`/`dir`), after BATCH-23 is on main and merged in | BATCH-23 | 01:2xZ |
-| **Next:** part f: the gallery walker (`MIGRATED`, `textSize` param), my 10-minute picture window ("quiet please" first), contact sheet; charts' text sizes after BATCH-23 | me | 01:2xZ |
+| **SELECT-TRIGGER-LANG is mine** (the closed trigger takes the selected option's `lang`/`dir`), after BATCH-23 is on main and merged in | BATCH-23 | 00:56Z |
+| **Next:** part f: the gallery walker (`MIGRATED`, `textSize` param), my 10-minute picture window ("quiet please" first), contact sheet; charts' text sizes after BATCH-23 | me | 00:56Z |
+| **Read `date -u` before writing any time in this log** (two guessed times corrected tonight) | me | 00:56Z |
 | **Next:** the rest of part c and d by me: ProgressRing and ProgressBar, Sidebar (`size`, icons in `--label-2`), Toolbar, frame title, EmptyState, Skeleton; the Theme row in Settings › Appearance; then part f (walker, pictures) | me | 21:10Z |
 | **Waiting for others before the baseline remake:** a4 (fix round) and JADE-RENAME part a on main; then 70 quiet minutes under MERGE-LOCK; a working push path (owner and master) | master, owner | 21:10Z |
 | `browser/paged.test.tsx` flaky inside whole runs: the master opens a step; I do not touch it | master | 21:10Z |
