@@ -89,6 +89,10 @@ const formatters = new Map<
   string,
   { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
 >();
+/** Test hook: forgets the cached formatters (and, later, the system locale). */
+export function resetFormatCache(): void {
+  formatters.clear();
+}
 function intl() {
   const app = currentLocale();
   const system = systemLocale();

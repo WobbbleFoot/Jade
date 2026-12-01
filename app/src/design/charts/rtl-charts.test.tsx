@@ -12,7 +12,7 @@ import { DonutChart } from "./DonutChart";
 import { mirrorX } from "./direction";
 import { HeatmapCalendar } from "./HeatmapCalendar";
 import { calendarCells } from "./grid";
-import { DEFAULT_CHART_MESSAGES as M } from "./messages";
+import { DEFAULT_CHART_MESSAGES as M, resetFormatCache } from "./messages";
 import type { ChartDatum } from "./scales";
 
 const DATA: ChartDatum[] = [
@@ -498,9 +498,10 @@ describe("mirrored paths (finding 6)", () => {
   });
 });
 
-// Finding 3: left-to-right users see no change. The system's region survives when its language is
-// the app's; only the digits are forced to Western (A-I18N-DIGITS).
-describe("chart formatting keeps the system region (finding 3)", () => {
+// Round 1 finding 3 and round 2 findings 1, 2 and 6: left-to-right users see no change. While the
+// app language is the English source (no translation catalogue ships yet), numbers and dates use
+// the system's formats exactly as before a4; only the digits are forced to Western (A-I18N-DIGITS).
+describe("chart formatting keeps the system's formats (review rounds 1 and 2)", () => {
   const SAMPLE = new Date(2026, 10, 18);
   const DATE_OPTS: Intl.DateTimeFormatOptions = {
     weekday: "short",
@@ -508,9 +509,20 @@ describe("chart formatting keeps the system region (finding 3)", () => {
     month: "short",
     day: "numeric",
   };
+  /** What `new Intl.DateTimeFormat()` resolves to: ICU's default, which follows the region. */
   function system(tag: string) {
-    vi.spyOn(window.navigator, "language", "get").mockReturnValue(tag);
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), locale: tag };
+    });
+    resetFormatCache();
   }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetFormatCache();
+  });
 
   it("en-GB system, English app: dates and numbers stay British", () => {
     system("en-GB");
@@ -527,10 +539,48 @@ describe("chart formatting keeps the system region (finding 3)", () => {
     expect(M.formatNumber(1234567.5)).not.toBe(new Intl.NumberFormat("de").format(1234567.5));
   });
 
-  it("a system language that is not the app's gives way to the app language", () => {
-    system("de-CH");
+  // Round 2, finding 1. BEFORE (round 1), the test "a system language that is not the app's gives
+  // way to the app language": system de-CH, app en, expected "1,234.5" (US formats). It locked in
+  // the change the finding names: no catalogue ships, so the app language is always en, and every
+  // German or French machine lost its own dates and separators.
+  // AFTER: while the English source is active the system's formats stay (the pre-a4 behaviour);
+  // the app language wins only once a real translation is active (the French case below).
+  it("English source active: a de-DE system keeps its dates and separators (finding 1)", () => {
+    system("de-DE");
     setLocale("en");
-    expect(M.formatNumber(1234.5)).toBe("1,234.5");
+    expect(M.formatNumber(1234.5)).toBe("1.234,5");
+    expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("de-DE", DATE_OPTS).format(SAMPLE));
+  });
+
+  it("English source active: a fr-FR system keeps its formats, with Western digits (finding 1)", () => {
+    system("fr-FR");
+    setLocale("en");
+    expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("fr-FR", DATE_OPTS).format(SAMPLE));
+    expect(M.formatNumber(1234.5)).toBe(new Intl.NumberFormat("fr-FR").format(1234.5));
+  });
+
+  it("an Arabic-digit system keeps its month names but shows Western digits (finding 1)", () => {
+    system("ar-EG");
+    setLocale("en");
+    expect(M.formatNumber(1234.5)).not.toMatch(/[٠-٩]/);
+    expect(M.formatDate(SAMPLE)).toBe(
+      new Intl.DateTimeFormat("ar-EG-u-nu-latn", DATE_OPTS).format(SAMPLE),
+    );
+  });
+
+  it("a translated app language wins over a system in another language (finding 1)", () => {
+    system("de-CH");
+    setLocale("fr");
+    expect(M.formatNumber(1234.5)).toBe(new Intl.NumberFormat("fr").format(1234.5));
+  });
+
+  // Round 2, finding 2: the source is what `Intl(undefined)` resolved to (ICU's default, which
+  // follows the region), not `navigator.language` (the UI-language preference).
+  it("language en-US with region GB keeps en-GB dates (finding 2)", () => {
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
+    system("en-GB");
+    setLocale("en");
+    expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("en-GB", DATE_OPTS).format(SAMPLE));
   });
 
   it("a script mismatch is not a match (zh-TW system, Simplified Chinese app)", () => {
@@ -539,8 +589,8 @@ describe("chart formatting keeps the system region (finding 3)", () => {
     expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("zh-Hans", DATE_OPTS).format(SAMPLE));
   });
 
-  it("pseudo-locales format as English, whatever ICU knows of them", () => {
-    system("en-US");
+  it("pseudo-locales format as English, whatever ICU or the system knows (finding 6)", () => {
+    system("de-DE");
     for (const code of ["ar-XB", "en-XA"]) {
       setLocale(code, {}, true);
       expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("en-US", DATE_OPTS).format(SAMPLE));
