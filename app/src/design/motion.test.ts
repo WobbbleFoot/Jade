@@ -11,12 +11,14 @@ import {
   ease,
   presence,
   presenceStyle,
+  risePx,
   SPRING_MS,
   SPRINGS,
   spring,
   springEasing,
   springPosition,
   springSettleMs,
+  staggerMs,
 } from "./motion";
 import { computeCustomProperties, parseRules } from "./token-cascade";
 
@@ -34,11 +36,33 @@ describe("spring tokens (§2.5)", () => {
 
   it("fallback durations match the spec and the CSS tokens", () => {
     const props = computeCustomProperties(rules, { classes: [] });
-    expect(durationMs).toEqual({ micro: 120, short: 200, medium: 300, long: 450, crossfade: 150 });
+    expect(durationMs).toEqual({
+      micro: 120,
+      short: 200,
+      medium: 300,
+      long: 450,
+      crossfade: 150,
+      card: 100,
+      land: 160,
+      enter: 240,
+      moment: 400,
+    });
     for (const [name, ms] of Object.entries(durationMs)) {
       expect(props.get(`--motion-dur-${name}`), name).toBe(`${String(ms)}ms`);
     }
     expect(crossfade).toEqual({ duration: 0.15, ease: "linear" });
+  });
+
+  // Budget by frequency (§2.5, owner 2026-11-30: "fast and yet still feel fluid").
+  it("nothing done all day takes longer than 120 ms, a screen change ends within 300 ms", () => {
+    const props = computeCustomProperties(rules, { classes: [] });
+    expect(durationMs.card).toBeLessThanOrEqual(120);
+    // Entering a screen: at most three steps, the last one starting two staggers in.
+    expect(durationMs.enter + 2 * staggerMs).toBeLessThanOrEqual(300);
+    expect(durationMs.moment).toBeLessThanOrEqual(400);
+    expect(props.get("--motion-stagger")).toBe(`${String(staggerMs)}ms`);
+    expect(props.get("--motion-rise")).toBe(`${String(risePx)}px`);
+    expect([staggerMs, risePx]).toEqual([30, 8]);
   });
 
   it("ease.fade is the fade curve, the same in CSS and as data (A-APPLE-WEB)", () => {

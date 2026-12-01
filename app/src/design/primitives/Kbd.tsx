@@ -26,9 +26,10 @@ export interface KbdProps {
   className?: string | undefined;
 }
 
+/** A key hint is `fine` (§3) on the key itself, so it does not depend on where it is placed. */
 export const KBD_KEY: Readonly<Record<NonNullable<KbdProps["variant"]>, string>> = {
-  chip: "inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-footnote text-label-2 ring-1 ring-inset ring-separator",
-  subtle: "inline-flex min-w-3 items-center justify-center font-sans text-label-2",
+  chip: "inline-flex min-w-5 items-center justify-center rounded-xs bg-fill-3 px-1 font-sans text-fine text-label-2 ring-1 ring-inset ring-separator",
+  subtle: "inline-flex min-w-3 items-center justify-center font-sans text-fine text-label-2",
 };
 
 export function Kbd({ shortcut, keys, platform, names, variant = "chip", className }: KbdProps) {
@@ -47,7 +48,7 @@ export function Kbd({ shortcut, keys, platform, names, variant = "chip", classNa
     >
       {labels.map((label, index) => (
         <Fragment key={`${String(index)}-${label}`}>
-          {joined && index > 0 && <span className="text-label-2">+</span>}
+          {joined && index > 0 && <span className="text-fine text-label-2">+</span>}
           <kbd className={KBD_KEY[variant]}>{label}</kbd>
         </Fragment>
       ))}

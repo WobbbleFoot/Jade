@@ -94,7 +94,7 @@ describe("ThemeProvider", () => {
     );
     expect(html()).toHaveClass("theme-light", "platform-linux");
     expect(html()).not.toHaveClass("theme-dark", "reduce-motion", "contrast-more");
-    expect(html().dataset["accent"]).toBe("blue");
+    expect(html().dataset["accent"]).toBe("glaukos");
     expect(html().dataset["textSize"]).toBe("default");
   });
 

@@ -16,6 +16,7 @@ import {
   SegmentedControl,
   Skeleton,
   Spinner,
+  Tile,
   Toggle,
   Tooltip,
 } from "../../design/primitives";
@@ -349,6 +350,35 @@ export const CONTROL_SECTIONS: GallerySection[] = [
         </Variant>
         <Variant label="inline">
           <EmptyState size="inline" headingLevel={4} title="No matching cards" />
+        </Variant>
+      </>
+    ),
+  },
+  {
+    id: "tile",
+    title: "Tile",
+    group: "Controls",
+    covers: ["Tile"],
+    onPage: true,
+    render: () => (
+      <>
+        <Variant label="default (24 px)">
+          <Tile className="w-72">
+            <p className="text-tile-title font-semibold">Coming up</p>
+            <p className="text-reading text-label-2">12 cards tomorrow, 40 this week.</p>
+          </Tile>
+        </Variant>
+        <Variant label="hero (32 px)">
+          <Tile padding="lg" as="section" aria-label="Summary" className="w-96">
+            <p className="text-section-title font-semibold">Good evening</p>
+            <p className="text-lead text-label-2">24 cards are due in 3 decks.</p>
+          </Tile>
+        </Variant>
+        <Variant label="no padding (rows pad themselves)">
+          <Tile padding="none" className="w-72 divide-y divide-separator">
+            <p className="px-6 py-3 text-reading">First row</p>
+            <p className="px-6 py-3 text-reading">Second row</p>
+          </Tile>
         </Variant>
       </>
     ),

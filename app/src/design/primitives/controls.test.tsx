@@ -1,6 +1,10 @@
+/// <reference types="node" />
 /**
  * Toggle, Checkbox, Radio and SegmentedControl interaction tests (DESIGN_SYSTEM §3, §7).
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -213,5 +217,29 @@ describe("SegmentedControl", () => {
     );
     expect(screen.getByRole("radio", { name: "List" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Grid" })).toBeInTheDocument();
+  });
+});
+
+// Until AW-CLEAN deletes the old utilities, nothing else stops one from coming back into these
+// files: Tabs, Disclosure and the inline class lists are in no snapshot.
+describe("choice controls: the new visual language (DESIGN_SYSTEM §3)", () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const OLD =
+    /\b(?:text-(?:large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)|shadow-raised)\b/g;
+
+  it.each([
+    "Select",
+    "Combobox",
+    "Stepper",
+    "Slider",
+    "Checkbox",
+    "Radio",
+    "Toggle",
+    "Tabs",
+    "Disclosure",
+    "ColorPicker",
+  ])("%s uses only the new type utilities and no resting shadow", (name) => {
+    const source = readFileSync(join(HERE, `${name}.tsx`), "utf8");
+    expect(source.match(OLD) ?? []).toEqual([]);
   });
 });

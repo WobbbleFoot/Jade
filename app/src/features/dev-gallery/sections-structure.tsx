@@ -136,10 +136,10 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
                 Disabled
               </Tab>
             </TabList>
-            <TabPanel value="overview" className="pt-3 text-body text-label-2">
+            <TabPanel value="overview" className="pt-3 text-reading text-label-2">
               Overview panel
             </TabPanel>
-            <TabPanel value="cards" className="pt-3 text-body text-label-2">
+            <TabPanel value="cards" className="pt-3 text-reading text-label-2">
               Cards panel
             </TabPanel>
           </Tabs>
@@ -152,7 +152,7 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
               <Tab value="c">Sync</Tab>
             </TabList>
             <TabPanel value="a">General</TabPanel>
-            <TabPanel value="b" className="ps-4 text-body text-label-2">
+            <TabPanel value="b" className="ps-4 text-reading text-label-2">
               Review panel
             </TabPanel>
             <TabPanel value="c">Sync</TabPanel>
@@ -170,10 +170,10 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
       <div className="w-full max-w-md">
         <DisclosureGroup>
           <Disclosure title="Daily limits" defaultOpen accessory={<Badge>Preset</Badge>}>
-            <p className="text-body text-label-2">20 new cards and 200 reviews a day.</p>
+            <p className="text-reading text-label-2">20 new cards and 200 reviews a day.</p>
           </Disclosure>
           <Disclosure title="Learning steps">
-            <p className="text-body text-label-2">1m 10m</p>
+            <p className="text-reading text-label-2">1m 10m</p>
           </Disclosure>
           <Disclosure title="Advanced (disabled)" disabled>
             <p>Hidden</p>
@@ -258,8 +258,8 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
           minSize={160}
           maxSize={320}
           collapsible
-          start={<div className="h-full bg-sidebar p-3 text-body text-label-2">Start pane</div>}
-          end={<div className="h-full p-3 text-body text-label-2">End pane</div>}
+          start={<div className="h-full bg-sidebar p-3 text-reading text-label-2">Start pane</div>}
+          end={<div className="h-full p-3 text-reading text-label-2">End pane</div>}
         />
       </Frame>
     ),

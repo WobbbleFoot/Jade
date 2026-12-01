@@ -231,6 +231,21 @@ describe("ToastViewport", () => {
     await settle();
     expect(toastWith("Saved")).toBeUndefined();
   });
+
+  it("is a floating surface in ui type (DESIGN_SYSTEM §3)", () => {
+    const toaster = setup();
+    act(() => {
+      toaster.show({ title: "Note added", description: "Spanish" });
+    });
+    const item = toastWith("Note added");
+    expect(item).toHaveClass("rounded-md", "shadow-popover", "text-ui");
+    const region = screen.getByRole("region", { name: "Notifications" });
+    expect(within(region).getByText("Note added")).toHaveClass("text-ui");
+    expect(within(region).getByText("Spanish")).toHaveClass("text-ui", "text-label-2");
+    for (const line of item?.querySelectorAll("p") ?? []) {
+      expect(line.className).not.toMatch(/text-(body|footnote|callout|subheadline|headline)\b/);
+    }
+  });
 });
 
 describe("Progress", () => {
@@ -261,6 +276,17 @@ describe("Progress", () => {
       "aria-valuetext",
       "12 of 30 cards",
     );
+  });
+
+  it("ring: the value arc is the success colour with round ends on a quiet track (§3)", () => {
+    renderThemed(<ProgressRing label="Today" value={12} max={30} />);
+    const circles = screen.getByRole("progressbar", { name: "Today" }).querySelectorAll("circle");
+    expect(circles).toHaveLength(2);
+    expect(circles[0]).toHaveClass("stroke-fill-3");
+    // The darker green: plain --success is under 3:1 on white (tokens.test.ts).
+    expect(circles[1]).toHaveClass("stroke-success-text");
+    expect(circles[1]).toHaveAttribute("stroke-linecap", "round");
+    expect(circles[1]?.getAttribute("class") ?? "").not.toMatch(/stroke-accent/);
   });
 });
 

@@ -72,7 +72,7 @@ function ActivatableBars() {
           setPicked(data[i]?.label ?? null);
         }}
       />
-      <p className="text-footnote text-label-2" aria-live="polite">
+      <p className="text-ui text-label-2" aria-live="polite">
         {picked === null ? "Nothing activated yet." : `Activated: ${picked}`}
       </p>
     </Column>

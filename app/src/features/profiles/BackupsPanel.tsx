@@ -4,6 +4,7 @@ import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { TILE } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
@@ -129,7 +130,8 @@ export function BackupsPanel({
       ) : (
         <ul
           aria-label={s.list}
-          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+          data-tile=""
+          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
         >
           {list.data.map((b) => {
             const when = formatDate(b.created);

@@ -1,6 +1,7 @@
 /**
  * Sidebar (DESIGN_SYSTEM §3 "Sidebar list", §4, §5.5): a source-list tree with section headers,
- * disclosure, badges, accent-tinted icons, inline rename and drag & drop reparenting.
+ * disclosure, badges, icons, inline rename and drag & drop reparenting. `size="chrome"` (default)
+ * for app navigation, `size="list"` for a content list such as the deck list.
  *
  *   <Sidebar
  *     label={t("sidebar.label")}
@@ -71,34 +72,52 @@ export interface SidebarProps {
   contextMenu?: ((node: TreeNode | null) => ReactNode) | undefined;
   /** Accessible name of the context menu. */
   contextMenuLabel?: string | undefined;
+  /** `chrome` (default): 32 px rows in `ui`. `list`: 44 px rows in `reading` (a content list). */
+  size?: SidebarSize | undefined;
   className?: string | undefined;
 }
+
+export type SidebarSize = "chrome" | "list";
 
 /** Pointer travel (CSS px) before a press becomes a drag. */
 export const DRAG_THRESHOLD = 4;
 /** Typeahead buffer reset delay (ms). */
 export const TYPEAHEAD_RESET_MS = 600;
 
-export const SIDEBAR = "group/tree flex min-h-0 flex-col p-2 text-body text-label select-none";
+export const SIDEBAR = "group/tree flex min-h-0 flex-col p-2 text-label select-none";
+
+/** The tree's text size; rows, sections and the rename field inherit it. */
+export const SIDEBAR_SIZES: Readonly<Record<SidebarSize, string>> = {
+  chrome: "text-ui",
+  list: "text-reading",
+};
+
+export const SIDEBAR_ROW_SIZES: Readonly<Record<SidebarSize, string>> = {
+  chrome: "min-h-(--row-chrome)",
+  list: "min-h-(--row-list)",
+};
 
 /**
- * A row: 28 px, rounded, indented by level. Selection is a neutral fill (stronger while the tree
- * has focus) so badges and icons keep their contrast. The focus ring sits inside the row.
+ * A row: rounded, indented by level, its height from `SIDEBAR_ROW_SIZES`. Selection is a neutral
+ * fill (stronger while the tree has focus) so badges and icons keep their contrast. The focus ring
+ * sits inside the row.
  */
 export const SIDEBAR_ROW =
-  "group/row relative flex min-h-7 cursor-default items-center gap-1.5 rounded-sm ps-(--tree-indent) pe-2 -outline-offset-2 aria-selected:bg-fill-2 group-focus-within/tree:aria-selected:bg-fill-1 aria-disabled:text-label-disabled data-dragging:opacity-50 data-[drop=inside]:bg-fill-2 data-[drop=inside]:ring-2 data-[drop=inside]:ring-accent data-[drop=inside]:ring-inset before:pointer-events-none before:absolute before:end-0 before:start-(--tree-indent) before:hidden before:h-0.5 before:rounded-full before:bg-accent data-[drop=before]:before:block data-[drop=before]:before:-top-px data-[drop=after]:before:block data-[drop=after]:before:-bottom-px";
+  "group/row relative flex cursor-default items-center gap-1.5 rounded-sm ps-(--tree-indent) pe-2 -outline-offset-2 aria-selected:bg-fill-2 group-focus-within/tree:aria-selected:bg-fill-1 aria-disabled:text-label-disabled data-dragging:opacity-50 data-[drop=inside]:bg-fill-2 data-[drop=inside]:ring-2 data-[drop=inside]:ring-accent data-[drop=inside]:ring-inset before:pointer-events-none before:absolute before:end-0 before:start-(--tree-indent) before:hidden before:h-0.5 before:rounded-full before:bg-accent data-[drop=before]:before:block data-[drop=before]:before:-top-px data-[drop=after]:before:block data-[drop=after]:before:-bottom-px";
 
 export const SIDEBAR_SECTION =
-  "group/row relative flex min-h-7 cursor-default items-center gap-1 rounded-sm px-2 pt-2 text-subheadline font-semibold text-label-2 -outline-offset-2";
+  "group/row relative flex min-h-(--row-chrome) cursor-default items-center gap-1 rounded-sm px-2 pt-2 text-fine font-semibold text-label-2 -outline-offset-2";
 
 /** Points to the inline end when collapsed (flipped in RTL), down when expanded. */
 export const SIDEBAR_CHEVRON =
   "size-4 shrink-0 text-label-2 transition-[rotate] spring-snappy rtl:rotate-180 data-expanded:rotate-90 motion-reduce:transition-none";
 
-export const SIDEBAR_ICON = "flex shrink-0 text-accent-text [&_svg]:size-4";
+/** Icons are quiet: the accent marks actions and selection only (§2.1). */
+export const SIDEBAR_ICON = "flex shrink-0 text-label-2 [&_svg]:size-4";
 
+/** Takes the row's text size; flat, with the focus ring as its edge. */
 export const SIDEBAR_RENAME =
-  "min-w-0 flex-1 rounded-xs bg-content px-1 text-body text-label shadow-raised outline-2 outline-focus-ring";
+  "min-w-0 flex-1 rounded-xs bg-content px-1 text-label outline-2 outline-focus-ring";
 
 interface DragState {
   id: string;
@@ -129,6 +148,7 @@ export function Sidebar({
   canDrop,
   contextMenu,
   contextMenuLabel,
+  size = "chrome",
   className,
 }: SidebarProps) {
   const [selected, setSelected] = useControllableState<string | null>(
@@ -430,7 +450,7 @@ export function Sidebar({
         onPointerDown={(event) => {
           onRowPointerDown(row, event);
         }}
-        className={SIDEBAR_ROW}
+        className={cx(SIDEBAR_ROW, SIDEBAR_ROW_SIZES[size])}
       >
         {chevron}
         {node.icon !== undefined && (
@@ -467,7 +487,7 @@ export function Sidebar({
         const row = (event.target as Element).closest<HTMLElement>("[data-tree-id]");
         setContextId(row?.dataset["treeId"] ?? null);
       }}
-      className={cx(SIDEBAR, className)}
+      className={cx(SIDEBAR, SIDEBAR_SIZES[size], className)}
     >
       {rendered}
     </div>
