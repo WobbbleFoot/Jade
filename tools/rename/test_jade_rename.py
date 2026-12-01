@@ -297,6 +297,20 @@ class HandEdits(ModuleCase):
         self.assertEqual(r.text, "Jade")
         self.assertEqual(r.hand_edits_applied, 0)
 
+    def test_an_insertion_is_applied_once(self):
+        table = [("a.md", "\n## Up\n", "\n### Old volumes\n\n## Up\n")]
+        once = self.rn("x\n## Up\ny", path="a.md", hand_edits=table)
+        self.assertEqual(once.text, "x\n### Old volumes\n\n## Up\ny")
+        twice = self.rn(once.text, path="a.md", hand_edits=table)
+        self.assertEqual(twice.text, once.text)
+        self.assertEqual(twice.hand_edits_applied, 0)
+
+    def test_the_real_table_is_idempotent_on_its_own_output(self):
+        for path, old, new in self.jr.HAND_EDITS:
+            with self.subTest(path=path, old=old[:40]):
+                again = self.jr.rename_text(path, new, hand_edits=[(path, old, new)])
+                self.assertEqual(again.text, new)
+
     def test_other_path_is_untouched(self):
         table = [("a.md", "Athena stays", "x")]
         r = self.rn("Athena stays", path="b.md", hand_edits=table)

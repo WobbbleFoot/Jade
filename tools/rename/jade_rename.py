@@ -295,6 +295,8 @@ def rename_text(
     for p, old, new in table:
         if p != path:
             continue
+        if old in new and new in text:
+            continue  # an insertion that is already there: a second run changes nothing
         if old in text:
             text = text.replace(old, new, 1)
             res.hand_edits_applied += 1
