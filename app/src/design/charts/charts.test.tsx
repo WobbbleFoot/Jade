@@ -283,6 +283,9 @@ describe("RetentionTable", () => {
     // scrollable-region-focusable; found at 14 px text by gallery.a11y).
     expect(t.parentElement).toHaveClass("overflow-x-auto");
     expect(t.parentElement).toHaveAttribute("tabindex", "0");
+    // A focusable box needs a role and a name (review AW-PRIM round 1); one region, not two.
+    expect(screen.getByRole("region", { name: "True retention" })).toBe(t.parentElement);
+    expect(screen.getAllByRole("region")).toHaveLength(1);
   });
 });
 

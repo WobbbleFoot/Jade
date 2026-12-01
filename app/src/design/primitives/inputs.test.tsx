@@ -232,6 +232,31 @@ describe("Stepper", () => {
       "has-[:is(input,textarea):disabled]:text-label-disabled",
     );
   });
+
+  // Review AW-PRIM round 1: a fixed w-32 clipped "20 min" to "2C min" and "99,999" to "99,99"
+  // once the text grew to 17 px. The field is as wide as its widest value, in `ch`, so it grows
+  // with the text size; nothing outside sets a width that could clip it.
+  it.each([
+    [{ max: 99_999 }, "99,999"],
+    [{ max: 60 }, "60"],
+    [{ min: -5, max: 5 }, "-5"],
+    [{}, "99,999"],
+  ])("is wide enough for its widest value %o (%s)", (limits, widest) => {
+    renderThemed(
+      <Stepper
+        aria-label="Limit"
+        defaultValue={1}
+        decrementLabel="-"
+        incrementLabel="+"
+        locale="en"
+        {...limits}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Limit" });
+    expect(input.style.minWidth).toBe(`${String(widest.length + 1)}ch`);
+    const root = input.closest("[class*='inline-flex']");
+    expect(root?.className ?? "").not.toMatch(/(^|\s)w-\d/);
+  });
 });
 
 describe("Slider", () => {

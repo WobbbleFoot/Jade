@@ -33,7 +33,7 @@ export async function openApp(page: Page, { theme = "light", query = "" }: AppOp
     reduceMotion: "on",
   };
   await page.addInitScript((p) => {
-    localStorage.setItem("jade.appearance.v2", JSON.stringify(p));
+    localStorage.setItem("athena.appearance.v2", JSON.stringify(p));
   }, prefs);
   await page.clock.setFixedTime(new Date("2026-11-25T09:30:00"));
   await page.goto(query ? `/?${query}` : "/");

@@ -1,5 +1,5 @@
 import { type Page, expect } from "@playwright/test";
-import { type GalleryOpenParams, test } from "./gallery-helpers";
+import { type GalleryOpenParams, SECTION_IDS, test } from "./gallery-helpers";
 
 /**
  * The gallery walker (APPLE_WEB_HANDOFF §9 check 3; DESIGN_SYSTEM §2.2, §2.3, §3). Not visual, so
@@ -122,6 +122,31 @@ for (const look of LOOKS) {
         if (look.params.textSize === "xlarge") {
           expect(m.sideways, "the page scrolls sideways at Extra Large").toBeLessThanOrEqual(0);
         }
+      });
+    }
+  });
+}
+
+/**
+ * No number field cuts off its value, on every section, migrated or not (review AW-PRIM round 1:
+ * "20 min" showed as "2C min"). Number fields only: a long name may scroll inside a text field.
+ */
+function clippedNumbers(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLInputElement>("input[inputmode]")]
+      .filter((i) => ["numeric", "decimal"].includes(i.inputMode) && i.value !== "")
+      .filter((i) => i.getBoundingClientRect().width > 0 && i.scrollWidth > i.clientWidth + 1)
+      .map((i) => `"${i.value}" in ${String(i.clientWidth)} px (needs ${String(i.scrollWidth)})`),
+  );
+}
+
+const NUMBER_LOOKS = LOOKS.filter((l) => l.name === "Jade light" || l.name === "Extra Large");
+for (const look of NUMBER_LOOKS) {
+  test.describe(`walker number fields ${look.name}`, { tag: "@walker" }, () => {
+    for (const section of SECTION_IDS) {
+      test(section, async ({ galleryWalker }) => {
+        await galleryWalker.open(section, look.params);
+        expect(await clippedNumbers(galleryWalker.page)).toEqual([]);
       });
     }
   });

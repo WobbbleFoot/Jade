@@ -180,7 +180,7 @@ Springs are implemented in CSS (spring curves generated from these tokens, appli
 | `spring.smooth` | stiffness 320, damping 32 | Panels, list reorder, answer reveal, screen changes |
 | `spring.gentle` | stiffness 180, damping 26 | Sheets |
 | `ease.out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | CSS-only transitions |
-| `ease.fade` | `cubic-bezier(0.4, 0, 0.6, 1)` | Fades and colour changes, with `dur.medium` or shorter |
+| `ease.fade` | `cubic-bezier(0.4, 0, 0.6, 1)` | Fades (opacity), with `dur.medium` or shorter. Colours change at once; a soft colour change is an overlay whose opacity fades |
 | `dur.micro / short / medium / long` | 120 / 200 / 300 / 450 ms | Fallback durations |
 | `dur.card / land / enter / moment` | 100 / 160 / 240 / 400 ms | The budget by frequency, below: a card's content; a small landing; one step of entering a screen; a rare moment |
 | `stagger`, `rise` | 30 ms, 8 px | Entering a screen: at most three steps, 30 ms apart, each rising 8 px |
@@ -252,7 +252,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 - **Count** (`CountPill`). `ui`, tabular, plain coloured number (A-Q19), zero dimmed.
 - **Deck tile** (Today). A tile with the deck's name as its `tile-title` (at most two lines, the whole name in a tooltip), a thin bar split into new, learning and to review in their data colours, the three counts as dot, number and label, the names of its subdecks on one line that may end in an ellipsis, and a **Study** pill (`md`, secondary) that is always visible. The name opens the deck. At rest the tile is flat; on hover it lifts 2 px and a shadow fades in (160 ms).
 - **Session bar** (Study). One continuous bar, 6 px, for a session of any length: a full-length fill moved along its track by transform. Its leading end keeps the colour of the last answer until the next one, and lands there in 160 ms. This is the confirmation each answer gets (§1, rule 12.1).
-- **Progress ring.** The value arc is `--success-text` (plain `--success` is about 2:1 on white, under the 3:1 a graphic needs) on a `--fill-3` track with round ends; it moves by transform only (§2.5).
+- **Progress ring.** The value arc is `--success-text` (plain `--success` is about 2:1 on white, under the 3:1 a graphic needs) on a `--fill-3` track with round ends; it moves by transform only (§2.5). Until AW-REF-c builds the sweep (two half rings turned by transform, sequenced across 50 %), the ring jumps to its value.
 - **Undo chip** (Study). A secondary pill with its key hint that offers itself for 5 seconds after each answer, then fades out and cannot be clicked. It only fades; it never moves.
 - **Toolbar.** 48 px with the bar material. Its hairline and material appear once content scrolls beneath it (§2.5). Title in `ui` semibold; its buttons are `md`.
 - **Sidebar.** As app chrome: rows 32 px, `ui` labels, icons in `--label-2`, the selected row a `--fill-2` row with radius `--r-sm` (`--fill-1` while the sidebar has focus, as on macOS; `--fill-3` is too faint to mark a selection), group headers `fine` semibold in `--label-2`. As a content list (the deck list): rows 44 px with `reading` names.

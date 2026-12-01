@@ -39,6 +39,13 @@ function seededV1(v1: string, options?: { full?: boolean }) {
   };
 }
 
+// CLAUDE.md: identifiers keep their athena-* names until JADE-RENAME's script renames them
+// (review AW-PRIM round 1). Only the version moves.
+it("keeps the athena prefix until JADE-RENAME: athena.appearance.v1 → v2", () => {
+  expect(APPEARANCE_STORAGE_KEY).toBe("athena.appearance.v2");
+  expect(LEGACY_APPEARANCE_STORAGE_KEY).toBe("athena.appearance.v1");
+});
+
 describe("createLocalAppearanceStorage", () => {
   it("moves a saved blue accent to glaukos once", () => {
     const seed = JSON.stringify({ ...DEFAULT_APPEARANCE, accent: "blue" });

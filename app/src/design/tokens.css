@@ -9,9 +9,11 @@
  *   .reduce-motion                    reduce motion (OS or toggle)
  *   .reduce-transparency              opaque materials (OS or toggle)
  *   .platform-mac | -win | -linux     platform adaptation (§6)
- *   [data-accent]                     blue | purple | pink | red | orange | yellow | green | graphite
+ *   [data-accent]                     glaukos (default) | blue | purple | pink | red | orange |
+ *                                     yellow | green | graphite
  *   [data-text-size]                  small | default | large | xlarge (§2.2)
- *   [data-theme]                      default | graphite | paper | user:<id> (P14.03)
+ *   [data-theme]                      default (Jade) | deep-jade | graphite | paper |
+ *                                     user:<id> (P14.03)
  *
  * Colour rules (enforced by design/tokens.test.ts, DESIGN_SYSTEM §7):
  *   - label, label-2, label-3, *-text, count-* are text colours: ≥ 4.5:1 on every surface

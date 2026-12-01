@@ -18,21 +18,12 @@ const SRC = fileURLToPath(new URL("..", import.meta.url));
 /** Tests, generated bindings and the dev gallery (its motion lab plots raw spring numbers). */
 const EXEMPT = [/\.test\.tsx?$/, /^ipc\//, /^test\//, /^features\/dev-gallery\//];
 
-/** Moving and fading, and colour changes (§2.5: "fades and colour changes"). */
-const MAY_ANIMATE = new Set([
-  "opacity",
-  "transform",
-  "translate",
-  "scale",
-  "rotate",
-  "color",
-  "background-color",
-  "border-color",
-  "outline-color",
-  "text-decoration-color",
-  "fill",
-  "stroke",
-]);
+/**
+ * Moving and fading only: CLAUDE.md's hard rule (transform and opacity) and DESIGN_SYSTEM §2.5.
+ * A colour changes at once; where a soft change is wanted, an overlay's opacity fades (the
+ * `press` utility). Review AW-PRIM round 1 restored this from a list that let colours animate.
+ */
+const MAY_ANIMATE = new Set(["opacity", "transform", "translate", "scale", "rotate"]);
 /** Inside @keyframes only movement and opacity: a looping colour change is not in the language. */
 const MAY_KEYFRAME = new Set(["opacity", "transform", "translate", "scale", "rotate"]);
 
@@ -88,8 +79,11 @@ function utility(token: string): string {
 function classOffences(token: string): string[] {
   const u = utility(token);
   const out: string[] = [];
-  // Tailwind's bare `transition` and `transition-all` include box-shadow, filter and backdrop-filter.
-  if (u === "transition" || u === "transition-all" || u === "transition-shadow") out.push(u);
+  // Tailwind's bare `transition` and `transition-all` include box-shadow, filter and backdrop-filter;
+  // `transition-colors` animates colours, which change at once.
+  if (["transition", "transition-all", "transition-shadow", "transition-colors"].includes(u)) {
+    out.push(u);
+  }
   const list = /^transition-\[([^\]]+)\]$/.exec(u);
   if (list) {
     for (const property of (list[1] ?? "").split(",")) {
@@ -197,6 +191,9 @@ describe("motion only moves and fades (§2.5)", () => {
     ]);
     expect(classOffences("transition-all")).toEqual(["transition-all"]);
     expect(classOffences("transition")).toEqual(["transition"]);
+    // Colours change at once (CLAUDE.md: transform and opacity only).
+    expect(classOffences("transition-colors")).toEqual(["transition-colors"]);
+    expect(classOffences("transition-[opacity,color]")).toEqual(["transition on color"]);
     expect(classOffences("duration-300")).toEqual(["raw duration-300"]);
     expect(classOffences("delay-[80ms]")).toEqual(["raw delay-[80ms]"]);
     expect(classOffences("group-hover/row:scale-105")).toEqual(["hover scale-105"]);
