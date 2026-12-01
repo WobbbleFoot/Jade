@@ -1585,7 +1585,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Found by the re-read:** protocol §2a asks for `handoffs/<STEP>.md`, kept current; AW-PRIM had none and my notes' status block was of 18:42Z. **Written: `handoffs/AW-PRIM.md` (handoff 1)**; the notes' top now points to it.
 - No new plan: plan 4 with its two changes is approved and the next action (part f) is inside it.
 
-**01:04Z to 01:17Z on 2026-12-01 (`date -u` read at 01:04Z and 01:07Z) | OWNER, MSG, RUN, LOOK, COMMITS | the first pictures of the new parts**
+**01:04Z to 01:11Z on 2026-12-01 (`date -u` read at 01:04Z, 01:07Z and 01:11Z) | OWNER, MSG, RUN, LOOK, COMMITS | the first pictures of the new parts**
 - **OWNER:** switched this session to Opus 5.5 at high effort (`/model`, `/effort`), then, verbatim: **"resume again"**. I gave the five-line status the opening prompt asked for, then went on with part f.
 - **MSG-OUT (msg `08f9c80f`): "quiet please"** for a 10-minute picture window. **MSG-IN (master):** go; still on the machine: JADE-RENAME-a (cargo) and one ui-authoring Vitest step; it starts nothing new until my "done". (It also said the owner had closed my terminal by accident and the session was resumed.)
 - **Before the run:** the gallery's own captions moved to the new type (`layout.tsx` `Variant` caption `text-fine`; `Gallery.tsx` link, headings, group labels; `MotionLab.tsx` two lines): they used 10 px and would trip the walker's 12 px floor.
@@ -1599,7 +1599,8 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:17Z |
+| **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:11Z |
+| **MISTAKE 01:11Z:** a third guessed time (01:17Z) written before reading the clock, corrected at once. Rule, stricter: run `date -u` **first**, then write the entry | me | 01:11Z |
 | **Keep `handoffs/AW-PRIM.md` current** (protocol §2a: after each meaningful part, before anything slow, about every 40 tool calls); delete it in the step's final commit | me | 01:02Z |
 | **The master is `project-hercules-56` [656680] since 2026-12-01T00:27Z** (checked in its log on branch `record`) | — | 00:28Z |
 | **SELECT-TRIGGER-LANG is mine** (the closed trigger takes the selected option's `lang`/`dir`), after BATCH-23 is on main and merged in | BATCH-23 | 00:56Z |
