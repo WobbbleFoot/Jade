@@ -113,6 +113,9 @@ when both sides have content.
 
 ## Upgrades
 
+Upgrading an install from before the product was named Jade? Skip the two commands below and
+follow [Upgrading from before the rename](#upgrading-from-before-the-rename) instead, once.
+
 ```sh
 git pull
 cd deploy && docker compose up -d --build
@@ -126,25 +129,60 @@ checking out the previous version, rebuilding and, if a migration ran, restoring
 
 Installs from before the product was named Jade keep their data in the volume
 `deploy_athena-data`; the stack now uses `deploy_jade-data`. <!-- jade-rename: legacy -->
-The first upgrade after the rename replaces the plain upgrade above. Run it from `deploy/`. It
-backs up with the old version, stops the server, copies the data into a fresh volume (refusing a
-volume that already holds data, as `restore.sh` does) and only then starts the new server:
+The first upgrade after the rename replaces the plain upgrade above. Run it once, from `deploy/`,
+whether or not you have already run `git pull`. Paste the whole block: it stops at the first
+failure. It checks that the old volume exists, builds the new image while the server still runs,
+backs up the old volume, stops the server, copies the data into the new volume and only then
+starts the new server. The copy refuses an empty old volume, and a new volume that already holds
+data (as `restore.sh` does).
 
 ```sh
-docker compose --profile backup run --rm backup   # before git pull: backs up the old volume
-docker compose stop server
-git pull
-docker compose up --no-start --build server       # builds; creates the empty new volume
-OLD=deploy_athena-data  # jade-rename: legacy
-docker run --rm -v "$OLD":/from:ro -v deploy_jade-data:/to alpine sh -c \
-  '[ -z "$(ls -A /to)" ] || { echo "refusing: /to is not empty" >&2; exit 1; }; cp -a /from/. /to/'
-docker compose up -d server
-docker compose ps server                          # wait for healthy, then sync a client
+(
+  set -eu
+  OLD=deploy_athena-data  # jade-rename: legacy
+  NEW=deploy_jade-data
+  docker volume inspect "$OLD" >/dev/null || {
+    echo "no volume $OLD: find the old volume with docker volume ls" >&2; exit 1; }
+  git pull
+  docker compose build server                       # the server keeps running
+  docker run --rm -v "$OLD":/data -v "$PWD/backups":/backups \
+    -v "$PWD/scripts/backup.sh":/backup.sh:ro alpine:3 sh /backup.sh
+  docker compose stop server
+  docker compose up --no-start server               # creates the new, empty volume
+  docker volume inspect "$NEW" >/dev/null || {
+    echo "no volume $NEW: find the new volume with docker volume ls" >&2; exit 1; }
+  docker run --rm -v "$OLD":/from:ro -v "$NEW":/to alpine:3 sh -c '
+    [ -n "$(ls -A /from)" ] || { echo "refusing: the old volume is empty" >&2; exit 1; }
+    [ -z "$(ls -A /to)" ] || { echo "refusing: the new volume is not empty" >&2; exit 1; }
+    cp -a /from/. /to/'
+  docker compose up -d server
+  docker compose ps server                          # wait for healthy, then sync a client
+)
 ```
 
-If the copy refuses, a server has already run on `deploy_jade-data`: stop and find out which
-volume holds your accounts before you change either. Keep the old volume until your clients have
-synced, then remove it: `docker volume rm deploy_athena-data`. <!-- jade-rename: legacy -->
+Compose names volumes after the project: `deploy`, unless you use `-p` or `COMPOSE_PROJECT_NAME`.
+If the first check fails, set `OLD` and `NEW` to the names `docker volume ls` shows, and pass the
+same `-p` to every `docker compose` command. The backup goes to `deploy/backups`. It mounts the old
+volume writable, as the backup job does, because SQLite cannot back up a WAL database from a
+read-only mount.
+
+If the copy refuses, the server stays stopped. An empty old volume means `OLD` names the wrong
+volume. If the new volume is not empty and an earlier run of this block succeeded, you are done:
+your data is in the new volume, so start it with `docker compose up -d server`. If the plain
+upgrade ran first instead, the new server started on an empty volume, which holds only what was
+created since. Back it up and remove it, then run the block above again:
+
+```sh
+(
+  set -eu
+  docker compose --profile backup run --rm backup   # keeps a copy of the new volume
+  docker compose rm -s -f server                    # the container that uses it
+  docker volume rm deploy_jade-data
+)
+```
+
+Keep the old volume until your clients have synced. Then remove it and the old image:
+`docker volume rm deploy_athena-data` and `docker image rm athena-sync-server:local`. <!-- jade-rename: legacy -->
 
 The rename also changes, for operators:
 
