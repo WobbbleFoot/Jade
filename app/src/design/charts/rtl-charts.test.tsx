@@ -162,7 +162,7 @@ describe("bar chart geometry", () => {
     // Round 2, finding 3. BEFORE: `expect(l.map((x) => x.text)).toEqual(["10", "11", "12"])`.
     // AFTER: the same digits, read without the FSI/PDI isolation marks a mirrored label now
     // carries (they are zero-width; the test's point, that the digits are unchanged, is kept).
-    expect(l.map((x) => x.text.replace(/[⁦-⁩]/g, ""))).toEqual(["10", "11", "12"]);
+    expect(l.map((x) => x.text.replace(/[\u2066-\u2069]/g, ""))).toEqual(["10", "11", "12"]);
     expect(l[0]?.x).toBeGreaterThan(l[1]?.x ?? 0);
     expect(l[1]?.x).toBeGreaterThan(l[2]?.x ?? 0);
   });
@@ -388,8 +388,8 @@ describe("charts without a time axis do not mirror (finding 1)", () => {
 // undefined `unicode-bidi: plaintext`): in a mirrored plot every label is wrapped in FSI ... PDI.
 // Everywhere else the plot reads left to right exactly as before a4, so nothing is added.
 describe("chart text isolation (round 2, findings 3 and 4)", () => {
-  const FSI = "⁨";
-  const PDI = "⁩";
+  const FSI = "\u2068";
+  const PDI = "\u2069";
   const plotTexts = (c: HTMLElement) => [...c.querySelectorAll("svg text")];
   const LABELS = [{ key: "a", label: "28d+", values: [3] }];
 
@@ -409,7 +409,7 @@ describe("chart text isolation (round 2, findings 3 and 4)", () => {
     setDir("ltr");
     const { container } = render(<BarChart title="Reviews" data={LABELS} timeAxis />);
     for (const t of plotTexts(container)) {
-      expect(t.textContent).not.toMatch(/[⁦-⁩]/);
+      expect(t.textContent).not.toMatch(/[\u2066-\u2069]/);
       expect(t.hasAttribute("unicode-bidi")).toBe(false);
     }
   });
@@ -418,7 +418,7 @@ describe("chart text isolation (round 2, findings 3 and 4)", () => {
     setDir("rtl");
     const { container } = render(<Histogram title="Intervals" data={LABELS} />);
     for (const t of plotTexts(container)) {
-      expect(t.textContent).not.toMatch(/[⁦-⁩]/);
+      expect(t.textContent).not.toMatch(/[\u2066-\u2069]/);
       expect(t.hasAttribute("unicode-bidi")).toBe(false);
     }
   });
@@ -567,6 +567,7 @@ describe("chart formatting keeps the system's formats (review rounds 1 and 2)", 
   };
   /** What `new Intl.DateTimeFormat()` resolves to: ICU's default, which follows the region. */
   function system(tag: string) {
+    vi.restoreAllMocks(); // a second call must wrap the real method, not the first spy
     const real = Intl.DateTimeFormat.prototype.resolvedOptions;
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
       this: Intl.DateTimeFormat,
@@ -633,8 +634,8 @@ describe("chart formatting keeps the system's formats (review rounds 1 and 2)", 
   // Round 2, finding 2: the source is what `Intl(undefined)` resolved to (ICU's default, which
   // follows the region), not `navigator.language` (the UI-language preference).
   it("language en-US with region GB keeps en-GB dates (finding 2)", () => {
-    vi.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
     system("en-GB");
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
     setLocale("en");
     expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("en-GB", DATE_OPTS).format(SAMPLE));
   });
@@ -646,11 +647,17 @@ describe("chart formatting keeps the system's formats (review rounds 1 and 2)", 
   });
 
   it("pseudo-locales format as English, whatever ICU or the system knows (finding 6)", () => {
-    system("de-DE");
-    for (const code of ["ar-XB", "en-XA"]) {
-      setLocale(code, {}, true);
-      expect(M.formatDate(SAMPLE)).toBe(new Intl.DateTimeFormat("en-US", DATE_OPTS).format(SAMPLE));
-      expect(M.formatNumber(1234.5)).toBe("1,234.5");
+    // en-GB is the case that tells the two rules apart: it is the same language as the pseudo
+    // locale's English, so only an early return (not the language match) keeps it out.
+    for (const tag of ["de-DE", "en-GB"]) {
+      system(tag);
+      for (const code of ["ar-XB", "en-XA"]) {
+        setLocale(code, {}, true);
+        expect(M.formatDate(SAMPLE), `${code} on ${tag}`).toBe(
+          new Intl.DateTimeFormat("en-US", DATE_OPTS).format(SAMPLE),
+        );
+        expect(M.formatNumber(1234.5)).toBe("1,234.5");
+      }
     }
   });
 });

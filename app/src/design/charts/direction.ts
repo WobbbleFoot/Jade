@@ -59,7 +59,7 @@ export function useMirror(timeAxis: boolean | undefined): boolean {
  * lays out as it always did.
  */
 export function isolate(text: string, mirrored: boolean): string {
-  return mirrored ? `⁨${text}⁩` : text;
+  return mirrored ? `\u2068${text}\u2069` : text;
 }
 
 /**
