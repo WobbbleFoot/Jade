@@ -1,8 +1,8 @@
-//! `media_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `media_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, JobRegistry, mutate, with_col, with_col_job};
@@ -26,7 +26,7 @@ pub async fn media_check(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     job_id: u32,
-) -> Result<athena_core::media::MediaCheckOutput, AppError> {
+) -> Result<jade_core::media::MediaCheckOutput, AppError> {
     with_col_job(&window, &state, &jobs, job_id, |col, job| {
         col.check_media(job)
     })
@@ -41,7 +41,7 @@ pub async fn media_trash_unused(
     state: State<'_, AppState>,
 
     names: Vec<String>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.trash_unused_media(&names)).await
 }
 
@@ -66,8 +66,8 @@ pub async fn media_tag_missing(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    output: athena_core::media::MediaCheckOutput,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    output: jade_core::media::MediaCheckOutput,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.tag_missing_media(&output)).await
 }
 
@@ -75,7 +75,7 @@ pub async fn media_tag_missing(
 mod tests {
     //! The command bodies run these core calls through `with_col` against a temp profile.
     use crate::profile::{AppState, ProfileStore, store::tests::TempDir, with_col};
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     #[test]
@@ -105,7 +105,7 @@ mod tests {
     }
 
     use crate::profile::{JobRegistry, jobs::run_job};
-    use athena_core::notetype::StockNotetypeKind;
+    use jade_core::notetype::StockNotetypeKind;
 
     fn open(dir: &TempDir) -> AppState {
         let st = AppState::new(
@@ -117,7 +117,7 @@ mod tests {
     }
 
     /// Stock Basic note type id; sets its CSS when given.
-    async fn basic(st: &AppState, css: Option<&'static str>) -> athena_core::ids::NotetypeId {
+    async fn basic(st: &AppState, css: Option<&'static str>) -> jade_core::ids::NotetypeId {
         with_col(st, move |col| {
             let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
             let mut nt = col
@@ -135,9 +135,9 @@ mod tests {
 
     async fn add_note(
         st: &AppState,
-        nt: athena_core::ids::NotetypeId,
+        nt: jade_core::ids::NotetypeId,
         front: &'static str,
-    ) -> athena_core::ids::NoteId {
+    ) -> jade_core::ids::NoteId {
         with_col(st, move |col| {
             let mut n = col.new_note(nt)?;
             n.fields = vec![front.into(), "b".into()];
@@ -149,7 +149,7 @@ mod tests {
         .output
     }
 
-    async fn check(st: &AppState, id: u32) -> athena_core::media::MediaCheckOutput {
+    async fn check(st: &AppState, id: u32) -> jade_core::media::MediaCheckOutput {
         run_job(
             st,
             &JobRegistry::new(),

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Hercules (the Jade app)
 
-You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant; from 2026-11-30 also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. Until step JADE-RENAME lands, existing crate, path and identifier names still read `athena-*`; use them as they are, and never rename them by hand. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
+You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant, and also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
 - **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**
@@ -48,4 +48,4 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - `just check` → full lint + typecheck + test
 - `just bindings` → regenerate TypeScript IPC bindings
 - `just parity` → run Rust tests against committed parity fixtures
-- `cargo run -p athena-cli -- --help` → inspect/import/export collections from the terminal
+- `cargo run -p jade-cli -- --help` → inspect/import/export collections from the terminal

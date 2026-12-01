@@ -1,4 +1,4 @@
-// Reference copy of the Anki protobuf messages Athena reads and writes in `.apkg`/`.colpkg`
+// Reference copy of the Anki protobuf messages Jade reads and writes in `.apkg`/`.colpkg`
 // packages (ANALYSIS §20.1 RULE: field numbers must match Anki's).
 //
 // This file is documentation only: there is no protoc/prost-build step. The Rust structs are

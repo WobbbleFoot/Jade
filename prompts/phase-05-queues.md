@@ -40,6 +40,6 @@
 **Commit:** `test(parity): fixture generator (P05.06a)`
 
 ### P05.06b — Parity harness: Rust replay
-**Do:** Rust test suite in `crates/testkit` replaying every scenario through `athena-core` with `FuzzMode::Off`; one test per fixture file with a readable diff on mismatch. `just parity` runs it. Wire it into gate G2.
+**Do:** Rust test suite in `crates/testkit` replaying every scenario through `jade-core` with `FuzzMode::Off`; one test per fixture file with a readable diff on mismatch. `just parity` runs it. Wire it into gate G2.
 **Done when:** all scheduler/queue fixtures pass, or every mismatch is a documented, deliberate difference in `OPEN_QUESTIONS.md`. (Template/search/apkg fixtures are enabled as those features land.)
 **Commit:** `test(parity): Rust replay of parity fixtures (P05.06b)`

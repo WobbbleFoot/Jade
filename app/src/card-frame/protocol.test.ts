@@ -116,7 +116,7 @@ describe("parseFrameMessage", () => {
       type: "link:open",
       url: "https://example.org/a",
     });
-    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "athena://x", "nonsense"])
+    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "jade://x", "nonsense"])
       expect(parseFrameMessage({ v: 1, type: "link:open", url })).toBeNull();
   });
 

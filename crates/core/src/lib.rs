@@ -1,4 +1,4 @@
-//! `athena-core`: all domain logic for Athena (ADR-0001).
+//! `jade-core`: all domain logic for Jade (ADR-0001).
 //!
 //! Tauri commands, the CLI and the sync server are thin adapters over this crate.
 //! The module list is master-owned (see `docs/orchestration/ORCHESTRATION.md` §1); module →

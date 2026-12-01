@@ -1,6 +1,6 @@
 //! Collection sync client (SYNC_PROTOCOL §4, §6). Never talks to AnkiWeb.
 //!
-//! Owner: sync (P13.06). Contract: master. Wire types live in `athena-sync-types`.
+//! Owner: sync (P13.06). Contract: master. Wire types live in `jade-sync-types`.
 
 pub mod account;
 pub mod auth_file;

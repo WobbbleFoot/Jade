@@ -1,10 +1,10 @@
-"""Cross-check (P08.04, PARITY-EXPORT): the official `anki` package must import Athena's .apkg exports.
+"""Cross-check (P08.04, PARITY-EXPORT): the official `anki` package must import Jade's .apkg exports.
 
 Usage:
-  ATHENA_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p athena-core exports_for_the_anki_cross_check
+  JADE_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p jade-core exports_for_the_anki_cross_check
   python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json
 
-For each `athena-*.apkg` in the directory, imports it into a fresh Anki collection and compares
+For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
 flags) and revlog count with packages.json (what Anki reported for the source collection; its today is day 0).
 Exits non-zero on any mismatch.
@@ -101,7 +101,7 @@ def check(path, expected):
 
 
 def check_scratch(path, exp):
-    """A deck built from scratch in Athena (PARITY-EXPORT): notes, cards, scheduling, revlog,
+    """A deck built from scratch in Jade (PARITY-EXPORT): notes, cards, scheduling, revlog,
     media and note types as real Anki sees them after importing."""
     tmp = tempfile.mkdtemp()
     col = Collection(os.path.join(tmp, "c.anki2"))
@@ -200,7 +200,7 @@ def main():
             scratch_exp = json.load(f)
         found = 0
         for name in sorted(os.listdir(directory)):
-            if name.startswith("athena-scratch-") and name.endswith(".apkg"):
+            if name.startswith("jade-scratch-") and name.endswith(".apkg"):
                 found += 1
                 problems = check_scratch(os.path.join(directory, name), scratch_exp)
                 print(f"{name}: {'OK' if not problems else 'FAIL'}")
@@ -215,7 +215,7 @@ def main():
     with open(expected_path) as f:
         expected = json.load(f)["scenarios"][0]["output"]
     for name in sorted(os.listdir(directory)):
-        if not (name.startswith("athena-") and name.endswith(".apkg")) or name.startswith("athena-scratch-"):
+        if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith("jade-scratch-"):
             continue
         problems = check(os.path.join(directory, name), expected)
         print(f"{name}: {'OK' if not problems else 'FAIL'}")

@@ -43,7 +43,7 @@ def main() -> int:
         path = TAURI / "icons" / name
         digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
         check(bool(digest) and digest != template, f"{name} is our own icon, not Tauri's template")
-    check((ROOT / "packaging" / "icon" / "athena-icon.svg").is_file(), "icon master SVG exists")
+    check((ROOT / "packaging" / "icon" / "jade-icon.svg").is_file(), "icon master SVG exists")
 
     print("file associations and scheme")
     exts = sorted(e for a in bundle.get("fileAssociations", []) for e in a["ext"])
@@ -51,7 +51,7 @@ def main() -> int:
     for a in bundle.get("fileAssociations", []):
         check(bool(a.get("mimeType")), f"{a['ext']} has a MIME type (Linux .desktop MimeType)")
     schemes = conf.get("plugins", {}).get("deep-link", {}).get("desktop", {}).get("schemes", [])
-    check(schemes == ["athena"], f"deep-link scheme is athena (got {schemes})")
+    check(schemes == ["jade"], f"deep-link scheme is jade (got {schemes})")
 
     print("legal files")
     resources = bundle.get("resources", {})

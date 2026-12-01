@@ -16,9 +16,9 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use athena_core::backup::BackupJob;
-use athena_core::progress::JobContext;
-use athena_core::{AppError, AppErrorKind};
+use jade_core::backup::BackupJob;
+use jade_core::progress::JobContext;
+use jade_core::{AppError, AppErrorKind};
 use tauri_specta::Event;
 
 use super::state::AppState;
@@ -191,8 +191,8 @@ pub fn spawn(app: tauri::AppHandle) {
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::backup::list_backups;
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::backup::list_backups;
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     // 2023-11-14 22:13:20 UTC; with offset 0 and rollover 04:00 the next day starts at

@@ -77,7 +77,7 @@ impl Catalogue {
         self.windows
             .get(&kind)
             .map(|title| expand(title))
-            .unwrap_or_else(|| athena_core::brand::APP_NAME.to_owned())
+            .unwrap_or_else(|| jade_core::brand::APP_NAME.to_owned())
     }
 
     /// The title of a shell-handled item (Quit, Close Window on Linux).
@@ -107,7 +107,7 @@ pub fn catalogue() -> Result<&'static Catalogue, String> {
 }
 
 fn expand(title: &str) -> String {
-    title.replace("{app}", athena_core::brand::APP_NAME)
+    title.replace("{app}", jade_core::brand::APP_NAME)
 }
 
 /// The wire name of an action: native menu item id, `actions.json` key and bus action name.
@@ -304,7 +304,7 @@ mod tests {
         }
         assert_eq!(
             cat.window_title(WindowKind::Main),
-            athena_core::brand::APP_NAME
+            jade_core::brand::APP_NAME
         );
     }
 

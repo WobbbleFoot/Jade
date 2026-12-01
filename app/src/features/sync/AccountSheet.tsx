@@ -1,5 +1,5 @@
 /**
- * Sign-in sheet: server address (required: Athena has no built-in account; self-hosters enter
+ * Sign-in sheet: server address (required: Jade has no built-in account; self-hosters enter
  * their own server), username and password. The password is sent to core and never kept.
  */
 import { useState } from "react";

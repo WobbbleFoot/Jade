@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 use axum::Router;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::StatusCode;
@@ -15,6 +13,8 @@ use axum::http::request::Parts;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
@@ -153,7 +153,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::MEDIA_SANITY, post(media::sanity))
         // A batch holds up to 100 MiB of files plus zip overhead.
         .layer(DefaultBodyLimit::max(
-            usize::try_from(athena_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX)
+            usize::try_from(jade_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX)
                 + 1024 * 1024,
         ));
     let v1 = Router::new()
@@ -255,7 +255,7 @@ async fn require_version(request: Request, next: Next) -> Response {
     if !is_supported_version(header) {
         return ServerError::new(
             ErrorKind::Invalid,
-            format!("Please update {}", athena_core::brand::APP_NAME),
+            format!("Please update {}", jade_core::brand::APP_NAME),
         )
         .with_status(StatusCode::UPGRADE_REQUIRED)
         .into_response();
@@ -458,7 +458,7 @@ mod version_message_tests {
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
             json["error"]["message"],
-            format!("Please update {}", athena_core::brand::APP_NAME)
+            format!("Please update {}", jade_core::brand::APP_NAME)
         );
     }
 }

@@ -1,12 +1,12 @@
 //! Opening things from outside the app (P09.06): file associations (`.apkg`, `.colpkg`),
-//! drag & drop onto any window, and `athena://` deep links.
+//! drag & drop onto any window, and `jade://` deep links.
 //!
 //! Everything is turned into one `deep_link` event for the main window:
-//! - `athena://import?file=<percent-encoded absolute path>`: created **only** here, from a file
+//! - `jade://import?file=<percent-encoded absolute path>`: created **only** here, from a file
 //!   the OS or a drop handed us. An external URL of this form is rejected, so a web page can't
 //!   make the app open an arbitrary local file.
-//! - `athena://study/<deck>`: allowed from outside.
-//! - `athena://import?url=…` (remote download) is rejected (off by default for security; no
+//! - `jade://study/<deck>`: allowed from outside.
+//! - `jade://import?url=…` (remote download) is rejected (off by default for security; no
 //!   setting enables it yet).
 //!
 //! Links that arrive before the UI is listening (first launch with a file argument) are
@@ -16,8 +16,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The app's URL scheme.
-pub const SCHEME: &str = "athena";
-/// Package extensions routed to the Import sheet (`.athenaplugin` later, P14.01).
+pub const SCHEME: &str = "jade";
+/// Package extensions routed to the Import sheet (`.jadeplugin` later, P14.01).
 pub const IMPORT_EXTENSIONS: &[&str] = &["apkg", "colpkg"];
 /// Longest deep link accepted.
 const MAX_LINK_LEN: usize = 2048;
@@ -32,7 +32,7 @@ pub fn file_link(path: &Path) -> Option<String> {
     Some(format!("{SCHEME}://import?file={}", percent_encode(text)))
 }
 
-/// Validates a deep link from outside the app. Only `athena://study/<deck>` passes.
+/// Validates a deep link from outside the app. Only `jade://study/<deck>` passes.
 pub fn accept_external(url: &str) -> Option<String> {
     if url.len() > MAX_LINK_LEN || url.chars().any(char::is_control) {
         return None;
@@ -147,7 +147,7 @@ mod tests {
         let apkg = dir.path().join("My Deck (1).APKG");
         std::fs::write(&apkg, b"x").unwrap();
         let link = file_link(&apkg).unwrap();
-        assert!(link.starts_with("athena://import?file="), "{link}");
+        assert!(link.starts_with("jade://import?file="), "{link}");
         assert!(link.contains("My%20Deck%20%281%29.APKG"));
         assert_eq!(file_link(Path::new("relative/deck.apkg")), None);
         assert_eq!(file_link(Path::new("/tmp/notes.txt")), None);
@@ -166,35 +166,35 @@ mod tests {
                 .to_string_lossy()
                 .into_owned(),
             "--flag".into(),
-            "athena://study/Spanish".into(),
-            "athena://import?file=/etc/passwd".into(),
+            "jade://study/Spanish".into(),
+            "jade://import?file=/etc/passwd".into(),
         ];
         let links = links_from_args(args);
         assert_eq!(links.len(), 2, "{links:?}");
-        assert!(links[0].starts_with("athena://import?file="));
-        assert_eq!(links[1], "athena://study/Spanish");
+        assert!(links[0].starts_with("jade://import?file="));
+        assert_eq!(links[1], "jade://study/Spanish");
     }
 
     #[test]
     fn external_links_are_allowlisted() {
         assert_eq!(
-            accept_external("athena://study/Japanese%3A%3AVocab/").as_deref(),
-            Some("athena://study/Japanese%3A%3AVocab")
+            accept_external("jade://study/Japanese%3A%3AVocab/").as_deref(),
+            Some("jade://study/Japanese%3A%3AVocab")
         );
         for bad in [
-            "athena://import?file=/etc/passwd", // only created internally
-            "athena://import?url=https://evil.example/x.apkg", // remote import disabled
-            "athena://study/",
-            "athena://study/x?y=1",
-            "athena://settings",
-            "athena:study/x",
+            "jade://import?file=/etc/passwd", // only created internally
+            "jade://import?url=https://evil.example/x.apkg", // remote import disabled
+            "jade://study/",
+            "jade://study/x?y=1",
+            "jade://settings",
+            "jade:study/x",
             "https://study/x",
-            "athena://study/a\nb",
+            "jade://study/a\nb",
         ] {
             assert_eq!(accept_external(bad), None, "{bad}");
         }
         assert_eq!(
-            accept_external(&format!("athena://study/{}", "a".repeat(3000))),
+            accept_external(&format!("jade://study/{}", "a".repeat(3000))),
             None
         );
     }
@@ -235,11 +235,11 @@ mod tests {
     #[test]
     fn links_queue_until_the_ui_takes_them() {
         let pending = PendingLinks::default();
-        assert!(pending.offer(vec!["athena://study/A".into()]).is_empty());
-        assert_eq!(pending.take(), vec!["athena://study/A".to_owned()]);
+        assert!(pending.offer(vec!["jade://study/A".into()]).is_empty());
+        assert_eq!(pending.take(), vec!["jade://study/A".to_owned()]);
         assert_eq!(
-            pending.offer(vec!["athena://study/B".into()]),
-            vec!["athena://study/B".to_owned()],
+            pending.offer(vec!["jade://study/B".into()]),
+            vec!["jade://study/B".to_owned()],
             "after the UI is ready links go straight out"
         );
         assert!(pending.take().is_empty());

@@ -1,6 +1,6 @@
 # Master handoff: 146/166, owner away, three fix builds and BATCH-22 in flight (written 2026-11-30T18:51Z)
 
-You are the fresh master of Project Hercules. The product is **Jade** (inside the code too; existing `athena-*` names stay until step JADE-RENAME lands). The previous master is session `project-hercules-25` (id `9dfb31e2`, now listed as `fix-latex-sandbox-bypass`, ref `af6d8a`). It handed over at 68 % context with no compaction used, because the owner asked for a new master. Address the owner as **wobbblefoot**.
+You are the fresh master of Project Hercules. The product is **Jade** (inside the code too). The previous master is session `project-hercules-25` (id `9dfb31e2`, now listed as `fix-latex-sandbox-bypass`, ref `af6d8a`). It handed over at 68 % context with no compaction used, because the owner asked for a new master. Address the owner as **wobbblefoot**.
 
 **The owner is away** from 2026-11-30T18:47Z for about 5 to 8 hours (back between about 2026-12-01T00:00Z and 03:00Z). You keep working and deciding. Read §0 first.
 

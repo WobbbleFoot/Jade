@@ -4,11 +4,11 @@ Prompt for an external research agent, written by the master at the owner's requ
 
 ---
 
-You are a senior frontend performance engineer. Research and propose ways to make **Athena** start faster, by shrinking and restructuring the JavaScript that loads at startup. Speed comes first: optimise for the time until the first screen is usable. Byte count is the measure we gate on, but it is not the goal in itself. Ideate broadly, then rank your ideas.
+You are a senior frontend performance engineer. Research and propose ways to make **Jade** start faster, by shrinking and restructuring the JavaScript that loads at startup. Speed comes first: optimise for the time until the first screen is usable. Byte count is the measure we gate on, but it is not the goal in itself. Ideate broadly, then rank your ideas.
 
 ## The app
 
-- Athena is a desktop spaced-repetition app (an Anki-compatible flashcard app) built with Tauri 2.
+- Jade is a desktop spaced-repetition app (an Anki-compatible flashcard app) built with Tauri 2.
 - It uses a Rust core and a React UI inside the system webview: WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux.
 - There is no network at startup; every asset comes from local disk through Tauri's custom protocol. Parse and compile time and main-thread work matter more than transfer size.
 - First screen: an app frame (sidebar plus toolbar) and the "Today" screen: a greeting, a due-cards summary with a "Study All" button, a 12-week heatmap and a deck tree.

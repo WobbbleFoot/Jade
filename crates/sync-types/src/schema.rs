@@ -35,7 +35,7 @@ pub fn protocol_schema() -> Value {
     let definitions: Map<String, Value> = generator.take_definitions(true);
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "Athena Sync protocol",
+        "title": "Jade Sync protocol",
         "protocol_version": PROTOCOL_VERSION,
         "error": error.to_value(),
         "endpoints": endpoint_list,

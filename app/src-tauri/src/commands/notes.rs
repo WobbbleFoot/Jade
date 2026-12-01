@@ -1,8 +1,8 @@
-//! `notes_*` commands. Owner: templates. Bodies are thin adapters over `athena-core`
+//! `notes_*` commands. Owner: templates. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, JobRegistry, mutate, with_col, with_col_job};
@@ -13,8 +13,8 @@ use crate::profile::{AppState, JobRegistry, mutate, with_col, with_col_job};
 pub async fn notes_new(
     state: State<'_, AppState>,
 
-    notetype_id: athena_core::ids::NotetypeId,
-) -> Result<athena_core::notes::Note, AppError> {
+    notetype_id: jade_core::ids::NotetypeId,
+) -> Result<jade_core::notes::Note, AppError> {
     with_col(&state, move |col| col.new_note(notetype_id)).await
 }
 
@@ -24,8 +24,8 @@ pub async fn notes_new(
 pub async fn notes_get(
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NoteId,
-) -> Result<Option<athena_core::notes::Note>, AppError> {
+    id: jade_core::ids::NoteId,
+) -> Result<Option<jade_core::notes::Note>, AppError> {
     with_col(&state, move |col| col.get_note(id)).await
 }
 
@@ -35,8 +35,8 @@ pub async fn notes_get(
 pub async fn notes_card_ids(
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NoteId,
-) -> Result<Vec<athena_core::ids::CardId>, AppError> {
+    id: jade_core::ids::NoteId,
+) -> Result<Vec<jade_core::ids::CardId>, AppError> {
     with_col(&state, move |col| col.card_ids_of_note(id)).await
 }
 
@@ -47,9 +47,9 @@ pub async fn notes_add(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    note: athena_core::notes::Note,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::NoteId>, AppError> {
+    note: jade_core::notes::Note,
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError> {
     mutate(&window, &state, move |col| {
         let mut note = note;
         col.add_note(&mut note, deck_id)
@@ -64,8 +64,8 @@ pub async fn notes_update(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    note: athena_core::notes::Note,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    note: jade_core::notes::Note,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         let mut note = note;
         col.update_note(&mut note)
@@ -80,8 +80,8 @@ pub async fn notes_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    ids: Vec<athena_core::ids::NoteId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    ids: Vec<jade_core::ids::NoteId>,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.remove_notes(&ids)).await
 }
 
@@ -91,8 +91,8 @@ pub async fn notes_remove(
 pub async fn notes_fields_check(
     state: State<'_, AppState>,
 
-    note: athena_core::notes::Note,
-) -> Result<athena_core::notes::NoteFieldsState, AppError> {
+    note: jade_core::notes::Note,
+) -> Result<jade_core::notes::NoteFieldsState, AppError> {
     with_col(&state, move |col| col.note_fields_check(&note)).await
 }
 
@@ -102,10 +102,10 @@ pub async fn notes_fields_check(
 pub async fn notes_find_duplicates(
     state: State<'_, AppState>,
 
-    notetype_id: athena_core::ids::NotetypeId,
+    notetype_id: jade_core::ids::NotetypeId,
     field_name: String,
     search: String,
-) -> Result<Vec<athena_core::notes::DuplicateGroup>, AppError> {
+) -> Result<Vec<jade_core::notes::DuplicateGroup>, AppError> {
     with_col(&state, move |col| {
         col.find_duplicates(notetype_id, &field_name, &search)
     })
@@ -119,9 +119,9 @@ pub async fn notes_add_image_occlusion(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    note: athena_core::image_occlusion::ImageOcclusionNote,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::NoteId>, AppError> {
+    note: jade_core::image_occlusion::ImageOcclusionNote,
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError> {
     mutate(&window, &state, move |col| {
         col.add_image_occlusion_note(note, deck_id)
     })
@@ -134,8 +134,8 @@ pub async fn notes_add_image_occlusion(
 pub async fn notes_get_image_occlusion(
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NoteId,
-) -> Result<athena_core::image_occlusion::ImageOcclusionNote, AppError> {
+    id: jade_core::ids::NoteId,
+) -> Result<jade_core::image_occlusion::ImageOcclusionNote, AppError> {
     with_col(&state, move |col| col.get_image_occlusion_note(id)).await
 }
 
@@ -146,9 +146,9 @@ pub async fn notes_update_image_occlusion(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NoteId,
-    note: athena_core::image_occlusion::ImageOcclusionNote,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    id: jade_core::ids::NoteId,
+    note: jade_core::image_occlusion::ImageOcclusionNote,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         col.update_image_occlusion_note(id, note)
     })
@@ -163,9 +163,9 @@ pub async fn notes_generate_latex(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
 
-    note_ids: Vec<athena_core::ids::NoteId>,
+    note_ids: Vec<jade_core::ids::NoteId>,
     job_id: u32,
-) -> Result<athena_core::latex::LatexOutput, AppError> {
+) -> Result<jade_core::latex::LatexOutput, AppError> {
     with_col_job(&window, &state, &jobs, job_id, move |col, job| {
         col.generate_latex_images(&note_ids, job)
     })
@@ -177,8 +177,8 @@ mod tests {
     //! The command bodies run these exact core calls through `with_col` (a `Window` for
     //! `mutate` cannot be built without tauri's test feature), against a temp profile.
     use crate::profile::{AppState, ProfileStore, store::tests::TempDir, with_col};
-    use athena_core::notetype::StockNotetypeKind;
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::notetype::StockNotetypeKind;
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     fn open(dir: &TempDir) -> AppState {
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn image_occlusion_add_get_update_round_trip() {
-        use athena_core::image_occlusion::{ImageOcclusionNote, Occlusion, OcclusionShape};
+        use jade_core::image_occlusion::{ImageOcclusionNote, Occlusion, OcclusionShape};
         let dir = TempDir::new("test-notes-io");
         let st = open(&dir);
         let rect = |left: f32| OcclusionShape::Rect {
@@ -375,9 +375,9 @@ mod tests {
             Arc::new(FixedClock::new(TimestampMillis(1))),
         );
         let err = tauri::async_runtime::block_on(with_col(&st, |col| {
-            col.get_note(athena_core::ids::NoteId(1))
+            col.get_note(jade_core::ids::NoteId(1))
         }))
         .unwrap_err();
-        assert_eq!(err.kind, athena_core::AppErrorKind::NotFound);
+        assert_eq!(err.kind, jade_core::AppErrorKind::NotFound);
     }
 }

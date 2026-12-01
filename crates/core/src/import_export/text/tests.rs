@@ -78,7 +78,7 @@ impl Drop for TempFile {
 
 fn file(content: &str) -> TempFile {
     let path = std::env::temp_dir().join(format!(
-        "athena-p0806-{}-{:016x}.txt",
+        "jade-p0806-{}-{:016x}.txt",
         std::process::id(),
         rand::random::<u64>()
     ));
@@ -482,7 +482,7 @@ fn cancelled_import_rolls_back() {
 #[test]
 fn non_utf8_is_import_failed() {
     let mut col = col();
-    let path = std::env::temp_dir().join(format!("athena-p0806-bad-{}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-p0806-bad-{}.txt", std::process::id()));
     std::fs::write(&path, [0xff, 0xfe, 0x00, 0x41]).unwrap();
     let guard = TempFile(path);
     let err = col.get_csv_metadata(&guard.0, None, None).unwrap_err();

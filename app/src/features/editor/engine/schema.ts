@@ -138,7 +138,7 @@ export const FieldHardBreak = Node.create({
 });
 
 export interface FieldImageOptions {
-  /** Maps a media filename to a URL the editor can display (e.g. `athena-media://…`). */
+  /** Maps a media filename to a URL the editor can display (e.g. `jade-media://…`). */
   mediaUrl: (filename: string) => string;
 }
 
@@ -177,12 +177,12 @@ export const FieldSound = Node.create({
       parseHTML: (el: HTMLElement) => el.getAttribute("data-filename") ?? "",
     },
   }),
-  parseHTML: () => [{ tag: "span[data-athena-sound]" }],
+  parseHTML: () => [{ tag: "span[data-jade-sound]" }],
   renderHTML({ node }) {
     const filename = stringAttr(node, "filename");
     return [
       "span",
-      { "data-athena-sound": "", "data-filename": filename, contenteditable: "false" },
+      { "data-jade-sound": "", "data-filename": filename, contenteditable: "false" },
       `[sound:${filename}]`,
     ];
   },
@@ -206,14 +206,14 @@ export const FieldMathjax = Node.create({
       parseHTML: (el: HTMLElement) => el.hasAttribute("data-display"),
     },
   }),
-  parseHTML: () => [{ tag: "span[data-athena-mathjax]" }],
+  parseHTML: () => [{ tag: "span[data-jade-mathjax]" }],
   renderHTML({ node }) {
     const latex = stringAttr(node, "latex");
     const display = node.attrs["display"] === true;
     return [
       "span",
       {
-        "data-athena-mathjax": "",
+        "data-jade-mathjax": "",
         "data-latex": latex,
         ...(display ? { "data-display": "" } : {}),
         contenteditable: "false",
@@ -245,10 +245,10 @@ export const FieldRawInline = Node.create({
   inline: true,
   atom: true,
   addAttributes: () => rawHtmlSpec,
-  parseHTML: () => [{ tag: "span[data-athena-raw]" }],
+  parseHTML: () => [{ tag: "span[data-jade-raw]" }],
   renderHTML({ node }) {
     const { tag, text } = rawLabel(stringAttr(node, "html"));
-    return ["span", { "data-athena-raw": "", "data-tag": tag, contenteditable: "false" }, text];
+    return ["span", { "data-jade-raw": "", "data-tag": tag, contenteditable: "false" }, text];
   },
 });
 
@@ -258,10 +258,10 @@ export const FieldRawBlock = Node.create({
   group: "block",
   atom: true,
   addAttributes: () => ({ ...rawHtmlSpec, wsBefore: wsSpec, wsAfter: wsSpec }),
-  parseHTML: () => [{ tag: "div[data-athena-raw]" }],
+  parseHTML: () => [{ tag: "div[data-jade-raw]" }],
   renderHTML({ node }) {
     const { tag, text } = rawLabel(stringAttr(node, "html"));
-    return ["div", { "data-athena-raw": "", "data-tag": tag, contenteditable: "false" }, text];
+    return ["div", { "data-jade-raw": "", "data-tag": tag, contenteditable: "false" }, text];
   },
 });
 

@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/../../agent-target.sh"
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
-export ATHENA_TARGET_BASE="$SCRATCH/base"
+export JADE_TARGET_BASE="$SCRATCH/base"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 target_of() { sed -n 's/^target-dir = "\(.*\)"$/\1/p' "$1/.cargo/config.toml"; }
 
@@ -27,20 +27,20 @@ set +e; (cd "$SCRATCH/wt1" && bash "$SCRIPT" "Bad/Name" >/dev/null 2>&1); rc=$?;
 
 # First worktree gets the base slot; running again keeps it.
 (cd "$SCRATCH/wt1" && bash "$SCRIPT" ui-study >/dev/null)
-[ "$(target_of "$SCRATCH/wt1")" = "$ATHENA_TARGET_BASE/ui-study" ] || fail "wt1 slot: $(target_of "$SCRATCH/wt1")"
+[ "$(target_of "$SCRATCH/wt1")" = "$JADE_TARGET_BASE/ui-study" ] || fail "wt1 slot: $(target_of "$SCRATCH/wt1")"
 (cd "$SCRATCH/wt1" && bash "$SCRIPT" ui-study >/dev/null)
-[ "$(target_of "$SCRATCH/wt1")" = "$ATHENA_TARGET_BASE/ui-study" ] || fail "wt1 rerun changed slot"
+[ "$(target_of "$SCRATCH/wt1")" = "$JADE_TARGET_BASE/ui-study" ] || fail "wt1 rerun changed slot"
 
 # A second live worktree of the same agent gets its own slot.
 (cd "$SCRATCH/wt2" && bash "$SCRIPT" ui-study >/dev/null)
-[ "$(target_of "$SCRATCH/wt2")" = "$ATHENA_TARGET_BASE/ui-study-2" ] || fail "wt2 slot: $(target_of "$SCRATCH/wt2")"
+[ "$(target_of "$SCRATCH/wt2")" = "$JADE_TARGET_BASE/ui-study-2" ] || fail "wt2 slot: $(target_of "$SCRATCH/wt2")"
 
 # Once wt1 is gone, its slot (and what was built there) goes to the next worktree.
-mkdir -p "$ATHENA_TARGET_BASE/ui-study/debug" && echo built >"$ATHENA_TARGET_BASE/ui-study/debug/marker"
+mkdir -p "$JADE_TARGET_BASE/ui-study/debug" && echo built >"$JADE_TARGET_BASE/ui-study/debug/marker"
 git -C "$SCRATCH/repo" worktree remove --force "$SCRATCH/wt1"
 (cd "$SCRATCH/wt3" && bash "$SCRIPT" ui-study >/dev/null)
-[ "$(target_of "$SCRATCH/wt3")" = "$ATHENA_TARGET_BASE/ui-study" ] || fail "wt3 did not reuse the freed slot"
-[ -e "$ATHENA_TARGET_BASE/ui-study/debug/marker" ] || fail "reused slot lost its build"
+[ "$(target_of "$SCRATCH/wt3")" = "$JADE_TARGET_BASE/ui-study" ] || fail "wt3 did not reuse the freed slot"
+[ -e "$JADE_TARGET_BASE/ui-study/debug/marker" ] || fail "reused slot lost its build"
 
 # A config the script did not write is never overwritten.
 mkdir -p "$SCRATCH/wt4/.cargo" && echo '[build]' >"$SCRATCH/wt4/.cargo/config.toml"
@@ -50,15 +50,15 @@ set +e; (cd "$SCRATCH/wt4" && bash "$SCRIPT" ui-study >/dev/null 2>&1); rc=$?; s
 rm -rf "$SCRATCH/wt4/.cargo"
 
 # Per-slot cap: an oversized slot starts empty.
-(cd "$SCRATCH/wt3" && ATHENA_TARGET_MAX_GB=0 bash "$SCRIPT" ui-study >/dev/null)
-[ ! -e "$ATHENA_TARGET_BASE/ui-study/debug/marker" ] || fail "per-slot cap did not empty the slot"
+(cd "$SCRATCH/wt3" && JADE_TARGET_MAX_GB=0 bash "$SCRIPT" ui-study >/dev/null)
+[ ! -e "$JADE_TARGET_BASE/ui-study/debug/marker" ] || fail "per-slot cap did not empty the slot"
 
 # Total cap: unused slots go (oldest claim first); slots held by live worktrees stay.
-mkdir -p "$ATHENA_TARGET_BASE/old-agent/debug" && echo x >"$ATHENA_TARGET_BASE/old-agent/debug/f"
-echo "$SCRATCH/gone" >"$ATHENA_TARGET_BASE/old-agent.owner"
-(cd "$SCRATCH/wt4" && ATHENA_TARGET_TOTAL_GB=0 bash "$SCRIPT" scheduler >/dev/null)
-[ ! -e "$ATHENA_TARGET_BASE/old-agent" ] || fail "total cap kept an unused slot"
-[ -e "$ATHENA_TARGET_BASE/ui-study-2.owner" ] || fail "total cap deleted a slot held by live wt2"
-[ "$(target_of "$SCRATCH/wt4")" = "$ATHENA_TARGET_BASE/scheduler" ] || fail "wt4 slot: $(target_of "$SCRATCH/wt4")"
+mkdir -p "$JADE_TARGET_BASE/old-agent/debug" && echo x >"$JADE_TARGET_BASE/old-agent/debug/f"
+echo "$SCRATCH/gone" >"$JADE_TARGET_BASE/old-agent.owner"
+(cd "$SCRATCH/wt4" && JADE_TARGET_TOTAL_GB=0 bash "$SCRIPT" scheduler >/dev/null)
+[ ! -e "$JADE_TARGET_BASE/old-agent" ] || fail "total cap kept an unused slot"
+[ -e "$JADE_TARGET_BASE/ui-study-2.owner" ] || fail "total cap deleted a slot held by live wt2"
+[ "$(target_of "$SCRATCH/wt4")" = "$JADE_TARGET_BASE/scheduler" ] || fail "wt4 slot: $(target_of "$SCRATCH/wt4")"
 
 echo "agent_target: OK"

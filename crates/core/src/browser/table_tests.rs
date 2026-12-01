@@ -439,7 +439,7 @@ fn notes_mode_aggregates() {
 }
 
 /// Budget (P06.03): 200k cards, search sorted by sort field + first page of rows < 150 ms.
-/// The time is asserted in release builds only (`cargo test -p athena-core --release
+/// The time is asserted in release builds only (`cargo test -p jade-core --release
 /// browser_first_page_budget`); debug runs check the result.
 #[test]
 fn browser_first_page_budget() {

@@ -1,5 +1,5 @@
 //! A uniquely named file that is deleted (with any SQLite `-wal`/`-shm`/`-journal` siblings)
-//! when dropped. `athena-core` has no `tempfile` dependency; this is all the reader needs.
+//! when dropped. `jade-core` has no `tempfile` dependency; this is all the reader needs.
 
 use std::fs::{File, OpenOptions};
 use std::io;

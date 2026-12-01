@@ -1,4 +1,4 @@
-//! **Process-spawning code** (P12.04). The only place Athena runs external programs for LaTeX.
+//! **Process-spawning code** (P12.04). The only place Jade runs external programs for LaTeX.
 //!
 //! Safety rules:
 //! - Only the fixed programs `latex`, `dvipng` and `dvisvgm`, found on `PATH`, with fixed
@@ -108,7 +108,7 @@ impl LatexRenderer for ProcessRenderer {
         let conv =
             find_program(conv).ok_or_else(|| AppError::not_found(format!("{conv} not found")))?;
         let dir = std::env::temp_dir().join(format!(
-            "athena-latex-{}-{}",
+            "jade-latex-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));

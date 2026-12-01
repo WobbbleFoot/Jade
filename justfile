@@ -68,14 +68,14 @@ smoke: smoke-dev smoke-dist
 
 # Smoke, dev flavour: debug binary + Vite dev server on :1420, like `just dev`.
 smoke-dev:
-    cargo build -p athena-app
+    cargo build -p jade-app
     SMOKE_MODE=dev node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
 
 # Smoke, packaged flavour: frontend dist embedded (custom-protocol), no dev server.
 smoke-dist:
     pnpm -C app build
-    cargo build -p athena-app --features tauri/custom-protocol --target-dir target/smoke-dist
-    SMOKE_MODE=dist SMOKE_BIN=target/smoke-dist/debug/athena-app node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
+    cargo build -p jade-app --features tauri/custom-protocol --target-dir target/smoke-dist
+    SMOKE_MODE=dist SMOKE_BIN=target/smoke-dist/debug/jade-app node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
 
 # Run the UI in a browser against the mock backend (no Rust needed).
 dev-mock:
@@ -91,8 +91,8 @@ deny:
 
 # Regenerate TypeScript IPC bindings (master only; CI fails on drift).
 bindings:
-    cargo run -q -p athena-app --features dev-tools --bin export_bindings
+    cargo run -q -p jade-app --features dev-tools --bin export_bindings
 
 # Replay parity fixtures against the core (wired in P05.06b).
 parity:
-    cargo nextest run -p athena-testkit --test parity --no-fail-fast
+    cargo nextest run -p jade-testkit --test parity --no-fail-fast

@@ -1,7 +1,7 @@
 # Architecture & Decisions
 
 > Read with `ANKI_ANALYSIS.md` (behaviour), `DESIGN_SYSTEM.md` (UI/UX) and `SYNC_PROTOCOL.md` (sync).
-> **Project Hercules** builds the app **Jade** (product name since 2026-11-30, A-NAME-JADE; **Athena** is the internal name of the code, crates and repository). Every user-visible name comes from one constant (`APP_NAME = "Jade"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
+> **Project Hercules** builds the app **Jade** (product name since 2026-11-30, A-NAME-JADE and its amendments; the code, crates and repository use the same name). Every user-visible name comes from one constant (`APP_NAME = "Jade"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
 
 ---
 
@@ -24,7 +24,7 @@
 | Concern | Choice | Why |
 |---|---|---|
 | Shell | **Tauri 2** | Small binaries, native webview, Rust backend, Linux/macOS/Windows (+ iOS/Android later). |
-| Core | **Rust (stable)** crate `athena-core`, no Tauri dependency | Mirrors Anki's rslib; testable headless; reusable by CLI and sync server. |
+| Core | **Rust (stable)** crate `jade-core`, no Tauri dependency | Mirrors Anki's rslib; testable headless; reusable by CLI and sync server. |
 | Toolchains | **Rust stable pinned in `rust-toolchain.toml`** (edition 2024), **Node 24 LTS** (`.nvmrc`), **pnpm pinned via `packageManager`** (Corepack) | Reproducible builds; every agent and CI run uses identical toolchains. |
 | Database | **SQLite** via `rusqlite` (latest, `bundled`) | Same engine as Anki; WAL mode. |
 | FSRS | **`fsrs` crate pinned to `=6.6.2`** (BSD-3) | Same version Anki 26.09.4 locks → identical memory states. |
@@ -62,7 +62,7 @@ Use the latest stable versions at build time, except where pinned above, and com
 ├─ CLAUDE.md                     # rules for Claude Code (copy from kit)
 ├─ Cargo.toml                    # workspace
 ├─ crates/
-│  ├─ core/                      # athena-core: ALL domain logic
+│  ├─ core/                      # jade-core: ALL domain logic
 │  │  └─ src/{brand, error, ids, time, storage/, collection/, notetype/, template/,
 │  │          cloze/, cardgen/, notes/, cards/, decks/, deckconfig/, tags/, revlog/,
 │  │          scheduler/{states, fuzz, steps, answering, queue/, fsrs/, filtered/},
@@ -71,7 +71,7 @@ Use the latest stable versions at build time, except where pinned above, and com
 │  ├─ testkit/                   # builders, fixtures, golden vectors, parity harness
 │  ├─ sync-types/                # serde types shared by client & server
 │  ├─ sync-server/               # axum server + Dockerfile
-│  └─ cli/                       # athena-cli: import/export/inspect/simulate (dev tool)
+│  └─ cli/                       # jade-cli: import/export/inspect/simulate (dev tool)
 ├─ app/
 │  ├─ src-tauri/                 # Tauri: commands, events, menus, windows, protocols, plugins
 │  └─ src/
@@ -93,7 +93,7 @@ Use the latest stable versions at build time, except where pinned above, and com
 
 Create each as `docs/adr/NNNN-title.md` in Phase 0.
 
-**ADR-0001 Core/UI split.** All logic in `athena-core`. Tauri commands are thin adapters; React holds no business rules (it may format, never compute schedules).
+**ADR-0001 Core/UI split.** All logic in `jade-core`. Tauri commands are thin adapters; React holds no business rules (it may format, never compute schedules).
 
 **ADR-0002 Native schema.** Our database mirrors **Anki schema 18**: same tables, columns, enums and `due`/`left`/`data` semantics, so import/export is mechanical and parity bugs are easy to diff. Differences: (a) config blobs (`notetypes.config`, `fields.config`, `templates.config`, `decks.common/kind`, `deck_config.config`, `config.val`) are stored as **JSON** with camelCase keys, not protobuf, for debuggability; (b) an extra `app_meta` table (key/value) holds our schema version and migration history; (c) deck names use `\x1f` as in Anki. Protobuf decoding lives only in `import_export`.
 
@@ -103,7 +103,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 
 **ADR-0005 Determinism.** Fuzz uses `StdRng::seed_from_u64(card_id + reps)` (rand `=0.9.4`, see ADR-0011) → `random_range(0.0f32..1.0)`. A `FuzzMode::{On, Off}` switch (Off in tests and in the parity harness, mirroring Anki's `ANKI_TEST_MODE`).
 
-**ADR-0006 Card sandbox.** Card HTML/CSS/JS runs only inside an `<iframe sandbox="allow-scripts">` (**no** `allow-same-origin`) loaded from the `athena-card://` custom protocol with a strict CSP. Media is served from `athena-media://` (read-only, collection media folder only, path-traversal checked). The frame talks to the app only through a versioned `postMessage` protocol (`ready`, `resize`, `typeAnswer`, `audio:*`, `link:open`), validated with a schema. The main app window has its own strict CSP and minimal Tauri capabilities.
+**ADR-0006 Card sandbox.** Card HTML/CSS/JS runs only inside an `<iframe sandbox="allow-scripts">` (**no** `allow-same-origin`) loaded from the `jade-card://` custom protocol with a strict CSP. Media is served from `jade-media://` (read-only, collection media folder only, path-traversal checked). The frame talks to the app only through a versioned `postMessage` protocol (`ready`, `resize`, `typeAnswer`, `audio:*`, `link:open`), validated with a schema. The main app window has its own strict CSP and minimal Tauri capabilities.
 
 **ADR-0007 Concurrency.** One open `Collection` per profile, held in `Mutex<Option<Collection>>` in Tauri state. Long jobs (import, export, FSRS optimise, check DB, check media, sync) run on `spawn_blocking` with progress events and cooperative cancellation.
 

@@ -642,7 +642,7 @@ const GOLDEN: &str = r#"{"deckId":1710084600000,"name":"Golden","fullName":"Gold
 #[test]
 fn file_collection_cache_hits_and_is_invalidated_by_new_answers() {
     // D16: aggregates are cached per (file, col.mod, newest revlog id, day, FSRS, hour).
-    let dir = std::env::temp_dir().join(format!("athena-insights-cache-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jade-insights-cache-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("collection.db");
     let _ = std::fs::remove_file(&path);

@@ -1,4 +1,4 @@
-//! The client sync engine (`athena-core`, P13.06) end to end against a real server on
+//! The client sync engine (`jade-core`, P13.06) end to end against a real server on
 //! 127.0.0.1:0 (SYNC_PROTOCOL §4–§5).
 //!
 //! The client is blocking, so each test runs the server on its own tokio runtime and drives
@@ -11,24 +11,24 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use athena_core::Collection;
-use athena_core::collection::CollectionBuilder;
-use athena_core::error::{AppError, AppErrorKind};
-use athena_core::ids::{DeckId, NoteId, NotetypeId};
-use athena_core::notetype::{
+use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
+use jade_core::error::{AppError, AppErrorKind};
+use jade_core::ids::{DeckId, NoteId, NotetypeId};
+use jade_core::notetype::{
     CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig, NotetypeKind,
 };
-use athena_core::progress::JobContext;
-use athena_core::sync_client::{
+use jade_core::progress::JobContext;
+use jade_core::sync_client::{
     FullSyncDirection, FullSyncReason, HttpTransport, SyncAuth, SyncOutcome, SyncRequest,
     SyncResponse, SyncTransport,
 };
-use athena_core::time::FixedClock;
-use athena_sync_server::app::AppState;
-use athena_sync_server::{Config, serve};
-use athena_sync_types::TokenResponse;
-use athena_sync_types::codec::CONTENT_TYPE_JSON;
-use athena_sync_types::endpoints as ep;
+use jade_core::time::FixedClock;
+use jade_sync_server::app::AppState;
+use jade_sync_server::{Config, serve};
+use jade_sync_types::TokenResponse;
+use jade_sync_types::codec::CONTENT_TYPE_JSON;
+use jade_sync_types::endpoints as ep;
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -46,8 +46,8 @@ fn scratch() -> PathBuf {
 
 /// The server runs on the system clock; devices start from it (skew check, §4.1).
 fn now_secs() -> i64 {
-    use athena_core::time::Clock;
-    athena_core::time::SystemClock.now_secs().0
+    use jade_core::time::Clock;
+    jade_core::time::SystemClock.now_secs().0
 }
 
 struct Server {
@@ -287,7 +287,7 @@ fn schema_change_requires_a_user_choice_then_full_syncs() {
     // A backup of B's own copy was made before it was replaced.
     // P08.05 backup API: one `.colpkg` for B's first (empty-collection) download, one for this
     // download, which holds `b_note`.
-    let backups = athena_core::backup::list_backups(&b.dir.join("backups")).unwrap();
+    let backups = jade_core::backup::list_backups(&b.dir.join("backups")).unwrap();
     assert_eq!(backups.len(), 2, "{backups:?}");
     assert!(backups.iter().all(|info| info.size_bytes > 0));
     assert_eq!(front(&b.col, b_note), None);
@@ -430,8 +430,8 @@ fn bad_token_is_an_auth_error_and_never_echoed() {
 
 // ---- SYNC-API (CCR-27): typed reasons, register, whoami, full-sync summary ----
 
-use athena_core::sync_client::reason::{self, reason_of};
-use athena_core::sync_client::{StoredSyncAuth, SyncAuthStore, SyncIdentity, account};
+use jade_core::sync_client::reason::{self, reason_of};
+use jade_core::sync_client::{StoredSyncAuth, SyncAuthStore, SyncIdentity, account};
 
 #[derive(Default)]
 struct MemStore(Mutex<Option<StoredSyncAuth>>);
@@ -586,7 +586,7 @@ fn full_sync_summary_shows_both_sides() {
 
 #[test]
 fn shell_flow_register_login_sync_whoami_logout_clears_the_store() {
-    use athena_core::sync_client::FileAuthStore;
+    use jade_core::sync_client::FileAuthStore;
     let server = Server::start();
     let endpoint = &server.auth.endpoint;
     let profile = server.dir.join("profile");

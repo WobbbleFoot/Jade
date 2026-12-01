@@ -25,8 +25,8 @@
 
 ### P09.04 — Secure custom protocols
 **Read:** ADR-0006.
-**Do:** `athena-media://localhost/<file>` serving only from the active media folder (percent-decoding, NFC, traversal rejection, MIME sniffing, HTTP Range for audio/video, cache headers). `athena-card://localhost/frame.html` serving the card-frame bundle with CSP: `default-src 'none'; img-src athena-media: data: blob:; media-src athena-media: blob:; font-src athena-media: data:; style-src 'unsafe-inline' athena-media:; script-src 'unsafe-inline' 'unsafe-eval' athena-card: athena-media:; connect-src 'none'; frame-src 'none'`. App window CSP without `unsafe-eval`. Tauri capabilities: least privilege per window.
-- Gotchas: on Windows/Android, WebView2 exposes custom schemes as `http://athena-media.localhost/…` rather than `athena-media://localhost/…` — generate URLs and CSP source lists from one helper that knows both forms. The sandboxed frame has an opaque (`null`) origin, so the media protocol must send `Access-Control-Allow-Origin: *` or web fonts referenced by card CSS won't load.
+**Do:** `jade-media://localhost/<file>` serving only from the active media folder (percent-decoding, NFC, traversal rejection, MIME sniffing, HTTP Range for audio/video, cache headers). `jade-card://localhost/frame.html` serving the card-frame bundle with CSP: `default-src 'none'; img-src jade-media: data: blob:; media-src jade-media: blob:; font-src jade-media: data:; style-src 'unsafe-inline' jade-media:; script-src 'unsafe-inline' 'unsafe-eval' jade-card: jade-media:; connect-src 'none'; frame-src 'none'`. App window CSP without `unsafe-eval`. Tauri capabilities: least privilege per window.
+- Gotchas: on Windows/Android, WebView2 exposes custom schemes as `http://jade-media.localhost/…` rather than `jade-media://localhost/…` — generate URLs and CSP source lists from one helper that knows both forms. The sandboxed frame has an opaque (`null`) origin, so the media protocol must send `Access-Control-Allow-Origin: *` or web fonts referenced by card CSS won't load.
 **Tests:** traversal (`..%2f`, absolute, UNC) → 404; Range requests; CSP header present.
 **Commit:** `feat(app): secure media and card protocols (P09.04)`
 
@@ -37,7 +37,7 @@
 **Commit:** `feat(app): menus, shortcuts, windows (P09.05)`
 
 ### P09.06 — File associations, drag & drop, deep links
-**Do:** Associate `.apkg`, `.colpkg` (and `.athenaplugin` later); opening a file routes to the Import sheet; drag & drop files onto any window → import; `athena://` deep links (`athena://study/<deck>`, `athena://import?url=` disabled by default for security).
+**Do:** Associate `.apkg`, `.colpkg` (and `.jadeplugin` later); opening a file routes to the Import sheet; drag & drop files onto any window → import; `jade://` deep links (`jade://study/<deck>`, `jade://import?url=` disabled by default for security).
 **Commit:** `feat(app): file associations and drag-and-drop (P09.06)`
 
 ### P09.07 — Day rollover and periodic tasks

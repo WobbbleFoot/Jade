@@ -5,9 +5,9 @@ The always-on, deterministic counterparts are the `data_safety_*` tests (gate G3
 
 | Target | Code under test |
 |---|---|
-| `sync_chunk` | `athena_sync_types::codec::decode_json` for chunk bodies, all encodings |
+| `sync_chunk` | `jade_sync_types::codec::decode_json` for chunk bodies, all encodings |
 | `package_reader` | `Collection::inspect_package` (`.apkg` and `.colpkg`) |
-| `search_parser` | `athena_core::search::normalize_search` |
+| `search_parser` | `jade_core::search::normalize_search` |
 
 ## Run
 

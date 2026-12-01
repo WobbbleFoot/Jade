@@ -15,7 +15,7 @@ import { STRINGS } from "./strings";
 const S = STRINGS.tags;
 /** Keeps the menu short on huge tag lists; drag-and-drop covers the rest. */
 const MAX_MOVE_TARGETS = 50;
-const DRAG_TYPE = "application/x-athena-tag";
+const DRAG_TYPE = "application/x-jade-tag";
 
 type Pending = { kind: "rename" | "delete"; tag: string } | null;
 

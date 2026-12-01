@@ -30,7 +30,7 @@ export interface RenderPayload {
   avTags: FrameAvTag[];
   /** Play the playlist once rendered (deck option `disable_autoplay` inverted). */
   autoplay: boolean;
-  /** URL prefix for media files (`athena-media://localhost/` once P09.04 lands). */
+  /** URL prefix for media files (`jade-media://localhost/` once P09.04 lands). */
   mediaBase: string;
   /** Host counter for this render; the frame echoes it in `drawn` so stale acks are ignored. */
   seq: number;

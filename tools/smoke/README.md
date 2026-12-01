@@ -1,6 +1,6 @@
 # Real-webview smoke test
 
-Runs the real `athena-app` binary in its real webview (WebKitGTK on Linux) and drives it through
+Runs the real `jade-app` binary in its real webview (WebKitGTK on Linux) and drives it through
 `WebKitWebDriver`. Everything else in CI runs in Chromium against the mock IPC; this is the only
 test that exercises the real IPC, the real protocols and the real window screens (R23, R27).
 

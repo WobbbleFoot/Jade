@@ -3,7 +3,7 @@
 
 Sources (real dependency data, no hand-maintained lists):
   * Rust: `cargo metadata` resolved graph, walking normal (shipped) dependencies of the
-    `athena-app` package for every target platform. Licence texts are read from each
+    `jade-app` package for every target platform. Licence texts are read from each
     crate's own LICENSE*/COPYING*/NOTICE* files in the cargo registry.
   * JavaScript: `pnpm licenses list --prod --json` for the app's production bundle.
 
@@ -29,10 +29,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "packaging" / "legal" / "THIRD_PARTY_NOTICES.md"
-ROOT_PACKAGE = "athena-app"
+ROOT_PACKAGE = "jade-app"
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|copyright)([-_.].*)?$", re.IGNORECASE)
 # Our own workspace crates are AGPL-3.0-or-later and covered by the top-level LICENSE.
-OWN_PREFIX = "athena"
+OWN_PREFIX = "jade"
 
 
 def app_name() -> str:

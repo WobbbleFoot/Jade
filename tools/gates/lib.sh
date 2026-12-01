@@ -49,12 +49,12 @@ touched_packages() {
     case "${p%/}" in
       Cargo.toml | Cargo.lock | rust-toolchain.toml | clippy.toml | rustfmt.toml | deny.toml | .config | .config/*)
         echo "--workspace"; return ;;
-      crates/core | crates/core/*) pkgs+=(athena-core) ;;
-      crates/testkit | crates/testkit/*) pkgs+=(athena-testkit) ;;
-      crates/sync-types | crates/sync-types/*) pkgs+=(athena-sync-types) ;;
-      crates/sync-server | crates/sync-server/*) pkgs+=(athena-sync-server) ;;
-      crates/cli | crates/cli/*) pkgs+=(athena-cli) ;;
-      app/src-tauri | app/src-tauri/*) pkgs+=(athena-app) ;;
+      crates/core | crates/core/*) pkgs+=(jade-core) ;;
+      crates/testkit | crates/testkit/*) pkgs+=(jade-testkit) ;;
+      crates/sync-types | crates/sync-types/*) pkgs+=(jade-sync-types) ;;
+      crates/sync-server | crates/sync-server/*) pkgs+=(jade-sync-server) ;;
+      crates/cli | crates/cli/*) pkgs+=(jade-cli) ;;
+      app/src-tauri | app/src-tauri/*) pkgs+=(jade-app) ;;
     esac
   done
   [ ${#pkgs[@]} -eq 0 ] && { echo "--workspace"; return; }

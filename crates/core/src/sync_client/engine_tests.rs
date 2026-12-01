@@ -1,8 +1,8 @@
 //! Sync data engine tests (P13.03, SYNC_PROTOCOL §4.2): two clients and a server, all in-memory
 //! collections, exchanging changes through the engine API in protocol order.
 
-use athena_sync_types::conflict::Side;
-use athena_sync_types::{Chunk, MAX_CHUNK_ROWS, RevlogRow};
+use jade_sync_types::conflict::Side;
+use jade_sync_types::{Chunk, MAX_CHUNK_ROWS, RevlogRow};
 
 use super::engine::{ApplyContext, Changed};
 use crate::collection::Collection;
@@ -388,7 +388,7 @@ fn a_chunk_revlog_row_of_a_graved_card_is_ignored_but_others_land() {
     let mut server = Collection::new_in_memory(FixedClock::at_secs(T0)).unwrap();
     server
         .sync_apply_graves(
-            &athena_sync_types::Graves {
+            &jade_sync_types::Graves {
                 cards: vec![42],
                 ..Default::default()
             },

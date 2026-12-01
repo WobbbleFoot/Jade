@@ -21,9 +21,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use athena_core::collection::Collection;
-use athena_core::progress::{CancellationToken, JobContext, Progress};
-use athena_core::{AppError, AppErrorKind, OpOutput};
+use jade_core::collection::Collection;
+use jade_core::progress::{CancellationToken, JobContext, Progress};
+use jade_core::{AppError, AppErrorKind, OpOutput};
 use tauri_specta::Event;
 
 use super::ops::op_changes_event;
@@ -231,13 +231,13 @@ where
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::mpsc;
 
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).unwrap(),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );

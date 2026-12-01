@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use athena_sync_types::{PROTOCOL_VERSION, VERSION_HEADER};
+use jade_sync_types::{PROTOCOL_VERSION, VERSION_HEADER};
 
 use crate::error::{AppError, Result};
 
@@ -313,10 +313,10 @@ mod tests {
             (t.host.as_str(), t.port, t.prefix.as_str()),
             ("127.0.0.1", 8080, "")
         );
-        let t = HttpTransport::new("http://sync.example/athena/").unwrap();
+        let t = HttpTransport::new("http://sync.example/jade/").unwrap();
         assert_eq!(
             (t.host.as_str(), t.port, t.prefix.as_str()),
-            ("sync.example", 80, "/athena")
+            ("sync.example", 80, "/jade")
         );
         assert!(HttpTransport::new("https://x").is_ok());
         assert_eq!(HttpTransport::new("https://x").unwrap().port, 443);
