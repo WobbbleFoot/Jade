@@ -1617,9 +1617,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **DOCS:** this entry; plan change 3's box marked approved and seen in the plan file and its repo copy; `handoffs/AW-PRIM.md` updated; the spec already describes the values (`7277a908`).
 - **MSG-OUT:** to the master, for its log and for A-… entries if it keeps one for Deep Jade: the owner's words, the commit, what changed, the D4 test change.
 
+**01:25Z to 01:31Z on 2026-12-01 (`date -u` 01:31Z) | MSG-OUT, MSG-IN, WORK, COMMIT, MSG-OUT | the walker spec**
+- **MSG-OUT (msg `09bac923`)** to the master: the owner's words on Deep Jade, the commit, the values, the D4 test change, head `67677db0`. **MSG-IN:** logged in full and transcribed as **A-DEEP-JADE-MOODIER** in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (on its record), marked as the owner's words given to me, with the D4 test change noted for the AW-PRIM review.
+- **Gallery `?size=`** (test first, 3 red): `GalleryParams.textSize`, parsed from `size`, passed to the ThemeProvider and written back by `galleryHref`; unknown values fall back to `default`. The e2e helpers' copy of the options learns `deep-jade` (it was missing) and `textSize`.
+- **`e2e/gallery-walker.spec.ts`** (handoff §9 check 3, tag `@walker`, non-visual): a `MIGRATED` list of 33 sections; looks: Jade light and dark, Deep Jade light and dark, Extra Large (Jade light); per section: smallest visible text ≥ 12 px, no box-shadow at rest on `[data-tile]`, buttons and `[role=button]`, no `[data-tile] [data-tile]`, and at Extra Large no sideways scroll. Measures as in the scratch script. The "one filled primary per reading screen" part of check 3 joins with the screens in AW-REF. ESLint caught one needless `??`; fixed. **`check-fast` exit 0, 2,114 tests. Commit `0d7f70d2`.** **Not run yet** (Playwright): asked the master for a window.
+- **MSG-OUT (msg `42243854`): "quiet please"** for about 5 minutes. Waiting for the go.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **Run `e2e/gallery-walker.spec.ts`** (2 workers) on the master's go; fix what it finds | master's go | 01:31Z |
 | (closed 01:25Z: "its perfect") The owner looks at the new Deep Jade | — | 01:23Z |
 | **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:11Z |
 | **MISTAKE 01:11Z:** a third guessed time (01:17Z) written before reading the clock, corrected at once. Rule, stricter: run `date -u` **first**, then write the entry | me | 01:11Z |
