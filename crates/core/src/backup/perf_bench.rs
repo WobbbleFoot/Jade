@@ -8,8 +8,14 @@
 //! asserted. It prints `lock_ms` (the part under the collection lock: `start_backup`), `job_ms`
 //! (the off-lock part), and for comparison `live_ms` (the old way: export from the live
 //! collection, all of it under the lock). Peak RSS comes from `/proc/self/status` (Linux).
+//!
+//! PERF-CHECKPOINT R2: every backup also prints a `perf_bench trace` line (plan, pause, TRUNCATE
+//! and copy times, the WAL counters before and after the pause, every pass the checkpointer
+//! finished, the load and the I/O pressure). `ATHENA_BENCH_UNAIDED=1` adds a second arm in the
+//! same run: the same fill with the checkpointer stopped, then one TRUNCATE alone (`t0`);
+//! `ATHENA_BENCH_UNAIDED_FIRST=1` runs that arm first, so disk noise cancels across paired runs.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::collection::CollectionBuilder;
@@ -35,8 +41,70 @@ fn reset_peak() {
     let _ = std::fs::write("/proc/self/clear_refs", "5");
 }
 
-/// `cards` cards (two per note), 1.6 revlog rows per card, written with plain SQL.
-fn fill(col: &Collection, cards: u64) {
+/// `load1=<1-minute load> psi_io_some_avg10=<share of 10 s with a task stalled on I/O>` (Linux).
+fn sys_snapshot() -> String {
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().map(str::to_owned))
+        .unwrap_or_else(|| "n/a".into());
+    let psi = std::fs::read_to_string("/proc/pressure/io")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("some"))
+                .and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix("avg10=")))
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "n/a".into());
+    format!("load1={load} psi_io_some_avg10={psi}")
+}
+
+fn fmt_frames(frames: Option<crate::storage::WalFrames>) -> String {
+    frames.map_or_else(
+        || "n/a".into(),
+        |f| format!("{}/{}/{}", f.mx_frame, f.n_backfill, f.n_backfill_attempted),
+    )
+}
+
+/// One `perf_bench trace` line from the trace the last `start_backup` left on this thread.
+fn print_trace(arm: &str, lock_ms: u128, sys_before: &str, sys_after: &str) {
+    let t = crate::storage::checkpointer_trace::take();
+    let passes: Vec<String> = t
+        .passes
+        .iter()
+        .map(|p| {
+            format!(
+                "{:.0}:{}:{}",
+                ms(p.duration),
+                u8::from(p.ok),
+                u8::from(p.complete)
+            )
+        })
+        .collect();
+    println!(
+        "perf_bench trace arm={arm} lock_ms={lock_ms} plan_ms={:.1} pause_ms={:.1} \
+         pass_was_running={} interrupts={} deadline_hit={} frames_before_pause(mx/backfill/attempted)={} \
+         frames_after_pause={} truncate_ms={:.1} attempts={} copy_ms={:.1} passes(ms:ok:complete)=[{}] \
+         interrupts_total={} before: {sys_before} after: {sys_after}",
+        ms(t.plan),
+        ms(t.pause.waited),
+        t.pause.pass_was_running,
+        t.pause.interrupts,
+        t.pause.deadline_hit,
+        fmt_frames(t.frames_before_pause),
+        fmt_frames(t.frames_after_pause),
+        ms(t.truncate),
+        t.attempts,
+        ms(t.copy),
+        passes.join(","),
+        t.interrupts_sent_total,
+    );
+}
+
+/// `cards` cards (two per note), 1.6 revlog rows per card, written with plain SQL. Returns how
+/// long the final COMMIT took: with the backstop autocheckpoint on, that is where the flush of a
+/// big write lands (PERF-CHECKPOINT R2).
+fn fill(col: &Collection, cards: u64) -> Duration {
     let cards = i64::try_from(cards).unwrap();
     let notes = cards / 2;
     let mid = col
@@ -73,7 +141,9 @@ fn fill(col: &Collection, cards: u64) {
         rusqlite::params![revlog - 1, notes],
     )
     .unwrap();
+    let committing = Instant::now();
     db.execute_batch("COMMIT").unwrap();
+    committing.elapsed()
 }
 
 // Not timed: the generator writes the shape the audit measured (2 cards per note, 1.6 revlog
@@ -112,23 +182,31 @@ fn perf_bench_fill_builds_the_expected_rows() {
     assert!(job.run(&JobContext::none()).unwrap().exists());
 }
 
-#[test]
-#[ignore = "benchmark: run with --release --ignored --nocapture (see the module doc)"]
-fn perf_bench_backup_lock_time() {
-    let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
+/// The arm that is under test: the shipped settings (the checkpointer thread runs), one fill, then
+/// a backup straight away. Returns `lock_ms`.
+fn aided_arm(cards: u64) -> u128 {
     let dir = TestDir::new();
     let clock = std::sync::Arc::new(FixedClock::at_secs(1_795_694_400));
     let mut col = CollectionBuilder::new(dir.file("col.anki2"))
         .clock(clock)
         .build()
         .unwrap();
-    fill(&col, cards);
+    let fill_ms = ms(fill(&col, cards));
     let folder = dir.file("backups");
+    let frames_after_fill = col.storage.trace_wal_frames();
+    let wal_after_fill = wal_mib(&dir.file("col.anki2"));
 
     reset_peak();
+    let sys_before = sys_snapshot();
     let started = Instant::now();
     let job = col.start_backup(&folder, true).unwrap().unwrap();
     let lock_ms = started.elapsed().as_millis();
+    let sys_after = sys_snapshot();
+    println!(
+        "perf_bench trace arm=aided after_fill fill_commit_ms={fill_ms:.0} frames(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1}",
+        fmt_frames(frames_after_fill)
+    );
+    print_trace("aided", lock_ms, &sys_before, &sys_after);
     let started = Instant::now();
     let path = job.run(&JobContext::none()).unwrap();
     let job_ms = started.elapsed().as_millis();
@@ -150,7 +228,317 @@ fn perf_bench_backup_lock_time() {
         "perf_bench backup cards={cards} lock_ms={lock_ms} job_ms={job_ms} job_peak_rss_mib={job_rss} \
          live_ms={live_ms} live_peak_rss_mib={live_rss} colpkg_mib={size_mib}"
     );
+    lock_ms
+}
+
+/// The comparison arm (`ATHENA_BENCH_UNAIDED=1`): the same fill with no checkpointer thread, then
+/// one TRUNCATE alone. This is what a single unaided flush costs on this disk right now.
+fn unaided_arm(cards: u64) -> u128 {
+    let dir = TestDir::new();
+    let clock = std::sync::Arc::new(FixedClock::at_secs(1_795_694_400));
+    let mut col = CollectionBuilder::new(dir.file("col.anki2"))
+        .clock(clock)
+        .build()
+        .unwrap();
+    col.storage.stop_checkpointer_for_bench();
+    // No commit-time autocheckpoint either (the 10 000-page backstop would flush the fill inside
+    // its own COMMIT and leave the TRUNCATE nothing to do): the TRUNCATE below is one whole flush.
+    col.storage
+        .db()
+        .execute_batch("PRAGMA wal_autocheckpoint = 0")
+        .unwrap();
+    let fill_ms = ms(fill(&col, cards));
+    let frames_after_fill = col.storage.trace_wal_frames();
+    let wal_after_fill = wal_mib(&dir.file("col.anki2"));
+    let sys_before = sys_snapshot();
+    let started = Instant::now();
+    let attempts = col.storage.checkpoint_truncate_counted().unwrap();
+    let t0_ms = started.elapsed().as_millis();
+    let sys_after = sys_snapshot();
+    println!(
+        "perf_bench trace arm=unaided cards={cards} t0_ms={t0_ms} fill_commit_ms={fill_ms:.0} attempts={attempts} \
+         frames_after_fill(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1} before: {sys_before} after: {sys_after}",
+        fmt_frames(frames_after_fill)
+    );
+    t0_ms
+}
+
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture (see the module doc)"]
+fn perf_bench_backup_lock_time() {
+    let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
+    let flag = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
+    let (unaided, unaided_first) = (
+        flag("ATHENA_BENCH_UNAIDED"),
+        flag("ATHENA_BENCH_UNAIDED_FIRST"),
+    );
+    println!("perf_bench trace start {}", sys_snapshot());
+    let mut t0_ms = None;
+    if unaided && unaided_first {
+        t0_ms = Some(unaided_arm(cards));
+    }
+    let lock_ms = aided_arm(cards);
+    if unaided && !unaided_first {
+        t0_ms = Some(unaided_arm(cards));
+    }
+    if let Some(t0_ms) = t0_ms {
+        let allowed = t0_ms as f64 * 1.3 + 50.0;
+        println!(
+            "perf_bench trace pair order={} lock_ms={lock_ms} t0_ms={t0_ms} allowed_ms={allowed:.0} within={}",
+            if unaided_first {
+                "unaided-first"
+            } else {
+                "aided-first"
+            },
+            (lock_ms as f64) <= allowed
+        );
+    }
     if crate::heavy_cases::is_full(FULL_CARDS) {
         assert!(lock_ms <= 1_000, "lock held {lock_ms} ms at {cards} cards");
     }
+}
+
+// PERF-CHECKPOINT probe: what an answer costs while the WAL fills, before (SQLite's default
+// 1000-page autocheckpoint inside COMMIT, no size limit, no thread) and after (the background
+// PASSIVE checkpointer), on the same 200k-card file. Also the WAL size when a backup starts,
+// the backup's lock time, and the first answer after one big write.
+//
+// ```text
+// ATHENA_HEAVY_CASES=full cargo test -p athena-core --release --lib perf_bench_answer -- --ignored --nocapture
+// ```
+//
+// `ATHENA_BENCH_PACE_MS` (default 0) sleeps between answers: 2100 lets the idle trigger fire
+// between answers the way real use does (it is also an adversarial alignment with the 2 s idle
+// trigger: a known limit); 0 is the worst case (the size trigger alone). `ATHENA_BENCH_ANSWERS`
+// sets the answer count (default 500) and `ATHENA_BENCH_SETTLE_MS` the wait between the big
+// write and the backup (default 0).
+//
+// TIMING NEEDS A REAL DISK: run with `TMPDIR` on one (for example under `$HOME`). `/tmp` is often
+// tmpfs, where fsync is free and no checkpoint stall shows at all.
+
+/// What one measured session reports.
+struct AnswerStats {
+    label: &'static str,
+    answers: usize,
+    max_ms: f64,
+    p99_ms: f64,
+    mean_ms: f64,
+    over_10ms: usize,
+    big_write_ms: f64,
+    first_after_big_ms: f64,
+    wal_before_backup_mib: f64,
+    backup_lock_ms: u128,
+    backup_busy: bool,
+    /// Passes the checkpointer thread started while the answers ran (0 with the thread off).
+    passes_in_window: u32,
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
+fn wal_mib(db: &Path) -> f64 {
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-wal");
+    std::fs::metadata(PathBuf::from(name)).map_or(0.0, |m| m.len() as f64 / (1024.0 * 1024.0))
+}
+
+/// Opens the file at `db`, answers `answers` cards (timing each `answer_card`), does one big
+/// write, answers once more, then starts a backup. `baseline` restores the old settings.
+fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerStats {
+    let pace = std::env::var("ATHENA_BENCH_PACE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let clock = std::sync::Arc::new(FixedClock::at_secs(1_795_694_400));
+    let mut col = CollectionBuilder::new(db)
+        .clock(clock.clone())
+        .build()
+        .unwrap();
+    if baseline {
+        col.storage.stop_checkpointer_for_bench();
+        col.storage
+            .db()
+            .execute_batch("PRAGMA wal_autocheckpoint = 1000; PRAGMA journal_size_limit = -1;")
+            .unwrap();
+    }
+    let ids: Vec<i64> = col
+        .storage
+        .db()
+        // Scattered cards, like real study: neighbouring ids would share b-tree pages, and a
+        // checkpoint of a WAL that rewrote the same few pages is cheap and hides the stall.
+        .prepare(
+            "SELECT id FROM cards WHERE type = 2 ORDER BY (id / 4 * 7919) % 100003, id LIMIT ?1",
+        )
+        .unwrap()
+        .query_map([i64::try_from(answers + 1).unwrap()], |r| r.get(0))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let answer_one = |col: &mut Collection, id: i64| -> Duration {
+        clock.advance_secs(1);
+        let card_id = crate::ids::CardId(id);
+        let states = col.get_scheduling_states(card_id).unwrap();
+        let answer = crate::scheduler::answering::CardAnswer {
+            card_id,
+            current_state: states.current,
+            new_state: states.good,
+            rating: crate::scheduler::states::Rating::Good,
+            answered_at: col.now_millis(),
+            milliseconds_taken: 3_000,
+            custom_data: None,
+        };
+        let started = Instant::now();
+        col.answer_card(&answer).unwrap();
+        started.elapsed()
+    };
+    let mut times: Vec<Duration> = Vec::with_capacity(answers);
+    let sys_start = sys_snapshot();
+    let passes_before = col.storage.trace_passes_started();
+    for id in ids.iter().take(answers) {
+        times.push(answer_one(&mut col, *id));
+        if pace > 0 {
+            std::thread::sleep(Duration::from_millis(pace));
+        }
+    }
+    let passes_in_window = col.storage.trace_passes_started() - passes_before;
+    println!(
+        "perf_bench trace answers={} passes_started_in_window={passes_in_window} start: {sys_start} end: {}",
+        if baseline { "before" } else { "after" },
+        sys_snapshot()
+    );
+    times.sort();
+    let at = |q: f64| -> f64 {
+        let idx = ((times.len() as f64 * q).ceil() as usize).clamp(1, times.len()) - 1;
+        ms(times[idx])
+    };
+    let mean = times.iter().map(|d| ms(*d)).sum::<f64>() / times.len() as f64;
+    let over_10ms = times
+        .iter()
+        .filter(|d| **d > Duration::from_millis(10))
+        .count();
+
+    // One big write (what an import or a bulk edit leaves), then the next answer.
+    let started = Instant::now();
+    col.storage
+        .db()
+        .execute_batch("UPDATE cards SET mod = mod + 1")
+        .unwrap();
+    let big_write_ms = ms(started.elapsed());
+    let first_after_big_ms = ms(answer_one(&mut col, ids[answers]));
+
+    // `ATHENA_BENCH_SETTLE_MS` (default 0): time between the big write and the backup. The
+    // periodic backup runs minutes after a write; 0 is the worst case (no pass could run yet).
+    let settle = std::env::var("ATHENA_BENCH_SETTLE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    if settle > 0 {
+        std::thread::sleep(Duration::from_millis(settle));
+    }
+    let wal_before_backup_mib = wal_mib(db);
+    let sys_before = sys_snapshot();
+    let started = Instant::now();
+    let (backup_busy, backup_lock_ms) = match col.start_backup(backups, true) {
+        Ok(_job) => (false, started.elapsed().as_millis()),
+        Err(err) => (
+            err.details
+                .as_ref()
+                .is_some_and(|d| d["reason"] == "checkpointBusy"),
+            started.elapsed().as_millis(),
+        ),
+    };
+    print_trace(
+        if baseline {
+            "answer-before"
+        } else {
+            "answer-after"
+        },
+        backup_lock_ms,
+        &sys_before,
+        &sys_snapshot(),
+    );
+    let stats = AnswerStats {
+        label: if baseline { "before" } else { "after" },
+        answers,
+        max_ms: ms(*times.last().unwrap()),
+        p99_ms: at(0.99),
+        mean_ms: mean,
+        over_10ms,
+        big_write_ms,
+        first_after_big_ms,
+        wal_before_backup_mib,
+        backup_lock_ms,
+        backup_busy,
+        passes_in_window,
+    };
+    col.close(false).unwrap();
+    stats
+}
+
+fn print_stats(s: &AnswerStats) {
+    println!(
+        "perf_bench checkpoint {} answers={} max_ms={:.2} p99_ms={:.2} mean_ms={:.3} over_10ms={} \
+         big_write_ms={:.1} first_after_big_ms={:.2} wal_before_backup_mib={:.2} \
+         backup_lock_ms={} checkpoint_busy={} passes_in_answer_window={}",
+        s.label,
+        s.answers,
+        s.max_ms,
+        s.p99_ms,
+        s.mean_ms,
+        s.over_10ms,
+        s.big_write_ms,
+        s.first_after_big_ms,
+        s.wal_before_backup_mib,
+        s.backup_lock_ms,
+        s.backup_busy,
+        s.passes_in_window
+    );
+}
+
+/// Builds the collection once, closes it (FULL checkpoint: a clean file), copies it, and measures
+/// the old settings on one copy and the new on the other.
+fn run_answer_probe(cards: u64, answers: usize) -> (AnswerStats, AnswerStats) {
+    let dir = TestDir::new();
+    let base = dir.file("base.anki2");
+    let col = CollectionBuilder::new(&base)
+        .clock(std::sync::Arc::new(FixedClock::at_secs(1_795_694_400)))
+        .build()
+        .unwrap();
+    fill(&col, cards);
+    col.close(false).unwrap();
+    let before_db = dir.file("before.anki2");
+    let after_db = dir.file("after.anki2");
+    std::fs::copy(&base, &before_db).unwrap();
+    std::fs::copy(&base, &after_db).unwrap();
+    let before = measure(&before_db, &dir.file("b-before"), answers, true);
+    let after = measure(&after_db, &dir.file("b-after"), answers, false);
+    (before, after)
+}
+
+// Not timed: the probe runs end to end on a small collection.
+#[test]
+fn perf_bench_answer_probe_runs_at_small_scale() {
+    let (before, after) = run_answer_probe(1_000, 20);
+    assert_eq!(before.answers, 20);
+    assert_eq!(after.answers, 20);
+}
+
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture (see the comment above)"]
+fn perf_bench_answer_latency_wal_and_backup_lock() {
+    let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
+    // `ATHENA_BENCH_ANSWERS` overrides the count (the paced variant needs far fewer).
+    let answers = std::env::var("ATHENA_BENCH_ANSWERS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(if crate::heavy_cases::is_full(FULL_CARDS) {
+            500
+        } else {
+            50
+        });
+    let (before, after) = run_answer_probe(cards, answers);
+    println!("perf_bench checkpoint cards={cards}");
+    print_stats(&before);
+    print_stats(&after);
 }
