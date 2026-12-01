@@ -197,6 +197,17 @@ describe.each(THEMED_MODES)("tokens.css chart marks — $name", ({ classes, them
     expect(failures).toEqual([]);
   });
 
+  // Plain --success is about 2:1 on white in every light theme, so the arc takes the darker green.
+  it("the progress ring's value arc (--success-text) is ≥ 3:1 on the tile and the page (§3)", () => {
+    const failures: Failure[] = [];
+    const { color, surface } = themeFor(classes, "glaukos", theme);
+    for (const bgToken of ["--bg-content", "--bg-window"] as const) {
+      const arc = color("--success-text");
+      check(failures, `--success-text on ${bgToken}`, arc, surface(bgToken), NON_TEXT);
+    }
+    expect(failures).toEqual([]);
+  });
+
   it("the heatmap ramp gets strictly stronger", () => {
     const { color, surface } = themeFor(classes, "blue", theme);
     const bg = surface("--bg-grouped-row");

@@ -277,6 +277,17 @@ describe("Progress", () => {
       "12 of 30 cards",
     );
   });
+
+  it("ring: the value arc is the success colour with round ends on a quiet track (§3)", () => {
+    renderThemed(<ProgressRing label="Today" value={12} max={30} />);
+    const circles = screen.getByRole("progressbar", { name: "Today" }).querySelectorAll("circle");
+    expect(circles).toHaveLength(2);
+    expect(circles[0]).toHaveClass("stroke-fill-3");
+    // The darker green: plain --success is under 3:1 on white (tokens.test.ts).
+    expect(circles[1]).toHaveClass("stroke-success-text");
+    expect(circles[1]).toHaveAttribute("stroke-linecap", "round");
+    expect(circles[1]?.getAttribute("class") ?? "").not.toMatch(/stroke-accent/);
+  });
 });
 
 describe("Skeleton", () => {
