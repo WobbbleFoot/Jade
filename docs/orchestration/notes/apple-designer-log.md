@@ -1596,9 +1596,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - `check-fast` after the gallery change: **exit 0, 2,111 tests.**
 - **MSG-OUT (msg `e15cfea5`): "quiet please"** for 3 minutes: the three on-page sections again and one sheet for the owner. Waiting for the master's go.
 
+**01:11Z to 01:17Z on 2026-12-01 (`date -u` 01:17Z) | OWNER, PLAN, MSG | plan change 3: a moodier Deep Jade**
+- **OWNER, verbatim (`/plan`):** "For the deep jade themes I want the greens to be bolder more striking dark and also the background to be darker in both light and dark mode of deep jade. It should be much more different and moodier than regular jade"
+- **Found while planning (computation only):** Deep Jade light's page is already at the limit: blue and red text on it measure 4.54 : 1. A darker light page therefore needs Deep Jade's own deeper coloured text (the `--system-*-text` tokens are themeable).
+- **Asked:** how dark light mode should go, two options. **OWNER's answer: "Sage (Recommended)"** (a clearly darker grey-green page, about a sixth darker than today).
+- **Plan change 3 written** (top box of the plan file; copied into `notes/apple-designer-plan-4-build.md`) and **approved by the owner through ExitPlanMode.** Starting values: light page `#d5e2d8`, tile `#f8faf5`, action `#006e50`/`#00513c`, deeper coloured text, more coloured tints; dark page `#03110c`, tile `#06291c`, elevated `#083223`, action `#1fc09a`/`#4fdcb8`/`#01140d`, a stronger glow. The 2026-11-30 test "Deep Jade dark is clearly green … not near-black" is replaced by the owner's new word (listed before/after in the report).
+- **MSG-IN (master):** go for the 3-minute run (only one Vitest step on the machine; JADE-RENAME-a has finished building and is in review). **MSG-OUT (msg `ea4b8ef8`):** not now; Deep Jade first, then one picture run for both, with "quiet please" again.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **Plan change 3 (moodier Deep Jade):** tests first, values, spec, `check-fast`, then one picture run (Deep Jade before/after beside Jade, plus the three on-page gallery sections) and a sheet for the owner | me | 01:17Z |
 | **For AW-WORK (Browse):** the table's row stripes and selection stop at the last column (older than AW-PRIM) | AW-WORK | 01:11Z |
 | **MISTAKE 01:11Z:** a third guessed time (01:17Z) written before reading the clock, corrected at once. Rule, stricter: run `date -u` **first**, then write the entry | me | 01:11Z |
 | **Keep `handoffs/AW-PRIM.md` current** (protocol §2a: after each meaningful part, before anything slow, about every 40 tool calls); delete it in the step's final commit | me | 01:02Z |

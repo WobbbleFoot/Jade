@@ -1,5 +1,49 @@
 # Build plan: prototype D into the real app (re-plan of P19.03–P19.10)
 
+> **Plan change 3 (2026-12-01, for approval): a moodier Deep Jade.** You asked: "For the deep jade themes I want the greens to be bolder more striking dark and also the background to be darker in both light and dark mode of deep jade. It should be much more different and moodier than regular jade". You chose **"Sage (Recommended)"** for light mode. Only Deep Jade changes; Jade, Graphite and Paper stay exactly as they are. Everything below this box stands.
+>
+> ## In plain words
+>
+> - **Dark mode:** the page goes almost black, with green in it. The cards on top become a bolder, richer green, and the button colour a brighter, more striking jade. The glow gets a little stronger.
+> - **Light mode:** the page goes from near-white to a clearly darker sage green-grey. Cards stay near-white, so they stand out more. Buttons become a bolder deep jade. The glow gets more colour.
+> - **Text stays easy to read.** Today's light page is already at the limit: blue and red text on it measure 4.54 : 1, just over the 4.5 minimum. So on the darker page, Deep Jade gets its own slightly deeper coloured text (counts, red warnings, links). Jade keeps its own.
+> - **You see it before it counts:** one picture sheet, current Deep Jade beside the new one, light and dark, on the app frame and the buttons. If it's not moody enough, say so and I push further.
+>
+> ## Starting values (the contrast tests decide; a value that fails moves to the nearest passing one, and each move is written down)
+>
+> | Token | Light now → new | Dark now → new |
+> |---|---|---|
+> | page `--bg-window` (= grouped, opaque sidebar) | `#edf3ee` → `#d5e2d8` | `#051a13` → `#03110c` |
+> | tile `--bg-content` (= grouped row) | `#fbfcf8` → `#f8faf5` | `#0a2a1f` → `#06291c` (more saturated) |
+> | `--bg-elevated` | `#ffffff` (stays) | `#0c2f23` → `#083223` |
+> | translucent sidebar | the page at 0.82 | the page at 0.72 |
+> | labels `--label` / `-2` / `-3` | `rgba(6,24,17,.94)` / `rgba(18,46,34,.88)` / `rgba(18,46,34,.84)` | unchanged |
+> | `--control-border` | `rgba(16,52,38,.66)` | unchanged |
+> | action colour `--system-glaukos-fill` / `-text` / `-on-fill` | `#006e50` / `#00513c` / `#ffffff` | `#1fc09a` / `#4fdcb8` / `#01140d` |
+> | coloured text `--system-{blue,purple,pink,red,orange,yellow,green,graphite}-text` (Deep Jade light only) | `#0055b3`, `#7f39a3`, `#ad1d39`, `#ab2720`, `#804a00`, `#6b5500`, `#1a6a2f`, `#56565a` | unchanged |
+> | tint jade / violet (`-olive` slot) / plum (`-gold` slot) | `#c9f2dc` / `#e6ddfb` / `#f3d8ef` (each still as bright as the page) | more saturated; opacity `0.14` → about `0.2`, as far as the tinted-page contrast test allows |
+>
+> Measured by hand before writing this (computation only): light page L 0.735 (today 0.883); every coloured text 4.99–7.00 : 1 on it; labels 7.1–12.1; control border 4.1; action fill 6.28 against white; the three light tints all at or above the page's brightness. Dark: labels 7.4–15.0 on the page, 6.4–12.4 on tiles; control border 3.4–3.6; action fill 8.2 against its text; action text 9.1 on tiles.
+>
+> ## Steps (on AW-PRIM, inside part b's scope; one commit, test first)
+>
+> 1. **Log first:** your words and choice, verbatim, in `notes/apple-designer-log.md`; copy this box into `notes/apple-designer-plan-4-build.md`.
+> 2. **Tests first** (`app/src/design/tokens.test.ts`), seen red before the values move:
+>    - **Changed by your new word (D4 rule, listed before/after in the report):** "Deep Jade dark is clearly green: page and tile are deep jade, not near-black" (green ≥ 24 on page, tile and elevated) becomes "Deep Jade dark: an almost-black green page under bold green tiles": the page is green-led (g ≥ 3r, g > b) and darker than today (luminance under 0.006); tile and elevated are green-led with green ≥ 36. The 2026-11-30 test came from "much deeper"; your 2026-12-01 words replace it.
+>    - **New:** "Deep Jade is moodier than Jade": its page is at least 15 % darker than Jade's page in light (luminance) and darker than Jade's tile in dark; its action colour is more saturated than Jade's (OKLCH chroma).
+>    - **Kept, and they decide the values:** every contrast test (all accents, normal and increased contrast), the tinted-page contrast test, "no tint colour darker than the page" (light), "the tint is jade, plum and violet", tile lighter than page, the accent-distance test (`design/accent-distance.ts`, `APART_MIN`), the progress ring's 3 : 1.
+> 3. **Values** in `app/src/design/tokens.css`, the two `[data-theme="deep-jade"]` blocks only. Increased-contrast Deep Jade keeps the shared increased-contrast values (as today).
+> 4. **Spec:** `docs/DESIGN_SYSTEM.md` §2.1, the Deep Jade paragraph: "almost-black green page, bold green tiles, a striking jade" in dark; "a sage page under near-white tiles, with its own deeper coloured text" in light.
+> 5. **Checks:** `just check-fast` alone, exit code read; then "quiet please" to the master for 3 minutes; the frame (Today), buttons and form sections in current and new Deep Jade, light and dark, beside Jade; I look at every picture, then send you one sheet.
+>
+> ## Risks
+>
+> 1. **The bolder jade may sit too close to "Good" green** (the accent-distance test). The way out, as before: move toward teal, never toward green. If it can't be both bold and apart, I show you two options.
+> 2. **Coloured text a shade deeper in Deep Jade light** (counts, red warnings, user accent colours). Needed to stay at 4.5 : 1 on the darker page; Jade is unaffected.
+> 3. **Imported themes are not touched.** A user theme built for the old Deep Jade does not exist (themes are imported from files and set their own values).
+> 4. **No new dependency, nothing in the start-up bundle beyond a few changed values.**
+> 5. **Your earlier "much deeper" for dark is reversed on purpose:** the page goes near-black again, but this time the tiles carry the green, boldly, which is the difference from Jade's plain black and grey.
+
 > **Plan change 2 (2026-11-30, for approval): the smoothness checks.** You asked: "Make sure that the animations and all dont compromise the overall user feel of the app like no jitters or nothing. Check for every parameter you can think of." This box adds checks. It changes no design. Everything below it stands.
 >
 > ## In plain words
