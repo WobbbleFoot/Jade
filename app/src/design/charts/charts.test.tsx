@@ -279,6 +279,10 @@ describe("RetentionTable", () => {
     expect(within(t).getAllByRole("rowheader")).toHaveLength(6);
     const today = within(t).getByRole("rowheader", { name: "Today" }).parentElement;
     expect(today).toHaveTextContent("Today9190%00—9190%");
+    // A narrow tile scrolls the table sideways: the scroll box must take keyboard focus (axe
+    // scrollable-region-focusable; found at 14 px text by gallery.a11y).
+    expect(t.parentElement).toHaveClass("overflow-x-auto");
+    expect(t.parentElement).toHaveAttribute("tabindex", "0");
   });
 });
 

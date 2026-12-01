@@ -50,7 +50,11 @@ export function RetentionTable({
   return (
     <section aria-label={title} className={cx("flex min-w-0 flex-col gap-2", className)}>
       <Heading className="text-tile-title font-semibold text-label">{title}</Heading>
-      <div className="overflow-x-auto">
+      <div
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a narrow tile scrolls the table sideways; the scroll box must be keyboard reachable (axe scrollable-region-focusable)
+        tabIndex={0}
+        className="overflow-x-auto"
+      >
         <table className="w-full text-ui text-label">
           <caption className="sr-only">{title}</caption>
           <thead className="text-label-2">
