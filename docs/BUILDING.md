@@ -128,6 +128,8 @@ Unsigned builds work but trigger OS warnings. On macOS, Gatekeeper requires righ
 
 To publish updates for your fork, generate **your own** key pair with `pnpm -C app tauri signer generate`, keep the private key secret, and point `JADE_UPDATER_ENDPOINT` at your own `latest.json`. Without these, your builds never contact any update server.
 
+The `JADE_*` names replaced the old-prefix ones in JADE-RENAME. A release host or CI secret store that still exports the old names now gets an unsigned build with no updater, so rename them there before the next release.
+
 ## 6. CLI
 
 ```sh

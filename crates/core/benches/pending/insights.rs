@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::stats::InsightsPeriod;
 use jade_core::time::FixedClock;
-use criterion::{Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const DAY: i64 = 86_400;
@@ -85,8 +85,7 @@ fn build(path: &PathBuf) -> Vec<i64> {
 }
 
 fn insights(c: &mut Criterion) {
-    let path =
-        std::env::temp_dir().join(format!("jade-bench-insights-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-bench-insights-{}.db", std::process::id()));
     let decks = build(&path);
     let col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     c.bench_function(

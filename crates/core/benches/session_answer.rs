@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::ids::CardId;
 use jade_core::notes::Note;
@@ -13,7 +14,6 @@ use jade_core::notetype::{CardTemplate, NoteField, Notetype};
 use jade_core::scheduler::answering::CardAnswer;
 use jade_core::scheduler::states::Rating;
 use jade_core::time::{FixedClock, TimestampMillis};
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 
 const NOW: i64 = 1_710_084_600;
 const CARDS: i64 = 200_000;
@@ -98,8 +98,7 @@ fn session_answer(c: &mut Criterion) {
 /// (PERF-LEARN-QUEUE, audit §4.6): the fetch must not re-read the other learning cards.
 fn session_learning(c: &mut Criterion) {
     const LEARNING: i64 = 4_000;
-    let path =
-        std::env::temp_dir().join(format!("jade-bench-learning-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jade-bench-learning-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let nt = Notetype {

@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use jade_sync_types::endpoints as ep;
-use jade_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 use axum::Router;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::StatusCode;
@@ -15,6 +13,8 @@ use axum::http::request::Parts;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
