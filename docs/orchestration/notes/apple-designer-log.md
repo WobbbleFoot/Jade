@@ -1565,9 +1565,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Form rows, a design change of mine (within the approved plan; recorded here):** p1's design gave the group tile all 24 px of inset and rows none. Over twenty rows that screens build by hand inside a `FormSection` (Settings, Deck Options, FSRS, Insights settings) carry their own `px-3` and would sit 12 px off. Instead of editing those screens now: **tile `px-3` + row `px-3`**, so every row's text is at 24 px, level with the header and footer; the hairlines stop 12 px from the edges rather than at the text. The four hand-made group lists (settings and profile backups, profiles, custom themes) take `TILE` with `data-tile` and `px-3` and lose `shadow-raised`. `theme.css`'s example names `@max-[15rem]:text-section-title`. `check-fast`: exit 1 once (the same flaky test), rerun **exit 0, 2,087 tests**. **Commit `3b8b7b53`.**
 - **Flaky test, reported (msg `8a835eb0`):** `browser/paged.test.tsx` "(b) a bulk action whose results moved…" failed twice today inside whole runs ("Found multiple elements with the text: sortField 1", line 391); alone ten times on my branch: 10 passed. Test 2 of the same file failed under load before any helper branch was in my tree. My branch changes what it renders (row-height fallback, row text), so I do not rule myself out. The master opens a step; I do not change that test.
 
+**00:28Z to 00:31Z on 2026-12-01 (`date -u` 00:28Z) | MSG-IN, CHECK, MSG-OUT, MISTAKE | a third master**
+- **MSG-IN (session `project-hercules-56` [656680]):** it is the master since 2026-12-01T00:27Z, taking over from `project-hercules-a7` (context full); keeps the agreed AW-PRIM path; PAGED-TEST-SORT is queued for ui-authoring.
+- **Checked** in the master's log on branch `record` in the main checkout: a7's HANDOFF at 00:18Z ("hands over: context full") written before the new session started; its takeover note at 00:27Z; a7 is gone from ListAgents. Accepted. Also read there: at 00:26Z the owner had the master set the project's permission mode to bypass with a deny list (the owner's words are in that log). That changes nothing in how I work: the Hard rules and the never-disguise rule stand.
+- **MSG-OUT (msg `934a097f`):** acknowledged; where AW-PRIM stands; what I need and what I owe.
+- **MISTAKE (mine):** in that message I gave the head as "c4c10f80", an id that does not exist; the id I had just printed was `88686c48`. **Corrected in a second message (same turn).** Rule: copy ids from the output, never from memory.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **The master is `project-hercules-56` [656680] since 2026-12-01T00:27Z** (checked in its log on branch `record`) | — | 00:28Z |
 | **Next:** the rest of part c and d by me: ProgressRing and ProgressBar, Sidebar (`size`, icons in `--label-2`), Toolbar, frame title, EmptyState, Skeleton; the Theme row in Settings › Appearance; then part f (walker, pictures) | me | 21:10Z |
 | **Waiting for others before the baseline remake:** a4 (fix round) and JADE-RENAME part a on main; then 70 quiet minutes under MERGE-LOCK; a working push path (owner and master) | master, owner | 21:10Z |
 | `browser/paged.test.tsx` flaky inside whole runs: the master opens a step; I do not touch it | master | 21:10Z |
