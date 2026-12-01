@@ -300,7 +300,7 @@ def rename_text(
         if old in text:
             text = text.replace(old, new, 1)
             res.hand_edits_applied += 1
-        else:
+        elif not (new and new in text):  # not found, and not applied by an earlier run either
             res.hand_edits_missed.append(old)
     protects = [p for p in PROTECTED if p.applies(path)]
     out: list[str] = []

@@ -311,6 +311,12 @@ class HandEdits(ModuleCase):
                 again = self.jr.rename_text(path, new, hand_edits=[(path, old, new)])
                 self.assertEqual(again.text, new)
 
+    def test_an_edit_made_by_an_earlier_run_is_not_a_miss(self):
+        table = [("a.md", "old sentence Athena", "new sentence")]
+        r = self.rn("new sentence", path="a.md", hand_edits=table)
+        self.assertEqual(r.hand_edits_missed, [])
+        self.assertEqual(r.text, "new sentence")
+
     def test_other_path_is_untouched(self):
         table = [("a.md", "Athena stays", "x")]
         r = self.rn("Athena stays", path="b.md", hand_edits=table)
