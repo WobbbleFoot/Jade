@@ -153,7 +153,8 @@ export interface GalleryOpenParams {
   theme?: "light" | "dark" | "light-hc" | "dark-hc";
   reduceMotion?: boolean;
   reduceTransparency?: boolean;
-  palette?: "default" | "graphite" | "paper";
+  palette?: "default" | "deep-jade" | "graphite" | "paper";
+  textSize?: "small" | "default" | "large" | "xlarge";
 }
 
 /** The hook `dev-gallery/main.tsx` installs (typed there; restated here so e2e does not import the app entry). */
@@ -334,6 +335,8 @@ export const test = base.extend<object, { galleryWalker: GalleryWalker }>({
             if (params.reduceTransparency) query.set("transparency", "reduce");
             if (params.palette && params.palette !== "default")
               query.set("palette", params.palette);
+            if (params.textSize && params.textSize !== "default")
+              query.set("size", params.textSize);
             await page.goto(`${GALLERY_PATH}?${query.toString()}`);
             booted = true;
             await assertGalleryState(page, section, params);
