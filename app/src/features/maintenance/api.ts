@@ -3,6 +3,7 @@
  * generated `commands`) so tests and the gallery can inject error/slow/worst-case backends.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type AppError, commands } from "../../ipc/bindings";
 
 export type MaintenanceApi = Pick<
@@ -48,7 +49,20 @@ export type Async<T> =
   | { state: "ok"; data: T }
   | { state: "error"; error: AppError };
 
-/** Runs `fn` on demand (or on mount with `auto`) and tracks loading/ok/error; ignores stale runs. */
+/** What a `refresh` reports: its own outcome, or that a newer call took over and nothing was stored. */
+export type Refreshed<T> =
+  | { status: "ok"; data: T }
+  | { status: "error"; error: AppError }
+  | { status: "superseded" };
+
+/**
+ * Runs `fn` on demand (or on mount with `auto`) and tracks loading/ok/error; ignores stale runs.
+ *
+ * Two ways to run again. `run` (2nd item) shows the loading state, so a screen built on it swaps
+ * to its loading view. `refresh` (4th item) keeps the current value on screen, stores the new data
+ * when it lands and resolves with the outcome; a failed refresh leaves an ok value untouched.
+ * Both share one counter, so only the newest call ever writes state.
+ */
 export function useAsync<T>(fn: () => Promise<Result<T>>, auto: boolean) {
   const [value, setValue] = useState<Async<T>>(auto ? { state: "loading" } : { state: "idle" });
   const run = useRef(0);
@@ -57,24 +71,45 @@ export function useAsync<T>(fn: () => Promise<Result<T>>, auto: boolean) {
     fnRef.current = fn;
   });
 
-  /** Awaits the call and stores the outcome unless a newer run started. */
-  const settle = useCallback(async (id: number) => {
-    let next: Async<T>;
+  /** Calls the latest `fn`; a throw becomes an Internal error result. */
+  const call = useCallback(async (): Promise<Result<T>> => {
     try {
-      const r = await fnRef.current();
-      next = r.status === "ok" ? { state: "ok", data: r.data } : { state: "error", error: r.error };
+      return await fnRef.current();
     } catch (e) {
-      const error: AppError = { kind: "Internal", message: String(e) };
-      next = { state: "error", error };
+      return { status: "error", error: { kind: "Internal", message: String(e) } };
     }
-    if (id === run.current) setValue(next);
   }, []);
+
+  /** Awaits the call and stores the outcome unless a newer run started. */
+  const settle = useCallback(
+    async (id: number) => {
+      const r = await call();
+      if (id !== run.current) return;
+      setValue(
+        r.status === "ok" ? { state: "ok", data: r.data } : { state: "error", error: r.error },
+      );
+    },
+    [call],
+  );
 
   const start = useCallback(async () => {
     const id = ++run.current;
     setValue({ state: "loading" });
     await settle(id);
   }, [settle]);
+
+  const refresh = useCallback(async (): Promise<Refreshed<T>> => {
+    const id = ++run.current;
+    const r = await call();
+    if (id !== run.current) return { status: "superseded" };
+    // Committed before the promise resolves, so a caller's follow-up (clearing drafts) never
+    // renders against the old data.
+    flushSync(() => {
+      if (r.status === "ok") setValue({ state: "ok", data: r.data });
+      else setValue((prev) => (prev.state === "ok" ? prev : { state: "error", error: r.error }));
+    });
+    return r;
+  }, [call]);
 
   useEffect(() => {
     const counter = run;
@@ -85,5 +120,5 @@ export function useAsync<T>(fn: () => Promise<Result<T>>, auto: boolean) {
     };
   }, [auto, settle]);
 
-  return [value, start, setValue] as const;
+  return [value, start, setValue, refresh] as const;
 }
