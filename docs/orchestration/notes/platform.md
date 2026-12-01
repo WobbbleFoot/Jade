@@ -144,3 +144,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Cargo re-sorts `Cargo.lock` on `cargo metadata --offline`; it also re-sorted `crates/core/fuzz/Cargo.lock` before failing to download there. Both diffs are reorders only (sorted line sets equal).
 - A rename shortens names, so run `cargo fmt --all` (import order, line joins) and prettier on the touched TS afterwards (one file moved).
 - The worktree guard refused `git reset --hard`; I renamed the draft branch (`git branch -m`) and rebuilt the commit chain on a fresh branch from the base instead.
+## JADE-RENAME-a R1 (review round 1, 2026-12-01)
+- A hand edit with an empty `new` can never show a later run it was applied, so it is listed as a miss forever. The table now forbids an empty `new` (tested); a deletion carries the words around it. I kept the miss check strict rather than treating "old absent" as applied, which would hide real misses.
+- `--check` now reads the raw bytes of binary and non-UTF-8 files (case-insensitive) and lists hits, apart from `BINARY_ALLOWED` (the two sync-client test certificates). Skip paths are never read, so the report asset under `reports/assets/` needs no entry.
+- `rename_path` runs `rename_text` on the path as one line, so `PROTECTED` and the pragma hold for file names too.
+- Self-hosting recipe: chose to rewrite it, not to alias the volume name in compose (an alias keeps the old name in every new install's volume for good). `docker compose up --no-start --build server` lets compose create its own new volume (no "not created by compose" warning) before the copy, which refuses a non-empty target.
+- A pragma on a shell line must end the line: a trailing comment after `\` breaks the continuation, so the old volume name goes into a variable on its own line.
+- Slip: `python3 -I -c` importing the script (no `-B`) left `__pycache__` in `tools/rename/`, and `git add tools/rename` committed it. Fixed with `git commit --amend` before anything else built on it. Use `git add <file>` by name and `-B` for every python run there.
