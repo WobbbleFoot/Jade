@@ -1,8 +1,61 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
-## R2 (round 2): the backup's lock time was one flush; P1 built, proof pending
+## R2 (round 2): the backup's lock time was one flush; P1 built, proof PASS (5 of 5 criteria)
 
-STATUS (2026-11-30): **P1 is built (approved by the master after the measurement); the proof slot has not run yet.** A single flush of the whole WAL was the cost, not the interrupt, so fix (a) was dropped (master answer 2) and the size trigger now needs a committed backlog. Branch `agent/core-storage/PERF-CHECKPOINT-r2`: step 1 a78b42a4 (instrumentation), measurement e51a2c1d, P1 below. Owner answers applied: A-NAME-JADE (no user-visible text touched), A-ANKI-REF (Anki's `checkpoint` is a single `pragma wal_checkpoint(truncate)`, `tools/parity/anki-ref/rslib/src/storage/sqlite.rs:559-575`, no pause or retry, so there is no parity risk). Skills loaded: m07-concurrency, m10-performance.
+### R2 proof (quiet slot, 2026-12-01 02:56-03:10Z, core-storage, fresh agent)
+STATUS: **PASS on all five criteria.** 8 of 8 lock runs at 21-22 ms (budget 1000 ms), 0 interrupts, 0 `deadline_hit`, 0 `checkpointBusy`, every pair within 1.3 x T0 + 50 ms. No production code or test changed in this dispatch; the tree is P1 (c57add09) plus `main` 29034383 merged.
+
+Setup: branch from `agent/core-storage/PERF-CHECKPOINT-r2q` @ 6a7d6d0c with `main` 29034383 merged (the worktree could not switch to that branch, it is checked out in the dead agent's worktree, and `git reset --hard` was refused, so I merged the r2q head into my worktree branch `worktree-agent-a0e301b3672d9f016`, which was at `main`: same tree as "r2q plus main"). Release test binary built first (`--no-run`, 3 m 32 s, before the runs). Every run: `TMPDIR=/home/wobbblefoot/.cache/athena-perf-checkpoint ATHENA_HEAVY_CASES=full cargo test -p athena-core --release --lib <test> -- --ignored --nocapture`; lock runs add `ATHENA_BENCH_UNAIDED=1`, and even runs `ATHENA_BENCH_UNAIDED_FIRST=1` (master-approved alternation, column "ord": A = aided arm first, U = unaided first). A wrapper waited before each run until 1-minute load < 1.0 and `/proc/pressure/io` `some avg10` < 5 (polled every 10 s; run 1 waited 460 s, the desktop browser kept the load at 1.0-1.2) and recorded both. One run at a time, none repeated, none disturbed (no run's start or in-run trace reading was over the bar except the 1-minute load the runs themselves raise, which reached 1.07-1.38 only at the end of the unaided arm), no run failed. Raw logs in the scratchpad (not committed).
+
+`perf_bench_backup_lock_time`, 200k cards:
+
+| Run | ord | load1 / PSI at start | fill_commit_ms (aided) | frames after aided fill | lock ms | unaided T0 ms | allowed (1.3 T0 + 50) | interrupts_sent | deadline_hit | pause ms | TRUNCATE ms | checkpointBusy |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | A,U | 0.97 / 0.00 | 280 | 14129/14129/14129 | 21 | 226 | 344 | 0 | false | 0.0 | 6.4 | no |
+| 2 | U,A | 0.94 / 0.00 | 284 | 14129/14129/14129 | 22 | 228 | 346 | 0 | false | 0.0 | 7.1 | no |
+| 3 | A,U | 0.99 / 0.00 | 290 | 14129/14129/14129 | 22 | 245 | 368 | 0 | false | 0.0 | 7.3 | no |
+| 4 | U,A | 0.98 / 0.00 | 272 | 14129/14129/14129 | 22 | 245 | 368 | 0 | false | 0.0 | 6.8 | no |
+| 5 | A,U | 0.98 / 0.54 | 282 | 14129/14129/14129 | 22 | 240 | 362 | 0 | false | 0.0 | 7.6 | no |
+| 6 | U,A | 0.89 / 0.63 | 274 | 14129/14129/14129 | 21 | 238 | 359 | 0 | false | 0.0 | 6.7 | no |
+| 7 | A,U | 0.90 / 0.44 | 245 | 14129/14129/14129 | 22 | 237 | 358 | 0 | false | 0.0 | 6.6 | no |
+| 8 | U,A | 0.91 / 0.00 | 273 | 14129/14129/14129 | 22 | 248 | 372 | 0 | false | 0.0 | 7.3 | no |
+
+In every aided run `pass_was_running=false`, `passes=[]`, `interrupts_total=0`: the checkpointer started no pass during the fill (the backlog rule held it off), so the fill's own COMMIT ran the backstop flush (frames 14129/14129/14129 after the fill) and the backup's TRUNCATE had nothing left. The unaided arm's `fill_commit_ms` was 41-43 ms (no autocheckpoint there), so the flush P1 moved back into the big write's COMMIT costs about 205-250 ms of that COMMIT (aided 245-290 ms against 41-43 ms), the trade the P1 section names. Each test run took 27 s and printed `test result: ok`.
+
+Pass criteria (plan section 5):
+1. **PASS**: 8 of 8 under 1000 ms (21-22 ms; R1 was 7 of 8 with 22-1049 ms).
+2. **PASS**: `interrupts_sent == 0` and `deadline_hit == false` in all 8.
+3. **PASS**: `checkpointBusy` 0 of 8 (every `start_backup` returned a job; no Conflict in any log).
+4. **PASS**: lock <= 1.3 x T0 + 50 ms in 8 of 8 pairs (need 7 of 8); the largest ratio is 22 against 344-372 allowed, in both arm orders.
+5. **PASS**: no run failed; none was rerun or replaced.
+
+`perf_bench_answer_latency_wal_and_backup_lock` (500 answers per arm; "before" = the old settings, "after" = the shipped checkpointer), 5 runs:
+
+| Run | load1 / PSI at start | after: max / p99 / mean ms | after: over 10 ms | after: passes in answer window | after: backup lock ms | before: max / over 10 ms |
+|---|---|---|---|---|---|---|
+| 1 | 0.96 / 0.01 | 1.67 / 0.35 / 0.231 | 0 | 0 | 177 | 87.28 / 6 |
+| 2 | 0.96 / 1.78 | 1.76 / 0.57 / 0.275 | 0 | 0 | 168 | 85.30 / 4 |
+| 3 | 0.94 / 0.75 | 1.84 / 0.39 / 0.248 | 0 | 0 | 174 | 76.93 / 6 |
+| 4 | 0.94 / 0.79 | 1.81 / 0.41 / 0.247 | 0 | 0 | 178 | 83.49 / 6 |
+| 5 | 0.94 / 3.64 | 1.34 / 0.45 / 0.235 | 0 | 0 | 174 | 84.01 / 6 |
+
+Answer check (plan section 6): no pass in any answer window (0 in all 10 windows); the maximum shipped-settings answer is under 10 ms in 5 of 5 (1.34-1.84 ms). The R1 17.65 ms outlier did not recur at load below 1.0. The probe's own backup lock after its 35 MiB big write with no settle is 168-178 ms (all `interrupts=0`, `deadline_hit=false`, `checkpoint_busy=false`), against 864 ms in the R1 probe. The three loaded runs (load about 2.5) from section 6 were not run: the brief for this slot asks for 5 runs, at quiet load.
+
+Ignore count: `perf_bench_answer_latency_wal_and_backup_lock` is the fourth `#[ignore]` on this tree (main has 3: the study-summary and apkg timing runs and `perf_bench_backup_lock_time`); approved by the master as a checkpoint-level timing probe (LOG 2026-11-30T20:06Z), metrics `ignored.rust` 3 -> 4.
+
+Gate lines (quick, touched files only, after the merge of `main`):
+```
+G0 PASS — rust (135s)
+G1 FAIL — new #[ignore] tests (4 > baseline 3) — needs a master-approved reason (52s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (1s)
+GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (188s)
+```
+The G1 failure is only the ignore count above (approved, 3 -> 4). `just check-fast` and a separate `data_safety` run were not repeated in this dispatch (no Rust changed since P1's own gate run; the slot went to the proof); G0 (rust) passed at this tree.
+
+Owner answers applied: A-SHIP-FAST (quick gate before merge, full suites after merge on main), A-SUBAGENT-MODEL (no effect on this proof-only dispatch). Skills loaded: m10-performance, m07-concurrency.
+
+
+STATUS (2026-11-30): **P1 is built (approved by the master after the measurement); the proof slot has not run yet.** (Superseded 2026-12-01: the proof ran and passed, see "R2 proof" above.) A single flush of the whole WAL was the cost, not the interrupt, so fix (a) was dropped (master answer 2) and the size trigger now needs a committed backlog. Branch `agent/core-storage/PERF-CHECKPOINT-r2`: step 1 a78b42a4 (instrumentation), measurement e51a2c1d, P1 below. Owner answers applied: A-NAME-JADE (no user-visible text touched), A-ANKI-REF (Anki's `checkpoint` is a single `pragma wal_checkpoint(truncate)`, `tools/parity/anki-ref/rslib/src/storage/sqlite.rs:559-575`, no pause or retry, so there is no parity risk). Skills loaded: m07-concurrency, m10-performance.
 
 ### What P1 changed (`storage/checkpointer.rs`, nothing else in production)
 - `Policy::min_backlog_frames` (default `MIN_BACKLOG_FRAMES = 1_000`): the size rule (WAL file over 4 MiB) now also needs that many committed frames waiting. 1000 frames of 4120 bytes is about the 4 MiB a reset keeps; in the traces the pointless pass saw 46 and a real outrunning writer is in the thousands. The idle rule is unchanged.
