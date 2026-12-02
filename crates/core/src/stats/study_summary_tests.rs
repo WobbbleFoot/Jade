@@ -27,6 +27,9 @@ struct Fx {
     col: Collection,
     clock: FixedClock,
     seq: i64,
+    /// A real card in a real deck ("Live"): the card the streak rows belong to (A-STREAK-ORPHANS,
+    /// STREAK-JOIN: rows whose card is gone no longer count).
+    live: i64,
 }
 
 impl Fx {
@@ -34,7 +37,15 @@ impl Fx {
         let clock = FixedClock::at_secs(NOW);
         let mut col = Collection::new_in_memory(clock.clone()).unwrap();
         col.set_bool(BoolKey::Fsrs, false).unwrap();
-        Self { col, clock, seq: 0 }
+        let deck = col.add_deck("Live").unwrap().output;
+        let live = card_in(&mut col, deck).0;
+        col.clear_undo();
+        Self {
+            col,
+            clock,
+            seq: 0,
+            live,
+        }
     }
 
     fn nda(&self) -> i64 {
@@ -50,7 +61,7 @@ impl Fx {
     }
 
     fn row(&mut self, day: i64, ease: i64, kind: i64) -> i64 {
-        self.row_for(1, day, 3600, ease, kind, 1000)
+        self.row_for(self.live, day, 3600, ease, kind, 1000)
     }
 
     fn raw(&self, id: i64, cid: i64, ease: i64, kind: i64, ms: i64) {
@@ -126,10 +137,10 @@ fn future_odd_and_non_positive_ids_are_ignored() {
     fx.days(&[-1, 0]);
     fx.row(1, 3, 1); // tomorrow
     fx.row(40, 3, 1);
-    fx.raw(0, 1, 3, 1, 1000);
-    fx.raw(-86_400_000, 1, 3, 1, 1000);
-    fx.raw(-5, 1, 3, 1, 1000);
-    fx.raw(i64::MAX, 1, 3, 1, 1000);
+    fx.raw(0, fx.live, 3, 1, 1000);
+    fx.raw(-86_400_000, fx.live, 3, 1, 1000);
+    fx.raw(-5, fx.live, 3, 1, 1000);
+    fx.raw(i64::MAX, fx.live, 3, 1, 1000);
     assert_eq!(fx.streak(), 2);
 }
 
@@ -138,7 +149,7 @@ fn rollover_boundary_and_midnight() {
     let fx = Fx::new();
     let nda = fx.nda();
     // One answer in the last second of today.
-    fx.raw((nda - 1) * 1000, 1, 3, 1, 1000);
+    fx.raw((nda - 1) * 1000, fx.live, 3, 1, 1000);
     fx.clock
         .set(crate::time::TimestampSecs(nda - 1).as_millis());
     assert_eq!(fx.streak(), 1);
@@ -155,8 +166,8 @@ fn rollover_boundary_and_midnight() {
 fn midnight_is_not_a_day_boundary_with_a_4am_rollover() {
     let fx = Fx::new();
     let midnight = fx.nda() - 4 * 3600;
-    fx.raw((midnight - 1) * 1000, 1, 3, 1, 1000); // 23:59:59
-    fx.raw((midnight - 1) * 1000 - DAY * 1000, 1, 3, 1, 1000); // the day before
+    fx.raw((midnight - 1) * 1000, fx.live, 3, 1, 1000); // 23:59:59
+    fx.raw((midnight - 1) * 1000 - DAY * 1000, fx.live, 3, 1, 1000); // the day before
     fx.clock
         .set(crate::time::TimestampSecs(midnight).as_millis()); // 00:00:00
     assert_eq!(
@@ -177,8 +188,8 @@ fn midnight_is_not_a_day_boundary_with_a_4am_rollover() {
 fn time_zone_change_moves_the_day() {
     let fx = Fx::new();
     let answered_at = NOW - 27_000; // 08:00 UTC, "today" in UTC
-    fx.raw((answered_at - DAY) * 1000, 1, 3, 1, 1000); // and the day before
-    fx.raw(answered_at * 1000, 1, 3, 1, 1000);
+    fx.raw((answered_at - DAY) * 1000, fx.live, 3, 1, 1000); // and the day before
+    fx.raw(answered_at * 1000, fx.live, 3, 1, 1000);
     // Next date 22:00 UTC. In UTC the rows are yesterday and the day before: streak 2.
     fx.clock
         .set(crate::time::TimestampSecs(NOW + 109_800).as_millis());
@@ -205,13 +216,77 @@ fn a_session_can_cross_the_day_boundary() {
     assert_eq!(fx.streak(), 3);
 }
 
+/// A revlog row's card is gone but the row stayed (an import, a sync or an old collection:
+/// `remove_cards` itself deletes the rows too). `DELETE` on `cards` alone makes that state.
+fn orphan_the_card(fx: &Fx, cid: i64) {
+    fx.col
+        .storage
+        .db()
+        .execute("DELETE FROM cards WHERE id = ?1", [cid])
+        .unwrap();
+}
+
+/// A second real card in a new deck, so a test can answer it and orphan it while `fx.live` stays.
+fn spare_card(fx: &mut Fx, deck_name: &str) -> i64 {
+    let deck = fx.col.add_deck(deck_name).unwrap().output;
+    card_in(&mut fx.col, deck).0
+}
+
 #[test]
-fn orphan_revlog_rows_count_but_deleted_deck_cards_take_their_days() {
+fn streak_ignores_days_whose_only_reviews_belong_to_deleted_cards() {
     let mut fx = Fx::new();
-    // Orphans (no card row): count.
+    let gone = spare_card(&mut fx, "Gone");
+    fx.row(-1, 3, 1);
+    fx.row_for(gone, 0, 100, 3, 1, 1000);
+    assert_eq!(fx.streak(), 2);
+    orphan_the_card(&fx, gone);
+    assert_eq!(fx.streak(), 1, "today had only the deleted card's answer");
+    // Display only: the row itself is untouched.
+    let rows: i64 = fx
+        .col
+        .storage
+        .db()
+        .query_row("SELECT COUNT(*) FROM revlog WHERE cid = ?1", [gone], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 1);
+}
+
+#[test]
+fn streak_mixed_orphan_and_live_rows_on_one_day_counts_the_day() {
+    let mut fx = Fx::new();
+    for day in [-1, 0] {
+        fx.row_for(999, day, 100, 3, 1, 1000); // orphan, earlier in the day
+        fx.row(day, 3, 1); // live
+        fx.row_for(998, day, 7200, 3, 1, 1000); // orphan, the latest of the day
+    }
+    assert_eq!(fx.streak(), 2);
+}
+
+#[test]
+fn streak_orphan_days_break_the_run() {
+    let mut fx = Fx::new();
+    fx.days(&[-4, -3, -1, 0]);
+    fx.row_for(999, -2, 100, 3, 1, 1000); // the only answer of day -2 is an orphan's
+    assert_eq!(fx.streak(), 2, "-2 is a missed day, not a study day");
+    fx.row(-2, 3, 1);
+    assert_eq!(fx.streak(), 5, "a live answer on -2 joins the run");
+}
+
+#[test]
+fn orphan_rows_never_count() {
+    // A-STREAK-ORPHANS (STREAK-JOIN): this was `orphan_revlog_rows_count_but_deleted_deck_cards_
+    // take_their_days`, which pinned "orphan rows count" (2). The owner overruled it, so that one
+    // assertion is now 0. The two setup lines marked (new) keep the later assertions as they were.
+    let mut fx = Fx::new();
+    // Orphans (no card row): never count.
     fx.row_for(999, 0, 100, 3, 1, 1000);
     fx.row_for(999, -1, 100, 3, 1, 1000);
-    assert_eq!(fx.streak(), 2);
+    assert_eq!(fx.streak(), 0);
+    fx.row(0, 3, 1); // (new) the same two days answered on a real card
+    fx.row(-1, 3, 1); // (new)
+    assert_eq!(fx.streak(), 2); // (new)
     // A real deck with a card answered on day -2: counts, then dies with the deck.
     let deck = fx.col.add_deck("D").unwrap().output;
     let cid = card_in(&mut fx.col, deck);
@@ -267,6 +342,48 @@ fn the_walk_agrees_with_deck_streaks_on_random_day_sets() {
             .streak_days
             .unwrap();
         assert_eq!(fx.streak(), expected, "seed {seed}, days {days:?}");
+    }
+}
+
+#[test]
+fn collection_streak_equals_deck_streak_of_all_decks() {
+    // Three decks under one root, random day sets, orphan rows mixed in: the collection walk
+    // (a correlated EXISTS) and the root deck's insights streak (a JOIN) must agree.
+    for seed in 0..40u64 {
+        let mut rng = StdRng::seed_from_u64(seed ^ 0x57_2EA4);
+        let mut fx = Fx::new();
+        let root = fx.col.add_deck("Root").unwrap().output;
+        let cards: Vec<i64> = ["Root::A", "Root::B", "Root::C"]
+            .iter()
+            .map(|name| spare_card(&mut fx, name))
+            .collect();
+        let p = rng.random_range(40..95);
+        for d in -40..=0i64 {
+            for cid in &cards {
+                if rng.random_range(0..100) < p / 2 {
+                    fx.row_for(*cid, d, rng.random_range(0..DAY), 3, 1, 500);
+                }
+            }
+            if rng.random_range(0..100) < 30 {
+                // An answer on the day whose card is gone.
+                fx.row_for(999, d, rng.random_range(0..DAY), 3, 1, 500);
+            }
+        }
+        let deck_streak = |fx: &Fx| {
+            fx.col
+                .deck_insights(root, InsightsPeriod::Week, true)
+                .unwrap()
+                .streak_days
+                .unwrap()
+        };
+        assert_eq!(fx.streak(), deck_streak(&fx), "seed {seed}");
+        // Orphan one deck's card: both sides must still agree.
+        orphan_the_card(&fx, cards[0]);
+        assert_eq!(
+            fx.streak(),
+            deck_streak(&fx),
+            "seed {seed} after orphaning a card"
+        );
     }
 }
 
