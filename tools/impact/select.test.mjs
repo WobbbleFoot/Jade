@@ -1,0 +1,178 @@
+// Tests for tools/impact/lib.mjs (TEST-OPT B). Run: node --test tools/impact/
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import {
+  classifyPath,
+  e2eImports,
+  enclosingFunction,
+  functionRanges,
+  globPatterns,
+  globToRegExp,
+  keyOf,
+  parseHunks,
+  selectTests,
+  testKey,
+  testListLine,
+} from "./lib.mjs";
+
+const ts = createRequire(fileURLToPath(new URL("../../app/package.json", import.meta.url)))("typescript");
+
+test("classifyPath: whole-run files, irrelevant files, app sources, specs, unknown app files", () => {
+  assert.equal(classifyPath("app/package.json"), "all");
+  assert.equal(classifyPath("app/pnpm-lock.yaml"), "all");
+  assert.equal(classifyPath("app/vite.config.ts"), "all");
+  assert.equal(classifyPath("app/playwright.config.ts"), "all");
+  assert.equal(classifyPath("app/index.html"), "all");
+  assert.equal(classifyPath("app/public/fonts/x.woff2"), "all");
+  assert.equal(classifyPath("app/something-new.txt"), "all", "unknown app files fail closed");
+  assert.equal(classifyPath("app/src-tauri/src/lib.rs"), "none");
+  assert.equal(classifyPath("app/src/features/a/a.test.tsx"), "none");
+  assert.equal(classifyPath("app/src/vite-env.d.ts"), "none");
+  assert.equal(classifyPath("crates/core/src/lib.rs"), "none");
+  assert.equal(classifyPath("docs/x.md"), "none");
+  assert.equal(classifyPath("app/src/features/a/A.tsx"), "src");
+  assert.equal(classifyPath("app/src/styles/tokens.css"), "src");
+  assert.equal(classifyPath("app/e2e/a11y/axe.screens.spec.ts"), "e2e");
+});
+
+test("parseHunks: changed lines, a one-line change, and an insertion", () => {
+  const diff = "@@ -10,3 +10,4 @@\n-a\n@@ -20 +21 @@\n-b\n@@ -30,0 +32,2 @@\n+c\n";
+  assert.deepEqual(parseHunks(diff), [
+    { start: 10, end: 12 },
+    { start: 20, end: 20 },
+    { start: 30, end: 29 },
+  ]);
+});
+
+const SOURCE = [
+  'import { x } from "./x";', //  1
+  "const LIMIT = 3;", //          2
+  "export function Outer() {", // 3
+  "  const inner = () => {", //   4
+  "    return x(LIMIT);", //      5
+  "  };", //                      6
+  "  return inner();", //         7
+  "}", //                         8
+  "export const other = () => 1;", // 9
+].join("\n");
+
+test("functionRanges and enclosingFunction: the innermost body that strictly holds a hunk", () => {
+  const ranges = functionRanges(ts, "a.tsx", SOURCE);
+  assert.deepEqual(ranges, [
+    [3, 8],
+    [4, 6],
+    [9, 9],
+  ]);
+  assert.deepEqual(enclosingFunction(ranges, { start: 5, end: 5 }), [4, 6], "inside inner");
+  assert.deepEqual(enclosingFunction(ranges, { start: 7, end: 7 }), [3, 8], "inside Outer only");
+  assert.deepEqual(enclosingFunction(ranges, { start: 4, end: 4 }), [3, 8], "inner's first line: Outer's body");
+  assert.equal(enclosingFunction(ranges, { start: 3, end: 3 }), undefined, "Outer's signature line: module level");
+  assert.equal(enclosingFunction(ranges, { start: 2, end: 2 }), undefined, "a top-level const");
+  assert.equal(enclosingFunction(ranges, { start: 1, end: 1 }), undefined, "an import");
+  assert.equal(enclosingFunction(ranges, { start: 8, end: 9 }), undefined, "spans the end of Outer");
+  assert.equal(enclosingFunction(ranges, { start: 9, end: 9 }), undefined, "a one-line function");
+  assert.deepEqual(enclosingFunction(ranges, { start: 4, end: 3 }), [4, 6], "insertion after line 4");
+  assert.equal(enclosingFunction(ranges, { start: 8, end: 7 }), undefined, "insertion after Outer");
+});
+
+// Map: files 0 a.tsx, 1 b.css, 2 c.tsx (glob owner), 3 section-ids.ts.
+const MAP = {
+  commit: "c0",
+  files: ["app/src/a.tsx", "app/src/b.css", "app/src/c.tsx", "app/src/section-ids.ts"],
+  tests: [
+    { project: "chromium", file: "one.spec.ts", titlePath: ["ran inner"], loaded: [0], ran: [[0, [[4, 6]]]] },
+    { project: "chromium", file: "one.spec.ts", titlePath: ["loaded a only"], loaded: [0, 1], ran: [] },
+    { project: "chromium", file: "two.spec.ts", titlePath: ["css and globs"], loaded: [1, 2], ran: [] },
+    { project: "chromium", file: "three.spec.ts", titlePath: ["ran all of c"], loaded: [2], ran: [[2, "all"]] },
+  ],
+};
+const RANGES = functionRanges(ts, "a.tsx", SOURCE);
+const pick = (changes, extra = {}) => {
+  const out = selectTests({ map: MAP, changes, ...extra });
+  return out.all ? `ALL` : [...out.tests].map((i) => MAP.tests[i].titlePath[0]).sort();
+};
+
+test("selectTests: a function body change picks only the tests that ran that function", () => {
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [{ start: 5, end: 5 }], oldRanges: RANGES };
+  assert.deepEqual(pick([change]), ["ran inner"]);
+});
+
+test("selectTests: a change in a function no test ran picks nothing", () => {
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [{ start: 12, end: 12 }], oldRanges: [[3, 8], [4, 6], [10, 14]] };
+  assert.deepEqual(pick([change]), []);
+});
+
+test("selectTests: a change in an outer function picks a test that ran a function nested in it", () => {
+  // inner ran, so Outer ran too (it creates inner): the change in Outer's own body can matter.
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [{ start: 7, end: 7 }], oldRanges: RANGES };
+  assert.deepEqual(pick([change]), ["ran inner"]);
+});
+
+test("selectTests: a module-level change picks every test that loaded the file", () => {
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [{ start: 2, end: 2 }], oldRanges: RANGES };
+  assert.deepEqual(pick([change]), ["loaded a only", "ran inner"]);
+  assert.deepEqual(pick([{ path: "app/src/a.tsx", status: "D" }]), ["loaded a only", "ran inner"]);
+  assert.deepEqual(pick([{ path: "app/src/b.css", status: "M", hunks: [{ start: 1, end: 1 }] }]), [
+    "css and globs",
+    "loaded a only",
+  ]);
+});
+
+test("selectTests: a file marked fully run is picked by any change in it", () => {
+  const change = { path: "app/src/c.tsx", status: "M", hunks: [{ start: 5, end: 5 }], oldRanges: [[3, 8]] };
+  assert.deepEqual(pick([change]), ["ran all of c"]);
+});
+
+test("selectTests: whole-run files and unknown app files pick everything", () => {
+  assert.equal(pick([{ path: "app/package.json", status: "M" }]), "ALL");
+  assert.equal(pick([{ path: "app/e2e/global-setup.ts", status: "M" }]), "ALL");
+  assert.equal(pick([{ path: "app/e2e/impact.ts", status: "M" }]), "ALL");
+  assert.equal(pick([{ path: "app/new-config.json", status: "A" }]), "ALL");
+});
+
+test("selectTests: Rust, docs and unit tests pick nothing", () => {
+  assert.deepEqual(pick([{ path: "crates/core/src/lib.rs", status: "M" }, { path: "app/src/a.test.tsx", status: "M" }]), []);
+});
+
+test("selectTests: a spec, or a helper it imports in Node, picks the whole spec", () => {
+  const graph = e2eImports([
+    ["app/e2e/one.spec.ts", 'import { open } from "./helpers";\nimport { test } from "./impact";'],
+    ["app/e2e/two.spec.ts", 'import { IDS } from "../src/section-ids";'],
+    ["app/e2e/helpers.ts", 'import { x } from "./keys";'],
+    ["app/e2e/keys.ts", ""],
+  ]);
+  assert.deepEqual(pick([{ path: "app/e2e/one.spec.ts", status: "M" }], { e2eGraph: graph }), ["loaded a only", "ran inner"]);
+  assert.deepEqual(pick([{ path: "app/e2e/keys.ts", status: "M" }], { e2eGraph: graph }), ["loaded a only", "ran inner"]);
+  // section-ids.ts runs in Node for two.spec.ts and in no page: the spec is picked anyway.
+  const ids = { path: "app/src/section-ids.ts", status: "M", hunks: [{ start: 1, end: 1 }], oldRanges: [] };
+  assert.deepEqual(pick([ids], { e2eGraph: graph }), ["css and globs"]);
+});
+
+test("selectTests: a new file picks the loaders of a glob that matches it, else nothing", () => {
+  const globs = [{ module: "app/src/c.tsx", regexps: [globToRegExp("app/src/locales", "./*/*.json")] }];
+  assert.deepEqual(pick([{ path: "app/src/locales/de/x.json", status: "A" }], { globs }), ["css and globs", "ran all of c"]);
+  assert.deepEqual(pick([{ path: "app/src/features/New.tsx", status: "A" }], { globs }), []);
+});
+
+test("selectTests: tests the map has no record of are always picked", () => {
+  const current = [testKey(MAP.tests[0]), "chromium|four.spec.ts|brand new"];
+  const out = selectTests({ map: MAP, changes: [], current });
+  assert.deepEqual([...out.extra], ["chromium|four.spec.ts|brand new"]);
+});
+
+test("keyOf and testListLine: titles with the list separator name the whole file", () => {
+  assert.equal(testListLine(keyOf("chromium", "a/x.spec.ts", ["d", "t"])), "[chromium] › a/x.spec.ts › d › t");
+  assert.equal(testListLine(keyOf("chromium", "a/x.spec.ts", ["Back › Home"])), "[chromium] › a/x.spec.ts");
+});
+
+test("globToRegExp and globPatterns", () => {
+  const re = globToRegExp("app/src/i18n", "./locales/*/*.json");
+  assert.ok(re.test("app/src/i18n/locales/en/app.json"));
+  assert.ok(!re.test("app/src/i18n/locales/en/deep/app.json"));
+  assert.ok(globToRegExp("app/src", "./**/*.{ts,tsx}").test("app/src/a/b/c.tsx"));
+  assert.deepEqual(globPatterns('const m = import.meta.glob("./locales/*/*.json", { eager: true });'), [["./locales/*/*.json"]]);
+  assert.deepEqual(globPatterns("import.meta.glob(['./a/*.ts', './b/*.ts'])"), [["./a/*.ts", "./b/*.ts"]]);
+  assert.deepEqual(globPatterns("import.meta.glob(`./${dir}/*.ts`)"), [["**"]], "non-literal: everything");
+});
