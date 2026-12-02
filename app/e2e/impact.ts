@@ -140,12 +140,10 @@ class Recorder {
   /** Functions that ran on a page since its last take (takePreciseCoverage resets the counts). */
   private async take(watched: WatchedPage): Promise<Spans> {
     const spans: Spans = new Map();
-    let result: { result: { url: string; functions: { ranges: { startOffset: number; endOffset: number; count: number }[] }[] }[] };
-    try {
-      result = (await watched.session.send("Profiler.takePreciseCoverage")) as typeof result;
-    } catch {
-      return spans; // the page closed meanwhile
-    }
+    const result = await watched.session
+      .send("Profiler.takePreciseCoverage")
+      .catch(() => undefined); // the page closed meanwhile
+    if (!result) return spans;
     for (const script of result.result) {
       if (!script.url.startsWith(`${this.origin}/src/`)) continue;
       const set = new Set<string>();
@@ -167,7 +165,7 @@ class Recorder {
   }
 
   async endTest(testInfo: TestInfo): Promise<void> {
-    const ran: Spans = this.running ?? new Map();
+    const ran: Spans = this.running ?? new Map<string, Set<string>>();
     for (const watched of this.pages.values()) addSpans(ran, await this.take(watched));
     this.tests.push({
       file: relative(testInfo.project.testDir, testInfo.file).split("\\").join("/"),
@@ -295,8 +293,6 @@ export function decodeMappings(mappings: string, own: number): (readonly [number
   const out: [number, number][][] = [];
   let source = 0;
   let srcLine = 0;
-  let srcCol = 0;
-  let name = 0;
   for (const lineText of mappings.split(";")) {
     const segs: [number, number][] = [];
     let genCol = 0;
@@ -320,15 +316,11 @@ export function decodeMappings(mappings: string, own: number): (readonly [number
       if (fields.length >= 4) {
         source += fields[1] ?? 0;
         srcLine += fields[2] ?? 0;
-        srcCol += fields[3] ?? 0;
-        if (fields.length >= 5) name += fields[4] ?? 0;
         if (source === own) segs.push([genCol, srcLine]);
       }
     }
     out.push(segs);
   }
-  void srcCol;
-  void name;
   return out;
 }
 
@@ -367,4 +359,4 @@ const recording = base.extend<{ impactTest: undefined }, { impactWorker: Recorde
 });
 
 /** Playwright's own `test` unless PW_IMPACT=1 (with PW_IMPACT_DIR) turns the recorder on. */
-export const test: typeof base = OUT_DIR ? (recording as unknown as typeof base) : base;
+export const test: typeof base = OUT_DIR ? recording : base;
