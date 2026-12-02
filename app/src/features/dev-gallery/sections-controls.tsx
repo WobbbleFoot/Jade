@@ -57,6 +57,14 @@ export const CONTROL_SECTIONS: GallerySection[] = [
             <Button fullWidth>Study Now</Button>
           </Column>
         </Variant>
+        <Variant label="plain navigation link: chevron (mirrors in right to left)">
+          <Button variant="plain" size="sm" chevron>
+            All 4 decks
+          </Button>
+          <Button variant="plain" chevron>
+            Custom study
+          </Button>
+        </Variant>
       </>
     ),
   },
@@ -321,6 +329,20 @@ export const CONTROL_SECTIONS: GallerySection[] = [
           <ProgressRing label="Large" value={90} size="lg" />
           <ProgressRing label="Waiting" value={null} />
           <Spinner />
+        </Variant>
+        <Variant label="ring xl (Today's hero): empty, part, full; the number inside">
+          <ProgressRing label="Empty" value={0} max={14} size="xl">
+            <span className="text-tile-title tabular-nums">0</span>
+            <span className="text-fine text-label-2">of 14</span>
+          </ProgressRing>
+          <ProgressRing label="Part" value={6} max={14} size="xl">
+            <span className="text-tile-title tabular-nums">6</span>
+            <span className="text-fine text-label-2">of 14</span>
+          </ProgressRing>
+          <ProgressRing label="Full" value={14} max={14} size="xl">
+            <span className="text-tile-title tabular-nums">14</span>
+            <span className="text-fine text-label-2">of 14</span>
+          </ProgressRing>
         </Variant>
         <Variant label="skeleton: block, text (3 lines), circle">
           <Skeleton delayMs={0} className="h-12 w-32" />

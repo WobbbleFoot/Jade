@@ -21,9 +21,12 @@ export const STUDY_SUMMARY_CASES = {
     streakDays: 12,
     summary: { timeSecs: 372, answered: 7, cards: 6, remembered: 6 },
   },
-  /** A missed day: the streak line is hidden (0). */
+  /**
+   * After a missed day: Day 1 of a new streak. Answering today makes the streak at least 1, so
+   * core never returns 0 with answers in the session (STREAK-JOIN). Same line as "day-one".
+   */
   "missed-day": {
-    streakDays: 0,
+    streakDays: 1,
     summary: { timeSecs: 372, answered: 7, cards: 6, remembered: 6 },
   },
   /** First study day ever. */

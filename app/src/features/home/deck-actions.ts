@@ -1,0 +1,59 @@
+/**
+ * What Today and the Decks page both do with a deck: study it (or everything), and create one.
+ * Moved out of `TodayScreen` unchanged in behaviour when the deck tree moved to the Decks page
+ * (AW-REF-a).
+ */
+import { useState } from "react";
+import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { toast } from "../../design/primitives/toast-store";
+import type { DeckId } from "../../ipc/bindings";
+import { requestStudyScope } from "../study/scope";
+import type { HomeApi } from "./api";
+import { STRINGS } from "./strings";
+
+/**
+ * Study one deck (made current first, current-deck scope) or the whole collection (A-P11.01:
+ * core builds the queue, each deck keeps its own limits). `onStudy` replaces the default
+ * `studyNow` dispatch (the frame wires it).
+ */
+export function useStudyDeck(
+  api: Pick<HomeApi, "decksSetCurrent">,
+  onStudy: ((id: DeckId | null) => void) | undefined,
+) {
+  const bus = useCommandBus();
+  const go = (id: DeckId | null) => {
+    if (onStudy) onStudy(id);
+    else bus.dispatch("studyNow", "program");
+  };
+  return {
+    deck: async (id: DeckId) => {
+      requestStudyScope("currentDeck");
+      const r = await api.decksSetCurrent(id);
+      if (r.status === "error") {
+        toast.show({ title: STRINGS.toast.studyFailed, kind: "error" });
+        return;
+      }
+      go(id);
+    },
+    all: () => {
+      requestStudyScope("collection");
+      go(null);
+    },
+  };
+}
+
+/** The New Deck dialog's state and its create action (⌘⇧N on either screen). */
+export function useNewDeck(api: Pick<HomeApi, "decksAdd">, refresh: () => Promise<void>) {
+  const [open, setOpen] = useState(false);
+  const create = async (name: string) => {
+    const r = await api.decksAdd(name);
+    if (r.status === "error") {
+      toast.show({ title: STRINGS.toast.createFailed, kind: "error" });
+      return false;
+    }
+    await refresh();
+    toast.show({ title: STRINGS.toast.created(name), kind: "success" });
+    return true;
+  };
+  return { open, setOpen, create };
+}

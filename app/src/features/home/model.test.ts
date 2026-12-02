@@ -6,7 +6,10 @@ import {
   heatmapDays,
   indexDecks,
   isEmptyCollection,
+  leadOf,
   parentForMove,
+  subdeckNames,
+  todayTiles,
   renamedFullName,
   summarize,
   timeOfDay,
@@ -121,5 +124,74 @@ describe("home model", () => {
       node(3, "C", [node(4, "D")], [0, 0, 0], true),
     ]);
     expect(expandedIds(indexDecks(tree))).toEqual(["1"]);
+  });
+});
+
+describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most eight)", () => {
+  const due = (id: number, name: string, children: DeckTreeNodeWithCounts[] = []) =>
+    node(id, name, children, [1, 0, 0]);
+
+  it("shows only top-level decks with cards due, in core's order", () => {
+    const tree = node(0, "", [
+      node(1, "Default"),
+      due(2, "Biology", [node(3, "Cells", [], [1, 0, 0])]),
+      node(4, "Chemistry", [node(5, "Acids")]),
+      node(6, "Spanish", [], [0, 0, 7]),
+    ]);
+    const today = todayTiles(tree);
+    expect(today.tiles.map((d) => d.name)).toEqual(["Biology", "Spanish"]);
+    expect(today).toMatchObject({ moreDue: 0, nothingDue: 2, total: 4 });
+  });
+
+  it("caps the tiles at eight and counts the decks it leaves out", () => {
+    const tree = node(0, "", [
+      ...Array.from({ length: 11 }, (_, i) => due(10 + i, `Deck ${String(i)}`)),
+      node(99, "Quiet"),
+    ]);
+    const today = todayTiles(tree);
+    expect(today.tiles).toHaveLength(8);
+    expect(today.tiles[7]?.name).toBe("Deck 7");
+    expect(today).toMatchObject({ moreDue: 3, nothingDue: 1, total: 12 });
+  });
+
+  it("counts learning-only and filtered decks as due", () => {
+    const filtered = { ...node(7, "Leeches", [], [0, 0, 4]), filtered: true };
+    const tree = node(0, "", [node(6, "Verbs", [], [0, 2, 0]), filtered]);
+    expect(todayTiles(tree).tiles.map((d) => d.deckId)).toEqual([6, 7]);
+  });
+
+  it("names a deck's subdecks in order, one level down", () => {
+    const deck = node(1, "Japanese", [node(2, "Kanji", [node(3, "N5")]), node(4, "Vocab")]);
+    expect(subdeckNames(deck)).toEqual(["Kanji", "Vocab"]);
+    expect(subdeckNames(node(5, "Solo"))).toEqual([]);
+  });
+});
+
+describe("Today's lead sentence (DESIGN_SYSTEM §5.1)", () => {
+  it("says what is waiting, what is left after a session, or that all is done", () => {
+    expect(leadOf({ due: 14, doneToday: 0 })).toEqual({ kind: "waiting", cards: 14 });
+    expect(leadOf({ due: 8, doneToday: 6 })).toEqual({ kind: "toGo", cards: 8 });
+    expect(leadOf({ due: 0, doneToday: 6 })).toEqual({ kind: "done" });
+  });
+
+  it("words the time in minutes, then hours and minutes", () => {
+    expect(STRINGS.lead.cards(1, "waiting")).toBe("card is waiting.");
+    expect(STRINGS.lead.cards(14, "waiting")).toBe("cards are waiting.");
+    expect(STRINGS.lead.cards(1, "toGo")).toBe("card to go.");
+    expect(STRINGS.lead.cards(8, "toGo")).toBe("cards to go.");
+    expect(STRINGS.lead.about(null)).toBeNull();
+    expect(STRINGS.lead.about(0.4)).toBe("Under a minute.");
+    expect(STRINGS.lead.about(1)).toBe("About 1 minute.");
+    expect(STRINGS.lead.about(3.2)).toBe("About 3 minutes.");
+    // A number never wraps away from its unit (non-breaking spaces).
+    expect(STRINGS.lead.about(59.6)).toBe("About 1 h.");
+    expect(STRINGS.lead.about(107)).toBe("About 1 h 47 min.");
+    expect(STRINGS.lead.about(912)).toBe("About 15 h 12 min.");
+    expect(STRINGS.lead.done).toBe("Everything due is studied.");
+  });
+
+  it("writes counts in the locale's grouping", () => {
+    expect(STRINGS.count(28_515)).toBe("28,515");
+    expect(STRINGS.count(7)).toBe("7");
   });
 });

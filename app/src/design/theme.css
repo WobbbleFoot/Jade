@@ -371,6 +371,42 @@
   }
 }
 
+/* Hover lift of a tile you can act on (§3 Deck tile): it rises --motion-lift by transform and a
+   floating shadow, drawn on a layer behind the tile, fades in by opacity. Both arrive at once and
+   leave in dur.micro (§2.5: hover in at once, out in 120 ms). Pointer hover only. The tile itself
+   keeps `box-shadow: none` at rest (the walker checks it). Reduce Motion keeps the shadow and drops
+   the movement. */
+@utility lift {
+  position: relative;
+  isolation: isolate;
+  transition: translate var(--motion-dur-micro) var(--motion-ease-out);
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: var(--shadow-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-dur-micro) var(--motion-ease-out);
+  }
+  @media (hover: hover) {
+    &:hover {
+      translate: 0 calc(-1 * var(--motion-lift));
+      transition-duration: 0s;
+    }
+    &:hover::before {
+      opacity: 1;
+      transition-duration: 0s;
+    }
+  }
+  &:hover:where(.reduce-motion *) {
+    translate: none;
+  }
+}
+
 /* ───────────────────────────── Focus (§7) ───────────────────────────── */
 /* The §7 focus ring on a composite control (text field frame, slider thumb) whose focusable
    element is inside it. The inner element hides its own ring with `outline-none`. */
