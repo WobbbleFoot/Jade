@@ -1097,6 +1097,56 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
     copy.close(false).unwrap();
 }
 
+// ---- PERF-CHECKPOINT-c item 3: stop interrupts a pass in flight before it joins. ---------------
+// `close` stops the thread before its final FULL checkpoint; a multi-second pass after a huge
+// write would otherwise hold the close up until it ends. The "pass" is an endless query that
+// only an interrupt ends (a watchdog ends it after 10 s, and the test then fails).
+#[test]
+fn stop_interrupts_a_pass_in_flight() {
+    let dir = TempDir::new("stop-interrupt");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    let mut checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let gave_up = AtomicBool::new(false);
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let gave_up = &gave_up;
+        let pass = scope.spawn(move || {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            let guard = shared.register_pass(conn.get_interrupt_handle()).unwrap();
+            let watchdog = conn.get_interrupt_handle();
+            scope.spawn(move || {
+                if done_rx.recv_timeout(Duration::from_secs(10)).is_err() {
+                    gave_up.store(true, Ordering::SeqCst);
+                    watchdog.interrupt();
+                }
+            });
+            started_tx.send(()).unwrap();
+            let outcome: rusqlite::Result<i64> = conn.query_row(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) \
+                 SELECT count(*) FROM c",
+                [],
+                |r| r.get(0),
+            );
+            let _ = done_tx.send(());
+            drop(guard);
+            outcome.is_err()
+        });
+        started_rx.recv().unwrap();
+        checkpointer.stop();
+        assert!(
+            pass.join().unwrap(),
+            "the endless statement was interrupted"
+        );
+    });
+    assert!(!gave_up.load(Ordering::SeqCst), "stop did not interrupt the pass");
+    assert!(!checkpointer.is_running());
+    col.close(false).unwrap();
+}
+
 // ---- PERF-CHECKPOINT-c item 2: a commit that lands during a pass is not marked done. -----------
 // The trigger used to record the signature read after the pass as "done", so a commit that
 // landed while the pass ran (after its copy) was never checkpointed by the idle rule: nothing

@@ -32,9 +32,13 @@
 //!   would otherwise make the backup's bounded TRUNCATE fail with `checkpointBusy`. An
 //!   interrupted pass keeps nothing: `nBackfill` only advances when a pass finishes (SQLite
 //!   `walCheckpoint`), so the next checkpoint copies those pages again.
-//! - `SqliteStorage::close` and `Drop` stop and join the thread (a `Condvar` wakes it at once)
-//!   before the final `FULL` checkpoint and before the connection closes, so no handle outlives
-//!   the collection (Windows cannot delete a file with an open handle).
+//! - A full sync upload pauses it the same way around its `FULL` checkpoint
+//!   (`SqliteStorage::checkpoint_full`): SQLite takes the checkpoint lock without calling a busy
+//!   handler, so a pass in flight would make that checkpoint report busy at once.
+//! - `SqliteStorage::close` and `Drop` stop and join the thread (a stop interrupts a pass in
+//!   flight like a pause does, and a `Condvar` wakes the thread at once) before the final `FULL`
+//!   checkpoint and before the connection closes, so no handle outlives the collection (Windows
+//!   cannot delete a file with an open handle).
 //!
 //! Only `Instant` times anything; the WAL's mtime is read from the file system as a change
 //! signature, never compared with the wall clock.
@@ -525,10 +529,11 @@ impl Drop for PassGuard<'_> {
 }
 
 /// A held pause of the checkpointer: no pass starts, and a running one was interrupted and has
-/// ended (or [`PAUSE_WAIT`] passed). Dropping resumes it; pauses nest. A backup holds one around
-/// its TRUNCATE checkpoint (`SqliteStorage::checkpoint_truncate`) so it never queues behind our
-/// own multi-second pass. It owns its state, so it may outlive the checkpointer; a stop wins over
-/// a pause.
+/// ended (or [`PAUSE_WAIT`] passed). Dropping resumes it at its next poll; pauses nest. A backup
+/// holds one around its TRUNCATE checkpoint (`SqliteStorage::checkpoint_truncate`) and a full
+/// upload around its FULL checkpoint (`SqliteStorage::checkpoint_full`), so neither queues behind
+/// nor fails against our own pass. It owns its state, so it may outlive the checkpointer; a stop
+/// wins over a pause.
 pub(crate) struct Pause {
     shared: Arc<Shared>,
     #[cfg(test)]
@@ -596,12 +601,11 @@ impl Pause {
 }
 
 impl Drop for Pause {
+    /// Resumes. The thread is not woken: it waits for `stop` only, and notices the resume at its
+    /// next poll (at most [`Policy::poll`] later), which is the timing the R2 proof measured.
     fn drop(&mut self) {
-        {
-            let mut state = self.shared.lock();
-            state.pauses = state.pauses.saturating_sub(1);
-        }
-        self.shared.wake.notify_all();
+        let mut state = self.shared.lock();
+        state.pauses = state.pauses.saturating_sub(1);
     }
 }
 
@@ -639,7 +643,7 @@ impl Checkpointer {
         let shared = Arc::new(Shared::default());
         let thread_shared = Arc::clone(&shared);
         let handle = std::thread::Builder::new()
-            .name("athena-checkpointer".into())
+            .name("jade-checkpointer".into())
             .spawn(move || run_thread(&thread_shared, &db, policy, observer.as_ref()))
             .ok()?;
         Some(Self {
@@ -648,15 +652,20 @@ impl Checkpointer {
         })
     }
 
-    /// Stops the thread and waits for it. A pass in flight finishes first (a PASSIVE pass takes
-    /// milliseconds). Safe to call twice.
+    /// Stops the thread and waits for it. A pass in flight is interrupted first, the way a
+    /// [`Pause`] does it (bounded by [`PAUSE_WAIT`]), so `close` does not wait out a long pass
+    /// before its own FULL checkpoint; an interrupted pass keeps nothing (see the module doc).
+    /// Safe to call twice.
     pub(crate) fn stop(&mut self) {
+        // Set first: from here no new pass can register.
         self.shared.lock().stop = true;
+        let pause = Pause::new(&self.shared);
         self.shared.wake.notify_all();
         if let Some(handle) = self.handle.take() {
             // A panic in the thread has already been reported by the runtime; nothing to add.
             let _ = handle.join();
         }
+        drop(pause);
     }
 
     /// Pauses the checkpointer until the returned guard drops: interrupts a pass in flight and
