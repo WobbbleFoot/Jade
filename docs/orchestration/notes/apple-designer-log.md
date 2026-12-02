@@ -1824,6 +1824,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 **after 23:27Z on 2026-12-02 | MSG | review running**
 - **MSG-OUT (msg `02d7050d`):** DONE + report + review request. **MSG-IN (master):** review running (read-only helper, ~10 min); **the rtl.spec change is approved** (second approver); six fix-round agents building, so the merge-lock checks would run under load unless I ask for a pause. **MSG-OUT:** no pause needed (check-fast and the quick gate are not timing-sensitive; G6 already ran in my slot); waiting for APPROVE.
 
+**23:29Z to 23:36Z on 2026-12-02 | APPROVE, MERGE-LOCK, HOLD, FIX, CHECK, MSG | late review**
+- **MSG-IN (master): APPROVED; MERGE-LOCK mine.** Queued shoulds: I18N-LEAD-GUARD (a translation without `{count}` shows no number), a translator note for "studied" = answers. Nits → HOME-LOAD-HOOK (cache ListFormat, shared retry/ErrorView, RingNumber note in §5.1, a misplaced "one primary pill" sentence).
+- **MERGE started:** origin/main unchanged (`38c72670`); quick gate PASS on the head; `git switch --detach origin/main` (alone), confirmed detached and clean.
+- **MSG-IN (master): HOLD** before push: late code-review found **A** (Decks/Today show the welcome for a Default deck holding cards with nothing due; Default unreachable) and **B** (failed stats = "0 studied" + "Nothing is due today."). **Nothing was pushed or merged**; switched back to the branch.
+- **FIX `5c456794`:** A by `totalCards === 0` in `isEmptyCollection` (not the master's `children.length === 0`, which would make the Decks welcome unreachable since Default always exists; reason sent); B by `doneToday: null` when graphs failed (done lead kept, ring left out). 5 tests seen red, then 59/59. §5.1 states both rules.
+- **CHECK:** `check-fast` exit 0 (245); quick gate PASS G0 G1 G8; pictures today|decks|frame no-update 44 passed (no change). **MSG-OUT:** new head, waiting for re-approval; lock still mine.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
