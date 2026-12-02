@@ -12,6 +12,9 @@
 //!   behind the next learning card. Then the cutoff moves to the answer time.
 //! - **Rebuild:** when cleared (undo, ops that set `study_queues`, sync), when the study day,
 //!   the selected deck or the preset/config stamp changes.
+//! - **Missing or changed card:** a fetched entry whose card is gone or whose mtime differs is
+//!   an error, as in Anki (NotFound / Internal); the queues are cleared so the next fetch
+//!   rebuilds them (A-QUEUE-MISSING-CARD, Jade's deviation: Anki's error repeats).
 
 use std::any::Any;
 use std::sync::Arc;
@@ -21,7 +24,7 @@ use super::limits::COLLECTION_ROOT;
 use super::{CardQueues, QueueCounts, QueueEntryKind, QueuedCard, QueuedCards, StudyScope};
 use crate::cards::{Card, CardQueue};
 use crate::collection::Collection;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::time::TimestampSecs;
 
 /// A slot for scheduler-owned session data (Anki keeps its `LoadBalancer` in the queues). It
@@ -68,6 +71,11 @@ impl PartialEq for SchedulerSlot {
 thread_local! {
     /// Card reads made by `sync_answered_entries` on this thread (tests only).
     static SYNC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A queued card that is gone from storage (the text of `get_scheduling_states`'s error).
+fn missing_card(id: crate::ids::CardId) -> AppError {
+    AppError::not_found(format!("card {id} not found"))
 }
 
 /// What happened to a queued entry since it was queued.
@@ -187,10 +195,7 @@ impl Collection {
     }
 
     /// What became of a queued card (`reps` when queued).
-    fn fate(&self, card: Option<&Card>, queued_reps: u32, next_day_at: i64) -> Fate {
-        let Some(card) = card else {
-            return Fate::Drop;
-        };
+    fn fate(&self, card: &Card, queued_reps: u32, next_day_at: i64) -> Fate {
         if card.reps == queued_reps {
             // Still unanswered; drop it only if it left the study queues (e.g. suspended).
             return match card.queue {
@@ -205,6 +210,7 @@ impl Collection {
                     note_id: card.note_id,
                     due: TimestampSecs(i64::from(card.due)),
                     reps: card.reps,
+                    mtime: card.mtime,
                 })
             }
             _ => Fate::Drop,
@@ -244,8 +250,12 @@ impl Collection {
                 } else {
                     continue; // Not queued here (another deck, or already handled).
                 };
-            let card = self.read_queue_card(id)?;
-            match self.fate(card.as_ref(), reps, next_day_at) {
+            let Some(card) = self.read_queue_card(id)? else {
+                // The queues were taken above, so returning leaves them cleared and the next
+                // fetch rebuilds them (A-QUEUE-MISSING-CARD); the error is the fetch's.
+                return Err(missing_card(id));
+            };
+            match self.fate(&card, reps, next_day_at) {
                 // Rolled back or never applied: the queues and the cutoff stay as they were.
                 Fate::Keep => {}
                 fate => {
@@ -262,21 +272,8 @@ impl Collection {
             }
         }
 
-        // Safety net: the head of the main queue may have changed without an answer.
-        while let Some(entry) = queues.main.front().copied() {
-            let card = self.read_queue_card(entry.id)?;
-            match self.fate(card.as_ref(), entry.reps, next_day_at) {
-                Fate::Keep => break,
-                Fate::Drop => {
-                    queues.main.pop_front();
-                }
-                Fate::Requeue(new_entry) => {
-                    queues.main.pop_front();
-                    queues.requeue_learning_entry(new_entry);
-                }
-            }
-        }
-
+        // No scan of the main queue for cards changed without an answer: Anki has none. Such a
+        // card fails the fetch's mtime check (QUEUE-MISSING-CARD).
         queues.counts = queues.refreshed_counts(timing.now);
         self.state.card_queues = Some(queues);
         Ok(())
@@ -299,21 +296,21 @@ impl Collection {
         let (cutoff, ahead_cutoff) = (queues.learning_cutoff.0, queues.learn_ahead_cutoff());
         // now → main → ahead (Anki `intraday_now_iter`, `intraday_ahead_iter`, learning.rs:33-47:
         // filters over the whole queue, relative to the learning cutoff).
-        let mut order: Vec<(crate::ids::CardId, QueueEntryKind)> = queues
+        let mut order: Vec<(crate::ids::CardId, QueueEntryKind, TimestampSecs)> = queues
             .intraday_learning
             .iter()
             .filter(|e| e.due.0 <= cutoff)
-            .map(|e| (e.id, QueueEntryKind::Learning))
+            .map(|e| (e.id, QueueEntryKind::Learning, e.mtime))
             .collect();
         if !intraday_learning_only {
-            order.extend(queues.main.iter().map(|e| (e.id, e.kind)));
+            order.extend(queues.main.iter().map(|e| (e.id, e.kind, e.mtime)));
         }
         order.extend(
             queues
                 .intraday_learning
                 .iter()
                 .filter(|e| e.due.0 > cutoff && e.due.0 <= ahead_cutoff)
-                .map(|e| (e.id, QueueEntryKind::Learning)),
+                .map(|e| (e.id, QueueEntryKind::Learning, e.mtime)),
         );
         // Anki limits only the whole-queue path (`queues.iter().take(fetch_limit)`,
         // queue/mod.rs:104); the intraday-only branch (97-102) has no `take`: LEARN-FETCH-LIMIT.
@@ -323,10 +320,20 @@ impl Collection {
         let counts = queues.counts;
 
         let mut cards = Vec::with_capacity(order.len());
-        for (id, kind) in order {
+        for (id, kind, entry_mtime) in order {
+            // Anki mod.rs:109-118: a missing card is not found, a changed one is a bug. Clearing
+            // the queues so the next fetch rebuilds them is Jade's deviation (A-QUEUE-MISSING-CARD).
             let Some(card) = self.get_card(id)? else {
-                continue;
+                self.clear_study_queues();
+                return Err(missing_card(id));
             };
+            if card.mtime != entry_mtime {
+                self.clear_study_queues();
+                return Err(AppError::internal(format!(
+                    "card modified without updating queue: id:{id} card:{} entry:{}",
+                    card.mtime.0, entry_mtime.0
+                )));
+            }
             let states = self.get_scheduling_states(id)?;
             let button_intervals_secs = self.answer_button_intervals_secs(&states)?;
             cards.push(QueuedCard {
