@@ -104,10 +104,38 @@ fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
         .unwrap()
 }
 
-/// Whether `msg` is one of Tauri's own access-control refusals of `cmd`, and nothing else.
+/// Whether `msg` is one of Tauri's own access-control refusals of `cmd`, and nothing else. The
+/// texts are tauri-2.12.7's, pinned in its source by `the_models_match_the_vendored_sources`:
+/// * debug builds (`ipc/authority.rs` `resolve_access_message`) start with the command as Tauri
+///   prints it (an app command as is, a plugin command `<plugin>.<command>`), followed by
+///   " not allowed on window \"", " not allowed on origin [", " not allowed. " or
+///   " explicitly denied on origin ";
+/// * release builds (`webview/mod.rs`) answer exactly "Command <cmd> not allowed by ACL".
+///
+/// Any other error, such as "Command x not found", an argument error of a real handler, a
+/// handler's own message that happens to say "not allowed", or a refusal of another command, is
+/// NOT a refusal of `cmd`.
 fn is_acl_refusal(cmd: &str, msg: &str) -> bool {
-    let _ = cmd;
-    msg.contains(" not allowed")
+    if msg == format!("Command {cmd} not allowed by ACL") {
+        return true;
+    }
+    let name = match cmd
+        .strip_prefix("plugin:")
+        .and_then(|rest| rest.split_once('|'))
+    {
+        Some((plugin, command)) => format!("{plugin}.{command}"),
+        None => cmd.to_owned(),
+    };
+    msg.strip_prefix(name.as_str()).is_some_and(|rest| {
+        [
+            " not allowed on window \"",
+            " not allowed on origin [",
+            " not allowed. ",
+            " explicitly denied on origin ",
+        ]
+        .iter()
+        .any(|tail| rest.starts_with(tail))
+    })
 }
 
 /// What Tauri answers when `cmd` is called from a document at `from` in `w`.
@@ -486,12 +514,20 @@ fn a_core_plugin_command_passes_from_the_app_origin_and_not_from_a_frame() {
         Ok(app.package_info().version.to_string()),
         "the handler itself answered"
     );
+    // A core plugin command whose real handler fails on the missing arguments: an error from past
+    // the access control, which `refused` must not count as a refusal.
+    let emit = "plugin:event|emit";
+    let Err(Value::String(err)) = call(&w, emit, &origin) else {
+        panic!("{emit} without arguments should fail in its handler");
+    };
+    assert!(!refused(&w, emit, &origin), "{err}");
     for scheme in PROTOCOL_SCHEMES {
         let frame = url(&format!(
             "{}frame.html",
             base_url_for(UrlForm::HttpLocalhost, scheme)
         ));
         assert!(refused(&w, cmd, &frame), "{frame}");
+        assert!(refused(&w, emit, &frame), "{frame}");
     }
 }
 

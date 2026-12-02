@@ -1,8 +1,8 @@
 //! Origins of our custom schemes and the CSPs built from them (P09.04, ADR-0006).
 //!
 //! WebView2 (Windows) and Android expose a custom scheme `x` as an `http://` host; WebKit
-//! (macOS, Linux, iOS) uses `x://localhost/…`. Every URL and CSP source list comes from here so
-//! both forms are always covered.
+//! (macOS, Linux, iOS) uses `x://localhost/…`. Every URL and CSP source list comes from here, so
+//! each platform gets its own form and only that one.
 //!
 //! Why the `http://` host is `x.frame.localhost` and not `x.localhost` (SEC-S01a): Tauri counts a
 //! URL as local to the app, and gives it the hosting window's command authority, when its scheme
