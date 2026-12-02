@@ -1821,6 +1821,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-OUT (msg `0fcd2fb5`):** done at 23:26Z, machine released, numbers, the rtl test for second approval.
 - **REPORT** `reports/AW-REF-a-fix.md` + `assets/AW-REF-a-fix/` (6 pictures). Checkpoint `handoffs/AW-REF-a-fix.md` deleted (§2a).
 
+**after 23:27Z on 2026-12-02 | MSG | review running**
+- **MSG-OUT (msg `02d7050d`):** DONE + report + review request. **MSG-IN (master):** review running (read-only helper, ~10 min); **the rtl.spec change is approved** (second approver); six fix-round agents building, so the merge-lock checks would run under load unless I ask for a pause. **MSG-OUT:** no pause needed (check-fast and the quick gate are not timing-sensitive; G6 already ran in my slot); waiting for APPROVE.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
