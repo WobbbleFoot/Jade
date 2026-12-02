@@ -1,15 +1,22 @@
 //! `jade-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
 //! docs/PLUGINS.md). Plugins run in `<iframe sandbox="allow-scripts">` (opaque origin, no
 //! `allow-same-origin`) loaded from `/<id>/__frame.html`, a document the host generates; its CSP
-//! has `connect-src 'none'`, no IPC source and a `sandbox` directive, so even a hostile bundle
-//! can neither reach Tauri IPC nor the network. Pure `serve`, unit-tested without a runtime.
+//! has `connect-src 'none'`, no IPC source and a `sandbox` directive, which keep a hostile bundle
+//! off the network (not off IPC: see below). Tauri IPC is refused by other means (SEC-S01a): on
+//! Windows the frame is served from a host Tauri counts as remote (`csp.rs`), so its access
+//! control refuses every command (expected to hold until SEC-S01b's Windows proof); on macOS and
+//! Linux there is one barrier, the engine's top-frame-only injection of Tauri's script. Only the
+//! frame host is answered (`http_util::refuse_other_hosts`). The frame document loads only the
+//! host's SDK (`plugin_sdk.js`); the SDK adds the plugin's entry script, named in the tag's
+//! `data-entry`, only inside a frame, so the document does nothing as a top-level page. Pure
+//! `serve`, unit-tested without a runtime.
 
 use std::path::{Path, PathBuf};
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::plugin_frame_csp;
-use super::http_util::{mime_for, percent_decode, status};
+use super::csp::{UrlForm, plugin_frame_csp};
+use super::http_util::{mime_for, percent_decode, refuse_other_hosts, status};
 use super::plugin_manifest::{Manifest, parse_manifest, safe_rel_path, valid_id};
 
 /// The host-generated SDK every plugin frame loads (`window.jade`).
@@ -27,8 +34,7 @@ pub fn frame_document(manifest: &Manifest) -> Option<String> {
     }
     Some(format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>plugin</title>\
-         <script src=\"{SDK_PATH}\"></script>\
-         <script type=\"module\" src=\"/{id}/{entry}\"></script></head><body></body></html>",
+         <script src=\"{SDK_PATH}\" data-entry=\"/{id}/{entry}\"></script></head><body></body></html>",
         id = manifest.id
     ))
 }
@@ -57,6 +63,26 @@ pub struct PluginFiles {
 }
 
 pub fn serve(
+    req: &Request<Vec<u8>>,
+    open: impl FnOnce(&str) -> Option<PluginFiles>,
+) -> Response<Vec<u8>> {
+    serve_on(UrlForm::current(), req, open)
+}
+
+/// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
+/// everywhere. Only the frame host is answered (`http_util::refuse_other_hosts`).
+pub fn serve_on(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    open: impl FnOnce(&str) -> Option<PluginFiles>,
+) -> Response<Vec<u8>> {
+    if let Some(refusal) = refuse_other_hosts(form, req) {
+        return refusal;
+    }
+    serve_any_host(req, open)
+}
+
+fn serve_any_host(
     req: &Request<Vec<u8>>,
     open: impl FnOnce(&str) -> Option<PluginFiles>,
 ) -> Response<Vec<u8>> {
@@ -170,13 +196,25 @@ mod tests {
     }
 
     fn get(uri: &str) -> Response<Vec<u8>> {
-        serve(&Request::builder().uri(uri).body(Vec::new()).unwrap(), open)
+        serve_on(
+            UrlForm::Scheme,
+            &Request::builder().uri(uri).body(Vec::new()).unwrap(),
+            open,
+        )
     }
 
     #[test]
     fn frame_carries_the_sandboxing_csp_in_both_url_forms() {
-        for base in ["jade-plugin://localhost", "http://jade-plugin.localhost"] {
-            let res = get(&format!("{base}/demo.plugin/__frame.html"));
+        // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
+        for (form, base) in [
+            (UrlForm::Scheme, "jade-plugin://localhost"),
+            (UrlForm::HttpLocalhost, "jade-plugin://frame.localhost"),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/demo.plugin/__frame.html"))
+                .body(Vec::new())
+                .unwrap();
+            let res = serve_on(form, &req, open);
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
                 res.headers()["content-security-policy"],
@@ -185,6 +223,34 @@ mod tests {
             assert_eq!(res.headers()["x-content-type-options"], "nosniff");
             let body = String::from_utf8(res.into_body()).unwrap();
             assert!(body.contains("/demo.plugin/main.js") && body.contains("/__sdk.js"));
+        }
+    }
+
+    /// SEC-S01a r1: the generated frame document runs only the host's SDK. The plugin's entry is
+    /// named in a data attribute and loaded by the SDK, which does so only inside a frame, so the
+    /// document does nothing useful when it is a top-level page (SDK side: `sdk-top-level.test.ts`).
+    #[test]
+    fn the_frame_document_loads_only_the_host_sdk() {
+        let doc = frame_document(&manifest("demo.plugin")).unwrap();
+        assert_eq!(doc.matches("<script").count(), 1, "{doc}");
+        assert!(
+            doc.contains(&format!(
+                "<script src=\"{SDK_PATH}\" data-entry=\"/demo.plugin/main.js\">"
+            )),
+            "{doc}"
+        );
+        assert!(!doc.contains("type=\"module\""), "{doc}");
+        // The entry path appears only as the attribute's value, never as a script source.
+        assert_eq!(doc.matches("/demo.plugin/main.js").count(), 1, "{doc}");
+        for inline in [
+            "onload",
+            "onerror",
+            "javascript:",
+            "<iframe",
+            "<link",
+            "<img",
+        ] {
+            assert!(!doc.contains(inline), "{inline} in {doc}");
         }
     }
 
@@ -229,6 +295,59 @@ mod tests {
         }
     }
 
+    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`) is
+    /// answered, for documents and for sub-resources alike; the old `localhost` host (local to
+    /// Tauri) answers 404 to everything, the SDK included. WebKit has one host.
+    ///
+    /// Before r1 the old host still answered sub-resources (`main.js`, `style.css`, `data.json`,
+    /// `pic.png`, `f.woff2` and `__sdk.js` were 200 there); no caller uses it, so it is refused
+    /// outright now.
+    #[test]
+    fn only_the_frame_host_is_served() {
+        let serve_at = |form, uri: &str| {
+            let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            serve_on(form, &req, |id| {
+                (id == "demo.plugin").then(|| PluginFiles {
+                    manifest: manifest("demo.plugin"),
+                    read: Box::new(|rel| Some(format!("<p>{rel}</p>").into_bytes())),
+                })
+            })
+        };
+        let win = UrlForm::HttpLocalhost;
+        for doc in ["__frame.html", "page.html", "page.htm", "logo.svg", "d.pdf"] {
+            let on = |host: &str| serve_at(win, &format!("jade-plugin://{host}/demo.plugin/{doc}"));
+            assert_eq!(on("frame.localhost").status(), StatusCode::OK, "{doc}");
+            assert_eq!(
+                on("localhost").status(),
+                StatusCode::NOT_FOUND,
+                "{doc} on the old host"
+            );
+            let one_host = serve_at(
+                UrlForm::Scheme,
+                &format!("jade-plugin://localhost/demo.plugin/{doc}"),
+            );
+            assert_eq!(one_host.status(), StatusCode::OK, "{doc} on WebKit");
+        }
+        for sub in ["main.js", "style.css", "data.json", "pic.png", "f.woff2"] {
+            let res = serve_at(
+                win,
+                &format!("jade-plugin://frame.localhost/demo.plugin/{sub}"),
+            );
+            assert_eq!(res.status(), StatusCode::OK, "{sub} on the frame host");
+            let res = serve_at(win, &format!("jade-plugin://localhost/demo.plugin/{sub}"));
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "{sub} on the old host");
+        }
+        assert_eq!(
+            serve_at(win, "jade-plugin://frame.localhost/__sdk.js").status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            serve_at(win, "jade-plugin://localhost/__sdk.js").status(),
+            StatusCode::NOT_FOUND,
+            "the SDK on the old host"
+        );
+    }
+
     #[test]
     fn rejects_writes() {
         let req = Request::builder()
@@ -236,7 +355,10 @@ mod tests {
             .uri("jade-plugin://localhost/demo.plugin/main.js")
             .body(Vec::new())
             .unwrap();
-        assert_eq!(serve(&req, open).status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            serve_on(UrlForm::Scheme, &req, open).status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
     }
 
     #[test]
