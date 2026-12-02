@@ -4,6 +4,49 @@
 
 Confidential until the master says otherwise. This report says what the code guarantees and why; it holds no step-by-step attack.
 
+## Review round 2 (branch agent/platform/SEC-S01a-r2, local, not pushed)
+**Base:** agent/platform/SEC-S01a-r1@c1a07347 merged with main@3be3e771 (merge commit 9d884a13). Commits: 2076dc26 (fmt), 839ef087 (tests, red), c195a07a (pins), b9f18401 (fix), then this report. **Status:** DONE (G1 of the quick gate failed on its report copy only; every test passed, see below). Plan: `docs/orchestration/plans/SEC-S01a-R2.md` (approved).
+
+### Summary
+- **Merge with the Jade rename.** Ten files conflicted; main's side of every one was rename-only (checked with a diff of main since the merge base, filtered for the names). Round 1's text kept, then the approved script re-applied (`tools/rename/jade_rename.py --apply --allow-dirty`: 16 files, 129 replacements, all round 1 files), `--check`: clean. 246 app tests green after the merge. One formatting commit for two tests whose lines got shorter.
+- **Item 1, refusal text.** `frame_ipc::is_acl_refusal(cmd, msg)` now accepts only Tauri 2.12.7's own refusal of that very command: in debug builds the message starts with the command as Tauri prints it (an app command as is, a plugin command `<plugin>.<command>`) followed by ` not allowed on window "`, ` not allowed on origin [`, ` not allowed. ` or ` explicitly denied on origin `; in release builds it is exactly `Command <cmd> not allowed by ACL`. Round 1 accepted any message containing " not allowed" (a handler's own error or a refusal of another command counted, and the "explicitly denied" refusal did not). The vendored-source pin now holds the full format strings and the `<plugin>.<command>` naming. Positive control: `plugin:app|version` from the app origin in `main` must return the real handler's answer (the package version), and `plugin:event|emit` without arguments must fail in its handler and not count as refused; both are refused from each frame host.
+- **Item 2, exact pins.** `app/src-tauri/Cargo.toml`: `tauri = "=2.12.7"` (dependency and dev-dependency), `wry = "=0.57.3"` and `tauri-runtime-wry = "=2.12.5"` (both `default-features = false`, named only to pin them; already in the tree through tauri, no features added). Cargo.lock: two lines (jade-app's dependency list). `cargo deny check`: advisories ok, bans ok, licenses ok, sources ok. Test `the_manifest_pins_the_networking_stack_exactly` reads the manifest and wants `=<locked version>` for each.
+- **Item 3, per-platform policies (F-21).** The code change landed in round 1 (`sources_for(form, ..)`, per-platform conf files). Round 2 adds the target-level test `csp::tests::csp_lists_only_the_url_form_this_target_serves`: every source naming one of our schemes in the policies this binary ships (app, dev, card frame, plugin frame) is in this target's served form, and the app policy names each scheme in that form. It uses only API that main's `csp.rs` also has, so it ran against main's code. Module comment of `csp.rs` corrected ("both forms are always covered" was stale).
+- `just check-fast`: OK (30 changed files; Vitest related 38 files, 424 tests passed). App crate: 248 passed.
+- Quick gates (`--paths` = the 8 files changed in this round): `G0 PASS — rust rename (26s)`, `G1 FAIL — nextest JUnit report missing (.config/nextest.toml [profile.default.junit]) (51s)`, `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (2s)`, `GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (79s)`. **G1's tests all passed**: `Summary [50.354s] 1502 tests run: 1502 passed, 3 skipped` (target/gates/g1-nextest.log). The failure is the report copy: Cargo.lock in `--paths` makes G1 run `--workspace`, and then it copies `$(cargo_target_dir)/nextest/default/junit.xml`, i.e. `~/.cache/jade-target/platform/nextest/...` (the TOOLING-2 per-agent target dir), but nextest wrote the report to the worktree's `target/nextest/default/junit.xml` (same second as the log). Tooling defect in the master's path, not worked around; see Requests.
+
+### Red-green proof
+| Item | Red run | Green |
+|---|---|---|
+| 1 | Commit 839ef087 (tests, red on purpose) with round 1's rule `msg.contains(" not allowed")` under the new signature: `only_tauris_refusal_text_counts_as_a_refusal` FAILED, 1 missed refusal ("explicitly denied") and 9 non-refusals counted (a handler's "not allowed" errors, truncated texts, refusals of another command, the raw `plugin:x\|y` name) | passes with the exact rule |
+| 1 (mutations) | classifier forced to `true`: 4 tests red, the positive control included (it was not red under this mutation before the `plugin:event\|emit` control was added; found and fixed in this round); forced to `false`: 5 red, `frame_origins_refuse_every_command` included | restored, green |
+| 2 | Same commit, manifest without `=` pins: `the_manifest_pins_the_networking_stack_exactly` FAILED (`[dependencies] tauri`: left `"2.12"`, right `"=2.12.7"`); later mutation `wry = "0.57"`: FAILED (`"0.57"` vs `"=0.57.3"`) | passes with the pins |
+| 3 | main@3be3e771's `csp.rs` compiled as a temporary test module with the same test appended (removed after the run): FAILED, `http://jade-media.localhost` in the app policy on Linux | passes on the branch (round 1's per-form sources) |
+
+### Tests changed in this round (before -> after)
+- `only_tauris_refusal_text_counts_as_a_refusal`: before, one-argument classifier, five refusals and five non-refusals, two of the refusal strings not in Tauri's real form (`plugin:event|emit not allowed ...`); after, `(command, message)` pairs in Tauri's real form (seven refusals, the four debug forms and the release form) and fourteen non-refusals; all failures are collected and listed. Stricter.
+- `a_core_plugin_command_passes_from_the_app_origin_and_not_from_a_frame`: before, `plugin:app|version` not refused from the app origin, refused from each frame host; after, the same plus the handler's own answer equals the package version, and a second command (`plugin:event|emit`) whose handler error is not a refusal, refused from each frame host. Stricter.
+- `the_models_match_the_vendored_sources`: before, the three debug fragments and "not allowed by ACL"; after, the full format strings of the four debug refusals, the naming of a plugin command, and the release `.reject(..)` line. Stricter.
+- `refused()` now goes through a `call()` helper (same request); no assertion changed by that.
+
+### What only CI on other platforms can show
+- Windows: `csp_lists_only_the_url_form_this_target_serves` checks the frame-host form there; `the_models_match_the_vendored_sources` and the manifest/lockfile pins find the registry through `CARGO_HOME` or `%USERPROFILE%\.cargo`.
+- Release-build refusal text is pinned in the source and unit-tested, but the tests run in debug builds, so the real refusals they see are the debug forms.
+
+### Decisions and notes
+1. The positive control did not catch an always-`true` classifier (its call succeeds and never reaches the classifier). Added the `plugin:event|emit` control, whose real handler errors; now the mutation turns it red.
+2. "Explicitly denied" is counted as a refusal: it is Tauri's own refusal text (no capability of ours uses deny entries today).
+3. `wry` and `tauri-runtime-wry` are declared with `default-features = false` so the feature set stays what tauri asks for. No new crate.
+4. A-SHIP-FAST is cited in CLAUDE.md but has no entry in this branch's answers file; applied as the dispatch states it (quick gate before the report; ordinary step; nothing pushed).
+5. Owner answers applied: A-NAME-JADE (merge resolved to Jade names with the approved script; no user-visible text touched), A-ANKI-REF (refused commands, see below), A-P16.01 and A-Q6 (nothing in this round reads external data or touches naming/licences: no action).
+6. Skills loaded: tauri-runtime-authority, tauri-csp, tauri-testing.
+7. Process: one compound command (git with a loop) was refused by the worktree guard with "split it into plain, separate commands"; redone as plain commands.
+
+### Requests to master
+- Gate tooling (tools/gates/g01-tests.sh + lib.sh `cargo_target_dir`): in an agent worktree with the TOOLING-2 target dir, a `--workspace` G1 run looks for the JUnit report in the cargo target dir while nextest writes it under the worktree's `target/nextest/`. Either set nextest's store dir explicitly or have G1 read nextest's own store location. Until then a quick gate whose paths include Cargo.lock or a workspace manifest fails G1 in agent worktrees even when every test passes; please re-run G1 on your side.
+- Merge order: SYNC-ON-CLOSE-P comes after this step; this round touches neither `capabilities/default.json` nor `shell/menu.rs`.
+- Still open from round 1 (master's path, now with the Jade names): `tools/smoke/smoke.test.mjs` lines 178-182. Comment `http://jade-card.localhost` -> `http://jade-card.frame.localhost`; pattern `/^(jade-card:|http:\/\/jade-card\.localhost)/` -> `/^(jade-card:\/\/localhost\/|http:\/\/jade-card\.frame\.localhost\/)/`. The current pattern would fail in dist mode on Windows (the old host is answered by nothing).
+
 ## Review round 1 (branch agent/platform/SEC-S01a-r1, local)
 Status: all sixteen findings fixed or answered; Windows-only items listed below. Wording: design A is "expected to hold" until the Windows proof of SEC-S01b. Where the body below (written in round 1) differs, this section wins: the host rule (finding 10), the guard (3, 5, 6, 7) and the policies (15) changed.
 
