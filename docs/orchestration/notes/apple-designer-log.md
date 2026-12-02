@@ -1745,11 +1745,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **FINDING F1 (helper, by reading my code):** the Decks page drew its lead line only after load, so New Deck dropped a line (a real defect against §2.5, timing-dependent, not test flakiness). **Watch item:** Today's long-view column only existed after load, so the left column could narrow at `@2xl`. **Fixed** (`dbacb76c`): the lead line is there from the first frame; the long view has a fixed `16rem` column reserved while loading; the streak line wraps.
 - **FLAKE (not mine): `browser/paged.test.tsx` "2: fetches only the pages near the window…"** failed inside `check-fast` (load average 22–26); alone 20/20 passed; the next whole `check-fast` exit 0 (164 files, 2,262 tests). **My 5th sighting of PAGED-TEST-SORT**; to the master.
 
+**16:12Z to 16:43Z on 2026-12-02 (`date -u` 16:43Z) | SLOT, WALKER, LOOK, FIX, BASELINES, REAL-WINDOW, MASTER, HELPER, GATES, REPORT | the quiet slot**
+- **MSG-IN (project-hercules-37): "go"**, the slot mine; it would be replaced by a fresh master. **MSG-IN (new master, session `apple-designer-7a` [808d62], later shown as `master-session-handoff-review`, same socket):** live since 16:31Z. **Checked against `record`:** project-hercules-37's closing HANDOFF at 16:14Z ("apple-designer HOLDS the quiet slot"), then master entries from 16:18Z incl. its 16:29Z note that it runs with cwd in my worktree. Accepted; asked it not to commit or switch branches here (agreed). It OK'd the helper worktree. It put AW-REF-a ahead of BATCH-26; the owner asked when my work merges.
+- **WALKER:** 91/92, the failure my own control (it left a button outside `#root`); fixed (`64a8fb9a`), **92 passed**.
+- **LOOK (my eyes, 56 screenshots via `<scratch>/look/shoot.mjs`):** first run all "Couldn't load your decks" in app mode: my server lacked `VITE_IPC=mock` (setup, not code). Found and fixed: **raw counts** ("28515") beside a grouped ring, **"15 h / 12 min" split**, **Decks headers run together at Extra Large** (`5be9190b`, tests first); **tiles invisible in the gallery box** (white on white) and **no ring in the loading skeleton** (`a5b00643`).
+- **BASELINES:** targeted re-shoot, 25 changed + 16 new (incl. 4 Deep Jade), every one viewed on contact sheets (`<scratch>/look/grid.mjs`); no-update pass 44 passed (`7152fa33`).
+- **REAL WINDOW:** `cargo build -p jade-app` (target `<worktree>/target`); `just smoke-dev` recipe run by hand: **2/2** (Study All on the new Today draws a real card). WebDriver walk (`<scratch>/look/realwindow.mjs`): Today → "Cram" tile name → deck page → Back → Today → "All 3 decks" → Decks: all worked. **Found:** at 951 px the ring dropped above the greeting; fixed (`03d90dd3`, basis-48), checked at 951 and 760 px; Today's 20 pictures unchanged. **Observed (not mine):** WebKit `innerText` reads Base UI Progress's hidden "x".
+- **MISTAKES (mine):** `pkill -f "<pattern>"` matched its own shell twice (exit 144); now `fuser -k <port>/tcp`. The first realwindow run used a guessed binary path (the worktree's cargo config puts it in `<worktree>/target`).
+- **HELPER a6: BUILD sent** (worktree `apple-designer-h1`, branch `agent/apple-designer/AW-REF-a-h1` from `03d90dd3`, `pnpm install --offline` done).
+- **GATES:** G7 PASS (startup 513,752 B, +1,293 B, 9,307 B room); quick gate G1 PASS (2,264), G8 PASS, **G0 FAIL** on my own old handoff's line 56 (the old name); reworded; `jade_rename --check` clean.
+- **REPORT** drafted (`reports/AW-REF-a.md`), contact sheets `assets/AW-REF-a/before-after-{1,2}.png`; the helper's numbers and the head SHA to fill in.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Quiet slot from the master** (its seven builds first): the walker on `today*`, `decks*`, `progress`, `button`; then `shoot.mjs` and my look; then the picture re-shoot; then `just dev`; then the a6 helper's build (worktree: tell the master first) | master | 15:54Z |
-| a6 helper: plan accepted; build after "go", in worktree `AW-REF-a-h1` from my head (`dbacb76c` or later) | master's go, me | 16:12Z |
+| **The helper's a6 build** (smoothness specs): read its diff, merge, check-fast, quick gate at the head, fill the report, then "done" + report to the master | helper, me | 16:43Z |
 | **AW-REF-a in progress** (plan 5 + the 15:07Z box) | me | 14:57Z |
 | **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** (copied into the record by the master) | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
