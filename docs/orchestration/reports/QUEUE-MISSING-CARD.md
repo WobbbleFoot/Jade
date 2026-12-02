@@ -90,7 +90,11 @@ Read first: anki-ref `rslib/src/scheduler/queue/mod.rs:106-120` (fetch checks), 
 
 **Checks:**
 - `just check-fast` at f9e74cf8: fmt OK, clippy -p jade-core clean, nextest `1071 tests run: 1071 passed, 3 skipped`, `check-fast: OK`.
-- Quick gates: see the Round 1 gate lines below.
+- Quick gates (`tools/gates/run.sh --level quick --paths "<session.rs session_tests.rs, this report, notes>"`, at 234bfc20, which differs from the final head only in this report):
+  - `G0 PASS — rust rename (411s)`
+  - `G1 PASS — rust 1071 (225s)`
+  - `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (31s)`
+  - `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (667s)`
 
 **Decisions (round 1):**
 1. **Answered detection = reps OR mtime.** It isn't mtime alone, because a counted answer in the same second as the card's last write keeps the mtime, and fixed-clock tests do exactly that. Known limit (marked `shortcut:` in the code): a *preview* answer in the same second as the card's last write (for example, within one second of building the filtered deck) still looks unanswered. The fetch's mtime check then passes, and the card is offered once more with its new state. There is no error. The upgrade is to pop the entry in the answer path, as Anki does (scheduler lane).
