@@ -35,7 +35,13 @@ required-features = ["dev-tools"]
 tauri-build = { version = "2.5", features = [] }
 
 [dependencies]
-tauri = { version = "2.12", features = [] }
+# Exact pins on the networking stack (SEC-S01a r2): the frame-host tests model rules of these exact
+# versions (tauri `is_local_url`, wry `custom_protocol_workaround`), so an update must be a
+# deliberate edit here, after re-reading those rules. `wry` and `tauri-runtime-wry` are already in
+# the tree through tauri; they are named only to pin them (no features added).
+tauri = { version = "=2.12.7", features = [] }
+wry = { version = "=0.57.3", default-features = false }
+tauri-runtime-wry = { version = "=2.12.5", default-features = false }
 jade-core = { workspace = true, features = ["specta"] }
 tauri-plugin-opener = "2.7"
 tauri-plugin-dialog = "2.8"
@@ -74,7 +80,7 @@ keyring = { version = "=3.6.3", default-features = false, features = ["sync-secr
 # ACL and navigation tests exercise Tauri's own code (SEC-S01a). Dev builds only; nothing new in
 # the tree: the feature only exposes `tauri::test`.
 [dev-dependencies]
-tauri = { version = "2.12", features = ["test"] }
+tauri = { version = "=2.12.7", features = ["test"] }
 
 [lints]
 workspace = true
