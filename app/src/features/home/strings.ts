@@ -2,12 +2,18 @@
  * Every label the Today screen shows (P11.01). English only until i18n lands (P15.05), which
  * replaces this module with message lookups; keep the keys stable.
  */
+import { currentLocale } from "../../i18n";
+import { format } from "../../i18n/format";
 import { t } from "../../i18n/ns/home";
 import type { TimeOfDay } from "./model";
 
 export const STRINGS = {
-  /** A count in the locale's grouping ("28,515"), for numbers set apart from their words. */
-  count: (n: number) => t("home.count", { n }),
+  /**
+   * A count in the locale's grouping ("28,515"), for numbers set apart from their words. A number
+   * is not a message: it is formatted for the locale, never wrapped as text (a right-to-left
+   * locale would otherwise make the number an island of its own and move it past its words).
+   */
+  count: (n: number) => format("{n, number}", { n }, currentLocale()),
   greeting: {
     morning: t("home.greeting.morning"),
     afternoon: t("home.greeting.afternoon"),

@@ -1,5 +1,4 @@
 {
-  "home.count": "{n, number}",
   "home.decks.all": "{n, plural, one {Your deck} other {All # decks}}",
   "home.decks.column.learning": "Learning",
   "home.decks.column.new": "New",
