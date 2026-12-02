@@ -53,7 +53,7 @@ gate() {
   local lane="$1" only="$2"; shift 2
   : >"$STUB_LOG"
   (cd "$ROOT" && env GATES_LANE="$lane" GATE_LOGDIR="$SCRATCH/logs" CARGO_TARGET_DIR="$STUB_TARGET" "$@" \
-    bash tools/gates/run.sh --level merge --only "$only" --paths "$PATHS_BOTH" 2>&1) || true
+    bash tools/gates/run.sh --level "${TEST_LEVEL:-merge}" --only "$only" --paths "${TEST_PATHS:-$PATHS_BOTH}" 2>&1) || true
 }
 ran() { grep -qF -- "$1" "$STUB_LOG"; }
 must() { ran "$2" || { echo "FAIL: $1: '$2' did not run" >&2; cat "$STUB_LOG" >&2; exit 1; }; }
@@ -72,6 +72,13 @@ out=$(gate rust-test G1,G4)
 says "rust-test G1" "G1 PASS — rust 9000" "$out"; says "rust-test G4" "G4 PASS" "$out"
 must "rust-test" "cargo nextest run --workspace"; must "rust-test" "cargo nextest list"
 mustnt "rust-test" "exec vitest"; mustnt "rust-test" "playwright"; mustnt "rust-test" "cargo deny"; mustnt "rust-test" "gitleaks"
+
+# An app-only change (R2.1): CI's merge gate runs only the crate whose tests read the app sources
+# (the CSP scan), not the workspace; the quick gate runs no Rust at all.
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1)
+must "app-only merge" "cargo nextest run -p jade-app"; mustnt "app-only merge" "cargo nextest run --workspace"
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1)
+mustnt "app-only quick" "cargo nextest"
 
 out=$(gate app G1)
 says "app G1" "G1 PASS — vitest 9000" "$out"

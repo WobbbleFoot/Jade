@@ -73,25 +73,59 @@ has "parity fixture" "$(sel "$REAL" crates/testkit/fixtures/parity/next_states.j
 has "fixture package" "$(sel "$REAL" crates/testkit/fixtures/parity/packages/latest.apkg)" jade-core
 has "sync protocol doc" "$(sel "$REAL" docs/SYNC_PROTOCOL.md)" jade-sync-types
 has "deploy kit" "$(sel "$REAL" deploy/README.md)" jade-sync-server
-expect "app sources the CSP test scans" "-p jade-app" "$(sel "$REAL" app/src/main.tsx)"
+has "self-hosting doc (deploy_kit.rs)" "$(sel "$REAL" docs/self-hosting.md)" jade-sync-server
 # ...and make nextest run at all (lib.sh rust_tests_changed), while e2e specs and docs don't.
-tests_changed() {
-  (cd "$REAL" && GATE_LEVEL=quick GATE_PATHS="$*" GATE_LOGDIR="$SCRATCH/logs" bash -c \
-    'source "$1"; if rust_tests_changed; then echo yes; else echo no; fi' _ "$LIB")
+# The app sources the CSP test scans count at merge level only (R2.1): a UI commit's quick gate
+# builds no Rust; CI's merge gate runs jade-app's tests for it, not the workspace's.
+tests_changed() { # level, paths...
+  local level="$1"; shift
+  (cd "$REAL" && GATE_LEVEL="$level" GATE_PATHS="$*" GATE_LOGDIR="$SCRATCH/logs" bash -c \
+    'source "$1"; if rust_tests_changed; then echo yes; else echo no; fi' _ "${LIB_UNDER_TEST:-$LIB}")
 }
-expect "fixture triggers nextest" yes "$(tests_changed crates/testkit/fixtures/parity/next_states.json)"
-expect "app source triggers nextest" yes "$(tests_changed app/src/main.tsx)"
-expect "legal text triggers nextest" yes "$(tests_changed LICENSE)"
-expect "sync protocol doc triggers nextest" yes "$(tests_changed docs/SYNC_PROTOCOL.md)"
-expect "Rust source triggers nextest" yes "$(tests_changed crates/cli/src/main.rs)"
-expect "e2e spec does not" no "$(tests_changed app/e2e/app-info.spec.ts)"
-expect "other docs do not" no "$(tests_changed docs/ARCHITECTURE.md)"
+readers() { (cd "$REAL" && GATE_LEVEL=merge GATE_PATHS="$*" GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$LIB"); }
+expect "fixture triggers nextest" yes "$(tests_changed quick crates/testkit/fixtures/parity/next_states.json)"
+expect "app source: no Rust at quick level" no "$(tests_changed quick app/src/main.tsx)"
+expect "index.html: no Rust at quick level" no "$(tests_changed quick app/index.html)"
+expect "app source triggers nextest at merge level" yes "$(tests_changed merge app/src/main.tsx)"
+expect "merge level runs only the reader crate" "-p jade-app" "$(readers app/src/main.tsx app/index.html)"
+expect "merge level, two readers" "-p jade-app -p jade-sync-server" "$(readers app/src/main.tsx deploy/README.md)"
+expect "a directory that holds an input" yes "$(tests_changed quick crates/testkit)"
+expect "legal text triggers nextest" yes "$(tests_changed quick LICENSE)"
+expect "self-hosting doc triggers nextest" yes "$(tests_changed quick docs/self-hosting.md)"
+expect "sync protocol doc triggers nextest" yes "$(tests_changed quick docs/SYNC_PROTOCOL.md)"
+expect "Rust source triggers nextest" yes "$(tests_changed quick crates/cli/src/main.rs)"
+expect "e2e spec does not" no "$(tests_changed merge app/e2e/app-info.spec.ts)"
+expect "other docs do not" no "$(tests_changed merge docs/ARCHITECTURE.md)"
+# Fails closed (R2.2): a crashing rdeps.py or no python3 reads as "touched", never as "no".
+mkdir -p "$SCRATCH/broken"
+cp "$LIB" "$SCRATCH/broken/lib.sh"
+printf 'raise RuntimeError("broken")\n' >"$SCRATCH/broken/rdeps.py"
+expect "rdeps.py crashes" yes "$(LIB_UNDER_TEST="$SCRATCH/broken/lib.sh" tests_changed merge docs/ARCHITECTURE.md)"
+mkdir -p "$SCRATCH/nopy" && printf '#!/usr/bin/env bash\nexit 127\n' >"$SCRATCH/nopy/python3" && chmod +x "$SCRATCH/nopy/python3"
+expect "no python3" yes "$(PATH="$SCRATCH/nopy:$PATH" tests_changed merge docs/ARCHITECTURE.md)"
+expect "readers when rdeps.py crashes" "--workspace" "$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=app/src/main.tsx GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$SCRATCH/broken/lib.sh")"
 # Every out-of-crate read in the real sources is declared...
 python3 -I "$HERE/../rdeps.py" --check-inputs "$REAL" || { echo "FAIL: undeclared out-of-crate test inputs (above)" >&2; exit 1; }
-# ...and the scan finds an undeclared one (d's tests read a file in crate a).
-echo 'const X: &str = include_str!("../../a/data.txt");' >"$WS/crates/d/src/lib.rs"
-if out=$(python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" 2>&1); then
-  echo "FAIL: --check-inputs missed an undeclared read" >&2; exit 1
-fi
-case "$out" in *"d reads crates/a/data.txt"*) ;; *) echo "FAIL: --check-inputs said: $out" >&2; exit 1 ;; esac
+# ...and the scan finds an undeclared read in each form (R2.3), and passes traversal test data.
+mkdir -p "$WS/docs" && echo data >"$WS/crates/a/data.txt" && echo guide >"$WS/docs/guide.md"
+planted() { # description, lib.rs line, expected read
+  printf '%s\n' "$2" >"$WS/crates/d/src/lib.rs"
+  if out=$(python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" 2>&1); then
+    echo "FAIL: --check-inputs missed $1: $2" >&2; exit 1
+  fi
+  case "$out" in *"d reads $3"*) ;; *) echo "FAIL: --check-inputs, $1, said: $out" >&2; exit 1 ;; esac
+}
+planted "include_str!" 'const X: &str = include_str!("../../a/data.txt");' crates/a/data.txt
+planted "concat! of CARGO_MANIFEST_DIR" 'const P: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../a/data.txt");' crates/a/data.txt
+planted "join onto CARGO_MANIFEST_DIR" 'fn p() -> std::path::PathBuf { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../a/data.txt") }' crates/a/data.txt
+planted ".parent() of CARGO_MANIFEST_DIR" 'fn p() -> std::path::PathBuf { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("a/data.txt") }' crates/a/data.txt
+planted "cwd-relative fs::read" 'fn r() -> Vec<u8> { std::fs::read("../a/data.txt").unwrap() }' crates/a/data.txt
+planted "a helper joining onto some base" 'fn t() -> String { read("../docs/guide.md") }' docs/guide.md
+printf '%s\n' 'fn t() { assert!(std::fs::read("../evil.js").is_err()); let _ = ["../x", "a/../../evil", ".."]; }' >"$WS/crates/d/src/lib.rs"
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged path-traversal test data" >&2; exit 1; }
+: >"$WS/crates/d/src/lib.rs"
+# CI starts for every declared input (R2.3): each is re-included after the docs/Markdown exclusions.
+python3 -I "$HERE/../rdeps.py" --check-ci "$REAL/.github/workflows/ci.yml" || { echo "FAIL: ci.yml paths miss a declared input (above)" >&2; exit 1; }
+grep -v '"docs/self-hosting.md"' "$REAL/.github/workflows/ci.yml" >"$SCRATCH/ci.yml"
+if python3 -I "$HERE/../rdeps.py" --check-ci "$SCRATCH/ci.yml" 2>/dev/null; then echo "FAIL: --check-ci missed a dropped input" >&2; exit 1; fi
 echo "touched_packages self-test: ok"

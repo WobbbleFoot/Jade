@@ -14,7 +14,8 @@ as the median. The files are the ones Playwright itself lists (`playwright test 
                                              exit 1 (and print the difference) unless the report
                                              has exactly the listed files
   e2e-shards.py --update <playwright.json>   merge that report's per-file times into the weights
-                                             (files it didn't run keep theirs)
+                                             (files it didn't run keep theirs; deleted files
+                                             lose theirs)
 """
 
 import json
@@ -77,6 +78,9 @@ def main(argv):
         weights = json.load(open(WEIGHTS)) if os.path.exists(WEIGHTS) else {}
         fresh = weights_from_report(argv[2])
         weights.update(fresh)
+        # Files that are gone keep no weight (they would only skew the median for new ones).
+        e2e = os.path.join(ROOT, "app", "e2e")
+        weights = {f: w for f, w in weights.items() if os.path.exists(os.path.join(e2e, f))}
         with open(WEIGHTS, "w") as fh:
             json.dump(weights, fh, indent=2, sort_keys=True)
             fh.write("\n")

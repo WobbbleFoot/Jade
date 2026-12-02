@@ -16,9 +16,37 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["docs/**", "**/*.md"]
+    # Docs and Markdown don't start CI, except files some crate's tests read (tools/gates/rdeps.py
+    # EXTERNAL_INPUTS; `rdeps.py --check-ci` keeps this list in step). Later lines win.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "crates/testkit/fixtures/**"
+      - "docs/SYNC_PROTOCOL.md"
+      - "deploy/**"
+      - "docs/self-hosting.md"
+      - "app/src/**"
+      - "app/index.html"
+      - "packaging/legal/THIRD_PARTY_NOTICES.md"
+      - "LICENSE"
+      - "Cargo.lock"
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md"]
+    # Docs and Markdown don't start CI, except files some crate's tests read (tools/gates/rdeps.py
+    # EXTERNAL_INPUTS; `rdeps.py --check-ci` keeps this list in step). Later lines win.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "crates/testkit/fixtures/**"
+      - "docs/SYNC_PROTOCOL.md"
+      - "deploy/**"
+      - "docs/self-hosting.md"
+      - "app/src/**"
+      - "app/index.html"
+      - "packaging/legal/THIRD_PARTY_NOTICES.md"
+      - "LICENSE"
+      - "Cargo.lock"
   workflow_dispatch:
     inputs:
       platforms:
@@ -82,11 +110,11 @@ jobs:
           CHANGED: ${{ steps.changed.outputs.paths }}
         run: |
           app=true; rust=true
-          # Exit 1 is "no", anything else is an error (never read as "no").
+          # Exit 3 is "no"; anything else is an error, never read as "no".
           ask() {
             local rc=0
-            GATE_PATHS="$CHANGED" bash -c "source tools/gates/lib.sh; $1" || rc=$?
-            case $rc in 0) echo true ;; 1) echo false ;; *) echo "::error::lib.sh $1 failed ($rc)" >&2; return 1 ;; esac
+            GATE_PATHS="$CHANGED" bash -c "source tools/gates/lib.sh; if $1; then exit 0; else exit 3; fi" || rc=$?
+            case $rc in 0) echo true ;; 3) echo false ;; *) echo "::error::lib.sh $1 failed ($rc)" >&2; return 1 ;; esac
           }
           if [ "$FULL" != true ]; then
             app=$(ask app_changed)
@@ -187,6 +215,7 @@ jobs:
           args=(); [ "$FULL" = true ] || args=(--paths "$CHANGED")
           tools/gates/run.sh --level merge --only G1 "${args[@]}"
       - name: Upload the shard's blob report
+        if: ${{ !cancelled() }} # a failed shard's report still merges (its failures show there)
         uses: actions/upload-artifact@v4
         with:
           name: playwright-blob-${{ matrix.shard }}
@@ -206,9 +235,9 @@ jobs:
   e2e-report:
     name: e2e report (merge, counts, a11y)
     needs: [plan, e2e]
-    # always(): a failed shard still gets its merged report and diagnostics (the merge then fails
-    # on the missing shard, so the gates still fail).
-    if: always() && needs.plan.outputs.app == 'true'
+    # !cancelled(): a failed shard's blob is uploaded too, so the merged report and diagnostics
+    # cover every shard; its failures fail the merge, so the gates still fail.
+    if: ${{ !cancelled() && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
