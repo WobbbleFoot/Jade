@@ -90,7 +90,8 @@ class Recorder {
       }
       await this.attach(page, false);
       // A popup the app opened while newPage() ran was skipped by the "page" event: watch it late.
-      for (const other of context.pages()) if (!this.pages.has(other)) await this.attach(other, true);
+      for (const other of context.pages())
+        if (!this.pages.has(other)) await this.attach(other, true);
       return page;
     };
     const close = context.close.bind(context);
@@ -261,7 +262,10 @@ class LineMapper {
     if (!/\.(m?[jt]sx?)(\?|$)/.test(new URL(url).pathname)) return undefined;
     try {
       const code = await (await fetch(url)).text();
-      const match = /\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/=]+)\s*$/.exec(code);
+      const match =
+        /\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/=]+)\s*$/.exec(
+          code,
+        );
       if (!match?.[1]) return undefined;
       const map = JSON.parse(Buffer.from(match[1], "base64").toString("utf8")) as {
         sources: string[];
