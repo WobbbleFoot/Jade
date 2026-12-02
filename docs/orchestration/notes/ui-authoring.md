@@ -85,7 +85,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Inject `RecorderEnv` for tests; button handlers on Cancel must release the mic directly (parents may keep `open`).
   Tooling: never chain `cd && python - <<E`/`cd && cmd` with heredocs (guard refuses) — use Write tool for files.
   Worktrees need `pnpm -C app install --offline --frozen-lockfile`; `/home` disk can hit 100% (ENOSPC) — clean `.tmp`, `test-results`.
-- P11.06a WIP lives on its own branch — paused.
+- SEC-S03: what the editor renders goes through `engine/display.ts` only (per-tag attribute allowlist, links
+  without href + click/auxclick guard, pictures from media/data:image only). Never render a field attribute
+  directly in `schema.ts`: use `shown()`/`displayLink`/`displayImage`. Every rendered node/mark carries
+  `data-jade-attrs` (base64 JSON of its model attrs, `carrierOf`); each type's first parse rule is
+  `carrierRule(type)`, attribute specs read `carried(el, type, key, guard)`. A new node/mark type needs both.
+  Paste cleaner reads the carrier then applies KEEP. Corpus: `engine/__fixtures__/display-corpus.ts`;
+  real-browser checks in `e2e/editor-field-display.security.spec.ts`. Red/green against the base: copy the
+  fix to the scratchpad, `git checkout <base> -- <files>`, run, copy back, `git restore --staged`.
+  Public repo: test names/commits state guarantees, never attack strings.
 
 - P11.12: FSRS in `features/options/FsrsOptions.tsx` (+ `fsrsJob.ts` useJob: id, progress listener, cancel;
   `fsrsLogic.ts`). Base UI Slider adds an empty `role=status` live region: query statuses by text.
