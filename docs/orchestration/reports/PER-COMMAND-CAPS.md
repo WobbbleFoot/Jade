@@ -59,3 +59,5 @@ None today for rendered UI: secondary windows render only `AboutWindow` (appInfo
 - Rust lib tests by hand (`cargo test -p athena-app --lib`): 170 passed (includes 4 new lock tests and the bindings-drift test). The disk hit 100% mid-run (shared `/home`), so the full nextest G1 was not re-run after the last build.rs commit; the gate needs a re-run at merge level.
 
 Skills loaded: tauri-capabilities, tauri-permissions, security-audit (guidance mode), ponytail.
+
+> Correction 2026-11-30 (SEC-S01a): the statements above that card and plugin frames stay blocked because their origin is non-local or because of the opaque origin, the missing `remote` capability and the CSP are wrong as written. Tauri counts our custom-protocol origins as local; the real barriers are listed in `docs/PLUGINS.md` §1 (one barrier on macOS and Linux).

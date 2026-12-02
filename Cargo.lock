@@ -2299,8 +2299,10 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "tauri-runtime-wry",
  "tauri-specta",
  "webkit2gtk",
+ "wry",
  "zip",
 ]
 
