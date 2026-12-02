@@ -543,6 +543,38 @@ mod tests {
         assert_eq!(route("not-an-action", Some("main"), true), Route::Ignore);
     }
 
+    /// SYNC-ON-CLOSE-P: Quit is the shell's own item on every OS (never the predefined role,
+    /// which ends the app without asking the main window), once, titled with the product name.
+    #[test]
+    fn quit_is_a_shell_item_on_every_os_and_names_the_app() {
+        fn flatten(items: &[Item], out: &mut Vec<Item>) {
+            for item in items {
+                if let Item::Submenu(_, inner) = item {
+                    flatten(inner, out);
+                }
+                out.push(item.clone());
+            }
+        }
+        for os in [Os::Mac, Os::Other] {
+            let mut all = Vec::new();
+            for (_, items) in layout(os) {
+                flatten(&items, &mut all);
+            }
+            let quits = all
+                .iter()
+                .filter(|i| **i == Item::Shell(ShellItem::Quit))
+                .count();
+            assert_eq!(quits, 1, "{os:?}");
+            assert!(
+                !all.iter().any(|i| matches!(i, Item::Role(r) if format!("{r:?}") == "Quit")),
+                "{os:?} still has the predefined Quit"
+            );
+        }
+        let title = catalogue().unwrap().shell_title(ShellItem::Quit);
+        assert!(title.contains(jade_core::brand::APP_NAME), "{title}");
+        assert_eq!(ShellItem::Quit.accelerator(), "CmdOrCtrl+Q");
+    }
+
     #[test]
     fn shell_ids_round_trip() {
         for item in ShellItem::ALL {

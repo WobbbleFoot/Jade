@@ -173,6 +173,31 @@ pub(crate) mod tests {
         }
     }
 
+    /// SYNC-ON-CLOSE-P: the main window destroys itself after its close sync (the JS side holds
+    /// every close), so main holds `core:window:allow-destroy`. No other capability may: a
+    /// secondary window has no close sync and needs no way around its own close request.
+    #[test]
+    fn window_destroy_is_granted_to_main_only() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Set::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap())
+                    .unwrap();
+            let grants = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p.as_str() == Some("core:window:allow-destroy"));
+            if grants {
+                for w in cap["windows"].as_array().unwrap() {
+                    holders.insert(w.as_str().unwrap().to_owned());
+                }
+            }
+        }
+        assert_eq!(holders, Set::from(["main".to_owned()]));
+    }
+
     /// No capability may ever have a `remote` entry, and none may target a frame label. Why it
     /// matters (SEC-S01a): on Windows the frames of our protocols are expected to be kept from
     /// commands because Tauri counts their origin (`http://<scheme>.frame.localhost`) as remote

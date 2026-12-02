@@ -531,6 +531,33 @@ fn a_core_plugin_command_passes_from_the_app_origin_and_not_from_a_frame() {
     }
 }
 
+/// SYNC-ON-CLOSE-P, through the real ACL: the main window's own page may destroy its window (the
+/// close sync ends that way), no secondary window may, and a card or plugin frame inside main may
+/// not either.
+#[test]
+fn main_may_destroy_its_window_and_no_other_window_may() {
+    let app = app();
+    let cmd = "plugin:window|destroy";
+    let origin = app_origin(UrlForm::current());
+    for kind in WindowKind::ALL {
+        if kind == WindowKind::Main {
+            continue;
+        }
+        let w = window(&app, label(kind));
+        assert!(refused(&w, cmd, &origin), "{} may destroy", label(kind));
+    }
+    let main = window(&app, label(WindowKind::Main));
+    for scheme in PROTOCOL_SCHEMES {
+        let frame = url(&format!(
+            "{}frame.html",
+            base_url_for(UrlForm::HttpLocalhost, scheme)
+        ));
+        assert!(refused(&main, cmd, &frame), "{frame} may destroy main");
+    }
+    // Last: when the ACL lets it through, the mock window is really destroyed.
+    assert!(!refused(&main, cmd, &origin), "main may not destroy itself");
+}
+
 /// Reads `rel` from the vendored source of the locked `name` crate.
 fn vendored(name: &str, rel: &str) -> String {
     let version = locked_version(name);
