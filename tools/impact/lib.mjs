@@ -53,15 +53,52 @@ export function classifyPath(path) {
   return "none";
 }
 
-/** Old-side line spans of a unified diff with -U0: [{ start, end }] (end < start: insertion after `start`). */
+/**
+ * Line spans of a unified diff with -U0: [{ start, end, newStart, newEnd }], old side then new
+ * side (end < start: nothing on that side, an insertion or deletion after `start`).
+ */
 export function parseHunks(diffText) {
   const hunks = [];
-  for (const m of diffText.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)) {
+  for (const m of diffText.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
     const start = Number(m[1]);
     const count = m[2] === undefined ? 1 : Number(m[2]);
-    hunks.push(count === 0 ? { start, end: start - 1 } : { start, end: start + count - 1 });
+    const newStart = Number(m[3]);
+    const newCount = m[4] === undefined ? 1 : Number(m[4]);
+    hunks.push({ start, end: start + count - 1, newStart, newEnd: newStart + newCount - 1 });
   }
   return hunks;
+}
+
+/**
+ * Lines (1-based) that hold part of a real token of a TS/JS source; comments and blank lines are
+ * not in it. Tokens come from the parsed tree, so template strings and JSX text count as code.
+ */
+export function codeLines(ts, fileName, source) {
+  const kind = /\.[cm]?tsx$|\.jsx$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+  const lines = new Set();
+  const visit = (node) => {
+    // JSDoc comments come back as child nodes of what they document: they are comments.
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
+    const children = node.getChildren(sf);
+    if (children.length === 0) {
+      if (node.kind === ts.SyntaxKind.EndOfFileToken) return;
+      const first = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      const last = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+      for (let l = first; l <= last; l++) lines.add(l);
+      return;
+    }
+    for (const child of children) visit(child);
+  };
+  visit(sf);
+  return lines;
+}
+
+/** True when neither side of a hunk touches a code line: only comments or blank lines changed. */
+export function isTriviaHunk(hunk, oldCode, newCode) {
+  for (let l = hunk.start; l <= hunk.end; l++) if (oldCode.has(l)) return false;
+  for (let l = hunk.newStart; l <= hunk.newEnd; l++) if (newCode.has(l)) return false;
+  return true;
 }
 
 /** [start, end] lines (1-based) of every function-like node in a TS/JS source. */
