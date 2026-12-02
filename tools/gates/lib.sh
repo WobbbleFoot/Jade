@@ -270,9 +270,16 @@ run_logged() {
     echo "---- $name failed (full log: $log) ----" >&2
     cat "$log" >&2
   else
-    echo "---- $name failed (first failure + last 40 lines of $log) ----" >&2
-    # nextest prints each failure as "FAIL ..." then its STDOUT/STDERR (panic message included).
-    awk '/^ *(FAIL|--- STD(OUT|ERR))/ {on=1} on {print; if (++n>=400) exit}' "$log" >&2
+    if grep -qE '^ *(FAIL|--- STD(OUT|ERR))' "$log"; then
+      echo "---- $name failed (first failure + last 40 lines of $log) ----" >&2
+      # nextest prints each failure as "FAIL ..." then its STDOUT/STDERR (panic message included).
+      awk '/^ *(FAIL|--- STD(OUT|ERR))/ {on=1} on {print; if (++n>=400) exit}' "$log" >&2
+    else
+      # Not nextest (cargo deny, ESLint, tsc...): the first error lines with a little context, so
+      # a long report (deny's dependency trees) can't push the error itself out of view.
+      echo "---- $name failed (first errors + last 40 lines of $log) ----" >&2
+      grep -m 20 -iE -A 6 '(^|[^a-z_])(error|fail(ed|ure)?|panicked)([^a-z]|$)' "$log" | head -n 160 >&2 || true
+    fi
     echo "---- tail ----" >&2
     tail -n 40 "$log" >&2
   fi
