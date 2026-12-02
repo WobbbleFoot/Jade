@@ -1,5 +1,13 @@
 # Plan: AW-REF-a (P19.04a): Today and the new Decks page
 
+> **Progress and small changes found while building (2026-12-02, about 15:10Z).**
+> - Done: a0 (branch, log, master told; the security hold is lifted, confirmed by the master), a1 committed (`0f148fc2`, check-fast OK). Written, not yet run (the master's STREAK-JOIN quiet slot is on): the a2 tests (ring `xl`, the chevron), `decks.test.tsx`, the new `home.test.tsx`, `DeckTile.tsx`, the strings. `DecksScreen` and the new `TodayScreen` are drafts in the scratchpad until their tests have been seen red.
+> - **Change 1: one new token, `--motion-lift: 2px`,** and a `lift` utility beside `press` in `theme.css` for the deck tile's hover. It moves by translate, and a shadow layer fades by opacity, in at once and out in 120 ms (`dur.micro`, §2.5), with no movement under Reduce Motion. The plan said "no new token"; 2 px can't be written outside `tokens.css`. Spec §3's "160 ms" for the tile becomes "in at once, out in 120 ms", as §2.5 says.
+> - **Change 2: a quiet chart title.** `ChartFrame`/`HeatmapCalendar` gain `titleStyle="caption"` so "Last 12 weeks" reads as a small `ui` caption inside the hero (as in D), still a heading for screen readers.
+> - **Change 3: how the shared code is split.** Instead of one `useDeckManagement` hook: `deck-actions.ts` (study one deck or all; the New Deck dialog), shared by both screens; rename, move and delete stay in `DecksScreen`, unchanged. `layout.ts` holds the two page classes, so the Decks chunk does not import Today.
+> - **Change 4: the hero is drawn from the first frame** with fixed slots (ring, greeting, one reserved line, the pill's height), aligned to the top, so nothing moves when the data lands (smoothness row 3).
+> - **Change 5:** "Try a Sample Deck" on the empty state becomes a plain link, as spec §5.1 already says.
+
 ## In plain words (for wobbblefoot)
 
 - Today gets the look you approved in D: one big top tile with the ring, the greeting, one sentence, **Study All**, your streak and the 12-week map. Under it, a tile for each deck that has cards due, at most eight, each with its own **Study** button. One line under them says what isn't shown and links to Decks.
