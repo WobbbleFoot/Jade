@@ -16,39 +16,45 @@ every=false; [ "$LEVEL" = checkpoint ] && every=true
 touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
 
 if $every || rust_changed; then
+  # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D).
   pkgs="--workspace"; $touched && pkgs="$(touched_packages)"
-  # The parity replay writes its per-kind summary while running; G2 reads this run's copy.
-  rm -rf "$ROOT/target/parity/summary"
+  # TEST-OPT C: at quick level, a nextest pass on this exact tree, toolchain and environment (from
+  # check-fast or an earlier quick gate) is reused; merge and checkpoint level always run.
   # shellcheck disable=SC2086
-  run_logged g1-nextest cargo nextest run $pkgs --no-tests=pass --no-fail-fast || fail "cargo nextest"
-  rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
-  echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
-  if [ "$pkgs" = "--workspace" ]; then
-    cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
-      || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
-    echo "nextest=1" >>"$RAN"
+  if stamp_begin nextest $pkgs; then
+    summary+=("rust ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
+  else
+    # The parity replay writes its per-kind summary while running; G2 reads this run's copy.
+    rm -rf "$ROOT/target/parity/summary"
+    # shellcheck disable=SC2086
+    run_logged g1-nextest cargo nextest run $pkgs --no-tests=pass --no-fail-fast || fail "cargo nextest"
+    rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
+    echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
+    stamp_pass "$rust"
+    if [ "$pkgs" = "--workspace" ]; then
+      cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
+        || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
+      echo "nextest=1" >>"$RAN"
+    fi
   fi
 fi
 if $every || app_changed; then
   vitest_args=(run)
   if $touched; then
-    # Touched sources only, unless a config or manifest changed (then everything).
-    rel=(); cfg=false
-    for p in $PATHS; do
-      case "$p" in
-        app/package.json | app/pnpm-lock.yaml | app/vite*.ts | app/vitest*.ts | app/tsconfig*.json | app/src/test/*) cfg=true ;;
-        app/src/*) [ -e "$p" ] && rel+=("${p#app/}") ;;
-      esac
-    done
-    if ! $cfg; then
-      # No touched sources (e.g. only e2e specs): nothing for Vitest to run here.
-      if [ ${#rel[@]} -eq 0 ]; then vitest_args=(); else vitest_args=(related "${rel[@]}" --run --passWithNoTests); fi
-    fi
+    # Touched sources only, unless a config or manifest changed (then everything); none (e.g. only
+    # e2e specs) runs nothing here. Shared with check-fast (lib.sh vitest_selection).
+    vitest_selection
+    vitest_args=("${VITEST_ARGS[@]}")
   fi
   if [ ${#vitest_args[@]} -gt 0 ]; then
-    run_logged g1-vitest pnpm -C app exec vitest "${vitest_args[@]}" --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
-    vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
-    echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
+    if stamp_begin vitest "${vitest_args[@]}"; then
+      summary+=("vitest ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
+    else
+      run_logged g1-vitest pnpm -C app exec vitest "${vitest_args[@]}" --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
+      vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
+      echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
+      stamp_pass "$vitest"
+    fi
   fi
 fi
 if $full && { $every || app_changed; }; then

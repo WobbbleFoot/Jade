@@ -4,50 +4,57 @@
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 did=()
+# once <log-name> <step> [args...] -- <command...>: run_logged, unless the same check already
+# passed at quick level on this exact tree, toolchain and environment (TEST-OPT C; lib.sh). The
+# step names and arguments match tools/check-fast.sh, so a report's quick gate reuses its passes.
+once() {
+  local name="$1" key=()
+  shift
+  while [ "$1" != -- ]; do key+=("$1"); shift; done
+  shift
+  if stamp_begin "${key[@]}"; then reused+=("${key[0]}"); return 0; fi
+  run_logged "$name" "$@" || return 1
+  stamp_pass
+}
+reused=()
 if rust_changed; then
   run_logged g0-fmt cargo fmt --all --check || fail "cargo fmt --check"
-  run_logged g0-clippy cargo clippy --workspace --all-targets --all-features -- -D warnings || fail "clippy -D warnings"
+  # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D),
+  # with the same arguments as check-fast. Merge and checkpoint level: the whole workspace.
+  pkgs="--workspace"; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && pkgs=$(touched_packages)
+  # shellcheck disable=SC2086
+  once g0-clippy clippy $pkgs -- cargo clippy $pkgs --all-targets --all-features -- -D warnings || fail "clippy -D warnings"
   did+=(rust)
 fi
 if app_changed; then
   # Quick level lints and format-checks only the touched files (owner, 2026-11-30); merge and
   # checkpoint, and so CI, check everything. Not `eslint --cache`: typed rules read other files'
   # types, which the cache doesn't track (typescript-eslint FAQ). Prettier is per file, so
-  # touched-only is exact for it. A lint/format config or manifest change checks everything.
-  if [ "$LEVEL" = quick ] && [ -n "$PATHS" ] &&
-    ! paths_match '^app/(package\.json|pnpm-lock\.yaml|eslint\.config\.|eslint-rules/|tsconfig|\.prettier)'; then
-    lint=(); fmt=()
-    for p in $PATHS; do
-      p="${p%/}"
-      [ -e "$p" ] || continue # deleted
-      case "$p" in
-        app) lint=(.); fmt=(.); break ;;
-        app/src-tauri | app/src-tauri/*) ;;
-        app/*)
-          if [ -d "$p" ] || [[ "$p" =~ \.(ts|tsx|js|mjs)$ ]]; then lint+=("${p#app/}"); fi
-          fmt+=("${p#app/}") ;;
-      esac
-    done
-    if [ ${#lint[@]} -gt 0 ]; then
+  # touched-only is exact for it. A lint/format config or manifest change checks everything
+  # (app_lint_selection in lib.sh, shared with check-fast).
+  all=true
+  if [ "$LEVEL" = quick ] && [ -n "$PATHS" ]; then app_lint_selection; $APP_LINT_ALL || all=false; fi
+  if ! $all; then
+    if [ ${#APP_LINT[@]} -gt 0 ]; then
       # --no-warn-ignored: a touched file ESLint ignores (src/ipc/bindings.ts) is not a warning.
-      run_logged g0-eslint pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${lint[@]}" || fail "eslint"
+      once g0-eslint eslint "${APP_LINT[@]}" -- pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${APP_LINT[@]}" || fail "eslint"
     fi
-    run_logged g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
-    if [ ${#fmt[@]} -gt 0 ]; then
+    once g0-tsc tsc -- pnpm -C app typecheck || fail "tsc --noEmit"
+    if [ ${#APP_FMT[@]} -gt 0 ]; then
       # --ignore-unknown skips file types Prettier can't parse; .prettierignore'd files pass silently.
-      run_logged g0-prettier pnpm -C app exec prettier --check --ignore-unknown "${fmt[@]}" || fail "prettier --check"
+      run_logged g0-prettier pnpm -C app exec prettier --check --ignore-unknown "${APP_FMT[@]}" || fail "prettier --check"
     fi
   else
-    run_logged g0-eslint pnpm -C app lint || fail "eslint"
-    run_logged g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
+    once g0-eslint eslint-all -- pnpm -C app lint || fail "eslint"
+    once g0-tsc tsc -- pnpm -C app typecheck || fail "tsc --noEmit"
     run_logged g0-prettier pnpm -C app format:check || fail "prettier --check"
   fi
   did+=(app)
 fi
 if paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
-  # per-agent target dir slots (TOOLING-2).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh' || fail "gate self-tests"
+  # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D).
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh' || fail "gate self-tests"
   did+=(gates)
 fi
 # JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
@@ -57,4 +64,5 @@ if paths_match '^tools/rename/' '^tools/gates/'; then
   run_logged g0-rename-tests python3 -B -I -m unittest discover -s tools/rename -p 'test_*.py' || fail "rename unit tests"
 fi
 did+=(rename)
+[ ${#reused[@]} -gt 0 ] && did+=("(reused: ${reused[*]})")
 pass "${did[*]}"

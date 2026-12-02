@@ -10,6 +10,7 @@ PATHS="${GATE_PATHS:-}"   # space-separated changed paths; empty = everything
 LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
 mkdir -p "$LOGDIR"
 RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
+GATES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # this file's directory (helpers next to it)
 
 # Cargo's target dir (TOOLING-2): CARGO_TARGET_DIR, else an agent worktree's .cargo/config.toml
 # target-dir (tools/agent-target.sh), else $ROOT/target (CI and the main checkout). Gate logs stay
@@ -40,25 +41,172 @@ junit_passed() {
   python3 -I "$ROOT/tools/gates/junit_check.py" "$LOGDIR/nextest-junit.xml" "$list"
 }
 
-# nextest package arguments for the touched crates: "-p a -p b", or "--workspace" when a
-# workspace-wide file changed or no --paths were given (quick level, `just check-fast`).
+# Cargo package arguments for the touched crates (quick level: `just check-fast`, the quick gate's
+# clippy and nextest): "-p a -p b", or "--workspace" when a workspace-wide file changed, no
+# --paths were given, or no path is in a crate. TEST-OPT D (master-approved 2026-12-02): the
+# touched crates plus every workspace crate that depends on one of them (tools/gates/rdeps.py),
+# so a jade-core change also checks jade-app, jade-cli, jade-sync-server and jade-testkit before a
+# report, not only in CI. Falls back to --workspace if cargo metadata fails (fails closed).
 touched_packages() {
   [ -z "$PATHS" ] && { echo "--workspace"; return; }
-  local p pkgs=()
+  local p out
   for p in $PATHS; do
     case "${p%/}" in
       Cargo.toml | Cargo.lock | rust-toolchain.toml | clippy.toml | rustfmt.toml | deny.toml | .config | .config/*)
         echo "--workspace"; return ;;
-      crates/core | crates/core/*) pkgs+=(jade-core) ;;
-      crates/testkit | crates/testkit/*) pkgs+=(jade-testkit) ;;
-      crates/sync-types | crates/sync-types/*) pkgs+=(jade-sync-types) ;;
-      crates/sync-server | crates/sync-server/*) pkgs+=(jade-sync-server) ;;
-      crates/cli | crates/cli/*) pkgs+=(jade-cli) ;;
-      app/src-tauri | app/src-tauri/*) pkgs+=(jade-app) ;;
     esac
   done
-  [ ${#pkgs[@]} -eq 0 ] && { echo "--workspace"; return; }
-  printf -- '-p %s ' $(printf '%s\n' "${pkgs[@]}" | sort -u)
+  # shellcheck disable=SC2086 # PATHS is a space-separated list by design
+  out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
+    | python3 -I "$GATES_DIR/rdeps.py" $PATHS) || out=""
+  echo "${out:---workspace}"
+}
+
+# Vitest arguments for the touched paths at quick level, in VITEST_ARGS (check-fast and G1 share
+# this, so the quick gate can reuse check-fast's pass): all of Vitest when a manifest or config
+# changed, `vitest related` on the touched app/src paths, or nothing (empty array).
+vitest_selection() {
+  VITEST_ARGS=()
+  local p rel=() cfg=false
+  for p in $PATHS; do
+    case "$p" in
+      app/package.json | app/pnpm-lock.yaml | app/vite*.ts | app/vitest*.ts | app/tsconfig*.json | app/src/test/*) cfg=true ;;
+      app/src/*) [ -e "$ROOT/$p" ] && rel+=("${p#app/}") ;;
+    esac
+  done
+  if $cfg; then
+    VITEST_ARGS=(run)
+  elif [ ${#rel[@]} -gt 0 ]; then
+    VITEST_ARGS=(related "${rel[@]}" --run --passWithNoTests)
+  fi
+}
+
+# App lint and format targets at quick level, shared by check-fast and G0 so the quick gate can
+# reuse check-fast's ESLint pass (TEST-OPT C). APP_LINT (ESLint) and APP_FMT (Prettier) hold
+# paths relative to app/; APP_LINT_ALL=true means "check everything" (a lint/format config or the
+# manifest changed, or a bare "app" path). app/src-tauri/ is Rust and never linted here.
+app_lint_selection() {
+  APP_LINT=(); APP_FMT=(); APP_LINT_ALL=false
+  if paths_match '^app/(package\.json|pnpm-lock\.yaml|eslint\.config\.|eslint-rules/|tsconfig|\.prettier)'; then
+    APP_LINT_ALL=true; return
+  fi
+  local p
+  for p in $PATHS; do
+    p="${p%/}"
+    [ -e "$ROOT/$p" ] || continue # deleted
+    case "$p" in
+      app) APP_LINT_ALL=true; return ;;
+      app/src-tauri | app/src-tauri/*) ;;
+      app/*)
+        if [ -d "$ROOT/$p" ] || [[ "$p" =~ \.(ts|tsx|js|mjs)$ ]]; then APP_LINT+=("${p#app/}"); fi
+        APP_FMT+=("${p#app/}") ;;
+    esac
+  done
+}
+
+# --- Result reuse at quick level (TEST-OPT C, master-approved 2026-12-02) ---
+# Agents run `just check-fast` before each commit and the quick gate before a report; both ran the
+# same tests again on an unchanged tree. A check that passed at quick level is skipped when it is
+# asked again with the same inputs. The key covers:
+#   - the working tree: HEAD's tree plus the content and mode of every changed, deleted or
+#     untracked (not ignored) file, so tools/gates and tools/check-fast.sh are in it too;
+#   - the toolchain: rustc -vV, cargo -V, cargo nextest --version, node -v, pnpm -v;
+#   - ignored inputs: every .cargo/config(.toml) cargo reads (the machine-local one included) and
+#     pnpm's install state (app/node_modules/.modules.yaml);
+#   - build and test environment variables (CARGO*, RUST*, JADE_*, VITE_*, NODE_*, PW_*, GATES_*);
+#   - the step name and its exact arguments.
+# Merge and checkpoint level (CI, the master's merge gate) never reuse and never record.
+# GATES_NO_REUSE=1 turns it off. Stamps live in $LOGDIR/stamps (the newest 200 are kept).
+STAMPS="$LOGDIR/stamps"
+
+reuse_enabled() { [ "$LEVEL" = quick ] && [ "${GATES_NO_REUSE:-}" != 1 ]; }
+
+# Content identity of the working tree. Read-only: no object or index writes (git hash-object
+# without -w; --no-optional-locks so git status never rewrites the index).
+worktree_id() {
+  (
+    cd "$ROOT" || exit 1
+    head=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo none)
+    echo "head $head"
+    git --no-optional-locks -c core.quotePath=false status --porcelain=v1 -z --untracked-files=all --no-renames \
+      | python3 -I -c '
+import os, subprocess, sys
+entries = [e for e in sys.stdin.buffer.read().split(b"\0") if e]
+paths = sorted({e[3:] for e in entries})
+live = [p for p in paths if os.path.lexists(p) and not os.path.isdir(p)]
+blobs = {}
+if live:
+    out = subprocess.run(["git", "hash-object", "--stdin-paths"], input=b"\n".join(live) + b"\n",
+                         capture_output=True, check=True).stdout.split()
+    blobs = dict(zip(live, out))
+for p in paths:
+    if p in blobs:
+        mode = "x" if os.access(p, os.X_OK) else "-"
+        line = b"%s %s %s" % (p, mode.encode(), blobs[p])
+    else:
+        line = b"%s deleted" % p
+    sys.stdout.buffer.write(line + b"\n")
+'
+  )
+}
+
+# Toolchain, ignored config and environment, computed once per process.
+reuse_context() {
+  if [ -z "${_REUSE_CONTEXT:-}" ]; then
+    _REUSE_CONTEXT=$(
+      cd "$ROOT" || exit 1
+      { rustc -vV; cargo -V; cargo nextest --version; node -v; pnpm -v; } 2>&1
+      d="$ROOT"
+      while :; do
+        for f in "$d/.cargo/config.toml" "$d/.cargo/config"; do
+          [ -f "$f" ] && echo "cfg $f $(sha256sum <"$f" | cut -d' ' -f1)"
+        done
+        [ "$d" = / ] && break
+        d=$(dirname "$d")
+      done
+      for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$ROOT/app/node_modules/.modules.yaml"; do
+        [ -f "$f" ] && echo "file $f $(sha256sum <"$f" | cut -d' ' -f1)"
+      done
+      { env | grep -E '^(CARGO|RUST|JADE_|VITE_|NODE_|PW_|GATES_)' | grep -vE '^(PW_PORT|GATES_NO_REUSE)=' | LC_ALL=C sort; } || true
+    ) || return 1
+  fi
+  printf '%s\n' "$_REUSE_CONTEXT"
+}
+
+# stamp_begin <step> [args...]: returns 0 when a pass is recorded for exactly these inputs (its
+# note in STAMP_NOTE); else returns 1 and remembers the key and tree for stamp_pass.
+stamp_begin() {
+  STAMP_KEY=""; STAMP_TREE=""; STAMP_NOTE=""
+  reuse_enabled || return 1
+  local ctx
+  STAMP_TREE=$(worktree_id) || { STAMP_TREE=""; return 1; }
+  ctx=$(reuse_context) || return 1
+  STAMP_KEY=$({ printf '%s\n' "$STAMP_TREE" "$ctx"; printf 'step'; printf ' %q' "$@"; echo; } | sha256sum | cut -d' ' -f1)
+  if [ -f "$STAMPS/$STAMP_KEY" ]; then
+    STAMP_NOTE=$(cat "$STAMPS/$STAMP_KEY")
+    touch "$STAMPS/$STAMP_KEY"
+    echo "reused: $1 passed on this exact tree, toolchain and environment (stamp ${STAMP_KEY:0:12}; GATES_NO_REUSE=1 runs it again)" >&2
+    return 0
+  fi
+  return 1
+}
+
+# stamp_pass [note]: records a pass for the last stamp_begin, unless the tree changed while the
+# check ran (then the pass may not hold for the current files).
+stamp_pass() {
+  local key="${STAMP_KEY:-}" tree
+  STAMP_KEY=""
+  [ -n "$key" ] || return 0
+  tree=$(worktree_id 2>/dev/null) || return 0
+  [ "$tree" = "$STAMP_TREE" ] || return 0
+  # A stamp that cannot be written only costs a re-run later: never fail the check over it.
+  {
+    mkdir -p "$STAMPS" &&
+      printf '%s\n' "${1:-}" >"$STAMPS/$key.$$" && mv -f "$STAMPS/$key.$$" "$STAMPS/$key"
+    # shellcheck disable=SC2012 # stamp names are hex
+    ls -t "$STAMPS" | tail -n +201 | while read -r old; do rm -f "$STAMPS/$old"; done
+  } 2>/dev/null || true
+  return 0
 }
 
 # True if step $1 is ticked in PROGRESS.md (a gate that depends on it becomes active).
