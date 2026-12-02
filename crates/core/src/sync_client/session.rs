@@ -397,11 +397,8 @@ impl Collection {
     fn full_upload(&mut self, client: &Client<'_>, job: &JobContext) -> Result<()> {
         let path = self.collection_file()?;
         job.report(label::FULL_UPLOAD, 0, None);
-        let busy: i64 = self
-            .storage
-            .db()
-            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
-        if busy != 0 {
+        // Pauses our background checkpointer around the FULL checkpoint (PERF-CHECKPOINT-c).
+        if !self.storage.checkpoint_full()? {
             return Err(AppError::db("collection busy; try again"));
         }
         let raw = std::fs::read(&path)?;

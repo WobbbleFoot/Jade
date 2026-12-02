@@ -22,8 +22,9 @@ pub(crate) const UNICASE_COLLATION: &str = "unicase";
 /// Page cache size: negative = KiB, so 40 MiB (Anki uses the same value).
 const CACHE_SIZE_KIB: i64 = -40 * 1024;
 
-/// `checkpoint_truncate`: busy timeout per attempt, attempts, and pause between them
-/// (worst case about 0.3 s under the collection lock).
+/// `checkpoint_truncate`: busy timeout per attempt, attempts, and pause between them (worst case
+/// about 0.3 s under the collection lock for the attempts; pausing our own checkpointer before
+/// them can add up to `PAUSE_WAIT`, 2 s, when a pass in flight does not end on its interrupt).
 const CHECKPOINT_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
 const CHECKPOINT_ATTEMPTS: u32 = 4;
 const CHECKPOINT_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
@@ -196,7 +197,8 @@ impl SqliteStorage {
         #[cfg(test)]
         let pause_began = std::time::Instant::now();
         // Our own background pass must not hold the checkpoint lock against this one: pause the
-        // thread until this function returns, on every path.
+        // thread until this function returns, on every path. The named binding is load-bearing:
+        // `let _ = ...` would drop the guard (and resume the thread) at once.
         #[cfg_attr(not(test), allow(unused_variables))]
         let pause = self.checkpointer.as_ref().map(Checkpointer::pause);
         #[cfg(test)]
@@ -248,6 +250,22 @@ impl SqliteStorage {
             .with_details(serde_json::json!({ "reason": "checkpointBusy" })));
         }
         Ok(attempts)
+    }
+
+    /// Flushes the WAL into the main file with a `FULL` checkpoint while the connection stays
+    /// open (a full sync upload reads the main file right after). `Ok(false)` when SQLite reported
+    /// the checkpoint busy, exactly as the bare pragma did.
+    ///
+    /// Our own background pass is paused around it, as in `checkpoint_truncate_counted`: SQLite
+    /// takes the checkpoint lock without calling a busy handler, so a pass in flight would make
+    /// this return busy at once (PERF-CHECKPOINT-c). The pause adds at most `PAUSE_WAIT` (2 s).
+    pub(crate) fn checkpoint_full(&self) -> Result<bool> {
+        // Load-bearing named guard: the thread stays paused until this function returns.
+        let _pause = self.checkpointer.as_ref().map(Checkpointer::pause);
+        let busy: i64 = self
+            .db
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
+        Ok(busy == 0)
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
