@@ -63,3 +63,60 @@ Skills loaded: tdd, react-best-practices, vitest-v4.
 
 ## Screenshots (UI steps)
 None. There is no visual change.
+
+---
+
+## Round 1 (review fixes, plan `docs/orchestration/plans/CUSTOM-SCRIPT-LIVE-R1.md`)
+**Branch:** agent/ui-study/CUSTOM-SCRIPT-LIVE-r1 from 31259126, with origin/main 38c72670 merged in. **Code commit:** d21ab3c2. **Status:** DONE
+
+### Findings → changes → tests
+1. **(Must) `start()` kept the old script's finished results.** `start()` now also runs `this.custom.clear()` (`session.ts`).
+   - Tests in `session-custom.test.ts`: "start() drops finished results too: after an Undo the new script's states are answered" and "after start(), answering before the new run finishes uses the core's states". **Both were red on FROM-SHA** (`[]` vs `[1, 2]`, and `'{"v":1}'` vs null).
+   - Knock-on: with the fix, the StudyScreen Undo test ran card 1 twice. The restart's re-read called `recustomize`, which dropped a run that had already waited for that same read. `onStart` now only calls `c.refresh()`. `start()` has already dropped every result, and every run after it waits for the read (item 2's loop), so `recustomize` there was redundant. The existing Undo test ("exactly [1:v2, 2:v2]") holds unchanged.
+2. **(Should) A superseded load in `customize`.** `customize` now loops (`do … while (awaited !== latest)`) until the load it awaited is still the newest.
+   - **Addition beyond the plan text, logged here:** the loop alone does not fix the case the finding names ("if the newer load then fails, the text is lost"). An older load's text was discarded as soon as a newer read had *started*. With the newer read failing, the result was the same with or without the loop. So a load now applies unless a *newer load already applied* (`applied` seq). The existing "newest wins when an older one answers last" test still passes. This change is 4 lines in `reload`. Drop it if you disagree; the loop test stands without it.
+   - Tests in `index.test.ts`:
+     - "customize waiting on a superseded load runs the newest script": red on FROM-SHA (v1 vs v3), and red again with only the loop disabled.
+     - "an older load's new text stands when the newer load fails": red on FROM-SHA (`older` resolved false). This one is the test with a failing newer load.
+3. **(Master's decision) Don't cache failure nulls.** `scriptCustomizer.customize` now rejects when a non-empty script's run gives no result (timeout, throw, reset, bad output). `CustomScheduler` already logged the warning, and runner.ts is untouched. The session's existing rejection branch does not cache, so `refreshCurrent`, a re-show and a restart run the script again. `null` now only means "no script" (empty, unset or a failed first read) and stays cached. A script that ran and changed nothing returns its states, which are cached as a result. The doc comments for `ScriptCustomizer.customize` and `StudySessionOptions.customizer` say this.
+   - Tests:
+     - "a failed run rejects, so the session does not keep its fallback" (`index.test.ts`): **red on FROM-SHA** (resolved null).
+     - "no script set resolves null" (`index.test.ts`).
+     - "a failed run (rejected) is not cached: refreshCurrent runs it again" and "a null result (no script) is cached: refreshCurrent does not run it again" (`session-custom.test.ts`). These two are guards that already passed, because the session never cached rejections. The red part is the customizer contract.
+   - Decision: "bad output" (invalid states or customData) counts as a failure and is not cached. The master's rule caches null *only* for "ran and made no change" or "empty". Cost: a failing script runs again when its card is shown, so it runs at most twice per card (prepare and show), with a warning each time.
+4. **Test hygiene** (`StudyScreen.custom-script.test.tsx`):
+   - The `console.error` spy is restored with `onTestFinished(() => errors.mockRestore())`.
+   - "unmounting during a refresh …" now gets the session (`StudySession.prototype.start` spy, `mock.contexts[0]`) and the real customizer (`vi.mock(import("./custom-scheduling"), { spy: true })`, `mock.results`). It subscribes a listener and spies on `customize`. After unmount and the late read, it asserts `notified` and `customize` were not called.
+   - Red checks:
+     - Removing the `disposed` guard in `reload` fails this test and the unit dispose test.
+     - A probe where a disposed refresh answers `true` without making a sandbox fails only on the new assertion: "expected customize to not be called at all, but actually been called 2 times".
+5. **Nits:** `refresh()` after `dispose` answers false without calling `load` ("refresh after dispose answers false without reading the script"; red on FROM-SHA, 2 loads instead of 1). StudyScreen passes `makeSandbox` straight through, and the default parameter handles `undefined`.
+6. Not this round: CUSTOM-SCRIPT-RECONCILE (see Follow-ups).
+
+All probes were reverted from a scratchpad backup. `git diff` after the restore showed only the intended change.
+
+### Checks
+- `just check-fast`: OK (10 changed files; eslint, prettier, tsc, vitest related: 25 files / 295 tests). The first run flagged prettier on StudyScreen.tsx; fixed with `prettier --write`.
+- Quick gate, second run (code at d21ab3c2): `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (158s)`. G0 PASS (app rename), G1 PASS (vitest 289), G8 PASS (brand clean, Rust licences ok).
+- **First gate run failed G1** (`GATES quick: PASS G0 G8 · FAIL G1 (326s)`). No test failed: 0 failed and 18 skipped. All of `session-custom.test.ts` was skipped after "Hook timed out in 15000ms" in the shared setup hook. The load average was 16-18 on 8 cores, with five fix rounds running. Run alone, every test in that file takes 0-7 ms (`--reporter=verbose`). The re-run passed, as above. Reported as a load flake, not fixed or worked around.
+
+### Owner answers applied
+- A-CUSTOM-SCRIPT-LIVE: the script applies right away. This round keeps that and fixes the cases where the old script could still steer a card.
+- "all" rows: A-ANKI-REF (no Anki fetch; citations from `tools/parity/anki-ref`); A-NAME-JADE (no product name in code or strings); no new user-facing strings (i18n not touched).
+
+### Skills loaded
+react-best-practices, vitest-v4, tdd, ponytail, verification-before-completion.
+
+### Proposed lines for the master (at merge)
+- **ANKI_ANALYSIS** (custom scheduling; no section exists yet, so a short "Custom scheduling script" note near the card `data.cd` row, §152): "Anki desktop reads `cardStateCustomizer` once per reviewer entry (`qt/aqt/reviewer.py:182`, `Reviewer.show()`) and keeps it until the reviewer is shown again. **Jade deviates (A-CUSTOM-SCRIPT-LIVE):** a saved or cleared script applies at once to the card on screen and every later card, and an Undo/Redo restart re-reads it."
+- **OPEN_QUESTIONS** (CUSTOM-SCRIPT-LIVE entry): "Live custom script vs Anki's read-on-reviewer-entry: owner chose 'Apply right away' (A-CUSTOM-SCRIPT-LIVE). Recorded as a deliberate deviation. A failed script run is not cached and is retried on the next showing of the card, at most twice per card."
+
+### Follow-ups
+- **CUSTOM-SCRIPT-RECONCILE (ui-study, already proposed by the master):** `reconcile` swaps in fresh states without `runCustomizer`, and an older run of the same card can overwrite a newer one within one generation. Not touched here.
+
+### Requests to master
+- None: no CCR, no dependency, no cross-path edit.
+
+### Risks
+- A script that keeps failing now runs about twice per card, with two warnings, instead of once. This is the cost of item 3's rule.
+- An Undo restart runs the script once for the head and prefetched cards even when the script did not change, because `start()` drops every result. That is one sandbox run per card, off the answer path.

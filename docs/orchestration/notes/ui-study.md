@@ -215,3 +215,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - StudyScreen has a `makeSandbox` prop (tests) — the iframe sandbox doesn't run in jsdom.
 - Anki desktop reads `cardStateCustomizer` only in `Reviewer.show()` (qt/aqt/reviewer.py:182); Jade is live. Flagged.
 - Bash guard: a multi-line `python3 -I - <<EOF` with `cd` refused; write the script to the scratchpad and run `python3 -I <script> <file>`.
+
+### CUSTOM-SCRIPT-LIVE round 1
+- `start()` clears `custom` too, so an Undo never answers with the old script's result. The `onStart` re-read is now `c.refresh()` only: a recustomize there ran the restarted cards twice.
+- `customize` loops until the load it awaited is still `latest`. `reload` applies a load unless a newer one already applied (`applied` seq), so a failed newer read keeps an older read's text. The loop alone did not fix that: I added this beyond the plan text and logged it in the report.
+- `ScriptCustomizer.customize` rejects when a non-empty script gives no result. The session does not cache rejections, and `null` = no script (cached). runner.ts is unchanged.
+- Tests: two loads resolved in the same tick hide the superseded-load bug (microtask order). Let the older one settle with a few `await Promise.resolve()` first.
+- Observing internals at a public seam: `vi.spyOn(StudySession.prototype, "start").mock.contexts[0]` gives the session; `vi.mock(import("./custom-scheduling"), { spy: true })` + `mock.results` gives the real customizer to spy on. Restore spies with `onTestFinished`.
