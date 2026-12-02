@@ -1803,6 +1803,24 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **f4:** ids first → `dev-gallery` "has unique section ids" red; sections `today-none`, `decks-empty` (and `today-done` now fixes answers = 42) → 70/70. **f5:** spec §5.1/§5.1a. `check-fast` exit 0. **COMMITS** `bc0152b9`, `73020bac`.
 - **MSG-OUT:** f1–f5 done, asking a quiet slot (~60–75 min) for gates, walker, pictures, specs, G6, the real window.
 
+**22:40Z to 23:00Z on 2026-12-02 (`date -u` 23:00Z) | MSG-IN, GO, GATE, PICTURES, FINDING, FIX, SPEC, TEST | f6 under the master's quiet slot**
+- **MSG-IN (master):** slot next (QUEUE rule 1), until ~00:15Z; then **GO** (researcher done; disk 83 %). **MSG-OUT:** ack, "done" by 00:15Z.
+- **GATE:** quick **PASS G0 G1 G8** (275); **G7 PASS** (`--level merge --only G7 --paths app`): startup **513,755 B** (+3 B), total 2,334,308 B. `cargo build -p jade-app` exit 0.
+- **PICTURES:** `gallery.visual` needs `PW_VISUAL=1` (my first re-shoot ran 1 non-visual test and changed nothing). With it: 44 (today*, decks*, frame ×4, Deep Jade ×4), `--update-snapshots=all --grep-invert "gate itself"`: 18 changed + 6 new. Viewed on three sheets: ring "N studied"/"42 studied"/"0 studied", "Nothing is due today.", "Kanji, Vocab N5", the Decks welcome.
+- **FINDING:** `decks-worst` 213 → 214 decks: the worst-case fixture used ids 14–24 for subdecks, so id 20 was there twice (the filtered deck); the old lead counted map keys. **FIX:** subdeck ids from 40; re-shot `*worst*` (48 run, only my 6 changed). **COMMIT** `9654ffab`.
+- **SPEC:** rtl/keyboard.flows/lazy/smooth: **87 passed, 1 failed**: rtl "the Today summary keeps each count next to its label". Measured: the sentence is one message now, so `ar-XB` embeds count and words in one RTL run: "[.cards are waiting 14]", the count read first from the right; the check assumed a left-to-right island (count leftmost). **TEST CHANGE:** direction-aware (leftmost in LTR, rightmost in RTL, pseudo brackets and marks ignored); **control seen red** (count rendered after the words: failed), code restored. **COMMIT** `a42de8e9`. Needs the master's second approval.
+- **G6** (`PW_VISUAL=1 … --workers=2 --grep "@visual|@a11y"`) started in the background.
+- **break-ui FINDINGS:** (a) no worst case for thousands of answers in the ring → `worstApi` gets 12,345 answers (edited during G6: its 3 `today-worst` may fail in that run; re-shot after); (b) the Decks list writes "9999"/"9999+" ungrouped while tiles write "9,999" (DeckList's own format, before this step) → follow-up.
+
+**23:00Z to 23:30Z on 2026-12-02 | GATE, CRITIQUE, FIX, TEST, WALK, MSG, REPORT | f6 done**
+- **G6 local** at `a42de8e9`: **997 passed, 0 failed** (14.7 min). (My mid-run gallery edit was not picked up by that run's server.)
+- **CRITIQUE (impeccable):** A and B as two isolated read-only sub-agents (medium). B: detector `[]` on 4 files; pictures: DeckList "9999+" ungrouped vs tiles; DeckList names truncated without tooltip (B's claim about tile names was wrong: they have a Tooltip). A: 27/40; rest-line counts read as a sum ("2 … All 6 decks"); "About 3 / minutes." wraps; Today's skeleton shorter than the hero; gallery frames cut off the rest line.
+- **FIX** `7644ebf7`: "12,345" overflowed the ring (worst case now 12,345 answers) → `ui` size past 5 chars; no-break space in `home.lead.aboutMinutes`; rtl lint. Re-shot today* (8 changed), viewed. `check-fast` exit 0.
+- **WALK (real window):** Ctrl+Shift+N is a native accelerator (WebDriver keys don't reach GTK; no key tool on Wayland) → the walk sends `menu_action newDeck` after the key; a fresh profile opens onboarding then Import over the list (closed first; my first two drags failed on that). Then all PASS: link 4 = lead 4; New Deck on Decks and Today; Return rename; drag into (toast "Moved “Walk C”"; the parent stays collapsed: follow-up); Delete → confirm → Undo; dark link/lead.
+- **Final:** rtl+keyboard+lazy **69**; smooth ×3 **57**; pictures no-update **44**; walker today|decks **74**.
+- **MSG-OUT (msg `0fcd2fb5`):** done at 23:26Z, machine released, numbers, the rtl test for second approval.
+- **REPORT** `reports/AW-REF-a-fix.md` + `assets/AW-REF-a-fix/` (6 pictures). Checkpoint `handoffs/AW-REF-a-fix.md` deleted (§2a).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
