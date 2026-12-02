@@ -1708,9 +1708,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 **05:49Z on 2026-12-01 (`date -u`) | MSG-OUT, MSG-IN | session end**
 - **MSG-OUT (msg `db2c4cb2`):** "handoff done e99b8ba8". **MSG-IN (master):** the handoff is received and copied into the record; next time a startup script brings apple-designer back (Opus, high effort, plan mode, reading `APPLE_DESIGNER_HANDOFF.md` first); "You can stop now." This session stops here.
 
+**2026-12-02, session start to 14:57Z (`date -u` 14:57Z) | SESSION, PLAN, ASK, ANSWER, APPROVAL, BRANCH | a fresh session; AW-REF-a planned and approved**
+- **SESSION:** a fresh apple-designer session (herdr agent `designer`), started in plan mode from `handoffs/APPLE_DESIGNER_HANDOFF.md`. Read: `CLAUDE.md`, the handoff, plan 4 in full, `reports/AW-PRIM.md`, `notes/apple-designer.md`, this log's end and Open items, `APPLE_WEB_HANDOFF.md` §7–§10, `DESIGN_SYSTEM.md` §1–§5.1a, `MASTER_HANDOFF.md` on `record` (A-SHIP-FAST: the security hold is lifted; STREAK-JOIN not merged), the Today code (`features/home/*`), `app-frame/screens.tsx`, the streak and summary bindings, the study-summary mock scenarios, the walker's `MIGRATED`, `rtl.spec.ts` and `keyboard.flows.spec.ts` where they touch Today, the props of Tile, ProgressRing, Button, Sidebar; pictures `today-light.png`, `sheet-d.png`. `origin/main` = `3be3e771` (unmoved since the handoff).
+- **Findings that differ from plan 4:** `statsStudyStreak` is on main (0 = hide), so Today shows the streak now; core orders decks by name (no "user's own order"); a drag only reparents; `ProgressRing` stops at 40 px with no number inside; `Button` `plain` has no chevron; the Sidebar tree is not virtualised.
+- **ASK (AskUserQuestion):** a page-wide Return for Study All? **ANSWER (owner, verbatim option): "No page-wide Return (Recommended)".**
+- **PLAN (plan 5, AW-REF-a): APPROVED by the owner through ExitPlanMode** at about 14:5xZ. Copied to `notes/apple-designer-plan-5-ref-a.md`. Changes against plan 4 approved with it: the Decks page in `features/home/DecksScreen.tsx` (not `features/decks/`); no page-wide Return; spec wording corrected (core's order, "move into another deck", virtualise only if measured slow).
+- **BRANCH:** `agent/apple-designer/AW-REF-a` from my AW-PRIM head `d86e8603`, not from `origin/main`: checked that the two differ only in my files under `docs/orchestration` (code identical to `3be3e771`), so my notes come along and the code base is main's. Merges stay code-only.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **AW-REF-a in progress** (plan 5). Next: tell the master (branch, security posture, quiet slots to come), then a1 (model and words) | me | 14:57Z |
 | **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** (copied into the record by the master) | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
 | (closed 04:30Z: SUCCESS on three systems) Main's CI run `46574018635` | — | 04:14Z |
