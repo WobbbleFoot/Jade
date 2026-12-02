@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Planted-bug check for the test-impact selection (TEST-OPT B; owner A-TEST-OPT 3: "planted bugs
+// check that the pick never misses a failure"). Two commands:
+//
+//   probe.mjs plant --map <map> --seed <n> --kind fn|module|css
+//       Plants one bug in the working tree, picked by the seed among what the map saw run:
+//         fn      `throw new Error("impact-probe")` as the first statement of a function some test
+//                 ran (block bodies only)
+//         module  the same throw at the end of a module's top level (a file some test loaded)
+//         css     a rule that turns all text one fixed grey (a CSS file some test loaded)
+//       Prints JSON { kind, file, line }. Run select.mjs afterwards for the expected pick.
+//
+//   probe.mjs check <playwright.json> <test-list file | ALL>
+//       Every test that failed in a full run must be in the pick. Prints the counts and every
+//       miss; exit 1 on a miss.
+import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
+import { keyOf, testListLine } from "./lib.mjs";
+
+const [command, ...rest] = process.argv.slice(2);
+const opt = (name) => {
+  const i = rest.indexOf(name);
+  return i < 0 ? undefined : rest[i + 1];
+};
+
+/** Deterministic pick (mulberry32), so a seed names one probe on every machine. */
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Inserts the throw as the first statement of the block-bodied function that starts on `line`. */
+export function plantInFunction(ts, fileName, source, line) {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, /x$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  let found;
+  const visit = (node) => {
+    if (found) return;
+    const isFn =
+      ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) || ts.isGetAccessor(node) || ts.isSetAccessor(node);
+    if (isFn && node.body && ts.isBlock(node.body) && sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1 === line) {
+      found = node.body;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  if (!found) return undefined;
+  const at = found.getStart(sf) + 1; // just after "{"
+  return source.slice(0, at) + ' throw new Error("impact-probe");' + source.slice(at);
+}
+
+function plant() {
+  const mapPath = opt("--map");
+  const seed = Number(opt("--seed") ?? "1");
+  const kind = opt("--kind") ?? "fn";
+  const raw = readFileSync(mapPath);
+  const map = JSON.parse((mapPath.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  const random = rng(seed);
+  const shuffled = (list) => list.map((x) => [random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+
+  if (kind === "fn") {
+    const ts = createRequire(join(root, "app", "package.json"))("typescript");
+    const seen = new Set();
+    const candidates = [];
+    for (const test of map.tests) {
+      for (const [f, spans] of test.ran) {
+        if (spans === "all" || !/\.tsx?$/.test(map.files[f])) continue;
+        for (const [start] of spans) {
+          const key = `${f}:${start}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            candidates.push([map.files[f], start]);
+          }
+        }
+      }
+    }
+    for (const [file, line] of shuffled(candidates.sort())) {
+      const source = readFileSync(join(root, file), "utf8");
+      const planted = plantInFunction(ts, file, source, line);
+      if (!planted) continue;
+      writeFileSync(join(root, file), planted);
+      return { kind, file, line };
+    }
+    throw new Error("probe: no block-bodied function to plant in");
+  }
+  const want = kind === "css" ? /\.css$/ : /\.tsx?$/;
+  const loaded = new Set();
+  for (const test of map.tests) for (const f of test.loaded) if (want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+  const [file] = shuffled([...loaded].sort());
+  if (!file) throw new Error(`probe: no loaded ${kind} file`);
+  const source = readFileSync(join(root, file), "utf8");
+  const added = kind === "css" ? "\n* { color: rgb(200, 200, 200) !important; }\n" : '\nthrow new Error("impact-probe");\n';
+  writeFileSync(join(root, file), source + added);
+  return { kind, file, line: source.split("\n").length + 1 };
+}
+
+function check() {
+  const [reportPath, listPath] = rest;
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  const all = listPath === "ALL";
+  const picked = new Set(all ? [] : readFileSync(listPath, "utf8").split("\n").filter(Boolean));
+  const pickedFiles = new Set([...picked].filter((l) => l.split(" › ").length === 2));
+  let failed = 0;
+  let total = 0;
+  const misses = [];
+  const walk = (suite, titles) => {
+    const here = suite.title && !suite.file?.endsWith(suite.title) ? [...titles, suite.title] : titles;
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        total++;
+        if (test.status === "expected" || test.status === "skipped") continue;
+        failed++;
+        const line = testListLine(keyOf(test.projectName, spec.file, [...here, spec.title]));
+        if (!all && !picked.has(line) && !pickedFiles.has(`[${test.projectName}] › ${spec.file}`)) misses.push(line);
+      }
+    }
+    for (const child of suite.suites ?? []) walk(child, here);
+  };
+  for (const suite of report.suites ?? []) walk(suite, []);
+  console.log(`probe check: ${total} tests ran, ${failed} failed or flaky, ${all ? "ALL" : picked.size} picked, ${misses.length} missed`);
+  for (const m of misses) console.log(`  MISSED ${m}`);
+  return misses.length === 0;
+}
+
+// Run as a command only (the tests import plantInFunction).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (command === "plant") console.log(JSON.stringify(plant()));
+  else if (command === "check") process.exit(check() ? 0 : 1);
+  else {
+    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|module|css | probe.mjs check <playwright.json> <list|ALL>");
+    process.exit(2);
+  }
+}

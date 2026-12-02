@@ -10,15 +10,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   SCRIPT_RE,
   classifyPath,
+  codeLines,
   e2eImports,
   functionRanges,
   globPatterns,
   globToRegExp,
+  isTriviaHunk,
   keyOf,
   parseHunks,
   selectTests,
@@ -89,15 +91,23 @@ const inMap = new Set(map.files);
 for (const change of changes) {
   if (change.status !== "M" || classifyPath(change.path) !== "src" || !SCRIPT_RE.test(change.path) || !inMap.has(change.path)) continue;
   ts ??= requireTs("typescript");
-  change.hunks = parseHunks(git("diff", "-U0", "--no-renames", map.commit, "--", change.path));
-  change.oldRanges = functionRanges(ts, change.path, git("show", `${map.commit}:${change.path}`));
+  const oldSource = git("show", `${map.commit}:${change.path}`);
+  const newSource = readFileSync(join(root, change.path), "utf8");
+  const oldCode = codeLines(ts, change.path, oldSource);
+  const newCode = codeLines(ts, change.path, newSource);
+  // Comment- and blank-line-only hunks can't change what runs.
+  change.hunks = parseHunks(git("diff", "-U0", "--no-renames", map.commit, "--", change.path)).filter(
+    (hunk) => !isTriviaHunk(hunk, oldCode, newCode),
+  );
+  change.oldRanges = functionRanges(ts, change.path, oldSource);
 }
 
 // The e2e import graph at the working tree, and import.meta.glob patterns for new files.
 const listFiles = (dir, re) =>
   existsSync(join(root, dir))
-    ? readdirSync(join(root, dir), { recursive: true })
-        .map((f) => `${dir}/${String(f).split("\\").join("/")}`)
+    ? readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile()) // __screenshots__ has folders named like spec files
+        .map((entry) => relative(root, join(entry.parentPath, entry.name)).split("\\").join("/"))
         .filter((f) => re.test(f))
     : [];
 const e2eGraph = e2eImports(listFiles("app/e2e", /\.[cm]?ts$/).map((f) => [f, readFileSync(join(root, f), "utf8")]));
