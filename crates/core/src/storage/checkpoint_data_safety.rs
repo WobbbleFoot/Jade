@@ -967,3 +967,132 @@ fn wal_frames_reads_the_shm_header() {
     assert!(wal_frames(&dir.path("missing.db")).is_none());
     col.close(false).unwrap();
 }
+
+// ---- PERF-CHECKPOINT-c: a full upload pauses the checkpointer, like a backup. -------------------
+// `full_upload` ran `wal_checkpoint(FULL)` on the collection connection while our own pass could
+// hold the checkpoint lock. SQLite takes that lock without calling a busy handler (sqlite3.c
+// 71291-71300, `sqlite3WalCheckpoint`), so the FULL returned busy at once and the user saw
+// "collection busy; try again".
+
+use std::sync::{Condvar, Mutex};
+
+use crate::progress::JobContext;
+use crate::sync_client::{FullSyncDirection, SyncAuth, SyncRequest, SyncResponse, SyncTransport};
+
+/// The stand-in pass holds the checkpoint lock until the test releases it.
+static HOLD_RELEASED: AtomicBool = AtomicBool::new(false);
+/// Set (and signalled) once the stand-in pass holds the checkpoint lock.
+static HOLDING: Mutex<bool> = Mutex::new(false);
+static HOLDING_CV: Condvar = Condvar::new();
+
+/// Busy handler of the stand-in pass. A PASSIVE pass cannot be held open from a test (it never
+/// calls a busy handler), so the stand-in is a FULL checkpoint: it takes the checkpoint lock
+/// first, then waits here for the writer lock, holding the checkpoint lock exactly as a long
+/// PASSIVE pass does. Gives up after about 20 s so a regression fails instead of hanging.
+fn hold_checkpoint_lock(waits: i32) -> bool {
+    if waits == 0 {
+        *HOLDING.lock().unwrap() = true;
+        HOLDING_CV.notify_all();
+    }
+    if HOLD_RELEASED.load(Ordering::SeqCst) || waits > 20_000 {
+        return false;
+    }
+    std::thread::sleep(Duration::from_millis(1));
+    true
+}
+
+/// A sync server that accepts one full upload and keeps its body.
+#[derive(Default)]
+struct UploadRecorder(Mutex<Option<Vec<u8>>>);
+
+impl SyncTransport for UploadRecorder {
+    fn send(&self, request: SyncRequest) -> crate::error::Result<SyncResponse> {
+        assert_eq!(request.path, jade_sync_types::endpoints::SYNC_UPLOAD);
+        *self.0.lock().unwrap() = Some(request.body);
+        Ok(SyncResponse {
+            status: 200,
+            content_encoding: None,
+            body: br#"{"server_usn":1,"scm":1710084600000,"mod":1710084600000}"#.to_vec(),
+        })
+    }
+}
+
+#[test]
+fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
+    let dir = TempDir::new("upload");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let mut col = open(&path);
+    // An idle thread: the test registers the pass itself (a real pass of the default thread
+    // could start and end at any moment and clear the registration).
+    col.storage.checkpointer = Some(idle_checkpointer(&path));
+    let shared = col.storage.checkpointer.as_ref().unwrap().shared_arc();
+    col.add_deck("Uploaded").unwrap();
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let upload_done = AtomicBool::new(false);
+    let transport = UploadRecorder::default();
+    let auth = SyncAuth {
+        endpoint: "http://sync.invalid".into(),
+        access_token: "token".into(),
+        refresh_token: "refresh".into(),
+    };
+    let outcome = std::thread::scope(|scope| {
+        let pass_shared = Arc::clone(&shared);
+        let pass_path = path.clone();
+        let pass = scope.spawn(move || {
+            let mut conn = rusqlite::Connection::open(&pass_path).unwrap();
+            conn.busy_handler(Some(hold_checkpoint_lock)).unwrap();
+            let guard = pass_shared
+                .register_pass(conn.get_interrupt_handle())
+                .unwrap();
+            let _ = conn.query_row("PRAGMA wal_checkpoint(FULL)", [], |r| r.get::<_, i64>(0));
+            drop(guard);
+        });
+        {
+            let held = HOLDING.lock().unwrap();
+            let (held, _) = HOLDING_CV
+                .wait_timeout_while(held, Duration::from_secs(30), |h| !*h)
+                .unwrap();
+            assert!(*held, "the stand-in pass never took the checkpoint lock");
+        }
+        // Lets the pass go once a pause interrupts it (or once the upload gave up without one).
+        let upload_done = &upload_done;
+        let watch_shared = Arc::clone(&shared);
+        scope.spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while watch_shared.interrupts_sent() == 0
+                && !upload_done.load(Ordering::SeqCst)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            writer.execute_batch("ROLLBACK").unwrap();
+            HOLD_RELEASED.store(true, Ordering::SeqCst);
+        });
+        let outcome = col.full_sync_with(
+            &transport,
+            &auth,
+            FullSyncDirection::Upload,
+            &JobContext::none(),
+        );
+        upload_done.store(true, Ordering::SeqCst);
+        pass.join().unwrap();
+        outcome
+    });
+    outcome.unwrap();
+    assert!(shared.interrupts_sent() > 0, "the upload did not pause the pass");
+    assert!(
+        !col.storage.checkpointer.as_ref().unwrap().is_paused(),
+        "the upload left the checkpointer paused"
+    );
+    // The upload carried the whole collection: the FULL checkpoint really ran.
+    let body = transport.0.lock().unwrap().take().unwrap();
+    let raw = jade_sync_types::codec::decompress_bounded(&body, 1 << 30).unwrap();
+    let uploaded = dir.path("uploaded.db");
+    std::fs::write(&uploaded, raw).unwrap();
+    col.close(false).unwrap();
+    let copy = open(&uploaded);
+    assert!(copy.get_deck_by_name("Uploaded").unwrap().is_some());
+    copy.close(false).unwrap();
+}

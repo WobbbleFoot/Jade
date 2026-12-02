@@ -418,6 +418,12 @@ impl Shared {
         Some(PassGuard(self))
     }
 
+    /// Tests: registers a pass the way the thread does (the caller runs the statement).
+    #[cfg(test)]
+    pub(crate) fn register_pass(&self, handle: InterruptHandle) -> Option<PassGuard<'_>> {
+        self.begin_pass(handle)
+    }
+
     #[cfg(test)]
     fn signal_pass_start(&self) {
         let mut state = self.lock();
