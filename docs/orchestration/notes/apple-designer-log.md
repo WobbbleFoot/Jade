@@ -1738,11 +1738,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **COMMITS:** `2a2ef1e5` (the settings test wait), `74d71cda` (ring `xl`, chevron, caption title, `--motion-lift` + `lift`), `8d29c92c` (Today, Decks, gallery, walker, `screens.tsx`, warm-up list, the platform test, spec §3/§5.1/§5.1a).
 - **Not seen red:** the walker's new `today*`/`decks*` sections were never run against the old screens (the old Today had a resting `shadow-raised`, so it would have failed there); the walker runs next, after a quiet slot.
 
+**15:54Z to 16:12Z on 2026-12-02 (`date -u` 16:12Z) | MSG, HELPER, FINDING, FIX, FLAKE, COMMIT | the helper's plan; two layout fixes**
+- **MSG-IN (master):** I'm next for the machine; it starts no new builds; seven agent builds and its BATCH-25 quick gate still run; "go" in about 20–40 minutes. **MSG-OUT (msg `5c349780`):** acknowledged; one read-only helper of mine is planning.
+- **Prepared (not run):** `<scratch>/look/shoot.mjs` (10 sections × Jade/Deep Jade light/dark + Extra Large in the gallery; the real app in en light/dark and `ar-XB` for Today and Decks).
+- **HELPER a6 (plan phase, read-only, Opus):** plan returned for `app/e2e/smooth/` (helpers + today/decks specs, about 420 lines, 18 tests, a permanent `control:` test per check). Points I accept: every row runs in the real app (the gallery's fixed box can't sweep widths or run start-up; its worst cases skip IPC so `?latency` does nothing); its own opener (`openApp` turns Reduce Motion on, which would make the lift checks pass vacuously); navigation windows count input-flagged shifts limited to `<main>`; row 7 needs its own probe (`waitUntilSettled` already waits for that condition); there is no WebKit project, so layout-shift tests skip in non-Chromium with a reason (row 23 is AW-MOTION). Its resize claims are from memory and settled by its control C6b.
+- **FINDING F1 (helper, by reading my code):** the Decks page drew its lead line only after load, so New Deck dropped a line (a real defect against §2.5, timing-dependent, not test flakiness). **Watch item:** Today's long-view column only existed after load, so the left column could narrow at `@2xl`. **Fixed** (`dbacb76c`): the lead line is there from the first frame; the long view has a fixed `16rem` column reserved while loading; the streak line wraps.
+- **FLAKE (not mine): `browser/paged.test.tsx` "2: fetches only the pages near the window…"** failed inside `check-fast` (load average 22–26); alone 20/20 passed; the next whole `check-fast` exit 0 (164 files, 2,262 tests). **My 5th sighting of PAGED-TEST-SORT**; to the master.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Quiet slot from the master** (its seven builds first): the walker on `today*`, `decks*`, `progress`, `button`; then a look at every new screen in the gallery; then the picture re-shoot; then `just dev` | master | 15:54Z |
-| Spawn the a6 smoothness helper (`e2e/smooth/`) after I have looked at the screens | me | 15:54Z |
+| **Quiet slot from the master** (its seven builds first): the walker on `today*`, `decks*`, `progress`, `button`; then `shoot.mjs` and my look; then the picture re-shoot; then `just dev`; then the a6 helper's build (worktree: tell the master first) | master | 15:54Z |
+| a6 helper: plan accepted; build after "go", in worktree `AW-REF-a-h1` from my head (`dbacb76c` or later) | master's go, me | 16:12Z |
 | **AW-REF-a in progress** (plan 5 + the 15:07Z box) | me | 14:57Z |
 | **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** (copied into the record by the master) | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
