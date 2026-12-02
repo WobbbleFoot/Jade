@@ -5,15 +5,19 @@
 //! so a failure leaves the old collection untouched. The caller has closed the old collection
 //! and backed it up (ADR-0008).
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+
+use serde_json::json;
 
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
+use super::package::error::PackageFailure;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
+use crate::media::{normalize_filename, validate_filename};
 use crate::progress::JobContext;
 use crate::time::{SystemClock, TimestampSecs};
 
@@ -27,6 +31,9 @@ pub(crate) fn restore_colpkg(
 ) -> Result<u32> {
     let mut reader = PackageReader::open(colpkg)?;
     let set = ImportSet::read_package(&mut reader)?;
+    // Every media name is decided before anything is built or written, so a refused package
+    // leaves the collection and the media folder untouched.
+    let media_names = checked_media_names(&set, media_folder)?;
     job.check_cancelled()?;
     let dir = col_path
         .parent()
@@ -35,7 +42,7 @@ pub(crate) fn restore_colpkg(
     let (temp, file) = TempFile::create_in(dir, ".restore.anki2")?;
     drop(file);
     build_collection(temp.path(), media_folder, &set, job)?;
-    let restored = restore_media(&mut reader, &set, media_folder, job)?;
+    let restored = restore_media(&mut reader, &set, &media_names, media_folder, job)?;
     job.check_cancelled()?;
     for sibling in ["-wal", "-shm", "-journal"] {
         let mut name = col_path.as_os_str().to_owned();
@@ -195,9 +202,27 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     Ok(())
 }
 
+/// The name each package media file is stored under, in `set.media` order, decided before
+/// anything is written. A package name is normalised the way an `.apkg` import normalises it
+/// (A-P08.02: fix the value rather than reject the file; Anki does the same for legacy packages,
+/// anki-ref `rslib/src/import_export/package/media.rs:81-94`). A name with nothing usable left
+/// refuses the whole restore.
+fn checked_media_names(set: &ImportSet, media_folder: &Path) -> Result<Vec<String>> {
+    set.media
+        .iter()
+        .map(|entry| {
+            let name = normalize_filename(&entry.name)
+                .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
+            media_target(media_folder, &name, &entry.zip_name)?;
+            Ok(name)
+        })
+        .collect()
+}
+
 fn restore_media(
     reader: &mut PackageReader,
     set: &ImportSet,
+    names: &[String],
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
@@ -207,7 +232,7 @@ fn restore_media(
     std::fs::create_dir_all(media_folder)?;
     let mut written = 0u32;
     let total = u32::try_from(set.media.len()).unwrap_or(u32::MAX);
-    for (i, entry) in set.media.iter().enumerate() {
+    for (i, (entry, name)) in set.media.iter().zip(names).enumerate() {
         job.check_cancelled()?;
         job.report(
             "importing.media",
@@ -217,15 +242,41 @@ fn restore_media(
         let Some(data) = reader.read_media(entry)? else {
             continue;
         };
-        // The reader already rejects separators, `.`, `..` and NUL; this is defence in depth.
-        if entry.name.contains(['/', '\\']) {
-            continue;
-        }
-        let target = media_folder.join(&entry.name);
+        let target = media_target(media_folder, name, &entry.zip_name)?;
         if !std::fs::read(&target).is_ok_and(|existing| existing == data) {
             std::fs::write(&target, &data)?;
         }
         written += 1;
     }
     Ok(written)
+}
+
+/// The path a media file named `name` is written to: `media_folder/name`, only if `name` is a
+/// usable file name as it stands (not empty, `.` or `..`; already normalised; exactly one plain
+/// path component) and the joined path's parent is `media_folder` itself. Anything else is
+/// [`PackageFailure::UnsafeMediaName`] naming the package entry (`zip_name`), never a panic.
+pub(super) fn media_target(media_folder: &Path, name: &str, zip_name: &str) -> Result<PathBuf> {
+    let mut components = Path::new(name).components();
+    let one_plain_component =
+        matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+    let usable = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && one_plain_component
+        && validate_filename(name).is_ok();
+    let target = media_folder.join(name);
+    if usable && target.parent() == Some(media_folder) {
+        Ok(target)
+    } else {
+        Err(unsafe_media_name(zip_name))
+    }
+}
+
+/// The error for a package media file with no usable name. It names the package entry, not the
+/// file name (A-Q6; no card content in errors, ADR-0010).
+fn unsafe_media_name(zip_name: &str) -> AppError {
+    PackageFailure::UnsafeMediaName.error_with(
+        "a media file in the package has no usable file name",
+        json!({ "zipName": zip_name }),
+    )
 }
