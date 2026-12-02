@@ -10,10 +10,10 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use athena_core::Collection;
-use athena_core::collection::CollectionBuilder;
-use athena_core::import_export::{CsvDelimiter, ImportAnkiPackageOptions};
-use athena_core::progress::JobContext;
+use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
+use jade_core::import_export::{CsvDelimiter, ImportAnkiPackageOptions};
+use jade_core::progress::JobContext;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -289,9 +289,9 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
 
 #[test]
 fn data_safety_fuzz_template_search_and_cloze_parsers_never_panic() {
-    use athena_core::cloze::{cloze_ordinals, render_cloze_answer, render_cloze_question};
-    use athena_core::search::normalize_search;
-    use athena_core::template::template_field_refs;
+    use jade_core::cloze::{cloze_ordinals, render_cloze_answer, render_cloze_question};
+    use jade_core::search::normalize_search;
+    use jade_core::template::template_field_refs;
 
     // Valid inputs keep parsing.
     assert!(template_field_refs("{{Front}} {{#Back}}x{{/Back}}").is_ok());

@@ -1,10 +1,10 @@
 //! PERF-BACKUP probe (ignored): how long a backup holds the collection, at 200k cards.
 //!
 //! ```text
-//! ATHENA_HEAVY_CASES=full cargo test -p athena-core --release --lib perf_bench -- --ignored --nocapture
+//! JADE_HEAVY_CASES=full cargo test -p jade-core --release --lib perf_bench -- --ignored --nocapture
 //! ```
 //!
-//! Without `ATHENA_HEAVY_CASES=full` the collection has a tenth of the cards and nothing is
+//! Without `JADE_HEAVY_CASES=full` the collection has a tenth of the cards and nothing is
 //! asserted. It prints `lock_ms` (the part under the collection lock: `start_backup`), `job_ms`
 //! (the off-lock part), and for comparison `live_ms` (the old way: export from the live
 //! collection, all of it under the lock). Peak RSS comes from `/proc/self/status` (Linux).

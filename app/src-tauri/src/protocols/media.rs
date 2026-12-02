@@ -1,4 +1,4 @@
-//! `athena-media://localhost/<file>`: read-only media of the open profile (P09.04, ADR-0006).
+//! `jade-media://localhost/<file>`: read-only media of the open profile (P09.04, ADR-0006).
 //!
 //! Every rejected request is a plain 404 (no hint whether the file exists elsewhere).
 
@@ -18,7 +18,7 @@ pub fn filename_from_path(url_path: &str) -> Option<String> {
     // A query string or fragment never reaches here (the URI parser splits them off), but a
     // literal '?'/'#' can't be part of a stored name anyway.
     let decoded = percent_decode(raw)?;
-    let name = athena_core::text::normalize_to_nfc(&decoded).into_owned();
+    let name = jade_core::text::normalize_to_nfc(&decoded).into_owned();
     let bad_char = |c: char| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control();
     if name.is_empty() || name.starts_with('.') || name.chars().any(bad_char) {
         return None;
@@ -162,7 +162,7 @@ mod tests {
         serve(&req, move |name| Some(media.join(name)))
     }
 
-    const BASES: [&str; 2] = ["athena-media://localhost", "http://athena-media.localhost"];
+    const BASES: [&str; 2] = ["jade-media://localhost", "http://jade-media.localhost"];
 
     #[test]
     fn serves_a_file_in_both_url_forms() {
@@ -184,7 +184,7 @@ mod tests {
     fn nfd_urls_find_nfc_names() {
         let f = fixture("media-nfc");
         // "é" as e + U+0301 (NFD), percent-encoded.
-        let res = get(&f, "athena-media://localhost/e%CC%81.png", None);
+        let res = get(&f, "jade-media://localhost/e%CC%81.png", None);
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()["content-type"], "image/png");
     }
@@ -225,7 +225,7 @@ mod tests {
         // The decoded absolute path of the secret is rejected too.
         let abs = f.outside.to_string_lossy().replace('/', "%2f");
         assert_eq!(
-            get(&f, &format!("athena-media://localhost/{abs}"), None).status(),
+            get(&f, &format!("jade-media://localhost/{abs}"), None).status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -237,17 +237,17 @@ mod tests {
         std::os::unix::fs::symlink(&f.outside, f.media.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(f.media.parent().unwrap(), f.media.join("dir")).unwrap();
         assert_eq!(
-            get(&f, "athena-media://localhost/link.txt", None).status(),
+            get(&f, "jade-media://localhost/link.txt", None).status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            get(&f, "athena-media://localhost/dir", None).status(),
+            get(&f, "jade-media://localhost/dir", None).status(),
             StatusCode::NOT_FOUND
         );
         // A symlink to a sibling inside the folder is fine.
         std::os::unix::fs::symlink(f.media.join("a b.mp3"), f.media.join("alias.mp3")).unwrap();
         assert_eq!(
-            get(&f, "athena-media://localhost/alias.mp3", None).status(),
+            get(&f, "jade-media://localhost/alias.mp3", None).status(),
             StatusCode::OK
         );
     }
@@ -256,11 +256,11 @@ mod tests {
     fn directories_and_missing_files_are_404() {
         let f = fixture("media-dir");
         assert_eq!(
-            get(&f, "athena-media://localhost/sub", None).status(),
+            get(&f, "jade-media://localhost/sub", None).status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            get(&f, "athena-media://localhost/missing.mp3", None).status(),
+            get(&f, "jade-media://localhost/missing.mp3", None).status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn no_open_collection_is_404() {
         let req = Request::builder()
-            .uri("athena-media://localhost/a.mp3")
+            .uri("jade-media://localhost/a.mp3")
             .body(Vec::new())
             .unwrap();
         assert_eq!(serve(&req, |_| None).status(), StatusCode::NOT_FOUND);
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn range_requests() {
         let f = fixture("media-range");
-        let url = "athena-media://localhost/a%20b.mp3";
+        let url = "jade-media://localhost/a%20b.mp3";
         let res = get(&f, url, Some("bytes=10-19"));
         assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(res.body(), &(10u8..20).collect::<Vec<_>>());
@@ -298,7 +298,7 @@ mod tests {
         let media = f.media.clone();
         let head = Request::builder()
             .method("HEAD")
-            .uri("athena-media://localhost/a%20b.mp3")
+            .uri("jade-media://localhost/a%20b.mp3")
             .body(Vec::new())
             .unwrap();
         let res = serve(&head, |n| Some(media.join(n)));
@@ -308,7 +308,7 @@ mod tests {
         for method in ["POST", "PUT", "DELETE"] {
             let req = Request::builder()
                 .method(method)
-                .uri("athena-media://localhost/a%20b.mp3")
+                .uri("jade-media://localhost/a%20b.mp3")
                 .body(Vec::new())
                 .unwrap();
             let res = serve(&req, |n| Some(f.media.join(n)));

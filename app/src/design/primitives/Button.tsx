@@ -5,8 +5,9 @@
  *   <Button variant="destructive" loading={deleting}>{t("deck.delete")}</Button>
  *   <Button icon={<Plus />} size="sm">{t("add")}</Button>
  *
- * Built on Base UI's Button (native <button>, `type="button"` by default). Press feedback is the
- * `press` utility (scale 0.97 + --fill-2 within one frame). While `loading`, the button stays
+ * Every variant is a pill (`--r-full`), flat at rest; a group of pills wraps, a label never
+ * truncates. Built on Base UI's Button (native <button>, `type="button"` by default). Hover and
+ * press feedback are the `press` utility (scale 0.97 + a --fill-2 wash within one frame). While `loading`, the button stays
  * focusable but inert (`aria-disabled`, `aria-busy`), keeps its width and shows a spinner.
  * Labels are passed in already translated (i18n lives with the caller).
  */
@@ -21,7 +22,7 @@ export type ButtonSize = "sm" | "md" | "lg";
 export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "className"> {
   /** Visual weight. One `primary` per view (§1: one obvious next action). Default `secondary`. */
   variant?: ButtonVariant | undefined;
-  /** `sm` 28 px · `md` 32 px · `lg` 40 px minimum height (grows with the text size). */
+  /** `sm` 28 px · `md` 32 px · `lg` 44 px minimum height (grows with the text size). */
   size?: ButtonSize | undefined;
   /** Busy: spinner, inert but focusable, width preserved. */
   loading?: boolean | undefined;
@@ -35,14 +36,19 @@ export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "clas
 export const BUTTON_BASE =
   "press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0";
 
+/**
+ * Every variant is a pill with no resting shadow. The quiet `secondary` fill gains an edge under
+ * increased contrast (§2.3: flatness never costs a boundary someone needs).
+ */
 export const BUTTON_VARIANTS: Readonly<Record<ButtonVariant, string>> = {
-  primary: "bg-accent text-accent-fg shadow-raised",
-  secondary: "bg-elevated text-label shadow-raised",
+  primary: "bg-accent text-accent-fg",
+  secondary:
+    "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border",
   plain: "bg-transparent text-accent-text",
-  destructive: "bg-danger-fill text-danger-fg shadow-raised",
+  destructive: "bg-danger-fill text-danger-fg",
 };
 
-/** Disabled look: hue and elevation drop away; `label-disabled` is for inactive controls only. */
+/** Disabled look: the hue drops away; `label-disabled` is for inactive controls only. */
 export const BUTTON_DISABLED: Readonly<Record<ButtonVariant, string>> = {
   primary: "bg-fill-3 text-label-disabled",
   secondary: "bg-fill-3 text-label-disabled",
@@ -51,9 +57,9 @@ export const BUTTON_DISABLED: Readonly<Record<ButtonVariant, string>> = {
 };
 
 export const BUTTON_SIZES: Readonly<Record<ButtonSize, string>> = {
-  sm: "min-h-7 px-2 py-0.5 rounded-sm text-subheadline [&_svg]:size-3.5",
-  md: "min-h-8 px-3 py-1 rounded-sm text-body [&_svg]:size-4",
-  lg: "min-h-10 px-4 py-1.5 rounded-md text-headline [&_svg]:size-5",
+  sm: "min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
+  md: "min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
+  lg: "min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
 };
 
 export function buttonClassName(

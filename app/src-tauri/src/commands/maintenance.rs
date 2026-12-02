@@ -1,9 +1,9 @@
-//! `maintenance_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `maintenance_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, JobRegistry, mutate, mutate_job, with_col};
@@ -16,7 +16,7 @@ pub async fn maintenance_check_database(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     job_id: u32,
-) -> Result<athena_core::ops::OpOutput<athena_core::dbcheck::CheckDatabaseOutput>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::dbcheck::CheckDatabaseOutput>, AppError> {
     mutate_job(&window, &state, &jobs, job_id, move |col, job| {
         col.check_database(job)
     })
@@ -28,7 +28,7 @@ pub async fn maintenance_check_database(
 #[specta::specta]
 pub async fn maintenance_empty_cards_report(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::dbcheck::EmptyCardsNote>, AppError> {
+) -> Result<Vec<jade_core::dbcheck::EmptyCardsNote>, AppError> {
     with_col(&state, move |col| col.empty_cards_report()).await
 }
 
@@ -38,8 +38,8 @@ pub async fn maintenance_empty_cards_report(
 pub async fn maintenance_remove_empty_cards(
     window: tauri::Window,
     state: State<'_, AppState>,
-    card_ids: Vec<athena_core::ids::CardId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    card_ids: Vec<jade_core::ids::CardId>,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.remove_empty_cards(&card_ids)
     })
@@ -51,7 +51,7 @@ mod tests {
     use super::*;
     use crate::profile::with_col;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::Arc;
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -61,7 +61,7 @@ mod tests {
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn check_database_can_be_cancelled() {
         use crate::profile::jobs::run_job;
-        use athena_core::AppErrorKind;
+        use jade_core::AppErrorKind;
         let dir = TempDir::new("cmd-maint-cancel");
         let st = open_state(&dir);
         let jobs = JobRegistry::new();

@@ -60,16 +60,16 @@ This is an agent build, not hosted CI.
 
 | Unit | Time |
 |---|---|
-| athena-core lib | 56.1 s |
-| athena-core lib (test) | 46.6 s |
+| jade-core lib | 56.1 s |
+| jade-core lib (test) | 46.6 s |
 | gtk | 43.3 s |
-| athena-app | 33.6 s |
-| athena_app_lib (test) | 29.5 s |
+| jade-app | 33.6 s |
+| jade_app_lib (test) | 29.5 s |
 | gio | 23.9 s |
 | zbus | 21.6 s |
 | zstd-sys build script | 20.1 s |
 | tauri-utils | 18.6 s |
-| athena-sync-server | 18.3 s |
+| jade-sync-server | 18.3 s |
 | libsqlite3-sys build script | 13.5 s |
 
 Report: `ci-speed/before-cargo-timing-clean.html`.
@@ -104,7 +104,7 @@ Report: `ci-speed/before-cargo-timing-clean.html`.
 | 4.8 s | `kill_during_import` |
 
 **Incremental (a one-line edit in `crates/core/src/time.rs`, rebuild all targets): 28 s.**
-- The long pole is athena-app: lib 20.4 s plus `athena_app_lib` (test) 11.1 s.
+- The long pole is jade-app: lib 20.4 s plus `jade_app_lib` (test) 11.1 s.
 - Core itself takes 3.9 s plus 8.9 s.
 - So every core edit pays about 30 s in the app crate. The causes are the per-command IPC monomorphisation and the staticlib/cdylib outputs; both are queued: IPC-MONO-SIZE and DESKTOP-CRATE-TYPE.
 - Report: `ci-speed/before-cargo-timing-incr.html`.

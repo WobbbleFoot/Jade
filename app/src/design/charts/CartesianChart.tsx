@@ -189,7 +189,7 @@ function CartesianChart({
         return (
           <>
             {/* Gridlines and y ticks */}
-            <g className="text-footnote tabular-nums">
+            <g className="text-fine tabular-nums">
               {y.ticks(Y_TICKS).map((t) => (
                 <g key={t}>
                   {t > 0 && (
@@ -255,7 +255,7 @@ function CartesianChart({
               y2={baseline}
               className="stroke-chart-axis"
             />
-            <g className="text-footnote">
+            <g className="text-fine">
               {data.map((d, i) =>
                 i % stride === 0 ? (
                   <text

@@ -209,15 +209,15 @@ describe("plugin SDK (runs inside the frame)", () => {
     return { posted, listeners, parent, ctx, sandbox };
   }
 
-  it("exposes only a frozen `athena` and talks to the parent via messages", async () => {
+  it("exposes only a frozen `jade` and talks to the parent via messages", async () => {
     const { posted, listeners, parent, sandbox } = run();
     expect(posted[0]).toEqual({ v: 1, type: "hello" });
-    const athena = sandbox["athena"] as {
+    const jade = sandbox["jade"] as {
       call(m: string, p: unknown): Promise<unknown>;
       on: unknown;
     };
-    expect(Object.isFrozen(athena)).toBe(true);
-    const p = athena.call("search.notes", { query: "x" });
+    expect(Object.isFrozen(jade)).toBe(true);
+    const p = jade.call("search.notes", { query: "x" });
     expect(posted[1]).toMatchObject({ type: "call", id: 1, method: "search.notes" });
     // Replies from anything but the parent are ignored.
     listeners[0]?.({ source: {}, data: { v: 1, type: "result", id: 1, ok: true, value: "evil" } });

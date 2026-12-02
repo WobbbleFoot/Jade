@@ -1,9 +1,9 @@
-//! `tags_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `tags_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, mutate, with_col};
@@ -11,7 +11,7 @@ use crate::profile::{AppState, mutate, with_col};
 /// All tags. (core step P01.08)
 #[tauri::command]
 #[specta::specta]
-pub async fn tags_all(state: State<'_, AppState>) -> Result<Vec<athena_core::tags::Tag>, AppError> {
+pub async fn tags_all(state: State<'_, AppState>) -> Result<Vec<jade_core::tags::Tag>, AppError> {
     with_col(&state, move |col| col.all_tags()).await
 }
 
@@ -20,7 +20,7 @@ pub async fn tags_all(state: State<'_, AppState>) -> Result<Vec<athena_core::tag
 #[specta::specta]
 pub async fn tags_tree(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::tags::TagTreeNode>, AppError> {
+) -> Result<Vec<jade_core::tags::TagTreeNode>, AppError> {
     with_col(&state, move |col| col.tag_tree()).await
 }
 
@@ -32,7 +32,7 @@ pub async fn tags_rename(
     state: State<'_, AppState>,
     old_name: String,
     new_name: String,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.rename_tag(&old_name, &new_name)
     })
@@ -47,7 +47,7 @@ pub async fn tags_reparent(
     state: State<'_, AppState>,
     tags: Vec<String>,
     new_parent: Option<String>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.reparent_tags(&tags, new_parent)
     })
@@ -61,7 +61,7 @@ pub async fn tags_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
     tags: Vec<String>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.remove_tags(&tags)).await
 }
 
@@ -71,7 +71,7 @@ pub async fn tags_remove(
 pub async fn tags_clear_unused(
     window: tauri::Window,
     state: State<'_, AppState>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.clear_unused_tags()).await
 }
 
@@ -83,7 +83,7 @@ pub async fn tags_set_collapsed(
     state: State<'_, AppState>,
     tag: String,
     collapsed: bool,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         col.set_tag_collapsed(&tag, collapsed)
     })
@@ -94,7 +94,7 @@ pub async fn tags_set_collapsed(
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::Arc;
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -104,7 +104,7 @@ mod tests {
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );

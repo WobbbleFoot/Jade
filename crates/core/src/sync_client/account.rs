@@ -1,7 +1,7 @@
 //! Sync accounts on the client (CCR-27): sign in, register, who-am-I, and the numbers the
 //! full-sync dialog shows. Tokens are never returned to the UI; only [`SyncIdentity`] is.
 
-use athena_sync_types::{
+use jade_sync_types::{
     LoginRequest, MetaRequest, MetaResponse, RegisterRequest, TokenResponse, endpoints as ep,
     password_meets_policy,
 };
@@ -140,7 +140,7 @@ pub fn sync_whoami(store: &dyn SyncAuthStore) -> Result<Option<SyncIdentity>> {
     }))
 }
 
-fn side(counts: &athena_sync_types::SanityCounts) -> SideCounts {
+fn side(counts: &jade_sync_types::SanityCounts) -> SideCounts {
     SideCounts {
         notes: counts.notes,
         cards: counts.cards,

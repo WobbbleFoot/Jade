@@ -2,8 +2,8 @@
 //! typed error, never a panic, and never inflate past the bound.
 #![no_main]
 
-use athena_sync_types::codec::decode_json;
-use athena_sync_types::{Chunk, ChunkUpload};
+use jade_sync_types::codec::decode_json;
+use jade_sync_types::{Chunk, ChunkUpload};
 use libfuzzer_sys::fuzz_target;
 
 const MAX: usize = 1 << 20;

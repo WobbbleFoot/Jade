@@ -12,9 +12,9 @@
 // macOS signing      APPLE_SIGNING_IDENTITY (+ APPLE_CERTIFICATE[_PASSWORD] in CI)  Tauri signs
 // macOS notarising   APPLE_ID + APPLE_PASSWORD + APPLE_TEAM_ID, or
 //                    APPLE_API_KEY + APPLE_API_ISSUER + APPLE_API_KEY_PATH           Tauri notarises
-// Windows signing    ATHENA_WINDOWS_SIGN_COMMAND (e.g. a trusted-signing command)    bundle.windows.signCommand
-// Updater            TAURI_SIGNING_PRIVATE_KEY + ATHENA_UPDATER_PUBKEY
-//                    + ATHENA_UPDATER_ENDPOINT                                       updater artifacts + plugin config
+// Windows signing    JADE_WINDOWS_SIGN_COMMAND (e.g. a trusted-signing command)    bundle.windows.signCommand
+// Updater            TAURI_SIGNING_PRIVATE_KEY + JADE_UPDATER_PUBKEY
+//                    + JADE_UPDATER_ENDPOINT                                       updater artifacts + plugin config
 //
 // Self-built binaries therefore ship with the updater disabled unless the builder supplies
 // their own key pair and endpoint.
@@ -72,16 +72,16 @@ export function releaseConfig(env) {
   }
 
   // Windows signing through a custom command (Azure Trusted Signing, signtool, …).
-  if (group("Windows signing", ["ATHENA_WINDOWS_SIGN_COMMAND"], "custom sign command", "no ATHENA_WINDOWS_SIGN_COMMAND; unsigned build")) {
-    overlay.bundle = { ...overlay.bundle, windows: { signCommand: env.ATHENA_WINDOWS_SIGN_COMMAND } };
+  if (group("Windows signing", ["JADE_WINDOWS_SIGN_COMMAND"], "custom sign command", "no JADE_WINDOWS_SIGN_COMMAND; unsigned build")) {
+    overlay.bundle = { ...overlay.bundle, windows: { signCommand: env.JADE_WINDOWS_SIGN_COMMAND } };
   }
 
   // Updater: needs the builder's own key pair and endpoint.
-  const updater = ["TAURI_SIGNING_PRIVATE_KEY", "ATHENA_UPDATER_PUBKEY", "ATHENA_UPDATER_ENDPOINT"];
+  const updater = ["TAURI_SIGNING_PRIVATE_KEY", "JADE_UPDATER_PUBKEY", "JADE_UPDATER_ENDPOINT"];
   if (group("Updater", updater, "own key and endpoint", "no updater key; self-built binary will not auto-update")) {
     overlay.bundle = { ...overlay.bundle, createUpdaterArtifacts: true };
     overlay.plugins = {
-      updater: { pubkey: env.ATHENA_UPDATER_PUBKEY, endpoints: [env.ATHENA_UPDATER_ENDPOINT] },
+      updater: { pubkey: env.JADE_UPDATER_PUBKEY, endpoints: [env.JADE_UPDATER_ENDPOINT] },
     };
   } else {
     // A lone private key would make Tauri try to sign updater artifacts.

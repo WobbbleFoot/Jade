@@ -1,8 +1,8 @@
-//! `athena-sync-server` binary: reads configuration from the environment and serves.
+//! `jade-sync-server` binary: reads configuration from the environment and serves.
 
 use std::process::ExitCode;
 
-use athena_sync_server::{AppState, Config, serve};
+use jade_sync_server::{AppState, Config, serve};
 use tracing_subscriber::EnvFilter;
 
 /// `--healthcheck`: GET /healthz on the configured port, exit 0 if it answers 200. The image has
@@ -64,7 +64,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    tracing::info!(%bind_addr, "athena-sync-server listening");
+    tracing::info!(%bind_addr, "jade-sync-server listening");
     let shutdown = async {
         let _ = tokio::signal::ctrl_c().await;
     };

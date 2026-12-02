@@ -4,7 +4,7 @@ import { type GallerySection } from "./layout";
 import { GALLERY_THEMES, type GalleryParams, galleryHref } from "./params";
 import { GALLERY_SECTIONS, findSection } from "./registry";
 
-const LINK = "text-callout text-accent-text underline-offset-2 hover:underline";
+const LINK = "text-ui text-accent-text underline-offset-2 hover:underline";
 
 function SectionView({ section, params }: { section: GallerySection; params: GalleryParams }) {
   const id = useId();
@@ -12,9 +12,13 @@ function SectionView({ section, params }: { section: GallerySection; params: Gal
     <section
       aria-labelledby={id}
       data-gallery-section={section.id}
-      className="flex flex-col gap-4 rounded-xl bg-grouped-row p-6"
+      className={
+        section.onPage === true
+          ? "flex flex-col gap-4 px-6 py-2"
+          : "flex flex-col gap-4 rounded-xl bg-grouped-row p-6"
+      }
     >
-      <h2 id={id} className="text-title-3 text-label">
+      <h2 id={id} className="text-reading font-semibold text-label">
         <a href={galleryHref({ ...params, section: section.id })} className="hover:underline">
           {section.title}
         </a>
@@ -67,7 +71,7 @@ function ThemeLinks({ params }: { params: GalleryParams }) {
 function Compare({ params }: { params: GalleryParams }) {
   return (
     <main className="flex h-screen flex-col gap-3 bg-window p-4">
-      <h1 className="text-title-2 text-label">Theme comparison</h1>
+      <h1 className="text-tile-title font-semibold text-label">Theme comparison</h1>
       <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
         {(["light", "dark", "light-hc"] as const).map((theme) => (
           <iframe
@@ -105,7 +109,7 @@ export function Gallery({ params }: { params: GalleryParams }) {
       >
         {groups.map((group) => (
           <div key={group} className="mb-4">
-            <h2 className="mb-1 text-footnote text-label-2">{group}</h2>
+            <h2 className="mb-1 text-fine font-semibold text-label-2">{group}</h2>
             <ul className="flex flex-col gap-1">
               {GALLERY_SECTIONS.filter((s) => s.group === group).map((s) => (
                 <li key={s.id}>
@@ -123,7 +127,7 @@ export function Gallery({ params }: { params: GalleryParams }) {
       </nav>
       <main className="flex min-w-0 flex-1 flex-col gap-6 p-8" data-gallery-ready>
         <header className="flex flex-col gap-2">
-          <h1 className="text-large-title text-label">Component gallery</h1>
+          <h1 className="text-section-title text-label">Component gallery</h1>
           <ThemeLinks params={params} />
         </header>
         {GALLERY_SECTIONS.filter((s) => !s.isolated).map((s) => (

@@ -273,7 +273,7 @@ impl Collection {
     ///
     /// Like Anki's `remove_cards_and_orphaned_notes`: each existing card gets a card grave
     /// (`usn = -1`); notes left without cards are deleted too, with a note grave. Missing ids are
-    /// skipped. Their revlog rows are deleted too (Athena departs from Anki).
+    /// skipped. Their revlog rows are deleted too (Jade departs from Anki).
     pub fn remove_cards(&mut self, ids: &[CardId]) -> Result<()> {
         let usn = Usn::PENDING;
         let mut notes = std::collections::BTreeSet::new();

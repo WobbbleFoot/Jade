@@ -656,7 +656,7 @@ export function FieldEditor({
                 // The field description as a visible placeholder while the field is empty.
                 "[&_.ProseMirror[data-empty]]:before:pointer-events-none [&_.ProseMirror[data-empty]]:before:float-start [&_.ProseMirror[data-empty]]:before:h-0 [&_.ProseMirror[data-empty]]:before:text-label-3 [&_.ProseMirror[data-empty]]:before:content-[attr(aria-placeholder)]",
                 // Sound, MathJax and unmodelled HTML are atoms: show them as quiet chips.
-                "[&_[data-athena-sound]]:rounded-xs [&_[data-athena-sound]]:bg-fill-3 [&_[data-athena-sound]]:px-1 [&_[data-athena-mathjax]]:rounded-xs [&_[data-athena-mathjax]]:bg-fill-3 [&_[data-athena-mathjax]]:px-1 [&_[data-athena-mathjax]]:font-mono [&_[data-athena-raw]]:rounded-xs [&_[data-athena-raw]]:bg-fill-3 [&_[data-athena-raw]]:px-1",
+                "[&_[data-jade-sound]]:rounded-xs [&_[data-jade-sound]]:bg-fill-3 [&_[data-jade-sound]]:px-1 [&_[data-jade-mathjax]]:rounded-xs [&_[data-jade-mathjax]]:bg-fill-3 [&_[data-jade-mathjax]]:px-1 [&_[data-jade-mathjax]]:font-mono [&_[data-jade-raw]]:rounded-xs [&_[data-jade-raw]]:bg-fill-3 [&_[data-jade-raw]]:px-1",
                 source && "hidden",
               )}
               style={font ? { fontFamily: font } : undefined}

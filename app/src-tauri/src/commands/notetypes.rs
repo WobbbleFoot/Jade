@@ -1,8 +1,8 @@
-//! `notetypes_*` commands. Owner: templates. Bodies are thin adapters over `athena-core`
+//! `notetypes_*` commands. Owner: templates. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, mutate, with_col};
@@ -13,8 +13,8 @@ use crate::profile::{AppState, mutate, with_col};
 pub async fn notetypes_get(
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NotetypeId,
-) -> Result<Option<athena_core::notetype::Notetype>, AppError> {
+    id: jade_core::ids::NotetypeId,
+) -> Result<Option<jade_core::notetype::Notetype>, AppError> {
     with_col(&state, move |col| col.get_notetype(id)).await
 }
 
@@ -23,7 +23,7 @@ pub async fn notetypes_get(
 #[specta::specta]
 pub async fn notetypes_names(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::notetype::NotetypeNameIdUse>, AppError> {
+) -> Result<Vec<jade_core::notetype::NotetypeNameIdUse>, AppError> {
     with_col(&state, |col| col.get_notetype_names()).await
 }
 
@@ -33,8 +33,8 @@ pub async fn notetypes_names(
 pub async fn notetypes_stock(
     state: State<'_, AppState>,
 
-    kind: athena_core::notetype::StockNotetypeKind,
-) -> Result<athena_core::notetype::Notetype, AppError> {
+    kind: jade_core::notetype::StockNotetypeKind,
+) -> Result<jade_core::notetype::Notetype, AppError> {
     with_col(&state, move |col| col.stock_notetype(kind)).await
 }
 
@@ -45,8 +45,8 @@ pub async fn notetypes_add(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    notetype: athena_core::notetype::Notetype,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::NotetypeId>, AppError> {
+    notetype: jade_core::notetype::Notetype,
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::NotetypeId>, AppError> {
     mutate(&window, &state, move |col| col.add_notetype(notetype)).await
 }
 
@@ -57,8 +57,8 @@ pub async fn notetypes_update(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    notetype: athena_core::notetype::Notetype,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    notetype: jade_core::notetype::Notetype,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.update_notetype(notetype)).await
 }
 
@@ -68,7 +68,7 @@ pub async fn notetypes_update(
 pub async fn notetypes_card_removals(
     state: State<'_, AppState>,
 
-    notetype: athena_core::notetype::Notetype,
+    notetype: jade_core::notetype::Notetype,
 ) -> Result<u32, AppError> {
     with_col(&state, move |col| {
         col.notetype_update_card_removals(&notetype)
@@ -83,9 +83,9 @@ pub async fn notetypes_clone(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NotetypeId,
+    id: jade_core::ids::NotetypeId,
     new_name: String,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::NotetypeId>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::NotetypeId>, AppError> {
     mutate(&window, &state, move |col| {
         col.clone_notetype(id, &new_name)
     })
@@ -99,8 +99,8 @@ pub async fn notetypes_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    id: athena_core::ids::NotetypeId,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    id: jade_core::ids::NotetypeId,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.remove_notetype(id)).await
 }
 
@@ -111,8 +111,8 @@ pub async fn notetypes_change(
     window: tauri::Window,
     state: State<'_, AppState>,
 
-    request: athena_core::notetype::ChangeNotetypeRequest,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    request: jade_core::notetype::ChangeNotetypeRequest,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.change_notetype(request)).await
 }
 
@@ -120,8 +120,8 @@ pub async fn notetypes_change(
 mod tests {
     //! The command bodies run these core calls through `with_col` against a temp profile.
     use crate::profile::{AppState, ProfileStore, store::tests::TempDir, with_col};
-    use athena_core::notetype::StockNotetypeKind;
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::notetype::StockNotetypeKind;
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
             })
             .await
             .unwrap();
-            nt.id = athena_core::ids::NotetypeId(0);
+            nt.id = jade_core::ids::NotetypeId(0);
             nt.name = "Wired".into();
             let n = nt.clone();
             let id = with_col(&st, move |col| col.add_notetype(n))

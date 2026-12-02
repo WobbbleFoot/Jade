@@ -5,6 +5,7 @@
  * `data-window` is the window label, a stable hook for tests that load the real entry point.
  */
 import type { ReactNode } from "react";
+import { PageTint } from "../design/primitives/PageTint";
 import { ToastViewport } from "../design/primitives/Toast";
 import type { WindowKind } from "../ipc/bindings";
 import { windowLabel, windowTitle } from "../platform";
@@ -14,8 +15,9 @@ export function SecondaryWindow({ kind, children }: { kind: WindowKind; children
   return (
     <main
       data-window={windowLabel(kind)}
-      className="flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-window text-label"
+      className="relative isolate flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-window text-label"
     >
+      <PageTint />
       <h1 className="sr-only">{windowTitle(kind)}</h1>
       {children}
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />

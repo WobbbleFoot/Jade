@@ -1,21 +1,21 @@
-//! `athena-cli`: developer tool to create and inspect collections (P01.11).
+//! `jade-cli`: developer tool to create and inspect collections (P01.11).
 //!
-//! A thin adapter over `athena-core`: argument parsing and printing only.
+//! A thin adapter over `jade-core`: argument parsing and printing only.
 //! Arguments are parsed by hand to avoid a new dependency for four subcommands.
 
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use athena_core::Collection;
-use athena_core::storage::QueryResult;
-use athena_core::time::SystemClock;
+use jade_core::Collection;
+use jade_core::storage::QueryResult;
+use jade_core::time::SystemClock;
 
 const USAGE: &str = "usage:
-  athena-cli new <path>                     create a new collection
-  athena-cli info <path>                    schema version, crt and row counts per table
-  athena-cli dump <path> <table> [--limit N] print the rows of a table
-  athena-cli sql <path> \"<query>\"           run one read-only SQL statement";
+  jade-cli new <path>                     create a new collection
+  jade-cli info <path>                    schema version, crt and row counts per table
+  jade-cli dump <path> <table> [--limit N] print the rows of a table
+  jade-cli sql <path> \"<query>\"           run one read-only SQL statement";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -36,9 +36,9 @@ fn run(args: &[String]) -> Result<String, String> {
     match strs.as_slice() {
         [] | ["-h" | "--help" | "help"] => Ok(format!("{USAGE}\n")),
         ["-V" | "--version"] => Ok(format!(
-            "athena-cli {} (core {})\n",
+            "jade-cli {} (core {})\n",
             env!("CARGO_PKG_VERSION"),
-            athena_core::CORE_VERSION
+            jade_core::CORE_VERSION
         )),
         ["new", path] => {
             if Path::new(path).exists() {
@@ -82,7 +82,7 @@ fn open(path: &str, create: bool) -> Result<Collection, String> {
     Collection::open(path, Arc::new(SystemClock)).map_err(err)
 }
 
-fn err(e: athena_core::AppError) -> String {
+fn err(e: jade_core::AppError) -> String {
     e.to_string()
 }
 
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn create_and_inspect_a_collection() {
-        let dir = std::env::temp_dir().join(format!("athena-cli-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("jade-cli-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("c.anki2");
         let _ = std::fs::remove_file(&path);

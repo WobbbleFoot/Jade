@@ -1,5 +1,5 @@
 [package]
-name = "athena-core-fuzz"
+name = "jade-core-fuzz"
 description = "Coverage-guided fuzz targets (cargo-fuzz, nightly only). Not part of the workspace or the gates."
 version = "0.0.0"
 edition = "2024"
@@ -12,8 +12,8 @@ cargo-fuzz = true
 [dependencies]
 # libFuzzer glue (MIT OR Apache-2.0 OR NCSA); nightly + cargo-fuzz only, so stable builds and cargo deny never see it.
 libfuzzer-sys = "0.4"
-athena-core = { path = ".." }
-athena-sync-types = { path = "../../sync-types" }
+jade-core = { path = ".." }
+jade-sync-types = { path = "../../sync-types" }
 
 [workspace]
 

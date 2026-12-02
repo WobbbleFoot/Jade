@@ -1,6 +1,6 @@
 [package]
-name = "athena-core"
-description = "Athena core: all domain logic (storage, scheduling, templates, search, import/export)."
+name = "jade-core"
+description = "Jade core: all domain logic (storage, scheduling, templates, search, import/export)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ specta = ["dep:specta"]
 
 [dependencies]
 # Wire types shared with the sync server (P13.03).
-athena-sync-types = { path = "../sync-types" }
+jade-sync-types = { path = "../sync-types" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

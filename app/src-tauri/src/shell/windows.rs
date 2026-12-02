@@ -93,7 +93,7 @@ pub fn open_or_focus<R: Runtime>(
     let geometry = spec(kind);
     let title = match catalogue() {
         Ok(cat) => cat.window_title(kind),
-        Err(_) => athena_core::brand::APP_NAME.to_owned(),
+        Err(_) => jade_core::brand::APP_NAME.to_owned(),
     };
     let builder = WebviewWindowBuilder::new(app, label(kind), WebviewUrl::App(url(kind).into()))
         .title(title)
@@ -183,7 +183,7 @@ mod tests {
         ] {
             let window = &conf(file)["app"]["windows"][0];
             assert_eq!(window["label"], "main", "{file}");
-            assert_eq!(window["title"], athena_core::brand::APP_NAME, "{file}");
+            assert_eq!(window["title"], jade_core::brand::APP_NAME, "{file}");
             assert_eq!(window["width"].as_f64(), Some(main.width), "{file}");
             assert_eq!(window["height"].as_f64(), Some(main.height), "{file}");
             assert_eq!(window["minWidth"].as_f64(), Some(main.min_width), "{file}");

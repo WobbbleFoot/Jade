@@ -20,7 +20,7 @@ export interface BadgeProps {
 }
 
 export const BADGE_BASE =
-  "inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-footnote font-medium";
+  "inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-fine font-semibold";
 
 export const BADGE_TONES: Readonly<Record<BadgeTone, string>> = {
   neutral: "bg-fill-3 text-label-2",
@@ -51,18 +51,20 @@ export interface CountPillProps {
   className?: string | undefined;
 }
 
-export const COUNT_BASE =
-  "inline-flex min-w-5 items-center justify-center text-footnote tabular-nums";
+export const COUNT_BASE = "inline-flex min-w-5 items-center justify-center text-ui tabular-nums";
 
 export const COUNT_KINDS: Readonly<Record<CountKind, string>> = {
   neutral: "rounded-full bg-fill-3 px-1.5 text-label-2",
-  new: "px-0.5 font-medium text-count-new",
-  learn: "px-0.5 font-medium text-count-learn",
-  review: "px-0.5 font-medium text-count-review",
+  new: "px-0.5 text-count-new",
+  learn: "px-0.5 text-count-learn",
+  review: "px-0.5 text-count-review",
 };
 
-/** Coloured zeros recede (as in the deck list): nothing to do there. */
-export const COUNT_ZERO = "px-0.5 font-medium text-label-3";
+/**
+ * Coloured zeros recede (as in the deck list): nothing to do there. The same weight as a
+ * coloured count, so a number that reaches zero keeps its width.
+ */
+export const COUNT_ZERO = "px-0.5 text-label-3";
 
 /** "12", or "9999+" above `max`. */
 export function formatCount(count: number, max = 9999): string {

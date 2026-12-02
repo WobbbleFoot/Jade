@@ -1,6 +1,6 @@
 //! Card Map budget (D16, P18.02): `deck_map` for a 50,000-card deck must take < 200 ms with a
 //! raw payload under 24 bytes per card. Also times `trouble_spots` and `card_insights`.
-//! Run with `cargo bench -p athena-core --bench deck_map` once the manifest entry
+//! Run with `cargo bench -p jade-core --bench deck_map` once the manifest entry
 //! `[[bench]] name = "deck_map", path = "benches/pending/deck_map.rs", harness = false` exists.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -8,10 +8,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use athena_core::collection::Collection;
-use athena_core::ids::CardId;
-use athena_core::time::FixedClock;
 use criterion::{Criterion, criterion_group, criterion_main};
+use jade_core::collection::Collection;
+use jade_core::ids::CardId;
+use jade_core::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
 const DAY: i64 = 86_400;
@@ -76,8 +76,8 @@ fn build(path: &PathBuf) -> i64 {
 }
 
 fn deck_map(c: &mut Criterion) {
-    let path = std::env::temp_dir().join(format!("athena-bench-deckmap-{}.db", std::process::id()));
-    let deck = athena_core::ids::DeckId(build(&path));
+    let path = std::env::temp_dir().join(format!("jade-bench-deckmap-{}.db", std::process::id()));
+    let deck = jade_core::ids::DeckId(build(&path));
     let col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     c.bench_function("deck_map 50k cards / 150k revlog", |b| {
         b.iter(|| col.deck_map(deck).unwrap());

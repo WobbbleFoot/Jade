@@ -1,6 +1,6 @@
 # Sync Protocol & Server (Jade Sync v1)
 
-_Wire identifiers such as the `X-Athena-Sync-Version` header keep the internal name Athena (A-NAME-JADE)._
+_Wire identifiers such as the `X-Jade-Sync-Version` header use the product name (A-NAME-JADE)._
 
 > Our own protocol and server. It reuses Anki's proven *concepts* (USN, mtime, graves, schema-change → full sync, separate media sync) but is not wire-compatible with AnkiWeb, and never talks to it.
 
@@ -10,14 +10,14 @@ _Wire identifiers such as the `X-Athena-Sync-Version` header keep the internal n
 
 - **Binary:** `crates/sync-server` (axum, tokio). Stateless HTTP layer.
 - **Accounts & sessions:** `sqlx` with **Postgres** (production) or **SQLite** (single-user self-host), selected by `DATABASE_URL`.
-- **Collections:** one SQLite collection file per user on a data volume (`/data/users/<user_id>/collection.db`), opened through **`athena-core`** storage code — the server applies changes with the same code the client uses, which removes a whole class of divergence bugs. Per-user async mutex: one sync at a time per user.
+- **Collections:** one SQLite collection file per user on a data volume (`/data/users/<user_id>/collection.db`), opened through **`jade-core`** storage code — the server applies changes with the same code the client uses, which removes a whole class of divergence bugs. Per-user async mutex: one sync at a time per user.
 - **Media:** content-addressed blobs (`sha1`) on disk or any S3-compatible store (`MEDIA_STORE=fs|s3`), plus a per-user `media` table (`fname`, `sha1 | NULL when deleted`, `usn`).
 - **Deploy:** Dockerfile + `docker-compose.yml` (server, Postgres, optional MinIO, Caddy for automatic TLS). Health `GET /healthz`, Prometheus `/metrics`, structured JSON logs. Config via env vars only.
 
 ## 2. Transport
 
 - HTTPS only. JSON request/response bodies, `Content-Encoding: zstd` for bodies > 1 KB.
-- Header `X-Athena-Sync-Version: 1`; the server rejects unsupported versions with `426` and a message the client shows ("Please update Jade").
+- Header `X-Jade-Sync-Version: 1`; the server rejects unsupported versions with `426` and a message the client shows ("Please update Jade").
 - Auth: `Authorization: Bearer <access_token>`.
 - Errors: `{ "error": { "kind": "...", "message": "..." } }` with kinds `auth`, `conflict`, `full_sync_required`, `quota`, `invalid`, `server`.
 

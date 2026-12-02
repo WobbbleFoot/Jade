@@ -10,7 +10,7 @@ except Let's Encrypt (Caddy, certificate issuance).
 
 | Service | Purpose |
 |---|---|
-| `server` | `athena-sync-server`, non-root, read-only root filesystem, data in the `athena-data` volume (`/data`: `accounts.db`, `users/<id>/collection.db`, `media/`, all SQLite in WAL mode). Not published to the host. |
+| `server` | `jade-sync-server`, non-root, read-only root filesystem, data in the `jade-data` volume (`/data`: `accounts.db`, `users/<id>/collection.db`, `media/`, all SQLite in WAL mode). Not published to the host. |
 | `caddy` | TLS termination with automatic HTTPS, the only thing listening on 80/443. Blocks `/metrics`. |
 
 A third service, `backup`, is a one-shot job (below). Postgres and S3/MinIO are not part of this
@@ -58,13 +58,13 @@ All configuration is environment variables.
 Media blobs are stored on the data volume by default. To keep them in MinIO (or any S3-compatible
 service reachable over plain HTTP) instead:
 
-1. Set `MEDIA_STORE=s3`, `S3_ENDPOINT=http://minio:9000`, `S3_BUCKET=athena`, `S3_ACCESS_KEY`,
+1. Set `MEDIA_STORE=s3`, `S3_ENDPOINT=http://minio:9000`, `S3_BUCKET=jade`, `S3_ACCESS_KEY`,
    `S3_SECRET_KEY` in `.env`.
 2. `docker compose --profile minio up -d`, then create the bucket (MinIO console or `mc mb`).
 
 Reference counts stay in `DATA_DIR/media/refs.db`, so back up the data volume as usual and back up
 the bucket separately. Existing blobs are not migrated when you switch stores. HTTPS endpoints are
-not supported yet. Developers: set `ATHENA_TEST_MINIO_ENDPOINT` to run the MinIO test.
+not supported yet. Developers: set `JADE_TEST_MINIO_ENDPOINT` to run the MinIO test.
 
 ### Proxy trust and per-IP limits
 
@@ -78,7 +78,7 @@ Never put `0.0.0.0/0` there.
 
 ## Health and monitoring
 
-* `GET /healthz` returns `ok`; the image's `HEALTHCHECK` runs `athena-sync-server --healthcheck`
+* `GET /healthz` returns `ok`; the image's `HEALTHCHECK` runs `jade-sync-server --healthcheck`
   (no shell or curl in the image). Caddy starts only once the server is healthy.
 * `GET /metrics` (Prometheus) is reachable inside the compose network only. Scrape it from a
   container on the `internal` network.
@@ -92,9 +92,9 @@ runs. Use the bundled job, which uses SQLite's online backup API:
 docker compose --profile backup run --rm backup
 ```
 
-It writes `athena-<UTC timestamp>.tar.gz` to `BACKUP_DIR` (default `deploy/backups`) and keeps the
+It writes `jade-<UTC timestamp>.tar.gz` to `BACKUP_DIR` (default `deploy/backups`) and keeps the
 newest `BACKUP_KEEP` (default 14). Run it from cron, for example
-`15 3 * * * cd /srv/athena/deploy && docker compose --profile backup run --rm backup`.
+`15 3 * * * cd /srv/jade/deploy && docker compose --profile backup run --rm backup`.
 Copy the archives off the machine; a backup on the same disk is not a backup. Backups contain
 user collections: protect them like the data itself.
 
@@ -102,8 +102,8 @@ user collections: protect them like the data itself.
 
 ```sh
 docker compose stop server
-docker run --rm -v deploy_athena-data:/data -v "$PWD/backups":/backups \
-  -v "$PWD/scripts":/scripts alpine sh /scripts/restore.sh /backups/athena-<stamp>.tar.gz
+docker run --rm -v deploy_jade-data:/data -v "$PWD/backups":/backups \
+  -v "$PWD/scripts":/scripts alpine sh /scripts/restore.sh /backups/jade-<stamp>.tar.gz
 docker compose start server
 ```
 
@@ -113,6 +113,9 @@ when both sides have content.
 
 ## Upgrades
 
+Upgrading an install from before the product was named Jade? Skip the two commands below and
+follow [Upgrading from before the rename](#upgrading-from-before-the-rename) instead, once.
+
 ```sh
 git pull
 cd deploy && docker compose up -d --build
@@ -121,6 +124,74 @@ cd deploy && docker compose up -d --build
 Back up first. The server refuses clients with an incompatible protocol version
 (`426 Please update Jade`), and the account database migrates itself on start. Roll back by
 checking out the previous version, rebuilding and, if a migration ran, restoring the backup.
+
+### Upgrading from before the rename
+
+Installs from before the product was named Jade keep their data in the volume
+`deploy_athena-data`; the stack now uses `deploy_jade-data`. <!-- jade-rename: legacy -->
+The first upgrade after the rename replaces the plain upgrade above. Run it once, from `deploy/`,
+whether or not you have already run `git pull`. Paste the whole block: it stops at the first
+failure. It checks that the old volume exists, builds the new image while the server still runs,
+backs up the old volume, stops the server, copies the data into the new volume and only then
+starts the new server. The copy refuses an empty old volume, and a new volume that already holds
+data (as `restore.sh` does).
+
+```sh
+(
+  set -eu
+  OLD=deploy_athena-data  # jade-rename: legacy
+  NEW=deploy_jade-data
+  docker volume inspect "$OLD" >/dev/null || {
+    echo "no volume $OLD: find the old volume with docker volume ls" >&2; exit 1; }
+  git pull
+  docker compose build server                       # the server keeps running
+  docker run --rm -v "$OLD":/data -v "$PWD/backups":/backups \
+    -v "$PWD/scripts/backup.sh":/backup.sh:ro alpine:3 sh /backup.sh
+  docker compose stop server
+  docker compose up --no-start server               # creates the new, empty volume
+  docker volume inspect "$NEW" >/dev/null || {
+    echo "no volume $NEW: find the new volume with docker volume ls" >&2; exit 1; }
+  docker run --rm -v "$OLD":/from:ro -v "$NEW":/to alpine:3 sh -c '
+    [ -n "$(ls -A /from)" ] || { echo "refusing: the old volume is empty" >&2; exit 1; }
+    [ -z "$(ls -A /to)" ] || { echo "refusing: the new volume is not empty" >&2; exit 1; }
+    cp -a /from/. /to/'
+  docker compose up -d server
+  docker compose ps server                          # wait for healthy, then sync a client
+)
+```
+
+Compose names volumes after the project: `deploy`, unless you use `-p` or `COMPOSE_PROJECT_NAME`.
+If the first check fails, set `OLD` and `NEW` to the names `docker volume ls` shows, and pass the
+same `-p` to every `docker compose` command. The backup goes to `deploy/backups`. It mounts the old
+volume writable, as the backup job does, because SQLite cannot back up a WAL database from a
+read-only mount.
+
+If the copy refuses, the server stays stopped. An empty old volume means `OLD` names the wrong
+volume. If the new volume is not empty and an earlier run of this block succeeded, you are done:
+your data is in the new volume, so start it with `docker compose up -d server`. If the plain
+upgrade ran first instead, the new server started on an empty volume, which holds only what was
+created since. Back it up and remove it, then run the block above again:
+
+```sh
+(
+  set -eu
+  docker compose --profile backup run --rm backup   # keeps a copy of the new volume
+  docker compose rm -s -f server                    # the container that uses it
+  docker volume rm deploy_jade-data
+)
+```
+
+Keep the old volume until your clients have synced. Then remove it and the old image:
+`docker volume rm deploy_athena-data` and `docker image rm athena-sync-server:local`. <!-- jade-rename: legacy -->
+
+The rename also changes, for operators:
+
+* Backups: the rotation keeps `jade-*.tar.gz` and never prunes the old `athena-*.tar.gz`; <!-- jade-rename: legacy -->
+  delete those by hand once a `jade-*` backup exists.
+* Metrics: the Prometheus names changed from `athena_*` to `jade_*`; update your alerts. <!-- jade-rename: legacy -->
+* Sync: the protocol header is now `X-Jade-Sync-Version`. Upgrade the server and every client
+  together: a client and a server from either side of the rename refuse each other with `426`
+  ("Please update").
 
 ## Security checklist
 

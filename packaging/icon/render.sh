@@ -4,5 +4,5 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-rsvg-convert -w 1024 -h 1024 "$here/athena-icon.svg" -o "$here/athena-icon-1024.png"
-pnpm -C "$root/app" exec tauri icon "$here/athena-icon-1024.png" -o "$root/app/src-tauri/icons"
+rsvg-convert -w 1024 -h 1024 "$here/jade-icon.svg" -o "$here/jade-icon-1024.png"
+pnpm -C "$root/app" exec tauri icon "$here/jade-icon-1024.png" -o "$root/app/src-tauri/icons"

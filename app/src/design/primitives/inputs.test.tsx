@@ -21,6 +21,7 @@ import {
   Slider,
   SLIDER_BUBBLE_HIDDEN,
   Stepper,
+  TagInput,
   TextArea,
   TextField,
   Toggle,
@@ -55,6 +56,59 @@ describe("FormField", () => {
     const input = screen.getByRole("textbox", { name: "Deck name" });
     expect(input).not.toHaveAttribute("aria-invalid", "true");
     expect(describedBy(input)).toBe("Help");
+  });
+
+  it.each([
+    ["TextField", (id: string) => <TextField aria-describedby={id} />],
+    ["TextArea", (id: string) => <TextArea aria-describedby={id} />],
+  ])(
+    "%s: a caller's aria-describedby is added to the field's help and error, not swapped for them",
+    (_, control) => {
+      renderThemed(
+        <>
+          <p id="own-hint">Own hint</p>
+          <FormField label="Deck name" description="Help" error="Name is taken">
+            {control("own-hint")}
+          </FormField>
+        </>,
+      );
+      const described = describedBy(screen.getByRole("textbox", { name: "Deck name" }));
+      expect(described).toContain("Own hint");
+      expect(described).toContain("Help");
+      expect(described).toContain("Name is taken");
+      expect(described).not.toContain("?");
+    },
+  );
+
+  it("a standalone field keeps a caller's aria-describedby as it is", () => {
+    renderThemed(
+      <>
+        <p id="own-hint">Own hint</p>
+        <TextField aria-label="Name" aria-describedby="own-hint" />
+      </>,
+    );
+    expect(describedBy(screen.getByRole("textbox", { name: "Name" }))).toBe("Own hint");
+  });
+
+  it("TextArea: rows set a minimum height that also holds while it grows with its content", () => {
+    renderThemed(<TextArea aria-label="Script" rows={4} autoGrow />);
+    const area = screen.getByRole("textbox", { name: "Script" });
+    // field-sizing: content ignores `rows`, so the height comes from this variable.
+    expect(area.style.getPropertyValue("--rows")).toBe("4");
+    expect(area.className).toContain("var(--rows)*1lh");
+    expect(area).toHaveClass("field-sizing-content");
+  });
+
+  it("TextArea: passes wrap, autoCapitalize and autoCorrect through, and can be set in `ui` text", () => {
+    renderThemed(
+      <TextArea aria-label="Script" wrap="off" autoCapitalize="off" autoCorrect="off" text="ui" />,
+    );
+    const area = screen.getByRole("textbox", { name: "Script" });
+    expect(area).toHaveAttribute("wrap", "off");
+    expect(area).toHaveAttribute("autocapitalize", "off");
+    expect(area).toHaveAttribute("autocorrect", "off");
+    expect(area).toHaveClass("text-ui");
+    expect(area).not.toHaveClass("text-reading");
   });
 
   it("validates inline on blur and announces the message through aria-describedby", async () => {
@@ -178,6 +232,31 @@ describe("Stepper", () => {
       "has-[:is(input,textarea):disabled]:text-label-disabled",
     );
   });
+
+  // Review AW-PRIM round 1: a fixed w-32 clipped "20 min" to "2C min" and "99,999" to "99,99"
+  // once the text grew to 17 px. The field is as wide as its widest value, in `ch`, so it grows
+  // with the text size; nothing outside sets a width that could clip it.
+  it.each([
+    [{ max: 99_999 }, "99,999"],
+    [{ max: 60 }, "60"],
+    [{ min: -5, max: 5 }, "-5"],
+    [{}, "99,999"],
+  ])("is wide enough for its widest value %o (%s)", (limits, widest) => {
+    renderThemed(
+      <Stepper
+        aria-label="Limit"
+        defaultValue={1}
+        decrementLabel="-"
+        incrementLabel="+"
+        locale="en"
+        {...limits}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Limit" });
+    expect(input.style.minWidth).toBe(`${String(widest.length + 1)}ch`);
+    const root = input.closest("[class*='inline-flex']");
+    expect(root?.className ?? "").not.toMatch(/(^|\s)w-\d/);
+  });
 });
 
 describe("Slider", () => {
@@ -242,6 +321,36 @@ describe("Select", () => {
     const en = within(listbox).getByRole("option", { name: "English" });
     expect(en).not.toHaveAttribute("lang");
     expect(en).not.toHaveAttribute("dir");
+  });
+
+  // SELECT-TRIGGER-LANG: closed, the trigger reads the chosen option in its own language, so a
+  // screen reader uses the right voice and the text runs the right way.
+  it("the closed trigger shows the chosen option with its lang and dir", () => {
+    renderThemed(
+      <FormField label="Language">
+        <Select
+          options={[
+            { value: "en", label: "English" },
+            { value: "ar", label: "العربية", lang: "ar", dir: "rtl" },
+          ]}
+          defaultValue="ar"
+        />
+      </FormField>,
+    );
+    const shown = screen.getByText("العربية");
+    expect(shown.closest("[lang]")).toHaveAttribute("lang", "ar");
+    expect(shown.closest("[dir]")).toHaveAttribute("dir", "rtl");
+  });
+
+  it("the closed trigger adds no lang or dir for an option without them", () => {
+    renderThemed(
+      <FormField label="Language">
+        <Select options={[{ value: "en", label: "English" }]} defaultValue="en" />
+      </FormField>,
+    );
+    const trigger = screen.getByRole("combobox", { name: /Language/ });
+    expect(trigger.querySelector("[lang]")).toBeNull();
+    expect(trigger.querySelector("[dir]")).toBeNull();
   });
 
   it("is labelled by its field, shows the value, and picks with the keyboard", async () => {
@@ -489,6 +598,65 @@ describe("Grouped form", () => {
     expect(describedBy(nick)).toBe("Shown when syncing");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ nick: "Ana", sounds: true }));
+  });
+});
+
+describe("new look (DESIGN_SYSTEM §3)", () => {
+  it("text inputs and the grouped form use the new type tokens, no resting shadow and token heights", () => {
+    const { container } = renderThemed(
+      <Form aria-label="Look">
+        <FormField label="Name" description="Help" error="Taken">
+          <TextField defaultValue="a" clearLabel="Clear" />
+        </FormField>
+        <FormField label="Small">
+          <TextField size="sm" />
+        </FormField>
+        <TextArea aria-label="Comment" />
+        <FormSection header="Group" footer="Footnote">
+          <FormRow label="Row" description="Row help">
+            <TextField />
+          </FormRow>
+        </FormSection>
+        <SearchField
+          aria-label="Search"
+          clearLabel="Clear"
+          tokens={[{ id: "deck", label: "deck:Spanish", removeLabel: "Remove deck:Spanish" }]}
+          onTokenRemove={() => undefined}
+        />
+        <TagInput
+          aria-label="Tags"
+          tags={["verbs"]}
+          onTagsChange={() => undefined}
+          removeLabel={(tag) => `Remove ${tag}`}
+        />
+      </Form>,
+    );
+    const classes = [...container.querySelectorAll("[class]")].map(
+      (el) => el.getAttribute("class") ?? "",
+    );
+    const old =
+      /(^|[\s:])(text-(body|callout|subheadline|footnote|headline|title-\d|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+    expect(classes.filter((c) => old.test(c))).toEqual([]);
+
+    // A field is at least 36 px (--control-field), at either size.
+    // By role: Base UI's Autocomplete also renders hidden inputs.
+    const fields = [...screen.getAllByRole("textbox"), ...screen.getAllByRole("combobox")];
+    expect(fields).toHaveLength(6);
+    for (const field of fields) {
+      const frame = field.tagName === "TEXTAREA" ? field : field.parentElement;
+      expect(frame).toHaveClass("text-reading");
+      // A text area's minimum is the larger of the field height and its rows.
+      expect(frame?.className).toMatch(
+        field.tagName === "TEXTAREA"
+          ? /min-h-\[max\(var\(--control-field\),/
+          : /(^|\s)min-h-\(--control-field\)(\s|$)/,
+      );
+    }
+
+    // The group is a tile; its rows are at least 44 px (--row-list).
+    const tile = container.querySelector("[data-tile]");
+    expect(tile).toHaveClass("rounded-xl", "bg-content");
+    expect(tile?.firstElementChild).toHaveClass("min-h-(--row-list)");
   });
 });
 

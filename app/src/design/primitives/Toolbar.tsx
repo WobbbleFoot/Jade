@@ -63,14 +63,14 @@ export interface ToolbarProps {
 export const TOOLBAR =
   "material relative flex min-h-12 shrink-0 items-center gap-2 border-b border-separator bg-material-bar px-3 text-label";
 
-export const TOOLBAR_TITLE = "min-w-0 shrink truncate text-headline text-label";
+export const TOOLBAR_TITLE = "min-w-0 shrink truncate text-ui font-semibold text-label";
 
 /** Action zone: takes the free space; overflow is clipped while measuring. */
 export const TOOLBAR_ACTIONS = "flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden";
 
-/** One action: 32 px tall, ≥ 32 px wide, plain style like IconButton. */
+/** One action: an `md` pill (32 px × text size), at least as wide as tall, plain like IconButton. */
 export const TOOLBAR_ITEM =
-  "press inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-sm px-2 text-body text-label-2 cursor-default select-none [&_svg]:size-4 [&_svg]:shrink-0 aria-pressed:bg-fill-2 aria-pressed:text-label data-disabled:text-label-disabled";
+  "press inline-flex h-(--control-md) min-w-(--control-md) shrink-0 items-center justify-center gap-1.5 rounded-full px-2 text-ui text-label-2 cursor-default select-none [&_svg]:size-4 [&_svg]:shrink-0 aria-pressed:bg-fill-2 aria-pressed:text-label data-disabled:text-label-disabled";
 
 /**
  * How many leading items fit in `available` px: all of them when they fit, otherwise as many as

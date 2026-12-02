@@ -1,6 +1,6 @@
 # Jade
 
-_Product name Jade (since 2026-11-30); the code and repository keep the internal name Athena._
+_Product name Jade (since 2026-11-30)._
 
 Jade is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export, a self-hostable sync server and a carefully designed UI. It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later. Internal codename: Project Hercules.
 
@@ -24,8 +24,8 @@ On Linux with NVIDIA drivers, if the window is blank, run with `WEBKIT_DISABLE_D
 
 ## Repository
 
-- `crates/core` — `athena-core`: storage, scheduling, templates, search, import/export
-- `crates/cli` — `athena-cli` developer tool
+- `crates/core` — `jade-core`: storage, scheduling, templates, search, import/export
+- `crates/cli` — `jade-cli` developer tool
 - `crates/sync-types`, `crates/sync-server` — sync protocol and server
 - `crates/testkit` — test builders and parity harness
 - `app/` — Tauri shell (`app/src-tauri`) and React UI (`app/src`)

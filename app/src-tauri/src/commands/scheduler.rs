@@ -1,23 +1,23 @@
-//! `scheduler_*` commands. Owner: scheduler. Thin adapters over `athena-core`
+//! `scheduler_*` commands. Owner: scheduler. Thin adapters over `jade-core`
 //! (ARCHITECTURE §5) through the P09.02 helpers (`with_col`) and the P09.03 job runner.
 //! The `State`/`Window` parameters are invisible to the TS bindings, so the signatures in
 //! `docs/contracts/ipc.md` are unchanged. A `*_impl` fn is the runtime-free body of a command
 //! (the command adds only the `op_changes` / `progress` broadcast); tests drive those.
 
-use athena_core::progress::Progress;
-use athena_core::scheduler::answering::{AnswerResult, CardAnswer};
-use athena_core::scheduler::filtered::{
+use jade_core::progress::Progress;
+use jade_core::scheduler::answering::{AnswerResult, CardAnswer};
+use jade_core::scheduler::filtered::{
     CustomStudyDefaults, CustomStudyRequest, FilteredDeckForUpdate,
 };
-use athena_core::scheduler::fsrs::{
+use jade_core::scheduler::fsrs::{
     ComputeParamsResponse, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest, WorkloadPoint,
 };
-use athena_core::scheduler::manual::{
+use jade_core::scheduler::manual::{
     BuryOrSuspendMode, ForgetOptions, RepositionOptions, UnburyDeckMode,
 };
-use athena_core::scheduler::preview::StepsPreview;
-use athena_core::scheduler::states::SchedulingStates;
-use athena_core::{
+use jade_core::scheduler::preview::StepsPreview;
+use jade_core::scheduler::states::SchedulingStates;
+use jade_core::{
     AppError, OpOutput,
     cards::Flag,
     deckconfig::DeckConfigInner,
@@ -502,8 +502,8 @@ pub async fn scheduler_steps_preview(
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::AppErrorKind;
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::AppErrorKind;
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     fn open_state(dir: &TempDir) -> AppState {
@@ -595,7 +595,7 @@ mod tests {
             card_id: id,
             current_state: states.current,
             new_state: states.good,
-            rating: athena_core::scheduler::states::Rating::Good,
+            rating: jade_core::scheduler::states::Rating::Good,
             answered_at: TimestampMillis(1_700_000_000_000),
             milliseconds_taken: 1500,
             custom_data: None,

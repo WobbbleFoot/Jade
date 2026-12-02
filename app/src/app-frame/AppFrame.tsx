@@ -22,6 +22,7 @@ import { Suspense, useEffect, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
+import { PageTint } from "../design/primitives/PageTint";
 import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
 import { SplitView, type SplitViewStorage } from "../design/primitives/SplitView";
 import { ToastViewport, toast } from "../design/primitives/Toast";
@@ -479,14 +480,16 @@ export function AppFrame({
       >
         <ChevronRight className="rtl:-scale-x-100" />
       </IconButton>
-      <div id={titleId} className="ms-1 min-w-0 truncate text-headline text-label">
+      <div id={titleId} className="ms-1 min-w-0 truncate text-ui font-semibold text-label">
         {STRINGS.screens[route.screen]}
       </div>
     </div>
   );
 
   const sidebar = (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar">
+    // Only a vibrant (macOS) sidebar paints its own translucent fill. Elsewhere the sidebar is
+    // the page colour (§2.1), which the frame already paints, so the tint runs under it unbroken.
+    <div className={cx("flex h-full min-h-0 flex-col", os === "mac" && "bg-sidebar")}>
       {overlayTitleBar && <div data-tauri-drag-region="" className="h-12 shrink-0" />}
       <Sidebar
         label={STRINGS.sidebar.label}
@@ -502,7 +505,7 @@ export function AppFrame({
   );
 
   const main = (
-    <div className="flex h-full min-w-0 flex-col bg-content">
+    <div className="flex h-full min-w-0 flex-col">
       <Toolbar
         label={STRINGS.toolbar.label}
         overflowLabel={STRINGS.toolbar.overflow}
@@ -552,8 +555,9 @@ export function AppFrame({
     <div
       data-app-frame=""
       data-narrow={narrow ? "true" : "false"}
-      className="h-dvh w-full overflow-hidden bg-window text-label"
+      className="relative isolate h-dvh w-full overflow-hidden bg-window text-label"
     >
+      <PageTint />
       <SplitView
         separatorLabel={STRINGS.sidebar.resize}
         fixed="start"

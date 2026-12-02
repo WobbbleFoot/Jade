@@ -14,6 +14,7 @@ export const SECTION_IDS = [
   "tooltip",
   "progress",
   "empty-state",
+  "tile",
   "text-field",
   "search-field",
   "tag-input",

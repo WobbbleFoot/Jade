@@ -5,9 +5,10 @@
  */
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { composite, contrastRatio, type Rgba } from "./color";
+import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
+import { toOklch } from "./oklab";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
-import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS } from "./theme/themes";
+import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN } from "./theme/themes";
 import {
   computeCustomProperties,
   type ElementState,
@@ -197,6 +198,17 @@ describe.each(THEMED_MODES)("tokens.css chart marks — $name", ({ classes, them
     expect(failures).toEqual([]);
   });
 
+  // Plain --success is about 2:1 on white in every light theme, so the arc takes the darker green.
+  it("the progress ring's value arc (--success-text) is ≥ 3:1 on the tile and the page (§3)", () => {
+    const failures: Failure[] = [];
+    const { color, surface } = themeFor(classes, "glaukos", theme);
+    for (const bgToken of ["--bg-content", "--bg-window"] as const) {
+      const arc = color("--success-text");
+      check(failures, `--success-text on ${bgToken}`, arc, surface(bgToken), NON_TEXT);
+    }
+    expect(failures).toEqual([]);
+  });
+
   it("the heatmap ramp gets strictly stronger", () => {
     const { color, surface } = themeFor(classes, "blue", theme);
     const bg = surface("--bg-grouped-row");
@@ -286,6 +298,18 @@ describe("tokens.css structure", () => {
     }
   });
 
+  it("with no accent chosen the action colour is Glaukos (§2.1, A-APPLE-WEB-3)", () => {
+    const props = computeCustomProperties(rules, { classes: ["theme-light"] });
+    expect(props.get("--accent")).toBe("var(--system-glaukos-fill)");
+    expect(props.get("--accent-fg")).toBe("var(--system-glaukos-on-fill)");
+    expect(props.get("--accent-text")).toBe("var(--system-glaukos-text)");
+    const of = (classes: string[]) => computeCustomProperties(rules, { classes });
+    expect(of(["theme-light"]).get("--system-glaukos-fill")).toBe("#2a797d");
+    expect(of(["theme-light"]).get("--system-glaukos-text")).toBe("#1d676a");
+    expect(of(["theme-dark"]).get("--system-glaukos-fill")).toBe("#6bb6ba");
+    expect(of(["theme-dark"]).get("--system-glaukos-text")).toBe("#89cfd3");
+  });
+
   it("text-size factors match TEXT_SIZE_FACTORS (§2.2)", () => {
     for (const [size, factor] of Object.entries(TEXT_SIZE_FACTORS)) {
       const props = computeCustomProperties(rules, {
@@ -296,18 +320,21 @@ describe("tokens.css structure", () => {
     }
   });
 
-  it("body text is 13/18 on macOS and 14/20 elsewhere (§6)", () => {
-    const base = (classes: string[]) => computeCustomProperties(rules, { classes });
-    expect(base(["platform-mac"]).get("--type-body-base")).toBe("13px");
-    expect(base(["platform-mac"]).get("--type-body-leading-base")).toBe("18px");
-    expect(base(["platform-win"]).get("--type-body-base")).toBe("14px");
-    expect(base(["platform-linux"]).get("--type-body-leading-base")).toBe("20px");
+  // D4 (A-APPLE-WEB): was "body text is 13/18 on macOS and 14/20 elsewhere".
+  it("the root text size is 14/20 on every platform (§2.2, §6)", () => {
+    for (const platform of ["platform-mac", "platform-win", "platform-linux"]) {
+      const props = computeCustomProperties(rules, { classes: [platform] });
+      expect(props.get("--type-body-base"), platform).toBe("14px");
+      expect(props.get("--type-body-leading-base"), platform).toBe("20px");
+    }
   });
 
   it("Linux and reduced transparency make the sidebar and materials opaque (§2.4)", () => {
     for (const cls of ["platform-linux", "reduce-transparency"]) {
       const props = computeCustomProperties(rules, { classes: ["theme-dark", cls] });
-      expect(substitute("var(--bg-sidebar)", props)).toBe("#1e1e20");
+      // D4 (A-APPLE-WEB D3): was #1e1e20. The opaque sidebar is the page colour.
+      expect(substitute("var(--bg-sidebar)", props)).toBe("#000000");
+      expect(substitute("var(--bg-sidebar)", props)).toBe(substitute("var(--bg-window)", props));
     }
     const rt = computeCustomProperties(rules, { classes: ["theme-light", "reduce-transparency"] });
     expect(substitute("var(--material-bar-bg)", rt)).toBe("#ffffff");
@@ -319,13 +346,20 @@ describe("tokens.css structure", () => {
   it("the spacing, radius and type scales match the spec (§2.2–2.3)", () => {
     const props = computeCustomProperties(rules, { classes: [] });
     expect(props.get("--space-unit")).toBe("4px");
-    expect(["xs", "sm", "md", "lg", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
+    // D4 (A-APPLE-WEB): sm was 6px, xl was 20px; tall is new (controls too tall to be a pill).
+    expect(["xs", "sm", "md", "lg", "tall", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
       "4px",
-      "6px",
+      "8px",
       "10px",
       "14px",
-      "20px",
+      "22px",
+      "28px",
     ]);
+    const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    expect(themeCss).toContain("--radius-tall: var(--r-tall);");
+    // Content rows are 44 px; the Browse table's compact choice is 32 px (§2.3, §5.5).
+    expect(props.get("--table-row-regular")).toBe("calc(44px * var(--text-scale))");
+    expect(props.get("--table-row-compact")).toBe("calc(32px * var(--text-scale))");
     expect(props.get("--type-large-title-size")).toBe("calc(26px * var(--text-scale))");
     expect(props.get("--type-numeral-xl-tracking")).toBe("-0.5px");
   });
@@ -429,12 +463,241 @@ describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
     expect(props.get("--control-sm")).toBe(scaled("28px"));
     expect(props.get("--control-md")).toBe(scaled("32px"));
     expect(props.get("--control-lg")).toBe(scaled("44px"));
+    // A text field: at least 36 px, so 17 px text has room (§3 Inputs).
+    expect(props.get("--control-field")).toBe(scaled("36px"));
     expect(props.get("--row-chrome")).toBe(scaled("32px"));
     expect(props.get("--row-list")).toBe(scaled("44px"));
     expect(props.get("--width-page")).toBe("980px");
     expect(props.get("--width-measure")).toBe("680px");
     expect(themeCss).toContain("--container-page: var(--width-page);");
     expect(themeCss).toContain("--container-measure: var(--width-measure);");
+  });
+});
+
+/**
+ * Optical size (DESIGN_SYSTEM §2.2, RISKS R31). WebKitGTK does not pick Inter's optical size from
+ * the type size, so every type token names it: its own px size at the current text scale (the
+ * font clamps the value to its 14–32 axis). Only on the platforms that draw Inter.
+ */
+describe("tokens.css optical size (§2.2, R31)", () => {
+  const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+  const globalCss = readFileSync(new URL("./global.css", import.meta.url), "utf8");
+  /** Px size of each fixed-size type token at text scale 1, old scale and new. */
+  const FIXED: Record<string, number> = {
+    "large-title": 26,
+    "title-1": 22,
+    "title-2": 17,
+    "title-3": 15,
+    headline: 13,
+    body: 14,
+    callout: 12,
+    subheadline: 11,
+    footnote: 10,
+    "numeral-xl": 44,
+    "section-title": 28,
+    "tile-title": 21,
+    lead: 21,
+    reading: 17,
+    ui: 14,
+    fine: 12,
+  };
+  /** These shrink with their container, so their optical size is read from the size itself. */
+  const FLUID = ["display", "screen-title"];
+  const ALL = [...Object.keys(FIXED), ...FLUID];
+  const on = (platform: string) => computeCustomProperties(rules, { classes: [platform] });
+
+  it.each(["platform-linux", "platform-win"])("%s: a fixed token's optical size is its px", (p) => {
+    const props = on(p);
+    for (const [name, px] of Object.entries(FIXED)) {
+      expect(props.get(`--type-${name}-opsz`), name).toBe(
+        `"opsz" calc(${String(px)} * var(--text-scale))`,
+      );
+      // The number is the token's own size: they cannot drift apart unnoticed.
+      const size = substitute(`var(--type-${name}-size)`, props);
+      expect(size, name).toContain(`${String(px)}px`);
+    }
+  });
+
+  it.each(["platform-linux", "platform-win"])("%s: a fluid token follows its own size", (p) => {
+    const props = on(p);
+    for (const name of FLUID) {
+      expect(props.get(`--type-${name}-opsz`), name).toBe(
+        `"opsz" tan(atan2(var(--type-${name}-size), 1px))`,
+      );
+    }
+  });
+
+  it("macOS and an unknown platform set none: the system font sizes itself", () => {
+    for (const props of [on("platform-mac"), computeCustomProperties(rules, { classes: [] })]) {
+      for (const name of ALL) expect(props.get(`--type-${name}-opsz`), name).toBeUndefined();
+    }
+  });
+
+  it.each(ALL)("text-%s applies its token's optical size, and normal without one", (name) => {
+    expect(themeCss).toMatch(
+      new RegExp(
+        `@utility text-${name} \\{\\s*font-variation-settings: var\\(--type-${name}-opsz, normal\\);\\s*\\}`,
+      ),
+    );
+  });
+
+  it("nothing else sets variation settings: no universal rule, nothing on <html>", () => {
+    expect(themeCss.match(/font-variation-settings/g)).toHaveLength(ALL.length);
+    expect(globalCss).not.toContain("font-variation-settings");
+  });
+});
+
+/** Page and tile (DESIGN_SYSTEM §2.1): a tile always stands out from the page by being lighter. */
+describe("tokens.css page and tile (§2.1)", () => {
+  it.each(BUILT_IN_THEME_IDS.flatMap((theme) => ["light", "dark"].map((s) => [theme, s] as const)))(
+    "%s %s: the tile is lighter than the page, and grouped surfaces follow them",
+    (theme, scheme) => {
+      const { color } = themeFor([`theme-${scheme}`], "blue", theme);
+      const lum = (token: string) => relativeLuminance(color(token));
+      expect(lum("--bg-content")).toBeGreaterThan(lum("--bg-window"));
+      expect(color("--bg-grouped")).toEqual(color("--bg-window"));
+      expect(color("--bg-grouped-row")).toEqual(color("--bg-content"));
+      expect(color("--bg-sidebar-opaque")).toEqual(color("--bg-window"));
+    },
+  );
+
+  // Owner, 2026-12-01 (replacing "much deeper" of 2026-11-30): "the greens to be bolder more
+  // striking dark and also the background to be darker … much more different and moodier than
+  // regular jade". The page goes almost black; the tiles carry a bold green.
+  it("Deep Jade dark: an almost-black green page under bold green tiles", () => {
+    const { color } = themeFor(["theme-dark"], "glaukos", "deep-jade");
+    const page = color("--bg-window");
+    expect(relativeLuminance(page), "page is almost black").toBeLessThan(0.006);
+    expect(page.g, "page green over red").toBeGreaterThanOrEqual(3 * page.r);
+    expect(page.g, "page green over blue").toBeGreaterThan(page.b);
+    for (const token of ["--bg-content", "--bg-elevated"]) {
+      const c = color(token);
+      expect(c.g, `${token} green`).toBeGreaterThanOrEqual(36);
+      expect(c.g, `${token} green over red`).toBeGreaterThanOrEqual(3 * c.r);
+      expect(c.g, `${token} green over blue`).toBeGreaterThan(c.b);
+    }
+  });
+
+  it.each(["theme-light", "theme-dark"])("Deep Jade %s is moodier than Jade", (s) => {
+    const jade = themeFor([s], "glaukos");
+    const deep = themeFor([s], "glaukos", "deep-jade");
+    const lum = (t: typeof jade, token: string) => relativeLuminance(t.color(token));
+    if (s === "theme-light") {
+      // Owner's choice "Sage": a clearly darker page, at least 15 % darker than Jade's.
+      expect(lum(deep, "--bg-window")).toBeLessThan(0.85 * lum(jade, "--bg-window"));
+    } else {
+      expect(lum(deep, "--bg-window")).toBeLessThan(lum(jade, "--bg-content"));
+    }
+    // A bolder, more striking jade than Jade's grey-green. 1.3×: at the light action colour's
+    // lightness sRGB holds little more chroma while white on it stays above 5 : 1; the move of
+    // hue from Jade's grey-blue to a true jade does the rest.
+    const chroma = (t: typeof jade) => toOklch(t.color("--accent")).C;
+    expect(chroma(deep)).toBeGreaterThan(chroma(jade) * 1.3);
+  });
+
+  // Owner, 2026-11-30: its glow adds "Plum and violet" beside the jade green.
+  it.each(["theme-light", "theme-dark"])("Deep Jade %s: the tint is jade, plum and violet", (s) => {
+    const { color } = themeFor([s], "glaukos", "deep-jade");
+    const jade = color("--tint-glaukos");
+    const plum = color("--tint-gold");
+    const violet = color("--tint-olive");
+    expect(jade.g).toBeGreaterThan(Math.max(jade.r, jade.b));
+    // Plum: red and blue over green, red leading. Violet: blue leading, green last.
+    expect(Math.min(plum.r, plum.b)).toBeGreaterThan(plum.g);
+    expect(plum.r).toBeGreaterThanOrEqual(plum.b);
+    expect(violet.b).toBeGreaterThan(violet.r);
+    expect(violet.r).toBeGreaterThanOrEqual(violet.g);
+  });
+
+  it("Jade is #f5f5f7 with white tiles in light, black with #1d1d1f tiles in dark (D3)", () => {
+    const light = computeCustomProperties(rules, { classes: ["theme-light"] });
+    const dark = computeCustomProperties(rules, { classes: ["theme-dark"] });
+    expect([light.get("--bg-window"), light.get("--bg-content")]).toEqual(["#f5f5f7", "#ffffff"]);
+    expect([dark.get("--bg-window"), dark.get("--bg-content")]).toEqual(["#000000", "#1d1d1f"]);
+    // First paint, before ThemeProvider runs, must already be the dark page.
+    expect(tokensCss).toMatch(/prefers-color-scheme: dark[\s\S]*background-color: #000000;/);
+  });
+});
+
+/**
+ * The page tint (DESIGN_SYSTEM §2.1): one still layer of three colours behind every screen. Text
+ * that stands on the page is tested where the tint is strongest: the page under each tint colour
+ * at the layer's full strength.
+ */
+describe("tokens.css page tint (§2.1)", () => {
+  const TINTS = ["--tint-glaukos", "--tint-olive", "--tint-gold"] as const;
+  const opacity = (classes: string[], theme = "default") =>
+    Number(
+      computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }).get(
+        "--tint-opacity",
+      ),
+    );
+
+  /** The built-in themes that show a tint: the default look and Deep Jade. */
+  const TINTED = ["default", "deep-jade"].flatMap((theme) =>
+    ["theme-light", "theme-dark"].map((s) => [theme, s] as const),
+  );
+
+  it.each(TINTED)("%s %s: text on the tinted page keeps its contrast", (theme, s) => {
+    const failures: Failure[] = [];
+    const strength = opacity([s], theme);
+    expect(strength).toBeGreaterThan(0);
+    for (const accent of ACCENT_COLORS) {
+      const { color } = themeFor([s], accent, theme);
+      for (const tint of TINTS) {
+        const bg = composite({ ...color(tint), a: strength }, color("--bg-window"));
+        for (const fg of [...LABELS, ...COLORED_TEXT]) {
+          check(failures, `${fg} on the page under ${tint} (${accent})`, color(fg), bg, AA_TEXT);
+        }
+        for (const edge of ["--focus-ring", "--control-border"]) {
+          check(
+            failures,
+            `${edge} on the page under ${tint} (${accent})`,
+            color(edge),
+            bg,
+            NON_TEXT,
+          );
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("is whisper strength in Jade: 0.5 in light, 0.1 in dark", () => {
+    expect(opacity(["theme-light"])).toBe(0.5);
+    expect(opacity(["theme-dark"])).toBe(0.1);
+  });
+
+  it.each(["default", "deep-jade"])(
+    "%s light: no tint colour is darker than the page, so nothing on it loses contrast",
+    (theme) => {
+      const { color } = themeFor(["theme-light"], "glaukos", theme);
+      const page = relativeLuminance(color("--bg-window"));
+      for (const tint of TINTS) {
+        // 0.003 of luminance is under 0.02 of contrast ratio; the contrast test above is the guard.
+        expect(relativeLuminance(color(tint)), tint).toBeGreaterThan(page - 0.003);
+      }
+    },
+  );
+
+  it("is off under increased contrast and in the themes that set no tint", () => {
+    expect(opacity(["theme-light", "contrast-more"])).toBe(0);
+    expect(opacity(["theme-dark", "contrast-more"])).toBe(0);
+    for (const theme of ["graphite", "paper"]) {
+      expect(opacity(["theme-light"], theme), theme).toBe(0);
+      expect(opacity(["theme-dark"], theme), theme).toBe(0);
+    }
+  });
+
+  it("is plain gradients from tokens, exposed as bg-page-tint", () => {
+    const props = computeCustomProperties(rules, { classes: ["theme-light"] });
+    const image = props.get("--tint-image") ?? "";
+    expect(image.match(/radial-gradient\(/g)).toHaveLength(3);
+    for (const tint of TINTS) expect(image).toContain(`var(${tint})`);
+    expect(image).not.toMatch(/blur|url\(/);
+    const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    expect(themeCss).toMatch(/@utility bg-page-tint \{[^}]*background-image: var\(--tint-image\);/);
+    expect(themeCss).toMatch(/@utility bg-page-tint \{[^}]*opacity: var\(--tint-opacity\);/);
   });
 });
 
@@ -448,7 +711,9 @@ describe("tokens.css built-in themes (P14.03)", () => {
           .filter((r) => r.selectors.some((s) => s.join("") === sel))
           .flatMap((r) => r.decls.map(([k]) => k));
         expect(decls.length, sel).toBeGreaterThan(0);
-        for (const k of decls) expect(THEMEABLE_TOKENS as readonly string[], k).toContain(k);
+        // A built-in theme may also set the tint's strength, which a theme file may not.
+        const allowed: readonly string[] = [...THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN];
+        for (const k of decls) expect(allowed, k).toContain(k);
       }
     },
   );

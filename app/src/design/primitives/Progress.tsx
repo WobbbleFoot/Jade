@@ -8,6 +8,9 @@
  *
  * The bar fills with a transform (scale-x), so updates spring smoothly; the indeterminate bar
  * slides a segment, and both indeterminate forms pulse (opacity only) under Reduce Motion.
+ * The ring's value arc is `--success-text` on a `--fill-3` track and does not animate.
+ * shortcut: the ring jumps to a new value; the old-to-new sweep (two half rings turned by
+ * transform, sequenced across 50 %) is authored with the end screen in AW-REF-c.
  */
 import { Progress as BaseProgress } from "@base-ui/react/progress";
 import { cx } from "./cx";
@@ -123,7 +126,7 @@ export function ProgressRing({
           cy={RING.center}
           r={RING.radius}
           strokeWidth={RING.stroke}
-          className="stroke-fill-2"
+          className="stroke-fill-3"
         />
         {filled > 0 && (
           <circle
@@ -134,7 +137,9 @@ export function ProgressRing({
             strokeLinecap="round"
             pathLength={100}
             strokeDasharray={`${String(filled)} 100`}
-            className="stroke-accent"
+            // "Done" is success, not an action (§2.1: the accent marks actions and selection). The
+            // darker green: plain --success is about 2:1 on white, under the 3:1 of a graphic.
+            className="stroke-success-text"
           />
         )}
       </svg>

@@ -17,7 +17,7 @@
 
 ### P13.03 — Server incremental sync
 **Read:** SYNC_PROTOCOL §4.1–4.2.
-**Do:** Per-user collection files opened with `athena-core`; per-user async mutex; session store (in memory with TTL) keyed by `session_id`; endpoints meta/start/graves/small/chunk (both directions)/sanity/finish; conflict rules (newer mtime wins; revlog insert-or-ignore); usn assignment; abort cleans up.
+**Do:** Per-user collection files opened with `jade-core`; per-user async mutex; session store (in memory with TTL) keyed by `session_id`; endpoints meta/start/graves/small/chunk (both directions)/sanity/finish; conflict rules (newer mtime wins; revlog insert-or-ignore); usn assignment; abort cleans up.
 **Tests:** two simulated clients editing different and same objects converge; sanity mismatch → `full_sync_required`.
 **Commit:** `feat(sync-server): incremental sync (P13.03)`
 
