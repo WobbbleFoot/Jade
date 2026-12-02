@@ -57,6 +57,40 @@ describe("Decks page", () => {
     }
   });
 
+  it("leads with every deck, the same count Today's link gives", async () => {
+    setup();
+    await tree();
+    // Today's "All N decks" counts the same way (home.test); the AW-REF-a review found them apart.
+    expect(
+      screen.getByText(new RegExp(`^${String(store.decks.length)} decks, `)),
+    ).toBeInTheDocument();
+  });
+
+  it("welcomes an empty collection: Import, or try a sample deck; New Deck stays in the header", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    const { user, dispatched } = setup();
+    expect(
+      await screen.findByText("Start by importing a deck or creating your first one"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tree", { name: "Decks" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Decks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Import…" }));
+    await user.click(screen.getByRole("button", { name: "Try a Sample Deck" }));
+    expect(dispatched).toEqual(["import", "showOnboarding"]);
+    await user.click(screen.getByRole("button", { name: "New Deck" }));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toBeInTheDocument();
+  });
+
+  it("tries a sample deck through its own handler when one is given", async () => {
+    clearMocks();
+    installMockIpc("?dataset=empty");
+    const onTrySample = vi.fn();
+    const { user } = setup({ onTrySample });
+    await user.click(await screen.findByRole("button", { name: "Try a Sample Deck" }));
+    expect(onTrySample).toHaveBeenCalledOnce();
+  });
+
   it("navigates the tree with the keyboard and opens a deck with Space", async () => {
     const onOpenDeck = vi.fn();
     const { user } = setup({ onOpenDeck });
@@ -234,8 +268,19 @@ describe("Decks page", () => {
     };
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
-    fail = false;
+    // While it tries again, the error stays (nothing blinks) and the button says it is working.
+    let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
+    api.studyDeckTree = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
     await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Couldn’t load your decks")).toBeInTheDocument();
+    fail = false;
+    await act(async () => {
+      answer(await commands.studyDeckTree());
+    });
     await tree();
   });
 });

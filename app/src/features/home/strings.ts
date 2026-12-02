@@ -7,6 +7,20 @@ import { format } from "../../i18n/format";
 import { t } from "../../i18n/ns/home";
 import type { TimeOfDay } from "./model";
 
+/** Stands in for the count while a sentence is formatted, so the caller can set it in bold. */
+const COUNT_MARK = "\uE000";
+
+/**
+ * A sentence as one message (a language puts the number where it belongs), split around its
+ * `{count}`: `[before, count, after]`. A translation without `{count}` comes back whole, unbolded.
+ */
+function withCount(message: (count: string) => string, n: number): [string, string, string] {
+  const text = message(COUNT_MARK);
+  const at = text.indexOf(COUNT_MARK);
+  if (at === -1) return [text, "", ""];
+  return [text.slice(0, at), STRINGS.count(n), text.slice(at + COUNT_MARK.length)];
+}
+
 export const STRINGS = {
   /**
    * A count in the locale's grouping ("28,515"), for numbers set apart from their words. A number
@@ -33,10 +47,16 @@ export const STRINGS = {
           : t("home.summary.aboutMinutes", { n: Math.round(n) }),
     studyAll: t("home.summary.studyAll"),
   },
-  /** The hero's sentence (DESIGN_SYSTEM §5.1). The count is shown bold before these words. */
+  /** The hero's sentence (DESIGN_SYSTEM §5.1), as `[before, count, after]` (the count in bold). */
   lead: {
-    cards: (n: number, kind: "waiting" | "toGo") =>
-      kind === "waiting" ? t("home.lead.waiting", { n }) : t("home.lead.toGo", { n }),
+    sentence: (n: number, kind: "waiting" | "toGo") =>
+      withCount(
+        (count) =>
+          kind === "waiting"
+            ? t("home.lead.waiting", { n, count })
+            : t("home.lead.toGo", { n, count }),
+        n,
+      ),
     /** A-P05.05: nothing when core has no estimate; an hour or more reads "1 h 47 min". */
     about: (minutes: number | null) => {
       if (minutes === null) return null;
@@ -50,12 +70,14 @@ export const STRINGS = {
         : t("home.lead.aboutHoursMinutes", { h, m });
     },
     done: t("home.lead.done"),
+    none: t("home.lead.none"),
   },
   progress: {
     label: t("home.progress.label"),
-    value: (done: number, total: number) => t("home.progress.value", { done, total }),
-    /** Under the number inside the hero ring: "of 14". */
-    of: (total: number) => t("home.progress.of", { total }),
+    /** The ring's spoken value: "25 answers today". */
+    value: (n: number) => t("home.progress.value", { n }),
+    /** Under the number inside the hero ring: "studied" (owner, 2026-12-02: "25 studied"). */
+    studied: (n: number) => t("home.progress.studied", { n }),
   },
   heatmap: {
     title: t("home.heatmap.title"),
@@ -70,6 +92,9 @@ export const STRINGS = {
     more: (name: string) => t("home.decks.more", { name }),
     counts: (n: number, l: number, r: number) => t("home.decks.counts", { n, l, r }),
     filtered: t("home.decks.filtered"),
+    /** A deck tile's subdecks on one line, in the locale's list style ("Kanji, Vocab N5"). */
+    subdecks: (names: readonly string[]) =>
+      new Intl.ListFormat(currentLocale(), { type: "unit", style: "short" }).format(names),
     /** Today's tile list (§5.1). */
     due: t("home.decks.due"),
     moreDue: (n: number) => t("home.decks.moreDue", { n }),

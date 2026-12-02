@@ -1,6 +1,8 @@
 import type { DeckTreeNodeWithCounts } from "../../ipc/bindings";
+import { setLocale } from "../../i18n";
 import {
   dailyProgress,
+  deckCount,
   estimateOf,
   expandedIds,
   heatmapDays,
@@ -76,9 +78,11 @@ describe("home model", () => {
 
   it("computes the ring from today's answers and what is left", () => {
     const s = summarize({ ...root, newCount: 5, learnCount: 0, reviewCount: 5 });
-    expect(dailyProgress(null, s)).toEqual({ done: 0, total: 10 });
-    expect(dailyProgress({ answerCount: 30 } as never, s)).toEqual({ done: 30, total: 40 });
-    expect(dailyProgress(null, summarize(node(0, ""))).total).toBe(1);
+    // `max` only sets how full the ring is; it is never shown (owner, 2026-12-02: "25 studied").
+    expect(dailyProgress(null, s)).toEqual({ done: 0, max: 10 });
+    expect(dailyProgress({ answerCount: 30 } as never, s)).toEqual({ done: 30, max: 40 });
+    // Nothing due and nothing studied: an empty ring, never "0 of 1".
+    expect(dailyProgress(null, summarize(node(0, "")))).toEqual({ done: 0, max: 1 });
   });
 
   it("sums review kinds for the heatmap", () => {
@@ -140,7 +144,8 @@ describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most 
     ]);
     const today = todayTiles(tree);
     expect(today.tiles.map((d) => d.name)).toEqual(["Biology", "Spanish"]);
-    expect(today).toMatchObject({ moreDue: 0, nothingDue: 2, total: 4 });
+    // `total` is every deck, subdecks included: the same number the Decks page leads with.
+    expect(today).toMatchObject({ moreDue: 0, nothingDue: 2, total: 6 });
   });
 
   it("caps the tiles at eight and counts the decks it leaves out", () => {
@@ -160,6 +165,11 @@ describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most 
     expect(todayTiles(tree).tiles.map((d) => d.deckId)).toEqual([6, 7]);
   });
 
+  it("counts every deck under the root, at every level", () => {
+    expect(deckCount(root)).toBe(4);
+    expect(deckCount(node(0, ""))).toBe(0);
+  });
+
   it("names a deck's subdecks in order, one level down", () => {
     const deck = node(1, "Japanese", [node(2, "Kanji", [node(3, "N5")]), node(4, "Vocab")]);
     expect(subdeckNames(deck)).toEqual(["Kanji", "Vocab"]);
@@ -172,13 +182,54 @@ describe("Today's lead sentence (DESIGN_SYSTEM §5.1)", () => {
     expect(leadOf({ due: 14, doneToday: 0 })).toEqual({ kind: "waiting", cards: 14 });
     expect(leadOf({ due: 8, doneToday: 6 })).toEqual({ kind: "toGo", cards: 8 });
     expect(leadOf({ due: 0, doneToday: 6 })).toEqual({ kind: "done" });
+    // Nothing was due and nothing was studied: not "everything due is studied".
+    expect(leadOf({ due: 0, doneToday: 0 })).toEqual({ kind: "none" });
+  });
+
+  it("writes the sentence as one message, with the number's place marked for bold", () => {
+    expect(STRINGS.lead.sentence(1, "waiting")).toEqual(["", "1", " card is waiting."]);
+    expect(STRINGS.lead.sentence(14, "waiting")).toEqual(["", "14", " cards are waiting."]);
+    expect(STRINGS.lead.sentence(1, "toGo")).toEqual(["", "1", " card to go."]);
+    expect(STRINGS.lead.sentence(18_204, "toGo")).toEqual(["", "18,204", " cards to go."]);
+    expect(STRINGS.lead.none).toBe("Nothing is due today.");
+  });
+
+  it("lets a translation put the number anywhere, and survives one that drops it", () => {
+    try {
+      setLocale("xx", { "home.lead.waiting": "{n, plural, other {Waiting: {count}!}}" });
+      expect(STRINGS.lead.sentence(3, "waiting")).toEqual(["Waiting: ", "3", "!"]);
+      setLocale("xx", { "home.lead.waiting": "{n, plural, other {Cards wait.}}" });
+      expect(STRINGS.lead.sentence(3, "waiting")).toEqual(["Cards wait.", "", ""]);
+    } finally {
+      setLocale("en");
+    }
+  });
+
+  it("keeps the number inside the sentence in the right-to-left pseudo-locale", () => {
+    try {
+      setLocale("ar-XB", {}, true);
+      const [before, count, after] = STRINGS.lead.sentence(14, "waiting");
+      expect(count).toBe("14");
+      expect(before.startsWith("\u202B")).toBe(true);
+      expect(after.endsWith("\u202C")).toBe(true);
+    } finally {
+      setLocale("en");
+    }
+  });
+
+  it("names the ring's number as answers studied today", () => {
+    expect(STRINGS.progress.studied(25)).toBe("studied");
+    expect(STRINGS.progress.value(1)).toBe("1 answer today");
+    expect(STRINGS.progress.value(25)).toBe("25 answers today");
+  });
+
+  it("lists subdecks in the locale's list style", () => {
+    expect(STRINGS.decks.subdecks(["Kanji", "Vocab N5"])).toBe("Kanji, Vocab N5");
+    expect(STRINGS.decks.subdecks(["Cells"])).toBe("Cells");
+    expect(STRINGS.decks.subdecks([])).toBe("");
   });
 
   it("words the time in minutes, then hours and minutes", () => {
-    expect(STRINGS.lead.cards(1, "waiting")).toBe("card is waiting.");
-    expect(STRINGS.lead.cards(14, "waiting")).toBe("cards are waiting.");
-    expect(STRINGS.lead.cards(1, "toGo")).toBe("card to go.");
-    expect(STRINGS.lead.cards(8, "toGo")).toBe("cards to go.");
     expect(STRINGS.lead.about(null)).toBeNull();
     expect(STRINGS.lead.about(0.4)).toBe("Under a minute.");
     expect(STRINGS.lead.about(1)).toBe("About 1 minute.");

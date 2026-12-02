@@ -57,6 +57,23 @@ const rootOf = (children: DeckTreeNodeWithCounts[]) => ({
   ...deck(0, "", [1, 0, 0]),
   children,
 });
+/** The mock's stats with today's answer count set. */
+const answeredToday =
+  (answerCount: number): HomeApi["statsGraphs"] =>
+  async (search, days) => {
+    const r = await commands.statsGraphs(search, days);
+    return r.status === "ok"
+      ? { status: "ok", data: { ...r.data, today: { ...r.data.today, answerCount } } }
+      : r;
+  };
+/** The hero ring's centre (number and word). */
+const ringCentre = () => {
+  const centre = screen
+    .getByRole("progressbar", { name: "Today’s progress" })
+    .parentElement?.querySelector("[data-ring-centre]");
+  if (!centre) throw new Error("no ring centre");
+  return centre;
+};
 
 beforeEach(() => {
   store = installMockIpc("?dataset=typical");
@@ -78,6 +95,15 @@ describe("Today screen", () => {
     // A-P11.01: the main button studies the whole collection.
     expect(within(hero).getByRole("button", { name: "Study All" })).toBeInTheDocument();
     expect(within(hero).getByRole("progressbar", { name: "Today’s progress" })).toBeVisible();
+  });
+
+  it('shows today\'s answers in the ring as "N studied", never as a total (owner, 2026-12-02)', async () => {
+    setup({ api: { ...commands, statsGraphs: answeredToday(25) } });
+    await tiles();
+    const ring = screen.getByRole("progressbar", { name: "Today’s progress" });
+    expect(ring).toHaveAttribute("aria-valuenow", "25");
+    expect(ring).toHaveAttribute("aria-valuetext", "25 answers today");
+    expect(ringCentre()).toHaveTextContent(/^25\s*studied$/);
   });
 
   it("shows a tile for each top-level deck with cards due, with spoken counts and Study", async () => {
@@ -163,10 +189,13 @@ describe("Today screen", () => {
     expect(within(tile("Spanish")).getByText("18,204")).toBeInTheDocument();
   });
 
-  it("links to the Decks page for the whole tree", async () => {
+  it("links to the Decks page for the whole tree, counting every deck as that page does", async () => {
     const { user, dispatched } = setup();
     await tiles();
-    await user.click(screen.getByRole("button", { name: "All 4 decks" }));
+    // Every deck, subdecks included (the Decks page's lead says the same number, decks.test).
+    await user.click(
+      screen.getByRole("button", { name: `All ${String(store.decks.length)} decks` }),
+    );
     expect(dispatched).toEqual(["goDecks"]);
   });
 
@@ -189,10 +218,29 @@ describe("Today screen", () => {
     const api: HomeApi = {
       ...commands,
       studyDeckTree: () => ok({ ...rootOf([deck(5, "Spanish", [0, 0, 0])]), newCount: 0 }),
+      statsGraphs: answeredToday(6),
     };
     setup({ api });
     expect(await screen.findByText("Everything due is studied.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Study All" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing is due, with an empty ring and no Study All, when nothing was due or studied", async () => {
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([deck(5, "Spanish", [0, 0, 0])]), newCount: 0 }),
+      statsGraphs: answeredToday(0),
+    };
+    setup({ api });
+    expect(await screen.findByText("Nothing is due today.")).toBeInTheDocument();
+    expect(screen.queryByText("Everything due is studied.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Study All" })).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "0",
+    );
+    // Never "0 of 1" (the AW-REF-a review).
+    expect(ringCentre()).toHaveTextContent(/^0\s*studied$/);
   });
 
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {
@@ -237,6 +285,27 @@ describe("Today screen", () => {
     };
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
+    const title = screen.getByRole("heading", { level: 1 });
+    // A second failure: the title stays where it is, and the button says it is working.
+    let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
+    api.studyDeckTree = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+    expect(screen.getByText("Couldn’t load your decks")).toBeInTheDocument();
+    await act(async () => {
+      answer({ status: "error", error: { kind: "Db", message: "x" } });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy");
+    });
+    // Then it loads.
+    api.studyDeckTree = () => commands.studyDeckTree();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await tiles();
