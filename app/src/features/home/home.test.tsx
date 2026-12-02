@@ -1,10 +1,15 @@
+/**
+ * Today (DESIGN_SYSTEM §5.1, AW-REF-a): the hero tile, one tile per top-level deck with cards
+ * due (at most eight), the line about the rest and its link to Decks. The deck tree and its
+ * management moved to the Decks page (`decks.test.tsx`).
+ */
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type MenuAction } from "../../ipc/bindings";
+import { commands, type DeckTreeNodeWithCounts, type MenuAction } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
@@ -29,8 +34,29 @@ function setup(props: Parameters<typeof TodayScreen>[0] = {}) {
   return { bus, dispatched, user };
 }
 
-const tree = () => screen.findByRole("tree", { name: "Decks" });
-const row = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
+/** The deck tiles, once loaded. */
+const tiles = () => screen.findByRole("list", { name: "Decks with cards due" });
+const tile = (name: string) => screen.getByRole("article", { name });
+
+const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
+const deck = (deckId: number, name: string, counts: [number, number, number]) =>
+  ({
+    deckId,
+    name,
+    level: 1,
+    collapsed: false,
+    filtered: false,
+    newCount: counts[0],
+    learnCount: counts[1],
+    reviewCount: counts[2],
+    estimatedSecs: null,
+    totalCards: 0,
+    children: [],
+  }) satisfies DeckTreeNodeWithCounts;
+const rootOf = (children: DeckTreeNodeWithCounts[]) => ({
+  ...deck(0, "", [1, 0, 0]),
+  children,
+});
 
 beforeEach(() => {
   store = installMockIpc("?dataset=typical");
@@ -43,136 +69,46 @@ afterEach(() => {
 });
 
 describe("Today screen", () => {
-  it("greets, summarises backend counts and lists decks with spoken counts", async () => {
+  it("greets in the hero tile with the ring, one sentence and Study All", async () => {
     setup();
     expect(screen.getByRole("heading", { level: 1, name: "Good morning" })).toBeInTheDocument();
-    await tree();
-    const summary = screen.getByRole("region", { name: "Today’s summary" });
-    expect(within(summary).getByText(/to review/)).toBeInTheDocument();
+    await tiles();
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    expect(within(hero).getByText(/cards? (is|are) waiting\./)).toBeInTheDocument();
     // A-P11.01: the main button studies the whole collection.
-    expect(within(summary).getByRole("button", { name: "Study All" })).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
-    expect(row("Japanese")).toHaveAccessibleName(/new, \d+ learning, \d+ to review/);
+    expect(within(hero).getByRole("button", { name: "Study All" })).toBeInTheDocument();
+    expect(within(hero).getByRole("progressbar", { name: "Today’s progress" })).toBeVisible();
   });
 
-  it("navigates the tree with the keyboard and opens a deck with Space", async () => {
+  it("shows a tile for each top-level deck with cards due, with spoken counts and Study", async () => {
+    setup();
+    const list = await tiles();
+    const names = within(list)
+      .getAllByRole("article")
+      .map((a) => a.getAttribute("aria-label"));
+    expect(names).toEqual(["Biology", "Japanese", "Spanish"]);
+    const japanese = tile("Japanese");
+    expect(within(japanese).getByText(/new, \d+ learning, \d+ to review/)).toBeInTheDocument();
+    expect(within(japanese).getByRole("button", { name: "Study Japanese" })).toBeVisible();
+    // Subdecks are named on one line.
+    expect(within(tile("Biology")).getByText("Cells")).toBeInTheDocument();
+    // Nothing is due in Default: no tile, but the line under the tiles counts it.
+    expect(screen.queryByRole("article", { name: "Default" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 deck has nothing due today.")).toBeInTheDocument();
+  });
+
+  it("opens a deck from its name", async () => {
     const onOpenDeck = vi.fn();
     const { user } = setup({ onOpenDeck });
-    await tree();
-    await user.click(row("Biology"));
+    await tiles();
+    await user.click(within(tile("Biology")).getByRole("button", { name: /^Biology/ }));
     expect(onOpenDeck).toHaveBeenLastCalledWith(1005);
-    await user.keyboard("{Home}");
-    expect(row("Biology")).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(row("Biology::Cells|Cells")).toHaveFocus();
-    await user.keyboard("{ArrowLeft}");
-    expect(row("Biology")).toHaveFocus();
-    await user.keyboard("{ArrowLeft}");
-    expect(screen.queryByRole("treeitem", { name: /^Cells/ })).not.toBeInTheDocument();
-    await user.keyboard("{ArrowRight}{ArrowDown}");
-    expect(row("Cells")).toHaveFocus();
-    await user.keyboard("{End}");
-    expect(row("Spanish")).toHaveFocus();
-    await user.keyboard(" ");
-    expect(onOpenDeck).toHaveBeenLastCalledWith(1004);
   });
 
-  it("remembers collapsing through the backend", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Biology"));
-    await user.keyboard("{ArrowLeft}");
-    await waitFor(() => {
-      expect(store.decks.find((d) => d.id === 1005)?.common.studyCollapsed).toBe(true);
-    });
-  });
-
-  it("renames inline with Return", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Spanish"));
-    await user.keyboard("{Enter}");
-    const field = screen.getByRole("textbox", { name: "Deck name" });
-    await user.clear(field);
-    await user.type(field, "Español{Enter}");
-    expect(await screen.findByRole("treeitem", { name: /^Español/ })).toBeInTheDocument();
-    expect(store.decks.some((d) => d.name === "Español")).toBe(true);
-  });
-
-  it("renames a subdeck keeping its parent", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Cells"));
-    await user.keyboard("{Enter}");
-    const field = screen.getByRole("textbox", { name: "Deck name" });
-    await user.clear(field);
-    await user.type(field, "Organelles{Enter}");
-    await screen.findByRole("treeitem", { name: /^Organelles/ });
-    expect(store.decks.some((d) => d.name === "Biology::Organelles")).toBe(true);
-  });
-
-  it("deletes with ⌘⌫ and restores with Undo from the toast", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Spanish"));
-    await user.keyboard("{Control>}{Backspace}{/Control}");
-    const alert = await screen.findByRole("alertdialog");
-    expect(alert).toHaveTextContent(
-      /permanently deletes the deck’s statistics, review history and per-card statistics/,
-    );
-    expect(alert).toHaveTextContent(/Undo can bring them back/);
-    expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
-    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
-    await waitFor(() => {
-      expect(screen.queryByRole("treeitem", { name: /^Spanish/ })).not.toBeInTheDocument();
-    });
-    expect(store.decks.some((d) => d.name === "Spanish")).toBe(false);
-    const undo = await screen.findByRole("button", { name: "Undo" });
-    expect(screen.getAllByText(/Deleted “Spanish” and \d+ cards/).length).toBeGreaterThan(0);
-    await user.click(undo);
-    expect(await screen.findByRole("treeitem", { name: /^Spanish/ })).toBeInTheDocument();
-    expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
-  });
-
-  it("deletes from the context menu, but never the Default deck", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
-    const menu = await screen.findByRole("menu", { name: "Deck actions" });
-    expect(within(menu).getByRole("menuitem", { name: /Options/ })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: /Export/ })).toBeInTheDocument();
-    await user.click(within(menu).getByRole("menuitem", { name: /Delete/ }));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
-    );
-    await waitFor(() => {
-      expect(store.decks.some((d) => d.name.startsWith("Japanese"))).toBe(false);
-    });
-
-    await user.pointer({ keys: "[MouseRight]", target: row("Default") });
-    const again = await screen.findByRole("menu", { name: "Deck actions" });
-    expect(within(again).getByRole("menuitem", { name: /Delete/ })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-  });
-
-  it("cancelling the delete confirmation keeps the deck", async () => {
-    const { user } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Spanish"));
-    await user.keyboard("{Delete}");
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
-    );
-    expect(row("Spanish")).toBeInTheDocument();
-    expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
-  });
-
-  it("studies a deck: makes it current, then dispatches studyNow", async () => {
+  it("studies a deck from its tile: makes it current, then dispatches studyNow", async () => {
     const { user, dispatched } = setup();
-    await tree();
-    await user.click(row("Spanish"));
+    await tiles();
+    await user.click(screen.getByRole("button", { name: "Study Spanish" }));
     await waitFor(() => {
       expect(dispatched).toContain("studyNow");
     });
@@ -183,22 +119,85 @@ describe("Today screen", () => {
     store.currentDeckId = 1002;
     const onStudy = vi.fn();
     const { user } = setup({ onStudy });
-    await tree();
+    await tiles();
     await user.click(screen.getByRole("button", { name: "Study All" }));
     expect(onStudy).toHaveBeenCalledWith(null);
     expect(peekStudyScope()).toBe("collection");
-    // The current deck is not touched, and a deck row goes back to the current-deck scope.
+    // The current deck is not touched, and a deck's Study goes back to the current-deck scope.
     expect(store.currentDeckId).toBe(1002);
-    await user.click(row("Spanish"));
+    await user.click(screen.getByRole("button", { name: "Study Spanish" }));
     await waitFor(() => {
       expect(onStudy).toHaveBeenCalledWith(1004);
     });
     expect(peekStudyScope()).toBe("currentDeck");
   });
 
+  it("shows at most eight tiles and says how many more have cards due", async () => {
+    const many = Array.from({ length: 11 }, (_, i) => deck(10 + i, `Deck ${String(i)}`, [1, 0, 0]));
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok(rootOf([...many, deck(99, "Quiet", [0, 0, 0])])),
+    };
+    setup({ api });
+    const list = await tiles();
+    expect(within(list).getAllByRole("article")).toHaveLength(8);
+    expect(screen.getByText("3 more decks have cards due.")).toBeInTheDocument();
+    expect(screen.getByText("1 deck has nothing due today.")).toBeInTheDocument();
+    // The lead counts core's total on the root (1 here, singular), not the tiles.
+    expect(screen.getByRole("region", { name: "Today’s summary" })).toHaveTextContent(
+      /(^|\D)1 card is waiting\./,
+    );
+  });
+
+  it("groups large counts by the locale in the lead and on the tiles", async () => {
+    const big = { ...deck(5, "Spanish", [0, 0, 18_204]), children: [] };
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([big]), newCount: 0, reviewCount: 18_204 }),
+    };
+    setup({ api });
+    await tiles();
+    expect(screen.getByRole("region", { name: "Today’s summary" })).toHaveTextContent(
+      "18,204 cards are waiting.",
+    );
+    expect(within(tile("Spanish")).getByText("18,204")).toBeInTheDocument();
+  });
+
+  it("links to the Decks page for the whole tree", async () => {
+    const { user, dispatched } = setup();
+    await tiles();
+    await user.click(screen.getByRole("button", { name: "All 4 decks" }));
+    expect(dispatched).toEqual(["goDecks"]);
+  });
+
+  it("shows the streak as a fact, and nothing at all without one", async () => {
+    setup({ api: { ...commands, statsStudyStreak: () => ok({ days: 12 }) } });
+    await tiles();
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    expect(within(hero).getByText("day streak").closest("p")).toHaveTextContent(
+      /^12\s*day streak$/,
+    );
+  });
+
+  it("hides the streak line when core reports 0 days", async () => {
+    setup({ api: { ...commands, statsStudyStreak: () => ok({ days: 0 }) } });
+    await tiles();
+    expect(screen.queryByText("day streak")).not.toBeInTheDocument();
+  });
+
+  it("says everything is studied, with no Study All, when nothing is due", async () => {
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([deck(5, "Spanish", [0, 0, 0])]), newCount: 0 }),
+    };
+    setup({ api });
+    expect(await screen.findByText("Everything due is studied.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Study All" })).not.toBeInTheDocument();
+  });
+
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {
     const { user, bus } = setup();
-    await tree();
+    await tiles();
     act(() => {
       bus.dispatch("newDeck", "keyboard");
     });
@@ -206,6 +205,13 @@ describe("Today screen", () => {
     await user.type(field, "Spanish::Verbs{Enter}");
     await screen.findAllByText("Created “Spanish::Verbs”");
     expect(store.decks.some((d) => d.name === "Spanish::Verbs")).toBe(true);
+  });
+
+  it("New Deck beside the Decks heading opens the dialog", async () => {
+    const { user } = setup();
+    await tiles();
+    await user.click(screen.getByRole("button", { name: "New Deck" }));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toBeInTheDocument();
   });
 
   it("shows the welcome state for an empty collection", async () => {
@@ -233,35 +239,6 @@ describe("Today screen", () => {
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await tree();
-  });
-
-  it("reports a failed delete without changing the list", async () => {
-    const api: HomeApi = {
-      ...commands,
-      decksRemove: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
-    };
-    const { user } = setup({ api, onOpenDeck: vi.fn() });
-    await tree();
-    await user.click(row("Spanish"));
-    await user.keyboard("{Delete}");
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
-    );
-    expect(
-      (await screen.findAllByText("Couldn’t delete the deck. Try again.")).length,
-    ).toBeGreaterThan(0);
-    expect(row("Spanish")).toBeInTheDocument();
-  });
-
-  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
-    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
-    await tree();
-    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
-    const menu = await screen.findByRole("menu", { name: "Deck actions" });
-    await user.click(within(menu).getByRole("menuitem", { name: /Add cards/ }));
-    await waitFor(() => {
-      expect(dispatched).toEqual(["openAdd"]);
-    });
+    await tiles();
   });
 });

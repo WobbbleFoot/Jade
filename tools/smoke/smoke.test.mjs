@@ -175,11 +175,11 @@ describe(`real webview (${mode})`, () => {
     }, 30_000);
     assert.match(text, /\w/);
     if (mode === "dist") {
-      // Packaged build: the frame is served by the `jade-card` protocol (`http://jade-card.localhost` on
+      // Packaged build: the frame is served by the `jade-card` protocol (`http://jade-card.frame.localhost` on
       // WebView2), not by a dev server.
       const srcs = await Promise.all((await wd.find("iframe[data-ready]")).map((id) => wd.attr(id, "src")));
       assert.ok(
-        srcs.some((s) => /^(jade-card:|http:\/\/jade-card\.localhost)/.test(s ?? "")),
+        srcs.some((s) => /^(jade-card:\/\/localhost\/|http:\/\/jade-card\.frame\.localhost\/)/.test(s ?? "")),
         `no frame served by jade-card: ${JSON.stringify(srcs)}`,
       );
     }

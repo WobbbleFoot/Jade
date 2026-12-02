@@ -1,6 +1,8 @@
 //! Small HTTP helpers shared by the protocols: percent-decoding, ranges, MIME types.
 
-use tauri::http::{Response, StatusCode, header};
+use tauri::http::{Request, Response, StatusCode, header};
+
+use super::csp::{UrlForm, handler_host};
 
 /// Percent-decodes a URL path segment. `None` for malformed escapes or invalid UTF-8.
 pub fn percent_decode(input: &str) -> Option<String> {
@@ -155,6 +157,27 @@ fn sniff(head: &[u8]) -> &'static str {
     "application/octet-stream"
 }
 
+/// Whether the host a handler sees (see [`handler_host`]) is one our protocols answer on in
+/// `form`. WebKit has one host, so there is nothing to tell apart; on Windows and Android only the
+/// frame host qualifies. The old `x.localhost` host is one Tauri counts as local to the app, and
+/// no caller uses it, so it is refused outright rather than filtered by content type.
+pub fn serves_host(form: UrlForm, host: Option<&str>) -> bool {
+    match form {
+        UrlForm::Scheme => true,
+        UrlForm::HttpLocalhost => host == Some(handler_host(form)),
+    }
+}
+
+/// The answer for a request on a host our protocols do not serve in `form` (404), `None` when the
+/// host is served. Every protocol calls this before reading anything.
+pub fn refuse_other_hosts(form: UrlForm, req: &Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
+    if serves_host(form, req.uri().host()) {
+        None
+    } else {
+        Some(status(StatusCode::NOT_FOUND))
+    }
+}
+
 /// An empty response with `status` (and the headers every protocol response carries).
 pub fn status(status: StatusCode) -> Response<Vec<u8>> {
     let mut res = Response::new(Vec::new());
@@ -210,6 +233,42 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=9-1"), 100), Full);
         assert_eq!(parse_range(Some("items=0-1"), 100), Full);
         assert_eq!(parse_range(Some("bytes=0-"), 0), Unsatisfiable);
+    }
+
+    /// SEC-S01a r1: which host our protocols answer on. Replaces the round-1 test of the
+    /// document-type gate (`document_types_and_hosts`), whose host assertions all stay: the host
+    /// rule is now applied to every response, so the content-type classification is gone.
+    #[test]
+    fn only_the_frame_host_is_served() {
+        // Windows/Android: only the frame host (as the handler sees it) is answered.
+        assert!(serves_host(UrlForm::HttpLocalhost, Some("frame.localhost")));
+        for host in [
+            Some("localhost"),
+            Some("evil.example"),
+            Some("frame.localhost.evil"),
+            None,
+        ] {
+            assert!(!serves_host(UrlForm::HttpLocalhost, host), "{host:?}");
+        }
+        assert!(serves_host(UrlForm::Scheme, Some("localhost")));
+
+        let req = |uri: &str| Request::builder().uri(uri).body(Vec::new()).unwrap();
+        let refusal =
+            refuse_other_hosts(UrlForm::HttpLocalhost, &req("jade-media://localhost/a.png"))
+                .expect("the old host is refused");
+        assert_eq!(refusal.status(), StatusCode::NOT_FOUND);
+        assert!(refusal.body().is_empty());
+        assert_eq!(refusal.headers()["x-content-type-options"], "nosniff");
+        assert!(
+            refuse_other_hosts(
+                UrlForm::HttpLocalhost,
+                &req("jade-media://frame.localhost/a.png")
+            )
+            .is_none()
+        );
+        assert!(
+            refuse_other_hosts(UrlForm::Scheme, &req("jade-media://localhost/a.png")).is_none()
+        );
     }
 
     #[test]

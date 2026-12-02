@@ -12,6 +12,7 @@
  * Labels are passed in already translated (i18n lives with the caller).
  */
 import { Button as BaseButton } from "@base-ui/react/button";
+import { ChevronRight } from "lucide-react";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 import { cx } from "./cx";
 import { Spinner } from "./Spinner";
@@ -30,6 +31,11 @@ export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "clas
   icon?: ReactNode | undefined;
   /** Stretch to the container's width. */
   fullWidth?: boolean | undefined;
+  /**
+   * A navigation link ("All 4 decks ›"): a trailing chevron that mirrors in right-to-left (§3,
+   * `plain` as a navigation link).
+   */
+  chevron?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -82,6 +88,7 @@ export function Button({
   loading = false,
   icon,
   fullWidth = false,
+  chevron = false,
   disabled = false,
   type = "button",
   className,
@@ -102,6 +109,7 @@ export function Button({
       <span className={cx("inline-flex items-center gap-1.5", loading && "opacity-0")}>
         {icon}
         {children}
+        {chevron && <ChevronRight aria-hidden="true" className="-me-1 rtl:-scale-x-100" />}
       </span>
       {loading && (
         <span className="absolute inset-0 flex items-center justify-center">
