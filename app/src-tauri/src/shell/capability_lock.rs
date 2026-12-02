@@ -4,7 +4,7 @@
 //! command, a new window or a widened grant fails here until it is assigned on purpose.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
@@ -13,10 +13,10 @@ mod tests {
     use crate::commands::windows::WindowKind;
     use crate::shell::windows::label;
 
-    type Set = BTreeSet<String>;
+    pub(crate) type Set = BTreeSet<String>;
 
     /// Every command in the registry (the same text `build.rs` declares to Tauri).
-    fn registry() -> Set {
+    pub(crate) fn registry() -> Set {
         let src = include_str!("../commands/mod.rs");
         let body = src
             .split("collect_commands![")
@@ -54,7 +54,7 @@ mod tests {
     }
 
     /// Window label -> commands it can call, resolved from every capability file.
-    fn per_window() -> BTreeMap<String, Set> {
+    pub(crate) fn per_window() -> BTreeMap<String, Set> {
         let groups = groups();
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
         let mut out: BTreeMap<String, Set> = BTreeMap::new();
@@ -173,8 +173,14 @@ mod tests {
         }
     }
 
-    /// Card and plugin frames are iframes with opaque origins: no capability may name a remote
-    /// origin (the only way a non-app origin gets IPC) and their CSPs carry no IPC source.
+    /// No capability may ever have a `remote` entry, and none may target a frame label. Why it
+    /// matters (SEC-S01a): on Windows the frames of our protocols are expected to be kept from
+    /// commands because Tauri counts their origin (`http://<scheme>.frame.localhost`) as remote
+    /// (expected to hold until the Windows proof of SEC-S01b), and a remote origin gets exactly
+    /// what a `remote` capability grants, which is nothing while none exists.
+    /// A `remote` entry matching those hosts would give every card and plugin frame commands, so
+    /// this assertion is a security barrier, not housekeeping. The frames' CSPs carry no IPC
+    /// source either, but a CSP is not the IPC barrier (it stops exfiltration).
     #[test]
     fn frames_get_no_capability_and_no_ipc_source() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");

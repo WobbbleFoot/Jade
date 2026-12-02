@@ -7,6 +7,8 @@
 //    HTML entry, public assets, the e2e global setup and recorder) or any app/ path not known;
 //  - every test of a spec file that changed, or that imports (in Node) a changed file;
 //  - for a change inside one function's body: the tests that ran a function overlapping it;
+//  - for a new value of a top-level const that is plain data (no calls or names in it): the tests
+//    that ran a function reading it, in its file or in a module importing it by name;
 //  - for any other change to a module (top level, imports, CSS, JSON, a deleted file): the tests
 //    whose pages loaded it;
 //  - for a new file that an import.meta.glob picks up: the tests that loaded the glob's module;
@@ -210,6 +212,257 @@ export function e2eImports(files) {
 const importNames = (dep, path) =>
   path === dep || path.replace(SCRIPT_RE, "") === dep || path === `${dep}/index.ts` || path === `${dep}/index.tsx`;
 
+const unwrap = (ts, e) => {
+  while (e && (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e))) e = e.expression;
+  return e;
+};
+
+/**
+ * What a top-level statement can do at run time: "type" (erased: types, interfaces, type-only
+ * imports and exports, declare), "import" (loads a module: value imports, re-exports with from),
+ * "export" (export { a, b } of local names), "fn" (a function declaration, or consts that are all
+ * arrow or function expressions: only a call runs it), or "module" (anything else runs on load).
+ */
+export function statementKind(ts, stmt) {
+  const declare = ts.getModifiers?.(stmt)?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword);
+  if (declare || ts.isTypeAliasDeclaration(stmt) || ts.isInterfaceDeclaration(stmt)) return "type";
+  if (ts.isImportDeclaration(stmt)) {
+    const clause = stmt.importClause;
+    if (clause?.isTypeOnly) return "type";
+    const named = clause?.namedBindings;
+    if (clause && !clause.name && named && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every((e) => e.isTypeOnly)) return "type";
+    return "import";
+  }
+  if (ts.isExportDeclaration(stmt)) return stmt.isTypeOnly ? "type" : stmt.moduleSpecifier ? "import" : "export";
+  if (ts.isFunctionDeclaration(stmt)) return stmt.body ? "fn" : "type";
+  if (ts.isVariableStatement(stmt)) {
+    const decls = stmt.declarationList.declarations;
+    const fnLike = (d) => {
+      const init = unwrap(ts, d.initializer);
+      return init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init));
+    };
+    if (decls.length > 0 && decls.every(fnLike)) return "fn";
+  }
+  if (ts.isEmptyStatement(stmt)) return "type";
+  return "module";
+}
+
+/** An expression that is plain data and runs no code: literals, and object and array literals of them. */
+export function isPureLiteral(ts, node) {
+  const e = unwrap(ts, node);
+  if (!e) return false;
+  const K = ts.SyntaxKind;
+  if ([K.StringLiteral, K.NumericLiteral, K.BigIntLiteral, K.NoSubstitutionTemplateLiteral, K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(e.kind)) return true;
+  if (ts.isPrefixUnaryExpression(e)) return (e.operator === K.MinusToken || e.operator === K.PlusToken) && ts.isNumericLiteral(e.operand);
+  if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => ts.isOmittedExpression(x) || isPureLiteral(ts, x));
+  if (ts.isObjectLiteralExpression(e)) {
+    return e.properties.every((p) => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && isPureLiteral(ts, p.initializer));
+  }
+  return false;
+}
+
+/**
+ * A top-level `const` statement whose every declaration is a plain name bound to a pure literal:
+ * { names, exported }. Anything else (let/var, destructuring, declare, a call or a name in the
+ * value) is undefined.
+ */
+export function literalConst(ts, stmt) {
+  if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const)) return undefined;
+  const mods = ts.getModifiers?.(stmt) ?? [];
+  if (mods.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) return undefined;
+  const decls = stmt.declarationList.declarations;
+  if (decls.length === 0 || !decls.every((d) => ts.isIdentifier(d.name) && isPureLiteral(ts, d.initializer))) return undefined;
+  return { names: decls.map((d) => d.name.text), exported: mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) };
+}
+
+const FN_KINDS = (ts) =>
+  new Set([
+    ts.SyntaxKind.FunctionDeclaration,
+    ts.SyntaxKind.FunctionExpression,
+    ts.SyntaxKind.ArrowFunction,
+    ts.SyntaxKind.MethodDeclaration,
+    ts.SyntaxKind.Constructor,
+    ts.SyntaxKind.GetAccessor,
+    ts.SyntaxKind.SetAccessor,
+  ]);
+
+/**
+ * Where a source reads any of `names` at run time: { top, ranges }. `ranges` are the lines of the
+ * innermost function around each read (only a call runs it); `top` is true when a read sits outside
+ * every function (it runs on load, or hands the value on: `export { A }`, `const B = { ...A }`).
+ * Type positions, property names and the declarations themselves are not reads. A local of the same
+ * name counts as a read too (more tests, never fewer).
+ */
+export function readsOf(ts, sf, names) {
+  const fnKinds = FN_KINDS(ts);
+  const out = { top: false, ranges: [] };
+  const isRead = (id) => {
+    const p = id.parent;
+    if (ts.isVariableDeclaration(p) && p.name === id) return false;
+    if ((ts.isPropertyAccessExpression(p) || ts.isQualifiedName(p)) && p.name === id) return false;
+    if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isPropertySignature(p) || ts.isEnumMember(p)) && p.name === id) return false;
+    if (ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p)) return false;
+    for (let a = p; a && a !== sf; a = a.parent) if (ts.isTypeNode(a) && !ts.isExpressionWithTypeArguments(a)) return false;
+    return true;
+  };
+  const visit = (node) => {
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
+    if (ts.isIdentifier(node) && names.has(node.text) && isRead(node)) {
+      let fn = node.parent;
+      while (fn && fn !== sf && !(fnKinds.has(fn.kind) && fn.body)) fn = fn.parent;
+      if (!fn || fn === sf) out.top = true;
+      else out.ranges.push([sf.getLineAndCharacterOfPosition(fn.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(fn.getEnd()).line + 1]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * How `source` (at `path`) imports names from `target`: { escapes, locals }. `locals` are the local
+ * names bound to any of `names`; `escapes` is true when the module is reached in a way a name scan
+ * can't follow: a namespace or default import, a re-export, a dynamic import, or a root-absolute
+ * specifier ("/src/...") that mentions the target's file name. Bare specifiers are packages: the
+ * caller checks that the app defines no import aliases (select.mjs).
+ */
+export function importsFrom(ts, path, source, target, names, resolveFrom) {
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, /x$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const stem = target.replace(/\/index\.[cm]?[jt]sx?$/, "").replace(/^.*\//, "").replace(SCRIPT_RE, "");
+  const hits = (spec) => {
+    if (!spec.startsWith(".")) return spec.startsWith("/") && spec.includes(stem) ? "alias" : false;
+    return resolveFrom(path, spec) === target;
+  };
+  const out = { escapes: false, locals: new Set() };
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const hit = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? hits(node.moduleSpecifier.text) : false;
+      if (hit === "alias") out.escapes = true;
+      else if (hit && ts.isExportDeclaration(node)) {
+        if (!node.isTypeOnly) out.escapes = true;
+      } else if (hit && node.importClause && !node.importClause.isTypeOnly) {
+        const clause = node.importClause;
+        if (clause.name) out.escapes = true;
+        const bound = clause.namedBindings;
+        if (bound && ts.isNamespaceImport(bound)) out.escapes = true;
+        else if (bound) for (const el of bound.elements) if (!el.isTypeOnly && names.has((el.propertyName ?? el.name).text)) out.locals.add(el.name.text);
+      }
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const arg = node.arguments[0];
+      if (!arg || !ts.isStringLiteralLike(arg) || hits(arg.text)) out.escapes = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { ...out, sf };
+}
+
+/** Module specifiers a source loads at run time: { spec -> sideEffectOnly } (type-only ones left out). */
+export function valueImports(ts, fileName, source) {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, /x$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out = new Map();
+  for (const stmt of sf.statements) {
+    if (statementKind(ts, stmt) !== "import") continue;
+    const spec = stmt.moduleSpecifier?.text;
+    if (spec) out.set(spec, ts.isImportDeclaration(stmt) && !stmt.importClause);
+  }
+  return out;
+}
+
+/**
+ * Effects of one changed script on the tests (TEST-OPT B refinement): only code that runs counts.
+ * A hunk inside a function body, or on a top-level function's own lines (its signature included),
+ * reaches only the tests that ran that function. Type-only code, newly added functions and local
+ * export lists change nothing at run time. Real top-level code ("module") reaches every test that
+ * loaded the file. Value imports are compared for the whole file: a module newly imported reaches
+ * the loaders that did not load it yet; a stylesheet, a side-effect import, or a module that loses
+ * its last importer reaches every loader.
+ * A changed top-level `const` bound to a pure literal (literalConst) runs nothing on load: it reaches
+ * the tests that ran a function reading it (readsOf), in this file or, when exported, in the app
+ * modules that import it by name (importsFrom over `importers(path)`, sources at the map's commit);
+ * any read that can't be traced reaches every loader.
+ * `resolve(spec)` -> repo path, "style", or undefined (a package); `stillImported(path)` -> bool;
+ * `importers(path)` -> [{ path, source }] or null (unknown: every loader); `resolveFrom(from, spec)`.
+ * Returns [{ type: "fn", range, path?, why? } | { type: "loaders", why } | { type: "loadersWithout", module }].
+ */
+export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, stillImported, importers, resolveFrom }) {
+  const kindOf = /\.[cm]?tsx$|\.jsx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const parse = (src) => ts.createSourceFile(path, src, ts.ScriptTarget.Latest, true, kindOf);
+  const oldSf = parse(oldSource);
+  const newSf = parse(newSource);
+  const lines = (sf, node) => [sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1];
+  const oldRanges = functionRanges(ts, path, oldSource);
+  const effects = [];
+  // Pure-literal consts whose value changed: name -> { exported, line }.
+  const consts = new Map();
+  for (const hunk of hunks) {
+    const fn = enclosingFunction(oldRanges, hunk);
+    if (fn) {
+      effects.push({ type: "fn", range: fn });
+      continue;
+    }
+    let module = false;
+    const touched = (sf, from, to, oldSide) => {
+      if (to < from) return;
+      for (const stmt of sf.statements) {
+        const [a, b] = lines(sf, stmt);
+        if (b < from || a > to) continue;
+        const kind = statementKind(ts, stmt);
+        const lit = kind === "module" ? literalConst(ts, stmt) : undefined;
+        if (lit) {
+          for (const name of lit.names) consts.set(name, { exported: lit.exported || consts.get(name)?.exported, line: hunk.start });
+        } else if (kind === "module") module = true;
+        else if (kind === "fn" && oldSide) effects.push({ type: "fn", range: [a, b] });
+      }
+    };
+    touched(oldSf, hunk.start, hunk.end, true);
+    touched(newSf, hunk.newStart, hunk.newEnd, false);
+    if (module) effects.push({ type: "loaders", why: `${path}:${hunk.start} changed top-level code` });
+  }
+  // A pure literal runs no code on load: only the code that reads it sees the change. Pick the
+  // tests that ran a function reading it, here or in a module that imports it by name; fall back to
+  // every loader when a read can't be traced (top level, re-export, namespace import, alias).
+  if (consts.size > 0) {
+    const names = new Set(consts.keys());
+    const first = [...consts.values()][0].line;
+    const label = [...names].join(", ");
+    const readers = [];
+    let lost = readsOf(ts, oldSf, names).top || readsOf(ts, newSf, names).top;
+    if (!lost) for (const range of readsOf(ts, oldSf, names).ranges) readers.push({ type: "fn", range, why: `${path}:${range[0]}-${range[1]} reads ${label}, whose value changed` });
+    if (!lost && [...consts.values()].some((c) => c.exported)) {
+      const files = importers?.(path);
+      if (!files) lost = true;
+      for (const file of files ?? []) {
+        const got = importsFrom(ts, file.path, file.source, path, names, resolveFrom);
+        if (got.escapes) lost = true;
+        if (lost) break;
+        if (got.locals.size === 0) continue;
+        const reads = readsOf(ts, got.sf, got.locals);
+        if (reads.top) lost = true;
+        for (const range of reads.ranges) readers.push({ type: "fn", path: file.path, range, why: `${file.path}:${range[0]}-${range[1]} reads ${label} from ${path}, whose value changed` });
+      }
+    }
+    if (lost) effects.push({ type: "loaders", why: `${path}:${first} changed ${label}, read in a way that can't be traced` });
+    else effects.push(...readers);
+  }
+  const before = valueImports(ts, path, oldSource);
+  const after = valueImports(ts, path, newSource);
+  for (const [spec, sideEffect] of after) {
+    if (before.has(spec)) continue;
+    const target = resolve(spec);
+    if (sideEffect || target === "style") effects.push({ type: "loaders", why: `${path} now imports ${spec} for its effects` });
+    else if (target) effects.push({ type: "loadersWithout", module: target });
+  }
+  for (const [spec, sideEffect] of before) {
+    if (after.has(spec)) continue;
+    const target = resolve(spec);
+    if (sideEffect || target === "style" || (target && !stillImported(target))) {
+      effects.push({ type: "loaders", why: `${path} no longer imports ${spec}` });
+    }
+  }
+  return effects;
+}
+
 /**
  * Picks tests. `map` is build-map.mjs's output; `changes` is [{ path, status: "A"|"M"|"D",
  * hunks?, oldRanges? }] (oldRanges: functionRanges of the file at the map's commit); `e2eGraph`
@@ -294,8 +547,35 @@ export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], cu
     }
     const idx = fileIndex.get(change.path);
     if (idx === undefined) continue; // no test loaded it at the map's commit
-    if (change.status === "D" || !SCRIPT_RE.test(change.path) || !change.oldRanges || !change.hunks) {
+    if (change.status === "D" || !SCRIPT_RE.test(change.path) || (!change.effects && (!change.oldRanges || !change.hunks))) {
       pickLoaders(change.path, `${change.path} changed (module level)`);
+      continue;
+    }
+    const pickRan = (fn, file = idx, why = `${change.path}:${fn[0]}-${fn[1]} (a function it ran) changed`) => {
+      if (file === null) return; // no test loaded that file
+      map.tests.forEach((test, i) => {
+        for (const [f, spans] of test.ran) {
+          if (f !== file) continue;
+          if (spans === "all" || spans.some((span) => overlaps(span, fn))) {
+            pick(i, why);
+            break;
+          }
+        }
+      });
+    };
+    if (change.effects) {
+      for (const effect of change.effects) {
+        if (effect.type === "fn") pickRan(effect.range, effect.path ? (fileIndex.get(effect.path) ?? null) : idx, effect.why);
+        else if (effect.type === "loaders") pickLoaders(change.path, effect.why);
+        else if (effect.type === "loadersWithout") {
+          const other = fileIndex.get(effect.module);
+          map.tests.forEach((test, i) => {
+            if (test.loaded.includes(idx) && (other === undefined || !test.loaded.includes(other))) {
+              pick(i, `${change.path} now imports ${effect.module}, which this test had not loaded`);
+            }
+          });
+        }
+      }
       continue;
     }
     for (const hunk of change.hunks) {
@@ -304,15 +584,7 @@ export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], cu
         pickLoaders(change.path, `${change.path}:${hunk.start} changed outside any function`);
         continue;
       }
-      map.tests.forEach((test, i) => {
-        for (const [f, spans] of test.ran) {
-          if (f !== idx) continue;
-          if (spans === "all" || spans.some((span) => overlaps(span, fn))) {
-            pick(i, `${change.path}:${fn[0]}-${fn[1]} (a function it ran) changed`);
-            break;
-          }
-        }
-      });
+      pickRan(fn);
     }
   }
   if (current) {

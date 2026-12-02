@@ -30,10 +30,6 @@ on:
         description: "also run the heavy cases at full size (as the nightly job does)"
         type: boolean
         default: false
-      pw_workers:
-        description: "EXPERIMENT ONLY: Playwright workers per e2e shard (empty = default)"
-        type: string
-        default: ""
   schedule:
     - cron: "17 3 * * *" # nightly: heavy
     - cron: "41 4 * * 0" # weekly (Sunday): fork-build
@@ -179,8 +175,8 @@ jobs:
         env:
           GATES_LANE: e2e
           GATES_PW_SHARD: ${{ matrix.shard }}/3
-          GATES_PW_WORKERS: ${{ inputs.pw_workers }}
-          # EXPERIMENT ONLY: the test-impact recorder (app/e2e/impact.ts), to measure its cost.
+          # TEST-OPT B, shadow mode (A-TEST-OPT 3): the recorder (app/e2e/impact.ts) notes what each
+          # test ran; every test still runs. e2e-report turns the records into the impact map.
           PW_IMPACT: "1"
           PW_IMPACT_DIR: ${{ github.workspace }}/target/gates/impact
           FULL: ${{ needs.plan.outputs.full }}
@@ -195,13 +191,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           path: target/gates/blob/*.zip
-      - name: Upload the shard's impact records (EXPERIMENT ONLY)
+      - name: Upload the shard's test-impact records
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: impact-${{ matrix.shard }}
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
           path: target/gates/impact/*.json
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
@@ -218,8 +214,13 @@ jobs:
     needs: [plan, e2e]
     if: needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the impact shadow report downloads an earlier run's map
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the shadow report diffs against an earlier map's commit
       - uses: ./.github/actions/linux-setup
         with:
           node: "true"
@@ -247,25 +248,6 @@ jobs:
         run: |
           f=target/gates/playwright.json
           if [ -f "$f" ]; then python3 -I tools/ci/pw-slowest.py "$f" 15; else echo "no Playwright report in this run"; fi
-      - uses: actions/download-artifact@v4
-        if: always()
-        with:
-          pattern: impact-*
-          merge-multiple: true
-          path: target/gates/impact
-      - name: Build the test-impact map (EXPERIMENT ONLY)
-        if: always()
-        run: |
-          node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact
-          ls -l target/gates/e2e-impact-map.json.gz
-      - name: Upload the test-impact map (EXPERIMENT ONLY)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-impact-map
-          if-no-files-found: warn
-          retention-days: 14
-          path: target/gates/e2e-impact-map.json.gz
       - name: Upload Playwright report (per-test times)
         if: always()
         uses: actions/upload-artifact@v4
@@ -274,6 +256,33 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: target/gates/playwright.json
+      # TEST-OPT B, shadow mode (A-TEST-OPT 3): build this commit's impact map, then report what the
+      # selection would have run for this commit against an earlier main map, and whether it would
+      # have missed a failing test. Report only: never fails the run; every test above ran.
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: impact-*
+          merge-multiple: true
+          path: target/gates/impact
+      - name: Test-impact map and shadow report
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact
+          tools/impact/shadow.sh target/gates/playwright.json target/gates/e2e-impact-shadow.json
+      - name: Upload the test-impact map and shadow report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-impact-map
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            target/gates/e2e-impact-map.json.gz
+            target/gates/e2e-impact-shadow.json
 
   policy:
     name: policy (deny, audit, gitleaks, brand, licences)

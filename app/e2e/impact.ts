@@ -76,7 +76,11 @@ class Recorder {
   private running: Spans | undefined;
   private current: number[] = [];
 
-  constructor(private readonly origin: string) {}
+  private readonly origin: string;
+
+  constructor(origin: string) {
+    this.origin = origin;
+  }
 
   watchContext(context: BrowserContext): void {
     const newPage = context.newPage.bind(context);
@@ -253,10 +257,14 @@ class Recorder {
 
 /** Maps offsets in a served module to its source lines (1-based), via the inline source map. */
 class LineMapper {
-  private constructor(
-    private readonly lineStarts: number[],
-    private readonly segments: (readonly [number, number][])[], // per generated line: [col, srcLine]
-  ) {}
+  private readonly lineStarts: number[];
+  /** Per generated line: [col, srcLine]. */
+  private readonly segments: (readonly [number, number][])[];
+
+  private constructor(lineStarts: number[], segments: (readonly [number, number][])[]) {
+    this.lineStarts = lineStarts;
+    this.segments = segments;
+  }
 
   static async load(url: string): Promise<LineMapper | undefined> {
     if (!/\.(m?[jt]sx?)(\?|$)/.test(new URL(url).pathname)) return undefined;

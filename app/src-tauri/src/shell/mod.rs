@@ -3,9 +3,12 @@
 
 pub mod actions;
 pub mod capability_lock;
+#[cfg(test)]
+mod frame_ipc;
 pub mod legal;
 pub mod media_permission;
 pub mod menu;
+pub mod navigation;
 pub mod open;
 pub mod windows;
 

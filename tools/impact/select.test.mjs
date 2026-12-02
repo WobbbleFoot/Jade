@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  analyzeChange,
   classifyPath,
   codeLines,
   e2eImports,
@@ -11,10 +12,15 @@ import {
   functionRanges,
   globPatterns,
   globToRegExp,
+  importsFrom,
+  isPureLiteral,
   isTriviaHunk,
+  literalConst,
   keyOf,
   parseHunks,
+  readsOf,
   selectTests,
+  statementKind,
   testKey,
   testListLine,
 } from "./lib.mjs";
@@ -191,4 +197,174 @@ test("globToRegExp and globPatterns", () => {
   assert.deepEqual(globPatterns('const m = import.meta.glob("./locales/*/*.json", { eager: true });'), [["./locales/*/*.json"]]);
   assert.deepEqual(globPatterns("import.meta.glob(['./a/*.ts', './b/*.ts'])"), [["./a/*.ts", "./b/*.ts"]]);
   assert.deepEqual(globPatterns("import.meta.glob(`./${dir}/*.ts`)"), [["**"]], "non-literal: everything");
+});
+
+test("statementKind: what each top-level statement can do at run time", () => {
+  const sf = ts.createSourceFile(
+    "k.ts",
+    [
+      'import type { A } from "./a";', // type
+      'import { type B } from "./b";', // type (all specifiers type-only)
+      'import { c } from "./c";', // import
+      'import "./side.css";', // import
+      "type T = number;", // type
+      "interface I { x: number }", // type
+      "export function f() { return 1; }", // fn
+      "export const g = (x: number) => x, h = function () {};", // fn
+      "const N = 3;", // module
+      "register(f);", // module
+      "export { g };", // export
+      'export { d } from "./d";', // import
+      "declare const W: number;", // type
+    ].join("\n"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  assert.deepEqual(
+    sf.statements.map((s) => statementKind(ts, s)),
+    ["type", "type", "import", "import", "type", "type", "fn", "fn", "module", "module", "export", "import", "type"],
+  );
+});
+
+const analyze = (oldSource, newSource, hunks, { resolve = () => undefined, stillImported = () => true, importers, resolveFrom } = {}) =>
+  analyzeChange({ ts, path: "app/src/m.tsx", oldSource, newSource, hunks, resolve, stillImported, importers, resolveFrom });
+
+test("analyzeChange: types, added functions and exports are neutral; a signature reaches its callers' tests", () => {
+  const oldSrc = ["type A = 1;", "export function f(x = 1) {", "  return x;", "}", "export { f as g };"].join("\n");
+  const newSrc = ["type A = 2;", "export function f(x = 2) {", "  return x;", "}", "export function h() {", "  return 0;", "}", "export { f as g, h };"].join("\n");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]), [], "type alias");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]), [{ type: "fn", range: [2, 4] }], "signature");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 4, end: 3, newStart: 5, newEnd: 7 }]), [], "a new function");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 5, end: 5, newStart: 8, newEnd: 8 }]), [], "export list");
+});
+
+test("analyzeChange: real top-level code reaches every loader", () => {
+  const oldSrc = ["const CASES = { a: { n: 0 } };", "register(CASES);"].join("\n");
+  const newSrc = ["const CASES = { a: { n: 1 } };", "register(CASES);"].join("\n");
+  const effects = analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]);
+  assert.equal(effects.length, 1);
+  assert.equal(effects[0].type, "loaders");
+});
+
+test("analyzeChange: imports — a new module reaches loaders that lacked it; styles, side effects and dropped modules reach all", () => {
+  const resolve = (spec) => ({ "./x": "app/src/x.ts", "./y": "app/src/y.ts", "./s.css": "style" })[spec];
+  const added = analyze('import { a } from "./x";\n', 'import { a } from "./x";\nimport { b } from "./y";\n', [{ start: 1, end: 0, newStart: 2, newEnd: 2 }], { resolve });
+  assert.deepEqual(added, [{ type: "loadersWithout", module: "app/src/y.ts" }]);
+  const pkg = analyze("", 'import { flushSync } from "react-dom";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.deepEqual(pkg, [], "a named import from a package");
+  const style = analyze("", 'import "./s.css";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.equal(style[0]?.type, "loaders");
+  const sideEffect = analyze("", 'import "pkg/polyfill";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.equal(sideEffect[0]?.type, "loaders");
+  const dropped = (still) => analyze('import { a } from "./x";\n', "", [{ start: 1, end: 1, newStart: 1, newEnd: 0 }], { resolve, stillImported: () => still });
+  assert.deepEqual(dropped(true), [], "x is still imported elsewhere");
+  assert.equal(dropped(false)[0]?.type, "loaders", "x loses its last importer");
+  const typeOnly = analyze("", 'import type { T } from "./y";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.deepEqual(typeOnly, [], "a type-only import");
+});
+
+test("selectTests with effects: loadersWithout picks only the loaders that had not loaded the module", () => {
+  const map = {
+    commit: "c0",
+    files: ["app/src/m.tsx", "app/src/y.ts"],
+    tests: [
+      { project: "chromium", file: "a.spec.ts", titlePath: ["had y"], loaded: [0, 1], ran: [] },
+      { project: "chromium", file: "a.spec.ts", titlePath: ["lacked y"], loaded: [0], ran: [] },
+      { project: "chromium", file: "a.spec.ts", titlePath: ["no m"], loaded: [1], ran: [] },
+    ],
+  };
+  const out = selectTests({ map, changes: [{ path: "app/src/m.tsx", status: "M", hunks: [], effects: [{ type: "loadersWithout", module: "app/src/y.ts" }] }] });
+  assert.deepEqual([...out.tests].map((i) => map.tests[i].titlePath[0]), ["lacked y"]);
+});
+
+const expr = (src) => ts.createSourceFile("x.ts", `const v = ${src};`, ts.ScriptTarget.Latest, true).statements[0].declarationList.declarations[0].initializer;
+const stmt = (src) => ts.createSourceFile("x.ts", src, ts.ScriptTarget.Latest, true).statements[0];
+
+test("isPureLiteral and literalConst: plain data only, no calls, names or spreads", () => {
+  for (const ok of ['"a"', "1", "-2", "true", "null", "`t`", "[1, , 2]", '{ a: { b: [1, "x"] }, "c-d": false }', "{ a: 1 } as const", "{ a: 1 } as const satisfies Record<string, number>"]) {
+    assert.ok(isPureLiteral(ts, expr(ok)), ok);
+  }
+  for (const no of ['t("k")', "x", "{ ...x }", "{ a }", "{ [k]: 1 }", "{ f() { return 1; } }", "() => 1", "`${x}`", "[...x]", "-x", "new Map()", "{ a: x.y }"]) {
+    assert.ok(!isPureLiteral(ts, expr(no)), no);
+  }
+  assert.deepEqual(literalConst(ts, stmt("export const A = { n: 1 }, B = [2];")), { names: ["A", "B"], exported: true });
+  assert.deepEqual(literalConst(ts, stmt("const A = 1;")), { names: ["A"], exported: false });
+  assert.equal(literalConst(ts, stmt("let A = 1;")), undefined, "let can be reassigned on load");
+  assert.equal(literalConst(ts, stmt("const A = 1, B = f();")), undefined, "every declaration must be pure");
+  assert.equal(literalConst(ts, stmt("const { a } = { a: 1 };")), undefined, "destructuring");
+  assert.equal(literalConst(ts, stmt("declare const A: 1;")), undefined);
+});
+
+test("readsOf: reads in functions give their ranges; reads outside any function are top level; types and keys are not reads", () => {
+  const src = [
+    "const A = { x: 1 };", //                                    1 declaration
+    "type K = keyof typeof A;", //                               2 type position
+    "export function f() {", //                                  3
+    "  return A.x;", //                                          4 read in f
+    "}", //                                                      5
+    "const g = () => ({ A: 1, b: o.A });", //                   6 a key and a property name
+    "class C { m() { const h = () => A; return h; } }", //      7 read in h
+  ].join("\n");
+  const sf = ts.createSourceFile("m.ts", src, ts.ScriptTarget.Latest, true);
+  assert.deepEqual(readsOf(ts, sf, new Set(["A"])), { top: false, ranges: [[3, 5], [7, 7]] });
+  for (const top of ["export { A };", "const B = { ...A };", "register(A);", "export default A;", "class D { static s = A; }"]) {
+    const sf2 = ts.createSourceFile("m.ts", `const A = 1;\n${top}`, ts.ScriptTarget.Latest, true);
+    assert.equal(readsOf(ts, sf2, new Set(["A"])).top, true, top);
+  }
+});
+
+test("importsFrom: named imports bind locals; namespace, default, re-export, dynamic and root-absolute imports escape", () => {
+  const resolveFrom = (_from, spec) => (spec === "./m" || spec === "../src/m" ? "app/src/m.tsx" : undefined);
+  const names = new Set(["A"]);
+  const of = (src) => {
+    const { escapes, locals } = importsFrom(ts, "app/src/u.tsx", src, "app/src/m.tsx", names, resolveFrom);
+    return { escapes, locals: [...locals] };
+  };
+  assert.deepEqual(of('import { A as Cases, B } from "./m";'), { escapes: false, locals: ["Cases"] });
+  assert.deepEqual(of('import { B } from "./m";\nimport { A } from "./other";'), { escapes: false, locals: [] });
+  assert.deepEqual(of('import type { A } from "./m";'), { escapes: false, locals: [] }, "type-only");
+  assert.deepEqual(of('import { type A } from "./m";'), { escapes: false, locals: [] }, "type-only element");
+  assert.deepEqual(of('import { A } from "@tauri-apps/api/m";'), { escapes: false, locals: [] }, "a package");
+  for (const esc of ['import * as M from "./m";', 'import D from "./m";', 'export * from "./m";', 'export { A } from "./m";', 'const l = () => import("./m");', "const l = (p: string) => import(p);", 'import { A } from "/src/m";']) {
+    assert.equal(of(esc).escapes, true, esc);
+  }
+  assert.equal(of('export type { A } from "./m";').escapes, false, "a type-only re-export");
+});
+
+test("analyzeChange: a changed pure-literal const reaches only the functions that read it, here and in its importers", () => {
+  const oldSrc = ["export const CASES = { a: { n: 0 } } as const;", "export type Name = keyof typeof CASES;", "export function get(n: Name) {", "  return CASES[n];", "}", "export function other() {", "  return 1;", "}"].join("\n");
+  const newSrc = oldSrc.replace("n: 0", "n: 1");
+  const hunk = [{ start: 1, end: 1, newStart: 1, newEnd: 1 }];
+  const resolveFrom = (_from, spec) => (spec === "./m" ? "app/src/m.tsx" : undefined);
+  const user = ["import { CASES as C } from \"./m\";", "export function show() {", "  return C.a.n;", "}"].join("\n");
+  assert.deepEqual(analyze(oldSrc, newSrc, hunk, { importers: () => [{ path: "app/src/u.tsx", source: user }], resolveFrom }), [
+    { type: "fn", range: [3, 5], why: "app/src/m.tsx:3-5 reads CASES, whose value changed" },
+    { type: "fn", path: "app/src/u.tsx", range: [2, 4], why: "app/src/u.tsx:2-4 reads CASES from app/src/m.tsx, whose value changed" },
+  ]);
+  const loaders = (opts) => analyze(oldSrc, newSrc, hunk, { resolveFrom, ...opts }).map((e) => e.type);
+  assert.deepEqual(loaders({ importers: () => null }), ["loaders"], "importers unknown (a glob, an alias)");
+  assert.deepEqual(loaders({}), ["loaders"], "no importer scan");
+  assert.deepEqual(loaders({ importers: () => [{ path: "app/src/u.tsx", source: 'import * as M from "./m";' }] }), ["loaders"], "a namespace import");
+  assert.deepEqual(loaders({ importers: () => [{ path: "app/src/u.tsx", source: 'import { CASES } from "./m";\nconst X = { ...CASES };' }] }), ["loaders"], "read on load in the importer");
+  // Not exported: no importer scan needed; a top-level read falls back.
+  const local = ["const T = [1, 2];", "export const f = () => T.length;"].join("\n");
+  assert.deepEqual(analyze(local, local.replace("1, 2", "1, 2, 3"), hunk), [{ type: "fn", range: [2, 2], why: "app/src/m.tsx:2-2 reads T, whose value changed" }]);
+  assert.equal(analyze("const T = [1];\nexport { T };", "const T = [2];\nexport { T };", hunk)[0].type, "loaders");
+  // A call in the value (i18n t(), a factory) runs on load: every loader, as before.
+  assert.equal(analyze('const S = { a: t("a") };\nexport const f = () => S;', 'const S = { a: t("b") };\nexport const f = () => S;', hunk)[0].type, "loaders");
+});
+
+test("selectTests with effects: a reader in another file picks the tests that ran it there", () => {
+  const map = {
+    commit: "c0",
+    files: ["app/src/m.tsx", "app/src/u.tsx"],
+    tests: [
+      { project: "chromium", file: "a.spec.ts", titlePath: ["ran show"], loaded: [0, 1], ran: [[1, [[2, 4]]]] },
+      { project: "chromium", file: "a.spec.ts", titlePath: ["loaded only"], loaded: [0, 1], ran: [[0, [[6, 8]]]] },
+    ],
+  };
+  const effect = (path) => ({ type: "fn", path, range: [2, 4], why: "reads" });
+  const run = (effects) => [...selectTests({ map, changes: [{ path: "app/src/m.tsx", status: "M", hunks: [], effects }] }).tests].map((i) => map.tests[i].titlePath[0]);
+  assert.deepEqual(run([effect("app/src/u.tsx")]), ["ran show"]);
+  assert.deepEqual(run([effect("app/src/never-loaded.tsx")]), [], "a reader no test loaded");
 });

@@ -14,6 +14,7 @@ const URLS = lazyModuleUrls();
 
 const SCREENS_GLOB = [
   "features/home/TodayScreen.tsx",
+  "features/home/DecksScreen.tsx",
   "features/study/StudyScreen.tsx",
   "features/stats/StatsScreen.tsx",
   "features/insights/InsightsRoute.tsx",

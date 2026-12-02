@@ -1,5 +1,13 @@
 import { expect, test } from "./impact";
-import { SECTION_IDS, THEMES, openSection, waitForCardFrames } from "./gallery-helpers";
+import {
+  GALLERY_NOW,
+  GALLERY_PATH,
+  SECTION_IDS,
+  THEMES,
+  openSection,
+  waitForCardFrames,
+  waitUntilSettled,
+} from "./gallery-helpers";
 
 /**
  * Screenshot diffs of every gallery entry in light, dark and increased contrast (P10.07, gate G6).
@@ -17,6 +25,28 @@ for (const theme of THEMES) {
     }
   });
 }
+
+/**
+ * The reference screens in Deep Jade, light and dark (plan change 1: each reference screen gets
+ * its Deep Jade pictures in its own AW-REF step). Opened the way `openSection` opens a section,
+ * plus the palette; `openSection` itself is unchanged.
+ */
+test.describe("gallery Deep Jade", { tag: "@visual" }, () => {
+  for (const theme of ["light", "dark"] as const) {
+    for (const section of ["today", "decks"]) {
+      test(`${section} (deep-jade ${theme})`, async ({ page }) => {
+        const query = new URLSearchParams({ theme, section, palette: "deep-jade" });
+        await page.clock.setFixedTime(GALLERY_NOW);
+        await page.goto(`${GALLERY_PATH}?${query.toString()}`);
+        await expect(page.locator("[data-gallery-ready]")).toBeVisible();
+        await waitUntilSettled(page);
+        await expect(page).toHaveScreenshot(`${section}-deep-jade-${theme}.png`, {
+          fullPage: true,
+        });
+      });
+    }
+  }
+});
 
 test.describe("card frames in the gallery", () => {
   // The Card Detail "error" variant once showed the "card no longer exists" state: its seeded

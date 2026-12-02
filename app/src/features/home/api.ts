@@ -8,6 +8,7 @@ export type HomeApi = Pick<
   typeof commands,
   | "studyDeckTree"
   | "statsGraphs"
+  | "statsStudyStreak"
   | "decksAdd"
   | "decksRename"
   | "decksReparent"
