@@ -1213,3 +1213,108 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
     drop(checkpointer);
     col.close(false).unwrap();
 }
+
+// ---- PERF-CHECKPOINT-d item 1: a poll keeps SQLite's locks on the wal-index. --------------------
+// SQLite guards `<db>-shm` with POSIX fcntl locks, among them a shared "dead man switch" byte
+// that tells any other opener the wal-index is live. POSIX drops every lock a process holds on a
+// file when the process closes any descriptor to it (sqlite.org/howtocorrupt.html §2.2), so the
+// checkpointer must only ever reach the file through SQLite, which shares one descriptor per file
+// within the process. Linux lists every lock in /proc/locks; the test counts ours on `-shm`.
+
+/// POSIX locks this process holds on `<db>-shm` (/proc/locks: `n: POSIX ADVISORY READ|WRITE pid
+/// maj:min:inode start end`). The inode comes from `stat`, so counting opens nothing.
+#[cfg(target_os = "linux")]
+fn shm_locks_held_here(db: &Path) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let inode = std::fs::metadata(shm_of(db)).unwrap().ino().to_string();
+    let pid = std::process::id().to_string();
+    std::fs::read_to_string("/proc/locks")
+        .unwrap()
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|f| {
+            f.get(1) == Some(&"POSIX")
+                && f.get(4) == Some(&pid.as_str())
+                && f.get(5).and_then(|id| id.rsplit(':').next()) == Some(inode.as_str())
+        })
+        .count()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reading_the_backlog_and_a_whole_poll_keep_sqlites_wal_index_locks() {
+    let dir = TempDir::new("shm-locks");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    make_scratch(&col);
+    scratch_commit(&col);
+    let held = shm_locks_held_here(&path);
+    assert!(held >= 1, "SQLite holds no lock on its wal-index here");
+
+    let _ = wal_backlog(&path);
+    assert_eq!(
+        shm_locks_held_here(&path),
+        held,
+        "reading the backlog dropped SQLite's locks on the wal-index"
+    );
+    // A poll that runs a pass and then checks what is left (`settled_signature`).
+    scratch_commit(&col);
+    let idle_now = Policy {
+        idle: Duration::ZERO,
+        ..Policy::default()
+    };
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(idle_now, t0);
+    assert!(poll_once(&path, &mut trigger, t0).is_some());
+    assert_eq!(
+        shm_locks_held_here(&path),
+        held,
+        "a poll dropped SQLite's locks on the wal-index"
+    );
+    col.close(false).unwrap();
+}
+
+// ---- PERF-CHECKPOINT-d item 2: the thread watches the file SQLite writes. ----------------------
+// SQLite resolves a symlinked database path and keeps `-wal`/`-shm` beside the real file; a
+// thread watching `<link>-wal` never sees a WAL and never runs a pass.
+#[cfg(unix)]
+#[test]
+fn a_collection_opened_through_a_symlink_is_watched_at_its_real_file() {
+    let dir = TempDir::new("symlink");
+    std::fs::create_dir_all(dir.path("real")).unwrap();
+    std::fs::create_dir_all(dir.path("link")).unwrap();
+    let real = dir.path("real").join("collection.db");
+    let link = dir.path("link").join("collection.db");
+    drop(open(&real));
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let col = open(&link);
+    make_scratch(&col);
+    scratch_commit(&col);
+    let watched = col.storage.checkpointer.as_ref().unwrap().watched();
+    assert!(
+        wal_signature(watched).is_some_and(|s| s.len > 0),
+        "the checkpointer watches {watched:?}, where no WAL is written"
+    );
+    col.close(false).unwrap();
+}
+
+// ---- PERF-CHECKPOINT-d item 3: a backlog means "not done", whatever the signature says. --------
+// On a file system with a coarse mtime, a commit that reuses the WAL in place at the same length
+// within one tick leaves the signature unchanged; a readable backlog still shows the commit.
+#[test]
+fn a_waiting_backlog_is_not_done_even_with_an_unchanged_signature() {
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    assert!(!trigger.decide_with_backlog(sig(8_000, 1), Some(3), t0));
+    assert!(trigger.decide_with_backlog(sig(8_000, 1), Some(3), tick(t0, 20)));
+    trigger.record(sig(8_000, 1), true, tick(t0, 20));
+    // Done and nothing waiting (or unknown): left alone.
+    assert!(!trigger.decide_with_backlog(sig(8_000, 1), Some(0), tick(t0, 100)));
+    assert!(!trigger.decide_with_backlog(sig(8_000, 1), None, tick(t0, 100)));
+    // Same signature, but a commit is waiting: flushed (the WAL has been quiet long enough).
+    assert!(
+        trigger.decide_with_backlog(sig(8_000, 1), Some(3), tick(t0, 100)),
+        "a commit hidden by an unchanged signature is never flushed"
+    );
+}

@@ -615,6 +615,9 @@ impl Drop for Pause {
 pub(crate) struct Checkpointer {
     shared: Arc<Shared>,
     handle: Option<JoinHandle<()>>,
+    /// Tests: the database path the thread watches.
+    #[cfg(test)]
+    db: PathBuf,
 }
 
 impl Checkpointer {
@@ -642,6 +645,8 @@ impl Checkpointer {
     fn spawn_inner(db: PathBuf, policy: Policy, observer: Option<Sender<Pass>>) -> Option<Self> {
         let shared = Arc::new(Shared::default());
         let thread_shared = Arc::clone(&shared);
+        #[cfg(test)]
+        let watched = db.clone();
         let handle = std::thread::Builder::new()
             .name("jade-checkpointer".into())
             .spawn(move || run_thread(&thread_shared, &db, policy, observer.as_ref()))
@@ -649,6 +654,8 @@ impl Checkpointer {
         Some(Self {
             shared,
             handle: Some(handle),
+            #[cfg(test)]
+            db: watched,
         })
     }
 
@@ -700,6 +707,12 @@ impl Checkpointer {
     #[cfg(test)]
     pub(crate) fn shared_arc(&self) -> Arc<Shared> {
         Arc::clone(&self.shared)
+    }
+
+    /// Tests: the database path the thread watches.
+    #[cfg(test)]
+    pub(crate) fn watched(&self) -> &Path {
+        &self.db
     }
 
     /// Whether the thread has not been stopped and joined yet (tests).
