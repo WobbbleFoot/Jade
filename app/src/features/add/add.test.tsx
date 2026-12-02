@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type Note, type Notetype, type Value } from "../../ipc/bindings";
+import { commands, type Note, type Notetype } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { untrustedFields } from "../editor/engine/__fixtures__/display-corpus";
 import { AddWindow, previewOrdinals } from "./AddWindow";
@@ -237,7 +237,7 @@ describe("Add window", { timeout: 30_000 }, () => {
     const notesAdd = vi.fn(commands.notesAdd);
     const configGetJson = vi.fn((key: string) =>
       key === STICKY_KEY
-        ? Promise.resolve({ status: "ok" as const, data: memory as unknown as Value })
+        ? Promise.resolve({ status: "ok" as const, data: memory })
         : commands.configGetJson(key),
     );
     renderAdd({ api: withApi({ notesAdd, configGetJson }) });
