@@ -1,6 +1,7 @@
 /**
- * Test-impact recorder (TEST-OPT B; owner A-TEST-OPT 3). Off unless PW_IMPACT=1: specs import
- * `test` from here, and with the variable unset its fixtures do nothing.
+ * Test-impact recorder (TEST-OPT B; owner A-TEST-OPT 3). SHADOW ONLY: CI still runs every test;
+ * nothing here skips one. Off unless PW_IMPACT=1, and off means off: `test` is then Playwright's
+ * own `test`, unchanged (no fixture, context, CDP session or listener).
  *
  * With PW_IMPACT=1 every test records, per app source file, which functions ran while it ran
  * (Chromium precise coverage, mapped to source lines through Vite's inline source maps), plus every
@@ -331,7 +332,7 @@ export function decodeMappings(mappings: string, own: number): (readonly [number
   return out;
 }
 
-export const test = base.extend<{ impactTest: undefined }, { impactWorker: Recorder | undefined }>({
+const recording = base.extend<{ impactTest: undefined }, { impactWorker: Recorder | undefined }>({
   impactWorker: [
     async ({ browser }, use, workerInfo) => {
       if (!OUT_DIR || browser.browserType().name() !== "chromium") {
@@ -364,3 +365,6 @@ export const test = base.extend<{ impactTest: undefined }, { impactWorker: Recor
     { auto: true },
   ],
 });
+
+/** Playwright's own `test` unless PW_IMPACT=1 (with PW_IMPACT_DIR) turns the recorder on. */
+export const test: typeof base = OUT_DIR ? (recording as unknown as typeof base) : base;
