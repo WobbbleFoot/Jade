@@ -268,10 +268,7 @@ fn unaided_arm(cards: u64) -> u128 {
 fn perf_bench_backup_lock_time() {
     let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
     let flag = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
-    let (unaided, unaided_first) = (
-        flag("JADE_BENCH_UNAIDED"),
-        flag("JADE_BENCH_UNAIDED_FIRST"),
-    );
+    let (unaided, unaided_first) = (flag("JADE_BENCH_UNAIDED"), flag("JADE_BENCH_UNAIDED_FIRST"));
     println!("perf_bench trace start {}", sys_snapshot());
     let mut t0_ms = None;
     if unaided && unaided_first {

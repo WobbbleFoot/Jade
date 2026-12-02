@@ -27,8 +27,7 @@ impl TempDir {
     fn new(tag: &str) -> Self {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("jade-ckpt-{tag}-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("jade-ckpt-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -1081,7 +1080,10 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
         outcome
     });
     outcome.unwrap();
-    assert!(shared.interrupts_sent() > 0, "the upload did not pause the pass");
+    assert!(
+        shared.interrupts_sent() > 0,
+        "the upload did not pause the pass"
+    );
     assert!(
         !col.storage.checkpointer.as_ref().unwrap().is_paused(),
         "the upload left the checkpointer paused"
@@ -1142,7 +1144,10 @@ fn stop_interrupts_a_pass_in_flight() {
             "the endless statement was interrupted"
         );
     });
-    assert!(!gave_up.load(Ordering::SeqCst), "stop did not interrupt the pass");
+    assert!(
+        !gave_up.load(Ordering::SeqCst),
+        "stop did not interrupt the pass"
+    );
     assert!(!checkpointer.is_running());
     col.close(false).unwrap();
 }
