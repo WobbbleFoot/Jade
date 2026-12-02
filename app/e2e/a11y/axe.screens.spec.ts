@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../impact";
 import { APP_THEMES, type ScreenKey, SCREEN_TITLES, axeViolations, goTo, openApp } from "./helpers";
 
 /**

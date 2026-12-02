@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./impact";
 import { waitForCardFrames, waitUntilSettled } from "./gallery-helpers";
 import { modKey } from "./keys";
 

@@ -5,7 +5,7 @@
  * Every wait is for a state (E2E-NO-TIMEOUTS). Layout-shift and long-task entries are
  * Chromium-only; the specs skip those tests elsewhere.
  */
-import { type Locator, type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "../impact";
 import { waitUntilSettled } from "../gallery-helpers";
 
 export interface Shift {

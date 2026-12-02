@@ -5,7 +5,7 @@
  * The probes' controls are in today.spec.ts. Decks has no tiles and no lift (its rows reveal
  * their actions by opacity), so row 21 checks that the list mirrors.
  */
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, expect, test } from "../impact";
 import { waitUntilSettled } from "../gallery-helpers";
 import { goToScreen } from "../i18n/helpers";
 import {
