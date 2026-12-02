@@ -4,16 +4,21 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
 import { mockCommands } from "../../ipc/bindings";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { createQueryClient } from "../../ipc/queries";
 import { type CommandBus, createCommandBus, installCommandBus } from "../../platform";
+import { type ScriptCustomizer, scriptCustomizer } from "./custom-scheduling";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
+import { StudySession } from "./session";
 import { StudyScreen } from "./StudyScreen";
 import { fakeApi } from "./test-fixtures";
+
+// The real customizer, observed: the unmount test checks it is not asked to run after unmount.
+vi.mock(import("./custom-scheduling"), { spy: true });
 
 async function flush() {
   await act(async () => {
@@ -160,8 +165,17 @@ describe("StudyScreen custom script live (CUSTOM-SCRIPT-LIVE)", () => {
 
   it("unmounting during a refresh tears its sandbox down and does nothing afterwards", async () => {
     const errors = vi.spyOn(console, "error");
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+    const starts = vi.spyOn(StudySession.prototype, "start");
     const t = setup("customData.good.v = 1");
     await flush();
+    const session = starts.mock.contexts[0] as StudySession;
+    const customizer = vi.mocked(scriptCustomizer).mock.results.at(-1)?.value as ScriptCustomizer;
+    const customize = vi.spyOn(customizer, "customize");
+    const notified = vi.fn();
+    session.subscribe(notified);
     t.holdNext();
     t.setScript("customData.good.v = 2");
     await t.saved();
@@ -170,11 +184,16 @@ describe("StudyScreen custom script live (CUSTOM-SCRIPT-LIVE)", () => {
     });
     t.unmount();
     expect(t.sandboxes[0]?.resets).toBe(1);
+    notified.mockClear();
+    customize.mockClear();
     t.release();
     await flush();
     // No sandbox after unmount (no orphaned hidden frame), and the script ran no more.
     expect(t.sandboxes).toHaveLength(1);
     expect(allRuns(t.sandboxes)).toHaveLength(2);
+    // The late read changes nothing: no session update and no script run is even asked for.
+    expect(notified).not.toHaveBeenCalled();
+    expect(customize).not.toHaveBeenCalled();
     expect(errors).not.toHaveBeenCalled();
   });
 });

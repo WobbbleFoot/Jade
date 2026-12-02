@@ -82,7 +82,9 @@ export interface StudySessionOptions {
   onLeech?: (cardId: CardId) => void;
   /**
    * P14.02b: runs the custom scheduling script for a card while it is prepared. Resolves to
-   * `null` to keep the core's states. Never awaited by `answer`: a late result is ignored.
+   * `null` to keep the core's states (no script; cached like a result). Rejects when the script
+   * failed: the core's states apply and nothing is cached, so the card's next showing or
+   * `refreshCurrent` runs it again. Never awaited by `answer`: a late result is ignored.
    */
   customizer?: (queued: QueuedCard) => Promise<CustomizedStates | null>;
   /**
@@ -177,7 +179,9 @@ export class StudySession {
   async start(): Promise<void> {
     this.generation += 1;
     const gen = this.generation;
+    // An Undo of a script save restarts the session: no result of the old script may survive it.
     this.customGen += 1;
+    this.custom.clear();
     this.customizing.clear();
     this.onStart?.();
     this.chain = Promise.resolve();
@@ -359,11 +363,11 @@ export class StudySession {
       (result) => {
         if (gen !== this.customGen) return; // an older script (or session) computed this
         this.customizing.delete(id);
-        // `null` (keep the core's states) is cached too, so showing the card doesn't re-run it.
+        // `null` (no script) is cached too, so showing the card doesn't re-run it.
         this.custom.set(id, { original, result });
       },
       () => {
-        // The runner already falls back on every failure.
+        // A failed run is not cached: the core's states apply until a later run succeeds.
         if (gen === this.customGen) this.customizing.delete(id);
       },
     );

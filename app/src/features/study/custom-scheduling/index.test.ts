@@ -143,4 +143,59 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     expect(scriptOf(await c.customize(fakeCard(1)))).toBe('{"s":"customData.good.v = 1"}');
     expect(store.loads).toHaveLength(1);
   });
+
+  it("customize waiting on a superseded load runs the newest script", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    void t.c.refresh();
+    const during = t.c.customize(fakeCard(2));
+    void t.c.refresh();
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    for (let i = 0; i < 10; i += 1) await Promise.resolve(); // the older load settles first
+    t.store.loads[2]?.resolve("customData.good.v = 3");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 3"}');
+  });
+
+  it("an older load's new text stands when the newer load fails", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    const older = t.c.refresh();
+    const during = t.c.customize(fakeCard(2));
+    const newer = t.c.refresh();
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    t.store.loads[2]?.reject(new Error("ipc down"));
+    expect(await older).toBe(true); // the study screen re-runs the shown cards with it
+    expect(await newer).toBe(false);
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 2"}');
+    expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
+  });
+
+  it("refresh after dispose answers false without reading the script", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    t.c.dispose();
+    const r = t.c.refresh();
+    expect(t.store.loads).toHaveLength(1);
+    expect(await r).toBe(false);
+  });
+});
+
+describe("scriptCustomizer.customize results (CUSTOM-SCRIPT-LIVE)", () => {
+  it("a failed run rejects, so the session does not keep its fallback", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const c = scriptCustomizer(
+      () => Promise.resolve("customData.good.v = 1"),
+      "D",
+      () => ({
+        run: () => Promise.resolve({ ok: false, error: "timeout" }),
+        reset: () => undefined,
+      }),
+    );
+    await expect(c.customize(fakeCard(1))).rejects.toThrow();
+  });
+
+  it("no script set resolves null (nothing to run, safe to keep)", async () => {
+    const c = scriptCustomizer(() => Promise.resolve(""), "D", echoSandbox);
+    expect(await c.customize(fakeCard(1))).toBeNull();
+  });
 });

@@ -42,11 +42,7 @@ export function StudyScreen({
     const scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
     const c = api.customScript
-      ? scriptCustomizer(
-          () => api.customScript?.() ?? Promise.resolve(""),
-          deckName,
-          ...(makeSandbox ? [makeSandbox] : []),
-        )
+      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName, makeSandbox)
       : null;
     // CUSTOM-SCRIPT-LIVE: re-read the script; a changed one applies to the shown card and later
     // ones. `refresh` answers false once disposed, so an unmount mid-refresh touches nothing.
@@ -65,9 +61,11 @@ export function StudyScreen({
             customizer: (q) => c.customize(q),
             // Undo/Redo and retry restart the session; Undo of a script save made in this window
             // reaches it only that way. The first start loads the script on first use anyway.
+            // No recustomize: start() just dropped every result and each run from here on waits
+            // for this read, so a recustomize would only run the restarted cards a second time.
             onStart: () => {
               starts += 1;
-              if (starts > 1) reread?.();
+              if (starts > 1) void c.refresh();
             },
           }
         : {},

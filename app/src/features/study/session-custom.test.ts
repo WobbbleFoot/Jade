@@ -287,4 +287,64 @@ describe("StudySession.recustomize (CUSTOM-SCRIPT-LIVE)", () => {
     await settle();
     expect(f.answers[0]?.customData).toBe('{"v":2}');
   });
+
+  it("start() drops finished results too: after an Undo the new script's states are answered", async () => {
+    const s = versioned();
+    const t = setup(s.customizer);
+    await t.session.start();
+    await settle(); // the old script finished for the shown and prefetched cards
+    s.state.version = 2;
+    s.state.calls = [];
+    await t.session.start(); // Undo of a script save restarts the session
+    await settle();
+    expect(s.state.calls).toEqual([1, 2]);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers[0]?.customData).toBe('{"v":2}');
+  });
+
+  it("after start(), answering before the new run finishes uses the core's states", async () => {
+    const s = versioned();
+    const t = setup(s.customizer);
+    await t.session.start();
+    await settle();
+    s.state.hold = true;
+    await t.session.start();
+    await settle();
+    const card = t.session.getSnapshot().current?.queued;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers[0]?.newState).toEqual(card?.states.good);
+    expect(t.answers[0]?.customData).toBeNull();
+  });
+
+  it("a failed run (rejected) is not cached: refreshCurrent runs it again", async () => {
+    const calls: number[] = [];
+    const t = setup((q) => {
+      calls.push(q.card.id);
+      return Promise.reject(new Error("script failed"));
+    });
+    await t.session.start();
+    await settle();
+    calls.length = 0;
+    await t.session.refreshCurrent();
+    await settle();
+    expect(calls).toEqual([1, 2]);
+  });
+
+  it("a null result (no script) is cached: refreshCurrent does not run it again", async () => {
+    const calls: number[] = [];
+    const t = setup((q) => {
+      calls.push(q.card.id);
+      return Promise.resolve(null);
+    });
+    await t.session.start();
+    await settle();
+    calls.length = 0;
+    await t.session.refreshCurrent();
+    await settle();
+    expect(calls).toEqual([]);
+  });
 });
