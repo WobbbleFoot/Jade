@@ -314,10 +314,30 @@ test("the Today summary keeps each count next to its label", async ({ page }) =>
   const pairs = await page.evaluate(() =>
     [...document.querySelectorAll("section bdi")].map((b) => {
       const strong = b.querySelector("strong")?.getBoundingClientRect();
-      const box = b.getBoundingClientRect();
-      // The count opens its island (leftmost, reading left to right inside it) and the island
-      // holds nothing else but the label: a scrambled run puts the count past the label.
-      return { text: b.textContent, ok: !strong || strong.left <= box.left + 1 };
+      if (!strong) return { text: b.textContent, ok: true };
+      // The count opens its island in the island's reading order: leftmost when it reads left
+      // to right, rightmost when the sentence is one right-to-left message (AW-REF-a-fix: the
+      // count is inside its sentence's message, so the pseudo-locale embeds both). A scrambled
+      // run puts the count past its label. The pseudo-locale's own brackets and marks are not
+      // text, so they are left out of the edges.
+      const rtl = /[\u202B\u202E\u2067]/.test(b.textContent ?? "");
+      const edges: number[] = [];
+      const walker = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const text = n.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          if (/[\s[\]\u200E\u200F\u202A-\u202E\u2066-\u2069]/.test(text[i] ?? "")) continue;
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const rect = r.getBoundingClientRect();
+          edges.push(rtl ? rect.right : rect.left);
+        }
+      }
+      const ok = rtl
+        ? strong.right >= Math.max(...edges) - 1
+        : strong.left <= Math.min(...edges) + 1;
+      return { text: b.textContent, ok };
     }),
   );
   expect(pairs.filter((p) => !p.ok)).toEqual([]);
