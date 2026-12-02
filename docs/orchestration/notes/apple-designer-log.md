@@ -1836,6 +1836,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MERGE:** origin/main unchanged `38c72670`; `git switch --detach origin/main` (alone, checked); `git merge --no-ff --no-commit` the branch; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; staged = 37 files, app/ + the spec only; commit **`5cdf81ec`** (parents `38c72670` + `1090ef3d`), author and committer the noreply address; code = `5c456794`, docs/orchestration = main. `git push origin HEAD:main`: `38c72670..5cdf81ec`, plain.
 - **MSG-OUT (msg `c9a222f9`): MERGED 5cdf81ec + MERGE-UNLOCK.** Back on the branch; a watcher waits for main's CI on `5cdf81ec`.
 
+**23:39Z on 2026-12-02 (`date -u` 23:38Z) | CI, MSG | the merge's run cancelled**
+- **CI:** run 46996230548 for `5cdf81ec`: **cancelled** (linux gates, macOS, Windows all cancelled ~2 min in; nothing failed). Run 46985707209 for `38c72670` (22:30Z) still in progress. **MSG-OUT (msg `3dcfa96b`):** asked the master who cancelled it; I re-run it after 46985707209 finishes unless it objects.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
