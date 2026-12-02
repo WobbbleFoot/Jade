@@ -5,11 +5,13 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   classifyPath,
+  codeLines,
   e2eImports,
   enclosingFunction,
   functionRanges,
   globPatterns,
   globToRegExp,
+  isTriviaHunk,
   keyOf,
   parseHunks,
   selectTests,
@@ -40,10 +42,24 @@ test("classifyPath: whole-run files, irrelevant files, app sources, specs, unkno
 test("parseHunks: changed lines, a one-line change, and an insertion", () => {
   const diff = "@@ -10,3 +10,4 @@\n-a\n@@ -20 +21 @@\n-b\n@@ -30,0 +32,2 @@\n+c\n";
   assert.deepEqual(parseHunks(diff), [
-    { start: 10, end: 12 },
-    { start: 20, end: 20 },
-    { start: 30, end: 29 },
+    { start: 10, end: 12, newStart: 10, newEnd: 13 },
+    { start: 20, end: 20, newStart: 21, newEnd: 21 },
+    { start: 30, end: 29, newStart: 32, newEnd: 33 },
   ]);
+});
+
+test("codeLines and isTriviaHunk: comment- and blank-only hunks change nothing; code, template and JSX text do", () => {
+  const before = ["const a = {", "  /** old note */", "  n: 0,", "};", "const t = `x", "", "y`;", "const j = <p>", "  hi", "</p>;"].join("\n");
+  const after = ["const a = {", "  /**", "   * new note", "   */", "  n: 0,", "};", "const t = `x", "", "y`;", "const j = <p>", "  hi", "</p>;"].join("\n");
+  const oldCode = codeLines(ts, "a.tsx", before);
+  const newCode = codeLines(ts, "a.tsx", after);
+  assert.ok(!oldCode.has(2) && oldCode.has(3), "comment line vs code line");
+  assert.ok(oldCode.has(6), "an empty line inside a template string is code");
+  assert.ok(oldCode.has(9), "JSX text is code");
+  assert.equal(isTriviaHunk({ start: 2, end: 2, newStart: 2, newEnd: 4 }, oldCode, newCode), true, "comment rewrite");
+  assert.equal(isTriviaHunk({ start: 3, end: 3, newStart: 5, newEnd: 5 }, oldCode, newCode), false, "n: 0 changed");
+  assert.equal(isTriviaHunk({ start: 6, end: 6, newStart: 8, newEnd: 8 }, oldCode, newCode), false, "inside a template");
+  assert.equal(isTriviaHunk({ start: 2, end: 1, newStart: 2, newEnd: 2 }, oldCode, new Set([2])), false, "code inserted");
 });
 
 const SOURCE = [
