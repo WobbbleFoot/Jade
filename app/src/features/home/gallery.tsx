@@ -75,7 +75,7 @@ const worstRoot: DeckTreeNodeWithCounts = {
             "Neurology",
             "Pathology",
             "Physiology",
-          ].map((name, i) => deck(14 + i, name, [i, 0, i * 3])),
+          ].map((name, i) => deck(40 + i, name, [i, 0, i * 3])),
         ],
       ),
       deck(20, "Filtered: overdue leeches", [0, 0, 57], [], true),
