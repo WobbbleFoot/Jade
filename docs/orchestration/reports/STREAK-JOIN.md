@@ -9,7 +9,7 @@
 - Budgets now asserted in the ignored perf test (`study_summary_200k_cards_within_budget`): streak 5 ms (365 and 1,234 days), session summary 10 ms, orphan-heavy streak 50 ms (medians of 20). The test prints median and max.
 - Merge of main (JADE-RENAME-a): conflicts in the bench and the perf test resolved to the branch content with jade names (`jade-core`, `jade_core`, `jade-` temp prefix). `python3 tools/rename/jade_rename.py --check`: `jade_rename --check: clean`.
 - Plan items: 1 (missed-day mock = streak 1) done in 310a6c39; 2 (URL reset in afterEach) done in 310a6c39; 3 (1,234-day streak, long window asserted separately, unbounded) done in 310a6c39, budget done now; 4 (200k real cards, orphan-heavy variant, perf test and bench) done in 310a6c39; 5 (bench `jade-` temp name + Drop guard) done in 310a6c39; 6 (dated update line in CCR-STUDY-SUMMARY-b) done in 310a6c39.
-- Quick gates: see "Gates" below.
+- `just check-fast`: OK. Quick gates: `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (85s)`.
 
 ### Measurement (quiet slot, 2026-12-02)
 Command: `cargo test -p jade-core --release study_summary_200k -- --ignored --nocapture`. Fixture: 2,000,000 revlog rows, 200,000 real cards, in-memory. Each figure is the median (max) of 20 calls inside one run; three runs each.
@@ -66,4 +66,9 @@ Skills loaded: m10-performance, sql-queries, tdd.
 - The 1,234-day streak's tail (max 6.5 ms in one call of 20) is close to 5 ms on a busy machine; the median assertion leaves room.
 
 ## Gates
-(filled below)
+- `just check-fast`: `check-fast: OK` (vitest 163 files / 2240 tests passed; fmt, clippy, tsc clean).
+- G0 PASS — rust app rename (19s)
+- G1 PASS — rust 1060 vitest 519 (65s) (no #[ignore] flag raised)
+- G8 PASS — brand clean · Rust licences ok (1s)
+- `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (85s)`
+- `python3 tools/rename/jade_rename.py --check`: clean
