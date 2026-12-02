@@ -156,7 +156,8 @@ export function TodayScreen({
       <div className="grid grid-cols-1 items-start gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-6">
           <div className="flex size-20 shrink-0">{slots.ring}</div>
-          <div className="flex min-w-0 flex-1 basis-64 flex-col items-start gap-2">
+          {/* basis-48: ring and text stay side by side down to the default window width. */}
+          <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-2">
             {title}
             {slots.lead}
             <div className="mt-3 flex min-h-(--control-lg) items-center">{slots.action}</div>
