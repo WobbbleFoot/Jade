@@ -13,17 +13,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use athena_core::Collection;
-use athena_core::collection::CollectionBuilder;
-use athena_core::import_export::ImportAnkiPackageOptions;
-use athena_core::notes::Note;
-use athena_core::progress::{CancellationToken, JobContext};
-use athena_core::scheduler::answering::CardAnswer;
-use athena_core::scheduler::states::Rating;
+use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
+use jade_core::import_export::ImportAnkiPackageOptions;
+use jade_core::notes::Note;
+use jade_core::progress::{CancellationToken, JobContext};
+use jade_core::scheduler::answering::CardAnswer;
+use jade_core::scheduler::states::Rating;
 
-const MODE_ENV: &str = "ATHENA_KILL_MODE";
-const PATH_ENV: &str = "ATHENA_KILL_PATH";
-const ABORT_ENV: &str = "ATHENA_KILL_ABORT_AT";
+const MODE_ENV: &str = "JADE_KILL_MODE";
+const PATH_ENV: &str = "JADE_KILL_PATH";
+const ABORT_ENV: &str = "JADE_KILL_ABORT_AT";
 
 /// Libtest name of the worker, as `--exact` needs it: the module path inside the one `it`
 /// binary (crate segment stripped) plus the function name. Tracks file moves automatically.
@@ -312,7 +312,7 @@ fn data_safety_kill_during_backup_never_leaves_a_broken_backup() {
         assert_eq!(count(&path, "SELECT count() FROM notes"), seeded);
 
         // Every published backup is whole: it restores and the restored collection is clean.
-        let published = athena_core::backup::list_backups(&folder).unwrap();
+        let published = jade_core::backup::list_backups(&folder).unwrap();
         assert!(
             published.len() >= run.acked,
             "round {round}: {} backups for {} acknowledged",
@@ -323,12 +323,12 @@ fn data_safety_kill_during_backup_never_leaves_a_broken_backup() {
             let target = dir.join(format!("r{round}-{i}.anki2"));
             let media = dir.join(format!("r{round}-{i}.media"));
             let backup_path = Path::new(&backup.path);
-            athena_core::import_export::import_colpkg(
+            jade_core::import_export::import_colpkg(
                 backup_path,
                 &target,
                 &media,
                 backup_path,
-                athena_core::time::TimestampSecs(0),
+                jade_core::time::TimestampSecs(0),
                 &JobContext::none(),
             )
             .unwrap_or_else(|e| panic!("round {round}: backup {} unusable: {e:?}", backup.path));
@@ -346,7 +346,7 @@ fn data_safety_kill_during_backup_never_leaves_a_broken_backup() {
         let next = col.maybe_backup(&folder, true).unwrap().unwrap();
         assert!(next.exists());
         assert_eq!(
-            athena_core::backup::list_backups(&folder).unwrap().len(),
+            jade_core::backup::list_backups(&folder).unwrap().len(),
             published.len() + 1
         );
     }

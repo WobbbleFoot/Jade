@@ -17,7 +17,7 @@
 
 ### P11.03 — Card frame
 **Read:** ADR-0006; ANALYSIS §14; ARCHITECTURE §6.
-**Do:** Separate Vite entry `card-frame/` built into the `athena-card://` bundle: receives `{html, css, side, theme, platform, fontScale, avTags}` via `postMessage` (origin + schema validated), writes `<div id="qa" class="card cardN nightMode…">`, injects notetype CSS, runs MathJax 3 (bundled), wires replay buttons and the audio playlist (autoplay, wait-for-audio, replay order), scrolls to `#answer` on reveal, reports height via `ResizeObserver`, hosts the type-in input and posts its value back, opens external links via a `link:open` message (app confirms + opens in the system browser).
+**Do:** Separate Vite entry `card-frame/` built into the `jade-card://` bundle: receives `{html, css, side, theme, platform, fontScale, avTags}` via `postMessage` (origin + schema validated), writes `<div id="qa" class="card cardN nightMode…">`, injects notetype CSS, runs MathJax 3 (bundled), wires replay buttons and the audio playlist (autoplay, wait-for-audio, replay order), scrolls to `#answer` on reveal, reports height via `ResizeObserver`, hosts the type-in input and posts its value back, opens external links via a `link:open` message (app confirms + opens in the system browser).
 **Tests:** a card script can't access `parent`, `window.__TAURI__` or IPC (Playwright); MathJax renders; audio queue order.
 **Commit:** `feat(ui): sandboxed card frame (P11.03)`
 

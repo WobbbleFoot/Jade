@@ -29,7 +29,7 @@ function Opt($what, $fix) {
 }
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
-Write-Host "Athena build doctor (Windows)`n"
+Write-Host "Jade build doctor (Windows)`n"
 Write-Host "Toolchains"
 if (Have rustup) {
   if ((rustup toolchain list) -match "^$([regex]::Escape($rustVersion))") { Ok "Rust $rustVersion (rust-toolchain.toml)" }
@@ -47,7 +47,7 @@ elseif (Have corepack) { Bad "pnpm $pnpmVersion" "corepack enable; corepack prep
 else { Bad "pnpm $pnpmVersion" 'npm install -g corepack; corepack enable' }
 
 Write-Host "`nDisk space"
-$minGb = if ($env:ATHENA_MIN_FREE_GB) { [int]$env:ATHENA_MIN_FREE_GB } else { 15 }
+$minGb = if ($env:JADE_MIN_FREE_GB) { [int]$env:JADE_MIN_FREE_GB } else { 15 }
 $drive = (Get-Item $root).PSDrive
 $freeGb = [math]::Floor($drive.Free / 1GB)
 if ($freeGb -lt $minGb) { Bad "at least $minGb GB free on $($drive.Name): (have $freeGb GB)" 'free space, or set CARGO_TARGET_DIR to a bigger disk; a build uses ~10 GB of target\' }

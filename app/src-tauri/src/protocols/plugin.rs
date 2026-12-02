@@ -1,4 +1,4 @@
-//! `athena-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
+//! `jade-plugin://localhost/<id>/<path>`: serves an installed plugin's files (P14.01,
 //! docs/PLUGINS.md). Plugins run in `<iframe sandbox="allow-scripts">` (opaque origin, no
 //! `allow-same-origin`) loaded from `/<id>/__frame.html`, a document the host generates; its CSP
 //! has `connect-src 'none'`, no IPC source and a `sandbox` directive, which keep a hostile bundle
@@ -19,7 +19,7 @@ use super::csp::{UrlForm, plugin_frame_csp};
 use super::http_util::{mime_for, percent_decode, refuse_other_hosts, status};
 use super::plugin_manifest::{Manifest, parse_manifest, safe_rel_path, valid_id};
 
-/// The host-generated SDK every plugin frame loads (`window.athena`).
+/// The host-generated SDK every plugin frame loads (`window.jade`).
 pub const SDK_JS: &str = include_str!("plugin_sdk.js");
 pub const SDK_PATH: &str = "/__sdk.js";
 pub const FRAME_FILE: &str = "__frame.html";
@@ -207,8 +207,8 @@ mod tests {
     fn frame_carries_the_sandboxing_csp_in_both_url_forms() {
         // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
         for (form, base) in [
-            (UrlForm::Scheme, "athena-plugin://localhost"),
-            (UrlForm::HttpLocalhost, "athena-plugin://frame.localhost"),
+            (UrlForm::Scheme, "jade-plugin://localhost"),
+            (UrlForm::HttpLocalhost, "jade-plugin://frame.localhost"),
         ] {
             let req = Request::builder()
                 .uri(format!("{base}/demo.plugin/__frame.html"))
@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn serves_entry_and_sdk_as_javascript() {
-        let res = get("athena-plugin://localhost/demo.plugin/main.js");
+        let res = get("jade-plugin://localhost/demo.plugin/main.js");
         assert_eq!(res.status(), StatusCode::OK);
         assert!(
             res.headers()["content-type"]
@@ -264,7 +264,7 @@ mod tests {
                 .unwrap()
                 .starts_with("text/javascript")
         );
-        let sdk = get("athena-plugin://localhost/__sdk.js");
+        let sdk = get("jade-plugin://localhost/__sdk.js");
         assert_eq!(sdk.body().as_slice(), SDK_JS.as_bytes());
     }
 
@@ -288,7 +288,7 @@ mod tests {
             "/demo.plugin/",
         ] {
             assert_eq!(
-                get(&format!("athena-plugin://localhost{path}")).status(),
+                get(&format!("jade-plugin://localhost{path}")).status(),
                 StatusCode::NOT_FOUND,
                 "{path}"
             );
@@ -316,7 +316,7 @@ mod tests {
         let win = UrlForm::HttpLocalhost;
         for doc in ["__frame.html", "page.html", "page.htm", "logo.svg", "d.pdf"] {
             let on =
-                |host: &str| serve_at(win, &format!("athena-plugin://{host}/demo.plugin/{doc}"));
+                |host: &str| serve_at(win, &format!("jade-plugin://{host}/demo.plugin/{doc}"));
             assert_eq!(on("frame.localhost").status(), StatusCode::OK, "{doc}");
             assert_eq!(
                 on("localhost").status(),
@@ -325,25 +325,25 @@ mod tests {
             );
             let one_host = serve_at(
                 UrlForm::Scheme,
-                &format!("athena-plugin://localhost/demo.plugin/{doc}"),
+                &format!("jade-plugin://localhost/demo.plugin/{doc}"),
             );
             assert_eq!(one_host.status(), StatusCode::OK, "{doc} on WebKit");
         }
         for sub in ["main.js", "style.css", "data.json", "pic.png", "f.woff2"] {
             let res = serve_at(
                 win,
-                &format!("athena-plugin://frame.localhost/demo.plugin/{sub}"),
+                &format!("jade-plugin://frame.localhost/demo.plugin/{sub}"),
             );
             assert_eq!(res.status(), StatusCode::OK, "{sub} on the frame host");
-            let res = serve_at(win, &format!("athena-plugin://localhost/demo.plugin/{sub}"));
+            let res = serve_at(win, &format!("jade-plugin://localhost/demo.plugin/{sub}"));
             assert_eq!(res.status(), StatusCode::NOT_FOUND, "{sub} on the old host");
         }
         assert_eq!(
-            serve_at(win, "athena-plugin://frame.localhost/__sdk.js").status(),
+            serve_at(win, "jade-plugin://frame.localhost/__sdk.js").status(),
             StatusCode::OK
         );
         assert_eq!(
-            serve_at(win, "athena-plugin://localhost/__sdk.js").status(),
+            serve_at(win, "jade-plugin://localhost/__sdk.js").status(),
             StatusCode::NOT_FOUND,
             "the SDK on the old host"
         );
@@ -353,7 +353,7 @@ mod tests {
     fn rejects_writes() {
         let req = Request::builder()
             .method("PUT")
-            .uri("athena-plugin://localhost/demo.plugin/main.js")
+            .uri("jade-plugin://localhost/demo.plugin/main.js")
             .body(Vec::new())
             .unwrap();
         assert_eq!(
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn disk_lookup_stays_inside_the_plugin_folder() {
-        let tmp = std::env::temp_dir().join(format!("athena-plugin-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("jade-plugin-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let p = tmp.join("demo.plugin");
         std::fs::create_dir_all(&p).unwrap();

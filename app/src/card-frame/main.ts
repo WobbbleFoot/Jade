@@ -1,6 +1,6 @@
 /**
  * Card frame entry (frame.html). Loaded only inside the sandboxed iframe; once P09.04 lands it is
- * served from `athena-card://` with a strict CSP instead of the Vite dev server.
+ * served from `jade-card://` with a strict CSP instead of the Vite dev server.
  */
 import type { AudioBackend } from "./audio-queue";
 import type { FrameToHost } from "./protocol";

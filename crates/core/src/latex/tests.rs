@@ -109,7 +109,7 @@ impl Drop for Dir {
 }
 
 fn file_col(tag: &str) -> (Collection, Dir) {
-    let dir = std::env::temp_dir().join(format!("athena-latex-test-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jade-latex-test-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let col = CollectionBuilder::new(dir.join("collection.anki2"))

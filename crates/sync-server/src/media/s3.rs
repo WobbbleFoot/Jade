@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use athena_sync_types::is_valid_sha1_hex;
+use jade_sync_types::is_valid_sha1_hex;
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 

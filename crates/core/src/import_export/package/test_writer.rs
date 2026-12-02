@@ -1,6 +1,6 @@
 //! Test-only builders for synthetic packages of every version (ANALYSIS §20.1 layouts).
 //!
-//! These live here rather than in `athena-testkit` because the testkit crate has no `zip`/`zstd`
+//! These live here rather than in `jade-testkit` because the testkit crate has no `zip`/`zstd`
 //! dependencies yet (see the P08.01 report). Real Anki-exported fixtures arrive with P05.06a.
 
 use std::io::Write;
@@ -20,7 +20,7 @@ pub(crate) struct TestDir(PathBuf);
 impl TestDir {
     pub(crate) fn new() -> Self {
         let path =
-            std::env::temp_dir().join(format!("athena-p0801-test-{:016x}", rand::random::<u64>()));
+            std::env::temp_dir().join(format!("jade-p0801-test-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }

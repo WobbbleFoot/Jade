@@ -1,6 +1,6 @@
 """Normalised public-API snapshot for gate G5 (P00.06). Master-owned.
 
-Captures every `pub` item of athena-core and the Tauri command/event signatures, including the
+Captures every `pub` item of jade-core and the Tauri command/event signatures, including the
 serde/specta attributes that shape the wire format, with doc comments and bodies removed.
 Usage: python3 -I tools/gates/public_api.py > docs/contracts/public-api.txt
 """

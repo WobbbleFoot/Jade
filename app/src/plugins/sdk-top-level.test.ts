@@ -1,6 +1,6 @@
 // SEC-S01a r1: the plugin frame document runs only the host's SDK, and the SDK adds the plugin's
 // entry script only when the document is inside a frame. As a top-level page the document must
-// do nothing useful: no `athena`, no messages, no script of the plugin's.
+// do nothing useful: no `jade`, no messages, no script of the plugin's.
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
@@ -40,9 +40,9 @@ function run(opts: { framed: boolean; entry?: string | null; currentScript?: boo
 }
 
 describe("plugin SDK as a top-level page", () => {
-  it("is inert: no athena, no message, no entry script", () => {
+  it("is inert: no jade, no message, no entry script", () => {
     const { posted, appended, sandbox } = run({ framed: false });
-    expect("athena" in sandbox).toBe(false);
+    expect("jade" in sandbox).toBe(false);
     expect(posted).toEqual([]);
     expect(appended).toEqual([]);
   });
@@ -52,7 +52,7 @@ describe("plugin SDK inside a frame", () => {
   it("announces itself, then loads the entry named by its own script tag as a module", () => {
     const { posted, appended, sandbox } = run({ framed: true });
     expect(posted[0]).toEqual({ v: 1, type: "hello" });
-    expect("athena" in sandbox).toBe(true);
+    expect("jade" in sandbox).toBe(true);
     expect(appended).toEqual([{ type: "module", src: "/demo.plugin/main.js" }]);
   });
 

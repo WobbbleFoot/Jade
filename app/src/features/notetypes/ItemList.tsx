@@ -8,7 +8,7 @@ import { TextField } from "../../design/primitives/TextField";
 import type { NameProblem } from "./logic";
 import { STRINGS } from "./strings";
 
-const DRAG_TYPE = "application/x-athena-notetype-item";
+const DRAG_TYPE = "application/x-jade-notetype-item";
 
 export interface ItemListProps {
   label: string;

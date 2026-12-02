@@ -359,7 +359,7 @@ fn frame_hosts_still_route_to_our_handlers() {
     };
     // The handler sees host `frame.localhost` (after wry's revert) and answers.
     let uri = seen(CARD_SCHEME, "frame.html");
-    assert!(uri.starts_with("athena-card://frame.localhost/"), "{uri}");
+    assert!(uri.starts_with("jade-card://frame.localhost/"), "{uri}");
     let res = card::serve_on(UrlForm::HttpLocalhost, &get(uri), |_| {
         Some(card::Asset {
             bytes: b"<!doctype html>".to_vec(),

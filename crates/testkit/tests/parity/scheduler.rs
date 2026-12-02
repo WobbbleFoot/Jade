@@ -3,19 +3,19 @@
 
 use std::sync::Arc;
 
-use athena_core::cards::{Card, CardQueue, CardType, FsrsMemoryState};
-use athena_core::collection::{Collection, CollectionBuilder};
-use athena_core::config::{BoolKey, ConfigKey};
-use athena_core::deckconfig::LeechAction;
-use athena_core::decks::{FilteredSearchOrder, FilteredSearchTerm};
-use athena_core::ids::{CardId, DeckConfigId, DeckId};
-use athena_core::ops::Op;
-use athena_core::scheduler::answering::CardAnswer;
-use athena_core::scheduler::fuzz::FuzzMode;
-use athena_core::scheduler::states::{
+use jade_core::cards::{Card, CardQueue, CardType, FsrsMemoryState};
+use jade_core::collection::{Collection, CollectionBuilder};
+use jade_core::config::{BoolKey, ConfigKey};
+use jade_core::deckconfig::LeechAction;
+use jade_core::decks::{FilteredSearchOrder, FilteredSearchTerm};
+use jade_core::ids::{CardId, DeckConfigId, DeckId};
+use jade_core::ops::Op;
+use jade_core::scheduler::answering::CardAnswer;
+use jade_core::scheduler::fuzz::FuzzMode;
+use jade_core::scheduler::states::{
     CardState, FilteredState, LearnState, NormalState, Rating, ReviewState,
 };
-use athena_core::time::{FixedClock, TimestampMillis};
+use jade_core::time::{FixedClock, TimestampMillis};
 use serde_json::{Map, Value, json};
 
 use crate::support::{
@@ -260,7 +260,7 @@ pub fn next_states() {
         let mut ours = ours;
         let mut anki = scenario["output"].clone();
         // A-Q22 (intentional departure): the elapsed time of a learning card answered "in the
-        // future" is negative. Anki's `as u32` wraps it (about 136 years); Athena clamps to 0
+        // future" is negative. Anki's `as u32` wraps it (about 136 years); Jade clamps to 0
         // (so `elapsedSecs` is 0 / omitted). Only the wrapped value is excused, never anything else.
         let anki_elapsed = anki["current"]["normal"]["learning"]["elapsedSecs"].as_i64();
         let wrapped = name.contains("answered_in_future")
@@ -288,7 +288,7 @@ pub fn next_states() {
 /// Waits, keeping `lrt` (and a due the generator leaves alone) fixed relative to now. The
 /// generator moves the card's due and revlog into the past; here the clock moves forward.
 fn wait(col: &mut Collection, clock: &FixedClock, id: CardId, days: i64, secs: i64) {
-    use athena_core::cards::CardQueue;
+    use jade_core::cards::CardQueue;
     let delta = days * 86_400 + secs;
     if delta == 0 {
         return;

@@ -23,10 +23,13 @@ export interface SelectOption<V extends string = string> {
   label: ReactNode;
   icon?: ReactNode | undefined;
   disabled?: boolean | undefined;
+  /** Language and direction of this option's own text (a language picker lists each in its own). */
+  lang?: string | undefined;
+  dir?: "ltr" | "rtl" | undefined;
 }
 
 export type SelectSize = "sm" | "md";
-/** `bordered`: a raised pop-up button (forms) · `plain`: borderless (toolbars, table headers). */
+/** `bordered`: a filled pop-up button (forms) · `plain`: no fill (toolbars, table headers). */
 export type SelectVariant = "bordered" | "plain";
 
 export interface SelectProps<V extends string = string> {
@@ -50,13 +53,13 @@ export interface SelectProps<V extends string = string> {
 export const SELECT_TRIGGER =
   "press inline-flex min-w-0 cursor-default items-center justify-between gap-1.5 rounded-sm text-label select-none data-disabled:text-label-disabled [&_svg]:shrink-0 aria-invalid:ring-2 aria-invalid:ring-danger-text";
 export const SELECT_VARIANTS: Readonly<Record<SelectVariant, string>> = {
-  bordered:
-    "bg-elevated shadow-raised ring-1 ring-separator data-disabled:bg-fill-3 data-disabled:shadow-none",
+  bordered: "bg-fill-3",
   plain: "bg-transparent",
 };
+/** Both sizes are `ui`, like the rows of the list: the selected row opens over the trigger. */
 export const SELECT_SIZES: Readonly<Record<SelectSize, string>> = {
-  sm: "min-h-6 ps-2 pe-1 text-subheadline [&_svg]:size-3.5",
-  md: "min-h-7 ps-2.5 pe-1.5 text-body [&_svg]:size-4",
+  sm: "min-h-(--control-sm) ps-2 pe-1 text-ui [&_svg]:size-4",
+  md: "min-h-(--control-md) ps-2.5 pe-1.5 text-ui [&_svg]:size-4",
 };
 export const SELECT_ICON = "flex text-label-2";
 /** Menu surface, at least as wide as the trigger. */
@@ -104,22 +107,37 @@ export function Select<V extends string = string>({
         <BaseSelect.Value
           placeholder={placeholder}
           className="truncate data-placeholder:text-label-3"
-        />
+        >
+          {(selected: V | null) => {
+            const option = options.find((o) => o.value === selected);
+            if (option === undefined) return placeholder;
+            // In the option's own language and direction, as in the open list (SELECT-TRIGGER-LANG).
+            return option.lang === undefined && option.dir === undefined ? (
+              option.label
+            ) : (
+              <span lang={option.lang} dir={option.dir}>
+                {option.label}
+              </span>
+            );
+          }}
+        </BaseSelect.Value>
         <BaseSelect.Icon className={SELECT_ICON}>
           <ChevronsUpDown aria-hidden="true" />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
-        {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
+        {/* eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
         <BaseSelect.Positioner sideOffset={MENU_OFFSET} className="z-50 outline-none">
           <BaseSelect.Popup className={SELECT_POPUP}>
-            {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
+            {/* eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
             <BaseSelect.List className="outline-none">
               {options.map((option) => (
                 <BaseSelect.Item
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
+                  lang={option.lang}
+                  dir={option.dir}
                   className={SELECT_ITEM}
                 >
                   <span className="flex w-4 shrink-0 items-center justify-center">

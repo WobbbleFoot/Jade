@@ -80,9 +80,9 @@ export const SANDBOX_CSP =
 
 /**
  * The frame document. Protocol (host ⇄ frame, `postMessage`):
- * - frame → host `{ type: "athena-sched-ready" }` once;
- * - host → frame `{ type: "athena-sched-run", id, script, input, timeoutMs }`;
- * - frame → host `{ type: "athena-sched-result", id, reply }`, where `reply` is the worker's
+ * - frame → host `{ type: "jade-sched-ready" }` once;
+ * - host → frame `{ type: "jade-sched-run", id, script, input, timeoutMs }`;
+ * - frame → host `{ type: "jade-sched-result", id, reply }`, where `reply` is the worker's
  *   `{ ok: true, states, customData }` / `{ ok: false, error }` or `{ ok: false, error: "timeout" }`.
  */
 export function sandboxDocument(): string {
@@ -94,7 +94,7 @@ const send = (msg) => parent.postMessage(msg, "*");
 addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const data = event.data || {};
-  if (data.type !== "athena-sched-run") return;
+  if (data.type !== "jade-sched-run") return;
   const { id, script, input, timeoutMs } = data;
   let done = false;
   let worker = null;
@@ -105,7 +105,7 @@ addEventListener("message", (event) => {
     clearTimeout(timer);
     if (worker) worker.terminate();
     if (url) URL.revokeObjectURL(url);
-    send({ type: "athena-sched-result", id, reply });
+    send({ type: "jade-sched-result", id, reply });
   };
   // Worker start-up doesn't count against the script: its limit starts once the worker is ready.
   let timer = setTimeout(() => finish({ ok: false, error: "timeout" }), BOOT_TIMEOUT_MS);
@@ -129,7 +129,7 @@ addEventListener("message", (event) => {
     finish({ ok: false, error: String((e && e.message) || e) });
   }
 });
-send({ type: "athena-sched-ready" });
+send({ type: "jade-sched-ready" });
 `;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP}"></head><body><script>${frameScript}</script></body></html>`;
 }

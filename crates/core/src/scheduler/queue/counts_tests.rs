@@ -417,7 +417,7 @@ fn congrats_info_for_an_explicit_deck_keeps_the_current_deck() {
 }
 
 /// Budget (ARCHITECTURE §7): < 100 ms for 500 decks / 200k cards. Measure in release:
-/// `cargo test -p athena-core --release deck_tree_budget`. The time is only asserted in
+/// `cargo test -p jade-core --release deck_tree_budget`. The time is only asserted in
 /// release builds (debug SQLite/Rust is several times slower); debug still checks the result.
 #[test]
 fn deck_tree_budget() {

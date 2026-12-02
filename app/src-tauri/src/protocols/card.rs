@@ -1,4 +1,4 @@
-//! `athena-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
+//! `jade-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
 //!
 //! Serves only the frame document and Vite's hashed `/assets/*` files from the app's embedded
 //! assets. The document carries the strict card CSP; every response allows any origin because
@@ -125,8 +125,8 @@ mod tests {
     fn frame_document_carries_the_card_csp() {
         // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
         for (form, base) in [
-            (UrlForm::Scheme, "athena-card://localhost"),
-            (UrlForm::HttpLocalhost, "athena-card://frame.localhost"),
+            (UrlForm::Scheme, "jade-card://localhost"),
+            (UrlForm::HttpLocalhost, "jade-card://frame.localhost"),
         ] {
             let req = Request::builder()
                 .uri(format!("{base}/frame.html"))
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn frame_scripts_load_cross_origin() {
-        let res = get("athena-card://localhost/assets/cardFrame-abc.js");
+        let res = get("jade-card://localhost/assets/cardFrame-abc.js");
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()["content-type"], "text/javascript");
         assert_eq!(res.headers()["access-control-allow-origin"], "*");
@@ -163,7 +163,7 @@ mod tests {
             "/assets/",
             "/frame.html/../index.html",
         ] {
-            let res = get(&format!("athena-card://localhost{path}"));
+            let res = get(&format!("jade-card://localhost{path}"));
             assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
         }
     }
@@ -183,17 +183,17 @@ mod tests {
         let win = UrlForm::HttpLocalhost;
         for path in ["frame.html", "assets/cardFrame-abc.js"] {
             assert_eq!(
-                serve_at(win, &format!("athena-card://frame.localhost/{path}")).status(),
+                serve_at(win, &format!("jade-card://frame.localhost/{path}")).status(),
                 StatusCode::OK,
                 "{path}"
             );
             for host in ["localhost", "evil.example", "frame.localhost.evil"] {
-                let res = serve_at(win, &format!("athena-card://{host}/{path}"));
+                let res = serve_at(win, &format!("jade-card://{host}/{path}"));
                 assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path} on {host}");
                 assert!(res.body().is_empty());
             }
             assert_eq!(
-                serve_at(UrlForm::Scheme, &format!("athena-card://localhost/{path}")).status(),
+                serve_at(UrlForm::Scheme, &format!("jade-card://localhost/{path}")).status(),
                 StatusCode::OK,
                 "{path} on WebKit"
             );
@@ -204,7 +204,7 @@ mod tests {
     fn rejects_writes() {
         let req = Request::builder()
             .method("POST")
-            .uri("athena-card://localhost/frame.html")
+            .uri("jade-card://localhost/frame.html")
             .body(Vec::new())
             .unwrap();
         assert_eq!(

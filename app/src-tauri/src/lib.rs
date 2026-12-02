@@ -1,4 +1,4 @@
-//! Athena desktop shell. Commands are thin adapters over `athena-core` (ADR-0001).
+//! Jade desktop shell. Commands are thin adapters over `jade-core` (ADR-0001).
 
 pub mod commands;
 pub mod events;
@@ -24,8 +24,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(commands::all())
         .events(events::all())
-        .constant("APP_NAME", athena_core::brand::APP_NAME)
-        .constant("APP_ID", athena_core::brand::APP_ID)
+        .constant("APP_NAME", jade_core::brand::APP_NAME)
+        .constant("APP_ID", jade_core::brand::APP_ID)
         .error_handling(ErrorHandlingMode::Result)
         // One TS type per Rust type (no _Serialize/_Deserialize split); optional fields become `?:`.
         .disable_serde_phases()
@@ -99,7 +99,7 @@ pub fn run() {
     let result = app
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        // Registers `athena://` with the OS (P09.06). Opened links arrive as argv (Linux,
+        // Registers `jade://` with the OS (P09.06). Opened links arrive as argv (Linux,
         // Windows; forwarded by single-instance) or `RunEvent::Opened` (macOS), both handled in
         // `shell::open`, so no `on_open_url` handler (it would deliver each link twice).
         .plugin(tauri_plugin_deep_link::init())
@@ -108,7 +108,7 @@ pub fn run() {
             builder.mount_events(app);
             let root = app.path().app_data_dir()?;
             let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
-            let state = profile::AppState::new(store, Arc::new(athena_core::time::SystemClock));
+            let state = profile::AppState::new(store, Arc::new(jade_core::time::SystemClock));
             // A failed open (e.g. locked by another process) leaves no collection open; the
             // profile UI can still list, create and switch.
             if let Err(err) = state.open_on_launch() {
@@ -123,7 +123,7 @@ pub fn run() {
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(err) = app.deep_link().register_all() {
-                    eprintln!("could not register the athena:// scheme: {err}");
+                    eprintln!("could not register the jade:// scheme: {err}");
                 }
             }
             shell::open::deliver(
@@ -174,7 +174,7 @@ pub fn run() {
         });
     if let Err(err) = result {
         // No logger yet (P09.x); stderr is the only channel before the window exists.
-        eprintln!("failed to run {}: {err}", athena_core::brand::APP_NAME);
+        eprintln!("failed to run {}: {err}", jade_core::brand::APP_NAME);
         std::process::exit(1);
     }
 }
@@ -187,11 +187,11 @@ mod tests {
     #[test]
     fn tauri_conf_matches_brand() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(conf["productName"], athena_core::brand::APP_NAME);
-        assert_eq!(conf["identifier"], athena_core::brand::APP_ID);
+        assert_eq!(conf["productName"], jade_core::brand::APP_NAME);
+        assert_eq!(conf["identifier"], jade_core::brand::APP_ID);
         assert_eq!(
             conf["app"]["windows"][0]["title"],
-            athena_core::brand::APP_NAME
+            jade_core::brand::APP_NAME
         );
         assert_eq!(conf["app"]["windows"][0]["minWidth"], 900);
         assert_eq!(conf["app"]["windows"][0]["minHeight"], 600);
@@ -201,7 +201,7 @@ mod tests {
     /// product name from `APP_NAME` (A-NAME-JADE, amendment: "The <name> contributors").
     #[test]
     fn bundle_metadata_and_os_overrides_carry_the_brand() {
-        let name = athena_core::brand::APP_NAME;
+        let name = jade_core::brand::APP_NAME;
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let bundle = &conf["bundle"];
         assert_eq!(bundle["publisher"], format!("The {name} contributors"));
@@ -231,7 +231,7 @@ mod tests {
         assert!(
             line.contains(&format!(
                 "<string>{} uses the microphone",
-                athena_core::brand::APP_NAME
+                jade_core::brand::APP_NAME
             )),
             "{line}"
         );
@@ -244,7 +244,7 @@ mod tests {
             crate::shell::legal::COPYRIGHT,
             format!(
                 "Copyright © 2026 The {} contributors",
-                athena_core::brand::APP_NAME
+                jade_core::brand::APP_NAME
             )
         );
     }
@@ -253,7 +253,7 @@ mod tests {
     /// separate CI "bindings-drift" job: CI speed policy, ORCHESTRATION §12).
     #[test]
     fn bindings_are_up_to_date() {
-        let dir = std::env::temp_dir().join(format!("athena-bindings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("jade-bindings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let fresh = dir.join("bindings.ts");
         super::export_bindings(&fresh).unwrap();

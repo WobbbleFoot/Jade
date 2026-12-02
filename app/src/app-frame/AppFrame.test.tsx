@@ -66,6 +66,26 @@ const routeIs = (name: string) =>
     expect(title()).toHaveTextContent(name);
   });
 
+describe("AppFrame page tint (DESIGN_SYSTEM §2.1)", () => {
+  it("draws one still tint layer behind the frame, outside main, and nothing opaque over it", () => {
+    renderFrame();
+    const frame = document.querySelector("[data-app-frame]");
+    const tints = document.querySelectorAll("[data-page-tint]");
+    expect(tints).toHaveLength(1);
+    const tint = tints[0];
+    expect(tint?.parentElement).toBe(frame);
+    expect(tint).toHaveAttribute("aria-hidden", "true");
+    expect(tint).toHaveClass("bg-page-tint");
+    expect(tint).toBeEmptyDOMElement();
+    const main = screen.getByRole("main", { name: "Today" });
+    expect(main.contains(tint ?? null)).toBe(false);
+    // The frame paints the page colour once; the column around main adds no fill of its own.
+    expect(frame).toHaveClass("bg-window");
+    expect(main.parentElement).not.toHaveClass("bg-content");
+    expect(main.parentElement).not.toHaveClass("bg-window");
+  });
+});
+
 describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
   it("navigates from the sidebar and goes back/forward from toolbar and keyboard", async () => {
     const user = userEvent.setup();

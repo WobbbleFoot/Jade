@@ -4,9 +4,9 @@
 // to the app, so Tauri's access control is expected to refuse every command from these documents
 // (SEC-S01a; expected to hold until the Windows proof of SEC-S01b has run).
 
-export const MEDIA_SCHEME = "athena-media";
-export const CARD_SCHEME = "athena-card";
-export const PLUGIN_SCHEME = "athena-plugin";
+export const MEDIA_SCHEME = "jade-media";
+export const CARD_SCHEME = "jade-card";
+export const PLUGIN_SCHEME = "jade-plugin";
 
 /** Dev-server fallbacks (Vite serves the frame; media is mocked). */
 export const DEV_CARD_FRAME_URL = "/src/card-frame/frame.html";

@@ -2,7 +2,7 @@
 //! must itself re-parse (idempotence guard).
 #![no_main]
 
-use athena_core::search::normalize_search;
+use jade_core::search::normalize_search;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|text: &str| {

@@ -55,8 +55,6 @@ const TONE: Readonly<Record<DeltaVerdict, string>> = {
   none: "text-label-2",
 };
 
-const ICON_SIZE = 12;
-
 export function DeltaBadge({
   delta,
   unit,
@@ -83,12 +81,12 @@ export function DeltaBadge({
     <span
       data-verdict={verdict}
       className={cx(
-        "inline-flex items-center gap-0.5 whitespace-nowrap text-footnote font-medium tabular-nums",
+        "inline-flex items-center gap-0.5 whitespace-nowrap text-ui font-semibold tabular-nums",
         TONE[verdict],
         className,
       )}
     >
-      <Icon aria-hidden="true" size={ICON_SIZE} strokeWidth={2.5} />
+      <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={2.5} />
       {text ? <span>{text}</span> : null}
       <span className="sr-only">{text ? `, ${spoken}` : spoken}</span>
     </span>

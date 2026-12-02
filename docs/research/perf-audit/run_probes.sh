@@ -10,7 +10,7 @@ out="$S/probe-$label.txt"
 run() { # flags test [env]
   local flags=$1 test=$2; shift 2
   echo "=== flags=[$flags] test=$test $* load=$(cut -d' ' -f1-3 /proc/loadavg)" >> "$out"
-  (cd "$W/crates/core" && timeout 300 env ATHENA_PROTO="$flags" "$@" "$BIN" "$test" --exact --ignored --nocapture --test-threads=1 2>&1 | grep -E "PROBE|^        " >> "$out")
+  (cd "$W/crates/core" && timeout 300 env JADE_PROTO="$flags" "$@" "$BIN" "$test" --exact --ignored --nocapture --test-threads=1 2>&1 | grep -E "PROBE|^        " >> "$out")
 }
 for t in "$@"; do
   case $t in
@@ -23,7 +23,7 @@ for t in "$@"; do
     import)
       run "" probe_audit::probe_audit_export_30k
       for f in "" guidmap "guidmap,stmtcache,rowsql,rowcache"; do run "$f" probe_audit::probe_audit_import_30k; done
-      for f in guidmap ""; do run "$f" probe_audit::probe_audit_import_30k ATHENA_PROBE_INTO_BIG=1; done ;;
+      for f in guidmap ""; do run "$f" probe_audit::probe_audit_import_30k JADE_PROBE_INTO_BIG=1; done ;;
     jobs)
       for f in "" "stmtcache,rowsql,rowcache"; do run "$f" probe_audit::probe_audit_long_jobs; done ;;
   esac

@@ -255,7 +255,7 @@ mod tests {
         let req = |uri: &str| Request::builder().uri(uri).body(Vec::new()).unwrap();
         let refusal = refuse_other_hosts(
             UrlForm::HttpLocalhost,
-            &req("athena-media://localhost/a.png"),
+            &req("jade-media://localhost/a.png"),
         )
         .expect("the old host is refused");
         assert_eq!(refusal.status(), StatusCode::NOT_FOUND);
@@ -264,12 +264,12 @@ mod tests {
         assert!(
             refuse_other_hosts(
                 UrlForm::HttpLocalhost,
-                &req("athena-media://frame.localhost/a.png")
+                &req("jade-media://frame.localhost/a.png")
             )
             .is_none()
         );
         assert!(
-            refuse_other_hosts(UrlForm::Scheme, &req("athena-media://localhost/a.png")).is_none()
+            refuse_other_hosts(UrlForm::Scheme, &req("jade-media://localhost/a.png")).is_none()
         );
     }
 

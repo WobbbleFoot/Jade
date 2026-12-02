@@ -19,7 +19,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - GTK has no Quit/Close Window predefined items → `ShellItem` (`shell.quit`, `shell.closeWindow`) handled in Rust.
 - macOS `transparent` needs Tauri feature `macos-private-api` (requested in P09.05, not yet granted) — sidebar vibrancy is configured but invisible until then.
 - `git reset --soft main` while squashing: main may have moved — only commit your own paths, then `git checkout --` the rest.
-- First `cargo build -p athena-app` takes ~7 min; run long builds in the background.
+- First `cargo build -p jade-app` takes ~7 min; run long builds in the background.
 
 ## Ideas for later steps
 - P09.06 drag & drop / deep links: route through the bus too (e.g. an `import` action with payload) or a separate event.
@@ -27,10 +27,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Menu item enable/disable + Undo/Redo labels (`collection_undo_status`) need a `menu_set_state` command (CCR).
 
 ## Identity & legal (P16.01)
-- Icon master `packaging/icon/athena-icon.svg` → `packaging/icon/render.sh` (rsvg-convert + `pnpm -C app exec tauri icon`). Needs `pnpm -C app install --frozen-lockfile` first.
+- Icon master `packaging/icon/jade-icon.svg` → `packaging/icon/render.sh` (rsvg-convert + `pnpm -C app exec tauri icon`). Needs `pnpm -C app install --frozen-lockfile` first.
 - Notices: `packaging/legal/generate_notices.py` (cargo metadata + pnpm licenses) → `THIRD_PARTY_NOTICES.md`; `--check` for staleness. Regenerate after any dep change.
 - `shell/legal.rs` = About content (licence, SOURCE_URL, credits, compat note); has a dead_code allow until `app_legal` command is registered (requested).
-- Owner pending: trademark check for "Athena", public source URL, copyright holder.
+- Owner pending: trademark check for "Jade", public source URL, copyright holder.
 - Gates: `--paths` takes ONE quoted space-separated string.
 
 ## Command layer (P09.02)
@@ -44,8 +44,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Disk can fill up (ENOSPC): build with CARGO_INCREMENTAL=0; only ever clean your own target/.
 
 ## Opens / deep links (P09.06)
-- `shell/open.rs`: all OS opens/drops/links → validated `deep_link` to main; internal `athena://import?file=`, external only `athena://study/<deck>`. Queue drained by `app_take_deep_links`. TS: `platform/deeplinks.ts` (installDeepLinks).
-- OS registration of athena:// waits on tauri-plugin-deep-link (requested).
+- `shell/open.rs`: all OS opens/drops/links → validated `deep_link` to main; internal `jade://import?file=`, external only `jade://study/<deck>`. Queue drained by `app_take_deep_links`. TS: `platform/deeplinks.ts` (installDeepLinks).
+- OS registration of jade:// waits on tauri-plugin-deep-link (requested).
 ## Periodic (P09.07)
 - `profile/periodic.rs`: Periodic::tick (rollover via core timing, maybe_backup every 5 min; NotImplemented ignored), thread spawned in lib.rs. Hook background-sync idle there (P13.x).
 - TS: queries.ts listens to dayRolledOver (applyDayRollover) and exports useOpenProfile (clears cache).
@@ -75,7 +75,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Handoff rule (§2a): write docs/orchestration/handoffs/<STEP>.md + wip commit before slow gates; delete it in the final commit.
 
 ## Plugins (P14.01a)
-- Plugin Rust lives in `protocols/plugin*.rs` (lib.rs is master-owned). `athena-plugin://localhost/<id>/<path>`; frame doc generated at `/<id>/__frame.html`; SDK at `/__sdk.js` (`plugin_sdk.js`, include_str!).
+- Plugin Rust lives in `protocols/plugin*.rs` (lib.rs is master-owned). `jade-plugin://localhost/<id>/<path>`; frame doc generated at `/<id>/__frame.html`; SDK at `/__sdk.js` (`plugin_sdk.js`, include_str!).
 - TS in `app/src/plugins/`: `capabilities.ts` is the permission table (test-locked to the Rust `Permission` enum); `PluginSession` is the DOM-free broker; `PluginFrame` is the iframe wrapper.
 - P14.01b done: `protocols/plugin_store.rs` (install/uninstall/state, pure), `plugin_commands.rs` (adapters, NOT registered until master adds them to `commands::all()` + bindings; TS `features/plugins/api.ts` calls them by name until then). zip 9.x: `ZipFile::name()` returns `Result`, use `by_index_raw` for metadata, `add_symlink` to build test zips.
 - Approval state is per profile (`<profile dir>/plugins.json`, via `AppState::current_dir`); files are global. A plugin runs only if enabled + approvals cover every declared permission + install stamp (`.install`) matches.
@@ -106,7 +106,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `CardFrame`: a second `ready` blanks the frame (`about:blank`, fresh element on the next card).
 
 ## Real-webview smoke (REAL-WEBVIEW-SMOKE)
-- `tools/smoke/` + `just smoke[-dev|-dist]`: dependency-free Node harness over `/usr/bin/WebKitWebDriver` (no tauri-driver); app needs `TAURI_WEBVIEW_AUTOMATION=true`. README lists caveats (close your Athena: single-instance; port 1420 free).
+- `tools/smoke/` + `just smoke[-dev|-dist]`: dependency-free Node harness over `/usr/bin/WebKitWebDriver` (no tauri-driver); app needs `TAURI_WEBVIEW_AUTOMATION=true`. README lists caveats (close your Jade: single-instance; port 1420 free).
 - Always redirect its output to a file when running from a tool (vite grandchildren hold pipes); children are killed by process group. Do not `pgrep -f` a pattern that appears in your own bash -c line (infinite wait).
 - Dist flavour builds into `target/smoke-dist` (about 4.5 min cold). Case (c) is red until the window screens are mounted (R27).
 
@@ -123,9 +123,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## BRAND-JADE-a (product name Jade)
 - Name flows from `APP_NAME` (brand.rs / brand.ts / bindings.ts line). Conf files and the plist cannot import it, so Rust tests (`lib.rs` tauri_conf / bundle_metadata / info_plist / legal_copyright) and `i18n/brand-name.test.ts` (html titles, catalogues) lock them to it. Only `brand.rs` has a literal "Jade" test.
-- `translate()` always passes `{ appName: APP_NAME }` (explicit param wins). Permanent default: AW strings use `{appName}`; do not remove it as unused. No literal Jade/Athena in `locales/en/*.json` (test).
+- `translate()` always passes `{ appName: APP_NAME }` (explicit param wins). Permanent default: AW strings use `{appName}`; do not remove it as unused. No literal product name (current or former) in `locales/en/*.json` (test).
 - `generate_notices.py` reads APP_NAME from brand.rs. The committed THIRD_PARTY_NOTICES.md was already stale (keyring etc. missing); no gate runs `--check`. Regenerated, so the diff is large. Suggest a gate.
-- Kept internal: athena:// scheme, athena-card/media/plugin protocols, .athenaplugin, window.athena, X-Athena-Sync-Version, localStorage keys, keychain service, icon file name, binary athena-app, APP_ID.
+- Kept internal at the time: the scheme, protocol, plugin, SDK-global, header, icon and binary names (renamed by JADE-RENAME-a on 2026-11-30), and the localStorage keys, keychain service and APP_ID (JADE-RENAME-b and BRAND-JADE-b2).
 - Gallery: only about-{light,dark,light-hc} showed the name. Playwright `--grep` does not match the "@visual" tag text with a space: use `--grep "about"` and check with `--list`.
 - Tools: heredocs and `git -C ..` are refused by the worktree guard; cargo fmt is part of check-fast (run `cargo fmt --all` before it).
 ## BRAND-JADE-b1 (app-id data migration engine)

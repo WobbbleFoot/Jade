@@ -1,9 +1,9 @@
-//! `browser_*` commands. Owner: queues-search. Thin adapters over `athena-core`
+//! `browser_*` commands. Owner: queues-search. Thin adapters over `jade-core`
 //! (ARCHITECTURE §5); the managed `State`/`Window` parameters are invisible to the TS bindings.
 //! Mutations go through `mutate`, which also broadcasts `op_changes`.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, mutate, with_col};
@@ -13,7 +13,7 @@ use crate::profile::{AppState, mutate, with_col};
 #[specta::specta]
 pub async fn browser_columns(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::browser::BrowserColumnInfo>, AppError> {
+) -> Result<Vec<jade_core::browser::BrowserColumnInfo>, AppError> {
     with_col(&state, |col| Ok(col.browser_columns())).await
 }
 
@@ -23,8 +23,8 @@ pub async fn browser_columns(
 pub async fn browser_search(
     state: State<'_, AppState>,
     text: String,
-    mode: athena_core::browser::BrowserMode,
-    column: athena_core::browser::BrowserColumn,
+    mode: jade_core::browser::BrowserMode,
+    column: jade_core::browser::BrowserColumn,
     reverse: bool,
 ) -> Result<Vec<i64>, AppError> {
     with_col(&state, move |col| {
@@ -39,12 +39,12 @@ pub async fn browser_search(
 pub async fn browser_search_page(
     state: State<'_, AppState>,
     search: String,
-    mode: athena_core::browser::BrowserMode,
-    column: athena_core::browser::BrowserColumn,
+    mode: jade_core::browser::BrowserMode,
+    column: jade_core::browser::BrowserColumn,
     reverse: bool,
     offset: u32,
     limit: u32,
-) -> Result<athena_core::browser::BrowserPage, AppError> {
+) -> Result<jade_core::browser::BrowserPage, AppError> {
     with_col(&state, move |col| {
         col.browser_search_page(&search, mode, column, reverse, offset, limit)
     })
@@ -58,9 +58,9 @@ pub async fn browser_search_page(
 pub async fn browser_rows(
     state: State<'_, AppState>,
     ids: Vec<i64>,
-    mode: athena_core::browser::BrowserMode,
-    columns: Vec<athena_core::browser::BrowserColumn>,
-) -> Result<Vec<athena_core::browser::BrowserRow>, AppError> {
+    mode: jade_core::browser::BrowserMode,
+    columns: Vec<jade_core::browser::BrowserColumn>,
+) -> Result<Vec<jade_core::browser::BrowserRow>, AppError> {
     with_col(&state, move |col| col.browser_rows(&ids, mode, &columns)).await
 }
 
@@ -70,9 +70,9 @@ pub async fn browser_rows(
 pub async fn browser_set_deck(
     window: tauri::Window,
     state: State<'_, AppState>,
-    card_ids: Vec<athena_core::ids::CardId>,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    card_ids: Vec<jade_core::ids::CardId>,
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.set_deck(&card_ids, deck_id)).await
 }
 
@@ -82,9 +82,9 @@ pub async fn browser_set_deck(
 pub async fn browser_add_tags(
     window: tauri::Window,
     state: State<'_, AppState>,
-    note_ids: Vec<athena_core::ids::NoteId>,
+    note_ids: Vec<jade_core::ids::NoteId>,
     tags: String,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.add_tags_to_notes(&note_ids, &tags)
     })
@@ -97,9 +97,9 @@ pub async fn browser_add_tags(
 pub async fn browser_remove_tags(
     window: tauri::Window,
     state: State<'_, AppState>,
-    note_ids: Vec<athena_core::ids::NoteId>,
+    note_ids: Vec<jade_core::ids::NoteId>,
     tags: String,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.remove_tags_from_notes(&note_ids, &tags)
     })
@@ -112,8 +112,8 @@ pub async fn browser_remove_tags(
 pub async fn browser_clear_tags(
     window: tauri::Window,
     state: State<'_, AppState>,
-    note_ids: Vec<athena_core::ids::NoteId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    note_ids: Vec<jade_core::ids::NoteId>,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.clear_note_tags(&note_ids)).await
 }
 
@@ -123,12 +123,12 @@ pub async fn browser_clear_tags(
 pub async fn browser_find_replace_tag(
     window: tauri::Window,
     state: State<'_, AppState>,
-    note_ids: Vec<athena_core::ids::NoteId>,
+    note_ids: Vec<jade_core::ids::NoteId>,
     search: String,
     replacement: String,
     regex: bool,
     match_case: bool,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.find_and_replace_tag(&note_ids, &search, &replacement, regex, match_case)
     })
@@ -141,8 +141,8 @@ pub async fn browser_find_replace_tag(
 pub async fn browser_toggle_mark(
     window: tauri::Window,
     state: State<'_, AppState>,
-    note_ids: Vec<athena_core::ids::NoteId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    note_ids: Vec<jade_core::ids::NoteId>,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.toggle_mark_notes(&note_ids)).await
 }
 
@@ -152,8 +152,8 @@ pub async fn browser_toggle_mark(
 pub async fn browser_find_and_replace(
     window: tauri::Window,
     state: State<'_, AppState>,
-    request: athena_core::browser::FindReplaceRequest,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    request: jade_core::browser::FindReplaceRequest,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.find_and_replace(request)).await
 }
 
@@ -161,11 +161,11 @@ pub async fn browser_find_and_replace(
 pub(crate) mod test_support {
     use crate::profile::store::tests::TempDir;
     use crate::profile::{AppState, ProfileStore};
-    use athena_core::Collection;
-    use athena_core::ids::{DeckId, NoteId, NotetypeId};
-    use athena_core::notes::Note;
-    use athena_core::notetype::{CardTemplate, NoteField, Notetype};
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::Collection;
+    use jade_core::ids::{DeckId, NoteId, NotetypeId};
+    use jade_core::notes::Note;
+    use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     /// A temp profile with an open (empty) collection. Keep the `TempDir` alive.
@@ -220,9 +220,9 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{open_state, seed};
-    use athena_core::AppErrorKind;
-    use athena_core::browser::{BrowserColumn, BrowserMode};
-    use athena_core::search::SearchOrder;
+    use jade_core::AppErrorKind;
+    use jade_core::browser::{BrowserColumn, BrowserMode};
+    use jade_core::search::SearchOrder;
 
     #[test]
     fn no_open_collection_is_not_found() {

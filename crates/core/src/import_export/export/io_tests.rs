@@ -124,7 +124,7 @@ fn round_trip(legacy: bool, occlude_inactive: bool) {
     };
     src.export_apkg(&out, opts, &JobContext::none()).unwrap();
     // `tools/parity/check_io_import.py` feeds these to real Anki.
-    if let Ok(d) = std::env::var("ATHENA_EXPORT_DIR") {
+    if let Ok(d) = std::env::var("JADE_EXPORT_DIR") {
         let name = format!(
             "io-{}-{}.apkg",
             ["latest", "legacy"][usize::from(legacy)],

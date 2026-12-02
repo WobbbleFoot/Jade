@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use athena_core::time::Clock;
-use athena_core::{AppError, AppErrorKind, Collection};
+use jade_core::time::Clock;
+use jade_core::{AppError, AppErrorKind, Collection};
 
 use super::DEFAULT_PROFILE;
 use super::lock::CollectionLock;
@@ -220,13 +220,13 @@ where
 mod tests {
     use super::*;
     use crate::profile::store::tests::TempDir;
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
 
     fn state(dir: &TempDir) -> AppState {
         let store = ProfileStore::new(dir.path()).unwrap();
         AppState::new(
             store,
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         )

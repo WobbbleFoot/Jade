@@ -40,7 +40,7 @@ export interface TooltipProps {
 export const TOOLTIP_OFFSET = 6;
 
 export const TOOLTIP_POPUP =
-  "flex max-w-64 items-center gap-2 rounded-sm bg-elevated px-2 py-1 text-footnote text-label shadow-popover origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 data-instant:transition-none motion-reduce:scale-100";
+  "flex max-w-64 items-center gap-2 rounded-sm bg-elevated px-2 py-1 text-ui text-label shadow-popover origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 data-instant:transition-none motion-reduce:scale-100";
 
 /** The tooltip code, in its own chunk. */
 export const tooltipPopup = lazyModule(() => import("./TooltipPopup"));

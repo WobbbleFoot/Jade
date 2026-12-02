@@ -54,6 +54,7 @@ describe("gallery params", () => {
       section: null,
       compare: false,
       palette: "default",
+      textSize: "default",
     });
     const p = parseGalleryParams("?theme=dark-hc&motion=reduce&section=table&compare");
     expect(p).toMatchObject({
@@ -73,9 +74,19 @@ describe("gallery params", () => {
       increaseContrast: "on",
       reduceMotion: "on",
       reduceTransparency: "off",
+      textSize: "default",
     });
     expect(galleryHref({ theme: "dark", section: "toggle" })).toBe("?theme=dark&section=toggle");
     expect(galleryHref({ theme: "light" })).toBe("?");
+  });
+
+  it("sets the text size with ?size, so the walker can check Extra Large (AW-PRIM part f)", () => {
+    const p = parseGalleryParams("?size=xlarge&section=form");
+    expect(p.textSize).toBe("xlarge");
+    expect(galleryAppearance(p).textSize).toBe("xlarge");
+    expect(galleryHref({ section: "form", textSize: "xlarge" })).toBe("?section=form&size=xlarge");
+    expect(galleryHref({ section: "form", textSize: "default" })).toBe("?section=form");
+    expect(parseGalleryParams("?size=huge").textSize).toBe("default");
   });
 
   it("selects a built-in app theme with ?palette (P14.03)", () => {

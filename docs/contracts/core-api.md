@@ -1,6 +1,6 @@
-# Core API contract (`athena-core`)
+# Core API contract (`jade-core`)
 
-_Owner: master. Generated at P00.07 from the skeleton; the source of truth is the code (`cargo doc -p athena-core --all-features`). Public signatures change only through an approved CCR (ORCHESTRATION §4); gate G5 diffs the public API._
+_Owner: master. Generated at P00.07 from the skeleton; the source of truth is the code (`cargo doc -p jade-core --all-features`). Public signatures change only through an approved CCR (ORCHESTRATION §4); gate G5 diffs the public API._
 
 ## Conventions
 
@@ -64,4 +64,4 @@ _Owner: master. Generated at P00.07 from the skeleton; the source of truth is th
 | `time` | master | `TimestampSecs`, `TimestampMillis`, `DAY`, `as_millis()`, `adding_secs()`, `elapsed_since()`, `as_secs()`, `adding_millis()`, `SystemClock`, `FixedClock`, `new()`, `with_offset()`, `at_secs()`, `set()`, `advance_millis()`, `advance_secs()`, `advance_days()`, `set_offset_mins()` |
 | `undo` | core-storage | `UNDO_LIMIT`, `UndoManager`, `transact()` P01.10, `transact_no_undo()` P01.10, `undo()` P01.10, `redo()` P01.10, `undo_status()` P01.10, `clear_undo()` P01.10, `mark_changes()` P01.10 |
 
-**CCR-STUDY-SUMMARY (2026-11-30):** `athena_core::stats` gains `StudyStreak`, `SessionMark`, `SessionSummary` and `Collection::study_streak(&self) -> Result<StudyStreak>`, `Collection::session_mark(&self) -> Result<SessionMark>`, `Collection::session_summary(&self, since_ms: i64) -> Result<SessionSummary>` (read-only; `stats/study_summary.rs`).
+**CCR-STUDY-SUMMARY (2026-11-30):** `jade_core::stats` gains `StudyStreak`, `SessionMark`, `SessionSummary` and `Collection::study_streak(&self) -> Result<StudyStreak>`, `Collection::session_mark(&self) -> Result<SessionMark>`, `Collection::session_summary(&self, since_ms: i64) -> Result<SessionSummary>` (read-only; `stats/study_summary.rs`).

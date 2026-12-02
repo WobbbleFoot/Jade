@@ -151,10 +151,14 @@ export function DonutChart({
                 })
               )}
             </g>
-            <text textAnchor="middle" dy="0.1em" className="fill-label text-title-3 tabular-nums">
+            <text
+              textAnchor="middle"
+              dy="0.1em"
+              className="fill-label text-tile-title font-semibold tabular-nums"
+            >
               {format(activeSlice ? activeSlice.value : total)}
             </text>
-            <text textAnchor="middle" dy="1.6em" className="fill-label-2 text-footnote">
+            <text textAnchor="middle" dy="1.6em" className="fill-label-2 text-ui">
               {activeSlice ? activeSlice.label : (centreLabel ?? messages.total)}
             </text>
           </g>

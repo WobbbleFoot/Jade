@@ -11,7 +11,7 @@ use tauri_specta::Event;
 #[tauri_specta(event_name = "progress")]
 pub struct ProgressEvent {
     pub job_id: u32,
-    pub progress: athena_core::progress::Progress,
+    pub progress: jade_core::progress::Progress,
 }
 
 /// Emitted after every mutation (in addition to the command's own result) so other windows
@@ -20,8 +20,8 @@ pub struct ProgressEvent {
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "op_changes")]
 pub struct OpChangesEvent {
-    pub changes: athena_core::OpChanges,
-    pub op: athena_core::Op,
+    pub changes: jade_core::OpChanges,
+    pub op: jade_core::Op,
     /// Label of the window that caused it (so it can skip its own echo).
     pub origin_window: String,
 }
@@ -39,7 +39,7 @@ pub struct DayRolledOverEvent {
 #[serde(rename_all = "camelCase")]
 #[tauri_specta(event_name = "sync_state")]
 pub struct SyncStateEvent {
-    pub status: athena_core::sync_client::SyncStatus,
+    pub status: jade_core::sync_client::SyncStatus,
 }
 
 /// A deep link or file-open request arrived (P09.06).

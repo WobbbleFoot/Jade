@@ -10,12 +10,13 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
-mapfile -t changed < <(
+# -z and quotePath=false: non-ASCII names come out as real paths (same as tools/ci/changed-paths.sh).
+mapfile -d "" -t changed < <(
   {
-    git diff --name-only "$base"
-    git diff --name-only --cached
-    git ls-files --others --exclude-standard
-  } | sort -u
+    git -c core.quotePath=false diff --name-only --no-renames -z "$base"
+    git -c core.quotePath=false diff --name-only --no-renames -z --cached
+    git -c core.quotePath=false ls-files -z --others --exclude-standard
+  } | sort -zu
 )
 if [ ${#changed[@]} -eq 0 ]; then
   echo "check-fast: nothing changed since $(git rev-parse --short "$base")"

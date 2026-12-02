@@ -92,10 +92,11 @@ export interface SearchFieldProps {
 
 export const DEFAULT_SEARCH_DELAY_MS = 150;
 
-export const SEARCH_FRAME = "ps-2 [&_input]:min-w-16";
-export const SEARCH_LIST_LABEL = "px-2 pt-1 pb-0.5 text-footnote text-label-2 select-none";
+// py-1: chip rows that wrap stay clear of the outline; one line is still --control-field tall.
+export const SEARCH_FRAME = "ps-2 py-1 [&_input]:min-w-16";
+export const SEARCH_LIST_LABEL = "px-2 pt-1 pb-0.5 text-fine text-label-2 select-none";
 export const SEARCH_TOKEN =
-  "inline-flex max-w-48 shrink-0 items-center gap-0.5 rounded-xs bg-accent ps-1.5 pe-0.5 text-subheadline text-accent-fg";
+  "inline-flex max-w-48 shrink-0 items-center gap-0.5 rounded-xs bg-accent ps-1.5 pe-0.5 text-ui text-accent-fg";
 export const SEARCH_TOKEN_REMOVE =
   "relative flex size-4 cursor-default items-center justify-center rounded-xs before:absolute before:-inset-1.5 before:content-[''] hover:bg-fill-1 [&_svg]:size-3";
 
@@ -298,7 +299,7 @@ export function SearchField({
         {text !== "" && !disabled && <ClearButton label={clearLabel} onClear={clear} />}
       </Autocomplete.InputGroup>
       <Autocomplete.Portal>
-        {/* eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
+        {/* eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside */}
         <Autocomplete.Positioner sideOffset={MENU_OFFSET} className="z-50 outline-none">
           <Autocomplete.Popup className={COMBOBOX_POPUP}>
             {listLabel !== undefined && (
@@ -308,11 +309,15 @@ export function SearchField({
             )}
             <Autocomplete.List
               aria-label={listLabel}
-              // eslint-disable-next-line athena/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
+              // eslint-disable-next-line jade/no-bare-outline-none -- non-tabbable popup wrapper: focus lives on the options inside
               className={cx(COMBOBOX_SCROLL, "outline-none")}
             >
               {(item: ListItem) => (
-                <Autocomplete.Item key={item.id} value={item} className={cx(MENU_ITEM, "h-7 px-2")}>
+                <Autocomplete.Item
+                  key={item.id}
+                  value={item}
+                  className={cx(MENU_ITEM, "h-(--row-chrome) px-2")}
+                >
                   {item.icon}
                   <span className="min-w-0 flex-1 truncate">
                     <bdi>{item.label}</bdi>

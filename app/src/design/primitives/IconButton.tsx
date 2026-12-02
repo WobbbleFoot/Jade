@@ -5,7 +5,7 @@
  *   <IconButton label={t("deck.add")} shortcut="Mod+N" onClick={add}><Plus /></IconButton>
  *   <IconButton label={t("sidebar.toggle")} pressed={open}>…</IconButton>   // toggle button
  *
- * Square 28 / 32 / 40 px (≥ 28 px hit target, §7). Icons use `currentColor`.
+ * A circle of 28 / 32 / 44 px, flat at rest (≥ 28 px hit target, §7). Icons use `currentColor`.
  */
 import { Button as BaseButton } from "@base-ui/react/button";
 import type { ComponentPropsWithRef, ReactNode } from "react";
@@ -37,17 +37,18 @@ export interface IconButtonProps extends Omit<
 }
 
 export const ICON_BUTTON_BASE =
-  "press inline-flex shrink-0 items-center justify-center rounded-sm cursor-default select-none [&_svg]:shrink-0";
+  "press inline-flex shrink-0 items-center justify-center rounded-full cursor-default select-none [&_svg]:shrink-0";
 
 export const ICON_BUTTON_VARIANTS: Readonly<Record<IconButtonVariant, string>> = {
   plain: "bg-transparent text-label-2 aria-pressed:bg-fill-2 aria-pressed:text-label",
-  secondary: "bg-elevated text-label shadow-raised aria-pressed:bg-fill-1",
+  secondary:
+    "bg-fill-3 text-label aria-pressed:bg-fill-1 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border",
 };
 
 export const ICON_BUTTON_SIZES: Readonly<Record<IconButtonSize, string>> = {
-  sm: "size-7 [&_svg]:size-4",
-  md: "size-8 [&_svg]:size-4",
-  lg: "size-10 [&_svg]:size-5",
+  sm: "size-(--control-sm) [&_svg]:size-4",
+  md: "size-(--control-md) [&_svg]:size-4",
+  lg: "size-(--control-lg) [&_svg]:size-5",
 };
 
 export function IconButton({

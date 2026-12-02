@@ -3,15 +3,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use athena_core::cards::{Card, CardQueue, CardType};
-use athena_core::collection::{Collection, CollectionBuilder};
-use athena_core::config::BoolKey;
-use athena_core::ids::{CardId, DeckId, NoteId};
-use athena_core::notes::Note;
-use athena_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
-use athena_core::ops::Op;
-use athena_core::scheduler::fuzz::FuzzMode;
-use athena_core::time::FixedClock;
+use jade_core::cards::{Card, CardQueue, CardType};
+use jade_core::collection::{Collection, CollectionBuilder};
+use jade_core::config::BoolKey;
+use jade_core::ids::{CardId, DeckId, NoteId};
+use jade_core::notes::Note;
+use jade_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
+use jade_core::ops::Op;
+use jade_core::scheduler::fuzz::FuzzMode;
+use jade_core::time::FixedClock;
 use serde_json::Value;
 
 /// 2024-03-10 15:30 UTC: 12.5 h before the 04:00 rollover (room for intraday waits).
@@ -59,7 +59,7 @@ pub fn pending(kind: &str, step: &str, why: &str) {
 pub struct Report {
     total: usize,
     failures: Vec<String>,
-    /// Scenarios where Athena deliberately differs from Anki (owner answers; documented in
+    /// Scenarios where Jade deliberately differs from Anki (owner answers; documented in
     /// ANKI_ANALYSIS "Parity departures"): the differing field is asserted, never ignored.
     departures: Vec<String>,
 }

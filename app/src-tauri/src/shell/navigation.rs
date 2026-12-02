@@ -414,12 +414,12 @@ mod tests {
             None
         ));
         for no in [
-            u("http://athena-card.localhost/frame.html"),
-            u("http://athena-plugin.localhost/demo.plugin/__frame.html"),
-            u("https://athena-card.frame.localhost/frame.html"),
-            u("http://athena-card.frame.localhost:8080/frame.html"),
-            u("athena-card://localhost/frame.html"),
-            u("athena-plugin://localhost/demo.plugin/__frame.html"),
+            u("http://jade-card.localhost/frame.html"),
+            u("http://jade-plugin.localhost/demo.plugin/__frame.html"),
+            u("https://jade-card.frame.localhost/frame.html"),
+            u("http://jade-card.frame.localhost:8080/frame.html"),
+            u("jade-card://localhost/frame.html"),
+            u("jade-plugin://localhost/demo.plugin/__frame.html"),
             at(form, MEDIA_SCHEME, "frame.html"),
             at(form, CARD_SCHEME, "frame.html?x=1"),
         ] {

@@ -44,7 +44,7 @@
       post({ v: V, type: "hook:register", hook: String(hook) });
     },
   };
-  Object.defineProperty(globalThis, "athena", { value: Object.freeze(api), configurable: false });
+  Object.defineProperty(globalThis, "jade", { value: Object.freeze(api), configurable: false });
   post({ v: V, type: "hello" });
   // The entry named on this script's own tag (a path of the plugin scheme, set by the host).
   const own = typeof document === "object" ? document.currentScript : null;

@@ -22,11 +22,11 @@
 //! files carry the matching strings (`tauri.windows.conf.json`, `tauri.android.conf.json`).
 
 /// Media files of the open profile.
-pub const MEDIA_SCHEME: &str = "athena-media";
+pub const MEDIA_SCHEME: &str = "jade-media";
 /// The sandboxed card-frame bundle.
-pub const CARD_SCHEME: &str = "athena-card";
+pub const CARD_SCHEME: &str = "jade-card";
 /// Installed plugins' files and their generated sandbox frame (P14.01).
-pub const PLUGIN_SCHEME: &str = "athena-plugin";
+pub const PLUGIN_SCHEME: &str = "jade-plugin";
 
 /// Every custom protocol the app registers (`protocols::register`). A test fails when a
 /// registered scheme is missing here, so no protocol can be added without getting a frame host.
@@ -372,12 +372,12 @@ mod tests {
     #[test]
     fn sources_name_the_running_form_only() {
         assert_eq!(
-            sources_for(UrlForm::Scheme, "athena-media"),
-            "athena-media:"
+            sources_for(UrlForm::Scheme, "jade-media"),
+            "jade-media:"
         );
         assert_eq!(
-            sources_for(UrlForm::HttpLocalhost, "athena-media"),
-            "http://athena-media.frame.localhost"
+            sources_for(UrlForm::HttpLocalhost, "jade-media"),
+            "http://jade-media.frame.localhost"
         );
         for form in BOTH {
             for csp in [
@@ -399,7 +399,7 @@ mod tests {
         }
         let base = base_url(MEDIA_SCHEME);
         assert!(
-            base == "athena-media://localhost/" || base == "http://athena-media.frame.localhost/"
+            base == "jade-media://localhost/" || base == "http://jade-media.frame.localhost/"
         );
     }
 
@@ -423,7 +423,7 @@ mod tests {
             }
         }
         assert!(
-            app_csp_for(UrlForm::HttpLocalhost).contains("http://athena-plugin.frame.localhost")
+            app_csp_for(UrlForm::HttpLocalhost).contains("http://jade-plugin.frame.localhost")
         );
     }
 
@@ -460,10 +460,10 @@ mod tests {
             assert_eq!(directive(&csp, "frame-src"), "frame-src 'none'");
             let script = directive(&csp, "script-src");
             match form {
-                UrlForm::Scheme => assert!(script.contains("athena-card:"), "{script}"),
+                UrlForm::Scheme => assert!(script.contains("jade-card:"), "{script}"),
                 UrlForm::HttpLocalhost => {
                     assert!(
-                        script.contains("http://athena-card.frame.localhost"),
+                        script.contains("http://jade-card.frame.localhost"),
                         "{script}"
                     )
                 }
@@ -486,17 +486,17 @@ mod tests {
             assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
             let script = directive(&csp, "script-src");
             match form {
-                UrlForm::Scheme => assert_eq!(script, "script-src athena-plugin:"),
+                UrlForm::Scheme => assert_eq!(script, "script-src jade-plugin:"),
                 UrlForm::HttpLocalhost => {
-                    assert_eq!(script, "script-src http://athena-plugin.frame.localhost")
+                    assert_eq!(script, "script-src http://jade-plugin.frame.localhost")
                 }
             }
             assert!(!script.contains("unsafe") && !script.contains("'self'"));
             for forbidden in [
                 "ipc:",
                 "http://ipc.localhost",
-                "athena-media",
-                "athena-card",
+                "jade-media",
+                "jade-card",
                 "https:",
                 "*",
             ] {
@@ -509,10 +509,10 @@ mod tests {
     #[test]
     fn app_csp_has_no_eval_and_frames_only_cards() {
         for (form, frame_src) in [
-            (UrlForm::Scheme, "frame-src athena-card: athena-plugin:"),
+            (UrlForm::Scheme, "frame-src jade-card: jade-plugin:"),
             (
                 UrlForm::HttpLocalhost,
-                "frame-src http://athena-card.frame.localhost http://athena-plugin.frame.localhost",
+                "frame-src http://jade-card.frame.localhost http://jade-plugin.frame.localhost",
             ),
         ] {
             let csp = app_csp_for(form);

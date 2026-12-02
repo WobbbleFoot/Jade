@@ -11,7 +11,7 @@ if [ -d crates/core/fuzz ] && command -v cargo-fuzz >/dev/null; then
   notes+=("fuzz")
 fi
 if command -v cargo-mutants >/dev/null && step_merged P03.05; then
-  cargo mutants -p athena-core -f 'crates/core/src/scheduler/**' -f 'crates/core/src/search/**' --no-shuffle >"$LOGDIR/gn-mutants.log" 2>&1 || true
+  cargo mutants -p jade-core -f 'crates/core/src/scheduler/**' -f 'crates/core/src/search/**' --no-shuffle >"$LOGDIR/gn-mutants.log" 2>&1 || true
   notes+=("mutants: $(grep -cE '^MISSED' "$LOGDIR/gn-mutants.log" || echo 0) survivors")
 fi
 if step_merged P05.06a && [ -x tools/parity/regenerate.sh ]; then

@@ -6,8 +6,8 @@
 //! moved into the keychain on first load and the file copy deleted. Tokens are never logged,
 //! never put in an error message and never sent over IPC.
 
-use athena_core::AppError;
-use athena_core::sync_client::{FileAuthStore, StoredSyncAuth, SyncAuthStore};
+use jade_core::AppError;
+use jade_core::sync_client::{FileAuthStore, StoredSyncAuth, SyncAuthStore};
 
 use crate::profile::AppState;
 
@@ -137,7 +137,7 @@ impl SyncAuthStore for ShellAuthStore {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use athena_core::sync_client::SyncAuth;
+    use jade_core::sync_client::SyncAuth;
     use keyring::mock::{MockCredential, default_credential_builder};
 
     fn sample(token: &str) -> StoredSyncAuth {
@@ -153,7 +153,7 @@ mod tests {
 
     fn mock_entry() -> keyring::Entry {
         let cred = default_credential_builder()
-            .build(None, "athena-test", "user")
+            .build(None, "jade-test", "user")
             .expect("mock builds");
         keyring::Entry::new_with_credential(cred)
     }

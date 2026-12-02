@@ -1,4 +1,4 @@
-//! One integration-test binary for `athena-core` (CI-SPEED-CORE): one link instead of one per file.
+//! One integration-test binary for `jade-core` (CI-SPEED-CORE): one link instead of one per file.
 
 mod data_safety_fuzz;
 mod data_safety_kill;

@@ -9,7 +9,9 @@ import { ColorPicker } from "../../design/primitives/ColorPicker";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
+import { TILE } from "../../design/primitives/Tile";
 import {
+  BUILT_IN_THEME_IDS,
   type ColorSchemePreference,
   type SystemToggle,
   TEXT_SIZES,
@@ -111,7 +113,8 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
       ) : (
         <ul
           aria-label={s.sectionCustom}
-          className="flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised"
+          data-tile=""
+          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
         >
           {themes.map((t) => (
             <li key={t.id} className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
@@ -165,11 +168,30 @@ export function AppearancePanel({
   api?: InsightsApi | undefined;
 }) {
   const s = STRINGS.appearance;
-  const { preferences, setPreferences, resetPreferences } = useAppearance();
+  const { preferences, resolved, setPreferences, resetPreferences } = useAppearance();
   const fallback = useThemeAdapter();
+  const withScheme = resolved.scheme === "dark" ? s.themeDark : s.themeLight;
+  const userThemes = (adapter ?? fallback).userThemes();
   return (
     <PanelBody>
       <FormSection header={s.sectionTheme}>
+        <FormRow label={s.theme}>
+          <Select
+            options={[
+              ...BUILT_IN_THEME_IDS.map((value) => ({
+                value,
+                label: withScheme(s.themes[value]),
+              })),
+              // An imported theme keeps the name its author gave it.
+              ...userThemes.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+            // The theme in effect: a removed imported theme falls back to the default.
+            value={resolved.theme}
+            onValueChange={(theme) => {
+              setPreferences({ theme });
+            }}
+          />
+        </FormRow>
         <GroupRow label={s.scheme}>
           {(labelId) => (
             <SegmentedControl<ColorSchemePreference>

@@ -1,4 +1,4 @@
-//! Self-hostable Athena sync server (docs/SYNC_PROTOCOL.md).
+//! Self-hostable Jade sync server (docs/SYNC_PROTOCOL.md).
 //!
 //! P13.02: configuration, account database, argon2id passwords, hashed tokens, rate limits and
 //! lockout, `/healthz`, `/metrics` and JSON access logs. Collection and media sync follow in

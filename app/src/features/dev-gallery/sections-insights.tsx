@@ -39,6 +39,7 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
     title: "KpiCard, Sparkline and DeltaBadge",
     group: "Insights",
     covers: ["KpiCard", "Sparkline", "DeltaBadge"],
+    onPage: true,
     render: () => (
       <>
         <Variant label="KPI tiles: value, status, delta, sparkline, footer">
@@ -50,7 +51,11 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                 status="Above target"
                 delta={<DeltaBadge delta={1.2} unit="pts" />}
                 sparkline={
-                  <Sparkline label="True retention, last 8 days: 88% to 92%" values={RETENTION} />
+                  <Sparkline
+                    label="True retention, last 8 days: 88% to 92%"
+                    values={RETENTION}
+                    timeAxis
+                  />
                 }
                 footer="Target 90%"
                 help="Share of review answers that were not Again. Learning steps are excluded."
@@ -62,7 +67,12 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                 status="Median 6.1 s"
                 delta={<DeltaBadge delta={-0.8} unit="s" better="down" />}
                 sparkline={
-                  <Sparkline label="Average time, last 7 days" values={SECONDS} color="chart-2" />
+                  <Sparkline
+                    label="Average time, last 7 days"
+                    values={SECONDS}
+                    timeAxis
+                    color="chart-2"
+                  />
                 }
               />
               <KpiCard
@@ -74,6 +84,7 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                   <Sparkline
                     label="Reviews per day, last 14 days"
                     values={REVIEWS}
+                    timeAxis
                     baseline="zero"
                     color="chart-3"
                   />
@@ -111,19 +122,21 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                 value="6"
                 unit="min"
                 status="Median 6.1 s"
-                sparkline={<Sparkline label="Minutes, last 14 days" values={REVIEWS} />}
+                sparkline={<Sparkline label="Minutes, last 14 days" values={REVIEWS} timeAxis />}
               />
               <KpiCard
                 label="Consistency"
                 value="4"
                 unit="of 7 days"
                 status="38 reviews per active day"
-                sparkline={<Sparkline label="Reviews per day" values={REVIEWS} baseline="zero" />}
+                sparkline={
+                  <Sparkline label="Reviews per day" values={REVIEWS} timeAxis baseline="zero" />
+                }
               />
               <KpiCard
                 label="Mastery"
                 value="No data"
-                sparkline={<Sparkline label="Mastery, last 8 days" values={RETENTION} />}
+                sparkline={<Sparkline label="Mastery, last 8 days" values={RETENTION} timeAxis />}
               />
               <KpiCard
                 label="Due"
@@ -131,7 +144,9 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                 unit="Due today"
                 status="1,234,567 overdue"
                 delta={<DeltaBadge delta={-1234.5} unit="cards" />}
-                sparkline={<Sparkline label="Due per day" values={REVIEWS} baseline="zero" />}
+                sparkline={
+                  <Sparkline label="Due per day" values={REVIEWS} timeAxis baseline="zero" />
+                }
               />
             </div>
           ))}
@@ -144,8 +159,8 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
           <DeltaBadge delta={null} />
         </Variant>
         <Variant label="Sparkline: trend, zero baseline, flat, single point, empty">
-          <Sparkline label="Trend" values={RETENTION} />
-          <Sparkline label="Counts" values={REVIEWS} baseline="zero" color="chart-3" />
+          <Sparkline label="Trend" values={RETENTION} timeAxis />
+          <Sparkline label="Counts" values={REVIEWS} timeAxis baseline="zero" color="chart-3" />
           <Sparkline label="Flat" values={[5, 5, 5, 5]} />
           <Sparkline label="Single day" values={[7]} />
           <Sparkline label="No data" values={[]} />

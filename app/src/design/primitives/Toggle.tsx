@@ -7,6 +7,8 @@
  *
  * Motion: the thumb slides on the snappy spring (transform), the accent layer fades (opacity).
  * Reduce Motion: the thumb jumps and the colour crossfades.
+ *
+ * The thumb is flat. Its hairline is the edge it needs (§2.3); increased contrast makes it strong.
  */
 import { Switch } from "@base-ui/react/switch";
 import type { ReactNode } from "react";
@@ -79,7 +81,7 @@ export function Toggle({
       />
       <Switch.Thumb
         className={cx(
-          "relative rounded-full bg-control-knob shadow-raised transition-transform spring-snappy motion-reduce:transition-none",
+          "relative rounded-full bg-control-knob ring-1 ring-separator contrast-more:ring-control-border transition-transform spring-snappy motion-reduce:transition-none",
           TOGGLE_THUMB[size],
         )}
       />
@@ -89,7 +91,7 @@ export function Toggle({
   return (
     <label
       className={cx(
-        "inline-flex cursor-default items-center gap-2 text-body text-label",
+        "inline-flex cursor-default items-center gap-2 text-ui text-label",
         labelPosition === "end" && "flex-row-reverse",
         disabled && "text-label-disabled",
         className,

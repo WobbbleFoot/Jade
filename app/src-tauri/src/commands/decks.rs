@@ -1,9 +1,9 @@
-//! `decks_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `decks_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, JobRegistry, mutate, with_col};
@@ -13,8 +13,8 @@ use crate::profile::{AppState, JobRegistry, mutate, with_col};
 #[specta::specta]
 pub async fn decks_get(
     state: State<'_, AppState>,
-    id: athena_core::ids::DeckId,
-) -> Result<Option<athena_core::decks::Deck>, AppError> {
+    id: jade_core::ids::DeckId,
+) -> Result<Option<jade_core::decks::Deck>, AppError> {
     with_col(&state, move |col| col.get_deck(id)).await
 }
 
@@ -23,7 +23,7 @@ pub async fn decks_get(
 #[specta::specta]
 pub async fn decks_get_all(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::decks::Deck>, AppError> {
+) -> Result<Vec<jade_core::decks::Deck>, AppError> {
     with_col(&state, move |col| col.get_all_decks()).await
 }
 
@@ -32,7 +32,7 @@ pub async fn decks_get_all(
 #[specta::specta]
 pub async fn decks_tree(
     state: State<'_, AppState>,
-) -> Result<athena_core::decks::DeckTreeNode, AppError> {
+) -> Result<jade_core::decks::DeckTreeNode, AppError> {
     with_col(&state, move |col| col.deck_tree()).await
 }
 
@@ -43,7 +43,7 @@ pub async fn decks_add(
     window: tauri::Window,
     state: State<'_, AppState>,
     name: String,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckId>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::DeckId>, AppError> {
     mutate(&window, &state, move |col| col.add_deck(&name)).await
 }
 
@@ -53,8 +53,8 @@ pub async fn decks_add(
 pub async fn decks_update(
     window: tauri::Window,
     state: State<'_, AppState>,
-    deck: athena_core::decks::Deck,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    deck: jade_core::decks::Deck,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.update_deck(deck)).await
 }
 
@@ -64,9 +64,9 @@ pub async fn decks_update(
 pub async fn decks_rename(
     window: tauri::Window,
     state: State<'_, AppState>,
-    id: athena_core::ids::DeckId,
+    id: jade_core::ids::DeckId,
     new_name: String,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.rename_deck(id, &new_name)).await
 }
 
@@ -76,9 +76,9 @@ pub async fn decks_rename(
 pub async fn decks_reparent(
     window: tauri::Window,
     state: State<'_, AppState>,
-    ids: Vec<athena_core::ids::DeckId>,
-    new_parent: Option<athena_core::ids::DeckId>,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    ids: Vec<jade_core::ids::DeckId>,
+    new_parent: Option<jade_core::ids::DeckId>,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| {
         col.reparent_decks(&ids, new_parent)
     })
@@ -91,9 +91,9 @@ pub async fn decks_reparent(
 pub async fn decks_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
-    ids: Vec<athena_core::ids::DeckId>,
-    cards: athena_core::decks::RemoveDeckCards,
-) -> Result<athena_core::ops::OpOutput<u32>, AppError> {
+    ids: Vec<jade_core::ids::DeckId>,
+    cards: jade_core::decks::RemoveDeckCards,
+) -> Result<jade_core::ops::OpOutput<u32>, AppError> {
     mutate(&window, &state, move |col| col.remove_decks(&ids, cards)).await
 }
 
@@ -103,8 +103,8 @@ pub async fn decks_remove(
 pub async fn decks_set_current(
     window: tauri::Window,
     state: State<'_, AppState>,
-    id: athena_core::ids::DeckId,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    id: jade_core::ids::DeckId,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.set_current_deck(id)).await
 }
 
@@ -114,10 +114,10 @@ pub async fn decks_set_current(
 pub async fn decks_set_collapsed(
     window: tauri::Window,
     state: State<'_, AppState>,
-    id: athena_core::ids::DeckId,
+    id: jade_core::ids::DeckId,
     collapsed: bool,
     browser: bool,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         col.set_deck_collapsed(id, collapsed, browser)
     })
@@ -129,7 +129,7 @@ pub async fn decks_set_collapsed(
 #[specta::specta]
 pub async fn decks_config_all(
     state: State<'_, AppState>,
-) -> Result<Vec<athena_core::deckconfig::DeckConfigWithUse>, AppError> {
+) -> Result<Vec<jade_core::deckconfig::DeckConfigWithUse>, AppError> {
     with_col(&state, move |col| col.get_deck_configs()).await
 }
 
@@ -138,8 +138,8 @@ pub async fn decks_config_all(
 #[specta::specta]
 pub async fn decks_config_for_deck(
     state: State<'_, AppState>,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::deckconfig::DeckConfig, AppError> {
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::deckconfig::DeckConfig, AppError> {
     with_col(&state, move |col| col.config_for_deck(deck_id)).await
 }
 
@@ -150,7 +150,7 @@ pub async fn decks_config_add(
     window: tauri::Window,
     state: State<'_, AppState>,
     name: String,
-) -> Result<athena_core::ops::OpOutput<athena_core::ids::DeckConfigId>, AppError> {
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::DeckConfigId>, AppError> {
     mutate(&window, &state, move |col| col.add_deck_config(&name, None)).await
 }
 
@@ -161,8 +161,8 @@ pub async fn decks_config_update(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    config: athena_core::deckconfig::DeckConfig,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    config: jade_core::deckconfig::DeckConfig,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     let out = mutate(&window, &state, move |col| col.update_deck_config(config)).await?;
     super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
     Ok(out)
@@ -174,8 +174,8 @@ pub async fn decks_config_update(
 pub async fn decks_config_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
-    id: athena_core::ids::DeckConfigId,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    id: jade_core::ids::DeckConfigId,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.remove_deck_config(id)).await
 }
 
@@ -183,7 +183,7 @@ pub async fn decks_config_remove(
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::Arc;
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -193,7 +193,7 @@ mod tests {
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn deck_ops_run_through_with_col_and_undo_round_trips() {
-        use athena_core::decks::RemoveDeckCards;
+        use jade_core::decks::RemoveDeckCards;
         let dir = TempDir::new("cmd-decks");
         let st = open_state(&dir);
         let before = block(with_col(&st, |col| col.get_all_decks())).expect("all");

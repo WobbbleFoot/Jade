@@ -26,6 +26,7 @@ import { Form as BaseForm } from "@base-ui/react/form";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type ReactNode, type SyntheticEvent, useId } from "react";
 import { cx } from "./cx";
+import { TILE } from "./Tile";
 
 export type ValidationMode = "onBlur" | "onChange" | "onSubmit";
 export type FormFieldLayout = "stacked" | "row";
@@ -52,13 +53,18 @@ export interface FormFieldProps {
 
 export const FIELD_LAYOUT: Readonly<Record<FormFieldLayout, string>> = {
   stacked: "flex flex-col gap-1",
-  row: "flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2",
+  // 12 px here + 12 px on the group tile = 24 px, the header's inset. Rows that screens build by
+  // hand carry the same `px-3`, so they line up without edits.
+  row: "flex min-h-(--row-list) flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2",
 };
-export const FIELD_LABEL =
-  "text-body text-label select-none cursor-default data-disabled:text-label-disabled";
-export const FIELD_DESCRIPTION = "text-callout text-label-2";
+/** Above a field the label is chrome (`ui`, secondary); in a row it is content (`reading`). */
+export const FIELD_LABEL: Readonly<Record<FormFieldLayout, string>> = {
+  stacked: "text-ui text-label-2 select-none cursor-default data-disabled:text-label-disabled",
+  row: "text-reading text-label select-none cursor-default data-disabled:text-label-disabled",
+};
+export const FIELD_DESCRIPTION = "text-fine text-label-2";
 export const FIELD_ERROR =
-  "flex items-start gap-1 text-callout text-danger-text [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0";
+  "flex items-start gap-1 text-ui text-danger-text [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0";
 
 /** `error` given: always shown. Otherwise Base UI shows the `validate` message when invalid. */
 function FieldError({ error }: { error: ReactNode }) {
@@ -93,7 +99,9 @@ export function FormField({
   children,
   className,
 }: FormFieldProps) {
-  const labelEl = label !== undefined && <Field.Label className={FIELD_LABEL}>{label}</Field.Label>;
+  const labelEl = label !== undefined && (
+    <Field.Label className={FIELD_LABEL[layout]}>{label}</Field.Label>
+  );
   const descriptionEl = description !== undefined && (
     <Field.Description className={FIELD_DESCRIPTION}>{description}</Field.Description>
   );
@@ -191,11 +199,13 @@ export interface FormSectionProps {
   className?: string | undefined;
 }
 
-export const FORM_SECTION_HEADER =
-  "px-3 pb-1.5 text-subheadline font-semibold text-label-2 select-none";
-export const FORM_SECTION_BODY =
-  "flex flex-col divide-y divide-separator rounded-md bg-grouped-row shadow-raised";
-export const FORM_SECTION_FOOTER = "px-3 pt-1.5 text-callout text-label-2";
+export const FORM_SECTION_HEADER = "px-6 pb-2 text-ui font-semibold text-label-2 select-none";
+/**
+ * The group is a tile (§3). Half the inset is the tile's, half the row's: text sits 24 px in,
+ * level with the header and footer, and the hairlines between rows stop 12 px from the edges.
+ */
+export const FORM_SECTION_BODY = cx(TILE, "flex flex-col divide-y divide-separator px-3");
+export const FORM_SECTION_FOOTER = "px-6 pt-2 text-fine text-label-2";
 
 export function FormSection({ header, footer, children, className, ...aria }: FormSectionProps) {
   const headerId = useId();
@@ -213,7 +223,9 @@ export function FormSection({ header, footer, children, className, ...aria }: Fo
           {header}
         </div>
       )}
-      <div className={FORM_SECTION_BODY}>{children}</div>
+      <div data-tile="" className={FORM_SECTION_BODY}>
+        {children}
+      </div>
       {footer !== undefined && (
         <div id={footerId} className={FORM_SECTION_FOOTER}>
           {footer}
