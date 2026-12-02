@@ -68,6 +68,10 @@ class Recorder {
   /** Requests from a page that is not watched yet (a popup's first requests). */
   private readonly early = new Map<Page, Set<string>>();
   private nextId = 0;
+  /** Attachments in progress, so the "page" event and newPage() never attach a page twice. */
+  private readonly attaching = new Map<Page, Promise<void>>();
+  /** newPage() calls in flight: a page they create is not a popup, even if its event comes first. */
+  private creating = 0;
   /** While a test runs: what ran in it so far, and the pages open during it. */
   private running: Spans | undefined;
   private current: number[] = [];
@@ -77,8 +81,16 @@ class Recorder {
   watchContext(context: BrowserContext): void {
     const newPage = context.newPage.bind(context);
     context.newPage = async () => {
-      const page = await newPage();
+      this.creating++;
+      let page: Page;
+      try {
+        page = await newPage();
+      } finally {
+        this.creating--;
+      }
       await this.attach(page, false);
+      // A popup the app opened while newPage() ran was skipped by the "page" event: watch it late.
+      for (const other of context.pages()) if (!this.pages.has(other)) await this.attach(other, true);
       return page;
     };
     const close = context.close.bind(context);
@@ -87,7 +99,8 @@ class Recorder {
       return close(...args);
     };
     context.on("page", (page) => {
-      if (!this.pages.has(page)) void this.attach(page, true).catch(() => undefined);
+      // Opened by the app (window.open), not by newPage(): watched late, so counted as fully run.
+      if (this.creating === 0) void this.attach(page, true).catch(() => undefined);
     });
     context.on("request", (request) => {
       const url = request.url();
@@ -104,8 +117,17 @@ class Recorder {
     });
   }
 
-  private async attach(page: Page, late: boolean): Promise<void> {
-    if (this.pages.has(page)) return;
+  private attach(page: Page, late: boolean): Promise<void> {
+    if (this.pages.has(page)) return Promise.resolve();
+    let pending = this.attaching.get(page);
+    if (!pending) {
+      pending = this.doAttach(page, late).finally(() => this.attaching.delete(page));
+      this.attaching.set(page, pending);
+    }
+    return pending;
+  }
+
+  private async doAttach(page: Page, late: boolean): Promise<void> {
     const session = await page.context().newCDPSession(page);
     await session.send("Profiler.enable");
     await session.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
