@@ -6,6 +6,8 @@ import { t } from "../../i18n/ns/home";
 import type { TimeOfDay } from "./model";
 
 export const STRINGS = {
+  /** A count in the locale's grouping ("28,515"), for numbers set apart from their words. */
+  count: (n: number) => t("home.count", { n }),
   greeting: {
     morning: t("home.greeting.morning"),
     afternoon: t("home.greeting.afternoon"),

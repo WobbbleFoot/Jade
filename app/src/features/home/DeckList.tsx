@@ -38,9 +38,11 @@ export interface DeckListProps extends DeckActions {
 
 /**
  * The count columns' width: each sits under its labelled header on the Decks page (§5.1a), so
- * a number never appears unlabelled. Shared with the header row.
+ * a number never appears unlabelled. Shared with the header row. In `em`, so the columns grow
+ * with the text size ("To review" at Extra Large needs about 5.3em); a longer translated header
+ * wraps inside its column instead of running into the next.
  */
-export const COUNT_COLUMN = "w-20 justify-end text-end";
+export const COUNT_COLUMN = "w-[6em] shrink-0 justify-end text-end";
 
 /** The three counts; zero values are dimmed by `CountPill`. One spoken summary for the row. */
 function Counts({ node }: { node: DeckTreeNodeWithCounts }) {

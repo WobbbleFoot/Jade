@@ -269,7 +269,9 @@ export function TodayScreen({
               max={progress.total}
               valueText={() => STRINGS.progress.value(progress.done, progress.total)}
             >
-              <span className="text-tile-title text-label tabular-nums">{progress.done}</span>
+              <span className="text-tile-title text-label tabular-nums">
+                {STRINGS.count(progress.done)}
+              </span>
               <span className="text-fine text-label-2">{STRINGS.progress.of(progress.total)}</span>
             </ProgressRing>
           ),
@@ -281,7 +283,9 @@ export function TodayScreen({
                 <>
                   {/* Number and words are one bidi island, so right-to-left keeps them together. */}
                   <bdi>
-                    <strong className="font-semibold text-label tabular-nums">{lead.cards}</strong>{" "}
+                    <strong className="font-semibold text-label tabular-nums">
+                      {STRINGS.count(lead.cards)}
+                    </strong>{" "}
                     {STRINGS.lead.cards(lead.cards, lead.kind)}
                   </bdi>
                   {about !== null && <> {about}</>}
@@ -305,7 +309,9 @@ export function TodayScreen({
             <div className="flex min-w-0 flex-col gap-3">
               {load.streak > 0 && (
                 <p className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-display text-label tabular-nums">{load.streak}</span>
+                  <span className="text-display text-label tabular-nums">
+                    {STRINGS.count(load.streak)}
+                  </span>
                   <span className="text-ui text-label-2">{STRINGS.streak.label}</span>
                 </p>
               )}

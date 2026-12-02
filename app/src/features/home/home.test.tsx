@@ -143,6 +143,24 @@ describe("Today screen", () => {
     expect(within(list).getAllByRole("article")).toHaveLength(8);
     expect(screen.getByText("3 more decks have cards due.")).toBeInTheDocument();
     expect(screen.getByText("1 deck has nothing due today.")).toBeInTheDocument();
+    // The lead counts core's total on the root (1 here, singular), not the tiles.
+    expect(screen.getByRole("region", { name: "Today’s summary" })).toHaveTextContent(
+      /(^|\D)1 card is waiting\./,
+    );
+  });
+
+  it("groups large counts by the locale in the lead and on the tiles", async () => {
+    const big = { ...deck(5, "Spanish", [0, 0, 18_204]), children: [] };
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([big]), newCount: 0, reviewCount: 18_204 }),
+    };
+    setup({ api });
+    await tiles();
+    expect(screen.getByRole("region", { name: "Today’s summary" })).toHaveTextContent(
+      "18,204 cards are waiting.",
+    );
+    expect(within(tile("Spanish")).getByText("18,204")).toBeInTheDocument();
   });
 
   it("links to the Decks page for the whole tree", async () => {

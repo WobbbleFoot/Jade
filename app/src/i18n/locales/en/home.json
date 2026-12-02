@@ -1,4 +1,5 @@
 {
+  "home.count": "{n, number}",
   "home.decks.all": "{n, plural, one {Your deck} other {All # decks}}",
   "home.decks.column.learning": "Learning",
   "home.decks.column.new": "New",
@@ -31,8 +32,8 @@
   "home.greeting.morning": "Good morning",
   "home.heatmap.title": "Last 12 weeks",
   "home.heatmap.unit": "reviews",
-  "home.lead.aboutHours": "About {h, number} h.",
-  "home.lead.aboutHoursMinutes": "About {h, number} h {m, number} min.",
+  "home.lead.aboutHours": "About {h, number} h.",
+  "home.lead.aboutHoursMinutes": "About {h, number} h {m, number} min.",
   "home.lead.aboutMinutes": "About {n, plural, one {# minute} other {# minutes}}.",
   "home.lead.done": "Everything due is studied.",
   "home.lead.toGo": "{n, plural, one {card to go.} other {cards to go.}}",

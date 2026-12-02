@@ -78,7 +78,9 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
               deck[key] > 0 ? (
                 <bdi key={key} className="inline-flex items-center gap-1.5">
                   <span className={`size-2 shrink-0 rounded-full ${dot}`} />
-                  <span className="font-semibold text-label tabular-nums">{deck[key]}</span>
+                  <span className="font-semibold text-label tabular-nums">
+                    {STRINGS.count(deck[key])}
+                  </span>
                   {label}
                 </bdi>
               ) : null,

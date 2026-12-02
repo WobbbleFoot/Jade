@@ -183,8 +183,15 @@ describe("Today's lead sentence (DESIGN_SYSTEM §5.1)", () => {
     expect(STRINGS.lead.about(0.4)).toBe("Under a minute.");
     expect(STRINGS.lead.about(1)).toBe("About 1 minute.");
     expect(STRINGS.lead.about(3.2)).toBe("About 3 minutes.");
-    expect(STRINGS.lead.about(59.6)).toBe("About 1 h.");
-    expect(STRINGS.lead.about(107)).toBe("About 1 h 47 min.");
+    // A number never wraps away from its unit (non-breaking spaces).
+    expect(STRINGS.lead.about(59.6)).toBe("About 1 h.");
+    expect(STRINGS.lead.about(107)).toBe("About 1 h 47 min.");
+    expect(STRINGS.lead.about(912)).toBe("About 15 h 12 min.");
     expect(STRINGS.lead.done).toBe("Everything due is studied.");
+  });
+
+  it("writes counts in the locale's grouping", () => {
+    expect(STRINGS.count(28_515)).toBe("28,515");
+    expect(STRINGS.count(7)).toBe("7");
   });
 });
