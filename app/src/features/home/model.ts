@@ -88,7 +88,7 @@ export interface TodayTiles {
   moreDue: number;
   /** Top-level decks with nothing due today. */
   nothingDue: number;
-  /** Every top-level deck. */
+  /** Every deck, subdecks included: the number the Decks page leads with. */
   total: number;
 }
 
@@ -99,8 +99,13 @@ export function todayTiles(root: DeckTreeNodeWithCounts, max = TODAY_TILE_MAX): 
     tiles: due.slice(0, max),
     moreDue: Math.max(0, due.length - max),
     nothingDue: root.children.length - due.length,
-    total: root.children.length,
+    total: deckCount(root),
   };
+}
+
+/** Every deck under the (virtual) root, at every level. */
+export function deckCount(root: DeckTreeNodeWithCounts): number {
+  return root.children.reduce((n, child) => n + 1 + deckCount(child), 0);
 }
 
 /** The names of a deck's direct subdecks, for the tile's one-line list. */
@@ -108,25 +113,31 @@ export function subdeckNames(node: DeckTreeNodeWithCounts): string[] {
   return node.children.map((c) => c.name);
 }
 
-export type Lead = { kind: "waiting" | "toGo"; cards: number } | { kind: "done" };
+export type Lead = { kind: "waiting" | "toGo"; cards: number } | { kind: "done" | "none" };
 
 /**
- * The hero's sentence: what is waiting, what is left once something was studied today, or that
- * everything due is studied.
+ * The hero's sentence: what is waiting, what is left once something was studied today, that
+ * everything due is studied, or (nothing was due and nothing studied) that nothing is due.
+ * `doneToday` is `null` when today's stats could not be read: then it never claims that
+ * nothing was due.
  */
-export function leadOf({ due, doneToday }: { due: number; doneToday: number }): Lead {
-  if (due === 0) return { kind: "done" };
-  return { kind: doneToday > 0 ? "toGo" : "waiting", cards: due };
+export function leadOf({ due, doneToday }: { due: number; doneToday: number | null }): Lead {
+  if (due === 0) return { kind: doneToday === 0 ? "none" : "done" };
+  return { kind: doneToday !== null && doneToday > 0 ? "toGo" : "waiting", cards: due };
 }
 
-/** Reviews done today vs. done + still due (the ring's max is at least 1). */
+/**
+ * The hero ring: today's answers (`done`, shown as "25 studied"; owner, 2026-12-02) and how full
+ * the ring is. Core counts answers, repeats included, while what is left is counted in cards, so
+ * `max` (answers + cards still due, at least 1) only sets the fill and is never shown as a total.
+ */
 export function dailyProgress(
   today: TodayStats | null,
   summary: Summary,
-): { done: number; total: number } {
+): { done: number; max: number } {
   const done = today?.answerCount ?? 0;
   const remaining = summary.newCount + summary.learnCount + summary.reviewCount;
-  return { done, total: Math.max(1, done + remaining) };
+  return { done, max: Math.max(1, done + remaining) };
 }
 
 /** Review history → heatmap cells (total answers per day offset). */
@@ -138,9 +149,9 @@ export function heatmapDays(reviews: readonly ReviewDay[]): { day: number; count
 }
 
 /**
- * A brand-new collection: no decks, or only an untouched Default deck (no subdecks, nothing due).
- * A Default deck holding cards that aren't due yet also matches; the backend will expose a card
- * count to tell them apart (OPEN_QUESTIONS candidate in the P11.01 report).
+ * A brand-new collection: no decks, or only an untouched Default deck (no subdecks, no cards).
+ * A Default deck holding cards with nothing due today is not empty (core's `totalCards`): it
+ * stays reachable on Today and Decks (AW-REF-a-fix review).
  */
 export function isEmptyCollection(root: DeckTreeNodeWithCounts): boolean {
   if (root.children.length === 0) return true;
@@ -149,6 +160,7 @@ export function isEmptyCollection(root: DeckTreeNodeWithCounts): boolean {
   return (
     only?.deckId === DEFAULT_DECK_ID &&
     only.children.length === 0 &&
+    only.totalCards === 0 &&
     only.newCount + only.learnCount + only.reviewCount === 0
   );
 }

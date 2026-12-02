@@ -21,7 +21,15 @@ import type { AppError, DeckId, DeckTreeNodeWithCounts, MenuAction } from "../..
 import { defaultApi, type HomeApi } from "./api";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
 import { useNewDeck, useStudyDeck } from "./deck-actions";
-import { dueCount, type DeckIndexEntry, indexDecks, parentForMove, renamedFullName } from "./model";
+import {
+  deckCount,
+  dueCount,
+  type DeckIndexEntry,
+  indexDecks,
+  isEmptyCollection,
+  parentForMove,
+  renamedFullName,
+} from "./model";
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
 import { COLUMN, SCREEN } from "./layout";
@@ -32,6 +40,8 @@ export interface DecksScreenProps {
   onOpenDeck?: ((id: DeckId) => void) | undefined;
   /** Start studying a deck. Default: dispatch `studyNow`. */
   onStudy?: ((id: DeckId | null) => void) | undefined;
+  /** "Try a Sample Deck" on the empty state (P11.17). Default: dispatch `showOnboarding`. */
+  onTrySample?: (() => void) | undefined;
 }
 
 type Load =
@@ -39,9 +49,16 @@ type Load =
   | { state: "error"; error: AppError }
   | { state: "ok"; tree: DeckTreeNodeWithCounts };
 
-export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScreenProps) {
+export function DecksScreen({
+  api = defaultApi,
+  onOpenDeck,
+  onStudy,
+  onTrySample,
+}: DecksScreenProps) {
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  /** Try again is working: the error view stays until the answer, so nothing blinks. */
+  const [retrying, setRetrying] = useState(false);
 
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
@@ -155,9 +172,12 @@ export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScre
           description={STRINGS.error.body}
           action={
             <Button
+              loading={retrying}
               onClick={() => {
-                setLoad({ state: "loading" });
-                void refresh();
+                setRetrying(true);
+                void refresh().finally(() => {
+                  setRetrying(false);
+                });
               }}
             >
               {STRINGS.error.retry}
@@ -165,6 +185,33 @@ export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScre
           }
         />
       </div>
+    );
+  } else if (isEmptyCollection(load.tree)) {
+    // As on Today (§5.1); New Deck stays in the header, so only Import and the sample are here.
+    body = (
+      <Tile padding="lg">
+        <EmptyState
+          size="inline"
+          headingLevel={2}
+          title={STRINGS.empty.title}
+          action={
+            <Button variant="primary" onClick={() => dispatch("import")}>
+              {STRINGS.empty.import}
+            </Button>
+          }
+          secondaryAction={
+            <Button
+              variant="plain"
+              onClick={() => {
+                if (onTrySample) onTrySample();
+                else dispatch("showOnboarding");
+              }}
+            >
+              {STRINGS.empty.sample}
+            </Button>
+          }
+        />
+      </Tile>
     );
   } else {
     body = (
@@ -206,7 +253,9 @@ export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScre
             <h1 className="text-screen-title text-label">{STRINGS.decks.heading}</h1>
             {/* The line is there from the first frame, so New Deck never moves when data lands. */}
             <p className="text-lead text-label-2">
-              {load.state === "ok" ? STRINGS.decks.pageLead(index.size, dueCount(load.tree)) : " "}
+              {load.state === "ok" && !isEmptyCollection(load.tree)
+                ? STRINGS.decks.pageLead(deckCount(load.tree), dueCount(load.tree))
+                : " "}
             </p>
           </div>
           <Button
