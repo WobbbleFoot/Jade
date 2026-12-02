@@ -1,4 +1,4 @@
-import { type Page, devices, expect, test as base } from "@playwright/test";
+import { type Page, devices, expect, test as base } from "./impact";
 import process from "node:process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

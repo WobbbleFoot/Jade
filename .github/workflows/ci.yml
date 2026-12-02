@@ -180,6 +180,9 @@ jobs:
           GATES_LANE: e2e
           GATES_PW_SHARD: ${{ matrix.shard }}/3
           GATES_PW_WORKERS: ${{ inputs.pw_workers }}
+          # EXPERIMENT ONLY: the test-impact recorder (app/e2e/impact.ts), to measure its cost.
+          PW_IMPACT: "1"
+          PW_IMPACT_DIR: ${{ github.workspace }}/target/gates/impact
           FULL: ${{ needs.plan.outputs.full }}
           CHANGED: ${{ needs.plan.outputs.paths }}
         run: |
@@ -192,6 +195,14 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           path: target/gates/blob/*.zip
+      - name: Upload the shard's impact records (EXPERIMENT ONLY)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: impact-${{ matrix.shard }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: target/gates/impact/*.json
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
         if: failure()
@@ -236,6 +247,25 @@ jobs:
         run: |
           f=target/gates/playwright.json
           if [ -f "$f" ]; then python3 -I tools/ci/pw-slowest.py "$f" 15; else echo "no Playwright report in this run"; fi
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: impact-*
+          merge-multiple: true
+          path: target/gates/impact
+      - name: Build the test-impact map (EXPERIMENT ONLY)
+        if: always()
+        run: |
+          node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact
+          ls -l target/gates/e2e-impact-map.json.gz
+      - name: Upload the test-impact map (EXPERIMENT ONLY)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-impact-map
+          if-no-files-found: warn
+          retention-days: 14
+          path: target/gates/e2e-impact-map.json.gz
       - name: Upload Playwright report (per-test times)
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../impact";
 import { waitUntilSettled } from "../gallery-helpers";
 import { type ScreenKey, SCREEN_TITLES, goTo, openApp } from "./helpers";
 

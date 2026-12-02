@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../impact";
 import { APP_THEMES, axeViolations, goTo, openApp } from "../a11y/helpers";
 import { waitForCardFrameAnimations } from "../gallery-helpers";
 import { openInsightsDashboard } from "./helpers";
