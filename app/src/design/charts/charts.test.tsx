@@ -204,6 +204,23 @@ describe("HeatmapCalendar", () => {
     await user.keyboard("{ArrowUp}");
     expect(screen.getByRole("status")).toHaveTextContent("11/15");
   });
+
+  it("a caption title stays a heading but reads as a quiet `ui` label (Today's hero, §5.1)", () => {
+    render(
+      <HeatmapCalendar
+        title="Last 12 weeks"
+        titleStyle="caption"
+        headingLevel={2}
+        days={[]}
+        today={today}
+        weeks={2}
+        messages={fmt}
+      />,
+    );
+    const heading = screen.getByRole("heading", { level: 2, name: "Last 12 weeks" });
+    expect(heading).toHaveClass("text-ui", "text-label-2");
+    expect(heading).not.toHaveClass("text-tile-title");
+  });
 });
 
 describe("DonutChart", () => {

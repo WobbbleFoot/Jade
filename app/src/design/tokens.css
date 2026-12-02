@@ -179,6 +179,8 @@
   --motion-dur-moment: 400ms;
   --motion-stagger: 30ms;
   --motion-rise: 8px;
+  /* A tile's hover lift (§3 Deck tile): a transform, never a size change. */
+  --motion-lift: 2px;
 
   /* Springs (§2.5) sampled into CSS linear() curves for interruptible CSS transitions. Generated
      by springEasing() in motion.ts; a test keeps them in sync. Use via the spring-* utilities. */

@@ -164,8 +164,20 @@ export interface ChartFrameProps {
   showTable?: boolean | undefined;
   /** Heading level of the title. Default 3 (charts sit in cards under a screen title). */
   headingLevel?: 2 | 3 | 4 | undefined;
+  /**
+   * `tile` (default): the title of a chart tile. `caption`: a quiet `ui` label, for a chart that
+   * sits inside another tile's content (Today's hero, §5.1). Either way it is the heading.
+   */
+  titleStyle?: ChartTitleStyle | undefined;
   className?: string | undefined;
 }
+
+export type ChartTitleStyle = "tile" | "caption";
+
+const CHART_TITLE: Readonly<Record<ChartTitleStyle, string>> = {
+  tile: "text-tile-title font-semibold text-label",
+  caption: "text-ui text-label-2",
+};
 
 export function ChartFrame({
   title,
@@ -183,6 +195,7 @@ export function ChartFrame({
   onActivate,
   showTable,
   headingLevel = 3,
+  titleStyle = "tile",
   className,
 }: ChartFrameProps) {
   const id = useId();
@@ -214,7 +227,7 @@ export function ChartFrame({
       aria-describedby={`${id}-summary`}
       className={cx("flex min-w-0 flex-col gap-2", className)}
     >
-      <Heading id={`${id}-title`} className="text-tile-title font-semibold text-label">
+      <Heading id={`${id}-title`} className={CHART_TITLE[titleStyle]}>
         {title}
       </Heading>
       <p id={`${id}-summary`} className="sr-only">
