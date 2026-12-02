@@ -173,7 +173,8 @@ export function TodayScreen({
     body = (
       <>
         {hero({
-          ring: showSkeleton ? <Skeleton className="size-full rounded-full" /> : null,
+          // A fixed size: the skeleton's own wrapper has no width inside this slot.
+          ring: showSkeleton ? <Skeleton shape="circle" className="size-20" /> : null,
           lead: (
             <p className="text-lead" role="status" aria-busy="true" aria-label={STRINGS.loading}>
               {showSkeleton ? (

@@ -113,8 +113,12 @@ const loadingApi: HomeApi = { ...commands, studyDeckTree: () => new Promise(() =
 
 const morning = () => new Date(2026, 10, 25, 9, 0);
 
+/**
+ * The screen in a window-sized box. The box paints the page colour, as the app window does
+ * (§2.1): the screens have no fill of their own, and their tiles only read on the page.
+ */
 const frame = (node: React.ReactNode) => (
-  <div className="flex h-[40rem] w-full max-w-4xl overflow-hidden rounded-lg border border-separator">
+  <div className="flex h-[40rem] w-full max-w-4xl overflow-hidden rounded-lg border border-separator bg-window">
     {node}
   </div>
 );
