@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   SCRIPT_RE,
@@ -96,8 +96,9 @@ for (const change of changes) {
 // The e2e import graph at the working tree, and import.meta.glob patterns for new files.
 const listFiles = (dir, re) =>
   existsSync(join(root, dir))
-    ? readdirSync(join(root, dir), { recursive: true })
-        .map((f) => `${dir}/${String(f).split("\\").join("/")}`)
+    ? readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile()) // __screenshots__ has folders named like spec files
+        .map((entry) => relative(root, join(entry.parentPath, entry.name)).split("\\").join("/"))
         .filter((f) => re.test(f))
     : [];
 const e2eGraph = e2eImports(listFiles("app/e2e", /\.[cm]?ts$/).map((f) => [f, readFileSync(join(root, f), "utf8")]));
