@@ -6,10 +6,35 @@ Command registration and UI call sites are pending (see the P14.01b report).
 ## 1. Model
 A plugin is a `.jadeplugin` zip: `manifest.json` plus JS/CSS/image files. It runs in its own
 `<iframe sandbox="allow-scripts">` (opaque origin, no `allow-same-origin`) loaded from
-`jade-plugin://localhost/<id>/__frame.html` (`http://jade-plugin.localhost/...` on WebView2).
+`jade-plugin://localhost/<id>/__frame.html` (`http://jade-plugin.frame.localhost/...` on WebView2).
 It has **no** Tauri/IPC access, **no** network, **no** filesystem. Its only channel is a versioned
 `postMessage` protocol to the host, which checks every call against the permissions the user
 approved. Same principles as ADR-0006.
+
+### Why a frame cannot call app commands (corrected 2026-11-30, SEC-S01a)
+The sandbox and the CSP stop exfiltration and script injection. They are **not** the barrier to
+Tauri IPC, and neither is the missing `remote` capability on its own: Tauri counts a URL of a
+custom protocol the app registered as local to the app, and gives it the hosting window's
+commands. What keeps a frame from IPC is, per platform:
+- **Windows:** (1) the frame is served from `http://jade-plugin.frame.localhost/`, a host Tauri
+  does not count as local (its host minus `.localhost` is not a registered protocol), so Tauri's
+  access control refuses every command and no capability has a `remote` entry; wry still routes
+  the host to our handler. This is **expected to hold**; it is pinned by unit tests on Tauri's and
+  wry's rules, and is proven on a real WebView2 only once the Windows proof of SEC-S01b has run.
+  (2) Keeping the invoke key out of sub-frames on Windows too is the second layer, planned in
+  SEC-S01b.
+- **macOS and Linux: one barrier.** Tauri counts the plugin scheme as local, so its access
+  control does not refuse the frame. The only thing between a frame and the commands is that the
+  engine injects Tauri's script, which holds the invoke key, into the top frame only, so a frame
+  has no key.
+- **Every platform:** the app windows refuse a navigation to anything but the app's own origin
+  (`shell/navigation.rs`), so no document of a plugin is ever the window's own page. On macOS and
+  Linux the engine's navigation hook also reports sub-frame loads, so the two frame documents the
+  app embeds (the card frame and a plugin's `__frame.html`) are the only other URLs it lets
+  through there. Those two do nothing as a top-level page: a plugin's frame document loads only
+  the host's SDK, and the SDK adds the plugin's entry script only inside a frame.
+- **Only the frame host is served.** On Windows and Android the protocols answer only on the frame
+  host; the old `<scheme>.localhost` host gets a 404 for everything.
 
 ## 2. Manifest
 ```json
@@ -79,7 +104,7 @@ buries or suspends a card. All ids must be positive safe integers (A-Q6); string
 ## 6. Threat model (each row has a test; see the P14.01 report)
 | Threat | Mitigation |
 |---|---|
-| Plugin calls Tauri IPC / plugins | sandbox without same-origin; CSP has no `ipc:`; SDK exposes only `jade`; method-name charset + allowlist |
+| Plugin calls Tauri IPC / plugins | Windows: a frame host Tauri refuses (expected to hold, see §1); macOS/Linux: engine top-frame-only injection, one barrier (§1); navigation guard; SDK exposes only `jade`; method-name charset + allowlist. The sandbox and the CSP (no `ipc:`) are not the barrier |
 | Plugin phones home / exfiltrates | CSP `connect-src 'none'`, `default-src 'none'`, no `frame-src` |
 | Plugin eval / inline script | `script-src` limited to the plugin scheme, no `unsafe-inline/eval` |
 | Mutation without permission | `PluginSession` denies before the handler runs |

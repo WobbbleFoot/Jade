@@ -8,7 +8,7 @@
  * `today` is injected (no clock reads in components); `days[].day` is relative to it (≤ 0).
  */
 import { cx } from "../primitives/cx";
-import { ChartFrame, DEFAULT_CHART_WIDTH } from "./ChartFrame";
+import { ChartFrame, type ChartTitleStyle, DEFAULT_CHART_WIDTH } from "./ChartFrame";
 import { mirrorX, useMirror } from "./direction";
 import { chartMessages, summarizeHeatmap, type ChartMessages } from "./messages";
 import { HEAT_BG, HEAT_FILL } from "./palette";
@@ -41,6 +41,8 @@ export interface HeatmapCalendarProps {
   messages?: Partial<ChartMessages> | undefined;
   showTable?: boolean | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
+  /** `caption` for a map inside another tile (Today's hero); see `ChartFrame`. */
+  titleStyle?: ChartTitleStyle | undefined;
   className?: string | undefined;
 }
 
@@ -63,6 +65,7 @@ export function HeatmapCalendar({
   messages: messagesProp,
   showTable,
   headingLevel,
+  titleStyle,
   className,
 }: HeatmapCalendarProps) {
   const rtl = useMirror(true); // a calendar is always a time axis
@@ -97,6 +100,7 @@ export function HeatmapCalendar({
         timeAxis
         height={height}
         headingLevel={headingLevel}
+        titleStyle={titleStyle}
         showTable={showTable}
         indexAt={(px, py, width) => {
           const s = size(width) + CELL_GAP;

@@ -63,6 +63,8 @@ describe("spring tokens (§2.5)", () => {
     expect(props.get("--motion-stagger")).toBe(`${String(staggerMs)}ms`);
     expect(props.get("--motion-rise")).toBe(`${String(risePx)}px`);
     expect([staggerMs, risePx]).toEqual([30, 8]);
+    // A deck tile's hover lift is a small transform (§3 Deck tile), not the entrance's rise.
+    expect(props.get("--motion-lift")).toBe("2px");
   });
 
   it("ease.fade is the fade curve, the same in CSS and as data (A-APPLE-WEB)", () => {

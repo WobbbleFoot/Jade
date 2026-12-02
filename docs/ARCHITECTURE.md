@@ -145,6 +145,7 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 | Answer → next card painted | < 50 ms p95 |
 | Deck list with 500 decks / 200k cards | < 100 ms to compute counts |
 | Browser search over 200k cards | < 150 ms first page |
+| Study streak (`stats_study_streak`, end screen) | ≤ 5 ms median at 2M revlog rows / 200k cards for a 365- or 1,234-day streak; ≤ 50 ms when the newest 500k rows belong to deleted cards (orphan-only days). Orphans mixed into studied days cost about one card lookup each and are not yet budgeted (STREAK-JOIN-FOLLOW). Measured 2026-12-02: 0.94 / 3.3 / 1.0 ms |
 | Import 30k-note `.apkg` with media | < 20 s, with progress, cancellable |
 | Frame rate during animations | 60 fps (120 on ProMotion) |
 | Idle CPU | ~0 % |

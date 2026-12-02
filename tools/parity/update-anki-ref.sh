@@ -14,22 +14,24 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 git -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" --filter=blob:none --sparse "$UPSTREAM" "$work/anki"
-git -C "$work/anki" sparse-checkout set --no-cone '/rslib/src/**' '/proto/anki/**' '/ts/**' '/LICENSE' '/CONTRIBUTORS'
+git -C "$work/anki" sparse-checkout set --no-cone '/rslib/src/**' '/rslib/io/**' '/proto/anki/**' '/ts/**' '/qt/aqt/reviewer.py' '/LICENSE' '/CONTRIBUTORS'
 
 got="$(git -C "$work/anki" rev-parse HEAD)"
 if [ "$got" != "$COMMIT" ]; then
   echo "tag $TAG is at $got, expected $COMMIT — refusing to update" >&2
   exit 1
 fi
-if [ -n "$(find "$work/anki/rslib" "$work/anki/proto" "$work/anki/ts" -type l -print -quit)" ]; then
+if [ -n "$(find "$work/anki/rslib" "$work/anki/proto" "$work/anki/ts" "$work/anki/qt" -type l -print -quit)" ]; then
   echo "upstream tree contains symlinks — refusing to copy" >&2
   exit 1
 fi
 
 # Keep our README; replace everything else.
 find "$dest" -mindepth 1 -maxdepth 1 ! -name README.md -exec rm -rf {} +
-mkdir -p "$dest/rslib" "$dest/proto"
+mkdir -p "$dest/rslib" "$dest/proto" "$dest/qt/aqt"
 cp -R "$work/anki/rslib/src" "$dest/rslib/src"
+cp -R "$work/anki/rslib/io" "$dest/rslib/io"
+cp "$work/anki/qt/aqt/reviewer.py" "$dest/qt/aqt/reviewer.py"
 cp -R "$work/anki/proto/anki" "$dest/proto/anki"
 cp -R "$work/anki/ts" "$dest/ts"
 cp "$work/anki/LICENSE" "$work/anki/CONTRIBUTORS" "$dest/"
