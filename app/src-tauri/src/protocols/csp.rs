@@ -371,10 +371,7 @@ mod tests {
     /// whatever listens there), and the scheme sources mean nothing on WebView2.
     #[test]
     fn sources_name_the_running_form_only() {
-        assert_eq!(
-            sources_for(UrlForm::Scheme, "jade-media"),
-            "jade-media:"
-        );
+        assert_eq!(sources_for(UrlForm::Scheme, "jade-media"), "jade-media:");
         assert_eq!(
             sources_for(UrlForm::HttpLocalhost, "jade-media"),
             "http://jade-media.frame.localhost"
@@ -398,9 +395,50 @@ mod tests {
             }
         }
         let base = base_url(MEDIA_SCHEME);
-        assert!(
-            base == "jade-media://localhost/" || base == "http://jade-media.frame.localhost/"
-        );
+        assert!(base == "jade-media://localhost/" || base == "http://jade-media.frame.localhost/");
+    }
+
+    /// The policies this binary ships name our origins only in the URL form this target's webview
+    /// serves them from, and the app policy names every one of them in that form. Written against
+    /// the API every version of this module has, so it runs on the policies as built.
+    #[test]
+    fn csp_lists_only_the_url_form_this_target_serves() {
+        let http = uses_http_localhost_form();
+        for csp in [
+            app_csp(),
+            dev_app_csp(),
+            card_frame_csp(),
+            plugin_frame_csp(),
+        ] {
+            let tokens: Vec<&str> = csp.split([';', ' ']).filter(|t| !t.is_empty()).collect();
+            for scheme in [MEDIA_SCHEME, CARD_SCHEME, PLUGIN_SCHEME] {
+                let served = base_url(scheme);
+                let served = served.trim_end_matches('/');
+                let scheme_form = format!("{scheme}:");
+                let http_form = format!("http://{scheme}.");
+                for t in &tokens {
+                    let ours = t.starts_with(&scheme_form) || t.starts_with(&http_form);
+                    let in_served_form = if http {
+                        *t == served
+                    } else {
+                        *t == scheme_form
+                    };
+                    assert!(!ours || in_served_form, "{t} in {csp}");
+                }
+            }
+        }
+        let app = app_csp();
+        for scheme in [MEDIA_SCHEME, CARD_SCHEME, PLUGIN_SCHEME] {
+            let served = if http {
+                base_url(scheme).trim_end_matches('/').to_owned()
+            } else {
+                format!("{scheme}:")
+            };
+            assert!(
+                app.split([';', ' ']).any(|t| t == served),
+                "{served} in {app}"
+            );
+        }
     }
 
     /// SEC-S01a: only the frame host is ever allowed as a source; the plain `<scheme>.localhost`
@@ -422,9 +460,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            app_csp_for(UrlForm::HttpLocalhost).contains("http://jade-plugin.frame.localhost")
-        );
+        assert!(app_csp_for(UrlForm::HttpLocalhost).contains("http://jade-plugin.frame.localhost"));
     }
 
     /// The host of each URL form, and the host a handler sees after wry's rewrite.

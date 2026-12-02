@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::Value;
-use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Url, WebviewWindow, WebviewWindowBuilder};
@@ -104,21 +104,19 @@ fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
         .unwrap()
 }
 
-/// Whether `msg` is one of Tauri's own access-control refusals. Tauri words every refusal
-/// "... not allowed ..." (debug builds, `ipc/authority.rs` `resolve_access_message`: "not allowed
-/// on window", "not allowed on origin", "not allowed. <detail>") or "Command <cmd> not allowed by
-/// ACL" (release builds, `webview/mod.rs`); `the_models_match_the_vendored_sources` pins those
-/// strings in the vendored source. Any other error, such as "Command x not found" or an argument
-/// error of a real handler, is NOT a refusal: the command got past the access control.
-fn is_acl_refusal(msg: &str) -> bool {
+/// Whether `msg` is one of Tauri's own access-control refusals of `cmd`, and nothing else.
+fn is_acl_refusal(cmd: &str, msg: &str) -> bool {
+    let _ = cmd;
     msg.contains(" not allowed")
 }
 
-/// Whether Tauri's access control refused `cmd` called from a document at `from`. The test app has
-/// no invoke handler for app commands, so one that passes the check ends in "not found"; core
-/// plugin commands have real handlers, so one that passes may fail on its arguments instead.
-fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
-    let res = tauri::test::get_ipc_response(
+/// What Tauri answers when `cmd` is called from a document at `from` in `w`.
+fn call(
+    w: &WebviewWindow<MockRuntime>,
+    cmd: &str,
+    from: &Url,
+) -> Result<InvokeResponseBody, Value> {
+    tauri::test::get_ipc_response(
         w,
         InvokeRequest {
             cmd: cmd.into(),
@@ -129,9 +127,15 @@ fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
         },
-    );
-    match res {
-        Err(Value::String(msg)) => is_acl_refusal(&msg),
+    )
+}
+
+/// Whether Tauri's access control refused `cmd` called from a document at `from`. The test app has
+/// no invoke handler for app commands, so one that passes the check ends in "not found"; core
+/// plugin commands have real handlers, so one that passes may fail on its arguments instead.
+fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
+    match call(w, cmd, from) {
+        Err(Value::String(msg)) => is_acl_refusal(cmd, &msg),
         Err(_) | Ok(_) => false,
     }
 }
@@ -389,40 +393,99 @@ fn frame_hosts_still_route_to_our_handlers() {
     assert_eq!(res.status(), 200);
 }
 
-/// Only Tauri's own refusal text counts as a refusal (SEC-S01a r1). The cases are the strings of
-/// `resolve_access_message` and of the release-build refusal; the others are what a command that
-/// got past the access control can answer.
+/// Only Tauri's own refusal of that very command counts as a refusal (SEC-S01a r1, made exact in
+/// r2). The refusals are the texts `resolve_access_message` (debug builds; plugin commands named
+/// `<plugin>.<command>`) and the release build produce; the others are what a command that got
+/// past the access control can answer, or a refusal of a different command.
 #[test]
 fn only_tauris_refusal_text_counts_as_a_refusal() {
-    for refusal in [
-        "app_info not allowed on window \"main\", webview \"main\", URL: http://x.frame.localhost/\n\nallowed on: [windows: \"main\", URL: local]",
-        "plugin:event|emit not allowed on origin [http://x.frame.localhost/]. Please create a capability",
-        "plugin:app|version not allowed. Command not found",
-        "plugin:nope|x not allowed. Plugin not found",
-        "Command plugin:app|version not allowed by ACL",
+    let mut wrong = Vec::new();
+    for (cmd, refusal) in [
+        (
+            "app_info",
+            "app_info not allowed on window \"main\", webview \"main\", URL: http://x.frame.localhost/\n\nallowed on: [windows: \"main\", URL: local]\n\nreferenced by: capability: main, permission: cmds-base",
+        ),
+        (
+            "plugin:event|emit",
+            "event.emit not allowed on origin [remote: http://x.frame.localhost/]. Please create a capability that has this origin on the context field.\n\nFound matches for: - context: [local], referenced by: capability: main, permission: core:event:default\n\nPermissions associated with this command: core:event:allow-emit, core:event:default",
+        ),
+        (
+            "plugin:app|version",
+            "app.version not allowed. Command not found",
+        ),
+        ("plugin:nope|x", "nope.x not allowed. Plugin not found"),
+        (
+            "app_info",
+            "app_info explicitly denied on origin remote: http://x.frame.localhost/\n\nreferenced by: capability: c, permission: p",
+        ),
+        (
+            "plugin:app|version",
+            "Command plugin:app|version not allowed by ACL",
+        ),
+        ("app_info", "Command app_info not allowed by ACL"),
     ] {
-        assert!(is_acl_refusal(refusal), "{refusal}");
+        if !is_acl_refusal(cmd, refusal) {
+            wrong.push(format!("missed refusal of {cmd}: {refusal:?}"));
+        }
     }
-    for passed in [
-        "Command app_info not found",
-        "invalid args `event` for command `emit`: missing required key event",
-        "unknown window",
-        "resource id 1 is invalid",
-        "",
+    for (cmd, passed) in [
+        ("app_info", "Command app_info not found"),
+        (
+            "plugin:event|emit",
+            "invalid args `event` for command `emit`: missing required key event",
+        ),
+        ("plugin:window|close", "unknown window"),
+        ("plugin:resources|close", "resource id 1 is invalid"),
+        ("app_info", ""),
+        // A handler's own error that merely says "not allowed" got past the access control.
+        (
+            "plugin:fs|read_file",
+            "forbidden path: /x, path not allowed on the configured scope",
+        ),
+        ("export_csv", "the operation is not allowed. Try again"),
+        ("app_info", "app_info: not allowed"),
+        ("app_info", "app_info not allowed"),
+        ("app_info", "Command app_info not allowed by ACL."),
+        // Tauri's words, but about another command.
+        (
+            "app_info",
+            "windows_open not allowed on window \"main\", webview \"main\", URL: local",
+        ),
+        ("app_info", "Command windows_open not allowed by ACL"),
+        (
+            "plugin:app|version",
+            "app.name not allowed. Command not found",
+        ),
+        // The raw command name is not how the debug build names a plugin command.
+        (
+            "plugin:app|version",
+            "plugin:app|version not allowed. Command not found",
+        ),
     ] {
-        assert!(!is_acl_refusal(passed), "{passed}");
+        if is_acl_refusal(cmd, passed) {
+            wrong.push(format!("not a refusal of {cmd}: {passed:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// The positive control for the core plugin commands: the app's own origin, in the window that
-/// holds the permission, gets `plugin:app|version` through the access control, so `refused` does
-/// not answer "refused" for everything. The frame origins are refused for the same command.
+/// holds the permission, gets `plugin:app|version` through the access control and its real handler
+/// answers, so `refused` does not answer "refused" for everything. The frame origins are refused
+/// for the same command.
 #[test]
 fn a_core_plugin_command_passes_from_the_app_origin_and_not_from_a_frame() {
     let app = app();
     let w = window(&app, "main");
     let cmd = "plugin:app|version";
-    assert!(!refused(&w, cmd, &app_origin(UrlForm::current())));
+    let origin = app_origin(UrlForm::current());
+    assert!(!refused(&w, cmd, &origin));
+    let answer = call(&w, cmd, &origin).map(|body| body.deserialize::<String>().unwrap());
+    assert_eq!(
+        answer,
+        Ok(app.package_info().version.to_string()),
+        "the handler itself answered"
+    );
     for scheme in PROTOCOL_SCHEMES {
         let frame = url(&format!(
             "{}frame.html",
@@ -497,6 +560,71 @@ fn the_pinned_networking_stack_is_the_one_the_models_were_read_from() {
     }
 }
 
+/// The version requirement `app/src-tauri/Cargo.toml` gives `name` in `section`, as written
+/// (`name = "x"` or `name = { version = "x", .. }`).
+fn manifest_requirement(section: &str, name: &str) -> Option<String> {
+    let manifest = include_str!("../../Cargo.toml");
+    let mut in_section = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_section = line == section;
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix(name)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('='))
+        else {
+            continue;
+        };
+        if !in_section {
+            continue;
+        }
+        let rest = rest.trim();
+        let quoted = match rest.strip_prefix('{') {
+            Some(table) => table
+                .split("version")
+                .nth(1)?
+                .trim_start()
+                .strip_prefix('=')?,
+            None => rest,
+        };
+        return quoted
+            .trim_start()
+            .strip_prefix('"')?
+            .split('"')
+            .next()
+            .map(str::to_owned);
+    }
+    None
+}
+
+/// A dependency update cannot move the networking stack the models were read from: the manifest
+/// asks for exactly the locked versions, so `cargo update` cannot change them without an edit to
+/// the manifest (and to the lockfile pin above).
+#[test]
+fn the_manifest_pins_the_networking_stack_exactly() {
+    for (section, name) in [
+        ("[dependencies]", "tauri"),
+        ("[dependencies]", "wry"),
+        ("[dependencies]", "tauri-runtime-wry"),
+        ("[dev-dependencies]", "tauri"),
+    ] {
+        let wanted = format!("={}", locked_version(name));
+        assert_eq!(
+            manifest_requirement(section, name).as_deref(),
+            Some(wanted.as_str()),
+            "{section} {name}: re-read is_local_url and custom_protocol_workaround before changing this"
+        );
+    }
+    // The reader itself: a known exact pin and a known missing entry.
+    assert_eq!(
+        manifest_requirement("[dependencies]", "tauri-plugin-deep-link").as_deref(),
+        Some("=2.6.3")
+    );
+    assert_eq!(manifest_requirement("[dev-dependencies]", "wry"), None);
+}
+
 /// The models (`tauri_counts_as_local`, `wry_routes`, `as_handler_sees`) and the refusal
 /// classifier are copies of rules in the vendored source: this fails when the source no longer
 /// contains the lines they were written from, whatever the version string says.
@@ -535,10 +663,18 @@ fn the_models_match_the_vendored_sources() {
     }
     let authority = vendored("tauri", "src/ipc/authority.rs");
     for text in [
-        "not allowed on window",
-        "not allowed on origin",
-        "not allowed. {permission_error_detail}",
+        // How a refusal names the command: an app command as is, a plugin one `<plugin>.<cmd>`.
+        "format!(\"{key}.{command_name}\")",
+        // The four refusals `is_acl_refusal` accepts, each starting with that name.
+        "\"{command_pretty_name} explicitly denied on origin {origin}",
+        "\"{command_pretty_name} not allowed on window \\\"{window}\\\", webview \\\"{webview}\\\", URL: {}",
+        "\"{command_pretty_name} not allowed on origin [{origin}]. Please create a capability",
+        "format!(\"{command_pretty_name} not allowed. {permission_error_detail}\")",
     ] {
         assert!(authority.contains(text), "tauri no longer words: {text}");
     }
+    // The release build's refusal names the raw command.
+    assert!(tauri.contains(&squash(
+        ".reject(format!(\"Command {} not allowed by ACL\", request.cmd));"
+    )));
 }
