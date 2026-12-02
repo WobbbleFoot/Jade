@@ -5,23 +5,26 @@
 //! checkpoints in normal use (`wal_autocheckpoint` is only a 10 000-page backstop) and this
 //! thread flushes the WAL off the answer path:
 //!
-//! - It polls `<db>-wal` every [`Policy::poll`] and decides on the file alone (no query on the
-//!   collection connection, so no contention with the collection lock).
+//! - It polls `<db>-wal` every [`Policy::poll`] and decides on the file's length and mtime, plus
+//!   the committed backlog when a rule needs it (asked on a private connection, never the
+//!   collection's, so no contention with the collection lock). It never opens `-wal`, `-shm` or
+//!   the database with `std::fs` (see [`wal_backlog`]); `stat` opens nothing.
 //! - A pass runs when the WAL file is larger than a reset leaves behind (`size_bytes`, the
 //!   `journal_size_limit`) AND at least [`MIN_BACKLOG_FRAMES`] committed frames are waiting, or
 //!   when it changed and has been quiet for [`Policy::idle`]. An unchanged WAL (same length and
-//!   mtime) is never checkpointed twice. A PASSIVE pass leaves the file at its high-water length,
-//!   so length alone cannot say "there is work"; mtime can.
+//!   mtime) is not checkpointed twice unless its backlog shows frames waiting (a coarse mtime can
+//!   hide a commit). A PASSIVE pass leaves the file at its high-water length, so length alone
+//!   cannot say "there is work"; mtime and the backlog can.
 //! - The backlog test matters for one huge transaction (an import): its frames reach the WAL
 //!   file while it runs, but only a COMMIT makes them count. A pass started in the middle can
 //!   only cover what was committed before (46 frames in the measured case), yet it holds the
 //!   checkpoint lock, and the transaction's own COMMIT then skips its backstop autocheckpoint, so
 //!   the whole WAL is left for a backup's TRUNCATE under the collection lock (PERF-CHECKPOINT R2:
 //!   408-692 ms for 55 MiB). With the test, no pass starts there and the COMMIT flushes itself.
-//!   The backlog is read from the `-shm` header ([`wal_backlog`]); any failure to read it falls
-//!   back to the size rule alone. Known limit: a legitimate pass (a real backlog) running at the
-//!   moment of a huge COMMIT still makes it skip the backstop, and that flush lands under a
-//!   backup's lock again; BACKUP-FLUSH-OUTSIDE-LOCK is the follow-up for that.
+//!   The backlog is read through SQLite ([`wal_backlog`], a `NOOP` checkpoint); any failure to
+//!   read it falls back to the size rule alone. Known limit: a legitimate pass (a real backlog)
+//!   running at the moment of a huge COMMIT still makes it skip the backstop, and that flush
+//!   lands under a backup's lock again; BACKUP-FLUSH-OUTSIDE-LOCK is the follow-up for that.
 //! - A pass opens its own short-lived connection and runs `wal_checkpoint(PASSIVE)`: it never
 //!   waits for a reader or the writer, and a reader that pins the tail only leaves that part for
 //!   the next pass. Busy results and errors are ignored (retried after [`Policy::retry_pause`]);
@@ -139,49 +142,46 @@ pub(crate) fn wal_signature(db: &Path) -> Option<WalSig> {
     })
 }
 
-/// Byte offsets in the wal-index (`<db>-shm`) header, SQLite 3.54.1 (`sqlite3.c`, `struct
-/// WalIndexHdr` and `struct WalCkptInfo`): the header is 48 bytes stored twice, then the
-/// checkpoint info at byte 96.
-const SHM_IS_INIT: usize = 12;
-const SHM_MX_FRAME: usize = 16;
-const SHM_N_BACKFILL: usize = 96;
-#[cfg(test)]
-const SHM_N_BACKFILL_ATTEMPTED: usize = 128;
-/// Bytes [`wal_backlog`] reads: everything up to and including `nBackfill` and nothing more. On
-/// Windows SQLite byte-range-locks the `aLock` bytes at 120..128 of this file, and a read that
-/// touches a locked range fails; staying below it keeps the read lock-free.
-const SHM_BACKLOG_BYTES: usize = SHM_N_BACKFILL + 4;
-
-fn shm_word(header: &[u8], at: usize) -> u32 {
-    let mut word = [0_u8; 4];
-    word.copy_from_slice(&header[at..at + 4]);
-    u32::from_ne_bytes(word)
-}
-
-/// `<db>-shm`.
-fn shm_path(db: &Path) -> PathBuf {
-    let mut name = db.as_os_str().to_os_string();
-    name.push("-shm");
-    PathBuf::from(name)
-}
-
-/// Committed frames not yet written back to the main file (`mxFrame - nBackfill`), read from the
-/// start of `<db>-shm` with `std::fs`: no SQLite lock, no disturbance of the WAL, never creates
-/// the file. The byte order is the machine's. `None` (the caller then applies the size rule
-/// alone, as before) when the file is missing or unreadable, shorter than the bytes needed, the
-/// header is not initialised yet, or the two counters are inconsistent (a read torn by a commit
-/// in flight). Only checked on Linux; on Windows any read error lands in the `None` path.
+/// Committed frames not yet written back to the main file (`mxFrame - nBackfill`), asked of
+/// SQLite with `PRAGMA wal_checkpoint(NOOP)` on a short-lived private connection: that mode
+/// copies nothing and takes no checkpoint or writer lock, it only reads the wal-index header
+/// (sqlite3.c 71299-71356, SQLite 3.54.1). Never through `std::fs`: closing any descriptor to
+/// `<db>-shm` drops every POSIX lock the process holds on it, SQLite's included, and another
+/// opener could then reset the wal-index under us (sqlite.org/howtocorrupt.html §2.2). SQLite
+/// shares one descriptor per file within the process and defers closes while locks are held.
+/// `None` (the caller then applies the size rule alone) when the database cannot be opened, is
+/// not in WAL mode, or the checkpoint reports an error or busy.
 pub(crate) fn wal_backlog(db: &Path) -> Option<u32> {
-    use std::io::Read;
-    let mut header = [0_u8; SHM_BACKLOG_BYTES];
-    std::fs::File::open(shm_path(db))
+    let conn = open_private(db).ok()?;
+    let probe = wal_checkpoint(&conn, "NOOP");
+    let _ = conn.close();
+    let probe = probe.ok().filter(|p| p.busy == 0)?;
+    // -1 for both when the database is not in WAL mode: unknown, not "nothing waiting".
+    u32::try_from(probe.log)
         .ok()?
-        .read_exact(&mut header)
-        .ok()?;
-    if header[SHM_IS_INIT] == 0 {
-        return None;
-    }
-    shm_word(&header, SHM_MX_FRAME).checked_sub(shm_word(&header, SHM_N_BACKFILL))
+        .checked_sub(u32::try_from(probe.checkpointed).ok()?)
+}
+
+/// The private connection a pass or a backlog probe uses: no create, no mutex (one thread), and
+/// busy timeout 0, so it never waits for a reader or the writer.
+fn open_private(db: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(Duration::ZERO)?;
+    Ok(conn)
+}
+
+/// `PRAGMA wal_checkpoint(<mode>)` and its three result columns.
+fn wal_checkpoint(conn: &Connection, mode: &str) -> rusqlite::Result<Pass> {
+    conn.query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |row| {
+        Ok(Pass {
+            busy: row.get(0)?,
+            log: row.get(1)?,
+            checkpointed: row.get(2)?,
+        })
+    })
 }
 
 /// When to run a pass: the pure part of the policy, driven by (signature, `Instant`) so it is
@@ -207,6 +207,12 @@ impl Trigger {
         }
     }
 
+    /// Whether [`Trigger::decide_with_backlog`] would look at the backlog for `sig`: only then is
+    /// it worth a probe (each one opens a connection).
+    pub(crate) fn wants_backlog(&self, sig: Option<WalSig>) -> bool {
+        sig.is_some_and(|s| s.len > 0 && (s.len > self.policy.size_bytes || self.done == Some(s)))
+    }
+
     /// Whether a pass should run now, given what the WAL file looks like (the size rule alone:
     /// round 1's rule, and what [`Trigger::decide_with_backlog`] does when the backlog is
     /// unknown).
@@ -216,7 +222,9 @@ impl Trigger {
     }
 
     /// [`Trigger::decide`] with the committed backlog (`None` = unknown): the size rule needs
-    /// `policy.min_backlog_frames` of it, the idle rule does not.
+    /// `policy.min_backlog_frames` of it, the idle rule does not. A WAL whose signature is the
+    /// one marked done is left alone unless frames are known to be waiting: a commit that reuses
+    /// the file in place within one mtime tick keeps the signature but not the backlog.
     pub(crate) fn decide_with_backlog(
         &mut self,
         sig: Option<WalSig>,
@@ -234,7 +242,7 @@ impl Trigger {
                 now
             }
         };
-        if self.done == Some(sig) {
+        if self.done == Some(sig) && !backlog.is_some_and(|frames| frames > 0) {
             return false;
         }
         if self.hold_until.is_some_and(|until| now < until) {
@@ -271,11 +279,7 @@ pub(crate) fn run_once(db: &Path) -> Result<Pass> {
 /// interrupt handle so a backup can interrupt it (see [`Pause`]), and it does not start while a
 /// pause is held (the error is then `Conflict`, and the trigger retries after its pause).
 fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
-    let conn = Connection::open_with_flags(
-        db,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(Duration::from_millis(0))?;
+    let conn = open_private(db)?;
     let mut registration = None;
     if let Some(shared) = shared {
         registration = shared.begin_pass(conn.get_interrupt_handle());
@@ -288,13 +292,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
     }
     #[cfg(test)]
     let started = Instant::now();
-    let pass = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
-        Ok(Pass {
-            busy: row.get(0)?,
-            log: row.get(1)?,
-            checkpointed: row.get(2)?,
-        })
-    });
+    let pass = wal_checkpoint(&conn, "PASSIVE");
     #[cfg(test)]
     if let Some(shared) = shared {
         shared.record_pass(PassRecord {
@@ -302,7 +300,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
             ok: pass.is_ok(),
             complete: pass.as_ref().is_ok_and(Pass::complete),
         });
-        shared.run_after_pass();
+        shared.run_after_pass_hook();
     }
     // The pass is over: a pause may stop waiting. The connection closes after, which is safe (an
     // interrupt handle does nothing once its connection is closed).
@@ -332,7 +330,11 @@ pub(crate) fn poll_once_with(
         return None;
     }
     let sig = wal_signature(db);
-    let backlog = sig.filter(|s| s.len > 0).and_then(|_| wal_backlog(db));
+    let backlog = if trigger.wants_backlog(sig) {
+        wal_backlog(db)
+    } else {
+        None
+    };
     if !trigger.decide_with_backlog(sig, backlog, now) {
         return None;
     }
@@ -469,15 +471,15 @@ impl Shared {
         self.lock().pass_log.push(record);
     }
 
-    /// Tests: `f` runs on the pass's thread right after each checkpoint statement (a commit
-    /// that lands while the pass is still in progress, as far as the trigger can tell).
+    /// Tests: installs `f`, run on the pass's thread right after each checkpoint statement (a
+    /// commit that lands while the pass is still in progress, as far as the trigger can tell).
     #[cfg(test)]
-    pub(crate) fn after_pass(&self, f: impl FnMut() + Send + 'static) {
+    pub(crate) fn set_after_pass_hook(&self, f: impl FnMut() + Send + 'static) {
         self.lock().after_pass = Some(Box::new(f));
     }
 
     #[cfg(test)]
-    fn run_after_pass(&self) {
+    fn run_after_pass_hook(&self) {
         // Taken out so the hook does not run under the state lock.
         let hook = self.lock().after_pass.take();
         if let Some(mut hook) = hook {
@@ -686,12 +688,6 @@ impl Checkpointer {
         self.shared.is_paused()
     }
 
-    /// Tests: registers a pass the way the thread does (the caller runs the statement).
-    #[cfg(test)]
-    pub(crate) fn register_pass(&self, handle: InterruptHandle) -> Option<PassGuard<'_>> {
-        self.shared.begin_pass(handle)
-    }
-
     #[cfg(test)]
     pub(crate) fn shared(&self) -> &Shared {
         &self.shared
@@ -776,18 +772,27 @@ pub(crate) struct WalFrames {
 /// follows at byte 96: `nBackfill` at 96, `aReadMark[5]` at 100, `aLock[8]` at 120 and
 /// `nBackfillAttempted` at 128. Byte order is the machine's. `None` when the file is missing or
 /// shorter than the 136-byte header.
+///
+/// Tests and benches only, and never while another process uses the file: closing this
+/// descriptor drops the process's POSIX locks on `-shm` (see [`wal_backlog`]). Within one test
+/// process nobody else is there to exploit that; production code must not do it.
 #[cfg(test)]
 pub(crate) fn wal_frames(db: &Path) -> Option<WalFrames> {
     use std::io::Read;
+    let mut name = db.as_os_str().to_os_string();
+    name.push("-shm");
     let mut header = [0_u8; 136];
-    std::fs::File::open(shm_path(db))
+    std::fs::File::open(PathBuf::from(name))
         .ok()?
         .read_exact(&mut header)
         .ok()?;
+    let word = |at: usize| {
+        u32::from_ne_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
     Some(WalFrames {
-        mx_frame: shm_word(&header, SHM_MX_FRAME),
-        n_backfill: shm_word(&header, SHM_N_BACKFILL),
-        n_backfill_attempted: shm_word(&header, SHM_N_BACKFILL_ATTEMPTED),
+        mx_frame: word(16),
+        n_backfill: word(96),
+        n_backfill_attempted: word(128),
     })
 }
 

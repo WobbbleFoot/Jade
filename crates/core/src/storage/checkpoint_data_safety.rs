@@ -494,6 +494,7 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
         let pass = scope.spawn(|| {
             let conn = rusqlite::Connection::open(&path).unwrap();
             let guard = checkpointer
+                .shared()
                 .register_pass(conn.get_interrupt_handle())
                 .unwrap();
             // The safety net: if the pause never interrupts, this ends the statement after 20 s.
@@ -531,7 +532,7 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
         assert!(checkpointer.is_paused());
         assert!(
             pass.join().unwrap(),
-            "the endless statement was interrupted"
+            "the pause did not interrupt the endless statement"
         );
         drop(pause);
     });
@@ -720,61 +721,44 @@ fn the_idle_rule_ignores_the_backlog() {
 }
 
 // R2(d): every way the backlog cannot be read falls back to "unknown" (None), and unknown means
-// the size rule alone, as in round 1. These use plain files, so they run on every platform.
+// the size rule alone, as in round 1. Since PERF-CHECKPOINT-d the backlog is asked of SQLite (a
+// NOOP checkpoint), so the cases are about the database, not hand-made `-shm` bytes; the real
+// counters are checked against the wal-index in the next test.
 fn shm_of(db: &Path) -> PathBuf {
     let mut name = db.as_os_str().to_os_string();
     name.push("-shm");
     PathBuf::from(name)
 }
 
-/// A wal-index start: `len` bytes, `isInit` at byte 12, `mxFrame` at 16, `nBackfill` at 96.
-fn write_shm(db: &Path, len: usize, init: u8, mx: u32, backfill: u32) {
-    let mut bytes = vec![0_u8; len];
-    if len > 12 {
-        bytes[12] = init;
-    }
-    if len >= 20 {
-        bytes[16..20].copy_from_slice(&mx.to_ne_bytes());
-    }
-    if len >= 100 {
-        bytes[96..100].copy_from_slice(&backfill.to_ne_bytes());
-    }
-    std::fs::write(shm_of(db), bytes).unwrap();
-}
-
 #[test]
 fn an_unreadable_wal_index_means_an_unknown_backlog_and_the_size_rule_alone() {
     let dir = TempDir::new("backlog-fallback");
-    let db = dir.path("collection.db");
-    // No -shm file at all.
-    assert_eq!(wal_backlog(&db), None);
-    // Shorter than the bytes needed (header cut off, empty file).
-    write_shm(&db, 99, 1, 5_000, 1_000);
-    assert_eq!(wal_backlog(&db), None);
-    write_shm(&db, 0, 1, 0, 0);
-    assert_eq!(wal_backlog(&db), None);
-    // The header is not initialised yet.
-    write_shm(&db, 136, 0, 5_000, 1_000);
-    assert_eq!(wal_backlog(&db), None);
-    // Torn read: nBackfill ahead of mxFrame is impossible.
-    write_shm(&db, 136, 1, 10, 20);
-    assert_eq!(wal_backlog(&db), None);
-    // A -shm that is a directory cannot be read.
-    std::fs::remove_file(shm_of(&db)).unwrap();
-    std::fs::create_dir(shm_of(&db)).unwrap();
-    assert_eq!(wal_backlog(&db), None);
-    std::fs::remove_dir(shm_of(&db)).unwrap();
-    // Well formed, from exactly the 100 bytes the reader needs and from a full header.
-    write_shm(&db, 100, 1, 5_000, 1_000);
-    assert_eq!(wal_backlog(&db), Some(4_000));
-    write_shm(&db, 136, 1, 7, 7);
-    assert_eq!(wal_backlog(&db), Some(0));
+    // No database at all; nothing is created.
+    let missing = dir.path("collection.db");
+    assert_eq!(wal_backlog(&missing), None);
+    assert!(!missing.exists() && !wal(&missing).exists() && !shm_of(&missing).exists());
+    // A stray `-shm` beside a missing database is not read.
+    std::fs::write(shm_of(&missing), vec![1_u8; 136]).unwrap();
+    assert_eq!(wal_backlog(&missing), None);
+    // Not a database.
+    let junk = dir.path("junk.db");
+    std::fs::write(&junk, vec![7_u8; 8_192]).unwrap();
+    assert_eq!(wal_backlog(&junk), None);
+    // A database that is not in WAL mode (SQLite reports -1 frames).
+    let rollback = dir.path("rollback.db");
+    let conn = rusqlite::Connection::open(&rollback).unwrap();
+    conn.execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE t (x);")
+        .unwrap();
+    conn.close().unwrap();
+    assert_eq!(wal_backlog(&rollback), None);
+    // A directory.
+    assert_eq!(wal_backlog(&dir.0), None);
 
     // And unknown means round 1's rule: a large file fires at once, a small one waits for idle.
     let t0 = Instant::now();
     let policy = Policy::default();
     let mut trigger = Trigger::new(policy, t0);
-    assert!(trigger.decide_with_backlog(sig(big(&policy), 1), wal_backlog(&dir.path("none")), t0));
+    assert!(trigger.decide_with_backlog(sig(big(&policy), 1), wal_backlog(&missing), t0));
 }
 
 // R2(d), real thing: on a live database the backlog is mxFrame - nBackfill as SQLite keeps it. A
@@ -930,7 +914,7 @@ fn the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction() {
 }
 
 // R2: the measurement code reads SQLite's own counters. Guards the byte offsets in `wal_frames`
-// (and so in `wal_backlog`) against the bundled SQLite. A platform that cannot read the wal-index
+// (tests and benches only) against the bundled SQLite. A platform that cannot read the wal-index
 // skips it.
 #[test]
 fn wal_frames_reads_the_shm_header() {
@@ -1141,7 +1125,7 @@ fn stop_interrupts_a_pass_in_flight() {
         checkpointer.stop();
         assert!(
             pass.join().unwrap(),
-            "the endless statement was interrupted"
+            "stop did not interrupt the endless statement"
         );
     });
     assert!(
@@ -1171,7 +1155,7 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
     // Once, right after the first pass's statement: one more commit on another connection.
     let hook_path = path.clone();
     let mut fired = false;
-    checkpointer.shared().after_pass(move || {
+    checkpointer.shared().set_after_pass_hook(move || {
         if !fired {
             fired = true;
             let conn = rusqlite::Connection::open(&hook_path).unwrap();

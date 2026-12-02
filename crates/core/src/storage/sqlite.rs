@@ -44,8 +44,12 @@ impl SqliteStorage {
     /// it is stopped and joined by `close` and by dropping the storage.
     pub(crate) fn open_file(path: &Path) -> Result<Self> {
         let mut storage = Self::prepare(Connection::open(path)?)?;
-        // An absolute path, so the thread keeps finding the file whatever the cwd does.
-        let file = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        // The file SQLite itself opened: absolute, with symlinks resolved, so the thread watches
+        // the `-wal` SQLite writes (it lives beside the real file) whatever the cwd does.
+        let file = match storage.db.path() {
+            Some(real) if !real.is_empty() => std::path::PathBuf::from(real),
+            _ => std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        };
         storage.checkpointer = Checkpointer::spawn(file, Policy::default());
         Ok(storage)
     }
