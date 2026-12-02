@@ -42,20 +42,43 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to export bindings to {}: {err}", path.display()))
 }
 
+/// The app's compiled context (config, capabilities, command ACL). One expansion, shared by
+/// `run()` and the tests that drive Tauri's access control through the mock runtime.
+fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
+/// What every build of the shell registers on the Tauri builder: the navigation guard (SEC-S01a;
+/// Tauri asks every plugin's hook for every webview whatever the registration order, a refusal
+/// from any of them wins) and the custom protocols. Generic over the runtime so a test can build
+/// the same composition on the mock runtime.
+pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    protocols::register(builder.plugin(shell::navigation::guard()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
-    let mut app = protocols::register(tauri::Builder::default());
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    {
+        // The single-instance plugin's documentation wants it registered first. A second launch
+        // focuses the first window and forwards its packages and links as `deep_link` events
+        // (P09.06).
+        app = app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
+            shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
+        }));
+    }
+
+    #[allow(unused_mut)]
+    let mut app = shell_builder(app);
 
     #[cfg(desktop)]
     {
         app = app
-            // A second launch focuses the first window and forwards its packages and links
-            // as `deep_link` events (P09.06).
-            .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-                let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
-                shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
-            }))
             // Size/position per window label (P09.05). VISIBLE is not restored so a window can
             // never come back hidden.
             .plugin(
@@ -124,7 +147,7 @@ pub fn run() {
                 );
             }
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .map(|app| {
             app.run(|handle, event| {
                 // macOS hands opened files and URLs to the running app (P09.06).

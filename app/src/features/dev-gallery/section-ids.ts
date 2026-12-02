@@ -74,7 +74,18 @@ export const FEATURE_GALLERIES = [
   {
     dir: "home",
     exportName: "HOME_SECTIONS",
-    ids: ["today", "today-done", "today-empty", "today-worst", "today-loading", "today-error"],
+    ids: [
+      "today",
+      "today-done",
+      "today-empty",
+      "today-worst",
+      "today-loading",
+      "today-error",
+      "decks",
+      "decks-worst",
+      "decks-loading",
+      "decks-error",
+    ],
   },
   {
     dir: "deck",

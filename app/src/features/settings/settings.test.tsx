@@ -212,7 +212,8 @@ describe("Colour theme picker (DESIGN_SYSTEM §2.1)", () => {
     // The product name comes from APP_NAME, never a literal (A-NAME-JADE).
     expect(picker).toHaveTextContent(`${APP_NAME} Light`);
     await userEvent.click(picker);
-    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    // The popup's code loads on first use (lazy-popup): wait for it, never read at once.
+    const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(names).toEqual([
       `${APP_NAME} Light`,
       `Deep ${APP_NAME} Light`,

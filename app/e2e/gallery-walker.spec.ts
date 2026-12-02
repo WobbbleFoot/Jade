@@ -12,6 +12,24 @@ import { type GalleryOpenParams, SECTION_IDS, test } from "./gallery-helpers";
  * A section joins `MIGRATED` in the step that moves it; at AW-CLEAN the list is every section.
  */
 
+/**
+ * Sections that show a whole screen in the new look: at most one filled primary pill each
+ * (DESIGN_SYSTEM §1 rule 2; APPLE_WEB_HANDOFF §9 check 3).
+ */
+const SCREEN_SECTIONS = [
+  "today",
+  "today-done",
+  "today-empty",
+  "today-worst",
+  "today-loading",
+  "today-error",
+  "decks",
+  "decks-worst",
+  "decks-loading",
+  "decks-error",
+] as const;
+const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
+
 /** Sections in the new look (AW-PRIM). Screens join with their AW-REF/READ/WORK/REST step. */
 export const MIGRATED = [
   "button",
@@ -52,6 +70,8 @@ export const MIGRATED = [
   "heatmap",
   "retention-table",
   "insights-kpi",
+  // Screens join with their step (AW-REF-a: Today and the Decks page).
+  ...SCREEN_SECTIONS,
 ] as const;
 
 const LOOKS: readonly { name: string; params: GalleryOpenParams }[] = [
@@ -68,6 +88,8 @@ interface Measures {
   shadows: string[];
   nested: number;
   sideways: number;
+  /** Visible filled primary pills. */
+  primaries: number;
 }
 
 /** Measured in the page, the way a reader meets it: visible text only, card frames excluded. */
@@ -106,6 +128,7 @@ function measure(page: Page): Promise<Measures> {
       shadows,
       nested: document.querySelectorAll("[data-tile] [data-tile]").length,
       sideways: document.documentElement.scrollWidth - window.innerWidth,
+      primaries: [...document.querySelectorAll("[data-variant='primary']")].filter(visible).length,
     };
   });
 }
@@ -122,10 +145,36 @@ for (const look of LOOKS) {
         if (look.params.textSize === "xlarge") {
           expect(m.sideways, "the page scrolls sideways at Extra Large").toBeLessThanOrEqual(0);
         }
+        if (SCREENS.has(section)) {
+          expect(m.primaries, "one filled primary pill per screen").toBeLessThanOrEqual(1);
+        }
       });
     }
   });
 }
+
+// Control: the primary count sees a second filled pill, so the check above can fail.
+test(
+  "control: the walker counts a second filled primary pill",
+  { tag: "@walker" },
+  async ({ galleryWalker }) => {
+    await galleryWalker.open("today", { theme: "light" });
+    const before = (await measure(galleryWalker.page)).primaries;
+    // Inside the section, and removed again: the walker reuses the page for the next test.
+    await galleryWalker.page.evaluate(() => {
+      const extra = document.createElement("button");
+      extra.dataset.variant = "primary";
+      extra.dataset.walkerControl = "";
+      extra.textContent = "Second";
+      document.querySelector("[data-gallery-section]")?.append(extra);
+    });
+    const after = (await measure(galleryWalker.page)).primaries;
+    await galleryWalker.page.evaluate(() => {
+      document.querySelector("[data-walker-control]")?.remove();
+    });
+    expect(after).toBe(before + 1);
+  },
+);
 
 /**
  * No number field cuts off its value, on every section, migrated or not (review AW-PRIM round 1:

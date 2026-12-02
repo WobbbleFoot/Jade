@@ -13,6 +13,7 @@
  * transform, sequenced across 50 %) is authored with the end screen in AW-REF-c.
  */
 import { Progress as BaseProgress } from "@base-ui/react/progress";
+import type { ReactNode } from "react";
 import { cx } from "./cx";
 
 export type ProgressSize = "sm" | "md" | "lg";
@@ -79,18 +80,32 @@ export function ProgressBar({
 }
 
 export interface ProgressRingProps extends ProgressCommonProps {
-  /** `sm` 16 · `md` 24 · `lg` 40 (CSS px). Default `md`. */
-  size?: ProgressSize | undefined;
+  /** `sm` 16 · `md` 24 · `lg` 40 · `xl` 70, the hero ring of Today (CSS px). Default `md`. */
+  size?: ProgressRingSize | undefined;
+  /**
+   * Drawn in the ring's centre for the eye ("6 / of 14"); hidden from assistive tech, which reads
+   * the value text instead. Meant for `xl`.
+   */
+  children?: ReactNode;
 }
 
-export const PROGRESS_RING_SIZES: Readonly<Record<ProgressSize, string>> = {
+export type ProgressRingSize = ProgressSize | "xl";
+
+export const PROGRESS_RING_SIZES: Readonly<Record<ProgressRingSize, string>> = {
   sm: "size-4",
   md: "size-6",
   lg: "size-10",
+  xl: "size-20",
 };
 
-/** SVG geometry in viewBox units (24 × 24). */
-const RING = { center: 12, radius: 10, stroke: 2.5 } as const;
+/** SVG geometry in viewBox units (24 × 24). The hero ring draws a thinner line (about 4 px). */
+const RING = { center: 12, radius: 10 } as const;
+const RING_STROKE: Readonly<Record<ProgressRingSize, number>> = {
+  sm: 2.5,
+  md: 2.5,
+  lg: 2.5,
+  xl: 1.4,
+};
 
 export function ProgressRing({
   label,
@@ -100,9 +115,11 @@ export function ProgressRing({
   locale,
   size = "md",
   className,
+  children,
 }: ProgressRingProps) {
   const indeterminate = value === null;
   const filled = indeterminate ? 30 : fraction(value, max) * 100;
+  const stroke = RING_STROKE[size];
   return (
     <BaseProgress.Root
       value={value}
@@ -110,7 +127,7 @@ export function ProgressRing({
       locale={locale}
       getAriaValueText={ariaText(valueText)}
       aria-label={label}
-      className={cx("inline-flex shrink-0", PROGRESS_RING_SIZES[size], className)}
+      className={cx("relative inline-flex shrink-0", PROGRESS_RING_SIZES[size], className)}
     >
       <svg
         aria-hidden="true"
@@ -125,15 +142,17 @@ export function ProgressRing({
           cx={RING.center}
           cy={RING.center}
           r={RING.radius}
-          strokeWidth={RING.stroke}
-          className="stroke-fill-3"
+          strokeWidth={stroke}
+          // The track alone is what an empty ring shows: under Increase contrast it takes the
+          // control border so it stays visible (3:1 for a graphic, §7).
+          className="stroke-fill-3 contrast-more:stroke-control-border"
         />
         {filled > 0 && (
           <circle
             cx={RING.center}
             cy={RING.center}
             r={RING.radius}
-            strokeWidth={RING.stroke}
+            strokeWidth={stroke}
             strokeLinecap="round"
             pathLength={100}
             strokeDasharray={`${String(filled)} 100`}
@@ -143,6 +162,15 @@ export function ProgressRing({
           />
         )}
       </svg>
+      {children !== undefined && (
+        <span
+          aria-hidden="true"
+          data-ring-centre=""
+          className="absolute inset-0 flex flex-col items-center justify-center leading-none"
+        >
+          {children}
+        </span>
+      )}
     </BaseProgress.Root>
   );
 }
