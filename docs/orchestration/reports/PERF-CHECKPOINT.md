@@ -1,5 +1,74 @@
 # PERF-CHECKPOINT: a background PASSIVE checkpointer; commits never checkpoint (core-storage)
 
+## Round c (PERF-CHECKPOINT-c, 2026-12-02, after the round-2 review)
+**Agent:** core-storage · **Branch:** agent/core-storage/PERF-CHECKPOINT-c · **Head:** see the final message · **Base:** 6995d211 (proof head) + main@3be3e771 (merge b29ef727)
+**Status:** DONE
+
+### Summary
+- **Item 1 (blocking), done.** `SqliteStorage::checkpoint_full()` (storage/sqlite.rs) holds `Checkpointer::pause()` around `PRAGMA wal_checkpoint(FULL)` and returns `Ok(false)` when SQLite still reports busy; `full_upload` (sync_client/session.rs, the call site only, cross-path grant) now calls it and keeps its error text ("collection busy; try again"). Cause confirmed in the source: `sqlite3WalCheckpoint` takes `WAL_CKPT_LOCK` with no busy handler (sqlite3.c 71291-71300, SQLite 3.54.1), so a pass of ours holding it made the upload's FULL return busy at once.
+- Red first: `a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy` failed on 6995d211 + main with `AppError { kind: Db, message: "collection busy; try again" }` (commit 2ec49acf), passes with the fix, and fails again with the same error when only the `_pause` line is removed (checked, then restored).
+- **Items 2-8, all done** (list below). The pause path itself (`Pause::new`, `checkpoint_truncate_counted`) is unchanged, so no new timing run: no "QUIET SLOT NEEDED".
+- `just check-fast`: exit 0, nextest 1092 passed, 4 skipped. `jade_rename.py --check`: clean. Quick gate: see "Gate lines (round c)".
+
+### The review items, one by one
+| # | Item | Done? | Where / evidence |
+|---|---|---|---|
+| 1 | `full_upload` FULL checkpoint not paused (blocking) | done | `checkpoint_full`; test above (red, green, red with the pause removed) |
+| 2 | backlog marked done on a signature that may include a commit made during the pass | done | `settled_signature` in checkpointer.rs; test `a_commit_during_a_pass_is_flushed_by_a_later_pass` (red before: "the commit made during the pass was never flushed") |
+| 3 | `stop()` and a pass in flight | done | `stop()` sets `stop`, then takes a `Pause` (interrupts the registered pass, bounded by `PAUSE_WAIT`) before it joins; comment rewritten. Test `stop_interrupts_a_pass_in_flight` (red before: its 10 s watchdog had to end the pass) |
+| 4 | `Pause::drop`'s notify had no effect (the thread's wait predicate is `!stop` only) | done (docs route) | the no-op `notify_all` is removed and the docs say the resume is seen at the next poll (at most `Policy::poll`). Making it effective would change the post-backup timing the R2 proof measured, so I did not |
+| 5 | load-bearing `let pause`; stale ~0.3 s lock bound | done | comments in `checkpoint_truncate_counted` and `checkpoint_full`; the constant's doc now adds "up to `PAUSE_WAIT`, 2 s" |
+| 6 | new names say Jade | done | thread `jade-checkpointer`; bench env vars `JADE_BENCH_*` (see decision 1); test temp prefix `jade-ckpt-` |
+| 7 | bench clamp | done | `run_answer_probe` refuses `answers == 0` or `answers >= cards` before the fill; `measure` checks the exact review-card count; two `should_panic` tests |
+| 8 | report R1 text | done | line "Review round 1" bullet 1: "keeps the progress made (wrong, see R2: ...)"; its "thread notified" marked as the no-op removed here |
+| 9 (review) | loaded runs not run | not done | not in the approved plan; the master's brief says no new timing run unless the pause path's timing changes, and it does not |
+
+### Tests added (all in `storage/checkpoint_data_safety.rs`, so the data_safety group runs them, plus two bench guards)
+| Test | What it proves |
+|---|---|
+| `a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy` | a full upload (`full_sync_with`, fake transport) while a registered pass holds the checkpoint lock succeeds: the pause interrupts the pass, the upload body decompresses to a collection holding the last commit (the FULL really ran), the checkpointer is resumed |
+| `a_commit_during_a_pass_is_flushed_by_a_later_pass` | a commit landing right after a pass's statement (cfg(test) `after_pass` hook) is flushed by a later pass, then the trigger rests |
+| `stop_interrupts_a_pass_in_flight` | `stop()` ends a registered endless pass by interrupt, no watchdog needed |
+| `perf_bench_answer_probe_refuses_zero_answers`, `..._more_answers_than_cards` | the bench stops with a clear message before the fill. Not run red separately: before the guard these inputs panicked with an index/unwrap message, which the `expected` text does not match |
+
+How the first test holds the lock: a PASSIVE pass cannot be held open from a test (it never calls a busy handler, `sqlite3.c` 71279-71283), so the stand-in "pass" is a FULL checkpoint on another connection, registered through the same `register_pass` seam, that takes `WAL_CKPT_LOCK` and then waits in a custom busy handler for the writer lock (a `BEGIN IMMEDIATE` connection holds it). It holds exactly the lock a long PASSIVE pass holds. A watcher releases it when the pause's first interrupt is seen (or after the upload gave up, on the old code).
+
+### Decisions and assumptions (round c)
+Owner answers applied: A-NAME-JADE (thread, env vars, temp prefix), A-ANKI-REF (SQLite source read from the vendored libsqlite3-sys, nothing fetched), A-P16.01/A-Q6 (nothing in scope). No owner answer covers backups or checkpoints beyond these.
+Skills loaded: m07-concurrency, m10-performance, tdd.
+1. **Env var names: `JADE_BENCH_*`, not `ATHENA_BENCH_*`.** The plan (item 6) said keep `ATHENA_BENCH_*` "for consistency with the existing bench vars; JADE-RENAME renames them all". JADE-RENAME-a has since landed on main (3be3e771): the existing bench vars are now `JADE_BENCH_*` (`benches/browser_first_page.rs`) and the brief requires a clean `--check`, which `ATHENA_BENCH_*` fails (16 hits). So the consistent name is now `JADE_BENCH_*`. Old proof commands in this report keep the old names (history, skipped by the rename script).
+2. **Item 2 is slightly stricter than the plan's wording.** Plan: done when the signature after equals the one before, or the backlog is `Some(0)`. Built: when the backlog is readable it alone decides (`== 0`); signature equality decides only when it is unreadable. Reason: a commit that restarts the WAL in place keeps its length, and the mtime is coarse (kernel tick), so "equal signature" can hide a real commit; the backlog from `-shm` cannot. The signature is read before the backlog, so a commit between the two reads leaves a non-zero backlog, never a stale "done". Cost: at most one extra pass when the backlog is unreadable (Windows read errors).
+3. **Item 4 took the docs route** (see the table): the notify was a no-op, removing it changes no behaviour.
+4. **Item 3 reads "`stop()` interrupts a registered pass before it joins" as the wanted behaviour**, not as a description of the old code (the old code did not interrupt; its comment said a pass in flight finishes first). Interrupting is safe: an interrupted pass keeps nothing, and `close` runs its own FULL right after the join.
+5. **No new quiet proof.** `Pause::new` and `checkpoint_truncate_counted`'s pause are unchanged; `stop()` runs only in `close`/drop and the bench's untimed baseline setup; the item-2 change only differs from before when no commit follows a pass (the answer probe commits continuously, the lock bench starts the backup right after the fill commit, with no pass during the fill). Upload adds at most `PAUSE_WAIT` before its FULL, only when a pass is in flight.
+6. Test seams added (cfg(test) only): `Shared::register_pass` (the existing `Checkpointer::register_pass`, on `Shared` so a test can hold it while the collection is borrowed mutably), `Shared::after_pass(FnMut)`.
+7. Data safety: undo, backups and transactions untouched; `checkpoint_full` changes nothing but the pause around the same pragma; no new `unwrap`/`expect`/panic path in production code.
+
+### Requests to master
+- Cross-path edit made under the grant: `crates/core/src/sync_client/session.rs` `full_upload`, 4 lines (the pragma and its busy check replaced by `checkpoint_full()`); please tell the sync lane.
+- Dependencies, CCRs: none.
+- Follow-up idea: any future FULL/RESTART/TRUNCATE checkpoint on the collection connection must go through a pausing storage method (noted in my notes); a grep-able rule in G-something could enforce it.
+
+### Risks noticed
+- The upload test uses a process-wide static for its busy handler (rusqlite takes a `fn`, not a closure); only that test uses it.
+- `Shared::after_pass` runs under no lock on the pass's thread; only tests set it.
+
+### Gate lines (round c)
+Quick gate, touched files only (9 paths), after commit 4396dec4:
+- G0 PASS — rust rename (629s)
+- G1 FAIL — new #[ignore] tests (4 > baseline 3) — needs a master-approved reason (37s). The 4th ignore is the quiet timing probe from round 2, master-approved (LOG 2026-11-30T20:06Z); round c adds no #[ignore]. Not worked around.
+- G8 PASS — brand clean · Rust licences ok (3s)
+- GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (669s)
+
+
+== cargo fmt --check
+
+== clippy -p jade-core 
+
+== nextest -p jade-core 
+
+check-fast: OK (9 changed files). Playwright and the full suites run at merge in CI.: exit 0, nextest 1092 passed, 4 skipped (the 4 ignored benches).  alone: 33 passed. jade_rename --check: clean: clean.
+
 ## R2 (round 2): the backup's lock time was one flush; P1 built, proof PASS (5 of 5 criteria)
 
 ### R2 proof (quiet slot, 2026-12-01 02:56-03:10Z, core-storage, fresh agent)
