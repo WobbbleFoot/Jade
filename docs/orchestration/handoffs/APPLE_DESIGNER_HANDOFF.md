@@ -15,8 +15,9 @@
 
 ## 2. Where things stand
 - **Done and merged:** AW-SPEC, AW-TOKENS, AW-EXPLORE (earlier); **AW-PRIM (P19.03a–f) on main as `146324dc`** (code-only merge by the master's decision). The owner approved the look as seen ("it looks perfect!") and the moodier Deep Jade ("its perfect"); the owner looks at the merged result afterwards (A-OWNER-0205 point 4).
-- **Next: AW-REF-a (P19.04a): Today and a new Decks page.** Not started. Then AW-REF-b (deck page), AW-REF-c (Study and its end screen), AW-MOTION, AW-GATE, then AW-READ / AW-WORK / AW-REST (helpers), AW-CLEAN. See plan 4 §3 for files, tests first and "ends with".
-- **AW-REF-a first actions:** plan (re-read plan 4 §5 "Today" and "Decks", the screens' code on `main`: `features/home/`, `app-frame/screens.tsx`, `DeckList.tsx`, `TodayScreen.tsx`); present any departure from plan 4 to the owner as a plan change; tell the master before a branch `agent/apple-designer/AW-REF-a` from `origin/main`; ask the master for the current security posture (the hold was lifted under A-SHIP-FAST, but confirm).
+- **AW-REF-a (P19.04a) on main as `34e6ed3d`** (Today in the new look, a real Decks page; CI green, run 46934153516).
+- **Now: AW-REF-a-fix** (plan 6, `notes/apple-designer-plan-6-ref-a-fix.md`, owner-approved 2026-12-02): the review's five points (ring "N studied", "Nothing is due today.", one deck count, Decks empty state, one-message sentences), Retry without the h1 jump, and the checks plan 5 promised. Branch `agent/apple-designer/AW-REF-a-fix`. Then SIDEBAR-FOLD (row-17 tests on `agent/apple-designer/AW-REF-a-h1` @ `5ef2054a`), then AW-REF-b, AW-REF-c, AW-MOTION, AW-GATE, AW-READ / AW-WORK / AW-REST, AW-CLEAN.
+- **Merging `origin/main` into an AW branch** reverts my `docs/orchestration` files (AW merges are code-only, so main's side reads as deleting them): after the merge, restore every `docs/orchestration` path it changed from the branch side (`git restore --source=HEAD^1`) and amend the merge.
 - **AW-GATE:** the owner's chat agent relayed a pre-approval ("Approve if checks pass"). A relay is not the owner's word to you: confirm with the owner directly when AW-GATE comes. AW-GATE waits for CCR-STUDY-SUMMARY (the end screen's numbers) per the owner's earlier choice.
 
 ## 3. AW-PRIM follow-ups and the step that takes each (also in the report)

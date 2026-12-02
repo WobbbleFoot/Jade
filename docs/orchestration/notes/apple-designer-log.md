@@ -1784,6 +1784,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **CI on main: run 46934153516 for `34e6ed3d`: success** (linux gates, windows-latest and macos-latest nextest; fork-build and heavy cases skipped). **MSG-OUT (msg `6945bc57`)** to the master.
 - **Next:** plan AW-REF-a-fix (the review's five items + Retry h1 + the promised checks) for wobbblefoot's approval; then SIDEBAR-FOLD.
 
+## AW-REF-a-fix (P19.04a-fix), started 2026-12-02
+
+**18:43Z to 22:33Z on 2026-12-02 (`date -u` 22:33Z) | PLAN, ASK, ANSWER, APPROVE, MSG-IN, BRANCH, MERGE | plan 6**
+- **PLAN 6** written (plan mode; read: `TodayScreen`, `DecksScreen`, `DeckTile`, `model.ts`, `strings.ts`, `home.json`, `home.test`, `i18n/format.ts`, `pseudo.ts`, `Button` `loading`, `Sidebar` drag (pointer events), `TodayStats` (answers only, no distinct-card count), spec §5.1/§5.1a). Copied to `notes/apple-designer-plan-6-ref-a-fix.md`.
+- **ASK (AskUserQuestion):** what the ring says, given core counts answers not cards. **ANSWER (owner, verbatim option): "\"25 studied\" (Recommended)"** (preview: "◕ 25 studied / 5 cards to go." and "○ 0 studied / Nothing is due today.").
+- **APPROVE (owner, ExitPlanMode):** plan 6 approved.
+- **MSG-IN (master):** local main matches origin again; BATCH-26 pushed as `38c72670` (SEC-S01a R2, smoke frame host fix, pin-project-lite 0.2.19); SEC-S03 held; the test-opt researcher had the quiet slot to 18:45Z, then six fix rounds by the master.
+- **BRANCH:** `agent/apple-designer/AW-REF-a-fix` from `790df420`; `git merge origin/main` (`38c72670`): conflict in this log, kept mine. **FINDING:** the merge also took main's side for 14 of my `docs/orchestration` paths (deleted plan 4, plan 5, reports AW-PRIM and AW-REF-a with their assets; older handoff, notes, README), because AW merges are code-only, so main's tree reads as reverting them. **Fixed:** restored those paths from the branch side (`git restore --source=HEAD^1`) and amended the merge → `7f3b048b`; code identical to `origin/main`, docs identical to `790df420`. The procedure is in the handoff §2.
+- **HANDOFF** §2 updated (AW-REF-a merged; now AW-REF-a-fix; the merge note).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
