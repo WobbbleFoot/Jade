@@ -11,9 +11,9 @@
 //!
 //! PERF-CHECKPOINT R2: every backup also prints a `perf_bench trace` line (plan, pause, TRUNCATE
 //! and copy times, the WAL counters before and after the pause, every pass the checkpointer
-//! finished, the load and the I/O pressure). `ATHENA_BENCH_UNAIDED=1` adds a second arm in the
+//! finished, the load and the I/O pressure). `JADE_BENCH_UNAIDED=1` adds a second arm in the
 //! same run: the same fill with the checkpointer stopped, then one TRUNCATE alone (`t0`);
-//! `ATHENA_BENCH_UNAIDED_FIRST=1` runs that arm first, so disk noise cancels across paired runs.
+//! `JADE_BENCH_UNAIDED_FIRST=1` runs that arm first, so disk noise cancels across paired runs.
 
 use std::time::{Duration, Instant};
 
@@ -231,7 +231,7 @@ fn aided_arm(cards: u64) -> u128 {
     lock_ms
 }
 
-/// The comparison arm (`ATHENA_BENCH_UNAIDED=1`): the same fill with no checkpointer thread, then
+/// The comparison arm (`JADE_BENCH_UNAIDED=1`): the same fill with no checkpointer thread, then
 /// one TRUNCATE alone. This is what a single unaided flush costs on this disk right now.
 fn unaided_arm(cards: u64) -> u128 {
     let dir = TestDir::new();
@@ -269,8 +269,8 @@ fn perf_bench_backup_lock_time() {
     let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
     let flag = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
     let (unaided, unaided_first) = (
-        flag("ATHENA_BENCH_UNAIDED"),
-        flag("ATHENA_BENCH_UNAIDED_FIRST"),
+        flag("JADE_BENCH_UNAIDED"),
+        flag("JADE_BENCH_UNAIDED_FIRST"),
     );
     println!("perf_bench trace start {}", sys_snapshot());
     let mut t0_ms = None;
@@ -304,13 +304,13 @@ fn perf_bench_backup_lock_time() {
 // the backup's lock time, and the first answer after one big write.
 //
 // ```text
-// ATHENA_HEAVY_CASES=full cargo test -p athena-core --release --lib perf_bench_answer -- --ignored --nocapture
+// JADE_HEAVY_CASES=full cargo test -p jade-core --release --lib perf_bench_answer -- --ignored --nocapture
 // ```
 //
-// `ATHENA_BENCH_PACE_MS` (default 0) sleeps between answers: 2100 lets the idle trigger fire
+// `JADE_BENCH_PACE_MS` (default 0) sleeps between answers: 2100 lets the idle trigger fire
 // between answers the way real use does (it is also an adversarial alignment with the 2 s idle
-// trigger: a known limit); 0 is the worst case (the size trigger alone). `ATHENA_BENCH_ANSWERS`
-// sets the answer count (default 500) and `ATHENA_BENCH_SETTLE_MS` the wait between the big
+// trigger: a known limit); 0 is the worst case (the size trigger alone). `JADE_BENCH_ANSWERS`
+// sets the answer count (default 500) and `JADE_BENCH_SETTLE_MS` the wait between the big
 // write and the backup (default 0).
 //
 // TIMING NEEDS A REAL DISK: run with `TMPDIR` on one (for example under `$HOME`). `/tmp` is often
@@ -346,7 +346,7 @@ fn wal_mib(db: &Path) -> f64 {
 /// Opens the file at `db`, answers `answers` cards (timing each `answer_card`), does one big
 /// write, answers once more, then starts a backup. `baseline` restores the old settings.
 fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerStats {
-    let pace = std::env::var("ATHENA_BENCH_PACE_MS")
+    let pace = std::env::var("JADE_BENCH_PACE_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
@@ -375,6 +375,13 @@ fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerS
         .unwrap()
         .collect::<std::result::Result<_, _>>()
         .unwrap();
+    // `answers` timed answers plus the one after the big write, each on its own review card.
+    assert!(
+        ids.len() > answers,
+        "JADE_BENCH_ANSWERS={answers} needs {} review cards, the collection has {}",
+        answers + 1,
+        ids.len()
+    );
     let answer_one = |col: &mut Collection, id: i64| -> Duration {
         clock.advance_secs(1);
         let card_id = crate::ids::CardId(id);
@@ -427,9 +434,9 @@ fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerS
     let big_write_ms = ms(started.elapsed());
     let first_after_big_ms = ms(answer_one(&mut col, ids[answers]));
 
-    // `ATHENA_BENCH_SETTLE_MS` (default 0): time between the big write and the backup. The
+    // `JADE_BENCH_SETTLE_MS` (default 0): time between the big write and the backup. The
     // periodic backup runs minutes after a write; 0 is the worst case (no pass could run yet).
-    let settle = std::env::var("ATHENA_BENCH_SETTLE_MS")
+    let settle = std::env::var("JADE_BENCH_SETTLE_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
@@ -499,6 +506,12 @@ fn print_stats(s: &AnswerStats) {
 /// Builds the collection once, closes it (FULL checkpoint: a clean file), copies it, and measures
 /// the old settings on one copy and the new on the other.
 fn run_answer_probe(cards: u64, answers: usize) -> (AnswerStats, AnswerStats) {
+    // Checked before the (long) fill: no timed answer has no statistics, and every answer needs
+    // its own card (`measure` checks the exact review-card count).
+    assert!(
+        answers >= 1 && u64::try_from(answers).is_ok_and(|n| n < cards),
+        "JADE_BENCH_ANSWERS={answers} must be at least 1 and below the card count ({cards})"
+    );
     let dir = TestDir::new();
     let base = dir.file("base.anki2");
     let col = CollectionBuilder::new(&base)
@@ -517,6 +530,20 @@ fn run_answer_probe(cards: u64, answers: usize) -> (AnswerStats, AnswerStats) {
 }
 
 // Not timed: the probe runs end to end on a small collection.
+// A bad `JADE_BENCH_ANSWERS` stops with a clear message before the fill, not an index panic
+// after it.
+#[test]
+#[should_panic(expected = "JADE_BENCH_ANSWERS=0 must be at least 1")]
+fn perf_bench_answer_probe_refuses_zero_answers() {
+    let _ = run_answer_probe(1_000, 0);
+}
+
+#[test]
+#[should_panic(expected = "JADE_BENCH_ANSWERS=1000 must be at least 1 and below the card count")]
+fn perf_bench_answer_probe_refuses_more_answers_than_cards() {
+    let _ = run_answer_probe(1_000, 1_000);
+}
+
 #[test]
 fn perf_bench_answer_probe_runs_at_small_scale() {
     let (before, after) = run_answer_probe(1_000, 20);
@@ -528,8 +555,8 @@ fn perf_bench_answer_probe_runs_at_small_scale() {
 #[ignore = "benchmark: run with --release --ignored --nocapture (see the comment above)"]
 fn perf_bench_answer_latency_wal_and_backup_lock() {
     let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
-    // `ATHENA_BENCH_ANSWERS` overrides the count (the paced variant needs far fewer).
-    let answers = std::env::var("ATHENA_BENCH_ANSWERS")
+    // `JADE_BENCH_ANSWERS` overrides the count (the paced variant needs far fewer).
+    let answers = std::env::var("JADE_BENCH_ANSWERS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(if crate::heavy_cases::is_full(FULL_CARDS) {
