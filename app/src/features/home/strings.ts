@@ -24,8 +24,6 @@ export const STRINGS = {
           ? t("home.summary.underOneMinute")
           : t("home.summary.aboutMinutes", { n: Math.round(n) }),
     studyAll: t("home.summary.studyAll"),
-    allDone: t("home.summary.allDone"),
-    allDoneBody: t("home.summary.allDoneBody"),
   },
   /** The hero's sentence (DESIGN_SYSTEM §5.1). The count is shown bold before these words. */
   lead: {
@@ -48,7 +46,8 @@ export const STRINGS = {
   progress: {
     label: t("home.progress.label"),
     value: (done: number, total: number) => t("home.progress.value", { done, total }),
-    caption: (done: number) => t("home.progress.caption", { done }),
+    /** Under the number inside the hero ring: "of 14". */
+    of: (total: number) => t("home.progress.of", { total }),
   },
   heatmap: {
     title: t("home.heatmap.title"),
@@ -63,6 +62,22 @@ export const STRINGS = {
     more: (name: string) => t("home.decks.more", { name }),
     counts: (n: number, l: number, r: number) => t("home.decks.counts", { n, l, r }),
     filtered: t("home.decks.filtered"),
+    /** Today's tile list (§5.1). */
+    due: t("home.decks.due"),
+    moreDue: (n: number) => t("home.decks.moreDue", { n }),
+    nothingDue: (n: number) => t("home.decks.nothingDue", { n }),
+    /** The link to the Decks page. */
+    all: (n: number) => t("home.decks.all", { n }),
+    /** The Decks page's sentence under its title (§5.1a). */
+    pageLead: (decks: number, due: number) => t("home.decks.pageLead", { decks, due }),
+    column: {
+      new: t("home.decks.column.new"),
+      learning: t("home.decks.column.learning"),
+      review: t("home.decks.column.review"),
+    },
+  },
+  streak: {
+    label: t("home.streak.label"),
   },
   menu: {
     study: t("home.menu.study"),

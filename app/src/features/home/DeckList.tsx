@@ -1,6 +1,7 @@
 /**
- * The Today screen's deck list (DESIGN_SYSTEM §5.1): the shared `Sidebar` tree (keyboard model,
- * disclosure, inline rename, drag & drop) with count pills and hover actions per row.
+ * The Decks page's deck list (DESIGN_SYSTEM §5.1a): the shared `Sidebar` tree as a content list
+ * (`size="list"`, 44 px rows; keyboard model, disclosure, inline rename, drag into another deck)
+ * with labelled count columns, and a Study pill and ••• that show on hover or focus.
  *
  * Keyboard (one tab stop): ↑/↓/←/→/Home/End and typeahead from the tree; Space or a click opens
  * the deck; Return renames inline (macOS Finder); ⌘⌫ / Delete deletes (undoable via the toast);
@@ -9,6 +10,7 @@
 import { Filter, MoreHorizontal, Play, Plus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CountPill } from "../../design/primitives/Badge";
+import { Button } from "../../design/primitives/Button";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { Sidebar, type TreeMove, type TreeNode } from "../../design/primitives/Sidebar";
@@ -34,17 +36,23 @@ export interface DeckListProps extends DeckActions {
   root: DeckTreeNodeWithCounts;
 }
 
-/** The three pills; zero values are dimmed by `CountPill`. One spoken summary for the row. */
+/**
+ * The count columns' width: each sits under its labelled header on the Decks page (§5.1a), so
+ * a number never appears unlabelled. Shared with the header row.
+ */
+export const COUNT_COLUMN = "w-20 justify-end text-end";
+
+/** The three counts; zero values are dimmed by `CountPill`. One spoken summary for the row. */
 function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
   return (
-    <span className="flex items-center gap-1 tabular-nums">
+    <span className="flex items-center tabular-nums">
       <span className="sr-only">
         {STRINGS.decks.counts(node.newCount, node.learnCount, node.reviewCount)}
       </span>
       <span aria-hidden className="flex items-center">
-        <CountPill kind="new" count={node.newCount} className="min-w-8 justify-end" />
-        <CountPill kind="learn" count={node.learnCount} className="min-w-8 justify-end" />
-        <CountPill kind="review" count={node.reviewCount} className="min-w-8 justify-end" />
+        <CountPill kind="new" count={node.newCount} className={COUNT_COLUMN} />
+        <CountPill kind="learn" count={node.learnCount} className={COUNT_COLUMN} />
+        <CountPill kind="review" count={node.reviewCount} className={COUNT_COLUMN} />
       </span>
     </span>
   );
@@ -175,18 +183,18 @@ export function DeckList({ root, ...props }: DeckListProps) {
       const badge: ReactNode = (
         <span className="flex items-center gap-2">
           <span className={ROW_ACTIONS}>
-            <IconButton
+            <Button
               size="sm"
               tabIndex={-1}
-              label={STRINGS.decks.study(deck.name)}
+              aria-label={STRINGS.decks.study(deck.name)}
               onPointerDown={stop}
               onClick={(event) => {
                 event.stopPropagation();
                 actions.onStudy(deck.deckId);
               }}
             >
-              <Play />
-            </IconButton>
+              {STRINGS.menu.study}
+            </Button>
             <Menu
               label={STRINGS.decks.menuLabel}
               align="end"
@@ -248,6 +256,7 @@ export function DeckList({ root, ...props }: DeckListProps) {
   return (
     <div onKeyDownCapture={onKeyDownCapture} className="flex min-w-0 flex-col">
       <Sidebar
+        size="list"
         label={STRINGS.decks.treeLabel}
         nodes={nodes}
         selectionFollowsFocus={false}
