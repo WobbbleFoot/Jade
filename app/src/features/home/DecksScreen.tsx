@@ -204,11 +204,10 @@ export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScre
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-2">
             <h1 className="text-screen-title text-label">{STRINGS.decks.heading}</h1>
-            {load.state === "ok" && (
-              <p className="text-lead text-label-2">
-                {STRINGS.decks.pageLead(index.size, dueCount(load.tree))}
-              </p>
-            )}
+            {/* The line is there from the first frame, so New Deck never moves when data lands. */}
+            <p className="text-lead text-label-2">
+              {load.state === "ok" ? STRINGS.decks.pageLead(index.size, dueCount(load.tree)) : " "}
+            </p>
           </div>
           <Button
             icon={<Plus />}

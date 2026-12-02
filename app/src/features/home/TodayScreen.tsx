@@ -151,7 +151,9 @@ export function TodayScreen({
     side?: ReactNode;
   }) => (
     <Tile as="section" padding="lg" aria-label={STRINGS.summary.label} className="@container">
-      <div className="grid grid-cols-1 items-start gap-8 @2xl:grid-cols-[minmax(0,1fr)_auto]">
+      {/* The long view's column has a fixed width (room for 12 weeks of 14 px days), so the
+          left column never narrows when the streak and the map arrive. */}
+      <div className="grid grid-cols-1 items-start gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-6">
           <div className="flex size-20 shrink-0">{slots.ring}</div>
           <div className="flex min-w-0 flex-1 basis-64 flex-col items-start gap-2">
@@ -302,7 +304,7 @@ export function TodayScreen({
           side: longView && (
             <div className="flex min-w-0 flex-col gap-3">
               {load.streak > 0 && (
-                <p className="flex items-baseline gap-2">
+                <p className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-display text-label tabular-nums">{load.streak}</span>
                   <span className="text-ui text-label-2">{STRINGS.streak.label}</span>
                 </p>
