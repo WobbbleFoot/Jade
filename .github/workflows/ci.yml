@@ -30,6 +30,10 @@ on:
         description: "also run the heavy cases at full size (as the nightly job does)"
         type: boolean
         default: false
+      pw_workers:
+        description: "EXPERIMENT ONLY: Playwright workers per e2e shard (empty = default)"
+        type: string
+        default: ""
   schedule:
     - cron: "17 3 * * *" # nightly: heavy
     - cron: "41 4 * * 0" # weekly (Sunday): fork-build
@@ -175,6 +179,7 @@ jobs:
         env:
           GATES_LANE: e2e
           GATES_PW_SHARD: ${{ matrix.shard }}/3
+          GATES_PW_WORKERS: ${{ inputs.pw_workers }}
           FULL: ${{ needs.plan.outputs.full }}
           CHANGED: ${{ needs.plan.outputs.paths }}
         run: |

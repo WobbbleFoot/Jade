@@ -54,7 +54,8 @@ runs:
         # v1 (DEPS-OPT-NAMED): bump it when [profile.dev] changes (an exact hit is never re-saved).
         prefix-key: v1-rust
         key: ${{ inputs.rust-cache-key }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        # EXPERIMENT ONLY (research/test-opt-exp): also save here, to measure warm lanes.
+        save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/research/test-opt-exp' }}
     - uses: taiki-e/install-action@v2
       if: inputs.cargo-tools != ''
       with:
