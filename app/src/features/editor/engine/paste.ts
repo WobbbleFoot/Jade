@@ -3,7 +3,8 @@
  * reduced to the basic formatting stored fields use; everything else is unwrapped or dropped.
  * Parsing is inert (`<template>`): nothing pasted ever runs or loads (ADR-0006).
  */
-import { type HtmlAttrs, escapeText, isUnsafeAttr, openTag, parseFragment } from "./html";
+import { filterStyle, isHtmlAttrs, readCarrier } from "./display";
+import { type HtmlAttrs, escapeText, getAttr, isUnsafeAttr, openTag, parseFragment } from "./html";
 
 /** Elements dropped together with their content. */
 const DROP_TAGS: ReadonlySet<string> = new Set([
@@ -64,28 +65,26 @@ const RENAME: Readonly<Record<string, string>> = {
 
 const VOID: ReadonlySet<string> = new Set(["br", "img"]);
 
-/** Keeps only `color` and `background-color` from a style attribute. */
-function cleanStyle(style: string): string {
-  const kept: string[] = [];
-  for (const decl of style.split(";")) {
-    const colon = decl.indexOf(":");
-    if (colon < 0) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    const value = decl.slice(colon + 1).trim();
-    if ((prop === "color" || prop === "background-color") && /^[#\w\s(),.%-]+$/.test(value)) {
-      kept.push(`${prop}: ${value};`);
-    }
-  }
-  return kept.join(" ");
-}
+const pastedColor = (value: string): string | null =>
+  /^[#\w\s(),.%-]+$/.test(value) ? value : null;
+
+/** Style properties a paste keeps: colours only. */
+const PASTED_STYLES: ReadonlyMap<string, (value: string) => string | null> = new Map([
+  ["color", pastedColor],
+  ["background-color", pastedColor],
+]);
 
 function cleanAttrs(el: Element, tag: string): HtmlAttrs {
   const allowed = KEEP[tag] ?? [];
+  // Copied from a field: the stored attributes travel in the carrier (the shown ones are fewer).
+  // They pass the same allowlist as any other paste.
+  const carried = readCarrier(el)?.a["htmlAttrs"];
+  const stored = isHtmlAttrs(carried) ? carried : null;
   const out: HtmlAttrs = [];
   for (const name of allowed) {
-    const raw = el.getAttribute(name);
+    const raw = stored ? getAttr(stored, name) : el.getAttribute(name);
     if (raw === null || isUnsafeAttr(name, raw)) continue;
-    const value = name === "style" ? cleanStyle(raw) : raw;
+    const value = name === "style" ? filterStyle(raw, PASTED_STYLES) : raw;
     if (value !== "") out.push([name, value]);
   }
   return out;

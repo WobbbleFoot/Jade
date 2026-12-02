@@ -182,7 +182,10 @@ export function isWhitespace(text: string): boolean {
   return /^[ \t\n\r\f]*$/.test(text);
 }
 
-/** Attributes that must never reach the app DOM (the editor renders field HTML in the app). */
+/**
+ * Event handlers, `srcdoc` and script URLs: never kept by a paste or a new link. (What the
+ * editor shows in the app window is an allowlist instead, see `display.ts`.)
+ */
 export function isUnsafeAttr(name: string, value: string): boolean {
   const lower = name.toLowerCase();
   if (lower.startsWith("on") || lower === "srcdoc") return true;
@@ -190,13 +193,4 @@ export function isUnsafeAttr(name: string, value: string): boolean {
     return /^\s*(javascript|vbscript):/i.test(value);
   }
   return false;
-}
-
-/** Drops event handlers and script URLs, for rendering field HTML inside the editor. */
-export function safeAttrs(attrs: HtmlAttrs): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of attrs) {
-    if (!isUnsafeAttr(name, value) && /^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/.test(name)) out[name] = value;
-  }
-  return out;
 }

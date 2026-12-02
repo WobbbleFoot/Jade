@@ -4,10 +4,11 @@ import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type Note, type Notetype } from "../../ipc/bindings";
+import { commands, type Note, type Notetype, type Value } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import { untrustedFields } from "../editor/engine/__fixtures__/display-corpus";
 import { AddWindow, previewOrdinals } from "./AddWindow";
-import { type AddApi, pickDeck, plainLabel } from "./api";
+import { type AddApi, STICKY_KEY, pickDeck, plainLabel } from "./api";
 
 // jsdom has no layout: ProseMirror's scroll-into-view asks for rects.
 beforeAll(() => {
@@ -223,6 +224,40 @@ describe("Add window", { timeout: 30_000 }, () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
     expect(await findField("Front")).toBeInTheDocument();
+  });
+
+  it("shows a pinned value's links and names inert, and adds it exactly as stored (SEC-S03)", async () => {
+    const names = await commands.notetypesNames();
+    if (names.status !== "ok") throw new Error("no note types");
+    const [link, , named] = untrustedFields(["createElement"]);
+    const pinned = `${link?.html ?? ""}${named?.html ?? ""}`;
+    const memory = Object.fromEntries(
+      names.data.map((nt) => [String(nt.id), { sticky: [false, true], values: ["", pinned] }]),
+    );
+    const notesAdd = vi.fn(commands.notesAdd);
+    const configGetJson = vi.fn((key: string) =>
+      key === STICKY_KEY
+        ? Promise.resolve({ status: "ok" as const, data: memory as unknown as Value })
+        : commands.configGetJson(key),
+    );
+    renderAdd({ api: withApi({ notesAdd, configGetJson }) });
+    const back = await findField("Back");
+    await waitFor(() => {
+      expect(back.textContent).toContain("Open");
+    });
+    expect(back.querySelectorAll("[href], [target], [name], [id], [tabindex]")).toHaveLength(0);
+    expect(typeof Reflect.get(document, "createElement")).toBe("function");
+    await typeInto("Front", "la casa");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(notesAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ fields: ["la casa", pinned] }),
+        expect.any(Number),
+      );
+    });
   });
 
   it("every accessible name contains the visible text of its control", async () => {

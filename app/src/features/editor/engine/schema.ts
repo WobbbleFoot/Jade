@@ -9,11 +9,32 @@
  * - `[sound:…]` and MathJax `\(…\)` / `\[…\]` are atoms, cloze markers stay plain text;
  * - anything the editor cannot model (tables, iframes, comments, …) is a *raw* atom holding its
  *   original HTML verbatim. Raw atoms render as inert placeholders: field HTML is never injected
- *   into the app DOM (ADR-0006), and rendered attributes are filtered by `safeAttrs`.
+ *   into the app DOM (ADR-0006).
+ *
+ * Rendering shows element names from fixed lists and the attributes `display.ts` allows; every
+ * rendered node and mark also carries its model attributes (`carrierOf`), and parsing reads them
+ * back first, so a DOM re-read never replaces stored attributes with the shown ones.
  */
 import { Mark, Node } from "@tiptap/core";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
-import { type HtmlAttrs, attrsOf, getAttr, parseFragment, safeAttrs } from "./html";
+import {
+  FieldLinkGuard,
+  carried,
+  carrierOf,
+  carrierRule,
+  displayAttrs,
+  displayImage,
+  displayLink,
+  isHtmlAttrs,
+} from "./display";
+import {
+  CONTAINER_TAGS,
+  type HtmlAttrs,
+  TEXTBLOCK_TAGS,
+  attrsOf,
+  isWhitespace,
+  parseFragment,
+} from "./html";
 
 // ---------------------------------------------------------------------------------------------
 // Typed attribute access (ProseMirror attrs are untyped).
@@ -31,28 +52,55 @@ export function stringAttr(node: PMNode, name: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Shared attribute specs.
+// Shared attribute specs. Each reads the carrier of its own type first (the editor's own DOM),
+// then falls back to the element (pasted HTML, already cleaned).
 
-const htmlAttrsSpec = {
+const isString = (v: unknown): v is string => typeof v === "string";
+const isTag = (v: unknown): v is string | null =>
+  v === null || (typeof v === "string" && /^[a-z][a-z0-9]*$/.test(v));
+const isWs = (v: unknown): v is string => typeof v === "string" && isWhitespace(v);
+const isDepth = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+
+const htmlAttrsSpec = (type: string) => ({
   default: [] as HtmlAttrs,
   rendered: false,
-  parseHTML: (el: HTMLElement): HtmlAttrs => attrsOf(el),
-};
+  parseHTML: (el: HTMLElement): HtmlAttrs =>
+    carried(el, type, "htmlAttrs", isHtmlAttrs) ?? attrsOf(el),
+});
 
-const tagSpec = (fallback: string | null) => ({
+// `null` (an implicit run) is returned as-is: TipTap then uses the default, which is `null` for
+// paragraphs and the fallback tag for everything else.
+const tagSpec = (type: string, fallback: string | null) => ({
   default: fallback,
   rendered: false,
-  parseHTML: (el: HTMLElement): string => el.localName,
+  parseHTML: (el: HTMLElement): string | null => {
+    const tag = carried(el, type, "tag", isTag);
+    return tag === undefined ? el.localName : tag;
+  },
 });
 
-const wsSpec = { default: "", rendered: false, parseHTML: (): string => "" };
-
-const blockAttrs = (fallbackTag: string | null) => ({
-  tag: tagSpec(fallbackTag),
-  htmlAttrs: htmlAttrsSpec,
-  wsBefore: wsSpec,
-  wsAfter: wsSpec,
+const wsSpec = (type: string, key: string) => ({
+  default: "",
+  rendered: false,
+  parseHTML: (el: HTMLElement): string => carried(el, type, key, isWs) ?? "",
 });
+
+const blockAttrs = (type: string, fallbackTag: string | null) => ({
+  tag: tagSpec(type, fallbackTag),
+  htmlAttrs: htmlAttrsSpec(type),
+  wsBefore: wsSpec(type, "wsBefore"),
+  wsAfter: wsSpec(type, "wsAfter"),
+});
+
+/** The rendered attributes of an element-backed node or mark: shown ones plus the carrier. */
+function shown(item: PMNode | PMMark, tag: string): Record<string, string> {
+  return { ...displayAttrs(tag, htmlAttrsOf(item)), ...carrierOf(item) };
+}
+
+/** `tag` if it is one of `allowed`, else `fallback`: rendered element names come from fixed lists. */
+function knownTag(tag: string | null, allowed: ReadonlySet<string>, fallback: string): string {
+  return tag !== null && allowed.has(tag) ? tag : fallback;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Nodes.
@@ -78,12 +126,13 @@ export const FieldParagraph = Node.create({
   group: "block",
   content: "inline*",
   priority: 1000,
-  addAttributes: () => blockAttrs(null),
-  parseHTML: () => [{ tag: "p" }, { tag: "div" }],
+  addAttributes: () => blockAttrs("paragraph", null),
+  parseHTML: () => [carrierRule("paragraph"), { tag: "p" }, { tag: "div" }],
   renderHTML({ node }) {
     const tag = tagOfItem(node);
-    if (tag === null) return ["div", { "data-implicit": "" }, 0];
-    return [tag, safeAttrs(htmlAttrsOf(node)), 0];
+    if (tag === null) return ["div", { "data-implicit": "", ...carrierOf(node) }, 0];
+    const shownTag = knownTag(tag, TEXTBLOCK_TAGS, "div");
+    return [shownTag, shown(node, shownTag), 0];
   },
 });
 
@@ -93,10 +142,11 @@ export const FieldContainer = Node.create({
   group: "block",
   content: "block+",
   defining: true,
-  addAttributes: () => blockAttrs("div"),
-  parseHTML: () => [{ tag: "blockquote" }],
+  addAttributes: () => blockAttrs("container", "div"),
+  parseHTML: () => [carrierRule("container"), { tag: "blockquote" }],
   renderHTML({ node }) {
-    return [tagOfItem(node) ?? "div", safeAttrs(htmlAttrsOf(node)), 0];
+    const tag = knownTag(tagOfItem(node), CONTAINER_TAGS, "div");
+    return [tag, shown(node, tag), 0];
   },
 });
 
@@ -104,27 +154,27 @@ export const FieldBulletList = Node.create({
   name: "bulletList",
   group: "block list",
   content: "listItem+",
-  addAttributes: () => blockAttrs("ul"),
-  parseHTML: () => [{ tag: "ul" }],
-  renderHTML: ({ node }) => ["ul", safeAttrs(htmlAttrsOf(node)), 0],
+  addAttributes: () => blockAttrs("bulletList", "ul"),
+  parseHTML: () => [carrierRule("bulletList"), { tag: "ul" }],
+  renderHTML: ({ node }) => ["ul", shown(node, "ul"), 0],
 });
 
 export const FieldOrderedList = Node.create({
   name: "orderedList",
   group: "block list",
   content: "listItem+",
-  addAttributes: () => blockAttrs("ol"),
-  parseHTML: () => [{ tag: "ol" }],
-  renderHTML: ({ node }) => ["ol", safeAttrs(htmlAttrsOf(node)), 0],
+  addAttributes: () => blockAttrs("orderedList", "ol"),
+  parseHTML: () => [carrierRule("orderedList"), { tag: "ol" }],
+  renderHTML: ({ node }) => ["ol", shown(node, "ol"), 0],
 });
 
 export const FieldListItem = Node.create({
   name: "listItem",
   content: "paragraph block*",
   defining: true,
-  addAttributes: () => blockAttrs("li"),
-  parseHTML: () => [{ tag: "li" }],
-  renderHTML: ({ node }) => ["li", safeAttrs(htmlAttrsOf(node)), 0],
+  addAttributes: () => blockAttrs("listItem", "li"),
+  parseHTML: () => [carrierRule("listItem"), { tag: "li" }],
+  renderHTML: ({ node }) => ["li", shown(node, "li"), 0],
 });
 
 export const FieldHardBreak = Node.create({
@@ -132,9 +182,9 @@ export const FieldHardBreak = Node.create({
   group: "inline",
   inline: true,
   selectable: false,
-  addAttributes: () => ({ htmlAttrs: htmlAttrsSpec }),
-  parseHTML: () => [{ tag: "br" }],
-  renderHTML: ({ node }) => ["br", safeAttrs(htmlAttrsOf(node))],
+  addAttributes: () => ({ htmlAttrs: htmlAttrsSpec("hardBreak") }),
+  parseHTML: () => [carrierRule("hardBreak"), { tag: "br" }],
+  renderHTML: ({ node }) => ["br", shown(node, "br")],
 });
 
 export interface FieldImageOptions {
@@ -150,17 +200,15 @@ export const FieldImage = Node.create<FieldImageOptions>({
   atom: true,
   draggable: true,
   addOptions: () => ({ mediaUrl: (filename: string) => filename }),
-  addAttributes: () => ({ htmlAttrs: htmlAttrsSpec }),
-  parseHTML: () => [{ tag: "img[src]" }],
+  addAttributes: () => ({ htmlAttrs: htmlAttrsSpec("image") }),
+  parseHTML: () => [carrierRule("image"), { tag: "img[src]" }],
   renderHTML({ node }) {
-    const attrs = safeAttrs(htmlAttrsOf(node));
-    const src = getAttr(htmlAttrsOf(node), "src") ?? "";
-    // Remote and data URLs pass through; bare names are media files.
-    const shown = /^[a-z][a-z0-9+.-]*:/i.test(src) ? src : this.options.mediaUrl(src);
-    // Images without alt text are announced by their filename in the editor only; the stored
-    // field HTML is unchanged (serialization reads `htmlAttrs`, not the rendered DOM).
-    const alt = attrs["alt"] ?? src.replace(/^.*\//, "");
-    return ["img", { ...attrs, alt, src: shown, draggable: "true" }];
+    // Media files and embedded pictures show; other places show the description only. The
+    // stored field HTML is unchanged (serialization reads `htmlAttrs`, not the rendered DOM).
+    return [
+      "img",
+      { ...displayImage(htmlAttrsOf(node), this.options.mediaUrl), ...carrierOf(node) },
+    ];
   },
 });
 
@@ -177,12 +225,17 @@ export const FieldSound = Node.create({
       parseHTML: (el: HTMLElement) => el.getAttribute("data-filename") ?? "",
     },
   }),
-  parseHTML: () => [{ tag: "span[data-jade-sound]" }],
+  parseHTML: () => [carrierRule("sound"), { tag: "span[data-jade-sound]" }],
   renderHTML({ node }) {
     const filename = stringAttr(node, "filename");
     return [
       "span",
-      { "data-jade-sound": "", "data-filename": filename, contenteditable: "false" },
+      {
+        "data-jade-sound": "",
+        "data-filename": filename,
+        contenteditable: "false",
+        ...carrierOf(node),
+      },
       `[sound:${filename}]`,
     ];
   },
@@ -206,7 +259,7 @@ export const FieldMathjax = Node.create({
       parseHTML: (el: HTMLElement) => el.hasAttribute("data-display"),
     },
   }),
-  parseHTML: () => [{ tag: "span[data-jade-mathjax]" }],
+  parseHTML: () => [carrierRule("mathjax"), { tag: "span[data-jade-mathjax]" }],
   renderHTML({ node }) {
     const latex = stringAttr(node, "latex");
     const display = node.attrs["display"] === true;
@@ -217,6 +270,7 @@ export const FieldMathjax = Node.create({
         "data-latex": latex,
         ...(display ? { "data-display": "" } : {}),
         contenteditable: "false",
+        ...carrierOf(node),
       },
       display ? `\\[${latex}\\]` : `\\(${latex}\\)`,
     ];
@@ -230,13 +284,21 @@ function rawLabel(html: string): { tag: string; text: string } {
   return { tag, text };
 }
 
-const rawHtmlSpec = {
+const rawHtmlSpec = (type: string) => ({
   html: {
     default: "",
     rendered: false,
-    parseHTML: (el: HTMLElement) => el.getAttribute("data-html") ?? "",
+    parseHTML: (el: HTMLElement) =>
+      carried(el, type, "html", isString) ?? el.getAttribute("data-html") ?? "",
   },
-};
+});
+
+/** The inert chip a raw atom shows: its tag name and up to 200 characters of its text. */
+function rawChip(element: string, node: PMNode): [string, Record<string, string>, string] {
+  const { tag, text } = rawLabel(stringAttr(node, "html"));
+  const attrs = { "data-jade-raw": "", "data-tag": tag, contenteditable: "false" };
+  return [element, { ...attrs, ...carrierOf(node) }, text];
+}
 
 /** Inline HTML the editor does not model, kept verbatim. Renders as an inert chip. */
 export const FieldRawInline = Node.create({
@@ -244,11 +306,10 @@ export const FieldRawInline = Node.create({
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => rawHtmlSpec,
-  parseHTML: () => [{ tag: "span[data-jade-raw]" }],
+  addAttributes: () => rawHtmlSpec("rawInline"),
+  parseHTML: () => [carrierRule("rawInline"), { tag: "span[data-jade-raw]" }],
   renderHTML({ node }) {
-    const { tag, text } = rawLabel(stringAttr(node, "html"));
-    return ["span", { "data-jade-raw": "", "data-tag": tag, contenteditable: "false" }, text];
+    return rawChip("span", node);
   },
 });
 
@@ -257,11 +318,14 @@ export const FieldRawBlock = Node.create({
   name: "rawBlock",
   group: "block",
   atom: true,
-  addAttributes: () => ({ ...rawHtmlSpec, wsBefore: wsSpec, wsAfter: wsSpec }),
-  parseHTML: () => [{ tag: "div[data-jade-raw]" }],
+  addAttributes: () => ({
+    ...rawHtmlSpec("rawBlock"),
+    wsBefore: wsSpec("rawBlock", "wsBefore"),
+    wsAfter: wsSpec("rawBlock", "wsAfter"),
+  }),
+  parseHTML: () => [carrierRule("rawBlock"), { tag: "div[data-jade-raw]" }],
   renderHTML({ node }) {
-    const { tag, text } = rawLabel(stringAttr(node, "html"));
-    return ["div", { "data-jade-raw": "", "data-tag": tag, contenteditable: "false" }, text];
+    return rawChip("div", node);
   },
 });
 
@@ -271,17 +335,30 @@ export const FieldRawBlock = Node.create({
 // Declaration order = nesting order when two marks cover exactly the same text.
 
 function elementMark(name: string, tags: readonly string[], fallbackTag: string) {
+  const known = new Set(tags);
   return Mark.create({
     name,
     excludes: "",
     addAttributes: () => ({
-      tag: tagSpec(fallbackTag),
-      htmlAttrs: htmlAttrsSpec,
+      tag: tagSpec(name, fallbackTag),
+      htmlAttrs: htmlAttrsSpec(name),
       // Source nesting depth (0 = outermost); only breaks serializer ties, never rendered.
-      depth: { default: 0, rendered: false, parseHTML: (): number => 0 },
+      depth: {
+        default: 0,
+        rendered: false,
+        parseHTML: (el: HTMLElement): number => carried(el, name, "depth", isDepth) ?? 0,
+      },
     }),
-    parseHTML: () => tags.map((tag) => ({ tag })),
-    renderHTML: ({ mark }) => [tagOfItem(mark) ?? fallbackTag, safeAttrs(htmlAttrsOf(mark)), 0],
+    // A link is only a link with a target; the carrier rule covers the editor's own links.
+    parseHTML: () => [
+      carrierRule(name),
+      ...tags.map((tag) => ({ tag: tag === "a" ? "a[href]" : tag })),
+    ],
+    renderHTML: ({ mark }) => {
+      const tag = knownTag(tagOfItem(mark), known, fallbackTag);
+      if (tag !== "a") return [tag, shown(mark, tag), 0];
+      return [tag, { ...displayLink(htmlAttrsOf(mark)), ...carrierOf(mark) }, 0];
+    },
   });
 }
 
@@ -331,7 +408,7 @@ export const MARK_FOR_TAG: Readonly<Record<string, string>> = {
   ...Object.fromEntries(GENERIC_INLINE_TAGS.map((tag) => [tag, "htmlInline"])),
 };
 
-export const FieldLink = elementMark("link", ["a[href]"], "a");
+export const FieldLink = elementMark("link", ["a"], "a");
 export const FieldBold = elementMark("bold", ["b", "strong"], "b");
 export const FieldItalic = elementMark("italic", ["i", "em"], "i");
 export const FieldUnderline = elementMark("underline", ["u"], "u");
@@ -369,4 +446,5 @@ export const fieldSchemaExtensions = [
   FieldSpan,
   FieldFont,
   FieldHtmlInline,
+  FieldLinkGuard,
 ];
