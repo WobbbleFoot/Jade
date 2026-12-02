@@ -1793,6 +1793,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN (master):** local main matches origin again; BATCH-26 pushed as `38c72670` (SEC-S01a R2, smoke frame host fix, pin-project-lite 0.2.19); SEC-S03 held; the test-opt researcher had the quiet slot to 18:45Z, then six fix rounds by the master.
 - **BRANCH:** `agent/apple-designer/AW-REF-a-fix` from `790df420`; `git merge origin/main` (`38c72670`): conflict in this log, kept mine. **FINDING:** the merge also took main's side for 14 of my `docs/orchestration` paths (deleted plan 4, plan 5, reports AW-PRIM and AW-REF-a with their assets; older handoff, notes, README), because AW merges are code-only, so main's tree reads as reverting them. **Fixed:** restored those paths from the branch side (`git restore --source=HEAD^1`) and amended the merge → `7f3b048b`; code identical to `origin/main`, docs identical to `790df420`. The procedure is in the handoff §2.
 - **HANDOFF** §2 updated (AW-REF-a merged; now AW-REF-a-fix; the merge note).
+- **COMMIT** `9f11c50b` (f0 notes, plan copy, checkpoint). **MSG-OUT (msg `da3fb592`)** to the master: step starting, scope, changed tests, the docs-revert note. **MSG-IN (master):** accepts the three changed tests as second approver **on one condition**: the zero-answer case gets its own test under "Nothing is due today."; quiet slot: researcher until 23:00Z, then six fix-round agents; ask for pictures/G6. **MSG-OUT (msg `a95cabd3`):** agreed; my session name `today-decks-page-redesign`.
+
+**22:33Z to 22:40Z on 2026-12-02 (`date -u` 22:39Z) | TEST, FIX, CHECK, COMMIT, MSG | f1–f5**
+- **f1 red:** `model.test.ts` 9 failing (ring `{done,max}`, `deckCount`, lead `none`, `lead.sentence` incl. a translation moving/dropping `{count}` and `ar-XB`, `progress.studied`/`value`, `decks.subdecks`). Green after `model.ts`, `strings.ts`, `home.json` (23/23). The old `STRINGS.lead.cards` assertions became `lead.sentence` ones (same four plural cases). `todayTiles` "shows only top-level decks" `total: 4 → 6` (every deck now).
+- **f2 red:** `home.test` 16 failing (Today still called `lead.cards`); green 17/17 after `TodayScreen` (ring "N studied", `LeadSentence`, `loading` retry). The master's condition: "says nothing is due, with an empty ring and no Study All…" added.
+- **f3 red:** `decks.test` 3 failing (empty state ×2, retry); green 16/16 after `DecksScreen` (empty state, `onTrySample`, retry, `deckCount` lead) and `DeckTile` (ListFormat).
+- **FIX:** tsc TS2339 (`||` on a union-valued discriminant does not narrow) → `"cards" in lead`. **CHECK:** `check-fast` exit 0 (242). **COMMIT** `33e04449`.
+- **f4:** ids first → `dev-gallery` "has unique section ids" red; sections `today-none`, `decks-empty` (and `today-done` now fixes answers = 42) → 70/70. **f5:** spec §5.1/§5.1a. `check-fast` exit 0. **COMMITS** `bc0152b9`, `73020bac`.
+- **MSG-OUT:** f1–f5 done, asking a quiet slot (~60–75 min) for gates, walker, pictures, specs, G6, the real window.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
