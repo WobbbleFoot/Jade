@@ -209,6 +209,22 @@ stamp_pass() {
   return 0
 }
 
+# CI lanes (TEST-OPT A1, owner A-TEST-OPT 1): CI runs the merge-level gates as parallel jobs, each
+# one part of them (.github/workflows/ci.yml). GATES_LANE names the part; unset or "all" (local
+# runs, `just gates`, the master's merge gate) runs every part, as before.
+#   rust-lint   G0's Rust half (fmt, clippy), the gate self-tests and the rename check
+#   rust-test   G1 nextest and the ignore/skip counts, G2, G3, G4's security tests, G5
+#   app         G0's app half (ESLint, tsc, Prettier), G1 Vitest, G7
+#   e2e         G1 Playwright, one shard (GATES_PW_SHARD=i/n), kept as a blob report
+#   e2e-report  G1 merges the shards' blob reports (GATES_PW_BLOBS) into one JSON report, then G6
+#   policy      G4 without its tests (deny, pnpm audit, gitleaks, CSP), G8
+in_lane() {
+  local lane="${GATES_LANE:-all}" x
+  [ "$lane" = all ] && return 0
+  for x in "$@"; do [ "$lane" = "$x" ] && return 0; done
+  return 1
+}
+
 # True if step $1 is ticked in PROGRESS.md (a gate that depends on it becomes active).
 step_merged() { grep -qE "^\| \[x\] \| $1 \|" "$PROGRESS"; }
 
@@ -274,7 +290,12 @@ fail() { echo "$GATE_ID FAIL — $1"; exit 1; }
 
 # Playwright worker count: 1 when the machine is loaded (many agents building), else default.
 # LOG 2026-11-26: page.goto timeouts under load avg > 16 were the main source of flaky G1/G6 failures.
+# GATES_PW_WORKERS=<n> sets the count instead (TEST-OPT: measured worker counts on CI runners).
 pw_workers() {
+  if [ -n "${GATES_PW_WORKERS:-}" ]; then
+    [[ "$GATES_PW_WORKERS" =~ ^[1-9][0-9]*$ ]] && echo "--workers=$GATES_PW_WORKERS" && return
+    echo "GATES_PW_WORKERS must be a positive integer, got '$GATES_PW_WORKERS'" >&2; return 1
+  fi
   local load; load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
   python3 -I -c 'import sys; print("--workers=1" if float(sys.argv[1]) > 16 else "")' "$load"
 }

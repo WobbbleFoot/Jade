@@ -14,8 +14,10 @@ full=false; [ "$LEVEL" != quick ] && full=true
 # app-only merge doesn't run nextest. Checkpoint level (and an unfiltered run: empty PATHS) still runs everything.
 every=false; [ "$LEVEL" = checkpoint ] && every=true
 touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
+# CI lanes (lib.sh in_lane, TEST-OPT A1): rust-test runs nextest, app runs Vitest, each e2e job one
+# Playwright shard, and e2e-report merges the shards. Locally (no GATES_LANE) all of it runs.
 
-if $every || rust_changed; then
+if in_lane rust-test && { $every || rust_changed; }; then
   # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D).
   pkgs="--workspace"; $touched && pkgs="$(touched_packages)"
   # TEST-OPT C: at quick level, a nextest pass on this exact tree, toolchain and environment (from
@@ -38,7 +40,7 @@ if $every || rust_changed; then
     fi
   fi
 fi
-if $every || app_changed; then
+if in_lane app && { $every || app_changed; }; then
   vitest_args=(run)
   if $touched; then
     # Touched sources only, unless a config or manifest changed (then everything); none (e.g. only
@@ -57,12 +59,49 @@ if $every || app_changed; then
     fi
   fi
 fi
-if $full && { $every || app_changed; }; then
+if $full && in_lane e2e && { $every || app_changed; }; then
   PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
   export PW_PORT
-  PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json $(pw_workers) || fail "playwright"
-  e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
-  echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")
+  if [ -n "${GATES_PW_SHARD:-}" ]; then
+    # One CI shard (TEST-OPT A1): a blob report, merged and counted by the e2e-report job. The file
+    # is renamed after its shard so the merge never overwrites one shard's report with another's.
+    [[ "$GATES_PW_SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] || fail "GATES_PW_SHARD must be i/n, got '$GATES_PW_SHARD'"
+    shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
+    rm -rf "$LOGDIR/blob"
+    # shellcheck disable=SC2046
+    PLAYWRIGHT_BLOB_OUTPUT_DIR="$LOGDIR/blob" run_logged g1-playwright pnpm -C app exec playwright test \
+      --shard="$GATES_PW_SHARD" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
+    k=0
+    for zip in "$LOGDIR"/blob/*.zip; do
+      [ -e "$zip" ] || fail "playwright shard $GATES_PW_SHARD wrote no blob report"
+      k=$((k + 1)); mv "$zip" "$LOGDIR/blob/shard-$shard_i-of-$shard_n-$k.zip"
+    done
+    summary+=("e2e shard $GATES_PW_SHARD")
+  else
+    # shellcheck disable=SC2046
+    PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright pnpm -C app exec playwright test --reporter=json $(pw_workers) || fail "playwright"
+    e2e=$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"])' "$LOGDIR/playwright.json")
+    echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e")
+    echo "playwright=1" >>"$RAN"
+  fi
+fi
+if $full && [ "${GATES_LANE:-}" = e2e-report ] && { $every || app_changed; }; then
+  # CI (TEST-OPT A1): merge the shards' blob reports (GATES_PW_BLOBS) into the one JSON report the
+  # count check below, G6 and the CI summary read. Every shard must be there (GATES_PW_SHARDS).
+  blobs="${GATES_PW_BLOBS:-}"
+  [ -n "$blobs" ] && [ -d "$blobs" ] || fail "GATES_PW_BLOBS is not a directory: '$blobs'"
+  zips=$(find "$blobs" -maxdepth 1 -name '*.zip' | wc -l)
+  [ "$zips" -gt 0 ] || fail "no Playwright blob reports in $blobs"
+  if [ -n "${GATES_PW_SHARDS:-}" ] && [ "$zips" -ne "$GATES_PW_SHARDS" ]; then
+    fail "expected $GATES_PW_SHARDS shard reports in $blobs, found $zips"
+  fi
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright-merge \
+    pnpm -C app exec playwright merge-reports --reporter=json "$(realpath "$blobs")" || fail "playwright merge-reports"
+  read -r e2e bad < <(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"], s["unexpected"])' "$LOGDIR/playwright.json") \
+    || fail "merged Playwright report unreadable"
+  [ "$bad" -eq 0 ] || fail "playwright: $bad unexpected results across the shards"
+  [ "$e2e" -gt 0 ] || fail "playwright: the merged report has no tests"
+  echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e ($zips shards merged)")
   echo "playwright=1" >>"$RAN"
 fi
 if $full; then
@@ -74,13 +113,15 @@ if $full; then
   done
 fi
 
-# Skipped/ignored/focused tests may not grow.
-ign=$( (grep -rE '#\[ignore' crates app/src-tauri --include='*.rs' 2>/dev/null || true) | wc -l)
-skp=$( (grep -rE '\b(it|test|describe)\.(skip|only|todo)\(' app/src app/e2e --include='*.ts' --include='*.tsx' 2>/dev/null || true) | wc -l)
-echo "IGNORED_RUST=$ign" >>"$COUNTS"; echo "SKIPPED_TS=$skp" >>"$COUNTS"
-bi=$(metric ignored.rust); bs=$(metric ignored.ts)
-[ -n "$bi" ] && [ "$ign" -gt "$bi" ] && fail "new #[ignore] tests ($ign > baseline $bi) — needs a master-approved reason"
-[ -n "$bs" ] && [ "$skp" -gt "$bs" ] && fail "new .skip/.only/.todo tests ($skp > baseline $bs) — needs a master-approved reason"
+# Skipped/ignored/focused tests may not grow. In CI the rust-test job (it always runs) checks this.
+if in_lane rust-test; then
+  ign=$( (grep -rE '#\[ignore' crates app/src-tauri --include='*.rs' 2>/dev/null || true) | wc -l)
+  skp=$( (grep -rE '\b(it|test|describe)\.(skip|only|todo)\(' app/src app/e2e --include='*.ts' --include='*.tsx' 2>/dev/null || true) | wc -l)
+  echo "IGNORED_RUST=$ign" >>"$COUNTS"; echo "SKIPPED_TS=$skp" >>"$COUNTS"
+  bi=$(metric ignored.rust); bs=$(metric ignored.ts)
+  [ -n "$bi" ] && [ "$ign" -gt "$bi" ] && fail "new #[ignore] tests ($ign > baseline $bi) — needs a master-approved reason"
+  [ -n "$bs" ] && [ "$skp" -gt "$bs" ] && fail "new .skip/.only/.todo tests ($skp > baseline $bs) — needs a master-approved reason"
+fi
 
 [ ${#summary[@]} -eq 0 ] && skip "no Rust or app paths changed"
 pass "${summary[*]}"

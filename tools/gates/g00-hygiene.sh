@@ -17,7 +17,9 @@ once() {
   stamp_pass
 }
 reused=()
-if rust_changed; then
+# CI lanes (lib.sh in_lane, TEST-OPT A1): the rust-lint job runs the Rust half, the self-tests and
+# the rename check; the app job runs the app half. Locally (no GATES_LANE) all of it runs.
+if in_lane rust-lint && rust_changed; then
   run_logged g0-fmt cargo fmt --all --check || fail "cargo fmt --check"
   # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D),
   # with the same arguments as check-fast. Merge and checkpoint level: the whole workspace.
@@ -26,7 +28,7 @@ if rust_changed; then
   once g0-clippy clippy $pkgs -- cargo clippy $pkgs --all-targets --all-features -- -D warnings || fail "clippy -D warnings"
   did+=(rust)
 fi
-if app_changed; then
+if in_lane app && app_changed; then
   # Quick level lints and format-checks only the touched files (owner, 2026-11-30); merge and
   # checkpoint, and so CI, check everything. Not `eslint --cache`: typed rules read other files'
   # types, which the cache doesn't track (typescript-eslint FAQ). Prettier is per file, so
@@ -51,18 +53,20 @@ if app_changed; then
   fi
   did+=(app)
 fi
-if paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
+if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
-  # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh' || fail "gate self-tests"
+  # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D) and the CI lanes (A1).
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/lanes.sh' || fail "gate self-tests"
   did+=(gates)
 fi
 # JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
 # whole tree at every level (a few seconds). The script's own unit tests run when it changes.
-run_logged g0-rename-check python3 -B -I tools/rename/jade_rename.py --check || fail "jade_rename --check"
-if paths_match '^tools/rename/' '^tools/gates/'; then
-  run_logged g0-rename-tests python3 -B -I -m unittest discover -s tools/rename -p 'test_*.py' || fail "rename unit tests"
+if in_lane rust-lint; then
+  run_logged g0-rename-check python3 -B -I tools/rename/jade_rename.py --check || fail "jade_rename --check"
+  if paths_match '^tools/rename/' '^tools/gates/'; then
+    run_logged g0-rename-tests python3 -B -I -m unittest discover -s tools/rename -p 'test_*.py' || fail "rename unit tests"
+  fi
+  did+=(rename)
 fi
-did+=(rename)
 [ ${#reused[@]} -gt 0 ] && did+=("(reused: ${reused[*]})")
 pass "${did[*]}"
