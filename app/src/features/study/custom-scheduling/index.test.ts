@@ -1,0 +1,146 @@
+// CUSTOM-SCRIPT-LIVE: a script saved while studying replaces the one the reviewer runs, without
+// leaving the study screen. `refresh()` re-reads it; only changed text swaps the sandbox.
+import { describe, expect, it } from "vitest";
+import { fakeCard } from "../test-fixtures";
+import { scriptCustomizer } from ".";
+import type { ScriptSandbox } from "./runner";
+
+/** A sandbox that "runs" a script by echoing its text into `customData.good.s`. */
+function echoSandbox(): ScriptSandbox & { resets: number } {
+  return {
+    resets: 0,
+    run: (script, input) =>
+      Promise.resolve({
+        ok: true,
+        states: input.states,
+        customData: { ...input.customData, good: { s: script } },
+      }),
+    reset() {
+      this.resets += 1;
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** A script store the test controls: each `load()` call gets its own pending answer. */
+function scriptStore() {
+  const loads: ReturnType<typeof deferred<string>>[] = [];
+  return {
+    loads,
+    load: () => {
+      const d = deferred<string>();
+      loads.push(d);
+      return d.promise;
+    },
+  };
+}
+
+function setup(initial: string) {
+  const store = scriptStore();
+  const sandboxes: (ScriptSandbox & { resets: number })[] = [];
+  const c = scriptCustomizer(store.load, "D", () => {
+    const sb = echoSandbox();
+    sandboxes.push(sb);
+    return sb;
+  });
+  const first = c.customize(fakeCard(1));
+  store.loads[0]?.resolve(initial);
+  return { c, store, sandboxes, first };
+}
+
+const scriptOf = (r: Awaited<ReturnType<ReturnType<typeof scriptCustomizer>["customize"]>>) =>
+  r?.customData.good ?? null;
+
+describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
+  it("swaps to changed text: the old sandbox is torn down and later cards run the new script", async () => {
+    const t = setup("customData.good.v = 1");
+    expect(scriptOf(await t.first)).toBe('{"s":"customData.good.v = 1"}');
+    const changed = t.c.refresh();
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(await changed).toBe(true);
+    expect(t.sandboxes).toHaveLength(2);
+    expect(t.sandboxes[0]?.resets).toBe(1);
+    expect(scriptOf(await t.c.customize(fakeCard(2)))).toBe('{"s":"customData.good.v = 2"}');
+  });
+
+  it("unchanged text keeps the sandbox untouched (a focus or unrelated config refetch)", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    const same = t.c.refresh();
+    t.store.loads[1]?.resolve("customData.good.v = 1");
+    expect(await same).toBe(false);
+    expect(t.sandboxes).toHaveLength(1);
+    expect(t.sandboxes[0]?.resets).toBe(0);
+  });
+
+  it("a failed refresh keeps the current script", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    const failed = t.c.refresh();
+    t.store.loads[1]?.reject(new Error("ipc down"));
+    expect(await failed).toBe(false);
+    expect(t.sandboxes[0]?.resets).toBe(0);
+    expect(scriptOf(await t.c.customize(fakeCard(2)))).toBe('{"s":"customData.good.v = 1"}');
+  });
+
+  it("the newest refresh wins when an older one answers last", async () => {
+    const t = setup("");
+    expect(await t.first).toBeNull();
+    const older = t.c.refresh();
+    const newer = t.c.refresh();
+    t.store.loads[2]?.resolve("customData.good.v = 3");
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(await newer).toBe(true);
+    expect(await older).toBe(false);
+    expect(scriptOf(await t.c.customize(fakeCard(2)))).toBe('{"s":"customData.good.v = 3"}');
+    expect(t.sandboxes).toHaveLength(1);
+  });
+
+  it("customize waits for a refresh in flight", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    void t.c.refresh();
+    const during = t.c.customize(fakeCard(2));
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 2"}');
+  });
+
+  it("clearing the script tears the sandbox down and stops customising", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    const cleared = t.c.refresh();
+    t.store.loads[1]?.resolve("  ");
+    expect(await cleared).toBe(true);
+    expect(t.sandboxes[0]?.resets).toBe(1);
+    expect(await t.c.customize(fakeCard(2))).toBeNull();
+  });
+
+  it("dispose during a refresh: no sandbox is created afterwards and nothing changes", async () => {
+    const t = setup("");
+    await t.first;
+    const pending = t.c.refresh();
+    t.c.dispose();
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(await pending).toBe(false);
+    expect(t.sandboxes).toHaveLength(0);
+  });
+
+  it("a refresh before the first load just loads", async () => {
+    const store = scriptStore();
+    const c = scriptCustomizer(store.load, "D", echoSandbox);
+    const r = c.refresh();
+    store.loads[0]?.resolve("customData.good.v = 1");
+    expect(await r).toBe(true);
+    expect(scriptOf(await c.customize(fakeCard(1)))).toBe('{"s":"customData.good.v = 1"}');
+    expect(store.loads).toHaveLength(1);
+  });
+});

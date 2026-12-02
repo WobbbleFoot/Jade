@@ -85,6 +85,11 @@ export interface StudySessionOptions {
    * `null` to keep the core's states. Never awaited by `answer`: a late result is ignored.
    */
   customizer?: (queued: QueuedCard) => Promise<CustomizedStates | null>;
+  /**
+   * CUSTOM-SCRIPT-LIVE: called at the start of every `start()` (first load, retry, Undo/Redo),
+   * before the queue is read; the study screen re-reads the script there.
+   */
+  onStart?: () => void;
 }
 
 /** A-P11.04: grading keys from the card frame need the answer shown this long. */
@@ -126,7 +131,15 @@ export class StudySession {
   private generation = 0;
   private readonly customizer: StudySessionOptions["customizer"];
   /** Customised states by card id, with the original states they were computed from. */
-  private readonly custom = new Map<CardId, { original: string; result: CustomizedStates }>();
+  private readonly custom = new Map<
+    CardId,
+    { original: string; result: CustomizedStates | null }
+  >();
+  /** Bumped when the script changes or the session restarts: older script results are dropped. */
+  private customGen = 0;
+  /** Script runs of the current `customGen` not answered yet: card id → the states they got. */
+  private readonly customizing = new Map<CardId, string>();
+  private readonly onStart: StudySessionOptions["onStart"];
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -139,6 +152,7 @@ export class StudySession {
     this.onAnswer = options.onAnswer ?? markAnswer;
     this.onLeech = options.onLeech;
     this.customizer = options.customizer;
+    this.onStart = options.onStart;
   }
 
   // ───────────────────────────── store interface ─────────────────────────────
@@ -163,6 +177,9 @@ export class StudySession {
   async start(): Promise<void> {
     this.generation += 1;
     const gen = this.generation;
+    this.customGen += 1;
+    this.customizing.clear();
+    this.onStart?.();
     this.chain = Promise.resolve();
     this.pendingAnswers = 0;
     this.set({
@@ -213,6 +230,23 @@ export class StudySession {
     } catch {
       // Keep showing the previous render; the edit itself already succeeded.
     }
+  }
+
+  /**
+   * CUSTOM-SCRIPT-LIVE: the custom scheduling script changed. Forgets every result of the old
+   * script and runs the new one for the shown and prefetched cards; a card still being prepared
+   * runs it when it is shown or prefetched. The view is untouched (no redraw, no loading phase, a
+   * revealed answer stays revealed); answering before the new script finishes uses the core's
+   * states, never the old script's.
+   */
+  recustomize(): void {
+    if (!this.customizer) return;
+    this.customGen += 1;
+    this.custom.clear();
+    this.customizing.clear();
+    const { current, next } = this.snapshot;
+    if (current) this.runCustomizer(current.queued);
+    if (next) this.runCustomizer(next.queued);
   }
 
   reveal(): void {
@@ -310,18 +344,27 @@ export class StudySession {
     return { queued, rendered: await this.api.render(queued.card.id) };
   }
 
-  /** Starts the script for `queued` in the background (P14.02b). */
+  /**
+   * Starts the script for `queued` in the background (P14.02b), unless a result for these states
+   * is cached or a run of the current script is already on its way.
+   */
   private runCustomizer(queued: QueuedCard): void {
     if (!this.customizer) return;
     const original = JSON.stringify(queued.states);
-    if (this.custom.get(queued.card.id)?.original === original) return;
+    const id = queued.card.id;
+    if (this.custom.get(id)?.original === original || this.customizing.get(id) === original) return;
+    const gen = this.customGen;
+    this.customizing.set(id, original);
     this.customizer(queued).then(
       (result) => {
-        if (result) this.custom.set(queued.card.id, { original, result });
-        else this.custom.delete(queued.card.id);
+        if (gen !== this.customGen) return; // an older script (or session) computed this
+        this.customizing.delete(id);
+        // `null` (keep the core's states) is cached too, so showing the card doesn't re-run it.
+        this.custom.set(id, { original, result });
       },
       () => {
         // The runner already falls back on every failure.
+        if (gen === this.customGen) this.customizing.delete(id);
       },
     );
   }
@@ -339,6 +382,8 @@ export class StudySession {
     slots[active] = card;
     // The slot after the new active one is the old outgoing card: free it for the prefetch.
     slots[rotate(active, 1)] = null;
+    // A no-op unless the script changed (or the session restarted) since `card` was prepared.
+    this.runCustomizer(card.queued);
     this.timer.start(this.now());
     this.revealedAt = null;
     this.set({
@@ -374,6 +419,7 @@ export class StudySession {
       if (this.snapshot.current?.queued.card.id === queued.card.id) return;
       const slots: Slots = [...this.snapshot.slots];
       slots[slot] = prepared;
+      this.runCustomizer(prepared.queued); // see advanceTo
       this.set({ next: prepared, slots });
     } catch {
       // Not fatal: without a prefetch the next answer waits for the queue instead.
