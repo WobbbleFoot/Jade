@@ -253,11 +253,9 @@ mod tests {
         assert!(serves_host(UrlForm::Scheme, Some("localhost")));
 
         let req = |uri: &str| Request::builder().uri(uri).body(Vec::new()).unwrap();
-        let refusal = refuse_other_hosts(
-            UrlForm::HttpLocalhost,
-            &req("jade-media://localhost/a.png"),
-        )
-        .expect("the old host is refused");
+        let refusal =
+            refuse_other_hosts(UrlForm::HttpLocalhost, &req("jade-media://localhost/a.png"))
+                .expect("the old host is refused");
         assert_eq!(refusal.status(), StatusCode::NOT_FOUND);
         assert!(refusal.body().is_empty());
         assert_eq!(refusal.headers()["x-content-type-options"], "nosniff");

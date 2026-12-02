@@ -315,8 +315,7 @@ mod tests {
         };
         let win = UrlForm::HttpLocalhost;
         for doc in ["__frame.html", "page.html", "page.htm", "logo.svg", "d.pdf"] {
-            let on =
-                |host: &str| serve_at(win, &format!("jade-plugin://{host}/demo.plugin/{doc}"));
+            let on = |host: &str| serve_at(win, &format!("jade-plugin://{host}/demo.plugin/{doc}"));
             assert_eq!(on("frame.localhost").status(), StatusCode::OK, "{doc}");
             assert_eq!(
                 on("localhost").status(),
