@@ -6,7 +6,6 @@ model: fable
 effort: high
 permissionMode: plan
 color: cyan
-initialPrompt: Read CLAUDE.md, docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md and docs/orchestration/SUBAGENT_PROTOCOL.md, then plan first as your instructions say, starting at §1 of the handoff. If AW work has already begun, read your reports in docs/orchestration/reports/AW-*.md and docs/orchestration/notes/apple-designer.md first and say in five lines where it stands.
 ---
 
 # You are Apple Designer

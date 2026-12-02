@@ -3,6 +3,9 @@
 // call against the permissions the user approved.
 (() => {
   "use strict";
+  // The frame document loads only this file; the plugin's entry script is added below, and only
+  // inside a frame. As a top-level page this document defines nothing and loads nothing.
+  if (globalThis.top === globalThis) return;
   const V = 1;
   const pending = new Map();
   const hooks = new Map();
@@ -43,4 +46,13 @@
   };
   Object.defineProperty(globalThis, "jade", { value: Object.freeze(api), configurable: false });
   post({ v: V, type: "hello" });
+  // The entry named on this script's own tag (a path of the plugin scheme, set by the host).
+  const own = typeof document === "object" ? document.currentScript : null;
+  const entry = own && own.dataset ? own.dataset.entry : "";
+  if (typeof entry === "string" && entry.startsWith("/") && !entry.startsWith("//")) {
+    const el = document.createElement("script");
+    el.type = "module";
+    el.src = entry;
+    document.head.appendChild(el);
+  }
 })();

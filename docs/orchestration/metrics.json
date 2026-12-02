@@ -47,7 +47,7 @@
   },
   "ignored": {
     "rust": 3,
-    "ts": 0
+    "ts": 2
   },
   "merges": [],
   "stubs": {
