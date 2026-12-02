@@ -1,12 +1,12 @@
 #!/bin/sh
-# Consistent backup of the Athena server data volume (mounted at /data).
+# Consistent backup of the Jade server data volume (mounted at /data).
 # SQLite files are copied with the online backup API (safe under WAL), blobs with cp.
 set -eu
 DATA="${DATA_DIR:-/data}"
 OUT="${BACKUP_OUT:-/backups}"
 KEEP="${BACKUP_KEEP:-14}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-DEST="$OUT/athena-$STAMP"
+DEST="$OUT/jade-$STAMP"
 command -v sqlite3 >/dev/null 2>&1 || apk add --no-cache sqlite >/dev/null
 mkdir -p "$DEST"
 find "$DATA" -name '*.db' | while read -r db; do
@@ -19,8 +19,8 @@ if [ -d "$DATA/media" ]; then
     mkdir -p "$DEST/media"
     cp -a "$DATA/media/." "$DEST/media/"
 fi
-tar -C "$OUT" -czf "$DEST.tar.gz" "athena-$STAMP"
+tar -C "$OUT" -czf "$DEST.tar.gz" "jade-$STAMP"
 rm -rf "$DEST"
 # Keep the newest $KEEP archives.
-ls -1t "$OUT"/athena-*.tar.gz | tail -n +"$((KEEP + 1))" | while read -r old; do rm -f "$old"; done
+ls -1t "$OUT"/jade-*.tar.gz | tail -n +"$((KEEP + 1))" | while read -r old; do rm -f "$old"; done
 echo "backup written: $DEST.tar.gz"

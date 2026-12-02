@@ -57,12 +57,12 @@ export const MODAL_VIEWPORT_CENTERED =
 export const MODAL_VIEWPORT_ATTACHED = "fixed inset-x-0 top-0 z-50 flex justify-center px-6";
 
 const POPUP_BASE =
-  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: focus moves to a control inside
-  "flex w-full flex-col gap-4 bg-elevated p-5 text-body text-label shadow-sheet outline-none transition-[opacity,scale,translate] data-starting-style:opacity-0 data-ending-style:opacity-0";
+  // eslint-disable-next-line jade/no-bare-outline-none -- popup surface: focus moves to a control inside
+  "flex w-full flex-col gap-4 bg-elevated p-6 text-reading text-label shadow-sheet outline-none transition-[opacity,scale,translate] data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 export const MODAL_POPUP: Readonly<Record<"centered" | "attached", string>> = {
-  centered: `${POPUP_BASE} rounded-xl spring-smooth motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96`,
-  attached: `${POPUP_BASE} max-h-[90dvh] overflow-y-auto rounded-b-xl spring-gentle motion-safe:data-starting-style:-translate-y-full motion-safe:data-ending-style:-translate-y-full`,
+  centered: `${POPUP_BASE} rounded-lg spring-smooth motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96`,
+  attached: `${POPUP_BASE} max-h-[90dvh] overflow-y-auto rounded-b-lg spring-gentle motion-safe:data-starting-style:-translate-y-full motion-safe:data-ending-style:-translate-y-full`,
 };
 
 export const MODAL_SIZES: Readonly<Record<DialogSize, string>> = {
@@ -71,9 +71,10 @@ export const MODAL_SIZES: Readonly<Record<DialogSize, string>> = {
   lg: "max-w-2xl",
 };
 
-export const MODAL_TITLE = "text-headline text-label";
-export const MODAL_DESCRIPTION = "text-body text-label-2";
-export const MODAL_FOOTER = "flex flex-wrap items-center justify-end gap-2 pt-1";
+// A long name must wrap inside the dialog at this size, never widen or overflow it.
+export const MODAL_TITLE = "text-section-title text-balance break-words text-label";
+export const MODAL_DESCRIPTION = "text-reading text-label-2";
+export const MODAL_FOOTER = "flex flex-wrap items-center justify-end gap-2 pt-2";
 
 export interface ModalCommonProps {
   open?: boolean | undefined;
@@ -132,7 +133,7 @@ export interface AlertProps {
   platform?: Platform | undefined;
 }
 
-export const ALERT_POPUP = `${POPUP_BASE} max-w-sm rounded-xl spring-smooth motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96`;
+export const ALERT_POPUP = `${POPUP_BASE} max-w-md rounded-lg spring-smooth motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96`;
 
 /** The dialog code, in its own chunk. */
 export const dialogPopup = lazyModule(() => import("./DialogPopup"));

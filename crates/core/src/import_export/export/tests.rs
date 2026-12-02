@@ -328,13 +328,13 @@ fn preset_blob_decodes_to_the_same_options() {
     assert_eq!(back, preset.inner);
 }
 
-/// Writes both formats; with `ATHENA_EXPORT_DIR` set they are kept there for
+/// Writes both formats; with `JADE_EXPORT_DIR` set they are kept there for
 /// `tools/parity/check_export.py` (real Anki must import them).
 #[test]
 fn exports_for_the_anki_cross_check() {
     let dir = TestDir::new();
     let mut src = source(&dir);
-    for (legacy, name) in [(false, "athena-latest.apkg"), (true, "athena-legacy.apkg")] {
+    for (legacy, name) in [(false, "jade-latest.apkg"), (true, "jade-legacy.apkg")] {
         let out = dir.file(name);
         src.export_apkg(
             &out,
@@ -343,7 +343,7 @@ fn exports_for_the_anki_cross_check() {
         )
         .unwrap();
         assert!(Collection::inspect_package(&out).is_ok());
-        if let Some(keep) = std::env::var_os("ATHENA_EXPORT_DIR") {
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }

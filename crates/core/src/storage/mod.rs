@@ -2,7 +2,7 @@
 //!
 //! Raw, row-level CRUD lives here, one file per table (`storage/{deck,deckconfig,notetype,note,
 //! card,revlog,graves,tag,config}.rs`). Domain modules call these helpers; every write records an
-//! undoable change automatically (P01.10). Nothing outside `athena-core` sees SQL.
+//! undoable change automatically (P01.10). Nothing outside `jade-core` sees SQL.
 //!
 //! Layout (P01.02):
 //! - `sqlite.rs` — opening a connection: `unicase` collation, pragmas, error mapping, close.

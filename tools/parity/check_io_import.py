@@ -1,6 +1,6 @@
-"""Real Anki imports Athena-exported IO packages (written by the io_tests round trips).
+"""Real Anki imports Jade-exported IO packages (written by the io_tests round trips).
 
-    ATHENA_EXPORT_DIR=$PWD/target/export cargo nextest run -p athena-core io_note_round
+    JADE_EXPORT_DIR=$PWD/target/export cargo nextest run -p jade-core io_note_round
     python3 -I tools/parity/check_io_import.py target/export
 """
 

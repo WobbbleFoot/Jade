@@ -62,7 +62,7 @@ describe("read hooks", () => {
       unwrap({ status: "error", error: { kind: "InvalidInput", message: "bad" } } as never),
     ).toThrow(CommandError);
     expect(unwrap({ status: "ok", data: 3 })).toBe(3);
-    expect(unwrap({ name: "Athena" })).toEqual({ name: "Athena" });
+    expect(unwrap({ name: "Jade" })).toEqual({ name: "Jade" });
   });
 });
 

@@ -10,18 +10,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use athena_sync_server::app::AppState;
-use athena_sync_server::clock::ManualClock;
-use athena_sync_server::{Config, router};
-use athena_sync_types::account::{AccountInfo, TokenResponse};
-use athena_sync_types::codec::compress;
-use athena_sync_types::endpoints as ep;
-use athena_sync_types::{ErrorResponse, VERSION_HEADER};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
+use jade_sync_server::app::AppState;
+use jade_sync_server::clock::ManualClock;
+use jade_sync_server::{Config, router};
+use jade_sync_types::account::{AccountInfo, TokenResponse};
+use jade_sync_types::codec::compress;
+use jade_sync_types::endpoints as ep;
+use jade_sync_types::{ErrorResponse, VERSION_HEADER};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -178,8 +178,8 @@ async fn healthz_and_metrics_need_no_version_or_auth() {
         .await;
     assert_eq!(r.status, StatusCode::OK);
     let text = String::from_utf8(r.body).unwrap();
-    assert!(text.contains("athena_registrations_total 1"), "{text}");
-    assert!(text.contains("athena_users 1"), "{text}");
+    assert!(text.contains("jade_registrations_total 1"), "{text}");
+    assert!(text.contains("jade_users 1"), "{text}");
 }
 
 #[tokio::test]
@@ -659,7 +659,7 @@ async fn serves_on_loopback() {
     let addr = listener.local_addr().unwrap();
     assert!(addr.ip().is_loopback());
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(athena_sync_server::serve(state, listener, async {
+    let server = tokio::spawn(jade_sync_server::serve(state, listener, async {
         let _ = stop_rx.await;
     }));
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -707,7 +707,7 @@ async fn trusted_proxy_gives_each_client_its_own_budget() {
     let h = harness_with(|c| {
         c.auth_rate_per_minute = 2;
         c.trust_proxy = true;
-        c.trusted_proxies = vec![athena_sync_server::config::Cidr::parse("10.0.0.0/8").unwrap()];
+        c.trusted_proxies = vec![jade_sync_server::config::Cidr::parse("10.0.0.0/8").unwrap()];
     });
     for _ in 0..2 {
         let r = h.send(login_with_xff("1.1.1.1")).await;

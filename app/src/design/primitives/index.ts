@@ -37,6 +37,7 @@ export * from "./Stepper";
 export * from "./Table";
 export * from "./Tabs";
 export * from "./TextField";
+export * from "./Tile";
 export * from "./Toast";
 export * from "./Toggle";
 export * from "./Toolbar";

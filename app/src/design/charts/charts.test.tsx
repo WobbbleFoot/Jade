@@ -1,3 +1,7 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -275,5 +279,30 @@ describe("RetentionTable", () => {
     expect(within(t).getAllByRole("rowheader")).toHaveLength(6);
     const today = within(t).getByRole("rowheader", { name: "Today" }).parentElement;
     expect(today).toHaveTextContent("Today9190%00—9190%");
+    // A narrow tile scrolls the table sideways: the scroll box must take keyboard focus (axe
+    // scrollable-region-focusable; found at 14 px text by gallery.a11y).
+    expect(t.parentElement).toHaveClass("overflow-x-auto");
+    expect(t.parentElement).toHaveAttribute("tabindex", "0");
+    // A focusable box needs a role and a name (review AW-PRIM round 1); one region, not two.
+    expect(screen.getByRole("region", { name: "True retention" })).toBe(t.parentElement);
+    expect(screen.getAllByRole("region")).toHaveLength(1);
+  });
+});
+
+// DESIGN_SYSTEM §3 Charts: tick labels `fine`, legends, captions and tooltips `ui`, titles
+// `tile-title`; nothing under 12 px. Read from the source, as SVG text has no layout in jsdom.
+describe("chart text in the new type", () => {
+  const OLD =
+    /\b(?:text-(?:large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)|shadow-raised)\b/g;
+  const here = (name: string) => join(dirname(fileURLToPath(import.meta.url)), name);
+  it.each([
+    "CartesianChart.tsx",
+    "ChartFrame.tsx",
+    "DonutChart.tsx",
+    "HeatmapCalendar.tsx",
+    "RetentionTable.tsx",
+  ])("%s uses only the new type utilities", (name) => {
+    const source = readFileSync(here(name), "utf8");
+    expect(source.match(OLD) ?? []).toEqual([]);
   });
 });

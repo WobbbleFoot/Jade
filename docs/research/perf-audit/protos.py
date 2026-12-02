@@ -1,8 +1,8 @@
 """PERF-AUDIT prototype patches (throwaway; never merge). Usage, on a clean checkout of 2411bc8:
     python3 -I protos.py crates/core/src harness flags stmtcache rowsql rowcache guidmap gatherstream
-then build with `cargo test --release -p athena-core --lib --features rusqlite/trace --no-run`.
+then build with `cargo test --release -p jade-core --lib --features rusqlite/trace --no-run`.
 Each edit asserts its anchor exists exactly once; prototypes are switched at run time by
-ATHENA_PROTO=<comma-separated names> (unset = baseline)."""
+JADE_PROTO=<comma-separated names> (unset = baseline)."""
 import sys, pathlib
 
 src = pathlib.Path(sys.argv[1])
@@ -232,11 +232,11 @@ def flags():
     edit("lib.rs", "#[cfg(test)]\nmod probe_audit;", """#[cfg(test)]
 mod probe_audit;
 
-/// PERF-AUDIT prototype switch: `ATHENA_PROTO=stmtcache,rowsql,rowcache,guidmap`.
+/// PERF-AUDIT prototype switch: `JADE_PROTO=stmtcache,rowsql,rowcache,guidmap`.
 #[doc(hidden)]
 pub fn probe_flag(name: &str) -> bool {
     static FLAGS: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| std::env::var("ATHENA_PROTO").unwrap_or_default());
+        std::sync::LazyLock::new(|| std::env::var("JADE_PROTO").unwrap_or_default());
     FLAGS.split(',').any(|f| f == name)
 }""")
 

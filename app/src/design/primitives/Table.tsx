@@ -108,7 +108,10 @@ export interface TableProps<Row> {
   /** Header context menu items (the column chooser). */
   headerContextMenu?: ReactNode | undefined;
   contextMenuLabel?: string | undefined;
-  /** Default `regular` (28 px rows; `compact` 22 px). Both scale with text size. */
+  /**
+   * Default `regular` (44 px rows in `reading`; `compact` is 32 px rows in `ui`). Both scale
+   * with text size.
+   */
   density?: TableDensity | undefined;
   /** Alternate row backgrounds. Default true. */
   striped?: boolean | undefined;
@@ -122,26 +125,36 @@ export const DEFAULT_MIN_COLUMN_WIDTH = 48;
 export const DEFAULT_MAX_COLUMN_WIDTH = 800;
 /** Keyboard resize step (CSS px). */
 export const COLUMN_RESIZE_STEP = 16;
-/** Row height used until the CSS token has been measured (first paint, jsdom). */
+/**
+ * Row height used until the CSS token has been measured (first paint, jsdom). It mirrors
+ * `--table-row-regular` and `--table-row-compact` at text scale 1, so the first frame's guess
+ * is the measured height and nothing jumps.
+ */
 export const ROW_HEIGHT_FALLBACK: Readonly<Record<TableDensity, number>> = {
-  regular: 28,
-  compact: 22,
+  regular: 44,
+  compact: 32,
 };
 const DRAG_THRESHOLD = 4;
 const PAGE_FALLBACK_ROWS = 10;
 
 export const TABLE =
-  // eslint-disable-next-line athena/no-bare-outline-none -- draws its own focus ring on the active row
-  "group/table relative min-h-0 overflow-auto bg-content text-body text-label outline-none select-none";
+  // eslint-disable-next-line jade/no-bare-outline-none -- draws its own focus ring on the active row
+  "group/table relative min-h-0 overflow-auto bg-content text-label outline-none select-none";
+
+/** The rows' text follows the density (§3, §5.5). It sits on the grid, so rows inherit it. */
+export const TABLE_TEXT: Readonly<Record<TableDensity, string>> = {
+  regular: "text-reading",
+  compact: "text-ui",
+};
 
 export const TABLE_HEADER =
-  "sticky top-0 z-10 flex w-max min-w-full border-b border-separator bg-content text-subheadline font-semibold text-label-2";
+  "sticky top-0 z-10 flex w-max min-w-full border-b border-separator bg-content text-ui font-semibold text-label-2";
 
 export const TABLE_HEADER_CELL =
   "relative flex shrink-0 items-stretch data-dragging:opacity-50 before:pointer-events-none before:absolute before:inset-y-1 before:hidden before:w-0.5 before:rounded-full before:bg-accent data-[drop=before]:before:block data-[drop=before]:before:-start-px data-[drop=after]:before:block data-[drop=after]:before:-end-px";
 
 export const TABLE_HEADER_BUTTON =
-  "flex min-h-7 min-w-0 flex-1 cursor-default items-center gap-1 px-2 text-start -outline-offset-2 data-[align=end]:flex-row-reverse data-[align=end]:text-end [&_svg]:size-3.5 [&_svg]:shrink-0";
+  "flex min-h-(--row-chrome) min-w-0 flex-1 cursor-default items-center gap-1 px-2 text-start -outline-offset-2 data-[align=end]:flex-row-reverse data-[align=end]:text-end [&_svg]:size-4 [&_svg]:shrink-0";
 
 /** 8 px grab area on the trailing edge, a hairline in the middle. */
 export const TABLE_RESIZE_HANDLE =
@@ -633,7 +646,12 @@ export function Table<Row>({
       aria-multiselectable
       aria-activedescendant={active >= start && active < end ? rowId(active) : undefined}
       tabIndex={0}
-      className={cx(TABLE, rowCount > 0 && "focus-visible:outline-none", className)}
+      className={cx(
+        TABLE,
+        TABLE_TEXT[density],
+        rowCount > 0 && "focus-visible:outline-none",
+        className,
+      )}
       onKeyDown={onGridKeyDown}
       onFocus={(event) => {
         if (event.target === event.currentTarget && active < 0 && rowCount > 0) setActive(0);

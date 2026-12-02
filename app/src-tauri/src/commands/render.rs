@@ -1,8 +1,8 @@
-//! `render_*` commands. Owner: templates. Bodies are thin adapters over `athena-core`
+//! `render_*` commands. Owner: templates. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5): wired by the owner once P09.02's collection-access helper exists.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
@@ -13,9 +13,9 @@ use crate::profile::{AppState, with_col};
 pub async fn render_card(
     state: State<'_, AppState>,
 
-    card_id: athena_core::ids::CardId,
-    options: athena_core::template::RenderOptions,
-) -> Result<athena_core::template::RenderedCard, AppError> {
+    card_id: jade_core::ids::CardId,
+    options: jade_core::template::RenderOptions,
+) -> Result<jade_core::template::RenderedCard, AppError> {
     with_col(&state, move |col| col.render_card(card_id, options)).await
 }
 
@@ -25,10 +25,10 @@ pub async fn render_card(
 pub async fn render_note_preview(
     state: State<'_, AppState>,
 
-    note: athena_core::notes::Note,
+    note: jade_core::notes::Note,
     template_idx: u16,
-    options: athena_core::template::RenderOptions,
-) -> Result<athena_core::template::RenderedCard, AppError> {
+    options: jade_core::template::RenderOptions,
+) -> Result<jade_core::template::RenderedCard, AppError> {
     with_col(&state, move |col| {
         col.render_note_preview(&note, template_idx, options)
     })
@@ -41,11 +41,11 @@ pub async fn render_note_preview(
 pub async fn notetypes_render_preview(
     state: State<'_, AppState>,
 
-    notetype: athena_core::notetype::Notetype,
-    note: athena_core::notes::Note,
+    notetype: jade_core::notetype::Notetype,
+    note: jade_core::notes::Note,
     template_idx: u32,
-    options: athena_core::template::RenderOptions,
-) -> Result<athena_core::template::RenderedCard, AppError> {
+    options: jade_core::template::RenderOptions,
+) -> Result<jade_core::template::RenderedCard, AppError> {
     with_col(&state, move |col| {
         col.render_notetype_preview(&notetype, &note, template_idx as usize, options)
     })
@@ -58,9 +58,9 @@ pub async fn notetypes_render_preview(
 pub async fn render_compare_answer(
     expected: String,
     provided: String,
-    options: athena_core::template::TypeAnswerOptions,
-) -> Result<Vec<athena_core::template::DiffToken>, AppError> {
-    Ok(athena_core::template::compare_typed_answer(
+    options: jade_core::template::TypeAnswerOptions,
+) -> Result<Vec<jade_core::template::DiffToken>, AppError> {
+    Ok(jade_core::template::compare_typed_answer(
         &expected, &provided, options,
     ))
 }
@@ -69,9 +69,9 @@ pub async fn render_compare_answer(
 mod tests {
     //! The command bodies run these core calls through `with_col` against a temp profile.
     use crate::profile::{AppState, ProfileStore, store::tests::TempDir, with_col};
-    use athena_core::notetype::StockNotetypeKind;
-    use athena_core::template::RenderOptions;
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::notetype::StockNotetypeKind;
+    use jade_core::template::RenderOptions;
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     #[test]

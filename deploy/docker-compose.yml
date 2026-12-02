@@ -1,4 +1,4 @@
-# Self-hosting stack: Athena sync server behind Caddy (automatic HTTPS).
+# Self-hosting stack: Jade sync server behind Caddy (automatic HTTPS).
 #   cp .env.example .env && edit it, then:  docker compose up -d
 # The server is never published directly; only Caddy exposes 80/443.
 services:
@@ -6,7 +6,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: athena-sync-server:local
+    image: jade-sync-server:local
     restart: unless-stopped
     env_file: .env
     environment:
@@ -17,7 +17,7 @@ services:
       TRUST_PROXY: "true"
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
     volumes:
-      - athena-data:/data
+      - jade-data:/data
     expose:
       - "8080"
     read_only: true
@@ -63,14 +63,14 @@ services:
     profiles: [backup]
     image: alpine:3
     volumes:
-      - athena-data:/data
+      - jade-data:/data
       - ${BACKUP_DIR:-./backups}:/backups
       - ./scripts/backup.sh:/backup.sh:ro
     command: ["sh", "/backup.sh"]
     networks: [internal]
 
 volumes:
-  athena-data:
+  jade-data:
   caddy-data:
   caddy-config:
   minio-data:

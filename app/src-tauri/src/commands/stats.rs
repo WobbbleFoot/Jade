@@ -1,10 +1,10 @@
-//! `stats_*` commands. Owner: queues-search. Thin adapters over `athena-core`
+//! `stats_*` commands. Owner: queues-search. Thin adapters over `jade-core`
 //! (ARCHITECTURE §5); the managed `State` parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 //! The P18.02 Insights commands (`stats_trouble_spots`, `stats_deck_map`,
 //! `stats_card_insights`) are defined here; the master registers them (S3m).
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
@@ -16,7 +16,7 @@ pub async fn stats_graphs(
     state: State<'_, AppState>,
     search: String,
     days: u32,
-) -> Result<athena_core::stats::GraphsData, AppError> {
+) -> Result<jade_core::stats::GraphsData, AppError> {
     with_col(&state, move |col| col.graphs(&search, days)).await
 }
 
@@ -25,8 +25,8 @@ pub async fn stats_graphs(
 #[specta::specta]
 pub async fn stats_card(
     state: State<'_, AppState>,
-    card_id: athena_core::ids::CardId,
-) -> Result<athena_core::stats::CardStats, AppError> {
+    card_id: jade_core::ids::CardId,
+) -> Result<jade_core::stats::CardStats, AppError> {
     with_col(&state, move |col| col.card_stats(card_id)).await
 }
 
@@ -35,8 +35,8 @@ pub async fn stats_card(
 #[specta::specta]
 pub async fn stats_insights_tree(
     state: State<'_, AppState>,
-    period: athena_core::stats::InsightsPeriod,
-) -> Result<athena_core::stats::InsightsTree, AppError> {
+    period: jade_core::stats::InsightsPeriod,
+) -> Result<jade_core::stats::InsightsTree, AppError> {
     with_col(&state, move |col| col.insights_tree(period)).await
 }
 
@@ -45,10 +45,10 @@ pub async fn stats_insights_tree(
 #[specta::specta]
 pub async fn stats_insights_deck(
     state: State<'_, AppState>,
-    deck_id: athena_core::ids::DeckId,
-    period: athena_core::stats::InsightsPeriod,
+    deck_id: jade_core::ids::DeckId,
+    period: jade_core::stats::InsightsPeriod,
     include_streak: bool,
-) -> Result<athena_core::stats::DeckInsights, AppError> {
+) -> Result<jade_core::stats::DeckInsights, AppError> {
     with_col(&state, move |col| {
         col.deck_insights(deck_id, period, include_streak)
     })
@@ -60,8 +60,8 @@ pub async fn stats_insights_deck(
 #[specta::specta]
 pub async fn stats_trouble_spots(
     state: State<'_, AppState>,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::stats::TroubleSpots, AppError> {
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::stats::TroubleSpots, AppError> {
     with_col(&state, move |col| col.trouble_spots(deck_id)).await
 }
 
@@ -70,8 +70,8 @@ pub async fn stats_trouble_spots(
 #[specta::specta]
 pub async fn stats_deck_map(
     state: State<'_, AppState>,
-    deck_id: athena_core::ids::DeckId,
-) -> Result<athena_core::stats::DeckMap, AppError> {
+    deck_id: jade_core::ids::DeckId,
+) -> Result<jade_core::stats::DeckMap, AppError> {
     with_col(&state, move |col| col.deck_map(deck_id)).await
 }
 
@@ -80,8 +80,8 @@ pub async fn stats_deck_map(
 #[specta::specta]
 pub async fn stats_card_insights(
     state: State<'_, AppState>,
-    card_id: athena_core::ids::CardId,
-) -> Result<athena_core::stats::CardInsights, AppError> {
+    card_id: jade_core::ids::CardId,
+) -> Result<jade_core::stats::CardInsights, AppError> {
     with_col(&state, move |col| col.card_insights(card_id)).await
 }
 
@@ -90,15 +90,15 @@ pub async fn stats_card_insights(
 #[specta::specta]
 pub async fn stats_study_streak(
     state: State<'_, AppState>,
-) -> Result<athena_core::stats::StudyStreak, AppError> {
+) -> Result<jade_core::stats::StudyStreak, AppError> {
     with_col(&state, |col| col.study_streak()).await
 }
 
 #[cfg(test)]
 mod tests {
     use crate::commands::browser::test_support::{open_state, seed};
-    use athena_core::AppErrorKind;
-    use athena_core::search::SearchOrder;
+    use jade_core::AppErrorKind;
+    use jade_core::search::SearchOrder;
 
     #[test]
     fn graphs_and_card_stats_read_the_open_collection() {
@@ -119,8 +119,8 @@ mod tests {
 
     #[test]
     fn insights_read_the_open_collection() {
-        use athena_core::ids::DeckId;
-        use athena_core::stats::InsightsPeriod;
+        use jade_core::ids::DeckId;
+        use jade_core::stats::InsightsPeriod;
         let (_dir, st) = open_state("cmd-insights");
         st.with_col_blocking(|col| {
             seed(col);
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn card_map_trouble_spots_and_card_insights_read_the_open_collection() {
-        use athena_core::ids::{CardId, DeckId};
+        use jade_core::ids::{CardId, DeckId};
         let (_dir, st) = open_state("cmd-insights2");
         st.with_col_blocking(|col| {
             seed(col);

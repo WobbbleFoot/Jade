@@ -1,10 +1,10 @@
 //! 200k-card performance test for the study streak and session summary (CCR-STUDY-SUMMARY b,
 //! STREAK-JOIN). Ignored by default (needs a quiet machine); run:
-//! `cargo test -p athena-core --release study_summary_200k -- --ignored --nocapture`.
+//! `cargo test -p jade-core --release study_summary_200k -- --ignored --nocapture`.
 //! Data: 2,000,000 revlog rows for 200,000 real `cards` rows (the streak joins `cards` by
 //! `EXISTS`, A-STREAK-ORPHANS). Three shapes: a 365-day streak, a 1,234-day streak, and an
-//! orphan-heavy log whose newest ~500k rows (92 days) belong to cards that no longer exist, so
-//! the walk skips them one rowid lookup each.
+//! orphan-heavy log whose newest ~500k rows (92 days) belong to cards that no longer exist (the
+//! per-day walk reads one of those days and stops).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -20,13 +20,20 @@ const CARDS: i64 = 200_000;
 /// Orphan-heavy: days 2 to 93 back (92 days, about 504k rows) have no card; today and
 /// yesterday are live, so the streak is 2 and the walk's third step skips the whole stretch.
 const ORPHAN_BACK: std::ops::Range<i64> = 2..94;
-/// Budget for a session summary of a 30-minute window and for a streak (median of 20 runs).
-/// The streak figure is set from the measurement of STREAK-JOIN (see the report).
+/// Budget for a session summary of a 30-minute window (median of 20 runs).
 const BUDGET: Duration = Duration::from_millis(10);
+/// Budget for a typical streak, 365 or 1,234 days (median of 20 runs). Set from the quiet-slot
+/// measurement of STREAK-JOIN (2026-12-02, see `reports/STREAK-JOIN.md`).
+const STREAK_BUDGET: Duration = Duration::from_millis(5);
 /// Worst case: the orphan-heavy streak.
 const ORPHAN_BUDGET: Duration = Duration::from_millis(50);
 
-fn median(mut f: impl FnMut()) -> Duration {
+fn median(f: impl FnMut()) -> Duration {
+    timed(f).0
+}
+
+/// Median and maximum of 20 runs.
+fn timed(mut f: impl FnMut()) -> (Duration, Duration) {
     let mut runs: Vec<Duration> = (0..20)
         .map(|_| {
             let t = Instant::now();
@@ -35,7 +42,7 @@ fn median(mut f: impl FnMut()) -> Duration {
         })
         .collect();
     runs.sort();
-    runs[runs.len() / 2]
+    (runs[runs.len() / 2], runs[runs.len() - 1])
 }
 
 /// `ROWS` revlog rows over `days` study days (one row per unique (day, second) slot) for
@@ -75,14 +82,17 @@ fn fixture(days: i64, orphan_back: Option<std::ops::Range<i64>>) -> Collection {
     col
 }
 
-fn streak_ms(col: &Collection) -> (Duration, u32) {
+/// (median, max, streak days) of the streak query.
+fn streak_ms(col: &Collection) -> (Duration, Duration, u32) {
     let days = col.study_streak().unwrap().days;
-    (
-        median(|| {
-            col.study_streak().unwrap();
-        }),
-        days,
-    )
+    let (med, max) = timed(|| {
+        col.study_streak().unwrap();
+    });
+    (med, max, days)
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
 }
 
 #[test]
@@ -90,12 +100,12 @@ fn streak_ms(col: &Collection) -> (Duration, u32) {
 fn study_summary_200k_cards_within_budget() {
     // The 365-day streak, the session window and the whole-log window.
     let col = fixture(365, None);
-    let (streak, days) = streak_ms(&col);
+    let (streak, streak_max, days) = streak_ms(&col);
     assert_eq!(days, 365);
     let since = col.session_mark().unwrap().since_ms - 30 * 60 * 1000;
     let session = col.session_summary(since).unwrap();
     assert!(session.answered > 0);
-    let summary = median(|| {
+    let (summary, summary_max) = timed(|| {
         col.session_summary(since).unwrap();
     });
     // A window that reaches back through the whole log (not a session shape): asserted for what
@@ -106,41 +116,45 @@ fn study_summary_200k_cards_within_budget() {
         col.session_summary(0).unwrap();
     });
     println!(
-        "study_summary_200k rows={ROWS} cards={CARDS} streak365_ms={:.3} summary_ms={:.3} \
-         full_scan_ms={:.3}",
-        streak.as_secs_f64() * 1e3,
-        summary.as_secs_f64() * 1e3,
-        full.as_secs_f64() * 1e3
+        "study_summary_200k rows={ROWS} cards={CARDS} streak365_ms={:.3} (max {:.3}) \
+         summary_ms={:.3} (max {:.3}) full_scan_ms={:.3}",
+        ms(streak),
+        ms(streak_max),
+        ms(summary),
+        ms(summary_max),
+        ms(full)
     );
     drop(col);
 
     // A 1,234-day streak (the longest the mock end screen shows).
     let col = fixture(1_234, None);
-    let (long, days) = streak_ms(&col);
+    let (long, long_max, days) = streak_ms(&col);
     assert_eq!(days, 1_234);
     println!(
-        "study_summary_200k streak1234_ms={:.3}",
-        long.as_secs_f64() * 1e3
+        "study_summary_200k streak1234_ms={:.3} (max {:.3})",
+        ms(long),
+        ms(long_max)
     );
     drop(col);
 
-    // Orphan-heavy: the walk skips about 500k orphan rows to find the next live one.
+    // Orphan-heavy: the third day back is all orphans, so the walk stops there.
     let col = fixture(365, Some(ORPHAN_BACK));
-    let (orphans, days) = streak_ms(&col);
+    let (orphans, orphans_max, days) = streak_ms(&col);
     assert_eq!(days, 2, "today and yesterday are live, then 92 orphan days");
     println!(
-        "study_summary_200k streak_orphan_heavy_ms={:.3}",
-        orphans.as_secs_f64() * 1e3
+        "study_summary_200k streak_orphan_heavy_ms={:.3} (max {:.3})",
+        ms(orphans),
+        ms(orphans_max)
     );
     drop(col);
 
     assert!(
-        streak < BUDGET,
-        "study_streak (365 days) median {streak:?} over {BUDGET:?}"
+        streak < STREAK_BUDGET,
+        "study_streak (365 days) median {streak:?} over {STREAK_BUDGET:?}"
     );
     assert!(
-        long < BUDGET,
-        "study_streak (1,234 days) median {long:?} over {BUDGET:?}"
+        long < STREAK_BUDGET,
+        "study_streak (1,234 days) median {long:?} over {STREAK_BUDGET:?}"
     );
     assert!(
         summary < BUDGET,

@@ -1,7 +1,7 @@
 //! Incremental collection sync (SYNC_PROTOCOL §4.1–§4.2).
 //!
-//! Each user's collection is a SQLite file opened with `athena-core`; the server applies changes
-//! with the same engine the client uses (`athena_core::sync_client::engine`).
+//! Each user's collection is a SQLite file opened with `jade-core`; the server applies changes
+//! with the same engine the client uses (`jade_core::sync_client::engine`).
 //!
 //! A session is one OS thread that owns the user's [`Collection`] and runs the whole sync inside
 //! one `col.transact(Op::SkipUndo, …)`. HTTP handlers send it commands over a channel. `finish`
@@ -15,19 +15,19 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use athena_core::collection::CollectionBuilder;
-use athena_core::sync_client::engine::{ApplyContext, Changed, ChangedIds};
-use athena_core::{AppError, AppErrorKind, Collection, Op};
-use athena_sync_types::conflict::Side;
-use athena_sync_types::{
+use axum::body::Bytes;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use jade_core::collection::CollectionBuilder;
+use jade_core::sync_client::engine::{ApplyContext, Changed, ChangedIds};
+use jade_core::{AppError, AppErrorKind, Collection, Op};
+use jade_sync_types::conflict::Side;
+use jade_sync_types::{
     AbortRequest, ApiError, Chunk, ChunkQuery, ChunkUpload, Empty, ErrorKind, FinishRequest,
     FinishResponse, FullSyncReason, Graves, GravesRequest, MetaRequest, MetaResponse, SanityCounts,
     SanityRequest, SanityResponse, SmallChanges, SmallRequest, SmallResponse, StartRequest,
     StartResponse, SyncDecision,
 };
-use axum::body::Bytes;
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
 use tokio::sync::oneshot;
 
 use crate::accounts::COLLECTION_FILE;

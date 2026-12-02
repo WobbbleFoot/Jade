@@ -166,7 +166,7 @@ mod tests {
 
     fn meta() -> MetaRequest {
         MetaRequest {
-            client_version: "athena/test".into(),
+            client_version: "jade/test".into(),
             scm: 1,
             modified: 2,
             last_sync_usn: 3,

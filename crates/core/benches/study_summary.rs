@@ -1,7 +1,7 @@
 //! Study summary budget (CCR-STUDY-SUMMARY b, STREAK-JOIN): `study_streak` (365 days, 1,234
 //! days, and an orphan-heavy log) and `session_summary` (30-minute session window) over
 //! 2,000,000 revlog rows for 200,000 real cards. Run with
-//! `cargo bench -p athena-core --bench study_summary`.
+//! `cargo bench -p jade-core --bench study_summary`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -9,9 +9,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use athena_core::collection::Collection;
-use athena_core::time::FixedClock;
 use criterion::{Criterion, criterion_group, criterion_main};
+use jade_core::collection::Collection;
+use jade_core::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600; // 15:30 UTC, today started 04:00 UTC
 const DAY: i64 = 86_400;

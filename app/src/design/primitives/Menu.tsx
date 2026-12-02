@@ -44,19 +44,20 @@ export const MENU_OFFSET = 4;
 
 /** The menu surface: popover material, pops in, fades out (no movement under Reduce Motion). */
 export const MENU_POPUP =
-  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: the highlighted item is the focus indicator
-  "material min-w-48 max-w-80 max-h-(--available-height) overflow-y-auto rounded-md bg-material-popover p-1 text-body text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none motion-reduce:scale-100";
+  // eslint-disable-next-line jade/no-bare-outline-none -- popup surface: the highlighted item is the focus indicator
+  "material min-w-48 max-w-80 max-h-(--available-height) overflow-y-auto rounded-lg bg-material-popover p-1 text-ui text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none motion-reduce:scale-100";
 
 /** One row: [check] [icon] label … shortcut [chevron]. Highlight = accent fill (macOS). */
 export const MENU_ITEM =
-  // eslint-disable-next-line athena/no-bare-outline-none -- roving highlight (data-highlighted) is the focus indicator
-  "flex min-h-6 items-center gap-1.5 rounded-sm px-1.5 py-0.5 select-none cursor-default outline-none data-highlighted:bg-accent data-highlighted:text-accent-fg data-highlighted:[&_kbd]:text-accent-fg data-disabled:text-label-disabled data-disabled:[&_kbd]:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0";
+  // eslint-disable-next-line jade/no-bare-outline-none -- roving highlight (data-highlighted) is the focus indicator
+  "flex min-h-(--row-chrome) items-center gap-1.5 rounded-md px-1.5 py-0.5 select-none cursor-default outline-none data-highlighted:bg-accent data-highlighted:text-accent-fg data-highlighted:[&_kbd]:text-accent-fg data-disabled:text-label-disabled data-disabled:[&_kbd]:text-label-disabled [&_svg]:size-4 [&_svg]:shrink-0";
 
 export const MENU_ITEM_DESTRUCTIVE =
   "text-danger-text data-highlighted:bg-danger-fill data-highlighted:text-danger-fg";
 
 export const MENU_SEPARATOR = "mx-1.5 my-1 h-px bg-separator";
-export const MENU_GROUP_LABEL = "px-1.5 pt-1.5 pb-0.5 ps-7 text-footnote text-label-2 select-none";
+export const MENU_GROUP_LABEL =
+  "px-1.5 pt-1.5 pb-0.5 ps-7 text-fine font-semibold text-label-2 select-none";
 
 interface MenuRootProps {
   /** The items. */

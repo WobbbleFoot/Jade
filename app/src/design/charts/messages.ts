@@ -6,6 +6,10 @@
  * The `summarize*` functions are pure: they reduce chart data to the facts a screen-reader
  * summary needs (`aria-describedby` on every chart).
  */
+// `design/` reads the i18n module for `currentLocale()` and the locale constants only (accepted,
+// I18N-LANGS a4 review rounds 1 and 2).
+import { currentLocale } from "../../i18n";
+import { isPseudoLocale, SOURCE_LOCALE } from "../../i18n/locales";
 import type { ChartDatum } from "./scales";
 
 export interface SeriesSummary {
@@ -46,14 +50,92 @@ export interface ChartMessages {
   heatmapSummary: (title: string, s: HeatmapSummary) => string;
 }
 
-const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const PERCENT = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-const DATE = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
+/**
+ * The locale `Intl` resolves with no argument: ICU's default, which follows the system's region
+ * (macOS Region, Linux LC_*), not `navigator.language` (the UI-language preference). This is what
+ * every formatter here used before the app had a language. Resolved once: it costs ~60 µs and
+ * cannot change while the app runs.
+ */
+let resolvedSystem: string | undefined;
+function systemLocale(): string {
+  resolvedSystem ??= new Intl.DateTimeFormat().resolvedOptions().locale;
+  return resolvedSystem;
+}
+
+/** Same language and script (`zh-TW` is `zh-Hant`, so it does not match `zh-Hans`). */
+function sameLanguage(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new Intl.Locale(a).maximize(), new Intl.Locale(b).maximize()];
+    return x.language === y.language && x.script === y.script;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The BCP 47 tag the formatters use. Left-to-right users see no change (review round 2):
+ * - A development pseudo-locale (`en-XA`, `ar-XB`) formats as English, so a baseline never
+ *   depends on Arabic ICU data.
+ * - While the English source is the app language (no translation catalogue is active: none ships
+ *   yet), the system's own locale decides, exactly as before the app had a language setting, so
+ *   a de-DE or en-GB machine keeps "30. Nov." and "1.234,5".
+ * - When a translated language is active it decides the language, and the system's tag still wins
+ *   when it is the same language (a de-CH machine keeps its separators in the German app).
+ * The only thing added to the system's tag is Western digits (A-I18N-DIGITS).
+ */
+export function formatTag(app: string, system: string): string {
+  if (isPseudoLocale(app)) return "en-u-nu-latn";
+  const base =
+    app === SOURCE_LOCALE
+      ? system || app
+      : system !== "" && sameLanguage(app, system)
+        ? system
+        : app;
+  try {
+    return new Intl.Locale(base, { numberingSystem: "latn" }).toString();
+  } catch {
+    return "en-u-nu-latn"; // a tag Intl rejects
+  }
+}
+
+/**
+ * The one private helper (taken by I18N-LANGS a3, whose shared `fmt` replaces it): Intl formatters
+ * for `formatTag`. Cached per (app language, system language) so a language switch is picked up
+ * without a reload.
+ */
+const formatters = new Map<
+  string,
+  { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
+>();
+/** Test hook: forgets the cached formatters and the resolved system locale. */
+export function resetFormatCache(): void {
+  formatters.clear();
+  resolvedSystem = undefined;
+}
+function intl() {
+  const app = currentLocale();
+  const system = systemLocale();
+  const key = `${app}|${system}`;
+  let f = formatters.get(key);
+  if (!f) {
+    const tag = formatTag(app, system);
+    f = {
+      number: new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }),
+      percent: new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }),
+      date: new Intl.DateTimeFormat(tag, {
+        weekday: "short",
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      }),
+    };
+    formatters.set(key, f);
+  }
+  return f;
+}
+const NUMBER = { format: (n: number) => intl().number.format(n) };
+const PERCENT = { format: (n: number) => intl().percent.format(n) };
+const DATE = { format: (d: Date) => intl().date.format(d) };
 
 export const DEFAULT_CHART_MESSAGES: ChartMessages = {
   roleDescription: "chart",

@@ -49,11 +49,11 @@ export const EMPTY_STATE_ICON: Readonly<Record<EmptyStateSize, string>> = {
 };
 
 export const EMPTY_STATE_TITLE: Readonly<Record<EmptyStateSize, string>> = {
-  page: "text-title-2",
-  inline: "text-headline",
+  page: "text-section-title text-balance",
+  inline: "text-reading font-semibold",
 };
 
-export const EMPTY_STATE_DESCRIPTION = "max-w-sm text-body text-label-2 text-balance";
+export const EMPTY_STATE_DESCRIPTION = "max-w-sm text-reading text-label-2 text-balance";
 
 export function EmptyState({
   icon,

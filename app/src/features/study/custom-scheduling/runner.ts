@@ -185,7 +185,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     const data: unknown = event.data;
     if (typeof data !== "object" || data === null) return;
     const msg = data as Partial<Record<"type" | "id" | "reply", unknown>>;
-    if (msg.type !== "athena-sched-result" || typeof msg.id !== "number") return;
+    if (msg.type !== "jade-sched-result" || typeof msg.id !== "number") return;
     const resolve = pending.get(msg.id);
     if (!resolve) return;
     pending.delete(msg.id);
@@ -215,7 +215,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
           event.source === f.contentWindow &&
           typeof data === "object" &&
           data !== null &&
-          (data as { type?: unknown }).type === "athena-sched-ready"
+          (data as { type?: unknown }).type === "jade-sched-ready"
         ) {
           view?.removeEventListener("message", onReady);
           resolve();
@@ -237,10 +237,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
-        f.contentWindow?.postMessage(
-          { type: "athena-sched-run", id, script, input, timeoutMs },
-          "*",
-        );
+        f.contentWindow?.postMessage({ type: "jade-sched-run", id, script, input, timeoutMs }, "*");
       });
     },
     reset() {

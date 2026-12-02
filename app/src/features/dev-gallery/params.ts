@@ -5,10 +5,16 @@
  *   ?motion=reduce                       Reduce Motion on
  *   ?transparency=reduce                 Reduce Transparency on
  *   ?section=<id>                        render one section alone (screenshots, deep links)
- *   ?palette=graphite|paper              a built-in app theme (P14.03; default = stock tokens)
+ *   ?palette=deep-jade|graphite|paper    a built-in app theme (P14.03; default = stock tokens)
+ *   ?size=small|large|xlarge             the text size (default: default)
  *   ?compare                             light / dark / high-contrast side by side (iframes)
  */
-import { type AppearancePreferences, BUILT_IN_THEME_IDS } from "../../design/theme";
+import {
+  type AppearancePreferences,
+  BUILT_IN_THEME_IDS,
+  TEXT_SIZES,
+  type TextSize,
+} from "../../design/theme";
 
 export const GALLERY_THEMES = ["light", "dark", "light-hc", "dark-hc"] as const;
 export type GalleryTheme = (typeof GALLERY_THEMES)[number];
@@ -21,6 +27,8 @@ export interface GalleryParams {
   compare: boolean;
   /** Built-in app theme (P14.03). */
   palette: (typeof BUILT_IN_THEME_IDS)[number];
+  /** Text size (the walker's Extra Large pass). */
+  textSize: TextSize;
 }
 
 const isTheme = (value: string | null): value is GalleryTheme =>
@@ -37,6 +45,7 @@ export function parseGalleryParams(search: string): GalleryParams {
     section: section === null || section === "" ? null : section,
     compare: params.has("compare"),
     palette: BUILT_IN_THEME_IDS.find((id) => id === params.get("palette")) ?? "default",
+    textSize: TEXT_SIZES.find((size) => size === params.get("size")) ?? "default",
   };
 }
 
@@ -48,6 +57,7 @@ export function galleryAppearance(p: GalleryParams): Partial<AppearancePreferenc
     increaseContrast: p.theme.endsWith("-hc") ? "on" : "off",
     reduceMotion: p.reduceMotion ? "on" : "off",
     reduceTransparency: p.reduceTransparency ? "on" : "off",
+    textSize: p.textSize,
   };
 }
 
@@ -59,6 +69,7 @@ export function galleryHref(p: Partial<GalleryParams>): string {
   if (p.reduceTransparency) params.set("transparency", "reduce");
   if (p.section) params.set("section", p.section);
   if (p.palette && p.palette !== "default") params.set("palette", p.palette);
+  if (p.textSize && p.textSize !== "default") params.set("size", p.textSize);
   if (p.compare) params.set("compare", "");
   const query = params.toString();
   return query ? `?${query}` : "?";

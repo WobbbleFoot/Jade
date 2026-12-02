@@ -74,6 +74,38 @@ describe("themeCss", () => {
     expect(css).toContain("--bg-window: rgba(253, 246, 227, 1);");
     expect(css).toContain('.theme-dark:where([data-theme="solar"]) {');
   });
+
+  // §2.1: a user theme carries no page tint unless it sets the three tint colours itself.
+  it("turns the page tint off for a theme written before the tint existed", () => {
+    const r = parseTheme(FILE);
+    if (!r.ok) throw new Error("parse");
+    expect(themeCss(r.theme).match(/--tint-opacity: 0;/g)).toHaveLength(2);
+  });
+
+  it("keeps the tint where a scheme sets all three tint colours, and lets a theme set its action colour", () => {
+    const tints = {
+      "--tint-glaukos": "#d5f5e6",
+      "--tint-olive": "#e6f3cf",
+      "--tint-gold": "#fbf0d2",
+    };
+    const r = parseTheme({
+      ...FILE,
+      light: { ...FILE.light, ...tints, "--system-glaukos-fill": "#0b6b52" },
+      dark: { ...FILE.dark, "--tint-gold": "#c9a545" },
+    });
+    if (!r.ok) throw new Error("parse");
+    const [light = "", dark = ""] = themeCss(r.theme).split(".theme-dark");
+    expect(light).toContain("--tint-glaukos: rgba(213, 245, 230, 1);");
+    expect(light).toContain("--system-glaukos-fill: rgba(11, 107, 82, 1);");
+    expect(light).not.toContain("--tint-opacity");
+    expect(dark).toContain("--tint-opacity: 0;");
+  });
+
+  it("never lets a theme file set the tint's strength", () => {
+    const r = parseTheme({ ...FILE, light: { "--tint-opacity": "1" } });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toEqual({ code: "unknown-token", detail: "--tint-opacity" });
+  });
 });
 
 describe("themeContrastWarnings", () => {

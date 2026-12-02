@@ -530,7 +530,7 @@ fn collection_session_updates_incrementally() {
 // (rslib/src/scheduler/queue/mod.rs:216) pops the answered entry (`pop_entry`, mod.rs:164-177),
 // requeues it if it is still intraday learning (`maybe_requeue_learning_card`, learning.rs:72 ->
 // `requeue_learning_entry`, learning.rs:107) and updates the learning cutoff/count
-// (learning.rs:51). Athena remembers the answered ids and handles only those.
+// (learning.rs:51). Jade remembers the answered ids and handles only those.
 
 /// Adds one learning card per entry of `dues` (seconds relative to `NOW`), one note each, with
 /// `left` steps state (2002 = two steps left) and reps 1. Returns the card ids in order.

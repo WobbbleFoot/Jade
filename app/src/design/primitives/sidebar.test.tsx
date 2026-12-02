@@ -52,6 +52,14 @@ function Example(props: Partial<SidebarProps>) {
 const item = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
 
 describe("Sidebar", () => {
+  // The app sets `<html lang>` on start; the language tests below must hand it back unchanged.
+  beforeEach(() => {
+    document.documentElement.setAttribute("lang", "en");
+  });
+  afterEach(() => {
+    expect(document.documentElement.getAttribute("lang"), "<html lang> as found").toBe("en");
+  });
+
   it("exposes a tree with levels, positions, expansion and selection", () => {
     renderThemed(<Example />);
     expect(screen.getByRole("tree", { name: "Library" })).toBeInTheDocument();
@@ -104,6 +112,44 @@ describe("Sidebar", () => {
     expect(item("Today")).toHaveFocus();
     await user.keyboard("{End}");
     expect(item("Decks")).toHaveFocus();
+  });
+
+  it("type-ahead lowercases with the document language (Turkish dotless i)", async () => {
+    const nodes: TreeNode[] = [
+      { id: "z", label: "Zeta" },
+      { id: "i", label: "I\u0307ris" },
+      { id: "dotless", label: "Ilık" },
+    ];
+    const previousLang = document.documentElement.getAttribute("lang");
+    try {
+      document.documentElement.lang = "tr";
+      const user = userEvent.setup();
+      renderThemed(<Example nodes={nodes} selectedId={undefined} />);
+      await user.tab();
+      // Shift+I is "I", which Turkish lowercases to the dotless "ı": it finds "Ilık" ("ılık").
+      await user.keyboard("I");
+      expect(item("Ilık")).toHaveFocus();
+    } finally {
+      // Back to what it was (the app sets `lang` on import), not removed.
+      if (previousLang === null) document.documentElement.removeAttribute("lang");
+      else document.documentElement.setAttribute("lang", previousLang);
+    }
+  });
+
+  it("type-ahead survives a malformed document language", async () => {
+    const previousLang = document.documentElement.getAttribute("lang");
+    try {
+      document.documentElement.lang = "not a locale!!";
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderThemed(<Example onSelect={onSelect} selectedId={undefined} />);
+      await user.tab();
+      await user.keyboard("bi");
+      expect(item("Biology")).toHaveFocus();
+    } finally {
+      if (previousLang === null) document.documentElement.removeAttribute("lang");
+      else document.documentElement.setAttribute("lang", previousLang);
+    }
   });
 
   it("jumps by typeahead and toggles via the chevron without selecting", async () => {
@@ -273,5 +319,31 @@ describe("Sidebar", () => {
     await user.pointer({ keys: "[MouseRight]", target: item("Biology") });
     await user.click(await screen.findByRole("menuitem", { name: "Rename Biology" }));
     expect(onRename).toHaveBeenCalledWith("bio");
+  });
+});
+
+describe("Sidebar look (DESIGN_SYSTEM §3)", () => {
+  const OLD =
+    /\b(text-(body|callout|subheadline|footnote|headline)|shadow-raised|text-accent-text)\b/;
+
+  it("as app chrome (default): 32 px rows in `ui`, icons in the secondary label colour", () => {
+    renderThemed(<Example />);
+    const tree = screen.getByRole("tree", { name: "Library" });
+    expect(tree).toHaveClass("text-ui");
+    expect(item("Today")).toHaveClass("min-h-(--row-chrome)");
+    const icon = item("Today").querySelector("[aria-hidden] > svg")?.parentElement;
+    expect(icon).toHaveClass("text-label-2");
+    // Group headers: `fine` semibold in the secondary label colour.
+    expect(item("Decks")).toHaveClass("text-fine", "font-semibold", "text-label-2");
+    for (const el of tree.querySelectorAll("[class]")) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(OLD);
+    }
+  });
+
+  it("as a content list: 44 px rows with `reading` names", () => {
+    renderThemed(<Example size="list" />);
+    expect(screen.getByRole("tree", { name: "Library" })).toHaveClass("text-reading");
+    expect(item("Today")).toHaveClass("min-h-(--row-list)");
+    expect(item("Today")).not.toHaveClass("min-h-(--row-chrome)");
   });
 });

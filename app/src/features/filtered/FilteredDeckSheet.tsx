@@ -183,7 +183,6 @@ function SheetBody({
           unit={STRINGS.sheet.minutes}
           decrementLabel={STRINGS.sheet.decrement}
           incrementLabel={STRINGS.sheet.increment}
-          className="w-44"
           aria-label={label}
           onValueChange={(v) => {
             if (v !== null) setConfig((c) => ({ ...c, [key]: minutesToSecs(v) }));
@@ -357,7 +356,6 @@ function TermFields({
             unit={STRINGS.sheet.cards}
             decrementLabel={STRINGS.sheet.decrement}
             incrementLabel={STRINGS.sheet.increment}
-            className="w-44"
             aria-label={STRINGS.sheet.limit + suffix}
             onValueChange={(v) => {
               if (v !== null) onChange({ limit: v });

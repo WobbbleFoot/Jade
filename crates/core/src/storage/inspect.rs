@@ -10,7 +10,7 @@ use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::time::TimestampSecs;
 
-/// Summary of a collection for `athena-cli info`.
+/// Summary of a collection for `jade-cli info`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionInfo {
     /// `col.ver` (Anki schema version, 18).

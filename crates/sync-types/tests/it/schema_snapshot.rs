@@ -1,15 +1,15 @@
 //! JSON Schema snapshot of the sync protocol (P13.01): client and server share these types, and
 //! any change to the wire format must show up as a diff of `schema/sync-v1.schema.json`.
 //!
-//! To accept an intended change: `UPDATE_SYNC_SCHEMA=1 cargo test -p athena-sync-types --test
+//! To accept an intended change: `UPDATE_SYNC_SCHEMA=1 cargo test -p jade-sync-types --test
 //! schema_snapshot`, review the diff, and bump `PROTOCOL_VERSION` if an older peer can't read
 //! the new shape (SYNC_PROTOCOL §2).
 
 use std::path::PathBuf;
 
-use athena_sync_types::PROTOCOL_VERSION;
-use athena_sync_types::endpoints::endpoints;
-use athena_sync_types::schema::{SNAPSHOT_PATH, protocol_schema};
+use jade_sync_types::PROTOCOL_VERSION;
+use jade_sync_types::endpoints::endpoints;
+use jade_sync_types::schema::{SNAPSHOT_PATH, protocol_schema};
 
 fn snapshot_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(SNAPSHOT_PATH)
@@ -35,7 +35,7 @@ fn protocol_schema_matches_committed_snapshot() {
     assert!(
         actual == committed,
         "sync protocol schema changed.\n\
-         If intended: UPDATE_SYNC_SCHEMA=1 cargo test -p athena-sync-types --test schema_snapshot,\n\
+         If intended: UPDATE_SYNC_SCHEMA=1 cargo test -p jade-sync-types --test schema_snapshot,\n\
          review the diff, and bump PROTOCOL_VERSION if older peers can't read it.\n\
          actual:\n{}",
         serde_json::to_string_pretty(&actual).unwrap()

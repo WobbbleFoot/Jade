@@ -1,5 +1,5 @@
 //! Parity replay (P05.06b): every fixture in `crates/testkit/fixtures/parity/` (written by the
-//! official `anki` 26.09.4 package, `tools/parity/generate.py`) replayed through athena-core
+//! official `anki` 26.09.4 package, `tools/parity/generate.py`) replayed through jade-core
 //! with `FuzzMode::Off`. One test per fixture file. A kind whose feature isn't on main yet is
 //! recorded as PENDING with its step, never silently skipped; gate G2 prints every kind's line
 //! from `target/parity/summary/`. Run with `just parity`.

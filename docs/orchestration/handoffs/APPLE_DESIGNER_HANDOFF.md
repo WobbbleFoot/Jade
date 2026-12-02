@@ -8,7 +8,7 @@ Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-at
 >
 > **Updated 2026-11-30T09:42Z by session `apple-designer-f7`, which took over.** wobbblefoot chose (the words are in §4) and approved a third plan: `docs/orchestration/notes/apple-designer-plan-3-mix.md`. It amends plans 1 and 2 and is the one to follow now. §1, §4, §6 and §7 below are current; the rest is as the previous session wrote it. This file is deleted in AW-EXPLORE's last commit.
 
-You are the next Apple Designer of Project Hercules (the Athena app). You own the redesign of Athena's UI: the AW steps, phase 19, P19.01–P19.11. Address the owner as **wobbblefoot**.
+You are the next Apple Designer of Project Hercules (the Jade app). You own the redesign of Jade's UI: the AW steps, phase 19, P19.01–P19.11. Address the owner as **wobbblefoot**.
 
 **This file is not on `main`.** It is on branch `agent/apple-designer/AW-EXPLORE`, in the worktree `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. The notes, the log, the AW-EXPLORE report and the prototypes are on that branch too. `main` only has the older notes from the AW-TOKENS merge. Work in that worktree.
 
@@ -99,7 +99,7 @@ So: C's look, layout and flows; B's speeds, kept fluid; a barely visible page ba
 (Superseded.) Click through prototypes A, B and C and say which parts they like. Mixing is allowed. That closes P19.11 and unblocks everything else.
 
 Path to open: `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/reports/assets/AW-EXPLORE/index.html`
-In GNOME Web (the engine Athena uses on this laptop): `epiphany <that path>`.
+In GNOME Web (the engine Jade uses on this laptop): `epiphany <that path>`.
 
 What the answer should cover: which Today, which Study, which end of session, which flow ideas to keep, what still feels wrong.
 
@@ -211,7 +211,7 @@ Plan 1 §3–§5 stays the base: the step table, the six parts of AW-PRIM, the o
    - **Every type-role rule sets its own optical size beside its own font size**, and it inherits from there. No universal selector. Put the declaration after any `font` shorthand in the same rule: the shorthand resets it.
    - The rule is "draw what Chromium draws on auto": intended optical size = the element's own size clamped to 14..32.
    - **Measure first, do not assume:** whether `calc()` works as the number inside `font-variation-settings`; whether the two fluid title sizes (they use `cqi`) can become a number. Only if not, fix those two at 32.
-   - **Checks:** (1) `gallery.visual` on that commit alone, zero differences against the current baselines; (2) `node tools/smoke/opsz.mjs --expect-applied` green. The tool is the master's, on `main`; it needs `cargo build -p athena-app`, port 1420 free and a display; it walks every visible h1 and h2 on Today, sets the intended value on the heading and every element inside it at its own size, tolerance 0.5 px; it cannot reach `::before`/`::after` text. It is red today.
+   - **Checks:** (1) `gallery.visual` on that commit alone, zero differences against the current baselines; (2) `node tools/smoke/opsz.mjs --expect-applied` green. The tool is the master's, on `main`; it needs `cargo build -p jade-app`, port 1420 free and a display; it walks every visible h1 and h2 on Today, sets the intended value on the heading and every element inside it at its own size, tolerance 0.5 px; it cannot reach `::before`/`::after` text. It is red today.
 4. **Checks per step under the CI speed policy:** before each code commit `just check-fast`; before reporting the quick gate (`tools/gates/run.sh --level quick --paths <changed>`) and G7. Locally only G6 visual, G7, `check-fast` and the specs a step names. AW-PRIM names `gallery.a11y`; AW-MOTION names the nav and first-key specs, three runs, Chromium and WebKit. This replaces "the entire Playwright suite locally" in plan 1.
 5. **In AW-PRIM:** a text-size key in `GalleryParams` for the walker's `xlarge` pass; the gallery walker built on `galleryWalker` from `gallery-helpers.ts` (read `reports/GALLERY-AXE-FAST.md` first), run as a ratchet over a `MIGRATED` list; baselines regenerated once; G7 room re-measured before part 1 (startup was 503,017 B against a ceiling of 523,060 B, so 20,043 B, on 2026-11-30); if `openSection` changes, the zero-difference run comes before the baselines move.
 6. **Tests to keep green.** AW-REF: `features/study/ReviewerAnswerMenu.test.tsx`, `actions.test.ts`, `StudyScreen.test.tsx` ("StudyScreen actions", "Card Info focus return", "StudyScreen Card Info Edit", and the key-guard test for Space and 1 inside the Card Info sheet), `card-info.test.tsx`, `card-info-sheet.test.tsx`. Through all of AW: the PALETTE-ESC-TEST test once it is on `main`.

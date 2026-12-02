@@ -1,6 +1,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { APP_NAME } from "../../config/brand";
 import { renderThemed } from "../../design/testing";
 import { useAppearance } from "../../design/theme";
 import { commands, type AppError, type Preferences } from "../../ipc/bindings";
@@ -190,6 +191,58 @@ describe("Backups", () => {
     expect(await screen.findByText("Backups couldn’t be listed.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be created");
+  });
+});
+
+describe("Colour theme picker (DESIGN_SYSTEM §2.1)", () => {
+  it("lists the four built-in themes by name and scheme, and switches the theme", async () => {
+    let theme = "";
+    function Probe() {
+      theme = useAppearance().preferences.theme;
+      return null;
+    }
+    renderThemed(
+      <>
+        <SettingsWindow initialTab="appearance" />
+        <Probe />
+      </>,
+      { preferences: { colorScheme: "light" } },
+    );
+    const picker = screen.getByRole("combobox", { name: "Colour theme" });
+    // The product name comes from APP_NAME, never a literal (A-NAME-JADE).
+    expect(picker).toHaveTextContent(`${APP_NAME} Light`);
+    await userEvent.click(picker);
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(names).toEqual([
+      `${APP_NAME} Light`,
+      `Deep ${APP_NAME} Light`,
+      "Graphite Light",
+      "Paper Light",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: `Deep ${APP_NAME} Light` }));
+    expect(theme).toBe("deep-jade");
+    expect(screen.getByRole("combobox", { name: "Colour theme" })).toHaveTextContent(
+      `Deep ${APP_NAME} Light`,
+    );
+  });
+
+  it("shows the theme in effect when the saved one no longer exists", () => {
+    renderThemed(<SettingsWindow initialTab="appearance" />, {
+      // A valid id that no built-in or imported theme has (a removed imported theme).
+      preferences: { colorScheme: "light", theme: "sepia-removed" },
+    });
+    expect(screen.getByRole("combobox", { name: "Colour theme" })).toHaveTextContent(
+      `${APP_NAME} Light`,
+    );
+  });
+
+  it("names the themes for the dark scheme when dark is in effect", () => {
+    renderThemed(<SettingsWindow initialTab="appearance" />, {
+      preferences: { colorScheme: "dark", theme: "graphite" },
+    });
+    expect(screen.getByRole("combobox", { name: "Colour theme" })).toHaveTextContent(
+      "Graphite Dark",
+    );
   });
 });
 

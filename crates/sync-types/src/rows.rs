@@ -3,7 +3,7 @@
 //! Each row mirrors one row of our schema-18 tables (ARCHITECTURE ADR-0002) with readable field
 //! names. Integer enums (`ctype`, `queue`, revlog `kind`) keep their database values, so mapping a
 //! row to or from storage is mechanical. JSON config blobs (stored as JSON per ADR-0002) travel
-//! as JSON values; their inner shape belongs to `athena-core` and is not part of this crate's
+//! as JSON values; their inner shape belongs to `jade-core` and is not part of this crate's
 //! schema snapshot.
 //!
 //! Derived columns (note `sfld` and `csum`) are not sent: the receiver recomputes them from the

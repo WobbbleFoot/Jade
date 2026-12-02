@@ -4,9 +4,9 @@
  * `markNextShown` after React committed the next card; each pair becomes one
  * `ANSWER_TO_NEXT_MEASURE` entry (read by tests and the e2e perf run).
  */
-export const ANSWER_MARK = "athena:study:answer";
-export const NEXT_SHOWN_MARK = "athena:study:next-shown";
-export const ANSWER_TO_NEXT_MEASURE = "athena:study:answer-to-next";
+export const ANSWER_MARK = "jade:study:answer";
+export const NEXT_SHOWN_MARK = "jade:study:next-shown";
+export const ANSWER_TO_NEXT_MEASURE = "jade:study:answer-to-next";
 
 let pending = false;
 

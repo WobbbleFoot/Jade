@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Linux packaging smoke test (P16.02). Inspects built .deb/.rpm/.AppImage without installing:
-# .desktop entry (file associations + athena:// scheme), icons and bundled legal files.
+# .desktop entry (file associations + jade:// scheme), icons and bundled legal files.
 #
 #   packaging/smoke/linux.sh [bundle dir, default ${CARGO_TARGET_DIR:-target}/release/bundle]
 #
@@ -31,7 +31,7 @@ check_tree() {
   if [ -z "$desktop" ]; then fail "$label: no .desktop entry"; return; fi
   local mime
   mime="$(grep -m1 '^MimeType=' "$desktop" || true)"
-  for type in application/x-apkg application/x-colpkg x-scheme-handler/athena; do
+  for type in application/x-apkg application/x-colpkg x-scheme-handler/jade; do
     if [[ "$mime" == *"$type"* ]]; then pass "MimeType has $type"; else fail "$label: MimeType lacks $type ($mime)"; fi
   done
   if grep -qi '^Name=.*anki' "$desktop"; then fail "$label: 'Anki' in Name="; else pass "Name= has no 'Anki'"; fi
@@ -46,7 +46,7 @@ check_tree() {
   sizes="$(find "$tree" -path '*/icons/hicolor/*/apps/*.png' | wc -l)"
   if [ "$label" = AppImage ] || [ "$sizes" -ge 3 ]; then pass "hicolor icon sizes: $sizes"; else fail "$label: only $sizes hicolor icon sizes"; fi
   local extra
-  extra="$(find "$tree" -path '*/usr/bin/*' -type f ! -name 'athena-app' -printf '%f ' 2>/dev/null)"
+  extra="$(find "$tree" -path '*/usr/bin/*' -type f ! -name 'jade-app' -printf '%f ' 2>/dev/null)"
   if [ -z "$extra" ]; then pass "only the app binary in /usr/bin"; else fail "$label: developer binaries shipped: $extra"; fi
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
     local found

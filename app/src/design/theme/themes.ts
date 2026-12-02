@@ -21,9 +21,17 @@ import { composite, contrastRatio, parseColor, type Rgba } from "../color";
 export const THEME_FORMAT = "athena-theme";
 export const THEME_VERSION = 1;
 
-/** Built-in themes, in Settings order. "default" is the stock token set. */
-export const BUILT_IN_THEME_IDS = ["default", "graphite", "paper"] as const;
+/**
+ * Built-in themes, in Settings order. "default" is the stock token set, shown under the app's
+ * own name; "deep-jade" is the same language on nephrite-dark, green surfaces (§2.1).
+ */
+export const BUILT_IN_THEME_IDS = ["default", "deep-jade", "graphite", "paper"] as const;
 export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];
+
+/** The page tint's three colours (§2.1). A theme has a tint only where it sets all of them. */
+const TINT_COLOR_TOKENS = ["--tint-glaukos", "--tint-olive", "--tint-gold"] as const;
+/** The tint's strength: set by tokens.css and the built-in themes, never by a theme file. */
+export const TINT_STRENGTH_TOKEN = "--tint-opacity";
 
 /** Scheme tokens a theme may override (surfaces, fills, labels, hairlines, controls, hues). */
 export const THEMEABLE_TOKENS = [
@@ -46,14 +54,15 @@ export const THEMEABLE_TOKENS = [
   "--control-border",
   "--control-knob",
   "--scrim",
-  ...(["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"] as const).flatMap(
-    (hue) => [
-      `--system-${hue}`,
-      `--system-${hue}-text`,
-      `--system-${hue}-fill`,
-      `--system-${hue}-on-fill`,
-    ],
-  ),
+  ...TINT_COLOR_TOKENS,
+  ...(
+    ["glaukos", "blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"] as const
+  ).flatMap((hue) => [
+    `--system-${hue}`,
+    `--system-${hue}-text`,
+    `--system-${hue}-fill`,
+    `--system-${hue}-on-fill`,
+  ]),
   "--system-teal",
   "--system-teal-text",
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `--chart-${String(n)}`),
@@ -202,6 +211,10 @@ export function themeCss(theme: ThemeDefinition): string {
     const decls = Object.entries(overrides)
       .filter(([token]) => TOKENS.has(token))
       .map(([token, value]) => `  ${token}: ${canonical(parseColor(value))};`);
+    // The stock tint colours belong to the stock page: without its own, the theme shows none.
+    if (!TINT_COLOR_TOKENS.every((token) => token in overrides)) {
+      decls.push(`  ${TINT_STRENGTH_TOKEN}: 0;`);
+    }
     return decls.length === 0
       ? ""
       : `.theme-${scheme}:where([data-theme="${theme.id}"]) {\n${decls.join("\n")}\n}\n`;

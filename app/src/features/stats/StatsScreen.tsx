@@ -224,6 +224,7 @@ export function StatsScreen({
             data={binDays(dayCountData(g.futureDue, 0, future - 1, dayLabel))}
             series={[{ key: "due", label: STRINGS.futureDue.cards, color: "chart-young" }]}
             headingLevel={2}
+            timeAxis
           />
           {g.futureDueHasBacklog && (
             <p className="text-footnote text-label-2">{STRINGS.futureDue.backlog}</p>
@@ -285,6 +286,7 @@ export function StatsScreen({
             series={REVIEW_SERIES}
             formatValue={metric === "time" ? STRINGS.reviews.minutes : undefined}
             headingLevel={2}
+            timeAxis
           />
         </Card>
 
@@ -380,6 +382,7 @@ export function StatsScreen({
             data={binDays(dayCountData(g.added, 1 - past, 0, dayLabel))}
             series={[{ key: "added", label: STRINGS.added.series, color: "chart-new" }]}
             headingLevel={2}
+            timeAxis
           />
         </Card>
 

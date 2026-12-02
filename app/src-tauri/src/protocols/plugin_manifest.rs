@@ -1,6 +1,6 @@
 //! Plugin manifest and package validation (P14.01, docs/PLUGINS.md). Pure: no I/O.
 //!
-//! Everything a `.athenaplugin` package says about itself is untrusted. The manifest is parsed
+//! Everything a `.jadeplugin` package says about itself is untrusted. The manifest is parsed
 //! with `deny_unknown_fields`, every path is checked against a strict charset (so a path can
 //! never carry `..`, a drive letter, a backslash or an HTML/URL metacharacter), and the package
 //! entry listing is checked against zip-slip and zip-bomb limits before anything is extracted.

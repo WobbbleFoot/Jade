@@ -24,6 +24,7 @@ import {
 } from "react";
 import { cx } from "../primitives/cx";
 import { CHART_BG, type ChartColor } from "./palette";
+import { useMirror } from "./direction";
 import { moveCursor, type CursorSteps } from "./grid";
 import type { ChartMessages } from "./messages";
 
@@ -52,18 +53,30 @@ export function useElementWidth(fallback = DEFAULT_CHART_WIDTH) {
   return { ref, width };
 }
 
-/** The active-datum cursor: keyboard + pointer. */
-export function useChartCursor(count: number, steps?: CursorSteps) {
+/**
+ * The active-datum cursor: keyboard + pointer. On a time axis in right-to-left the arrows follow
+ * the eye, so ArrowLeft steps to the later datum (the horizontal step is negated); Home and End
+ * stay first and last in time, and a vertical step is unaffected. Any other chart keeps the
+ * left-to-right keys in both directions.
+ */
+export function useChartCursor(count: number, steps?: CursorSteps, timeAxis?: boolean) {
+  const rtl = useMirror(timeAxis);
   const [active, setActive] = useState<number | null>(null);
   const clamped = active !== null && active < count ? active : null;
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const next = moveCursor(clamped, e.key, count, steps);
+      const base = steps ?? { horizontal: 1, vertical: 0 };
+      const next = moveCursor(
+        clamped,
+        e.key,
+        count,
+        rtl ? { ...base, horizontal: -base.horizontal } : base,
+      );
       if (next === undefined) return;
       e.preventDefault();
       setActive(next);
     },
-    [clamped, count, steps],
+    [clamped, count, steps, rtl],
   );
   return { active: clamped, setActive, onKeyDown };
 }
@@ -107,7 +120,7 @@ export function Legend({
   className?: string | undefined;
 }) {
   return (
-    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-footnote text-label-2", className)}>
+    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-ui text-label-2", className)}>
       {items.map((item) => (
         <li key={item.key} className="flex items-center gap-1.5">
           <span aria-hidden className={cx("size-2 shrink-0 rounded-full", CHART_BG[item.color])} />
@@ -129,6 +142,11 @@ export interface ChartFrameProps {
   /** Number of cursor positions. */
   count: number;
   steps?: CursorSteps | undefined;
+  /**
+   * The plot has a time axis, so it mirrors in right-to-left (the svg reads right to left and the
+   * horizontal arrow keys follow). Default false: the plot reads left to right in both directions.
+   */
+  timeAxis?: boolean | undefined;
   height: number;
   /** Plot width → SVG contents, given the active index. */
   renderPlot: (width: number, active: number | null) => ReactNode;
@@ -156,6 +174,7 @@ export function ChartFrame({
   messages,
   count,
   steps,
+  timeAxis,
   height,
   renderPlot,
   tooltipFor,
@@ -168,8 +187,10 @@ export function ChartFrame({
 }: ChartFrameProps) {
   const id = useId();
   const { ref, width } = useElementWidth();
-  const { active, setActive, onKeyDown } = useChartCursor(count, steps);
+  const mirrored = useMirror(timeAxis);
+  const { active, setActive, onKeyDown } = useChartCursor(count, steps, timeAxis);
   const tip = active === null ? null : tooltipFor(active, width);
+  const isolate = (text: ReactNode) => (mirrored ? <bdi>{text}</bdi> : text);
   const Heading = `h${String(headingLevel)}` as "h3";
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -193,7 +214,7 @@ export function ChartFrame({
       aria-describedby={`${id}-summary`}
       className={cx("flex min-w-0 flex-col gap-2", className)}
     >
-      <Heading id={`${id}-title`} className="text-headline text-label">
+      <Heading id={`${id}-title`} className="text-tile-title font-semibold text-label">
         {title}
       </Heading>
       <p id={`${id}-summary`} className="sr-only">
@@ -238,8 +259,10 @@ export function ChartFrame({
           width={width}
           height={height}
           viewBox={`0 0 ${String(width)} ${String(height)}`}
-          // Time runs left to right in every locale (RTL-DS): `dir` is not mapped on <svg>, CSS is.
-          style={{ direction: "ltr" }}
+          // One source of direction (A-RTL-CHARTS): the same value that mirrors the geometry sets
+          // the svg's `direction`, which is what `text-anchor` start/end follow. A chart that does
+          // not mirror reads left to right even in a right-to-left document.
+          style={{ direction: mirrored ? "rtl" : "ltr" }}
           className="block overflow-visible"
         >
           {renderPlot(width, active)}
@@ -249,22 +272,24 @@ export function ChartFrame({
             aria-hidden
             data-testid="chart-tooltip"
             className={cx(
-              "pointer-events-none absolute z-10 flex -translate-y-full animate-fade-in flex-col gap-0.5 whitespace-nowrap rounded-sm bg-elevated px-2 py-1 text-footnote text-label shadow-popover",
+              "pointer-events-none absolute z-10 flex -translate-y-full animate-fade-in flex-col gap-0.5 whitespace-nowrap rounded-sm bg-elevated px-2 py-1 text-ui text-label shadow-popover",
               align,
             )}
             style={{ left: tip.x, top: Math.max(0, tip.y - TOOLTIP_GAP) }}
           >
-            <span className="font-semibold">{tip.content.title}</span>
+            {/* <bdi> in a mirrored plot only: each run keeps its own order in a right-to-left page
+                ("28d+", "10–20"); a left-to-right tooltip stays exactly as before a4. */}
+            <span className="font-semibold">{isolate(tip.content.title)}</span>
             {tip.content.rows.map((r) => (
               <span key={r.label} className="flex flex-col">
                 <span className="flex items-center gap-1.5">
                   {r.color && (
                     <span aria-hidden className={cx("size-2 rounded-full", CHART_BG[r.color])} />
                   )}
-                  <span className="text-label-2">{r.label}</span>
-                  <span className="ms-auto ps-2 tabular-nums">{r.value}</span>
+                  <span className="text-label-2">{isolate(r.label)}</span>
+                  <span className="ms-auto ps-2 tabular-nums">{isolate(r.value)}</span>
                 </span>
-                {r.hint && <span className="text-label-3">{r.hint}</span>}
+                {r.hint && <span className="text-label-3">{isolate(r.hint)}</span>}
               </span>
             ))}
           </div>
@@ -279,7 +304,7 @@ export function ChartFrame({
       </div>
       {/* sr-only on the wrapper: a table ignores height and would stretch the page. */}
       <div className={showTable ? "overflow-x-auto" : "sr-only"}>
-        <table className="w-full text-footnote text-label tabular-nums">
+        <table className="w-full text-ui text-label tabular-nums">
           <caption className="sr-only">{title}</caption>
           <thead>
             <tr>

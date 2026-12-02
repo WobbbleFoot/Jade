@@ -52,11 +52,11 @@ export const SLIDER_TRACK = "relative h-1 w-full rounded-full bg-fill-1 select-n
 export const SLIDER_INDICATOR = "rounded-full bg-accent group-data-disabled/slider:bg-fill-1";
 export const SLIDER_TICK =
   "absolute top-1/2 h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-control-border rtl:translate-x-1/2";
-/** 20 px knob with a 28 px hit area (§7). */
+/** 20 px knob with a 28 px hit area (§7). Flat; its ring is the edge it needs (§2.3). */
 export const SLIDER_THUMB =
-  "focus-ring-within group/thumb relative size-5 rounded-full bg-control-knob shadow-raised ring-1 ring-control-border before:absolute before:-inset-1 before:rounded-full before:content-[''] data-disabled:shadow-none";
+  "focus-ring-within group/thumb relative size-5 rounded-full bg-control-knob ring-1 ring-control-border before:absolute before:-inset-1 before:rounded-full before:content-['']";
 export const SLIDER_BUBBLE =
-  "pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-xs bg-elevated px-1.5 py-0.5 text-subheadline whitespace-nowrap text-label tabular-nums shadow-popover transition-[opacity,scale] spring-snappy origin-bottom rtl:translate-x-1/2";
+  "pointer-events-none absolute bottom-full start-1/2 mb-2 -translate-x-1/2 rounded-sm bg-elevated px-1.5 py-0.5 text-ui whitespace-nowrap text-label tabular-nums shadow-popover transition-[opacity,scale] spring-snappy origin-bottom rtl:translate-x-1/2";
 export const SLIDER_BUBBLE_HIDDEN =
   "opacity-0 motion-safe:scale-90 group-has-focus-visible/thumb:opacity-100 group-has-focus-visible/thumb:scale-100 group-data-dragging/slider:opacity-100 group-data-dragging/slider:scale-100";
 
@@ -116,11 +116,11 @@ export function Slider({
       className={cx("group/slider flex w-full min-w-32 flex-col gap-1", className)}
     >
       {label !== undefined && (
-        <BaseSlider.Label className="text-body text-label select-none group-data-disabled/slider:text-label-disabled">
+        <BaseSlider.Label className="text-ui text-label select-none group-data-disabled/slider:text-label-disabled">
           {label}
         </BaseSlider.Label>
       )}
-      <BaseSlider.Control className="flex min-h-7 w-full touch-none items-center select-none">
+      <BaseSlider.Control className="flex min-h-(--control-sm) w-full touch-none items-center select-none">
         <BaseSlider.Track className={SLIDER_TRACK}>
           <BaseSlider.Indicator className={SLIDER_INDICATOR} />
           {marks.map((tick) => (
@@ -152,7 +152,10 @@ export function Slider({
         </BaseSlider.Track>
       </BaseSlider.Control>
       {hasTickLabels && (
-        <div aria-hidden="true" className="relative h-4 text-footnote text-label-2 select-none">
+        <div
+          aria-hidden="true"
+          className="relative h-(--type-fine-leading) text-fine text-label-2 select-none"
+        >
           {marks.map(
             (tick) =>
               tick.label !== undefined && (

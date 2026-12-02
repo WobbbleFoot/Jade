@@ -307,4 +307,19 @@ describe("Table", () => {
     expect(cell).toContainElement(screen.getByRole("heading", { name: "No cards match" }));
     expect(cell).toHaveAttribute("aria-colspan", "3");
   });
+
+  it("sets rows in `reading` at regular density and in `ui` at compact; the header is `ui` semibold", () => {
+    const regular = renderThemed(<Example />);
+    expect(grid()).toHaveClass("text-reading");
+    expect(grid()).not.toHaveClass("text-ui");
+    expect(row(0)).toHaveClass("h-(--table-row-regular)");
+    const header = grid().querySelector("[data-header]");
+    expect(header).toHaveClass("text-ui", "font-semibold", "text-label-2");
+    regular.unmount();
+
+    renderThemed(<Example density="compact" />);
+    expect(grid()).toHaveClass("text-ui");
+    expect(grid()).not.toHaveClass("text-reading");
+    expect(row(0)).toHaveClass("h-(--table-row-compact)");
+  });
 });

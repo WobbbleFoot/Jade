@@ -35,10 +35,10 @@ export interface CommandPaletteProps {
 
 export const PALETTE_VIEWPORT = "fixed inset-0 z-50 flex justify-center px-6 pt-24";
 export const PALETTE_POPUP =
-  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: focus is moved into the input, never rests on the popup
+  // eslint-disable-next-line jade/no-bare-outline-none -- popup surface: focus is moved into the input, never rests on the popup
   "material flex h-fit max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl bg-material-popover text-label shadow-sheet outline-none transition-[opacity,scale] spring-smooth data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96";
 export const PALETTE_INPUT =
-  // eslint-disable-next-line athena/no-bare-outline-none -- the field shows focus through the palette frame, not its own outline
+  // eslint-disable-next-line jade/no-bare-outline-none -- the field shows focus through the palette frame, not its own outline
   "h-12 min-w-0 flex-1 bg-transparent text-title-3 text-label outline-none placeholder:text-label-3";
 export const PALETTE_OPTION =
   "flex h-9 cursor-default items-center gap-3 rounded-md px-3 text-body text-label data-active:bg-fill-2";

@@ -297,10 +297,8 @@ function CardStage({
 
   return (
     <div className="rounded-xl bg-content p-6 shadow-raised">
-      <div
-        className="relative transition-[height] spring-smooth"
-        style={showing ? { height } : undefined}
-      >
+      {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
+      <div className="relative" style={showing ? { height } : undefined}>
         {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
@@ -592,7 +590,8 @@ export function Reviewer({
       aria-label={STUDY_STRINGS.region}
       data-fullscreen={fullScreen.full || undefined}
       onPointerMove={fullScreen.onPointerMove}
-      className="flex h-full min-h-0 w-full flex-col bg-window"
+      // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
+      className="flex h-full min-h-0 w-full flex-col"
     >
       {runActionKey.voiceDialog}
       <header

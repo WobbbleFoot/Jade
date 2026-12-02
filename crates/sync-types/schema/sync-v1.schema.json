@@ -765,7 +765,7 @@
       "description": "`POST /v1/sync/meta` (SYNC_PROTOCOL §4.1).",
       "properties": {
         "client_version": {
-          "description": "Free-form client identifier for logs, e.g. `\"athena/0.1.0 (macos)\"`.",
+          "description": "Free-form client identifier for logs, e.g. `\"jade/0.1.0 (macos)\"`.",
           "type": "string"
         },
         "empty": {
@@ -1895,5 +1895,5 @@
     "$ref": "#/$defs/ErrorResponse"
   },
   "protocol_version": 1,
-  "title": "Athena Sync protocol"
+  "title": "Jade Sync protocol"
 }

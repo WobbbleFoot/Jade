@@ -54,7 +54,7 @@ export interface AppearanceContextValue {
       | Partial<AppearancePreferences>
       | ((previous: AppearancePreferences) => Partial<AppearancePreferences>),
   ) => void;
-  /** Back to the defaults (follow the system, blue accent, default text size). */
+  /** Back to the defaults (follow the system, glaukos accent, default text size). */
   resetPreferences: () => void;
   /** Imported user themes (built-ins are BUILT_IN_THEME_IDS; names come from i18n). */
   userThemes: readonly ThemeDefinition[];
@@ -92,7 +92,7 @@ export interface ThemeProviderProps {
 }
 
 /** Id of the <style> element that carries the active user theme. */
-export const USER_THEME_STYLE_ID = "athena-user-theme";
+export const USER_THEME_STYLE_ID = "jade-user-theme";
 
 export function ThemeProvider({
   children,

@@ -2,7 +2,7 @@
 //! (P09.01); the managed state parameter is invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::AppError;
+use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::AppState;
@@ -99,7 +99,7 @@ pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::{FixedClock, TimestampMillis};
+    use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
     #[test]

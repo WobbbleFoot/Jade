@@ -75,7 +75,7 @@ export const SPLIT_VIEW = "flex min-h-0 min-w-0 overflow-hidden";
  * dragged. Negative margins keep the panes touching.
  */
 export const SPLIT_DIVIDER =
-  "relative z-10 shrink-0 touch-none select-none outline-none before:absolute before:bg-separator before:transition-colors focus-visible:before:bg-accent data-dragging:before:bg-accent";
+  "relative z-10 shrink-0 touch-none select-none outline-none before:absolute before:bg-separator focus-visible:before:bg-accent data-dragging:before:bg-accent";
 export const SPLIT_DIVIDER_ORIENTATION: Readonly<Record<SplitOrientation, string>> = {
   horizontal:
     "-mx-1 w-2 cursor-col-resize before:inset-y-0 before:start-1 before:w-(--hairline) focus-visible:before:w-0.5",

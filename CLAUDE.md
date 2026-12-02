@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Hercules (the Jade app)
 
-You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant; from 2026-11-30 also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. Until step JADE-RENAME lands, existing crate, path and identifier names still read `athena-*`; use them as they are, and never rename them by hand. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
+You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant, and also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
 - **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**
@@ -22,7 +22,7 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 2. Write a 3–6 line plan in your reply. If the step is bigger than ~500 changed lines, split it into sub-steps (`P03.05a`, `P03.05b`) and note that in `PROGRESS.md`.
 3. **Core logic: tests first** (unit, golden/snapshot, property). UI: component + interaction tests, plus a gallery entry for new components.
 4. Implement the minimum that satisfies "Done when".
-5. Run the checks before each commit: `just check-fast` (fmt, clippy and the tests for the crates and app files you touched, plus lint and `tsc`). In team mode, also run the quick gate before reporting (`tools/gates/run.sh --level quick --paths <changed>`, touched-only). All must pass. Playwright and the full suites run once, at merge, in CI; `just check` still runs everything when you need it (CI speed policy, owner 2026-11-29).
+5. Run the checks before each commit: `just check-fast` (fmt, clippy and the tests for the crates and app files you touched, plus lint and `tsc`). In team mode, also run the quick gate before reporting (`tools/gates/run.sh --level quick --paths <changed>`, touched-only). All must pass. Playwright, the full suites and the Windows/macOS/Linux checks run once, in CI on `main` after merge (A-SHIP-FAST, owner 2026-12-01); `just check` still runs everything when you need it (CI speed policy, owner 2026-11-29).
 6. Tick the step in `docs/PROGRESS.md` with a one-line note; record any assumption in `docs/OPEN_QUESTIONS.md` (never in the answers file: only the owner answers).
 7. Commit with Conventional Commits: `feat(scheduler): learning steps (P03.03)`. One step ≈ one commit.
 8. Stop and report: what changed, test results, follow-ups. Don't start the next step unless told to continue.
@@ -48,4 +48,4 @@ This project is built by a **master agent** (`.claude/agents/master.md`, run as 
 - `just check` → full lint + typecheck + test
 - `just bindings` → regenerate TypeScript IPC bindings
 - `just parity` → run Rust tests against committed parity fixtures
-- `cargo run -p athena-cli -- --help` → inspect/import/export collections from the terminal
+- `cargo run -p jade-cli -- --help` → inspect/import/export collections from the terminal

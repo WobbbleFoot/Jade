@@ -18,10 +18,10 @@ import type { MenuAlign, MenuSide } from "./Menu";
 export const POPOVER_OFFSET = 8;
 
 export const POPOVER_POPUP =
-  // eslint-disable-next-line athena/no-bare-outline-none -- popup surface: focus moves to a control inside
-  "material max-w-(--available-width) max-h-(--available-height) overflow-y-auto rounded-lg bg-material-popover p-4 text-body text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:scale-100";
+  // eslint-disable-next-line jade/no-bare-outline-none -- popup surface: focus moves to a control inside
+  "material max-w-(--available-width) max-h-(--available-height) overflow-y-auto rounded-lg bg-material-popover p-4 text-ui text-label shadow-popover outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:scale-100";
 
-export const POPOVER_TITLE = "mb-2 text-headline text-label";
+export const POPOVER_TITLE = "mb-2 text-ui font-semibold text-label";
 
 export interface PopoverProps {
   /** The element that toggles the popover (forwards ref and props). */

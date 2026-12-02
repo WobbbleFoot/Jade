@@ -4,16 +4,16 @@
 
 use std::collections::BTreeMap;
 
-use athena_core::cards::Flag;
-use athena_core::collection::Collection;
-use athena_core::config::ConfigKey;
-use athena_core::ids::{CardId, DeckId, NoteId};
-use athena_core::notes::Note;
-use athena_core::notetype::{NoteField, Notetype};
-use athena_core::scheduler::manual::BuryOrSuspendMode;
-use athena_core::search::SearchOrder;
-use athena_core::template::RenderOptions;
-use athena_core::time::FixedClock;
+use jade_core::cards::Flag;
+use jade_core::collection::Collection;
+use jade_core::config::ConfigKey;
+use jade_core::ids::{CardId, DeckId, NoteId};
+use jade_core::notes::Note;
+use jade_core::notetype::{NoteField, Notetype};
+use jade_core::scheduler::manual::BuryOrSuspendMode;
+use jade_core::search::SearchOrder;
+use jade_core::template::RenderOptions;
+use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::support::{Report, collection, craft, diff, load, scenarios};
@@ -125,7 +125,7 @@ pub fn renders() {
         let ord = input["ord"].as_i64().unwrap();
         let cid = fixture_cid(&col, 1000 + n, ord);
         let r = col.render_card(cid, RenderOptions::default()).unwrap();
-        // Intentional departures (docs/ANKI_ANALYSIS.md, "Parity departures"): Athena's stock CSS
+        // Intentional departures (docs/ANKI_ANALYSIS.md, "Parity departures"): Jade's stock CSS
         // is its own design, so only the `.card` rule's presence is checked; and core turns
         // `[[type:..]]` into the type-in widgets that Anki's frontend inserts later.
         assert!(r.css.starts_with(".card {"), "{name}: css");
@@ -286,16 +286,16 @@ pub fn search() {
             tags: strings(&n["tags"]),
             ..Note::default()
         };
-        col.transact(athena_core::ops::Op::AddNote, |col| {
+        col.transact(jade_core::ops::Op::AddNote, |col| {
             col.add_note_only(&mut note)?;
             for cid in card_ids.iter().filter(|c| **c / 100 == nid) {
-                col.add_card(&mut athena_core::cards::Card {
+                col.add_card(&mut jade_core::cards::Card {
                     id: CardId(*cid),
                     note_id: note.id,
                     deck_id: did,
                     template_idx: u16::try_from(*cid % 100).unwrap(),
                     due: i32::try_from(i + 1).unwrap(),
-                    ..athena_core::cards::Card::default()
+                    ..jade_core::cards::Card::default()
                 })?;
             }
             Ok(())
@@ -326,7 +326,7 @@ pub fn search() {
     col.bury_or_suspend_cards(&[c7], BuryOrSuspendMode::BuryUser)
         .unwrap();
     col.set_card_flag(&[c4b], Flag::Red).unwrap();
-    crate::scheduler::answer(&mut col, c2, athena_core::scheduler::states::Rating::Hard);
+    crate::scheduler::answer(&mut col, c2, jade_core::scheduler::states::Rating::Hard);
     let basic_id = col.get_notetype_by_name("Basic").unwrap().unwrap().id;
     let map = card_map(&mut col);
 

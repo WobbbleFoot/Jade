@@ -131,6 +131,7 @@
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
   --radius-lg: var(--r-lg);
+  --radius-tall: var(--r-tall);
   --radius-xl: var(--r-xl);
   --radius-full: var(--r-full);
 
@@ -231,6 +232,67 @@
   --text-numeral-xl--letter-spacing: var(--type-numeral-xl-tracking);
 }
 
+/* ───────────────────────────── Optical size (§2.2, R31) ───────────────────────────── */
+/* Each type utility also names its token's optical size (tokens.css), beside its own font size,
+   and the value inherits from there. Tailwind merges a same-named @utility into the theme's own,
+   so variants (`@max-[15rem]:text-section-title`) carry it too. On macOS the tokens do not exist and the
+   value is `normal`. Never a universal rule and never on <html>: text with no type utility keeps
+   the engine's own choice. */
+@utility text-large-title {
+  font-variation-settings: var(--type-large-title-opsz, normal);
+}
+@utility text-title-1 {
+  font-variation-settings: var(--type-title-1-opsz, normal);
+}
+@utility text-title-2 {
+  font-variation-settings: var(--type-title-2-opsz, normal);
+}
+@utility text-title-3 {
+  font-variation-settings: var(--type-title-3-opsz, normal);
+}
+@utility text-headline {
+  font-variation-settings: var(--type-headline-opsz, normal);
+}
+@utility text-body {
+  font-variation-settings: var(--type-body-opsz, normal);
+}
+@utility text-callout {
+  font-variation-settings: var(--type-callout-opsz, normal);
+}
+@utility text-subheadline {
+  font-variation-settings: var(--type-subheadline-opsz, normal);
+}
+@utility text-footnote {
+  font-variation-settings: var(--type-footnote-opsz, normal);
+}
+@utility text-numeral-xl {
+  font-variation-settings: var(--type-numeral-xl-opsz, normal);
+}
+@utility text-display {
+  font-variation-settings: var(--type-display-opsz, normal);
+}
+@utility text-screen-title {
+  font-variation-settings: var(--type-screen-title-opsz, normal);
+}
+@utility text-section-title {
+  font-variation-settings: var(--type-section-title-opsz, normal);
+}
+@utility text-tile-title {
+  font-variation-settings: var(--type-tile-title-opsz, normal);
+}
+@utility text-lead {
+  font-variation-settings: var(--type-lead-opsz, normal);
+}
+@utility text-reading {
+  font-variation-settings: var(--type-reading-opsz, normal);
+}
+@utility text-ui {
+  font-variation-settings: var(--type-ui-opsz, normal);
+}
+@utility text-fine {
+  font-variation-settings: var(--type-fine-opsz, normal);
+}
+
 /* State variants follow the classes ThemeProvider puts on <html> (not media queries), so the
    in-app overrides win over the OS. */
 @custom-variant dark (&:where(.theme-dark, .theme-dark *));
@@ -325,6 +387,16 @@
 @utility material {
   -webkit-backdrop-filter: var(--material-blur);
   backdrop-filter: var(--material-blur);
+}
+
+/* ───────────────────────────── Page tint (§2.1) ───────────────────────────── */
+/* The still layer behind every screen. Put it on one empty, aria-hidden element that fills the
+   window; nothing else carries it. Off (opacity 0) under increased contrast and in themes that
+   set no tint. */
+@utility bg-page-tint {
+  background-image: var(--tint-image);
+  opacity: var(--tint-opacity);
+  pointer-events: none;
 }
 
 /* ─────────────────────────── Indeterminate progress ─────────────────────────── */

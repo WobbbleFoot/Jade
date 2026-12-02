@@ -409,7 +409,7 @@ export type AppInfo = {
 	name: string,
 	/**  App (shell) version. */
 	version: string,
-	/**  `athena-core` version. */
+	/**  `jade-core` version. */
 	coreVersion: string,
 	/**  Operating system: `macos`, `windows`, `linux`, `ios` or `android`. */
 	platform: string,

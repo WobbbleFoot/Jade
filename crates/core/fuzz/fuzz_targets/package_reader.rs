@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-use athena_core::Collection;
+use jade_core::Collection;
 use libfuzzer_sys::fuzz_target;
 
 fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("athena-fuzz-package-{}.apkg", std::process::id()))
+    std::env::temp_dir().join(format!("jade-fuzz-package-{}.apkg", std::process::id()))
 }
 
 fuzz_target!(|data: &[u8]| {

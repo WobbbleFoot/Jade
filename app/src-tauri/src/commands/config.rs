@@ -1,10 +1,10 @@
-//! `config_*` commands. Owner: core-storage. Bodies are thin adapters over `athena-core`
+//! `config_*` commands. Owner: core-storage. Bodies are thin adapters over `jade-core`
 //! (ARCHITECTURE §5), wired through `with_col`/`mutate`; the managed `State`/`Window`
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use athena_core::progress::Progress;
-use athena_core::{AppError, AppErrorKind};
+use jade_core::progress::Progress;
+use jade_core::{AppError, AppErrorKind};
 use tauri::State;
 
 use crate::profile::jobs::{emit_progress, run_job};
@@ -71,7 +71,7 @@ pub(crate) async fn run_pending_fsrs(
 #[specta::specta]
 pub async fn config_get_preferences(
     state: State<'_, AppState>,
-) -> Result<athena_core::config::Preferences, AppError> {
+) -> Result<jade_core::config::Preferences, AppError> {
     with_col(&state, move |col| col.get_preferences()).await
 }
 
@@ -81,8 +81,8 @@ pub async fn config_get_preferences(
 pub async fn config_set_preferences(
     window: tauri::Window,
     state: State<'_, AppState>,
-    prefs: athena_core::config::Preferences,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+    prefs: jade_core::config::Preferences,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.set_preferences(prefs)).await
 }
 
@@ -91,7 +91,7 @@ pub async fn config_set_preferences(
 #[specta::specta]
 pub async fn config_get_bool(
     state: State<'_, AppState>,
-    key: athena_core::config::BoolKey,
+    key: jade_core::config::BoolKey,
 ) -> Result<bool, AppError> {
     with_col(&state, move |col| col.get_bool(key)).await
 }
@@ -103,9 +103,9 @@ pub async fn config_set_bool(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    key: athena_core::config::BoolKey,
+    key: jade_core::config::BoolKey,
     value: bool,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     let out = mutate(&window, &state, move |col| col.set_bool(key, value)).await?;
     run_pending_fsrs_job(&window, &state, &jobs).await?;
     Ok(out)
@@ -129,7 +129,7 @@ pub async fn config_set_json(
     state: State<'_, AppState>,
     key: String,
     value: serde_json::Value,
-) -> Result<athena_core::ops::OpOutput<()>, AppError> {
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| col.set_config_json(&key, value)).await
 }
 
@@ -137,7 +137,7 @@ pub async fn config_set_json(
 mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
-    use athena_core::time::FixedClock;
+    use jade_core::time::FixedClock;
     use std::sync::Arc;
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -147,7 +147,7 @@ mod tests {
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn config_round_trips_and_undoes() {
-        use athena_core::config::BoolKey;
+        use jade_core::config::BoolKey;
         let dir = TempDir::new("cmd-config");
         let st = open_state(&dir);
         let before =
@@ -191,15 +191,15 @@ mod tests {
 mod fsrs_job_tests {
     use super::*;
     use crate::profile::{ProfileStore, jobs::run_job, store::tests::TempDir};
-    use athena_core::config::BoolKey;
-    use athena_core::notes::Note;
-    use athena_core::time::FixedClock;
+    use jade_core::config::BoolKey;
+    use jade_core::notes::Note;
+    use jade_core::time::FixedClock;
     use std::sync::{Arc, Mutex};
 
     fn open_state(dir: &TempDir) -> AppState {
         let st = AppState::new(
             ProfileStore::new(dir.path()).expect("store"),
-            Arc::new(FixedClock::new(athena_core::time::TimestampMillis(
+            Arc::new(FixedClock::new(jade_core::time::TimestampMillis(
                 1_700_000_000_000,
             ))),
         );
@@ -226,7 +226,7 @@ mod fsrs_job_tests {
                     fields: vec![format!("f{i}"), "b".into()],
                     ..Note::default()
                 };
-                col.add_note(&mut note, athena_core::ids::DeckId(1))?;
+                col.add_note(&mut note, jade_core::ids::DeckId(1))?;
             }
             col.set_bool(BoolKey::Fsrs, false)?;
             col.set_bool(BoolKey::Fsrs, true).map(|_| ())
@@ -284,7 +284,7 @@ mod fsrs_job_tests {
                 fields: vec!["f".into(), "b".into()],
                 ..Note::default()
             };
-            col.add_note(&mut note, athena_core::ids::DeckId(1))?;
+            col.add_note(&mut note, jade_core::ids::DeckId(1))?;
             col.set_bool(BoolKey::Fsrs, false)?;
             col.set_bool(BoolKey::Fsrs, true).map(|_| ())
         }))

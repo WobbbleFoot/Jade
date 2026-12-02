@@ -54,9 +54,26 @@ export interface StepperProps {
 }
 
 export const STEPPER_BUTTONS =
-  "-me-2 flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse";
+  "flex self-stretch divide-x divide-separator border-s border-separator rtl:divide-x-reverse";
 export const STEPPER_BUTTON =
   "press flex w-7 cursor-default items-center justify-center text-label-2 last:rounded-e-sm data-disabled:text-label-disabled [&_svg]:size-3.5";
+
+/**
+ * The characters the field must show: its widest end, formatted as the field formats it; without
+ * a maximum, room for 99,999. One `ch` more holds the caret. In `ch`, so it grows with the text.
+ */
+function fieldChars(
+  min: number | undefined,
+  max: number | undefined,
+  format: Intl.NumberFormatOptions | undefined,
+  locale: string | undefined,
+): number {
+  const formatter = new Intl.NumberFormat(locale, format);
+  const ends = [min, max ?? 99_999].filter(
+    (n): n is number => n !== undefined && Number.isFinite(n),
+  );
+  return Math.max(...ends.map((n) => formatter.format(n).length)) + 1;
+}
 
 export function Stepper({
   value,
@@ -81,6 +98,7 @@ export function Stepper({
   className,
   ...aria
 }: StepperProps) {
+  const width = `${String(fieldChars(min, max, format, locale))}ch`;
   return (
     <NumberField.Root
       value={value}
@@ -110,10 +128,18 @@ export function Stepper({
       required={required}
       name={name}
       id={id}
-      className={cx("inline-flex w-32", className)}
+      // As wide as its content: a fixed width clipped the value once the text grew (AW-PRIM review).
+      className={cx("inline-flex", className)}
     >
-      <NumberField.Group className={cx(INPUT_FRAME, INPUT_SIZES[size], "w-full overflow-hidden")}>
-        <NumberField.Input {...aria} className={cx(INPUT_CONTROL, "text-end tabular-nums")} />
+      {/* pe-0: the buttons sit flush at the end, whatever inline padding the input frame has. */}
+      <NumberField.Group
+        className={cx(INPUT_FRAME, INPUT_SIZES[size], "w-full overflow-hidden pe-0")}
+      >
+        <NumberField.Input
+          {...aria}
+          className={cx(INPUT_CONTROL, "text-end tabular-nums")}
+          style={{ width, minWidth: width }}
+        />
         {unit !== undefined && <span className={INPUT_ADORNMENT}>{unit}</span>}
         <span className={STEPPER_BUTTONS}>
           <NumberField.Decrement

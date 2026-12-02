@@ -118,7 +118,7 @@ function PopoverDemo({ open }: { open: boolean }) {
       title="Card info"
       trigger={<Button variant="secondary">Open popover</Button>}
     >
-      <p className="text-body text-label-2">Added 3 days ago. Next review tomorrow.</p>
+      <p className="text-reading text-label-2">Added 3 days ago. Next review tomorrow.</p>
       <div className="mt-3 flex justify-end">
         <PopoverClose>
           <Button size="sm">Close</Button>
@@ -178,7 +178,7 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
         </Variant>
         <Variant label="context menu (right-click the box)">
           <ContextMenu label="Card actions" content={<MenuContent />}>
-            <div className="grid h-24 w-64 place-items-center rounded-lg border border-dashed border-separator text-callout text-label-2">
+            <div className="grid h-24 w-64 place-items-center rounded-lg border border-dashed border-separator text-ui text-label-2">
               Right-click here
             </div>
           </ContextMenu>

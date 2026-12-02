@@ -1,12 +1,13 @@
 /**
  * KpiCard (P18.04, plan §8.3): one KPI tile on the Deck screen. A labelled region with the
  * value, a plain status line, the period delta and a sparkline. Generous whitespace, neutral
- * copy, no gamified visuals.
+ * copy, no gamified visuals. It is a tile (DESIGN_SYSTEM §3): flat, in the tile colour, with
+ * the numeral in the label colour.
  *
  *   <KpiCard
  *     label={t("trueRetention")}  help={t("trueRetention.help")}
  *     value="92.4%"  status="Above target"  delta={<DeltaBadge delta={1.2} unit="pts" />}
- *     sparkline={<Sparkline label="…" values={daily} />}
+ *     sparkline={<Sparkline label="…" values={daily} timeAxis />}
  *     footer="Target 90%" />
  *
  * Slots are ReactNodes so the screens own formatting and i18n. `loading` shows skeletons (shown
@@ -17,6 +18,7 @@ import { type ReactNode, useId } from "react";
 import { IconButton } from "../primitives/IconButton";
 import { cx } from "../primitives/cx";
 import { Skeleton } from "../primitives/Skeleton";
+import { TILE } from "../primitives/Tile";
 
 export interface KpiCardProps {
   /** Title of the tile ("True retention"). */
@@ -40,8 +42,8 @@ export interface KpiCardProps {
   className?: string | undefined;
 }
 
-export const KPI_CARD =
-  "@container flex min-w-0 flex-col gap-3 rounded-lg border border-separator bg-grouped-row p-4 text-label";
+/** The tile surface; whoever uses it on its own element also sets `data-tile`. */
+export const KPI_CARD = cx(TILE, "@container flex min-w-0 flex-col gap-3 p-6 text-label");
 
 /**
  * Size of the headline by how much text it holds (value plus unit): a number never wraps, so a
@@ -50,9 +52,9 @@ export const KPI_CARD =
 function valueSize(value: ReactNode, unit: string | undefined): string {
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
   const length = text.length + (unit ? unit.length + 1 : 0);
-  if (length <= 8) return "text-numeral-xl @max-[15rem]:text-title-1";
-  if (length <= 13) return "text-title-1 @max-[15rem]:text-title-2";
-  return "text-title-2 @max-[15rem]:text-title-3";
+  if (length <= 8) return "text-display @max-[15rem]:text-section-title";
+  if (length <= 13) return "text-section-title @max-[15rem]:text-tile-title";
+  return "text-tile-title @max-[15rem]:text-reading font-semibold";
 }
 
 export function KpiCard({
@@ -75,10 +77,11 @@ export function KpiCard({
       role="group"
       aria-labelledby={headingId}
       aria-busy={loading || undefined}
+      data-tile=""
       className={cx(KPI_CARD, className)}
     >
       <div className="flex items-center justify-between gap-2">
-        <Heading id={headingId} className="text-subheadline font-medium text-label-2">
+        <Heading id={headingId} className="text-ui font-semibold text-label-2">
           {label}
         </Heading>
         {help ? (
@@ -89,8 +92,9 @@ export function KpiCard({
       </div>
       {loading ? (
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-8 w-24 rounded-sm" />
-          <Skeleton className="h-4 w-32 rounded-xs" />
+          {/* As tall as the lines they stand for, so nothing shifts when the data arrives. */}
+          <Skeleton className="h-[1lh] w-24 rounded-sm text-display" />
+          <Skeleton className="h-[1lh] w-32 rounded-xs text-ui" />
         </div>
       ) : (
         <>
@@ -101,18 +105,18 @@ export function KpiCard({
             >
               {value}
               {unit ? (
-                <span className="ms-1.5 text-body font-normal text-label-2">{unit}</span>
+                <span className="ms-1.5 text-ui font-normal text-label-2">{unit}</span>
               ) : null}
             </p>
             {sparkline ? <div className="shrink-0 pb-1">{sparkline}</div> : null}
           </div>
           {status || delta ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-footnote">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui">
               {status ? <span className="text-label-2">{status}</span> : null}
               {delta}
             </div>
           ) : null}
-          {footer ? <div className="text-footnote text-label-2">{footer}</div> : null}
+          {footer ? <div className="text-ui text-label-2">{footer}</div> : null}
         </>
       )}
     </div>

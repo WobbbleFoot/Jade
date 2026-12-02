@@ -1,5 +1,5 @@
 // R31: does the real webview draw Inter at the optical size its type size calls for? Measures in
-// the real app (debug athena-app + Vite on :1420 + WebKitWebDriver, throwaway profile), like the
+// the real app (debug jade-app + Vite on :1420 + WebKitWebDriver, throwaway profile), like the
 // smoke test (README.md). apple-designer's protocol, LOG 2026-11-29T22:31Z.
 //
 //   node tools/smoke/opsz.mjs                    print the widths
@@ -24,7 +24,7 @@ import { WebDriver, sleep } from "./webdriver.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
 const targetDir = process.env.CARGO_TARGET_DIR ?? cargoTargetDir();
-const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "athena-app"));
+const binary = path.resolve(repo, process.env.SMOKE_BIN ?? path.join(targetDir, "debug", "jade-app"));
 
 /** Cargo's target dir: an agent worktree's .cargo/config.toml may move it (TOOLING-2). */
 function cargoTargetDir() {
@@ -49,7 +49,7 @@ const start = (cmd, args, env) => {
   const c = spawn(cmd, args, { env, stdio: "ignore", cwd: repo, detached: true });
   children.push(c);
 };
-const root = mkdtempSync(path.join(tmpdir(), "athena-opsz-"));
+const root = mkdtempSync(path.join(tmpdir(), "jade-opsz-"));
 const env = {
   ...process.env,
   XDG_DATA_HOME: path.join(root, "data"),
@@ -112,7 +112,7 @@ const MEASURE = `const [sizes, done] = arguments;
 let wd;
 let failed = false;
 try {
-  if (!existsSync(binary)) throw new Error(`${binary} not built (cargo build -p athena-app)`);
+  if (!existsSync(binary)) throw new Error(`${binary} not built (cargo build -p jade-app)`);
   start("pnpm", ["-C", "app", "exec", "vite", "--port", "1420", "--strictPort"], process.env);
   for (let end = Date.now() + 60_000; ; ) {
     try {
