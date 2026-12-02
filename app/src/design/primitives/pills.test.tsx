@@ -62,6 +62,23 @@ describe("Button is a pill (DESIGN_SYSTEM §3)", () => {
     for (const c of edge) expect(c.startsWith("contrast-more:")).toBe(true);
   });
 
+  it("a plain navigation link ends in a chevron that mirrors in right-to-left (§3)", () => {
+    render(
+      <Button variant="plain" chevron>
+        All 4 decks
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "All 4 decks" });
+    const icons = button.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    const chevron = icons[0];
+    expect(chevron).toHaveAttribute("aria-hidden", "true");
+    expect(chevron).toHaveClass("lucide-chevron-right", "rtl:-scale-x-100");
+    // After the label, not before it.
+    expect(button.textContent).toBe("All 4 decks");
+    expect(button.lastElementChild?.lastElementChild).toBe(chevron);
+  });
+
   it("keeps its width and stays focusable while loading", () => {
     render(<Button loading>Save</Button>);
     const button = screen.getByRole("button", { name: "Save" });

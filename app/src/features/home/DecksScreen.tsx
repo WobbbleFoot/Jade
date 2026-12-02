@@ -1,0 +1,240 @@
+/**
+ * The Decks page (DESIGN_SYSTEM §5.1a, AW-REF-a): the whole deck tree, for finding and managing.
+ * It opens with its title and one sentence with the totals, then the deck list in one tile: the
+ * shared `DeckList` (keyboard model, disclosure, inline rename, drag into another deck, delete
+ * with undo, the context menu), with labelled count columns.
+ *
+ * Moved from Today (owner, 2026-11-30: "Due decks, max eight"): Today shows only the decks with
+ * cards due; everything else is managed here. Counts come from core (`study_deck_tree`).
+ */
+import { Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
+import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
+import { EmptyState } from "../../design/primitives/EmptyState";
+import type { TreeMove } from "../../design/primitives/Sidebar";
+import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
+import { toast } from "../../design/primitives/toast-store";
+import type { AppError, DeckId, DeckTreeNodeWithCounts, MenuAction } from "../../ipc/bindings";
+import { defaultApi, type HomeApi } from "./api";
+import { COUNT_COLUMN, DeckList } from "./DeckList";
+import { useNewDeck, useStudyDeck } from "./deck-actions";
+import { dueCount, type DeckIndexEntry, indexDecks, parentForMove, renamedFullName } from "./model";
+import { NewDeckDialog } from "./NewDeckDialog";
+import { STRINGS } from "./strings";
+import { COLUMN, SCREEN } from "./layout";
+
+export interface DecksScreenProps {
+  api?: HomeApi | undefined;
+  /** Open a deck (click / Space). Default: study it. */
+  onOpenDeck?: ((id: DeckId) => void) | undefined;
+  /** Start studying a deck. Default: dispatch `studyNow`. */
+  onStudy?: ((id: DeckId | null) => void) | undefined;
+}
+
+type Load =
+  | { state: "loading" }
+  | { state: "error"; error: AppError }
+  | { state: "ok"; tree: DeckTreeNodeWithCounts };
+
+export function DecksScreen({ api = defaultApi, onOpenDeck, onStudy }: DecksScreenProps) {
+  const bus = useCommandBus();
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+
+  const fetchLoad = useCallback(async (): Promise<Load> => {
+    try {
+      const tree = await api.studyDeckTree();
+      return tree.status === "error"
+        ? { state: "error", error: tree.error }
+        : { state: "ok", tree: tree.data };
+    } catch (e) {
+      return { state: "error", error: { kind: "Internal", message: String(e) } };
+    }
+  }, [api]);
+
+  const refresh = useCallback(async () => {
+    setLoad(await fetchLoad());
+  }, [fetchLoad]);
+
+  useEffect(() => {
+    let live = true;
+    void fetchLoad().then((next) => {
+      if (live) setLoad(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [fetchLoad]);
+
+  const dispatch = (action: MenuAction) => bus.dispatch(action, "program");
+  const study = useStudyDeck(api, onStudy);
+  const newDeck = useNewDeck(api, refresh);
+
+  const withCurrent = async (id: DeckId, action: MenuAction) => {
+    const r = await api.decksSetCurrent(id);
+    if (r.status === "ok") dispatch(action);
+    else toast.show({ title: STRINGS.toast.studyFailed, kind: "error" });
+  };
+
+  const index = load.state === "ok" ? indexDecks(load.tree) : new Map<DeckId, DeckIndexEntry>();
+  const [pendingDelete, setPendingDelete] = useState<DeckId | null>(null);
+
+  const remove = async (id: DeckId) => {
+    const name = index.get(id)?.node.name ?? "";
+    const r = await api.decksRemove([id], "delete");
+    if (r.status === "error") {
+      toast.show({ title: STRINGS.toast.deleteFailed, kind: "error" });
+      return;
+    }
+    await refresh();
+    toast.undoable(STRINGS.toast.deleted(name, r.data.output), {
+      label: STRINGS.toast.undo,
+      onUndo: () => {
+        void (async () => {
+          const u = await api.collectionUndo();
+          if (u.status === "error") {
+            toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
+            return;
+          }
+          await refresh();
+          toast.show({ title: STRINGS.toast.restored(name), kind: "success" });
+        })();
+      },
+    });
+  };
+
+  const rename = async (id: DeckId, leaf: string) => {
+    const full = index.get(id)?.fullName;
+    if (full === undefined) return;
+    const r = await api.decksRename(id, renamedFullName(full, leaf));
+    if (r.status === "error") toast.show({ title: STRINGS.toast.renameFailed, kind: "error" });
+    await refresh();
+  };
+
+  const move = async (m: TreeMove, idx: ReadonlyMap<DeckId, DeckIndexEntry>) => {
+    const parent = parentForMove(m, idx);
+    if (parent === undefined) return;
+    const id = Number(m.id);
+    const r = await api.decksReparent([id], parent);
+    if (r.status === "error") {
+      toast.show({ title: STRINGS.toast.moveFailed, kind: "error" });
+      return;
+    }
+    await refresh();
+    toast.undoable(STRINGS.toast.moved(idx.get(id)?.node.name ?? ""), {
+      label: STRINGS.toast.undo,
+      onUndo: () => {
+        void api.collectionUndo().then(refresh);
+      },
+    });
+  };
+
+  useActionHandlers({
+    newDeck: () => {
+      newDeck.setOpen(true);
+    },
+  });
+
+  const showSkeleton = useDelayedFlag(load.state === "loading");
+
+  let body;
+  if (load.state === "loading") {
+    body = showSkeleton ? (
+      <div role="status" aria-busy="true" aria-label={STRINGS.loading}>
+        <Skeleton className="h-96 rounded-xl" />
+      </div>
+    ) : null;
+  } else if (load.state === "error") {
+    body = (
+      <div role="alert">
+        <EmptyState
+          size="inline"
+          title={STRINGS.error.title}
+          description={STRINGS.error.body}
+          action={
+            <Button
+              onClick={() => {
+                setLoad({ state: "loading" });
+                void refresh();
+              }}
+            >
+              {STRINGS.error.retry}
+            </Button>
+          }
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <Tile padding="none" className="flex flex-col py-2">
+        <div
+          aria-hidden="true"
+          className="flex justify-end gap-0 px-4 pb-1 text-ui font-semibold text-label-2"
+        >
+          <span className={COUNT_COLUMN}>{STRINGS.decks.column.new}</span>
+          <span className={COUNT_COLUMN}>{STRINGS.decks.column.learning}</span>
+          <span className={COUNT_COLUMN}>{STRINGS.decks.column.review}</span>
+        </div>
+        <DeckList
+          root={load.tree}
+          onOpen={(id) => {
+            if (onOpenDeck) onOpenDeck(id);
+            else void study.deck(id);
+          }}
+          onStudy={(id) => void study.deck(id)}
+          onAddCards={(id) => void withCurrent(id, "openAdd")}
+          onOptions={(id) => void withCurrent(id, "openDeckOptions")}
+          onExport={(id) => void withCurrent(id, "export")}
+          onDelete={(id) => {
+            setPendingDelete(id);
+          }}
+          onRename={(id, leaf) => void rename(id, leaf)}
+          onMove={(m, idx) => void move(m, idx)}
+          onCollapsedChange={(id, collapsed) => void api.decksSetCollapsed(id, collapsed, false)}
+        />
+      </Tile>
+    );
+  }
+
+  return (
+    <div className={SCREEN}>
+      <div className={COLUMN}>
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-col gap-2">
+            <h1 className="text-screen-title text-label">{STRINGS.decks.heading}</h1>
+            {/* The line is there from the first frame, so New Deck never moves when data lands. */}
+            <p className="text-lead text-label-2">
+              {load.state === "ok" ? STRINGS.decks.pageLead(index.size, dueCount(load.tree)) : " "}
+            </p>
+          </div>
+          <Button
+            icon={<Plus />}
+            onClick={() => {
+              newDeck.setOpen(true);
+            }}
+          >
+            {STRINGS.decks.newDeck}
+          </Button>
+        </header>
+        {body}
+      </div>
+      <NewDeckDialog open={newDeck.open} onOpenChange={newDeck.setOpen} onCreate={newDeck.create} />
+      <Alert
+        destructive
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={STRINGS.deleteConfirm.title(
+          pendingDelete === null ? "" : (index.get(pendingDelete)?.node.name ?? ""),
+        )}
+        message={STRINGS.deleteConfirm.message}
+        confirmLabel={STRINGS.deleteConfirm.confirm}
+        cancelLabel={STRINGS.deleteConfirm.cancel}
+        onConfirm={() => (pendingDelete === null ? undefined : remove(pendingDelete))}
+      />
+    </div>
+  );
+}
