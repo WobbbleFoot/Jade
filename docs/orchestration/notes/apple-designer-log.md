@@ -1831,6 +1831,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **FIX `5c456794`:** A by `totalCards === 0` in `isEmptyCollection` (not the master's `children.length === 0`, which would make the Decks welcome unreachable since Default always exists; reason sent); B by `doneToday: null` when graphs failed (done lead kept, ring left out). 5 tests seen red, then 59/59. §5.1 states both rules.
 - **CHECK:** `check-fast` exit 0 (245); quick gate PASS G0 G1 G8; pictures today|decks|frame no-update 44 passed (no change). **MSG-OUT:** new head, waiting for re-approval; lock still mine.
 
+**23:36Z to 23:37Z on 2026-12-02 | APPROVE, MERGE, MSG | AW-REF-a-fix on main**
+- **MSG-IN (master): re-APPROVED at `5c456794`** ("your route for A is better… B reads right").
+- **MERGE:** origin/main unchanged `38c72670`; `git switch --detach origin/main` (alone, checked); `git merge --no-ff --no-commit` the branch; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; staged = 37 files, app/ + the spec only; commit **`5cdf81ec`** (parents `38c72670` + `1090ef3d`), author and committer the noreply address; code = `5c456794`, docs/orchestration = main. `git push origin HEAD:main`: `38c72670..5cdf81ec`, plain.
+- **MSG-OUT (msg `c9a222f9`): MERGED 5cdf81ec + MERGE-UNLOCK.** Back on the branch; a watcher waits for main's CI on `5cdf81ec`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
