@@ -14,7 +14,8 @@
 //!   the selected deck or the preset/config stamp changes.
 //! - **Missing or changed card:** a fetched entry whose card is gone or whose mtime differs is
 //!   an error, as in Anki (NotFound / Internal); the queues are cleared so the next fetch
-//!   rebuilds them (A-QUEUE-MISSING-CARD, Jade's deviation: Anki's error repeats).
+//!   rebuilds them (A-QUEUE-MISSING-CARD, Jade's deviation: Anki's error repeats). The counts
+//!   call never fails on it, as Anki's: it rebuilds.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -24,7 +25,7 @@ use super::limits::COLLECTION_ROOT;
 use super::{CardQueues, QueueCounts, QueueEntryKind, QueuedCard, QueuedCards, StudyScope};
 use crate::cards::{Card, CardQueue};
 use crate::collection::Collection;
-use crate::error::{AppError, Result};
+use crate::error::{AppError, AppErrorKind, Result};
 use crate::time::TimestampSecs;
 
 /// A slot for scheduler-owned session data (Anki keeps its `LoadBalancer` in the queues). It
@@ -194,32 +195,52 @@ impl Collection {
         self.get_card(id)
     }
 
-    /// What became of a queued card (`reps` when queued).
-    fn fate(&self, card: &Card, queued_reps: u32, next_day_at: i64) -> Fate {
-        if card.reps == queued_reps {
+    /// What became of a queued card (`reps` and `mtime` when queued).
+    fn fate(
+        &self,
+        card: &Card,
+        queued_reps: u32,
+        queued_mtime: TimestampSecs,
+        next_day_at: i64,
+    ) -> Fate {
+        // A counted answer bumps reps; a preview answer leaves reps alone but writes the card, so
+        // only its mtime moves (answering.rs `apply_preview_state`, as in Anki). A rolled-back
+        // answer changes neither.
+        // shortcut: mtime has one-second resolution, so a preview answer in the same second as the
+        // card's last write looks unanswered (the card is offered once more); exact once the
+        // answer path pops the entry itself, as Anki's does.
+        let counted = card.reps != queued_reps;
+        if !counted && card.mtime == queued_mtime {
             // Still unanswered; drop it only if it left the study queues (e.g. suspended).
             return match card.queue {
                 CardQueue::Suspended | CardQueue::SchedBuried | CardQueue::UserBuried => Fate::Drop,
                 _ => Fate::Keep,
             };
         }
-        match card.queue {
-            CardQueue::Learn | CardQueue::PreviewRepeat if i64::from(card.due) < next_day_at => {
-                Fate::Requeue(LearningQueueEntry {
-                    id: card.id,
-                    note_id: card.note_id,
-                    due: TimestampSecs(i64::from(card.due)),
-                    reps: card.reps,
-                    mtime: card.mtime,
-                })
-            }
-            _ => Fate::Drop,
+        // Anki requeues an answered card that is intraday learning (`maybe_requeue_learning_card`,
+        // learning.rs:72-90) except after a finished preview (mod.rs:224-228), which sends the card
+        // home, possibly into queue 1: an uncounted answer is requeued only from queue 4.
+        let intraday = match card.queue {
+            CardQueue::PreviewRepeat => true,
+            CardQueue::Learn => counted,
+            _ => false,
+        };
+        if intraday && i64::from(card.due) < next_day_at {
+            Fate::Requeue(LearningQueueEntry {
+                id: card.id,
+                note_id: card.note_id,
+                due: TimestampSecs(i64::from(card.due)),
+                reps: card.reps,
+                mtime: card.mtime,
+            })
+        } else {
+            Fate::Drop
         }
     }
 
     /// Applies the answers made since the last call (`CardQueues::answered`): pops each
     /// answered entry and requeues cards that are now in intraday learning. Reads one card per
-    /// answer plus the head of the main queue, never the other learning cards.
+    /// answer, never the other queued cards.
     fn sync_answered_entries(&mut self) -> Result<()> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
@@ -242,25 +263,27 @@ impl Collection {
                 queues.learning_cutoff = answered_at;
                 continue;
             }
-            let (reps, from_main) =
-                if let Some(pos) = queues.intraday_learning.iter().position(|e| e.id == id) {
-                    (queues.intraday_learning[pos].reps, false)
-                } else if let Some(head) = queues.main.front().filter(|e| e.id == id) {
-                    (head.reps, true)
+            // A main entry is popped wherever it is, not only from the head: Anki refuses an
+            // answer below the top instead (`pop_entry`), which waits on QUEUE-ANSWER-NOT-AT-TOP.
+            let (reps, mtime, main_pos) =
+                if let Some(e) = queues.intraday_learning.iter().find(|e| e.id == id) {
+                    (e.reps, e.mtime, None)
+                } else if let Some(pos) = queues.main.iter().position(|e| e.id == id) {
+                    (queues.main[pos].reps, queues.main[pos].mtime, Some(pos))
                 } else {
                     continue; // Not queued here (another deck, or already handled).
                 };
             let Some(card) = self.read_queue_card(id)? else {
                 // The queues were taken above, so returning leaves them cleared and the next
-                // fetch rebuilds them (A-QUEUE-MISSING-CARD); the error is the fetch's.
+                // call rebuilds them (A-QUEUE-MISSING-CARD).
                 return Err(missing_card(id));
             };
-            match self.fate(&card, reps, next_day_at) {
+            match self.fate(&card, reps, mtime, next_day_at) {
                 // Rolled back or never applied: the queues and the cutoff stay as they were.
                 Fate::Keep => {}
                 fate => {
-                    if from_main {
-                        queues.main.pop_front();
+                    if let Some(pos) = main_pos {
+                        queues.main.remove(pos);
                     } else {
                         queues.intraday_learning.retain(|e| e.id != id);
                     }
@@ -348,7 +371,16 @@ impl Collection {
 
     pub(crate) fn queue_counts_inner(&mut self, scope: StudyScope) -> Result<QueueCounts> {
         self.ensure_queues(scope)?;
-        self.sync_answered_entries()?;
+        if let Err(err) = self.sync_answered_entries() {
+            // Anki's counts never fail (its answer pops the entry with the card in hand,
+            // mod.rs:216-229): a missing answered card left the queues cleared, so rebuild them.
+            // Only the fetch reports the error (A-QUEUE-MISSING-CARD).
+            if err.kind != AppErrorKind::NotFound {
+                return Err(err);
+            }
+            self.ensure_queues(scope)?;
+            self.sync_answered_entries()?;
+        }
         Ok(self
             .state
             .card_queues
