@@ -50,9 +50,13 @@ junit_passed() {
 touched_packages() {
   [ -z "$PATHS" ] && { echo "--workspace"; return; }
   local p out
+  # Build-wide inputs check the whole workspace (master's condition for D, 2026-12-02): any
+  # Cargo.toml (a crate's features and dependencies unify across the build), Cargo.lock, the
+  # toolchain file, cargo config, lint and format config, and any build script.
   for p in $PATHS; do
     case "${p%/}" in
-      Cargo.toml | Cargo.lock | rust-toolchain.toml | clippy.toml | rustfmt.toml | deny.toml | .config | .config/*)
+      Cargo.toml | */Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | .cargo | .cargo/* | */.cargo/* | \
+        clippy.toml | .clippy.toml | rustfmt.toml | .rustfmt.toml | deny.toml | .config | .config/* | build.rs | */build.rs)
         echo "--workspace"; return ;;
     esac
   done
@@ -237,7 +241,7 @@ paths_match() {
   return 1
 }
 
-rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^(clippy|rustfmt|deny)\.toml$'; }
+rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^\.?(clippy|rustfmt)\.toml$' '^deny\.toml$' '^rust-toolchain(\.toml)?$' '^\.cargo/'; }
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
 # webview can load. Generated bindings live under app/src, so contract changes still run the UI.

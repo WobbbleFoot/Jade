@@ -44,6 +44,11 @@ expect "trailing slash" "-p d" "$(sel "$WS" crates/d/)"
 expect "every crate selected" "--workspace" "$(sel "$WS" crates/a/src/lib.rs crates/d/src/lib.rs)"
 expect "workspace manifest" "--workspace" "$(sel "$WS" Cargo.toml crates/d/src/lib.rs)"
 expect "lint config" "--workspace" "$(sel "$WS" clippy.toml)"
+# Build-wide inputs (master's condition for D): each one alone, next to a single-crate change.
+for f in Cargo.toml crates/d/Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml .cargo/config.toml \
+  clippy.toml .clippy.toml rustfmt.toml deny.toml .config/nextest.toml build.rs crates/d/build.rs; do
+  expect "build-wide input $f" "--workspace" "$(sel "$WS" crates/d/src/lib.rs "$f")"
+done
 expect "no path in a crate" "--workspace" "$(sel "$WS" docs/notes.md)"
 expect "prefix is not a crate (crates/ab vs crates/a)" "--workspace" "$(sel "$WS" crates/ab/x.rs)"
 expect "docs plus a crate" "-p d" "$(sel "$WS" docs/notes.md crates/d/src/lib.rs)"
