@@ -261,14 +261,16 @@ export function TodayScreen({
   } else {
     const summary = summarize(load.tree);
     const progress = dailyProgress(load.graphs?.today ?? null, summary);
-    const lead = leadOf({ due: dueCount(load.tree), doneToday: progress.done });
+    // Stats that failed to load are unknown, not zero: no ring number, no "nothing was due".
+    const known = load.graphs !== null;
+    const lead = leadOf({ due: dueCount(load.tree), doneToday: known ? progress.done : null });
     const about = STRINGS.lead.about(estimateOf(summary.estimatedMinutes));
     const decks = todayTiles(load.tree);
     const longView = load.streak > 0 || load.graphs !== null;
     body = (
       <>
         {hero({
-          ring: (
+          ring: known && (
             <ProgressRing
               size="xl"
               label={STRINGS.progress.label}

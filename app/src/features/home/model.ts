@@ -118,10 +118,12 @@ export type Lead = { kind: "waiting" | "toGo"; cards: number } | { kind: "done" 
 /**
  * The hero's sentence: what is waiting, what is left once something was studied today, that
  * everything due is studied, or (nothing was due and nothing studied) that nothing is due.
+ * `doneToday` is `null` when today's stats could not be read: then it never claims that
+ * nothing was due.
  */
-export function leadOf({ due, doneToday }: { due: number; doneToday: number }): Lead {
-  if (due === 0) return { kind: doneToday > 0 ? "done" : "none" };
-  return { kind: doneToday > 0 ? "toGo" : "waiting", cards: due };
+export function leadOf({ due, doneToday }: { due: number; doneToday: number | null }): Lead {
+  if (due === 0) return { kind: doneToday === 0 ? "none" : "done" };
+  return { kind: doneToday !== null && doneToday > 0 ? "toGo" : "waiting", cards: due };
 }
 
 /**
@@ -147,9 +149,9 @@ export function heatmapDays(reviews: readonly ReviewDay[]): { day: number; count
 }
 
 /**
- * A brand-new collection: no decks, or only an untouched Default deck (no subdecks, nothing due).
- * A Default deck holding cards that aren't due yet also matches; the backend will expose a card
- * count to tell them apart (OPEN_QUESTIONS candidate in the P11.01 report).
+ * A brand-new collection: no decks, or only an untouched Default deck (no subdecks, no cards).
+ * A Default deck holding cards with nothing due today is not empty (core's `totalCards`): it
+ * stays reachable on Today and Decks (AW-REF-a-fix review).
  */
 export function isEmptyCollection(root: DeckTreeNodeWithCounts): boolean {
   if (root.children.length === 0) return true;
@@ -158,6 +160,7 @@ export function isEmptyCollection(root: DeckTreeNodeWithCounts): boolean {
   return (
     only?.deckId === DEFAULT_DECK_ID &&
     only.children.length === 0 &&
+    only.totalCards === 0 &&
     only.newCount + only.learnCount + only.reviewCount === 0
   );
 }

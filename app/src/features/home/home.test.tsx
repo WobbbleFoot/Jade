@@ -243,6 +243,32 @@ describe("Today screen", () => {
     expect(ringCentre()).toHaveTextContent(/^0\s*studied$/);
   });
 
+  it("keeps the done sentence and leaves the ring out when today's stats fail to load", async () => {
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([deck(5, "Spanish", [0, 0, 0])]), newCount: 0 }),
+      statsGraphs: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+    };
+    setup({ api });
+    expect(await screen.findByText("Everything due is studied.")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing is due today.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).not.toBeInTheDocument();
+  });
+
+  it("shows the day, not the welcome, when Default holds cards with nothing due", async () => {
+    const holding = { ...deck(1, "Default", [0, 0, 0]), totalCards: 12 };
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => ok({ ...rootOf([holding]), newCount: 0 }),
+      statsGraphs: answeredToday(0),
+    };
+    setup({ api });
+    expect(await screen.findByText("Nothing is due today.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Start by importing a deck or creating your first one"),
+    ).not.toBeInTheDocument();
+  });
+
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {
     const { user, bus } = setup();
     await tiles();

@@ -82,6 +82,31 @@ describe("Decks page", () => {
     expect(await screen.findByRole("textbox", { name: "Name" })).toBeInTheDocument();
   });
 
+  it("lists a Default deck that holds cards with nothing due, rather than the welcome", async () => {
+    const holding = {
+      deckId: 1,
+      name: "Default",
+      level: 1,
+      collapsed: false,
+      filtered: false,
+      newCount: 0,
+      learnCount: 0,
+      reviewCount: 0,
+      estimatedSecs: null,
+      totalCards: 12,
+      children: [],
+    };
+    const root = { ...holding, deckId: 0, name: "", level: 0, children: [holding] };
+    setup({
+      api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
+    });
+    await tree();
+    expect(row("Default")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Start by importing a deck or creating your first one"),
+    ).not.toBeInTheDocument();
+  });
+
   it("tries a sample deck through its own handler when one is given", async () => {
     clearMocks();
     installMockIpc("?dataset=empty");

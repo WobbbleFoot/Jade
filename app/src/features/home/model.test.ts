@@ -96,6 +96,10 @@ describe("home model", () => {
     expect(isEmptyCollection(node(0, "", [node(1, "Default")]))).toBe(true);
     expect(isEmptyCollection(node(0, "", [node(1, "Default", [], [1, 0, 0])]))).toBe(false);
     expect(isEmptyCollection(root)).toBe(false);
+    // A Default deck holding cards with nothing due today is not empty: it must stay reachable
+    // (the AW-REF-a-fix review; core's `totalCards` tells the two apart).
+    const holding = { ...node(1, "Default"), totalCards: 12 };
+    expect(isEmptyCollection(node(0, "", [holding]))).toBe(false);
   });
 
   it("maps drops to a new parent, or nothing when it doesn't change", () => {
@@ -184,6 +188,9 @@ describe("Today's lead sentence (DESIGN_SYSTEM §5.1)", () => {
     expect(leadOf({ due: 0, doneToday: 6 })).toEqual({ kind: "done" });
     // Nothing was due and nothing was studied: not "everything due is studied".
     expect(leadOf({ due: 0, doneToday: 0 })).toEqual({ kind: "none" });
+    // Today's answers unknown (the stats failed to load): never claim nothing was due.
+    expect(leadOf({ due: 0, doneToday: null })).toEqual({ kind: "done" });
+    expect(leadOf({ due: 5, doneToday: null })).toEqual({ kind: "waiting", cards: 5 });
   });
 
   it("writes the sentence as one message, with the number's place marked for bold", () => {
