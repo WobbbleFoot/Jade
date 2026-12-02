@@ -1,4 +1,4 @@
-import { expect, test } from "./impact";
+import { expect, test } from "@playwright/test";
 import { APP_NAME } from "../src/config/brand";
 import { modKey } from "./keys";
 

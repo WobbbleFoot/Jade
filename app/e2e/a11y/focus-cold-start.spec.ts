@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test } from "../impact";
+import { expect, test } from "@playwright/test";
 import { openApp } from "./helpers";
 
 /**

@@ -1,4 +1,4 @@
-import { expect, test } from "./impact";
+import { expect, test } from "@playwright/test";
 
 /**
  * P14.02b: the custom scheduling script runs in a Web Worker inside a

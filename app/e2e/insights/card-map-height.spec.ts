@@ -1,4 +1,4 @@
-import { expect, test } from "../impact";
+import { expect, test } from "@playwright/test";
 import { openSection } from "../gallery-helpers";
 
 /** INSIGHTS-POLISH-1: the Card Map is as tall as its rows up to a maximum; big decks still scroll. */

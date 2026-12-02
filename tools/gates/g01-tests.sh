@@ -17,19 +17,20 @@ touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
 # CI lanes (lib.sh in_lane, TEST-OPT A1): rust-test runs nextest, app runs Vitest, each e2e job one
 # Playwright shard, and e2e-report merges the shards. Locally (no GATES_LANE) all of it runs.
 
-if in_lane rust-test && { $every || rust_changed; }; then
+if in_lane rust-test && { $every || rust_tests_changed; }; then
   # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D).
   pkgs="--workspace"; $touched && pkgs="$(touched_packages)"
   # TEST-OPT C: at quick level, a nextest pass on this exact tree, toolchain and environment (from
   # check-fast or an earlier quick gate) is reused; merge and checkpoint level always run.
   # shellcheck disable=SC2086
-  if stamp_begin nextest $pkgs; then
+  nextest=(cargo nextest run $pkgs --no-tests=pass --no-fail-fast)
+  if stamp_begin "${nextest[@]}"; then
     summary+=("rust ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
   else
     # The parity replay writes its per-kind summary while running; G2 reads this run's copy.
     rm -rf "$ROOT/target/parity/summary"
     # shellcheck disable=SC2086
-    run_logged g1-nextest cargo nextest run $pkgs --no-tests=pass --no-fail-fast || fail "cargo nextest"
+    run_logged g1-nextest "${nextest[@]}" || fail "cargo nextest"
     rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
     echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
     stamp_pass "$rust"
@@ -49,10 +50,12 @@ if in_lane app && { $every || app_changed; }; then
     vitest_args=("${VITEST_ARGS[@]}")
   fi
   if [ ${#vitest_args[@]} -gt 0 ]; then
-    if stamp_begin vitest "${vitest_args[@]}"; then
+    # The same command as check-fast's (its stamp key): text output plus the JSON report.
+    vitest=(pnpm -C app exec vitest "${vitest_args[@]}" --reporter=default --reporter=json --outputFile.json="$LOGDIR/vitest.json")
+    if stamp_begin "${vitest[@]}"; then
       summary+=("vitest ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
     else
-      run_logged g1-vitest pnpm -C app exec vitest "${vitest_args[@]}" --reporter=json --outputFile="$LOGDIR/vitest.json" || fail "vitest"
+      run_logged g1-vitest "${vitest[@]}" || fail "vitest"
       vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
       echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
       stamp_pass "$vitest"
@@ -68,23 +71,29 @@ if $full && in_lane e2e && { $every || app_changed; }; then
     [[ "$GATES_PW_SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] || fail "GATES_PW_SHARD must be i/n, got '$GATES_PW_SHARD'"
     shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
     rm -rf "$LOGDIR/blob"
+    mkdir -p "$LOGDIR/blob"
     # Balanced by file (tools/ci/e2e-shards.py: measured per-file times, exact file names through
-    # --test-list); Playwright's own count split only if that script fails.
-    select=(--shard="$GATES_PW_SHARD")
-    if python3 -I tools/ci/e2e-shards.py "$shard_i" "$shard_n" >"$LOGDIR/shard-files.txt" && [ -s "$LOGDIR/shard-files.txt" ]; then
-      select=(--test-list "$LOGDIR/shard-files.txt")
-      echo "  shard $GATES_PW_SHARD: $(wc -l <"$LOGDIR/shard-files.txt") spec files (tools/ci/e2e-shards.py)"
+    # --test-list) over every file Playwright itself lists, whatever its name pattern. All or
+    # nothing: if the split fails the shard fails (no per-shard fallback, which could run a file
+    # twice or never). An empty shard is valid: it leaves a marker instead of a blob report.
+    run_logged g1-playwright-list env PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright-list.json" \
+      pnpm -C app exec playwright test --list --reporter=json || fail "playwright --list"
+    python3 -I tools/ci/e2e-shards.py --list "$LOGDIR/playwright-list.json" "$shard_i" "$shard_n" >"$LOGDIR/shard-files.txt" \
+      || fail "tools/ci/e2e-shards.py could not split the e2e files"
+    if [ -s "$LOGDIR/shard-files.txt" ]; then
+      echo "  shard $GATES_PW_SHARD: $(wc -l <"$LOGDIR/shard-files.txt") files (tools/ci/e2e-shards.py)"
+      # shellcheck disable=SC2046
+      PLAYWRIGHT_BLOB_OUTPUT_DIR="$LOGDIR/blob" run_logged g1-playwright pnpm -C app exec playwright test \
+        --test-list "$LOGDIR/shard-files.txt" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
+      k=0
+      for zip in "$LOGDIR"/blob/*.zip; do
+        [ -e "$zip" ] || fail "playwright shard $GATES_PW_SHARD wrote no blob report"
+        k=$((k + 1)); mv "$zip" "$LOGDIR/blob/shard-$shard_i-of-$shard_n-$k.zip"
+      done
     else
-      echo "  WARNING: tools/ci/e2e-shards.py failed; using Playwright's --shard=$GATES_PW_SHARD" >&2
+      echo "  shard $GATES_PW_SHARD: no files (fewer files than shards)"
+      : >"$LOGDIR/blob/shard-$shard_i-of-$shard_n.empty"
     fi
-    # shellcheck disable=SC2046
-    PLAYWRIGHT_BLOB_OUTPUT_DIR="$LOGDIR/blob" run_logged g1-playwright pnpm -C app exec playwright test \
-      "${select[@]}" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
-    k=0
-    for zip in "$LOGDIR"/blob/*.zip; do
-      [ -e "$zip" ] || fail "playwright shard $GATES_PW_SHARD wrote no blob report"
-      k=$((k + 1)); mv "$zip" "$LOGDIR/blob/shard-$shard_i-of-$shard_n-$k.zip"
-    done
     summary+=("e2e shard $GATES_PW_SHARD")
   else
     # shellcheck disable=SC2046
@@ -100,16 +109,24 @@ if $full && [ "${GATES_LANE:-}" = e2e-report ] && { $every || app_changed; }; th
   blobs="${GATES_PW_BLOBS:-}"
   [ -n "$blobs" ] && [ -d "$blobs" ] || fail "GATES_PW_BLOBS is not a directory: '$blobs'"
   zips=$(find "$blobs" -maxdepth 1 -name '*.zip' | wc -l)
+  empty=$(find "$blobs" -maxdepth 1 -name '*.empty' | wc -l)
   [ "$zips" -gt 0 ] || fail "no Playwright blob reports in $blobs"
-  if [ -n "${GATES_PW_SHARDS:-}" ] && [ "$zips" -ne "$GATES_PW_SHARDS" ]; then
-    fail "expected $GATES_PW_SHARDS shard reports in $blobs, found $zips"
+  if [ -n "${GATES_PW_SHARDS:-}" ] && [ $((zips + empty)) -ne "$GATES_PW_SHARDS" ]; then
+    fail "expected $GATES_PW_SHARDS shard reports in $blobs, found $zips (and $empty empty shards)"
   fi
+  find "$blobs" -maxdepth 1 -name '*.empty' -delete
   PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright.json" run_logged g1-playwright-merge \
     pnpm -C app exec playwright merge-reports --reporter=json "$(realpath "$blobs")" || fail "playwright merge-reports"
   read -r e2e bad < <(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(s["expected"]+s["unexpected"]+s["flaky"], s["unexpected"])' "$LOGDIR/playwright.json") \
     || fail "merged Playwright report unreadable"
   [ "$bad" -eq 0 ] || fail "playwright: $bad unexpected results across the shards"
   [ "$e2e" -gt 0 ] || fail "playwright: the merged report has no tests"
+  # Every file Playwright lists ran in some shard, and nothing else did (master review R1.1: a file
+  # no shard took would otherwise drop out while CI stays green).
+  run_logged g1-playwright-list env PLAYWRIGHT_JSON_OUTPUT_NAME="$LOGDIR/playwright-list.json" \
+    pnpm -C app exec playwright test --list --reporter=json || fail "playwright --list"
+  python3 -I tools/ci/e2e-shards.py --compare "$LOGDIR/playwright-list.json" "$LOGDIR/playwright.json" >"$LOGDIR/e2e-files.txt" 2>&1 \
+    || fail "the merged report's files differ from playwright --list: $(tr '\n' ' ' <"$LOGDIR/e2e-files.txt")"
   echo "E2E_TESTS=$e2e" >>"$COUNTS"; summary+=("e2e $e2e ($zips shards merged)")
   echo "playwright=1" >>"$RAN"
 fi

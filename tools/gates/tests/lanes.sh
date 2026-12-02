@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Self-test for the CI lanes (TEST-OPT A1, lib.sh in_lane): with cargo, pnpm, gitleaks and just
-# stubbed, each GATES_LANE runs exactly its part of G0, G1 and G4; a Playwright shard leaves one
-# renamed blob report; the e2e-report lane merges them, counts the tests and refuses a missing
-# shard; and with no lane (local runs) everything runs as before.
+# stubbed, each GATES_LANE runs exactly its part of G0, G1 and G4, and an unknown lane fails; a
+# Playwright shard runs its share of the files Playwright lists (any name pattern) and leaves one
+# renamed blob report, or a marker when it has no files; a failed split fails the shard; the
+# e2e-report lane merges them, counts the tests, refuses a missing shard and a file set that
+# differs from `playwright --list`; and with no lane (local runs) everything runs as before.
 # Run: bash tools/gates/tests/lanes.sh
 set -euo pipefail
 
@@ -27,10 +29,16 @@ case "$tool $*" in
 XML
     ;;
   "pnpm -C app exec vitest"*)
-    for a in "$@"; do case "$a" in --outputFile=*) echo '{"numTotalTests": 9000}' >"${a#--outputFile=}" ;; esac; done ;;
+    for a in "$@"; do case "$a" in --outputFile.json=*) echo '{"numTotalTests": 9000}' >"${a#--outputFile.json=}" ;; esac; done ;;
+  "pnpm -C app exec playwright test --list"*)
+    python3 -I -c 'import json,sys;json.dump({"suites":[{"title":f,"file":f,"specs":[{"title":"t","file":f,"tests":[{}]}]} for f in sys.argv[2:]]},open(sys.argv[1],"w"))' \
+      "$PLAYWRIGHT_JSON_OUTPUT_NAME" ${STUB_FILES-a.spec.ts b/c.spec.ts d.test.ts e.spec.tsx f.spec.mjs} ;;
+  "pnpm -C app exec playwright merge-reports"*)
+    python3 -I -c 'import json,sys;json.dump({"stats":{"expected":9000,"unexpected":0,"flaky":0},"suites":[{"title":f,"file":f,"specs":[{"title":"t","file":f,"tests":[{}]}]} for f in sys.argv[2:]]},open(sys.argv[1],"w"))' \
+      "$PLAYWRIGHT_JSON_OUTPUT_NAME" ${STUB_REPORT_FILES-${STUB_FILES-a.spec.ts b/c.spec.ts d.test.ts e.spec.tsx f.spec.mjs}} ;;
   "pnpm -C app exec playwright test"*--reporter=blob*)
     mkdir -p "$PLAYWRIGHT_BLOB_OUTPUT_DIR" && : >"$PLAYWRIGHT_BLOB_OUTPUT_DIR/report.zip" ;;
-  "pnpm -C app exec playwright test"* | "pnpm -C app exec playwright merge-reports"*)
+  "pnpm -C app exec playwright test"*)
     echo '{"stats":{"expected":9000,"unexpected":0,"flaky":0},"suites":[]}' >"$PLAYWRIGHT_JSON_OUTPUT_NAME" ;;
 esac
 exit 0
@@ -71,25 +79,46 @@ must "app" "exec vitest run"; mustnt "app" "cargo nextest"; mustnt "app" "playwr
 
 out=$(gate e2e G1 GATES_PW_SHARD=2/3)
 says "e2e G1" "e2e shard 2/3" "$out"
+must "e2e" "playwright test --list --reporter=json"
 must "e2e" "playwright test --test-list $SCRATCH/logs/shard-files.txt --reporter=blob"; mustnt "e2e" "exec vitest"; mustnt "e2e" "cargo nextest"
-# The three shards' file lists cover every spec file exactly once (tools/ci/e2e-shards.py).
-all_specs=$(cd "$ROOT/app/e2e" && find . -name '*.spec.ts' -type f -not -path './__screenshots__/*' | sed 's|^\./||' | sort)
-shards=$(for i in 1 2 3; do python3 -I "$ROOT/tools/ci/e2e-shards.py" "$i" 3; done | sort)
-[ "$all_specs" = "$shards" ] || { echo "FAIL: shard file lists differ from the spec files:" >&2; diff <(echo "$all_specs") <(echo "$shards") >&2; exit 1; }
 [ -f "$SCRATCH/logs/blob/shard-2-of-3-1.zip" ] || { echo "FAIL: shard blob not renamed: $(ls "$SCRATCH/logs/blob")" >&2; exit 1; }
+# The shards' file lists cover every file Playwright lists exactly once, whatever its name pattern
+# (tools/ci/e2e-shards.py; master review R1.1: *.test.ts, *.spec.tsx, .mjs too).
+listed="a.spec.ts b/c.spec.ts d.test.ts e.spec.tsx f.spec.mjs"
+shards=$(for i in 1 2 3; do python3 -I "$ROOT/tools/ci/e2e-shards.py" --list "$SCRATCH/logs/playwright-list.json" "$i" 3; done | sort)
+[ "$(tr ' ' '\n' <<<"$listed" | sort)" = "$shards" ] || { echo "FAIL: shard lists differ from playwright --list:" >&2; echo "$shards" >&2; exit 1; }
+# Fewer files than shards: the empty shard runs nothing and leaves a marker, not a blob.
+out=$(gate e2e G1 GATES_PW_SHARD=3/3 STUB_FILES="a.spec.ts b.spec.ts")
+says "empty shard" "G1 PASS" "$out"; mustnt "empty shard" "--reporter=blob"
+[ -f "$SCRATCH/logs/blob/shard-3-of-3.empty" ] || { echo "FAIL: empty shard left no marker: $(ls "$SCRATCH/logs/blob")" >&2; exit 1; }
+# All or nothing: when the split fails (here: no files listed) the shard fails; no --shard fallback.
+out=$(gate e2e G1 GATES_PW_SHARD=1/3 STUB_FILES="")
+says "split fails" "G1 FAIL" "$out"; mustnt "split fails" "--shard="; mustnt "split fails" "--reporter=blob"
 out=$(gate e2e G1 GATES_PW_SHARD=two)
 says "bad shard spec" "G1 FAIL" "$out"
 
 mkdir -p "$SCRATCH/blobs" && : >"$SCRATCH/blobs/a.zip" && : >"$SCRATCH/blobs/b.zip"
 out=$(gate e2e-report G1 GATES_PW_BLOBS="$SCRATCH/blobs" GATES_PW_SHARDS=3)
 says "a missing shard" "expected 3 shard reports" "$out"
+: >"$SCRATCH/blobs/shard-3-of-3.empty"
+out=$(gate e2e-report G1 GATES_PW_BLOBS="$SCRATCH/blobs" GATES_PW_SHARDS=3)
+says "an empty shard counts as reported" "G1 PASS" "$out"
+[ ! -e "$SCRATCH/blobs/shard-3-of-3.empty" ] || { echo "FAIL: the empty-shard marker went into the merge" >&2; exit 1; }
 : >"$SCRATCH/blobs/c.zip"
 out=$(gate e2e-report G1 GATES_PW_BLOBS="$SCRATCH/blobs" GATES_PW_SHARDS=3)
 says "e2e-report G1" "G1 PASS — e2e 9000 (3 shards merged)" "$out"
-must "e2e-report" "playwright merge-reports --reporter=json"; mustnt "e2e-report" "playwright test"
+must "e2e-report" "playwright merge-reports --reporter=json"; must "e2e-report" "playwright test --list"
+mustnt "e2e-report" "--reporter=blob"
 grep -qx "playwright=1" "$SCRATCH/logs/g1-run.env" || { echo "FAIL: e2e-report did not record playwright=1 for G6" >&2; exit 1; }
+out=$(gate e2e-report G1 GATES_PW_BLOBS="$SCRATCH/blobs" GATES_PW_SHARDS=3 STUB_REPORT_FILES="a.spec.ts b/c.spec.ts d.test.ts e.spec.tsx")
+says "a listed file no shard ran" "not run: f.spec.mjs" "$out"; says "a listed file no shard ran" "G1 FAIL" "$out"
 out=$(gate e2e-report G1 GATES_PW_BLOBS="$SCRATCH/nowhere")
 says "no blob directory" "G1 FAIL" "$out"
+
+# An unknown lane is an error, not a silent pass.
+out=$(gate rust-tests G0,G1)
+says "unknown lane" "GATES_LANE='rust-tests' is not one of" "$out"
+says "unknown lane" "G0 FAIL" "$out"; says "unknown lane" "G1 FAIL" "$out"
 
 out=$(gate policy G4)
 says "policy G4" "G4 PASS" "$out"

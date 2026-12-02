@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "./impact";
+import { expect, test } from "@playwright/test";
 import { lazyModuleUrls } from "./lazy-modules";
 
 /**

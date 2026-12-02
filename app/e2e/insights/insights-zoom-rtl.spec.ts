@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test, type Page } from "../impact";
+import { expect, test, type Page } from "@playwright/test";
 import { waitForCardFrames } from "../gallery-helpers";
 import { openLocale } from "../i18n/helpers";
 import {

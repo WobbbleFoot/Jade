@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "../impact";
+import { expect, test, type Page } from "@playwright/test";
 import { axeViolations } from "../a11y/helpers";
 import { modKey } from "../keys";
 

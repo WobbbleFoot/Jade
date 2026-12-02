@@ -5,7 +5,7 @@
  * The `control:` tests inject the defect each check exists for and show the probe reports it;
  * they live here once, since Decks uses the same probes.
  */
-import { type Page, expect, test } from "../impact";
+import { type Page, expect, test } from "@playwright/test";
 import { waitUntilSettled } from "../gallery-helpers";
 import {
   CHROMIUM_ONLY,

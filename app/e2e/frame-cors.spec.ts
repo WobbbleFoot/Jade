@@ -1,4 +1,4 @@
-import { expect, test } from "./impact";
+import { expect, test } from "@playwright/test";
 
 /**
  * The sandboxed card frame has an opaque origin, so its module scripts are requested with

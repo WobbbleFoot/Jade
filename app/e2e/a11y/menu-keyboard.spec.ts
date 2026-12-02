@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test } from "../impact";
+import { expect, test } from "@playwright/test";
 import { openApp } from "./helpers";
 
 /** WCAG 2.1.1: the Windows-style "Menu" button opens from the keyboard and Escape gives focus back. */

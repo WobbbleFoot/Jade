@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test, type Page } from "../impact";
+import { expect, test, type Page } from "@playwright/test";
 import { goTo, openApp } from "../a11y/helpers";
 import { modKey } from "../keys";
 import {
