@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  analyzeChange,
   classifyPath,
   codeLines,
   e2eImports,
@@ -15,6 +16,7 @@ import {
   keyOf,
   parseHunks,
   selectTests,
+  statementKind,
   testKey,
   testListLine,
 } from "./lib.mjs";
@@ -191,4 +193,82 @@ test("globToRegExp and globPatterns", () => {
   assert.deepEqual(globPatterns('const m = import.meta.glob("./locales/*/*.json", { eager: true });'), [["./locales/*/*.json"]]);
   assert.deepEqual(globPatterns("import.meta.glob(['./a/*.ts', './b/*.ts'])"), [["./a/*.ts", "./b/*.ts"]]);
   assert.deepEqual(globPatterns("import.meta.glob(`./${dir}/*.ts`)"), [["**"]], "non-literal: everything");
+});
+
+test("statementKind: what each top-level statement can do at run time", () => {
+  const sf = ts.createSourceFile(
+    "k.ts",
+    [
+      'import type { A } from "./a";', // type
+      'import { type B } from "./b";', // type (all specifiers type-only)
+      'import { c } from "./c";', // import
+      'import "./side.css";', // import
+      "type T = number;", // type
+      "interface I { x: number }", // type
+      "export function f() { return 1; }", // fn
+      "export const g = (x: number) => x, h = function () {};", // fn
+      "const N = 3;", // module
+      "register(f);", // module
+      "export { g };", // export
+      'export { d } from "./d";', // import
+      "declare const W: number;", // type
+    ].join("\n"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  assert.deepEqual(
+    sf.statements.map((s) => statementKind(ts, s)),
+    ["type", "type", "import", "import", "type", "type", "fn", "fn", "module", "module", "export", "import", "type"],
+  );
+});
+
+const analyze = (oldSource, newSource, hunks, { resolve = () => undefined, stillImported = () => true } = {}) =>
+  analyzeChange({ ts, path: "app/src/m.tsx", oldSource, newSource, hunks, resolve, stillImported });
+
+test("analyzeChange: types, added functions and exports are neutral; a signature reaches its callers' tests", () => {
+  const oldSrc = ["type A = 1;", "export function f(x = 1) {", "  return x;", "}", "export { f as g };"].join("\n");
+  const newSrc = ["type A = 2;", "export function f(x = 2) {", "  return x;", "}", "export function h() {", "  return 0;", "}", "export { f as g, h };"].join("\n");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]), [], "type alias");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]), [{ type: "fn", range: [2, 4] }], "signature");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 4, end: 3, newStart: 5, newEnd: 7 }]), [], "a new function");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 5, end: 5, newStart: 8, newEnd: 8 }]), [], "export list");
+});
+
+test("analyzeChange: real top-level code reaches every loader", () => {
+  const oldSrc = ["const CASES = { a: { n: 0 } };", "register(CASES);"].join("\n");
+  const newSrc = ["const CASES = { a: { n: 1 } };", "register(CASES);"].join("\n");
+  const effects = analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]);
+  assert.equal(effects.length, 1);
+  assert.equal(effects[0].type, "loaders");
+});
+
+test("analyzeChange: imports — a new module reaches loaders that lacked it; styles, side effects and dropped modules reach all", () => {
+  const resolve = (spec) => ({ "./x": "app/src/x.ts", "./y": "app/src/y.ts", "./s.css": "style" })[spec];
+  const added = analyze('import { a } from "./x";\n', 'import { a } from "./x";\nimport { b } from "./y";\n', [{ start: 1, end: 0, newStart: 2, newEnd: 2 }], { resolve });
+  assert.deepEqual(added, [{ type: "loadersWithout", module: "app/src/y.ts" }]);
+  const pkg = analyze("", 'import { flushSync } from "react-dom";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.deepEqual(pkg, [], "a named import from a package");
+  const style = analyze("", 'import "./s.css";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.equal(style[0]?.type, "loaders");
+  const sideEffect = analyze("", 'import "pkg/polyfill";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.equal(sideEffect[0]?.type, "loaders");
+  const dropped = (still) => analyze('import { a } from "./x";\n', "", [{ start: 1, end: 1, newStart: 1, newEnd: 0 }], { resolve, stillImported: () => still });
+  assert.deepEqual(dropped(true), [], "x is still imported elsewhere");
+  assert.equal(dropped(false)[0]?.type, "loaders", "x loses its last importer");
+  const typeOnly = analyze("", 'import type { T } from "./y";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
+  assert.deepEqual(typeOnly, [], "a type-only import");
+});
+
+test("selectTests with effects: loadersWithout picks only the loaders that had not loaded the module", () => {
+  const map = {
+    commit: "c0",
+    files: ["app/src/m.tsx", "app/src/y.ts"],
+    tests: [
+      { project: "chromium", file: "a.spec.ts", titlePath: ["had y"], loaded: [0, 1], ran: [] },
+      { project: "chromium", file: "a.spec.ts", titlePath: ["lacked y"], loaded: [0], ran: [] },
+      { project: "chromium", file: "a.spec.ts", titlePath: ["no m"], loaded: [1], ran: [] },
+    ],
+  };
+  const out = selectTests({ map, changes: [{ path: "app/src/m.tsx", status: "M", hunks: [], effects: [{ type: "loadersWithout", module: "app/src/y.ts" }] }] });
+  assert.deepEqual([...out.tests].map((i) => map.tests[i].titlePath[0]), ["lacked y"]);
 });
