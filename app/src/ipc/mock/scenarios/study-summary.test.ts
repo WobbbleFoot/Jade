@@ -37,7 +37,10 @@ describe("study summary mock scenarios (CCR-STUDY-SUMMARY b)", () => {
       streakDays: 12,
       summary: { timeSecs: 372, answered: 7, cards: 6, remembered: 6 },
     });
-    expect(get("missed-day").streakDays).toBe(0);
+    expect(get("missed-day")).toEqual({
+      streakDays: 1,
+      summary: get("default").summary,
+    });
     expect(get("day-one").streakDays).toBe(1);
     expect(get("all-again")).toEqual({
       streakDays: 12,
@@ -60,6 +63,10 @@ describe("study summary mock scenarios (CCR-STUDY-SUMMARY b)", () => {
     );
   });
 
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
   it("the scenario reads ?studySummary= and ignores unknown names", () => {
     expect(isStudySummaryCase("long")).toBe(true);
     expect(isStudySummaryCase("__proto__")).toBe(false);
@@ -69,6 +76,5 @@ describe("study summary mock scenarios (CCR-STUDY-SUMMARY b)", () => {
     expect((studySummaryScenario(store).statsStudyStreak?.() as { days: number }).days).toBe(1234);
     window.history.replaceState(null, "", "/?studySummary=nope");
     expect(studySummaryScenario(store)).toEqual({});
-    window.history.replaceState(null, "", "/");
   });
 });

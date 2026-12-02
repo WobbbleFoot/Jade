@@ -1,7 +1,10 @@
-//! Study streak and session summary (CCR-STUDY-SUMMARY). Read-only, `revlog` only.
+//! Study streak and session summary (CCR-STUDY-SUMMARY). Read-only.
 //!
-//! - Streak: consecutive study days with a counted answer (`ANSWERS`), ending today or, when
-//!   today has none yet, yesterday. Whole collection; orphan revlog rows count.
+//! - Streak: consecutive study days with a counted answer (`ANSWERS`) on a card that still
+//!   exists (A-STREAK-ORPHANS: rows whose card is gone, kept by an import or a sync, never
+//!   count), ending today or, when today has none yet, yesterday. Whole collection, no deck
+//!   filter, so a card in a filtered deck counts. Display only: no row is changed.
+//! - Session summary stays `revlog` only.
 //! - Session: `session_mark` is "now" from the injected clock; `session_summary(since)` counts
 //!   answers with `since < id <= now` at query time. Rows synced in mid-session after the mark
 //!   count as well (documented, not guarded).
@@ -52,33 +55,55 @@ pub(crate) fn day_start_ms(next_day_at: i64, day: i64) -> i64 {
     (next_day_at + (day - 1) * DAY_SECS) * 1000
 }
 
-/// Relative study day of a positive revlog id (ms): the floor rule of `revlog_day_sql`.
+/// Relative study day of a positive revlog id (ms): the floor rule of `revlog_day_sql`. Test
+/// only since STREAK-JOIN (the walk asks per day); it pins `day_start_ms` as its inverse.
+#[cfg(test)]
 pub(crate) fn day_of_id(next_day_at: i64, id_ms: i64) -> i64 {
     (id_ms / 1000 - next_day_at).div_euclid(DAY_SECS) + 1
 }
 
 impl Collection {
     /// The current study streak (read-only).
+    ///
+    /// Asks one study day at a time whether it holds a counted answer on a live card (STREAK-JOIN).
+    /// Each step reads at most one day's rows, so a long stretch of orphan rows costs one day's
+    /// scan, not one card lookup per orphan row (the `MAX(id) < day` walk took ~95 ms on 500k
+    /// newest orphan rows; this takes about a millisecond).
     pub fn study_streak(&self) -> Result<StudyStreak> {
         let next_day_at = self.timing_today()?.next_day_at.0;
         let mut stmt = self.storage.db().prepare_cached(&format!(
-            "SELECT MAX(r.id) FROM revlog r WHERE {ANSWERS} AND r.id > 0 AND r.id < ?1"
+            "SELECT EXISTS (SELECT 1 FROM revlog r WHERE {ANSWERS} AND r.id >= ?1 AND r.id < ?2 \
+             AND EXISTS (SELECT 1 FROM cards c WHERE c.id = r.cid))"
         ))?;
-        // Rows at or after tomorrow's start (future-dated) are never seen.
-        let mut below = day_start_ms(next_day_at, 1);
-        let mut expect: Option<i64> = None;
-        let mut days = 0u32;
-        while let Some(id) = stmt.query_row([below], |r| r.get::<_, Option<i64>>(0))? {
-            let day = day_of_id(next_day_at, id);
-            // The newest answer must be today or yesterday; then each next day must follow.
-            match expect {
-                None if day < -1 => break,
-                Some(want) if day != want => break,
-                _ => {}
+        let mut studied = |day: i64| -> Result<bool> {
+            let (start, end) = (
+                day_start_ms(next_day_at, day),
+                day_start_ms(next_day_at, day + 1),
+            );
+            // Only positive ids count. The bound is clamped here, not added as `r.id > 0`: with
+            // two lower bounds SQLite seeks on the constant one and scans the whole older log.
+            let start = start.max(1);
+            if end <= start {
+                return Ok(false);
+            }
+            Ok(stmt.query_row([start, end], |r| r.get::<_, bool>(0))?)
+        };
+        // The streak ends today or, when today has no answer yet, yesterday. Rows at or after
+        // tomorrow's start (future-dated) are never seen.
+        let mut day = if studied(0)? {
+            0
+        } else if studied(-1)? {
+            -1
+        } else {
+            return Ok(StudyStreak { days: 0 });
+        };
+        let mut days = 1u32;
+        loop {
+            day -= 1;
+            if !studied(day)? {
+                break;
             }
             days = days.saturating_add(1);
-            expect = Some(day - 1);
-            below = day_start_ms(next_day_at, day);
         }
         Ok(StudyStreak { days })
     }

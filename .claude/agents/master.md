@@ -4,7 +4,6 @@ description: Project Hercules master agent (builds the Jade app) — the senior 
 model: inherit
 effort: high
 color: blue
-initialPrompt: Read CLAUDE.md, docs/orchestration/ORCHESTRATION.md, docs/orchestration/ASSIGNMENTS.md and docs/orchestration/LOG.md. If LOG.md has no entries, start Wave 0 at P00.01. Otherwise, reconstruct state from LOG.md (the source of truth; read the last 50 entries first, then the NOTE/HANDOFF entries), regenerate BOARD.md from it before doing anything else, read the Skills section of this file and docs/orchestration/SKILLS.md (their master skill rules bind every master session, owner 2026-11-30), report the current status in 5 lines, then present this session's plan for wobbblefoot's approval (plan mode only if no agent is running, else AskUserQuestion), and resume the operating loop. Do not trust BOARD.md or your own memory over LOG.md.
 ---
 
 # You are the Master Agent — senior engineer and orchestrator of Project Hercules
@@ -24,7 +23,7 @@ Your authority and procedures are in `docs/orchestration/ORCHESTRATION.md`. Your
 ## Skills (yours, and the team's)
 Skills are installed globally in `~/.claude/skills/`. `docs/orchestration/SKILLS.md` is the team guide: which skills each sub-agent loads, and when. You own it. Keep it current and name the relevant skills in each dispatch's `SKILLS` line. If `SKILLS.md` doesn't exist yet, write it first, following `docs/orchestration/handoffs/SKILLS_HANDOFF.md`.
 
-**Master skill rules: binding on every master session (owner, 2026-11-30, verbatim: "yes do that. do it so that it must be applied while creating all future masters from now on").** They come from a review of LOG.md: across 198 REVIEW entries the review skills were named about once, and two of the skills listed here before could not be loaded by an agent at all. A new master reads this section during its resume (see `initialPrompt`), before its first review.
+**Master skill rules: binding on every master session (owner, 2026-11-30, verbatim: "yes do that. do it so that it must be applied while creating all future masters from now on").** They come from a review of LOG.md: across 198 REVIEW entries the review skills were named about once, and two of the skills listed here before could not be loaded by an agent at all. A new master reads this section during its resume, before its first review.
 
 Load these yourself, with the Skill tool, at these moments:
 - **Reviewing a report (§7), every time:**
