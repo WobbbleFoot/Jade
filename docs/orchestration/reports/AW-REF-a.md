@@ -38,7 +38,7 @@
 | `pills.test.tsx`, `feedback.test.tsx`, `charts.test.tsx`, `motion.test.ts` | chevron and its RTL mirror; ring `xl` and the contrast track; caption title; `--motion-lift` = 2 px | §3, §2.5 |
 | `e2e/gallery-walker.spec.ts` | today*/decks* migrated; one filled primary per screen + control | §1 rule 2 |
 | `e2e/gallery.visual.spec.ts` | Deep Jade pictures of today and decks (light, dark) | plan change 1 |
-| `e2e/smooth/*` (helper) | see the Smoothness table | plan change 2 |
+| `e2e/smooth/*` (helper, `7219965f`; 733 lines written, 2 row-17 tests held back) | 19 tests incl. 8 permanent `control:` tests, each control seen red by the helper (e.g. "Expected: >= 0.05, Received: 0"); **19 passed ×3** on my branch, 33 s each with 2 workers | plan change 2 |
 
 **Tests seen red first:** all of the above except the `--motion-lift` line (the token was written before its test) and the walker's new sections against the old screens (never run there). Said plainly.
 
@@ -68,12 +68,13 @@
 ## Smoothness (plan change 2)
 | # | Parameter | Measured | Where |
 |---|---|---|---|
-| 3 | layout shift with data delayed 300 ms; none when warm | HELPER_ROW3 | test browser (Chromium) |
-| 7 | no finite animation left after the screen settles | HELPER_ROW7 | test browser |
-| 16 | hover: a transform, in at once, out ≤ 120 ms; none under Reduce Motion | HELPER_ROW16 | test browser |
-| 17 | width 600 → 1600 px: no shifts beyond the resize | HELPER_ROW17 | test browser |
-| 21 | right to left mirrors | HELPER_ROW21; also by eye in `ar-XB` (hero, tiles, chevrons, bars mirrored) | test browser |
-| 22 | start-up: nothing swaps in the first second | HELPER_ROW22 | test browser |
+| 3 | layout shift with data delayed 300 ms; none when warm | Today: sum **0.0000586** (only the toolbar's Search button, once); Decks: **0** (after fix F1, `dbacb76c`); warm: **no entries** in `main` on both | test browser (Chromium), 3 runs |
+| 7 | no finite animation left after the screen settles | **none** within 1 s on Today and Decks | test browser |
+| 16 | hover: a transform, in at once, out ≤ 120 ms; none under Reduce Motion | in: **no transition** (instant); out: `translate` **120 ms** and `::before` opacity **120 ms**; the `li` box unchanged; under Reduce Motion translate stays `none` | test browser |
+| 17 | width 600 → 1600 px: no shifts beyond the resize | **FINDING, not merged:** every step 1 entry except 1280/1100 → **600 px: 2 entries** on Today (0.504 + 0.394) and Decks (0.466 + 0.518): the sidebar folds one `matchMedia` change event (~46 ms) after the first layout at the new width. Every screen has it; the fix is in the app frame. **Owner (2026-12-02): "Merge now, fix next"**: the two tests stay on `AW-REF-a-h1` @ `5ef2054a` and land with the fix (next step, before AW-MOTION). Seen in Chromium's emulated resize; the real WebKitGTK window not measured | test browser |
+| 21 | right to left mirrors | first tile on the right, lift `0px -2px` with x unchanged; Decks: names right of the counts (controls: left in `en`); also by eye in `ar-XB` (hero, tiles, chevrons, bars mirrored) | test browser |
+| 22 | start-up: nothing swaps in the first second | sum **0.0000586** (the same Search button); the data lands 313 / 350 / 325 ms after the h1, inside the window | test browser |
+| — | long tasks (recorded, never asserted) | Today with data delayed: 3 tasks, 227–251 ms in total; Decks 0–1, ≤ 67 ms (dev build) | test browser |
 | 1, 9 | frames in the real window | **not measured** (AW-MOTION's probe) | — |
 | 4, 5 | only transform/opacity; durations from tokens | `motion-rules.test.ts` green with the `lift` utility | Vitest |
 
@@ -81,4 +82,8 @@
 `docs/orchestration/reports/assets/AW-REF-a/before-after-1.png` (Today before/after, light, dark, worst case; the mock app at 951 px; Deep Jade dark; Decks) and `before-after-2.png` (done state, Decks dark, Deep Jade light, the real WebKitGTK window: Today and Decks). Every gallery picture before and after is in git.
 
 ## Head and spec
-HEAD_AND_SPEC
+- **Code head:** `7219965f31aef2e7e39af9ba518fcd0fb4835f4c` (the last commit touching anything outside `docs/orchestration`). The branch head is the docs commit that adds this report on top (its SHA is in my message). The code-only merge takes `app/` and `docs/DESIGN_SYSTEM.md` as at `7219965f`.
+- **Code commits** (oldest first): `0f148fc2` model and words · `2a2ef1e5` settings test wait · `74d71cda` primitives · `8d29c92c` Today, Decks, gallery, walker, platform test · `dbacb76c` reserved lead line and long-view column · `5be9190b` grouped counts, units, count columns · `64a8fb9a` walker control · `a5b00643` ring skeleton, gallery page colour · `7152fa33` reference pictures · `03d90dd3` ring beside the greeting at 951 px · `7219965f` smoothness specs.
+- **Built against:** plan 5 (`notes/apple-designer-plan-5-ref-a.md`, approved by the owner 2026-12-02, plus its 15:07Z box of five build-time changes, approved "Yes, keep going (Recommended)", and the row-17 answer "Merge now, fix next (Recommended)"), plan 4 §5 and plan changes 1–3, `docs/DESIGN_SYSTEM.md` §1, §2.5, §3, §5.1, §5.1a as amended in `8d29c92c`. Answers: A-APPLE-WEB (D1–D10), A-APPLE-WEB-2, A-APPLE-WEB-3, A-NAME-JADE, A-DEEP-JADE-MOODIER, A-SHIP-FAST, A-OWNER-0205, A-STREAK-ORPHANS (values only).
+- **Final checks at `7219965f`:** `just check-fast` exit 0 (164 files, 2,264 tests); quick gate **G0 PASS, G8 PASS, G1 FAIL only on "new .skip (2 > baseline 0)"**: the two `test.skip(browserName !== "chromium", CHROMIUM_ONLY)` lines in `e2e/smooth/today.spec.ts` and `decks.spec.ts`. **Reason, for your approval:** layout-shift and long-task entries exist only in Chromium; in another engine the observers report nothing and the checks would pass without measuring. Only the `chromium` project exists today, so nothing is skipped in practice; WebKit comes with row 23 (AW-MOTION). G7 PASS; walker 92; pictures no-update 44 (+20 after `03d90dd3`); smooth 19 ×3; smoke-dev 2/2.
+- **Follow-ups, each with its step:** SIDEBAR-FOLD (new, next, before AW-MOTION): fold the sidebar in the same layout as the resize (a CSS media query on the pane, JS state following; keep `data-narrow`, the peek and `sidebar-narrow.spec.ts`), then land the two row-17 tests from `5ef2054a` · Base UI's hidden "x" in every ring (Progress primitive, AW-CLEAN or upstream) · the Decks list's `CountPill` caps at "9999+" ungrouped (A-Q19 primitive; AW-READ/AW-CLEAN) · `missed-day`/`day-one` sign-off after STREAK-JOIN.

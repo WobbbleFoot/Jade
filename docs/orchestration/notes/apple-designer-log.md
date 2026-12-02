@@ -1756,10 +1756,20 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **GATES:** G7 PASS (startup 513,752 B, +1,293 B, 9,307 B room); quick gate G1 PASS (2,264), G8 PASS, **G0 FAIL** on my own old handoff's line 56 (the old name); reworded; `jade_rename --check` clean.
 - **REPORT** drafted (`reports/AW-REF-a.md`), contact sheets `assets/AW-REF-a/before-after-{1,2}.png`; the helper's numbers and the head SHA to fill in.
 
+**16:43Z to 17:08Z on 2026-12-02 (`date -u` 17:08Z) | HELPER, FINDING, ASK, ANSWER, MERGE, CHECK, GATE, REPORT | a6 in; the step reported**
+- **HELPER a6 done:** `5ef2054a` on `AW-REF-a-h1` (733 lines; eslint, prettier, tsc exit 0); 3 runs: 19 passed, 2 failed every time (row 17, Today and Decks); every control seen red (it ran temporary copies without the injected defect, then deleted them). Departures it named: navigation by sidebar click, the animation control counts only its own injected animations, the hover point moved into the start padding. **I read the whole diff.**
+- **FINDING (row 17):** a big jump narrower (→ 600 px) lays out twice: the sidebar folds one `matchMedia` change event (~46 ms) after the first layout; every screen; `useNarrowWindow` + `AppFrame` collapsed state (frame code).
+- **ASK (AskUserQuestion):** how to handle it. **ANSWER (owner, verbatim option): "Merge now, fix next (Recommended)".**
+- **MERGE:** cherry-picked without commit; the two row-17 tests removed with a comment pointing at `5ef2054a`; unused imports removed; eslint 0, tsc 0; **19 passed ×3** (33 s each). Commit `7219965f`.
+- **CHECK:** `check-fast` exit 0 (2,264). **Quick gate:** G0 PASS, G8 PASS, **G1 FAIL: "new .skip/.only/.todo tests (2 > baseline 0)"**, the two Chromium-only `test.skip` lines; reason written for the master's approval in the report.
+- **REPORT** complete (`reports/AW-REF-a.md`): code head `7219965f`, the spec and answers built against, the Smoothness table with the helper's numbers, the follow-ups (SIDEBAR-FOLD next). `handoffs/AW-REF-a.md` deleted (protocol §2a). The helper's worktree `apple-designer-h1` and its branch stay (the branch holds the row-17 tests).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **The helper's a6 build** (smoothness specs): read its diff, merge, check-fast, quick gate at the head, fill the report, then "done" + report to the master | helper, me | 16:43Z |
+| **AW-REF-a review** (master); its approval of the two Chromium-only skips (G1); then MERGE-LOCK, merge `main` in, local G6, code-only `--no-ff`, push, watch CI, MERGED/MERGE-UNLOCK | master | 17:08Z |
+| **SIDEBAR-FOLD** (owner: "fix next"): plan it as the next step before AW-MOTION; land the row-17 tests from `5ef2054a` with it | me | 17:08Z |
+| The helper worktree `.claude/worktrees/apple-designer-h1`: remove after SIDEBAR-FOLD has taken its tests (ask if removal is refused) | me | 17:08Z |
 | **AW-REF-a in progress** (plan 5 + the 15:07Z box) | me | 14:57Z |
 | **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** (copied into the record by the master) | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
