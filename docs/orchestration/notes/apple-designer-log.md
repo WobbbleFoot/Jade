@@ -1838,6 +1838,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 
 **23:39Z on 2026-12-02 (`date -u` 23:38Z) | CI, MSG | the merge's run cancelled**
 - **CI:** run 46996230548 for `5cdf81ec`: **cancelled** (linux gates, macOS, Windows all cancelled ~2 min in; nothing failed). Run 46985707209 for `38c72670` (22:30Z) still in progress. **MSG-OUT (msg `3dcfa96b`):** asked the master who cancelled it; I re-run it after 46985707209 finishes unless it objects.
+- **MSG-IN (master):** it cancelled my run by accident: re-running 38c72670's one failed Windows job (jade-sync-server `sync::first_sync_and_auth_rules`, Os 10053 ConnectionAborted; not mine) re-queued the older run in main's concurrency group. Asked me to re-run 46996230548 after 46985707209 finishes (GitHub runners, no local load). WIN-SYNC-ABORT queued for the sync agent. **Background watcher:** waits for 46985707209, `gh run rerun 46996230548`, waits for its result.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
