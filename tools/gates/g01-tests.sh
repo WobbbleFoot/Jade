@@ -68,9 +68,18 @@ if $full && in_lane e2e && { $every || app_changed; }; then
     [[ "$GATES_PW_SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] || fail "GATES_PW_SHARD must be i/n, got '$GATES_PW_SHARD'"
     shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
     rm -rf "$LOGDIR/blob"
+    # Balanced by file (tools/ci/e2e-shards.py: measured per-file times, exact file names through
+    # --test-list); Playwright's own count split only if that script fails.
+    select=(--shard="$GATES_PW_SHARD")
+    if python3 -I tools/ci/e2e-shards.py "$shard_i" "$shard_n" >"$LOGDIR/shard-files.txt" && [ -s "$LOGDIR/shard-files.txt" ]; then
+      select=(--test-list "$LOGDIR/shard-files.txt")
+      echo "  shard $GATES_PW_SHARD: $(wc -l <"$LOGDIR/shard-files.txt") spec files (tools/ci/e2e-shards.py)"
+    else
+      echo "  WARNING: tools/ci/e2e-shards.py failed; using Playwright's --shard=$GATES_PW_SHARD" >&2
+    fi
     # shellcheck disable=SC2046
     PLAYWRIGHT_BLOB_OUTPUT_DIR="$LOGDIR/blob" run_logged g1-playwright pnpm -C app exec playwright test \
-      --shard="$GATES_PW_SHARD" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
+      "${select[@]}" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
     k=0
     for zip in "$LOGDIR"/blob/*.zip; do
       [ -e "$zip" ] || fail "playwright shard $GATES_PW_SHARD wrote no blob report"

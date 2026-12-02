@@ -71,7 +71,11 @@ must "app" "exec vitest run"; mustnt "app" "cargo nextest"; mustnt "app" "playwr
 
 out=$(gate e2e G1 GATES_PW_SHARD=2/3)
 says "e2e G1" "e2e shard 2/3" "$out"
-must "e2e" "playwright test --shard=2/3 --reporter=blob"; mustnt "e2e" "exec vitest"; mustnt "e2e" "cargo nextest"
+must "e2e" "playwright test --test-list $SCRATCH/logs/shard-files.txt --reporter=blob"; mustnt "e2e" "exec vitest"; mustnt "e2e" "cargo nextest"
+# The three shards' file lists cover every spec file exactly once (tools/ci/e2e-shards.py).
+all_specs=$(cd "$ROOT/app/e2e" && find . -name '*.spec.ts' -type f -not -path './__screenshots__/*' | sed 's|^\./||' | sort)
+shards=$(for i in 1 2 3; do python3 -I "$ROOT/tools/ci/e2e-shards.py" "$i" 3; done | sort)
+[ "$all_specs" = "$shards" ] || { echo "FAIL: shard file lists differ from the spec files:" >&2; diff <(echo "$all_specs") <(echo "$shards") >&2; exit 1; }
 [ -f "$SCRATCH/logs/blob/shard-2-of-3-1.zip" ] || { echo "FAIL: shard blob not renamed: $(ls "$SCRATCH/logs/blob")" >&2; exit 1; }
 out=$(gate e2e G1 GATES_PW_SHARD=two)
 says "bad shard spec" "G1 FAIL" "$out"
