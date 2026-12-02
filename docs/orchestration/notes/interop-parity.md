@@ -111,7 +111,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - The shared scratchpad dir is shared with other agents: use unique file names there, never run a script you did not write (an `edit1.py` of someone else appeared under my name).
 - Sandbox: a `cat >> file <<EOF` heredoc and `python - <<EOF && git ...` compounds are refused in a worktree; use the Write tool and plain single commands.
 ## SEC-COLPKG-MEDIA-NAME
-- `media::files` is a PRIVATE module of core-storage's `media/mod.rs`: `normalize_filename`/`validate_filename` are unreachable from import_export. Plans that call them need a grant for a `pub(crate) use` line there. Check visibility in the plan phase next time.
+- `media::files` is a PRIVATE module of core-storage's `media/mod.rs`. Granted line (this step): `pub(crate) use files::{normalize_filename, validate_filename};` → use `crate::media::normalize_filename`. Check visibility of anything cross-module in the plan phase.
+- .colpkg restore: `checked_media_names` (before the temp collection) + `media_target` (per write); collisions keep last-wins (pinned). Renamed count/collision notice = MEDIA-RENAME-NOTICE.
 - Core has no `log`/`tracing` dependency: "log it" is impossible in core without a manifest change.
 - Run `tools/agent-target.sh interop-parity` BEFORE the first cargo command (forgot it once: a cold build in the worktree's own target/).
 - Test packages from real fixtures: copy every zip entry except `media` and the numbered ones, write a new map (zstd protobuf for Latest, JSON for legacy) with `test_writer::{write_zip, zstd, sha1}`; `ZipFile::name()` returns a `Result` in zip 9.

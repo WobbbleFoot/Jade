@@ -193,6 +193,26 @@ fn refused_with_nothing_written(fixture: Fixture, name: &str) -> AppError {
 }
 
 #[test]
+fn two_package_media_names_that_normalise_to_one_name_keep_the_last_file() {
+    // Last wins, as Anki's legacy restore (each entry is written in map order).
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        let root = TestDir::new();
+        let package = package_with_media(
+            root.path(),
+            fixture,
+            &[("chart:.png", b"first"), ("chart.png", b"second")],
+        );
+        let profile = profile(root.path());
+        let restored = restore(&package, &profile).unwrap();
+        // Both entries count as restored; one file is stored.
+        assert_eq!(restored, 2);
+        let expected: BTreeMap<String, Vec<u8>> =
+            [("chart.png".to_string(), b"second".to_vec())].into();
+        assert_eq!(media_files(&profile), expected);
+    }
+}
+
+#[test]
 fn a_package_media_name_with_illegal_characters_is_restored_under_its_normalised_name() {
     for fixture in [Fixture::Latest, Fixture::Legacy] {
         restores_as(fixture, "chart: one.png", "chart one.png");
