@@ -1,19 +1,25 @@
 """Workspace crates to check for a set of changed paths (TEST-OPT D, master-approved 2026-12-02).
 
-Reads `cargo metadata --no-deps --format-version 1` on stdin; the changed paths (relative to the
-workspace root) are the arguments. A path belongs to the workspace member whose directory is its
-longest prefix. The result is those members plus every member that depends on one of them
-(normal, dev or build dependency, transitively), because a change to jade-core can break the
-crates built on it. Prints "-p a -p b ...", or "--workspace" when that is every member or when no
-path belongs to a member. Master-owned (quick level: `just check-fast` and the quick gate).
+  rdeps.py [--level quick|merge] <paths>        (cargo metadata --no-deps on stdin)
+      The members whose directory is a path's longest prefix, plus the crates whose tests read a
+      changed file outside their own directory (EXTERNAL_INPUTS, for that level), plus every member
+      that depends on one of those (normal, dev or build dependency, transitively), because a
+      change to jade-core can break the crates built on it. Prints "-p a -p b ...", or
+      "--workspace" when that is every member or when no path belongs to a member. Used at quick
+      level (`just check-fast`, the quick gate: lib.sh touched_packages).
+  rdeps.py --inputs-touched [--level L] <paths>
+      Exit 0 if a path is an external input at that level, 3 if none is. Any other exit (a crash,
+      no python3) means "touched" to the caller: it fails closed (lib.sh rust_tests_changed).
+  rdeps.py --readers [--level L] <paths>
+      "-p a -p b": the crates whose tests read those external inputs (merge level, for a change
+      that touches only such files: lib.sh input_readers).
+  rdeps.py --check-inputs <root>
+      Scans the Rust sources for files their tests read outside their crate and fails on any that
+      EXTERNAL_INPUTS does not cover (self-test: tools/gates/tests/touched_packages.sh).
+  rdeps.py --check-ci <ci.yml>
+      Fails unless every external input is re-included in the CI trigger's paths filters.
 
-Some crates' tests read files outside their own directory (EXTERNAL_INPUTS): a change there
-selects the reading crate too (master review TEST-OPT-1 R1.4). `rdeps.py --inputs-touched
-<paths>` exits 0 when any path is such an input (lib.sh rust_tests_changed). `rdeps.py
---check-inputs <root>` scans the Rust sources for reads outside their crate (include_str!,
-include_bytes!, "../" literals joined onto CARGO_MANIFEST_DIR within the next lines, and "../"
-path constants in files that use CARGO_MANIFEST_DIR) and fails
-when one is not covered by EXTERNAL_INPUTS (self-test: tools/gates/tests/touched_packages.sh).
+Master-owned. Master review TEST-OPT-1 R1.4 and R2.1-R2.3.
 """
 
 import json
@@ -21,29 +27,55 @@ import os
 import re
 import sys
 
-# Files outside a crate's directory that its tests read: (path or directory prefix, crate).
-# A directory read may be covered by narrower entries when the test reads only those parts
-# (jade-app's CSP test walks app/ but reads only app/src and app/index.html).
+NO = 3  # --inputs-touched: "no input touched" (distinct from a crash's exit 1)
+
+# Files outside a crate's directory that its tests read: (path or directory prefix, crate,
+# levels). A directory read may be covered by narrower entries when the test reads only those
+# parts (jade-app's CSP test walks app/ but reads only app/src and app/index.html). The app sources
+# select jade-app at merge level only (R2.1): a UI commit must not build jade-app at quick level;
+# CI's merge gate runs the CSP test for it (`-p jade-app`, not the workspace).
+QUICK_AND_MERGE = ("quick", "merge")
+MERGE = ("merge",)
 EXTERNAL_INPUTS = [
-    ("crates/testkit/fixtures/", "jade-core"),  # parity fixtures and packages (include_str!, paths)
-    ("docs/SYNC_PROTOCOL.md", "jade-sync-types"),  # schema snapshot vs the protocol doc
-    ("deploy/", "jade-sync-server"),  # deploy kit test
-    ("app/src/", "jade-app"),  # CSP test scans the sources; actions.json; ipc/bindings.ts
-    ("app/index.html", "jade-app"),  # CSP test
-    ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app"),  # legal.rs include_str!
-    ("LICENSE", "jade-app"),  # legal.rs include_str!
-    ("Cargo.lock", "jade-app"),  # frame_ipc.rs pins a dependency version (also selects --workspace)
+    ("crates/testkit/fixtures/", "jade-core", QUICK_AND_MERGE),  # parity fixtures and packages
+    ("docs/SYNC_PROTOCOL.md", "jade-sync-types", QUICK_AND_MERGE),  # schema snapshot vs the doc
+    ("deploy/", "jade-sync-server", QUICK_AND_MERGE),  # deploy kit test
+    ("docs/self-hosting.md", "jade-sync-server", QUICK_AND_MERGE),  # deploy_kit.rs reads it
+    ("app/src/", "jade-app", MERGE),  # CSP test scans the sources; actions.json; ipc/bindings.ts
+    ("app/index.html", "jade-app", MERGE),  # CSP test
+    ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
+    ("LICENSE", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
+    ("Cargo.lock", "jade-app", QUICK_AND_MERGE),  # frame_ipc.rs reads it (also selects --workspace)
 ]
 # Generated or scratch locations tests write or read back: never an input.
 SCRATCH = ("target/",)
 
 
-def external_readers(path):
-    path = path.rstrip("/")
-    return {crate for prefix, crate in EXTERNAL_INPUTS if path == prefix.rstrip("/") or path.startswith(prefix)}
+def external_readers(path, level="merge"):
+    """Crates whose tests read `path` (a file, or a directory holding an input) at `level`."""
+    path = path.strip("/")
+    out = set()
+    for prefix, crate, levels in EXTERNAL_INPUTS:
+        if level not in levels:
+            continue
+        p = prefix.rstrip("/")
+        if path == p or path.startswith(p + "/") or p.startswith(path + "/") or path in ("", "."):
+            out.add(crate)
+    return out
 
 
-def main() -> int:
+def options(argv):
+    """[--level L] <paths> -> (level, paths)."""
+    level = "merge"
+    if argv[:1] == ["--level"]:
+        if len(argv) < 2 or argv[1] not in ("quick", "merge"):
+            raise SystemExit("rdeps: --level quick|merge")
+        level, argv = argv[1], argv[2:]
+    return level, argv
+
+
+def main(argv) -> int:
+    level, paths = options(argv)
     try:
         meta = json.load(sys.stdin)
         root = meta["workspace_root"]
@@ -60,7 +92,7 @@ def main() -> int:
         dirs[p["name"]] = "" if d == "." else d
 
     touched = set()
-    for path in sys.argv[1:]:
+    for path in paths:
         path = path.rstrip("/")
         best = None
         for name, d in dirs.items():
@@ -69,7 +101,7 @@ def main() -> int:
                     best = name
         if best is not None:
             touched.add(best)
-        touched |= external_readers(path) & names
+        touched |= external_readers(path, level) & names
     if not touched:
         print("--workspace")
         return 0
@@ -93,18 +125,47 @@ def main() -> int:
     return 0
 
 
+# --- check-inputs: where the tests read outside their crate ---
+LIT = r'"((?:[^"\\]|\\.)*)"'
+
+
+def repo_paths(root):
+    out = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in ("target", "node_modules", ".git") and not d.startswith(".")]
+        rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        if rel != ".":
+            out.add(rel)
+        for f in filenames:
+            out.add(f if rel == "." else f"{rel}/{f}")
+    return out
+
+
 def check_inputs(root):
-    """Out-of-crate reads in the Rust sources that EXTERNAL_INPUTS does not cover."""
+    """Out-of-crate reads in the Rust sources that EXTERNAL_INPUTS does not cover. Forms:
+    include_str!/include_bytes!/#[path] (relative to the file); literals within 4 lines after
+    CARGO_MANIFEST_DIR, `concat!(env!("CARGO_MANIFEST_DIR"), "/../x")` included, each `.parent()`
+    there going one directory up; "../" path constants in files that use CARGO_MANIFEST_DIR; and
+    any other literal starting with "../" whose tail names a file or directory in the repo outside
+    the crate: cwd-relative reads (fs::read("../x"): tests run in the crate directory) and helpers
+    joining it onto some base (read("../docs/x.md")).
+    Path-traversal test data ("../evil.js") names nothing in the repo and passes."""
     crates = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in ("target", "node_modules", ".git") and not d.startswith(".")]
         if "Cargo.toml" in filenames and dirpath != root:
             m = re.search(r'^name\s*=\s*"([^"]+)"', open(os.path.join(dirpath, "Cargo.toml")).read(), re.M)
             if m:
-                crates[os.path.relpath(dirpath, root)] = m.group(1)
+                crates[os.path.relpath(dirpath, root).replace(os.sep, "/")] = m.group(1)
+    existing = repo_paths(root)
     missing = []
+
+    def norm(p):
+        return os.path.relpath(os.path.normpath(p), root).replace(os.sep, "/")
+
     for crate_dir, crate in sorted(crates.items()):
-        for dirpath, dirnames, filenames in os.walk(os.path.join(root, crate_dir)):
+        base = os.path.join(root, crate_dir)
+        for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if d != "target"]
             for name in filenames:
                 if not name.endswith(".rs"):
@@ -112,37 +173,86 @@ def check_inputs(root):
                 path = os.path.join(dirpath, name)
                 lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
                 manifest_relative = any("CARGO_MANIFEST_DIR" in line for line in lines)
+                window = set()
                 for i, line in enumerate(lines):
-                    found = []
-                    # A path constant joined onto CARGO_MANIFEST_DIR elsewhere (BINDINGS_PATH).
+                    if "CARGO_MANIFEST_DIR" in line:
+                        window.update(range(i, min(i + 4, len(lines))))
+                for i, line in enumerate(lines):
+                    if line.lstrip().startswith("//"):
+                        continue
+                    found = []  # repo-relative paths this line reads
+                    precise = set()  # literals resolved by a precise form
+                    for lit in re.findall(r'include_(?:str|bytes)!\(\s*' + LIT, line) + re.findall(r'#\[path\s*=\s*' + LIT, line):
+                        found.append(norm(os.path.join(dirpath, lit)))
+                        precise.add(lit)
+                    if i in window:
+                        start = max(j for j in range(i + 1) if "CARGO_MANIFEST_DIR" in lines[j])
+                        ups = sum(lines[j].count(".parent()") for j in range(start, i + 1))
+                        for lit in re.findall(LIT, line):
+                            if lit in precise or not lit or "{" in lit or lit == "CARGO_MANIFEST_DIR":
+                                continue
+                            found.append(norm(os.path.join(base, *[".."] * ups, lit.lstrip("/"))))
+                            precise.add(lit)
                     if manifest_relative and "include_" not in line and re.match(r"\s*(pub(\([^)]*\))?\s+)?(const|static)\s", line):
                         for lit in re.findall(r'"(\.\./[^"]*)"', line):
-                            found.append(os.path.join(root, crate_dir, lit))
-                    for lit in re.findall(r'include_(?:str|bytes)!\(\s*"([^"]+)"', line):
-                        found.append(os.path.join(os.path.dirname(path), lit))
-                    if "CARGO_MANIFEST_DIR" in line:
-                        for nxt in lines[i : i + 4]:
-                            for lit in re.findall(r'"((?:\.\./?)+[^"]*|\.\.)"', nxt):
-                                found.append(os.path.join(root, crate_dir, lit))
-                    for f in found:
-                        rel = os.path.relpath(os.path.normpath(f), root).replace(os.sep, "/")
+                            found.append(norm(os.path.join(base, lit)))
+                            precise.add(lit)
+                    for lit in re.findall(LIT, line):
+                        if lit in precise or not (lit == ".." or lit.startswith("../")):
+                            continue
+                        tail = os.path.normpath(lit).replace(os.sep, "/")
+                        while tail.startswith("../"):
+                            tail = tail[3:]
+                        if tail in ("", ".", ".."):
+                            continue
+                        for p in existing:
+                            if (p == tail or p.endswith("/" + tail)) and not (p == crate_dir or p.startswith(crate_dir + "/")):
+                                found.append(p)
+                    for rel in found:
                         if rel == crate_dir or rel.startswith(crate_dir + "/") or rel.startswith(SCRATCH):
                             continue
                         covered = any(
                             c == crate and (rel == p.rstrip("/") or rel.startswith(p) or p.startswith(rel + "/"))
-                            for p, c in EXTERNAL_INPUTS
+                            for p, c, _ in EXTERNAL_INPUTS
                         )
                         if not covered:
                             missing.append(f"{os.path.relpath(path, root)}:{i + 1}: {crate} reads {rel}")
     return sorted(set(missing))
 
 
+def check_ci(path):
+    """Every external input is re-included after the docs/**.md exclusions in each paths list."""
+    text = open(path).read()
+    blocks = re.findall(r"^    paths:\n((?:      - .*\n)+)", text, re.M)
+    if not blocks:
+        return ["no `paths:` filters found"]
+    problems = []
+    for n, block in enumerate(blocks, 1):
+        pats = re.findall(r'^      - "([^"]+)"', block, re.M)
+        for prefix, crate, _ in EXTERNAL_INPUTS:
+            want = prefix + "**" if prefix.endswith("/") else prefix
+            if want not in pats:
+                problems.append(f"paths list {n} lacks {want} ({crate} reads it)")
+            elif any(p.startswith("!") for p in pats[pats.index(want) + 1 :]):
+                problems.append(f"paths list {n}: {want} must come after every ! exclusion")
+    return problems
+
+
 if __name__ == "__main__":
-    if len(sys.argv) >= 2 and sys.argv[1] == "--inputs-touched":
-        sys.exit(0 if any(external_readers(p) for p in sys.argv[2:]) else 1)
-    if len(sys.argv) == 3 and sys.argv[1] == "--check-inputs":
-        problems = check_inputs(os.path.abspath(sys.argv[2]))
+    args = sys.argv[1:]
+    if args[:1] == ["--inputs-touched"]:
+        level, paths = options(args[1:])
+        sys.exit(0 if any(external_readers(p, level) for p in paths) else NO)
+    if args[:1] == ["--readers"]:
+        level, paths = options(args[1:])
+        crates = sorted(set().union(*[external_readers(p, level) for p in paths]))
+        if not crates:
+            sys.exit(1)
+        print(" ".join(f"-p {c}" for c in crates))
+        sys.exit(0)
+    if len(args) == 2 and args[0] in ("--check-inputs", "--check-ci"):
+        problems = check_inputs(os.path.abspath(args[1])) if args[0] == "--check-inputs" else check_ci(args[1])
         for line in problems:
-            print(f"rdeps: not in EXTERNAL_INPUTS: {line}", file=sys.stderr)
+            print(f"rdeps: {line}", file=sys.stderr)
         sys.exit(1 if problems else 0)
-    sys.exit(main())
+    sys.exit(main(args))

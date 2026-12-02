@@ -101,7 +101,7 @@ echo "rustc 1.100.0 (stub)" >"$SCRATCH/rustc.v"
 
 expect "heavy cases switched on" miss "$(JADE_HEAVY_CASES=full probe)"
 # Variables that change what a test run does (master review R1.5).
-for v in NEXTEST_PROFILE=ci VITEST_POOL=threads TZ=Asia/Tokyo LANG=de_DE.UTF-8 LC_ALL=C CC=clang CFLAGS=-O3 CXX=clang++ CXXFLAGS=-O3; do
+for v in NEXTEST_PROFILE=ci VITEST_POOL=threads TZ=Asia/Tokyo LANG=de_DE.UTF-8 LANGUAGE=de LC_ALL=C CC=clang CC_x86_64_unknown_linux_gnu=clang CFLAGS=-O3 CXX=clang++ CXXFLAGS=-O3; do
   expect "environment $v" miss "$(export "$v"; probe)"
 done
 # Ignored env files Vite and Vitest load (R1.5): added, changed, removed.

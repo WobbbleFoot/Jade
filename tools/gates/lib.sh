@@ -62,7 +62,7 @@ touched_packages() {
   done
   # shellcheck disable=SC2086 # PATHS is a space-separated list by design
   out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
-    | python3 -I "$GATES_DIR/rdeps.py" $PATHS) || out=""
+    | python3 -I "$GATES_DIR/rdeps.py" --level quick $PATHS) || out=""
   echo "${out:---workspace}"
 }
 
@@ -121,7 +121,7 @@ app_lint_selection() {
 #     pnpm's install state (app/node_modules/.modules.yaml) and app/.env* (Vite and Vitest load
 #     .env.local and .env.<mode>.local, which git ignores);
 #   - build and test environment variables (CARGO*, RUST*, NEXTEST_*, JADE_*, VITE_*, VITEST_*,
-#     NODE_*, PW_*, GATES_*, TZ, LANG, LC_*, CC*, CFLAGS*, CXX*);
+#     NODE_*, PW_*, GATES_*, TZ, LANG, LANGUAGE, LC_*, CC, CC_*, CFLAGS*, CXX*);
 #   - the exact command, so a check run with weaker flags is never reused for a stronger one.
 # Merge and checkpoint level (CI, the master's merge gate) never reuse and never record.
 # GATES_NO_REUSE=1 turns it off. Stamps live in $LOGDIR/stamps (the newest 200 are kept).
@@ -164,7 +164,7 @@ reuse_context() {
       for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$ROOT/app/node_modules/.modules.yaml" "$ROOT"/app/.env "$ROOT"/app/.env.*; do
         [ -f "$f" ] && echo "file $f $(sha256sum <"$f" | cut -d' ' -f1)"
       done
-      { env | grep -E '^(CARGO|RUST|NEXTEST_|JADE_|VITE_|VITEST_|NODE_|PW_|GATES_|TZ=|LANG=|LC_|CC|CFLAGS|CXX)' \
+      { env | grep -E '^(CARGO|RUST|NEXTEST_|JADE_|VITE_|VITEST_|NODE_|PW_|GATES_|TZ=|LANG=|LANGUAGE=|LC_|CC=|CC_|CFLAGS|CXX)' \
         | grep -vE '^(PW_PORT|GATES_NO_REUSE)=' | LC_ALL=C sort; } || true
     ) || return 1
   fi
@@ -253,14 +253,27 @@ paths_match() {
 }
 
 rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^\.?(clippy|rustfmt)\.toml$' '^deny\.toml$' '^rust-toolchain(\.toml)?$' '^\.cargo/'; }
-# Rust sources, or a file outside the crates that a crate's tests read (rdeps.py EXTERNAL_INPUTS:
-# the parity fixtures, the sync protocol doc, the deploy kit, the app sources the CSP test scans,
-# the legal texts). Decides whether nextest runs; fmt and clippy follow rust_changed.
+# Rust sources, or a file outside the crates that a crate's tests read at this level (rdeps.py
+# EXTERNAL_INPUTS: the parity fixtures, the sync protocol and self-hosting docs, the deploy kit,
+# the legal texts; at merge level also the app sources the CSP test scans, which a UI commit's
+# quick gate leaves to CI). Decides whether nextest runs; fmt and clippy follow rust_changed.
+# Fails closed: only rdeps.py's "no" (exit 3) means no; a crash or a missing python3 means yes.
 rust_tests_changed() {
   rust_changed && return 0
   [ -z "$PATHS" ] && return 0
+  local rc=0
   # shellcheck disable=SC2086 # PATHS is a space-separated list by design
-  python3 -I "$GATES_DIR/rdeps.py" --inputs-touched $PATHS
+  python3 -I "$GATES_DIR/rdeps.py" --inputs-touched --level "$(rdeps_level)" $PATHS 2>/dev/null || rc=$?
+  [ "$rc" -ne 3 ]
+}
+rdeps_level() { if [ "$LEVEL" = quick ]; then echo quick; else echo merge; fi; }
+# The crates whose tests read the changed external inputs ("-p jade-app"), for a merge-level change
+# that touches no Rust source: their tests run, not the whole workspace. "--workspace" if unsure.
+input_readers() {
+  local out
+  # shellcheck disable=SC2086
+  out=$(python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS 2>/dev/null) || out=""
+  echo "${out:---workspace}"
 }
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the

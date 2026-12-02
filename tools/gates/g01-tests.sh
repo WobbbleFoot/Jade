@@ -19,7 +19,11 @@ touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
 
 if in_lane rust-test && { $every || rust_tests_changed; }; then
   # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D).
-  pkgs="--workspace"; $touched && pkgs="$(touched_packages)"
+  # Merge level: the whole workspace, unless no Rust source changed and only files some crates'
+  # tests read did (the app sources for the CSP test): then only those crates (R2.1).
+  pkgs="--workspace"
+  if $touched; then pkgs="$(touched_packages)"
+  elif ! $every && [ -n "$PATHS" ] && ! rust_changed; then pkgs="$(input_readers)"; fi
   # TEST-OPT C: at quick level, a nextest pass on this exact tree, toolchain and environment (from
   # check-fast or an earlier quick gate) is reused; merge and checkpoint level always run.
   # shellcheck disable=SC2086
