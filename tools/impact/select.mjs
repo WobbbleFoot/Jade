@@ -114,6 +114,43 @@ function stillImported(target) {
   return imported.has(target);
 }
 
+// App modules at the map's commit that may import `target` (their text names its file), for the
+// readers of a changed pure-literal const; null when an import.meta.glob reaches it (a namespace).
+const atMap = (path) => git("show", `${map.commit}:${path}`);
+const grepAtMap = (text) => {
+  try {
+    return git("grep", "-l", "-z", "-F", "-e", text, map.commit, "--", "app/src")
+      .split("\0")
+      .filter(Boolean)
+      .map((hit) => hit.slice(map.commit.length + 1))
+      .filter((f) => SCRIPT_RE.test(f) && classifyPath(f) === "src");
+  } catch (e) {
+    if (e.status === 1) return []; // no match
+    throw e;
+  }
+};
+let aliases;
+function importersAt(target) {
+  // Import aliases (Vite resolve.alias, tsconfig paths) would hide importers from a relative scan.
+  aliases ??= (() => {
+    try {
+      return /\balias\b|"paths"/.test(git("grep", "-h", "-E", "-e", "alias", "-e", '"paths"', map.commit, "--", "app/vite.config.*", "app/tsconfig*.json"));
+    } catch (e) {
+      if (e.status === 1) return false;
+      throw e;
+    }
+  })();
+  if (aliases) return null;
+  for (const module of grepAtMap("import.meta.glob")) {
+    const dir = module.slice(0, module.lastIndexOf("/"));
+    if (globPatterns(atMap(module)).flat().some((p) => globToRegExp(dir, p).test(target))) return null;
+  }
+  const stem = target.replace(/\/index\.[cm]?[jt]sx?$/, "").replace(/^.*\//, "").replace(SCRIPT_RE, "");
+  return grepAtMap(stem)
+    .filter((f) => f !== target)
+    .map((f) => ({ path: f, source: atMap(f) }));
+}
+
 // The e2e import graph at the working tree, and import.meta.glob patterns for new files.
 const listFiles = (dir, re) =>
   existsSync(join(root, dir))
@@ -157,6 +194,8 @@ for (const change of changes) {
     hunks: change.hunks,
     resolve: (spec) => resolveImport(change.path, spec),
     stillImported,
+    importers: importersAt,
+    resolveFrom: resolveImport,
   });
 }
 
