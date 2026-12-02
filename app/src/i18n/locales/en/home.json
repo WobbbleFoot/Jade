@@ -33,7 +33,7 @@
   "home.heatmap.unit": "reviews",
   "home.lead.aboutHours": "About {h, number} h.",
   "home.lead.aboutHoursMinutes": "About {h, number} h {m, number} min.",
-  "home.lead.aboutMinutes": "About {n, plural, one {# minute} other {# minutes}}.",
+  "home.lead.aboutMinutes": "About {n, plural, one {#\u00a0minute} other {#\u00a0minutes}}.",
   "home.lead.done": "Everything due is studied.",
   "home.lead.none": "Nothing is due today.",
   "home.lead.toGo": "{n, plural, one {{count} card to go.} other {{count} cards to go.}}",

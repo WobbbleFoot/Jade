@@ -276,9 +276,7 @@ export function TodayScreen({
               max={progress.max}
               valueText={() => STRINGS.progress.value(progress.done)}
             >
-              <span className="text-tile-title text-label tabular-nums">
-                {STRINGS.count(progress.done)}
-              </span>
+              <RingNumber value={STRINGS.count(progress.done)} />
               <span className="text-fine text-label-2">
                 {STRINGS.progress.studied(progress.done)}
               </span>
@@ -399,5 +397,19 @@ function LeadSentence({ parts: [before, count, after] }: { parts: [string, strin
       {count && <strong className="font-semibold text-label tabular-nums">{count}</strong>}
       {after}
     </bdi>
+  );
+}
+
+/**
+ * The number inside the hero ring. Heavy days run to thousands of answers: past five characters
+ * ("12,345") it steps down a type size so it stays inside the ring's 80 px (break-ui, today-worst).
+ */
+function RingNumber({ value }: { value: string }) {
+  return (
+    <span
+      className={`${value.length > 5 ? "text-ui font-semibold" : "text-tile-title"} text-label tabular-nums`}
+    >
+      {value}
+    </span>
   );
 }

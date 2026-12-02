@@ -320,7 +320,7 @@ test("the Today summary keeps each count next to its label", async ({ page }) =>
       // count is inside its sentence's message, so the pseudo-locale embeds both). A scrambled
       // run puts the count past its label. The pseudo-locale's own brackets and marks are not
       // text, so they are left out of the edges.
-      const rtl = /[\u202B\u202E\u2067]/.test(b.textContent ?? "");
+      const rtl = /[\u202B\u202E\u2067]/.test(b.textContent);
       const edges: number[] = [];
       const walker = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {

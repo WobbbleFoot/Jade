@@ -96,7 +96,6 @@ const worstRoot: DeckTreeNodeWithCounts = {
 };
 
 const emptyApi: HomeApi = { ...commands, studyDeckTree: () => ok(emptyRoot) };
-const worstApi: HomeApi = { ...commands, studyDeckTree: () => ok(worstRoot) };
 /** The mock's stats with today's answer count set (the ring's "N studied"). */
 const answeredToday =
   (answerCount: number): HomeApi["statsGraphs"] =>
@@ -108,6 +107,12 @@ const answeredToday =
   };
 const nothingDue = () =>
   ok(deck(0, "", [0, 0, 0], [deck(1001, "Japanese", [0, 0, 0]), deck(1004, "Spanish", [0, 0, 0])]));
+/** The worst case also answers thousands of cards a day: the ring's number must still fit. */
+const worstApi: HomeApi = {
+  ...commands,
+  studyDeckTree: () => ok(worstRoot),
+  statsGraphs: answeredToday(12_345),
+};
 /** Everything due was studied today. */
 const doneApi: HomeApi = { ...commands, studyDeckTree: nothingDue, statsGraphs: answeredToday(42) };
 /** Nothing was due and nothing was studied. */
