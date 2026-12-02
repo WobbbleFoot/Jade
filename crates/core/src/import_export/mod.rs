@@ -16,6 +16,8 @@ mod apkg;
 mod colpkg;
 #[cfg(test)]
 mod colpkg_guard_tests;
+#[cfg(test)]
+mod colpkg_media_name_tests;
 mod export;
 mod foreign;
 mod other_store;
