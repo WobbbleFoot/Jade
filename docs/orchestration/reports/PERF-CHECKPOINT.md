@@ -59,15 +59,7 @@ Quick gate, touched files only (9 paths), after commit 4396dec4:
 - G1 FAIL — new #[ignore] tests (4 > baseline 3) — needs a master-approved reason (37s). The 4th ignore is the quiet timing probe from round 2, master-approved (LOG 2026-11-30T20:06Z); round c adds no #[ignore]. Not worked around.
 - G8 PASS — brand clean · Rust licences ok (3s)
 - GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (669s)
-
-
-== cargo fmt --check
-
-== clippy -p jade-core 
-
-== nextest -p jade-core 
-
-check-fast: OK (9 changed files). Playwright and the full suites run at merge in CI.: exit 0, nextest 1092 passed, 4 skipped (the 4 ignored benches).  alone: 33 passed. jade_rename --check: clean: clean.
+- `just check-fast` (9 changed files): fmt, clippy -p jade-core and nextest -p jade-core all passed, exit 0; nextest 1092 passed, 4 skipped (the 4 ignored benches). One filtered run: 33 passed (which filter was lost in the paste). `jade_rename.py --check`: clean. (Rewritten in PERF-CHECKPOINT-d from a garbled paste of the check-fast output; the numbers are the original ones.)
 
 ## R2 (round 2): the backup's lock time was one flush; P1 built, proof PASS (5 of 5 criteria)
 
