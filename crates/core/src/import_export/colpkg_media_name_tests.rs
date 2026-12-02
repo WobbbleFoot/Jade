@@ -11,12 +11,13 @@ use std::path::{Path, PathBuf};
 
 use prost::Message;
 
-use super::colpkg::media_target;
+use super::colpkg::{media_target, restore_media_name};
 use super::import_colpkg;
 use super::package::proto::{MediaEntries, MediaEntry};
 use super::package::test_writer::{Method, TestDir, sha1, write_zip, zstd};
 use crate::collection::CollectionBuilder;
 use crate::error::{AppError, AppErrorKind};
+use crate::media::{normalize_filename, validate_filename};
 use crate::progress::JobContext;
 use crate::time::TimestampSecs;
 
@@ -274,4 +275,125 @@ fn a_media_target_outside_the_media_folder_is_an_error_not_a_panic() {
         let err = media_target(&media, name, "0").unwrap_err();
         assert_unsafe_media_name(&err);
     }
+}
+
+#[test]
+fn a_package_media_name_the_normaliser_changes_twice_is_restored_under_its_stable_name() {
+    // One normaliser pass is not always final (SEC-COLPKG-MEDIA-NAME round 1): the restore
+    // stores the name that a further pass leaves unchanged, so a real-Anki package restores.
+    let long_ext = format!("file.{} bbbb", "a".repeat(58));
+    let long_ext_stable = format!("file.{}", "a".repeat(58));
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        // A device name revealed by the stem trim gets its suffix.
+        restores_as(fixture, "con .png", "con_.png");
+        restores_as(fixture, "con..png", "con_.png");
+        // An extension cut at 60 bytes that ends on a space.
+        restores_as(fixture, &long_ext, &long_ext_stable);
+        // A removed character between a letter and its combining accent: NFC after removal.
+        restores_as(fixture, "e\u{85}\u{301}.png", "\u{e9}.png");
+        restores_as(fixture, "e:\u{301}.png", "\u{e9}.png");
+    }
+}
+
+/// Awkward package media names: every combination of a stem, a join, an extension and a tail
+/// (device names, trailing dots and spaces, 60-byte extension cuts, NFC/NFD, control
+/// characters, path separators).
+fn awkward_names() -> Vec<String> {
+    let long_stem = "s".repeat(130);
+    let ext_cut_on_space = format!(".{} bbbb", "a".repeat(58));
+    let ext_cut_in_char = format!(".{}\u{65e5}\u{672c}", "a".repeat(58));
+    let ext_spaces = format!(".{}b", " ".repeat(70));
+    let stems = [
+        "",
+        "a",
+        "con",
+        "CON",
+        "con ",
+        "Nul",
+        "com1",
+        "LPT9",
+        "com0",
+        "e\u{301}",
+        "e\u{85}\u{301}",
+        "e:\u{301}",
+        "\u{0}",
+        "\u{7f}",
+        "\u{9f}",
+        ".",
+        "..",
+        " ",
+        "x/y",
+        "x\\y",
+        "\u{65e5}\u{672c}",
+        long_stem.as_str(),
+    ];
+    let joins = ["", " ", ".", "..", " .", ". "];
+    let exts = [
+        "",
+        ".png",
+        ".",
+        ". png",
+        ".p\u{301}",
+        ext_cut_on_space.as_str(),
+        ext_cut_in_char.as_str(),
+        ext_spaces.as_str(),
+    ];
+    let tails = ["", " ", ".", ". ", "/", "\\", "\u{1}"];
+    let mut names = Vec::new();
+    for stem in stems {
+        for join in joins {
+            for ext in exts {
+                for tail in tails {
+                    names.push(format!("{stem}{join}{ext}{tail}"));
+                }
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn a_restored_media_name_is_stable_and_valid() {
+    // restore(restore(x)) == restore(x), and every name the restore accepts passes
+    // `validate_filename` and `media_target`.
+    let root = TestDir::new();
+    let media = root.file("media");
+    let mut failures = Vec::new();
+    for name in awkward_names() {
+        let Some(restored) = restore_media_name(&name) else {
+            continue;
+        };
+        let again = restore_media_name(&restored);
+        let valid = validate_filename(&restored).is_ok();
+        let target = media_target(&media, &restored, "0").is_ok();
+        if again.as_deref() != Some(restored.as_str()) || !valid || !target {
+            failures.push(format!("{name:?} -> {restored:?} -> {again:?}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} names: {failures:#?}",
+        failures.len()
+    );
+}
+
+#[test]
+fn a_media_target_is_an_error_or_a_file_directly_in_the_media_folder() {
+    let root = TestDir::new();
+    let media = root.file("media");
+    let mut checked = 0;
+    for name in awkward_names() {
+        let candidates = [
+            Some(name.clone()),
+            normalize_filename(&name),
+            restore_media_name(&name),
+        ];
+        for candidate in candidates.into_iter().flatten() {
+            checked += 1;
+            if let Ok(path) = media_target(&media, &candidate, "0") {
+                assert_eq!(path.parent(), Some(media.as_path()), "{candidate:?}");
+            }
+        }
+    }
+    assert!(checked > 0);
 }

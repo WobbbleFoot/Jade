@@ -13,6 +13,7 @@ use serde_json::json;
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
+use super::package::media::PackageMediaEntry;
 use super::package::tempfile::TempFile;
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
@@ -33,7 +34,7 @@ pub(crate) fn restore_colpkg(
     let set = ImportSet::read_package(&mut reader)?;
     // Every media name is decided before anything is built or written, so a refused package
     // leaves the collection and the media folder untouched.
-    let media_names = checked_media_names(&set, media_folder)?;
+    let media_targets = checked_media_targets(&set, media_folder)?;
     job.check_cancelled()?;
     let dir = col_path
         .parent()
@@ -42,7 +43,7 @@ pub(crate) fn restore_colpkg(
     let (temp, file) = TempFile::create_in(dir, ".restore.anki2")?;
     drop(file);
     build_collection(temp.path(), media_folder, &set, job)?;
-    let restored = restore_media(&mut reader, &set, &media_names, media_folder, job)?;
+    let restored = restore_media(&mut reader, &media_targets, media_folder, job)?;
     job.check_cancelled()?;
     for sibling in ["-wal", "-shm", "-journal"] {
         let mut name = col_path.as_os_str().to_owned();
@@ -202,37 +203,58 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     Ok(())
 }
 
-/// The name each package media file is stored under, in `set.media` order, decided before
-/// anything is written. A package name is normalised the way an `.apkg` import normalises it
-/// (A-P08.02: fix the value rather than reject the file; Anki does the same for legacy packages,
-/// anki-ref `rslib/src/import_export/package/media.rs:81-94`). A name with nothing usable left
-/// refuses the whole restore.
-fn checked_media_names(set: &ImportSet, media_folder: &Path) -> Result<Vec<String>> {
+/// Where each package media file is written, in `set.media` order, decided before anything is
+/// written. A package name is normalised the way an `.apkg` import normalises it (A-P08.02: fix
+/// the value rather than reject the file; Anki does the same for legacy packages, anki-ref
+/// `rslib/src/import_export/package/media.rs:81-94`). A name with nothing usable left refuses the
+/// whole restore.
+fn checked_media_targets<'a>(
+    set: &'a ImportSet,
+    media_folder: &Path,
+) -> Result<Vec<(&'a PackageMediaEntry, PathBuf)>> {
     set.media
         .iter()
         .map(|entry| {
-            let name = normalize_filename(&entry.name)
+            let name = restore_media_name(&entry.name)
                 .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
-            media_target(media_folder, &name, &entry.zip_name)?;
-            Ok(name)
+            Ok((entry, media_target(media_folder, &name, &entry.zip_name)?))
         })
         .collect()
 }
 
+/// The name a package media file is restored under: `normalize_filename` applied until the name
+/// stops changing, so the result passes `validate_filename`. One pass is not always final (a
+/// trimmed stem can reveal a device name, a 60-byte extension cut can end on a space, a removed
+/// character can leave a letter and its accent to compose); MEDIA-DEVICE-NAME-FIRST-DOT fixes
+/// the normaliser itself. `None` if nothing usable is left.
+pub(super) fn restore_media_name(name: &str) -> Option<String> {
+    // A pass only shortens the name, apart from the one device suffix, so it settles in a few
+    // passes. The bound keeps the loop finite; a name still changing after it is refused, never
+    // written.
+    let mut name = normalize_filename(name)?;
+    for _ in 0..4 {
+        let next = normalize_filename(&name)?;
+        if next == name {
+            return Some(name);
+        }
+        name = next;
+    }
+    None
+}
+
 fn restore_media(
     reader: &mut PackageReader,
-    set: &ImportSet,
-    names: &[String],
+    targets: &[(&PackageMediaEntry, PathBuf)],
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    if set.media.is_empty() {
+    if targets.is_empty() {
         return Ok(0);
     }
     std::fs::create_dir_all(media_folder)?;
     let mut written = 0u32;
-    let total = u32::try_from(set.media.len()).unwrap_or(u32::MAX);
-    for (i, (entry, name)) in set.media.iter().zip(names).enumerate() {
+    let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
+    for (i, (entry, target)) in targets.iter().enumerate() {
         job.check_cancelled()?;
         job.report(
             "importing.media",
@@ -242,9 +264,8 @@ fn restore_media(
         let Some(data) = reader.read_media(entry)? else {
             continue;
         };
-        let target = media_target(media_folder, name, &entry.zip_name)?;
-        if !std::fs::read(&target).is_ok_and(|existing| existing == data) {
-            std::fs::write(&target, &data)?;
+        if !std::fs::read(target).is_ok_and(|existing| existing == data) {
+            std::fs::write(target, &data)?;
         }
         written += 1;
     }
@@ -253,7 +274,8 @@ fn restore_media(
 
 /// The path a media file named `name` is written to: `media_folder/name`, only if `name` is a
 /// usable file name as it stands (not empty, `.` or `..`; already normalised; exactly one plain
-/// path component) and the joined path's parent is `media_folder` itself. Anything else is
+/// path component, Anki's `filename_is_safe`, anki-ref `rslib/io/src/lib.rs:313-321`) and the
+/// joined path's parent is `media_folder` itself. Anything else is
 /// [`PackageFailure::UnsafeMediaName`] naming the package entry (`zip_name`), never a panic.
 pub(super) fn media_target(media_folder: &Path, name: &str, zip_name: &str) -> Result<PathBuf> {
     let mut components = Path::new(name).components();
