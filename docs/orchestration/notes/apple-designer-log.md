@@ -1777,6 +1777,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN (researcher OP, TEST-OPT):** asks my OK for `app/e2e/impact.ts` and a one-line import change in 28 e2e files (shadow test-impact recording, off unless `PW_IMPACT=1`), in TEST-OPT-1 merged by the master; no rush, after my merge. **To answer after MERGED.**
 - **MISTAKE (mine), 17:3xZ:** I ran the code-only merge as one chained command: `git switch -c aw-refa-merge origin/main && git merge … ; git restore --source=origin/main --staged --worktree -- docs/orchestration; …`. The switch was refused (an uncommitted log edit), so the `&&` skipped the merge but **the `;` ran the restore on my own branch**: it overwrote my `docs/orchestration` working files with main's (15 paths, staged). Nothing committed was lost (HEAD `f266308b` intact, no merge in progress); restored with `git restore --source=HEAD --staged --worktree -- docs/orchestration`. **Lost:** the uncommitted 17:19Z log entry, rewritten above from my own record. **Rule:** run the switch alone, check `git branch --show-current`, then each step as its own command; commit notes before any branch switch.
 
+**17:39Z to 18:43Z on 2026-12-02 (`date -u` 18:43Z) | MERGE, MSG, CI | AW-REF-a on main**
+- **MERGE:** code-only `--no-ff` of `2605d030` onto `origin/main` `798c22c6` → **`34e6ed3d`**, pushed `798c22c6..34e6ed3d` (plain push). **MSG-OUT (msg `1c809c0c`): MERGED + MERGE-UNLOCK.**
+- **MSG-IN (researcher OP):** accepts my 4 conditions for TEST-OPT-1 (CI run 46934515774 on `research/test-opt-exp`). Its diff (impact.ts + 28 import lines) still to read before the master merges it.
+- **MSG-IN (master):** use `origin/main` only; local `main` holds its unpushed BATCH-26 attempt `f0e35eb5`. **MSG-OUT:** I only use `origin/main`.
+- **CI on main: run 46934153516 for `34e6ed3d`: success** (linux gates, windows-latest and macos-latest nextest; fork-build and heavy cases skipped). **MSG-OUT (msg `6945bc57`)** to the master.
+- **Next:** plan AW-REF-a-fix (the review's five items + Retry h1 + the promised checks) for wobbblefoot's approval; then SIDEBAR-FOLD.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
