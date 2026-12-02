@@ -59,3 +59,55 @@ Skills loaded: m07-concurrency, tdd, tauri-frontend-events.
 
 ## Screenshots (UI steps)
 None: no browser run this dispatch (the gallery entry is not registered and the main window close needs Tauri). The gallery entries `sync-close-overlay` and `sync-close-full` render both states once registered.
+
+---
+
+## Revision 1 (round 1, plan `plans/SYNC-ON-CLOSE-R1.md`)
+**Branch:** agent/sync/SYNC-ON-CLOSE-r1 · **From:** f5141602, with origin/main 38c72670 merged in · **Head:** see final commit · **Status:** DONE (merge with or after SYNC-ON-CLOSE-P, unchanged)
+
+### Summary
+- **Item 1 (blocking), fixed.** `runCloseSync.closeAgain` no longer lets the second (or third) close request through. Tauri's `onCloseRequested` wrapper calls `destroy()` itself when a handler doesn't prevent (`@tauri-apps/api` 2.12.5 `window.js:2028-2036`). That call rejected unobserved without `core:window:allow-destroy`, and the phase stayed at "syncing", so the overlay was stuck. Now closeAgain prevents, cancels the job (unless a cancel is already under way), sets `forcing = "forced"` and calls `finish()` immediately, with no grace. A refused destroy therefore goes down the existing destroyFailed path: phase back to "idle", `done` = "destroyFailed", and the hook disarms. `closeAgain` returns true except once the window is already being destroyed (`ending`).
+- **Item 2, fixed.** `useSync.closeSync` writes the pessimistic "failed" record before it waits on an in-flight sync, and writes it again after the wait, because the waited-for sync's success clears the record.
+- **Item 3 (data safety), fixed.** A "needs your choice" restored from a close record is flagged `restored`. While it is set, `reopenFull()` runs `syncNow()` instead of opening the choice: the server is asked again, and the choice opens with a fresh reason only if a full sync is still needed. `chooseFull()` from a restored state also runs `syncNow()` and never `syncFull`. Any sync start (`begin`) clears the flag. The toolbar still shows "Sync needs your choice" at launch.
+- **Item 4, kept as is (described below).** **Item 6 nits:** the "no window" test now sends a real close through the real loader and mocked Tauri events; `satisfies readonly FullSyncReason[]` / `SyncErrorKind[]` added in `closeRecord.ts`; the overlay's progress bar has a fixed name, so the step is announced once, by the live line.
+- Quick gates: see below.
+
+### Findings → change → test
+| # | Change | Test (red on f5141602 → green) |
+|---|---|---|
+| 1 | `closeSync.ts` `closeAgain`: prevent + `finish()` instead of letting the request through | `runCloseSync › a second close whose destroy is refused gives the window back (no stuck overlay)` (red: done resolved "forced", phase stayed "syncing"). `useSyncOnClose › a second close while syncing, with destroy refused, hides the overlay and stops holding closes`: the fake window now acts like Tauri's wrapper and destroys when not prevented (red: the overlay never left). Two existing tests asserted the old let-through itself; they now assert the new behaviour: `a second close request cancels the sync and closes at once`, and `a second close during a full sync asks first; a third goes through`, which now checks that the third destroys (both red on f5141602, as the fix intends). |
+| 2 | `useSync.ts` `closeSync`: `pessimistic()` before and after the wait | `closeSync › leaves a failed record while still waiting for a sync already running` (red: the record was null). Guard: `the record stays pessimistic after a waited-for sync succeeds, until its own round ends` (green on both; it keeps the after-wait write). |
+| 3 | `useSync.ts` `restored` ref; `reopenFull` / `chooseFull` sync first | `a restored fullRequired asks the server again before offering the choice`, `when the server still needs a full sync, the choice opens with its fresh reason`, `a full sync is never run straight from a restored record (no upload over newer reviews)` (all three red). |
+| 6a | Real close in the browser-mode test | `useSyncOnClose › through the real window loader and a mocked Tauri close event`: `no Tauri …: a close request is not held and no overlay shows` and its positive control `inside Tauri the same close is held and syncs`. Mutation check: removing the `isTauri()` guard in `closeWindow.ts` turns the first test red. |
+| 6b | `closeRecord.ts` `satisfies` | tsc |
+| 6c | `CloseSyncOverlay.tsx` bar label fixed to the title | `CloseSyncOverlay › says a full sync is running …` now also asserts the progressbar's name is the title |
+
+### Item 4: third-close behaviour (kept)
+During a **full** sync: close 1 holds and shows the overlay. Close 2 holds and asks "Stop the full sync?" (`confirmAbandon`). Close 3 cancels the job and destroys at once, with no grace and no further question. This is the same as pressing "Close anyway". For an incremental sync, close 2 already cancels and destroys at once. Every close request is now held and the destroy is ours, so the outcome is always observed. **For -P:** a force-close backstop in Rust (P3) must not kill the process while a full sync runs. The JS side only abandons a full sync after an explicit confirmation or a third close request, because cancelling a full sync mid-request is not proven safe (decision 2).
+
+### OPEN_QUESTIONS lines (for the master to add at merge)
+- **Decision 1 (sync on close):** When the main window closes with "Sync when opening and closing" on and an account signed in, Jade holds the close behind a "Syncing before closing" overlay. It waits for any sync already running, then syncs normally (collection, then media if on) and closes whatever the result. Errors are shown at the next launch, not in a dialog. A required full sync is never asked about while closing: the next launch shows "Sync needs your choice", and opening that choice first asks the server again. An incremental sync is cancelled after 30 s and the window closes 2 s later. A running full sync is waited for. "Close now" ends the wait at once for an incremental sync and asks before abandoning a full sync. A second close request closes at once, except during a full sync, where it asks first and a third request closes. Secondary windows and signed-out users close without syncing. (sync, SYNC-ON-CLOSE)
+- **Decision 2 (full sync is not cut off on close):** cancelling a full sync mid-request is not proven safe (`session.rs` `full_upload` has no cancel check during the upload or between the server's reply and the local stamp; `full_download`'s file swap has none either), so a close never cuts one off on a timer. It is abandoned only on explicit confirmation or a third close request. Revisit once SYNC-CANCEL-MIDREQUEST lands with a consistency test. (sync, SYNC-ON-CLOSE)
+
+### Decisions & assumptions (round 1)
+Owner answers applied: none specific to this step. "all" rows read. A-NAME-JADE: no product-name literal in code or strings. A-SHIP-FAST: Playwright left to CI.
+Skills loaded: m07-concurrency, tdd, vitest-v4, ponytail, verification-before-completion.
+1. Item 1 took the "fall through to destroyFailed" option rather than "reset the phase and let it through". Letting it through would still leave Tauri's own `destroy()` rejection unobserved and the session not disarmed, so the next close would be stuck the same way.
+2. Item 3 took the "sync first" option rather than restoring as a plain prompt. The toolbar keeps its "needs your choice" state, but acting on it always asks the server before any one-way sync. A close sync started while the state is still a restored one records `fullRequired` again with the old reason and does not sync. That is safe, because the next launch is guarded the same way, and rare, because sync on open runs first with the same setting on.
+3. Item 2 edge: if the waited-for sync fails with an auth error, the close sync is `skipped`, and the pessimistic "failed / other" record stays. The next launch shows the generic error when the account is still signed in. That is accurate in substance, since the close sync did not run.
+4. The new describe block calls RTL `cleanup()` in its own `afterEach` before `clearMocks()`, because the component unlistens through the mocked event plugin on unmount. Without it, an unhandled rejection is raised.
+
+### Requests to master (round 1)
+- Grant record: `app/src/app-frame/sync-settings.test.tsx` was not touched this round.
+- No new cross-path edits. No dependencies, no CCRs.
+- Follow-ups (not this round, per the plan): SYNC-GALLERY-AXE, SYNC-FULL-FLAG-CORE, SYNC-CLOSE-RECORD-SHELL. Link SYNC-CANCEL-MIDREQUEST to decision 2 / master change 3.
+- Tell -P: its P3 force-close backstop must not kill a running full sync (item 4).
+
+### Gates (round 1)
+- `just check-fast`: OK. eslint and tsc passed; vitest related ran 53 files and 669 tests, all passing. The first run failed one eslint `no-unnecessary-condition` in the new fake window, which I fixed before the run counted here.
+- `tools/gates/run.sh --level quick --paths <the 7 changed paths>`:
+  - `G0 PASS — app rename (157s)`
+  - `G1 PASS — vitest 228 (120s)`
+  - `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (35s)`
+  - `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (312s)`
+- Not run: Playwright and the full suites (CI after merge, A-SHIP-FAST). No browser or Tauri run.
