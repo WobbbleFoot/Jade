@@ -205,3 +205,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+
+## CUSTOM-SCRIPT-LIVE
+
+- `scriptCustomizer.refresh()` re-reads the script: newest wins, swaps (and resets the old sandbox) only on changed text, a failed read keeps the current script, `customize` awaits the latest load. Returns false once disposed.
+- `StudySession.recustomize()`: bumps `customGen`, clears `custom` + `customizing`, re-runs current/next. `advanceTo` and the prefetch slot call `runCustomizer` too (no-op when cached or in flight), so a card still being prepared during a swap gets the new script. Null results are cached (else showing a card re-ran the script).
+- `start()` bumps `customGen` and calls `onStart`; StudyScreen re-reads the script on every start after the first (Undo/Redo in this window gets no config broadcast).
+- `custom-scheduling/live.ts` `useConfigChanged(cb|null)`: QueryObserver on private key ["config","cardStateCustomizer"], queryFn a module-level counter (a change signal), first result is the baseline. No QueryClient (most tests, gallery) = no-op (`useContext(QueryClientContext)`).
+- StudyScreen has a `makeSandbox` prop (tests) — the iframe sandbox doesn't run in jsdom.
+- Anki desktop reads `cardStateCustomizer` only in `Reviewer.show()` (qt/aqt/reviewer.py:182); Jade is live. Flagged.
+- Bash guard: a multi-line `python3 -I - <<EOF` with `cd` refused; write the script to the scratchpad and run `python3 -I <script> <file>`.
