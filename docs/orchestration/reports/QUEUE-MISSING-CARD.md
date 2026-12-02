@@ -62,6 +62,54 @@ Skills loaded: m13-domain-error, tdd, codebase-design, ponytail, verification-be
 - Follow-up already logged: **QUEUE-ANSWER-NOT-AT-TOP** (scheduler lane). Today, answering a card below the top of the main queue succeeds and makes the next fetch fail once (test 7). Anki rejects the answer. Test 7 should be re-pinned to that behaviour when the follow-up lands.
 - Suggestion: the study screen should show a retry action when `get_queued_cards` fails. With option B, one retry recovers. I did not check what the UI does today.
 
+## Round 1 (master review 2026-12-02, plan QUEUE-MISSING-CARD-R1, items 1-4)
+**Branch:** agent/queues-search/QUEUE-MISSING-CARD-r1 from 67a5fd0f, with origin/main 38c72670 merged in (5cde45a9; the merge touched only `docs/orchestration/metrics.json` under docs/orchestration, so the report and notes were not reverted). **Fix commit:** f9e74cf8. **Status:** DONE.
+
+Read first: anki-ref `rslib/src/scheduler/queue/mod.rs:106-120` (fetch checks), `164-177` (`pop_entry`), `216-229` (answer-time pop and requeue), `learning.rs:72-90` (`maybe_requeue_learning_card`), `answering/mod.rs:378-390` (`is_finished_preview`).
+
+| # | Finding | What changed (`crates/core/src/scheduler/queue/session.rs`) | Test (session_tests.rs) | Red on 67a5fd0f |
+|---|---|---|---|---|
+| 1 | A preview answer keeps `reps`, so `fate()` kept the entry and the next fetch failed Internal | `fate()` takes the entry's mtime too. An entry in `answered` counts as answered when reps **or** mtime moved; a rolled-back answer changes neither, so it is still kept. An uncounted (preview) answer is requeued only from queue 4 (PreviewRepeat). A finished preview goes home, possibly into queue 1, and Anki doesn't requeue it (`mod.rs:224-228`). | `a_preview_again_answer_requeues_the_card_and_the_next_fetch_works`, `a_finished_preview_answer_leaves_the_session_and_the_next_fetch_works` | Both: `Err(Internal "card modified without updating queue: id:1710084600004 card:1710084605 entry:1710084600")` at the fetch |
+| 2 | An answered main entry below the head stayed in place, so the next fetch failed | The sync finds an answered main entry with `position()` anywhere in the main queue and removes it there. A comment says this stands until QUEUE-ANSWER-NOT-AT-TOP. | Test 7, renamed `answering_a_card_below_the_top_pops_it_from_the_main_queue` | `Err(Internal ... id:1710084600005 card:1710084605 entry:1710084600)` |
+| 3 | `queue_counts` returned the sync's NotFound, but Anki's counts never fail | `queue_counts_inner`: on a NotFound from the sync (which already left the queues cleared), it rebuilds with `ensure_queues` and syncs again. Other error kinds still propagate. The fetch keeps the typed errors (option B). | `a_missing_answered_card_does_not_fail_the_counts` | `Err(NotFound "card 1710084600003 not found")` from `queue_counts()` |
+| 4 | Nits | The `sync_answered_entries` doc comment now says "one card per answer, never the other queued cards". The oracle's main-head scan is kept and marked answered-path only: with one answer per fetch, it is the oracle's only way to pop an answered main entry, so removing it would break the oracle rather than trim it. The module doc says counts rebuild. | n/a | n/a |
+| lead | AnkiDroid PR #20114: note edit, then Undo | No change needed | `a_note_edit_then_undo_keeps_the_session_working`: fetch, edit the head card's note, fetch, undo, fetch. All succeed, the head and counts are unchanged, and 4 cards are returned. | **Passed on 67a5fd0f** (a regression guard, not a bug reveal). The edit and the undo are ops, and undo clears the queues (`undo/mod.rs`), so Jade doesn't reproduce Anki's error here. |
+
+**Adjusted existing tests (no weaker assertion):**
+- Test 6, `the_error_clears_the_queues_and_the_next_fetch_rebuilds`: its third part asserted NotFound from `queue_counts()`. Item 3 makes that call rebuild, so the part now asserts the same NotFound from `get_queued_cards()`, the fetch path that keeps the error. The same `card_queues.is_none()` and rebuilt-counts assertions follow.
+- Test 7: it pinned today's Internal error plus a rebuild. It now pins the pop: the next fetch is `Ok`, with counts exactly 2/0/0 and cards exactly `[first, third]` in order, so the assertion is stricter than the old "2 cards, the answered one absent".
+
+**Revert-red, run with the fixes in place:**
+- I reverted each fix in turn and ran `cargo nextest run -p jade-core -E 'test(/queue::/)'` (86 tests):
+  - Item 1 reverted (mtime ignored): both preview tests red, Internal error as above.
+  - Item 2 reverted (head only, `.filter(|&p| p == 0)`): test 7 red.
+  - Item 3 reverted (always return the error): the counts test red, NotFound.
+  - Result: `86 tests run: 82 passed, 4 failed`. Each test fails only on its own item: the preview tests fetch before any counts call, and test 7's answer is counted.
+- The naive item-1 variant (requeue an uncounted answer from queue 1 too) turns `a_finished_preview_...` red at the `ids == new` assertion (`85 passed, 1 failed`). This pins the finished-preview rule.
+- I restored the fixes: `86 tests run: 86 passed`.
+
+**Checks:**
+- `just check-fast` at f9e74cf8: fmt OK, clippy -p jade-core clean, nextest `1071 tests run: 1071 passed, 3 skipped`, `check-fast: OK`.
+- Quick gates: see the Round 1 gate lines below.
+
+**Decisions (round 1):**
+1. **Answered detection = reps OR mtime.** It isn't mtime alone, because a counted answer in the same second as the card's last write keeps the mtime, and fixed-clock tests do exactly that. Known limit (marked `shortcut:` in the code): a *preview* answer in the same second as the card's last write (for example, within one second of building the filtered deck) still looks unanswered. The fetch's mtime check then passes, and the card is offered once more with its new state. There is no error. The upgrade is to pop the entry in the answer path, as Anki does (scheduler lane).
+2. **Finished preview isn't requeued.** This goes beyond the plan's "requeue Learn/PreviewRepeat" wording, to match Anki `mod.rs:224-228` / `answering/mod.rs:380-389`. Without it, a learning card whose preview finished would come back into the filtered session from its home deck.
+3. **Counts rebuild only on NotFound.** It is the only error the sync makes itself. DB and timing errors still propagate.
+4. **Main-queue pop anywhere** is O(main) in memory per answer. It needs no extra card read, and `fetch_after_an_answer_reads_a_constant_number_of_cards` still passes.
+
+**For the master at merge (exact lines):**
+- ANKI_ANALYSIS §9.5, a new paragraph after "After an answer, in this order ...": **Missing or changed queued card (QUEUE-MISSING-CARD).** `get_queued_cards` re-reads every fetched entry. A card missing from storage fails the whole fetch with not-found. A card whose mtime differs from its queue entry fails it with "card modified without updating queue" (rslib `scheduler/queue/mod.rs:106-120`). Anki's kind is InvalidInput via `require!` (`error/invalid_input.rs:92-99`), Jade's Internal. Jade returns the same errors, then clears the cached study queues so the next fetch rebuilds them (A-QUEUE-MISSING-CARD, a deliberate deviation: Anki keeps the stale queues, so its error repeats until an op, a deck change or the day rollover clears them). Jade's counts call never fails on it, like Anki's: it rebuilds. Jade detects an answered entry lazily by reps or mtime, so a preview answer (reps unchanged) is popped, and requeued from queue 4 unless finished, as `mod.rs:216-229` does.
+- ANKI_ANALYSIS §9.6, last sentence becomes: "The queue is rebuilt lazily when the day rolls over, when settings change, after a sync/undo, or after a missing/changed-card error (A-QUEUE-MISSING-CARD)." (The "Parity: ..." sentence stays after it.)
+- OPEN_QUESTIONS: `QUEUE-MISSING-CARD (queues-search, 2026-12-02): deviation from ANALYSIS §9.5 per A-QUEUE-MISSING-CARD option B — a missing (NotFound) or changed (Internal; Anki InvalidInput) queued card fails the fetch as in Anki, then Jade clears the study queues so the next fetch rebuilds, where Anki's error repeats; answered entries are detected by mtime, not reps, so preview answers are popped/requeued as in Anki mod.rs:216-229; the counts call rebuilds instead of failing. Until QUEUE-ANSWER-NOT-AT-TOP, an answer below the top of the main queue is accepted and its entry popped wherever it is (Anki rejects it). Known limit: a preview answer within the same second as the card's last write is not detected (mtime is in seconds).`
+
+**Follow-ups:**
+- QUEUE-ANSWER-NOT-AT-TOP (scheduler lane, open): reject the answer as Anki does. Test 7 then re-pins to InvalidInput. Ideally the answer path pops the entry itself, which also removes the same-second preview limit (decision 1).
+- QUEUE-ERROR-I18N (ui-study, open): kind-keyed error text and Retry on the study error screen.
+
+Owner answers applied (round 1): A-QUEUE-MISSING-CARD (fetch errors kept, counts rebuild, session.rs), A-ANKI-REF (all behaviour quoted from tools/parity/anki-ref), A-NAME-JADE (no names touched), A-P16.01 and A-Q6 (not relevant).
+Skills loaded (round 1): red-green-proof, tdd, codebase-design, ponytail, verification-before-completion.
+
 ## Risks noticed
 - **Card writes that skip the queues.** Any code path that changes a queued card's mtime outside an answer, without setting `OpChanges::study_queues`, now makes one fetch fail where it used to be silent. The only known case is the not-at-top answer (test 7). Sync and undo clear the queues already (session.rs module doc, undo/mod.rs:79, 263). I did not audit every op. WIRE-SQ covers the op table, and the flag op keeps mtime like Anki (scheduler/manual.rs:177). The full core and testkit suites (1078 tests) found no such path.
 - The PERF-LEARN-QUEUE read counter goes down (the safety net read the head of the main queue on every fetch). `fetch_after_an_answer_reads_a_constant_number_of_cards` still passes.
