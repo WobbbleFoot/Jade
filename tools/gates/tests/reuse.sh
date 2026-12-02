@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Self-test for quick-level result reuse (TEST-OPT C, lib.sh stamp_begin/stamp_pass): a recorded
-# pass is reused only for exactly the same working tree (tracked, staged, untracked, deleted and
-# mode changes, gate scripts included), toolchain, ignored cargo config, environment and
-# arguments; never at merge level or with GATES_NO_REUSE=1; and never recorded when the tree
-# changed while the check ran. Ignored build output must not matter.
+# pass is reused only for exactly the same working tree content (tracked, untracked, deleted and
+# mode changes, gate scripts included; a commit in between doesn't matter), toolchain, ignored
+# cargo config and app/.env* files, environment and command; never at merge level or with
+# GATES_NO_REUSE=1; and never recorded when the tree changed while the check ran. Ignored build
+# output must not matter.
 # Run: bash tools/gates/tests/reuse.sh
 set -euo pipefail
 
@@ -33,7 +34,8 @@ git -C "$REPO" init -q
 mkdir -p "$REPO/src" "$REPO/tools/gates"
 echo one >"$REPO/src/a.txt"
 echo gate >"$REPO/tools/gates/g.sh"
-printf 'target/\n.cargo/\n' >"$REPO/.gitignore"
+mkdir -p "$REPO/app"
+printf 'target/\n.cargo/\n*.local\n' >"$REPO/.gitignore"
 git -C "$REPO" add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -q -m base
 
@@ -98,6 +100,21 @@ expect "toolchain upgraded" miss "$(probe)"
 echo "rustc 1.100.0 (stub)" >"$SCRATCH/rustc.v"
 
 expect "heavy cases switched on" miss "$(JADE_HEAVY_CASES=full probe)"
+# Variables that change what a test run does (master review R1.5).
+for v in NEXTEST_PROFILE=ci VITEST_POOL=threads TZ=Asia/Tokyo LANG=de_DE.UTF-8 LC_ALL=C CC=clang CFLAGS=-O3 CXX=clang++ CXXFLAGS=-O3; do
+  expect "environment $v" miss "$(export "$v"; probe)"
+done
+# Ignored env files Vite and Vitest load (R1.5): added, changed, removed.
+echo "VITE_FLAG=1" >"$REPO/app/.env.local"
+expect "app/.env.local added" miss "$(probe)"
+record
+expect "app/.env.local recorded" hit "$(probe)"
+echo "VITE_FLAG=2" >"$REPO/app/.env.local"
+expect "app/.env.local changed" miss "$(probe)"
+rm "$REPO/app/.env.local"
+expect "app/.env.local gone again" hit "$(probe)"
+# The key is the command itself (R1.6): a weaker command never stands in for a stronger one.
+expect "same step, other flags" miss "$(probe "a --weak")"
 expect "a random Playwright port does not matter" hit "$(PW_PORT=4711 probe)"
 expect "GATES_NO_REUSE=1 runs again" miss "$(GATES_NO_REUSE=1 probe)"
 expect "merge level never reuses" miss "$(LVL=merge probe)"
@@ -123,7 +140,16 @@ fi
 chmod 644 "$REPO/src/locked.txt" && rm "$REPO/src/locked.txt"
 expect "back to the recorded tree" hit "$(probe)"
 
-# The real index is never written (read-only identity).
+# A commit in between keeps the key (R1.7): check-fast before a commit, the quick gate after it.
+echo four >"$REPO/src/a.txt"
+record
+git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -q -am "after check-fast"
+expect "same content, now committed" hit "$(probe)"
+echo five >"$REPO/src/a.txt"
+expect "content differs from the commit" miss "$(probe)"
+git -C "$REPO" checkout -q HEAD -- src/a.txt
+
+# The real index is never written (identity built in a throwaway index).
 idx="$(cd "$REPO" && realpath "$(git rev-parse --git-path index)")"
 sum=$(sha256sum <"$idx")
 echo three >"$REPO/src/a.txt" && probe >/dev/null

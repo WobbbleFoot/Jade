@@ -82,9 +82,15 @@ jobs:
           CHANGED: ${{ steps.changed.outputs.paths }}
         run: |
           app=true; rust=true
+          # Exit 1 is "no", anything else is an error (never read as "no").
+          ask() {
+            local rc=0
+            GATE_PATHS="$CHANGED" bash -c "source tools/gates/lib.sh; $1" || rc=$?
+            case $rc in 0) echo true ;; 1) echo false ;; *) echo "::error::lib.sh $1 failed ($rc)" >&2; return 1 ;; esac
+          }
           if [ "$FULL" != true ]; then
-            GATE_PATHS="$CHANGED" bash -c 'source tools/gates/lib.sh; app_changed' || app=false
-            GATE_PATHS="$CHANGED" bash -c 'source tools/gates/lib.sh; rust_changed' || rust=false
+            app=$(ask app_changed)
+            rust=$(ask rust_changed)
           fi
           { echo "app=$app"; echo "rust=$rust"; } | tee -a "$GITHUB_OUTPUT"
 
@@ -186,7 +192,7 @@ jobs:
           name: playwright-blob-${{ matrix.shard }}
           if-no-files-found: error
           retention-days: 3
-          path: target/gates/blob/*.zip
+          path: target/gates/blob/* # shard-i-of-n-k.zip, or shard-i-of-n.empty for an empty shard
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
         if: failure()
@@ -200,7 +206,9 @@ jobs:
   e2e-report:
     name: e2e report (merge, counts, a11y)
     needs: [plan, e2e]
-    if: needs.plan.outputs.app == 'true'
+    # always(): a failed shard still gets its merged report and diagnostics (the merge then fails
+    # on the missing shard, so the gates still fail).
+    if: always() && needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

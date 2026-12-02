@@ -112,45 +112,38 @@ app_lint_selection() {
 # Agents run `just check-fast` before each commit and the quick gate before a report; both ran the
 # same tests again on an unchanged tree. A check that passed at quick level is skipped when it is
 # asked again with the same inputs. The key covers:
-#   - the working tree: HEAD's tree plus the content and mode of every changed, deleted or
-#     untracked (not ignored) file, so tools/gates and tools/check-fast.sh are in it too;
+#   - the working tree's content: the tree git would commit from it (tracked, changed, deleted and
+#     untracked-but-not-ignored files, with modes), so tools/gates and tools/check-fast.sh are in
+#     it too, and a commit in between doesn't matter (check-fast before a commit, the quick gate
+#     after it: same key);
 #   - the toolchain: rustc -vV, cargo -V, cargo nextest --version, node -v, pnpm -v;
-#   - ignored inputs: every .cargo/config(.toml) cargo reads (the machine-local one included) and
-#     pnpm's install state (app/node_modules/.modules.yaml);
-#   - build and test environment variables (CARGO*, RUST*, JADE_*, VITE_*, NODE_*, PW_*, GATES_*);
-#   - the step name and its exact arguments.
+#   - ignored inputs: every .cargo/config(.toml) cargo reads (the machine-local one included),
+#     pnpm's install state (app/node_modules/.modules.yaml) and app/.env* (Vite and Vitest load
+#     .env.local and .env.<mode>.local, which git ignores);
+#   - build and test environment variables (CARGO*, RUST*, NEXTEST_*, JADE_*, VITE_*, VITEST_*,
+#     NODE_*, PW_*, GATES_*, TZ, LANG, LC_*, CC*, CFLAGS*, CXX*);
+#   - the exact command, so a check run with weaker flags is never reused for a stronger one.
 # Merge and checkpoint level (CI, the master's merge gate) never reuse and never record.
 # GATES_NO_REUSE=1 turns it off. Stamps live in $LOGDIR/stamps (the newest 200 are kept).
 STAMPS="$LOGDIR/stamps"
 
 reuse_enabled() { [ "$LEVEL" = quick ] && [ "${GATES_NO_REUSE:-}" != 1 ]; }
 
-# Content identity of the working tree. Read-only: no object or index writes (git hash-object
-# without -w; --no-optional-locks so git status never rewrites the index).
+# Content identity of the working tree: the tree `git add -A` would write, built in a throwaway
+# copy of the index (GIT_INDEX_FILE), so the real index is never touched. It writes blob and tree
+# objects for changed files (harmless: unreferenced objects are pruned by gc). Fails (no reuse) if
+# a file can't be read.
 worktree_id() {
   (
     cd "$ROOT" || exit 1
-    head=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo none)
-    echo "head $head"
-    git --no-optional-locks -c core.quotePath=false status --porcelain=v1 -z --untracked-files=all --no-renames \
-      | python3 -I -c '
-import os, subprocess, sys
-entries = [e for e in sys.stdin.buffer.read().split(b"\0") if e]
-paths = sorted({e[3:] for e in entries})
-live = [p for p in paths if os.path.lexists(p) and not os.path.isdir(p)]
-blobs = {}
-if live:
-    out = subprocess.run(["git", "hash-object", "--stdin-paths"], input=b"\n".join(live) + b"\n",
-                         capture_output=True, check=True).stdout.split()
-    blobs = dict(zip(live, out))
-for p in paths:
-    if p in blobs:
-        mode = "x" if os.access(p, os.X_OK) else "-"
-        line = b"%s %s %s" % (p, mode.encode(), blobs[p])
-    else:
-        line = b"%s deleted" % p
-    sys.stdout.buffer.write(line + b"\n")
-'
+    tmp=$(mktemp "${TMPDIR:-/tmp}/gates-index.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    real=$(git rev-parse --path-format=absolute --git-path index) || exit 1
+    if [ -f "$real" ]; then cp "$real" "$tmp"; else rm -f "$tmp"; fi
+    export GIT_INDEX_FILE="$tmp"
+    git --no-optional-locks add -A . >/dev/null 2>&1 || exit 1
+    tree=$(git write-tree) || exit 1
+    echo "tree $tree"
   )
 }
 
@@ -168,16 +161,17 @@ reuse_context() {
         [ "$d" = / ] && break
         d=$(dirname "$d")
       done
-      for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$ROOT/app/node_modules/.modules.yaml"; do
+      for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$ROOT/app/node_modules/.modules.yaml" "$ROOT"/app/.env "$ROOT"/app/.env.*; do
         [ -f "$f" ] && echo "file $f $(sha256sum <"$f" | cut -d' ' -f1)"
       done
-      { env | grep -E '^(CARGO|RUST|JADE_|VITE_|NODE_|PW_|GATES_)' | grep -vE '^(PW_PORT|GATES_NO_REUSE)=' | LC_ALL=C sort; } || true
+      { env | grep -E '^(CARGO|RUST|NEXTEST_|JADE_|VITE_|VITEST_|NODE_|PW_|GATES_|TZ=|LANG=|LC_|CC|CFLAGS|CXX)' \
+        | grep -vE '^(PW_PORT|GATES_NO_REUSE)=' | LC_ALL=C sort; } || true
     ) || return 1
   fi
   printf '%s\n' "$_REUSE_CONTEXT"
 }
 
-# stamp_begin <step> [args...]: returns 0 when a pass is recorded for exactly these inputs (its
+# stamp_begin <command...>: returns 0 when this exact command passed on exactly these inputs (its
 # note in STAMP_NOTE); else returns 1 and remembers the key and tree for stamp_pass.
 stamp_begin() {
   STAMP_KEY=""; STAMP_TREE=""; STAMP_NOTE=""
@@ -185,11 +179,11 @@ stamp_begin() {
   local ctx
   STAMP_TREE=$(worktree_id) || { STAMP_TREE=""; return 1; }
   ctx=$(reuse_context) || return 1
-  STAMP_KEY=$({ printf '%s\n' "$STAMP_TREE" "$ctx"; printf 'step'; printf ' %q' "$@"; echo; } | sha256sum | cut -d' ' -f1)
+  STAMP_KEY=$({ printf '%s\n' "$STAMP_TREE" "$ctx"; printf 'cmd'; printf ' %q' "$@"; echo; } | sha256sum | cut -d' ' -f1)
   if [ -f "$STAMPS/$STAMP_KEY" ]; then
     STAMP_NOTE=$(cat "$STAMPS/$STAMP_KEY")
     touch "$STAMPS/$STAMP_KEY"
-    echo "reused: $1 passed on this exact tree, toolchain and environment (stamp ${STAMP_KEY:0:12}; GATES_NO_REUSE=1 runs it again)" >&2
+    echo "reused: '$*' passed on this exact tree, toolchain and environment (stamp ${STAMP_KEY:0:12}; GATES_NO_REUSE=1 runs it again)" >&2
     return 0
   fi
   return 1
@@ -213,6 +207,17 @@ stamp_pass() {
   return 0
 }
 
+# run_once <log-name|-> <command...>: runs the command (through run_logged, or directly with "-"),
+# unless it already passed on these exact inputs. One helper for check-fast and G0, so a check's
+# command (its stamp key) is the same in both. Sets REUSED=true when it skipped the run.
+run_once() {
+  local name="$1"; shift
+  REUSED=false
+  if stamp_begin "$@"; then REUSED=true; return 0; fi
+  if [ "$name" = - ]; then "$@" || return 1; else run_logged "$name" "$@" || return 1; fi
+  stamp_pass
+}
+
 # CI lanes (TEST-OPT A1, owner A-TEST-OPT 1): CI runs the merge-level gates as parallel jobs, each
 # one part of them (.github/workflows/ci.yml). GATES_LANE names the part; unset or "all" (local
 # runs, `just gates`, the master's merge gate) runs every part, as before.
@@ -222,6 +227,12 @@ stamp_pass() {
 #   e2e         G1 Playwright, one shard (GATES_PW_SHARD=i/n), kept as a blob report
 #   e2e-report  G1 merges the shards' blob reports (GATES_PW_BLOBS) into one JSON report, then G6
 #   policy      G4 without its tests (deny, pnpm audit, gitleaks, CSP), G8
+# An unknown lane name is an error (a typo would otherwise run nothing and pass).
+GATES_LANES="all rust-lint rust-test app e2e e2e-report policy"
+case " $GATES_LANES " in
+  *" ${GATES_LANE:-all} "*) ;;
+  *) echo "GATES_LANE='${GATES_LANE}' is not one of: $GATES_LANES" >&2; exit 2 ;;
+esac
 in_lane() {
   local lane="${GATES_LANE:-all}" x
   [ "$lane" = all ] && return 0
@@ -242,6 +253,15 @@ paths_match() {
 }
 
 rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^\.?(clippy|rustfmt)\.toml$' '^deny\.toml$' '^rust-toolchain(\.toml)?$' '^\.cargo/'; }
+# Rust sources, or a file outside the crates that a crate's tests read (rdeps.py EXTERNAL_INPUTS:
+# the parity fixtures, the sync protocol doc, the deploy kit, the app sources the CSP test scans,
+# the legal texts). Decides whether nextest runs; fmt and clippy follow rust_changed.
+rust_tests_changed() {
+  rust_changed && return 0
+  [ -z "$PATHS" ] && return 0
+  # shellcheck disable=SC2086 # PATHS is a space-separated list by design
+  python3 -I "$GATES_DIR/rdeps.py" --inputs-touched $PATHS
+}
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
 # webview can load. Generated bindings live under app/src, so contract changes still run the UI.
@@ -301,12 +321,7 @@ fail() { echo "$GATE_ID FAIL — $1"; exit 1; }
 
 # Playwright worker count: 1 when the machine is loaded (many agents building), else default.
 # LOG 2026-11-26: page.goto timeouts under load avg > 16 were the main source of flaky G1/G6 failures.
-# GATES_PW_WORKERS=<n> sets the count instead (TEST-OPT: measured worker counts on CI runners).
 pw_workers() {
-  if [ -n "${GATES_PW_WORKERS:-}" ]; then
-    [[ "$GATES_PW_WORKERS" =~ ^[1-9][0-9]*$ ]] && echo "--workers=$GATES_PW_WORKERS" && return
-    echo "GATES_PW_WORKERS must be a positive integer, got '$GATES_PW_WORKERS'" >&2; return 1
-  fi
   local load; load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
   python3 -I -c 'import sys; print("--workers=1" if float(sys.argv[1]) > 16 else "")' "$load"
 }

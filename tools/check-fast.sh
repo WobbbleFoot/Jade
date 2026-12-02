@@ -31,39 +31,35 @@ export GATE_PATHS="${changed[*]}" GATE_LEVEL=quick GATE_ID=check-fast
 # shellcheck source=gates/lib.sh
 source tools/gates/lib.sh
 step() { printf '\n== %s\n' "$*"; }
-# once <step> [args...] -- <command...>: runs the command unless it passed on these exact inputs.
-once() {
-  local key=()
-  while [ "$1" != -- ]; do key+=("$1"); shift; done
-  shift
-  if stamp_begin "${key[@]}"; then return 0; fi
-  "$@"
-  stamp_pass
-}
+# The commands are the quick gate's, word for word: a pass is reused only for the same command
+# (lib.sh run_once / stamp_begin), so the gate after a commit reuses these.
 
 if rust_changed; then
-  pkgs=$(touched_packages)
   step "cargo fmt --check"
   cargo fmt --all --check
+  pkgs=$(touched_packages)
   step "clippy $pkgs"
   # shellcheck disable=SC2086
-  once clippy $pkgs -- cargo clippy $pkgs --all-targets --all-features -- -D warnings
+  run_once - cargo clippy $pkgs --all-targets --all-features -- -D warnings
+fi
+if rust_tests_changed; then
+  pkgs=$(touched_packages)
   step "nextest $pkgs"
   # shellcheck disable=SC2086
-  once nextest $pkgs -- cargo nextest run $pkgs --no-tests=pass
+  run_once - cargo nextest run $pkgs --no-tests=pass --no-fail-fast
 fi
 
 if app_changed; then
   app_lint_selection
   if $APP_LINT_ALL; then
     step "eslint (config changed: all)"
-    once eslint-all -- pnpm -C app lint
+    run_once - pnpm -C app lint
     step "prettier --check (config changed: all)"
     pnpm -C app format:check
   else
     if [ ${#APP_LINT[@]} -gt 0 ]; then
       step "eslint (${#APP_LINT[@]} paths)"
-      once eslint "${APP_LINT[@]}" -- pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${APP_LINT[@]}"
+      run_once - pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${APP_LINT[@]}"
     fi
     if [ ${#APP_FMT[@]} -gt 0 ]; then
       step "prettier --check (${#APP_FMT[@]} paths)"
@@ -71,11 +67,11 @@ if app_changed; then
     fi
   fi
   step "tsc"
-  once tsc -- pnpm -C app typecheck
+  run_once - pnpm -C app typecheck
   vitest_selection
   if [ ${#VITEST_ARGS[@]} -gt 0 ]; then
     step "vitest ${VITEST_ARGS[*]:0:1} (${#VITEST_ARGS[@]} args)"
-    once vitest "${VITEST_ARGS[@]}" -- pnpm -C app exec vitest "${VITEST_ARGS[@]}"
+    run_once - pnpm -C app exec vitest "${VITEST_ARGS[@]}" --reporter=default --reporter=json --outputFile.json="$LOGDIR/vitest.json"
   fi
 fi
 

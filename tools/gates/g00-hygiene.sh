@@ -4,19 +4,9 @@
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 did=()
-# once <log-name> <step> [args...] -- <command...>: run_logged, unless the same check already
-# passed at quick level on this exact tree, toolchain and environment (TEST-OPT C; lib.sh). The
-# step names and arguments match tools/check-fast.sh, so a report's quick gate reuses its passes.
-once() {
-  local name="$1" key=()
-  shift
-  while [ "$1" != -- ]; do key+=("$1"); shift; done
-  shift
-  if stamp_begin "${key[@]}"; then reused+=("${key[0]}"); return 0; fi
-  run_logged "$name" "$@" || return 1
-  stamp_pass
-}
 reused=()
+# once <log-name> <command...>: lib.sh run_once (TEST-OPT C), noting a reused check for the summary.
+once() { run_once "$@" || return 1; if $REUSED; then reused+=("${1#g0-}"); fi; }
 # CI lanes (lib.sh in_lane, TEST-OPT A1): the rust-lint job runs the Rust half, the self-tests and
 # the rename check; the app job runs the app half. Locally (no GATES_LANE) all of it runs.
 if in_lane rust-lint && rust_changed; then
@@ -25,7 +15,7 @@ if in_lane rust-lint && rust_changed; then
   # with the same arguments as check-fast. Merge and checkpoint level: the whole workspace.
   pkgs="--workspace"; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && pkgs=$(touched_packages)
   # shellcheck disable=SC2086
-  once g0-clippy clippy $pkgs -- cargo clippy $pkgs --all-targets --all-features -- -D warnings || fail "clippy -D warnings"
+  once g0-clippy cargo clippy $pkgs --all-targets --all-features -- -D warnings || fail "clippy -D warnings"
   did+=(rust)
 fi
 if in_lane app && app_changed; then
@@ -39,16 +29,16 @@ if in_lane app && app_changed; then
   if ! $all; then
     if [ ${#APP_LINT[@]} -gt 0 ]; then
       # --no-warn-ignored: a touched file ESLint ignores (src/ipc/bindings.ts) is not a warning.
-      once g0-eslint eslint "${APP_LINT[@]}" -- pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${APP_LINT[@]}" || fail "eslint"
+      once g0-eslint pnpm -C app exec eslint --max-warnings 0 --no-warn-ignored "${APP_LINT[@]}" || fail "eslint"
     fi
-    once g0-tsc tsc -- pnpm -C app typecheck || fail "tsc --noEmit"
+    once g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
     if [ ${#APP_FMT[@]} -gt 0 ]; then
       # --ignore-unknown skips file types Prettier can't parse; .prettierignore'd files pass silently.
       run_logged g0-prettier pnpm -C app exec prettier --check --ignore-unknown "${APP_FMT[@]}" || fail "prettier --check"
     fi
   else
-    once g0-eslint eslint-all -- pnpm -C app lint || fail "eslint"
-    once g0-tsc tsc -- pnpm -C app typecheck || fail "tsc --noEmit"
+    once g0-eslint pnpm -C app lint || fail "eslint"
+    once g0-tsc pnpm -C app typecheck || fail "tsc --noEmit"
     run_logged g0-prettier pnpm -C app format:check || fail "prettier --check"
   fi
   did+=(app)
