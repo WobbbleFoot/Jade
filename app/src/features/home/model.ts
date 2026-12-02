@@ -73,6 +73,52 @@ export function summarize(root: DeckTreeNodeWithCounts): Summary {
   };
 }
 
+/** Cards due in a deck today (new, learning and to review, as core counts them). */
+export function dueCount(node: DeckTreeNodeWithCounts): number {
+  return node.newCount + node.learnCount + node.reviewCount;
+}
+
+/** At most this many deck tiles on Today (owner, 2026-11-30: "Due decks, max eight"). */
+export const TODAY_TILE_MAX = 8;
+
+export interface TodayTiles {
+  /** Top-level decks with cards due, in core's order (by name), at most `max`. */
+  tiles: DeckTreeNodeWithCounts[];
+  /** Top-level decks with cards due that did not fit. */
+  moreDue: number;
+  /** Top-level decks with nothing due today. */
+  nothingDue: number;
+  /** Every top-level deck. */
+  total: number;
+}
+
+/** Today's tiles and what the line under them says is not shown (DESIGN_SYSTEM §5.1). */
+export function todayTiles(root: DeckTreeNodeWithCounts, max = TODAY_TILE_MAX): TodayTiles {
+  const due = root.children.filter((d) => dueCount(d) > 0);
+  return {
+    tiles: due.slice(0, max),
+    moreDue: Math.max(0, due.length - max),
+    nothingDue: root.children.length - due.length,
+    total: root.children.length,
+  };
+}
+
+/** The names of a deck's direct subdecks, for the tile's one-line list. */
+export function subdeckNames(node: DeckTreeNodeWithCounts): string[] {
+  return node.children.map((c) => c.name);
+}
+
+export type Lead = { kind: "waiting" | "toGo"; cards: number } | { kind: "done" };
+
+/**
+ * The hero's sentence: what is waiting, what is left once something was studied today, or that
+ * everything due is studied.
+ */
+export function leadOf({ due, doneToday }: { due: number; doneToday: number }): Lead {
+  if (due === 0) return { kind: "done" };
+  return { kind: doneToday > 0 ? "toGo" : "waiting", cards: due };
+}
+
 /** Reviews done today vs. done + still due (the ring's max is at least 1). */
 export function dailyProgress(
   today: TodayStats | null,

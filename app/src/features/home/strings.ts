@@ -27,6 +27,24 @@ export const STRINGS = {
     allDone: t("home.summary.allDone"),
     allDoneBody: t("home.summary.allDoneBody"),
   },
+  /** The hero's sentence (DESIGN_SYSTEM §5.1). The count is shown bold before these words. */
+  lead: {
+    cards: (n: number, kind: "waiting" | "toGo") =>
+      kind === "waiting" ? t("home.lead.waiting", { n }) : t("home.lead.toGo", { n }),
+    /** A-P05.05: nothing when core has no estimate; an hour or more reads "1 h 47 min". */
+    about: (minutes: number | null) => {
+      if (minutes === null) return null;
+      if (minutes < 1) return t("home.lead.underMinute");
+      const total = Math.round(minutes);
+      if (total < 60) return t("home.lead.aboutMinutes", { n: total });
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      return m === 0
+        ? t("home.lead.aboutHours", { h })
+        : t("home.lead.aboutHoursMinutes", { h, m });
+    },
+    done: t("home.lead.done"),
+  },
   progress: {
     label: t("home.progress.label"),
     value: (done: number, total: number) => t("home.progress.value", { done, total }),
