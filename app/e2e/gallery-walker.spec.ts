@@ -160,13 +160,19 @@ test(
   async ({ galleryWalker }) => {
     await galleryWalker.open("today", { theme: "light" });
     const before = (await measure(galleryWalker.page)).primaries;
+    // Inside the section, and removed again: the walker reuses the page for the next test.
     await galleryWalker.page.evaluate(() => {
       const extra = document.createElement("button");
       extra.dataset.variant = "primary";
+      extra.dataset.walkerControl = "";
       extra.textContent = "Second";
-      document.querySelector("main, body")?.append(extra);
+      document.querySelector("[data-gallery-section]")?.append(extra);
     });
-    expect((await measure(galleryWalker.page)).primaries).toBe(before + 1);
+    const after = (await measure(galleryWalker.page)).primaries;
+    await galleryWalker.page.evaluate(() => {
+      document.querySelector("[data-walker-control]")?.remove();
+    });
+    expect(after).toBe(before + 1);
   },
 );
 
