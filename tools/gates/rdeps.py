@@ -32,6 +32,7 @@ EXTERNAL_INPUTS = [
     ("app/index.html", "jade-app"),  # CSP test
     ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app"),  # legal.rs include_str!
     ("LICENSE", "jade-app"),  # legal.rs include_str!
+    ("Cargo.lock", "jade-app"),  # frame_ipc.rs pins a dependency version (also selects --workspace)
 ]
 # Generated or scratch locations tests write or read back: never an input.
 SCRATCH = ("target/",)
